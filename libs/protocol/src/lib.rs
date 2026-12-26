@@ -1,0 +1,1071 @@
+//! Wire protocol shared by the tuki server and its clients.
+//!
+//! These Rust types are the single source of truth. `cargo test` exports them to
+//! `bindings/protocol.ts`, which the TypeScript clients import as `@tuki/protocol`.
+//! Change a message only by adding to it; renaming or retyping a field breaks
+//! clients that have not updated yet.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+mod workspace;
+pub use workspace::*;
+
+/// Bumped on every breaking change to the messages below.
+pub const PROTOCOL_VERSION: u32 = 1;
+/// Phone apps update independently of the local launcher.
+pub const PHONE_PROTOCOL_VERSION: u32 = 1;
+/// Hosts update independently of the phones paired with them.
+pub const HOST_PROTOCOL_VERSION: u32 = 1;
+/// Existing profiles use these two components below the OS configuration directory.
+pub const PROFILE_VENDOR: &str = "@tuki";
+pub const PROFILE_NAME: &str = "desktop";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PermissionPresentation {
+    Command,
+    Patch,
+    Markdown,
+}
+
+/// A message a client sends to the server over the WebSocket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ClientMessage {
+    /// Allow or revoke this thread's agent control of browser tabs.
+    BrowserAccess {
+        enabled: bool,
+    },
+    /// Prepare the agent before the first prompt to discover session settings.
+    Start,
+    StartConfigured {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        servers: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        initial: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        protocol: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        operation: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        source_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        cursor_id: Option<String>,
+        instructions: String,
+        replace: bool,
+        directories: Vec<String>,
+    },
+    Answer {
+        request_id: String,
+        action: String,
+        content: Option<String>,
+    },
+    CancelChild {
+        session_id: String,
+    },
+    CancelWork {
+        owner: String,
+        kind: String,
+        id: String,
+    },
+    Account {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        protocol: Option<String>,
+        method: Option<String>,
+        logout: bool,
+    },
+    ArchiveSession {
+        session_id: String,
+        archived: bool,
+    },
+    InspectSession {
+        session_id: String,
+    },
+    DeleteSession {
+        session_id: String,
+    },
+    PromptWithContext {
+        text: String,
+        images: Vec<PromptImage>,
+        links: Vec<String>,
+    },
+    ForkAt {
+        session_id: String,
+        cursor_id: String,
+    },
+    Rewind {
+        cursor_id: String,
+    },
+    Fork {
+        session_id: String,
+    },
+    Import {
+        session_id: String,
+    },
+    ListSessions {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        request_id: Option<String>,
+        cursor: Option<String>,
+    },
+    Providers {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        request_id: Option<String>,
+        action: String,
+        data: Option<String>,
+    },
+    SetTitle {
+        title: String,
+    },
+    /// Sends the user's text to the agent. The reply streams back as
+    /// [`ServerMessage::AgentText`] chunks, then [`ServerMessage::TurnEnded`] or [`ServerMessage::QuotaExceeded`].
+    Prompt {
+        text: String,
+    },
+    /// Image data is base64 without a data URL prefix.
+    PromptWithImages {
+        text: String,
+        images: Vec<PromptImage>,
+    },
+    /// Stop the current turn and decline unresolved permission requests.
+    Cancel,
+    /// A null option cancels this request. Other IDs must match a displayed option.
+    PermissionResponse {
+        request_id: String,
+        option_id: Option<String>,
+    },
+    /// Select a value from the agent's latest configuration.
+    SetConfig {
+        config_id: String,
+        value: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SessionSummary {
+    pub directories: Vec<String>,
+    pub archived: bool,
+    pub session_id: String,
+    pub title: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+/// Inline content. A display name is optional, including on old drafts and screenshots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PromptImage {
+    pub mime_type: String,
+    pub data: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+}
+
+/// A rejected session change, or one whose acknowledgement was lost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SessionChangeFailure {
+    pub session_id: String,
+    pub uncertain: bool,
+}
+
+/// One explicit choice offered by the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PermissionOption {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+/// One task in the agent's current plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PlanEntry {
+    pub content: String,
+    pub status: String,
+    pub priority: String,
+}
+
+/// One selectable value for a session setting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ConfigChoice {
+    #[serde(
+        default,
+        rename = "resolvedModel",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub resolved_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub group: Option<String>,
+    pub id: String,
+    pub name: String,
+}
+
+/// Agent-supplied additions to the approved ACP invocation for interactive login.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct TerminalLogin {
+    pub name: String,
+    pub args: Vec<String>,
+    pub env: std::collections::HashMap<String, String>,
+}
+
+/// A setting and its currently supported values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ConfigOption {
+    pub boolean: bool,
+    pub id: String,
+    pub name: String,
+    pub value: String,
+    pub choices: Vec<ConfigChoice>,
+}
+
+/// A provider command, shown by the composer after a slash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hint: Option<String>,
+}
+
+/// A user-invocable ACP v2 skill. A built-in or MCP skill can have no local file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AdvertisedSkill {
+    pub name: String,
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+}
+
+/// Cumulative session cost, denominated in the currency reported by the provider.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct Cost {
+    pub amount: f64,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionTotals {
+    #[serde(flatten)]
+    pub counts: Usage,
+    #[serde(default)]
+    pub models: Option<Vec<ModelTokens>>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelTokens {
+    pub model: String,
+    pub usage: Usage,
+}
+
+/// ACP metadata patches replace individual top-level values. Nested nulls
+/// remain data. A missing patch leaves the previous metadata untouched.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum MetadataPatch {
+    Clear,
+    Set(#[ts(type = "Record<string, unknown>")] serde_json::Map<String, serde_json::Value>),
+}
+
+impl MetadataPatch {
+    pub fn from_update(update: &serde_json::Value) -> Option<Self> {
+        match update.get("_meta")? {
+            serde_json::Value::Null => Some(Self::Clear),
+            serde_json::Value::Object(fields) => Some(Self::Set(fields.clone())),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum UsageField {
+    Used,
+    Size,
+    Cost,
+}
+
+/// A partial update. Context and cost are snapshots, token counts are per turn.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts", optional_fields)]
+pub struct Usage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<MetadataPatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared: Option<Vec<UsageField>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = "Usage & { models?: { model: string, usage: Usage }[] }"
+    )]
+    pub cumulative: Option<Box<SessionTotals>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clear_cumulative: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub used: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Cost>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub output_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub total_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub thought_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub cached_read_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub cached_write_tokens: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum MessageRole {
+    User,
+    Agent,
+    Thought,
+}
+
+/// A message the server sends to a client over the WebSocket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ServerMessage {
+    /// The agent published an interactive HTML visual in the conversation.
+    Visual {
+        title: String,
+        html: String,
+    },
+    /// The agent drafted a linked subthread for the user to review and start.
+    Delegation {
+        title: String,
+        task: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        worktree: Option<WorktreeProposal>,
+    },
+    /// First message on every connection.
+    Hello {
+        server_version: String,
+        protocol_version: u32,
+    },
+    /// Persist the ID alongside the thread for subsequent connections.
+    Session {
+        session_id: String,
+        resumed: bool,
+        can_fork: bool,
+        can_list: bool,
+        can_title: bool,
+    },
+    Account {
+        state: String,
+        methods: Vec<ConfigChoice>,
+        terminals: Vec<TerminalLogin>,
+        can_logout: bool,
+        quota: Vec<String>,
+    },
+    Cursor {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+        cursor_id: String,
+        anchor: String,
+        before: bool,
+        fork: bool,
+        rewind: bool,
+    },
+    Rewound {
+        cursor_id: String,
+    },
+    RewindComplete,
+    Work {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        terminal_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        has_input: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        has_diff: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tool_kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+        owner: String,
+        kind: String,
+        id: String,
+        title: String,
+        text: String,
+        status: String,
+        attachments: Vec<PromptImage>,
+        cancellable: bool,
+    },
+    WorkState {
+        state: String,
+        background: Vec<String>,
+    },
+    Snapshot {
+        content_changed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+        #[serde(default)]
+        images: Vec<PromptImage>,
+        message_id: String,
+        role: String,
+        text: String,
+    },
+    Chunk {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        images: Option<Vec<PromptImage>>,
+        message_id: String,
+        role: MessageRole,
+        text: String,
+    },
+    ProviderList {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        request_id: Option<String>,
+        providers: String,
+    },
+    AccountState {
+        state: String,
+    },
+    Quota {
+        lines: Vec<String>,
+    },
+    Suggestions {
+        attachments: Vec<Vec<PromptImage>>,
+        prompts: Vec<String>,
+        #[serde(default)]
+        #[ts(type = "unknown[][]")]
+        layouts: Vec<Vec<serde_json::Value>>,
+    },
+    Archived {
+        session_id: String,
+        archived: bool,
+    },
+    SessionDetails {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        foreground: Option<String>,
+        #[serde(default)]
+        background: Vec<String>,
+        session_id: String,
+        details: Vec<String>,
+    },
+    Deleted {
+        session_id: String,
+    },
+    Sessions {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        request_id: Option<String>,
+        can_load: bool,
+        can_resume: bool,
+        can_delete: bool,
+        can_archive: bool,
+        can_inspect: bool,
+        sessions: Vec<SessionSummary>,
+        cursor: Option<String>,
+    },
+    SessionTitle {
+        title: String,
+    },
+    UserText {
+        text: String,
+    },
+    Thought {
+        text: String,
+    },
+    Media {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        role: Option<String>,
+        mime_type: String,
+        data: String,
+    },
+    /// Unrecognized updates are inert data, never executable client commands.
+    Extension {
+        owner: String,
+        name: String,
+        #[ts(type = "Record<string, unknown>")]
+        fields: serde_json::Map<String, serde_json::Value>,
+    },
+    Activity {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        plan_entries: Option<Vec<PlanEntry>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        compaction_status: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        owner: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        attachments: Option<Vec<PromptImage>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+        id: String,
+        title: String,
+        text: String,
+        append: bool,
+    },
+    Question {
+        // Only a session-scoped form may be coordinated by a delegated task owner.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        session_form: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        owner: Option<String>,
+        request_id: String,
+        message: String,
+        schema: Option<String>,
+        url: Option<String>,
+    },
+    Withdraw {
+        request_id: String,
+    },
+    SessionInfo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+        title: Option<String>,
+        title_changed: bool,
+        updated_at: Option<String>,
+        time_changed: bool,
+    },
+    /// Message IDs are scoped to their child session and role. Chunks append,
+    /// while snapshots replace all content or patch metadata alone.
+    ChildMessage {
+        session_id: String,
+        message_id: String,
+        role: MessageRole,
+        append: bool,
+        content_changed: bool,
+        text: String,
+        attachments: Vec<PromptImage>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+    },
+    ChildText {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        attachments: Option<Vec<PromptImage>>,
+        session_id: String,
+        text: String,
+    },
+    Subagent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        background: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        options: Option<Vec<ConfigOption>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        commands: Option<Vec<SlashCommand>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        metadata: Option<MetadataPatch>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        parent_id: Option<String>,
+        state: Option<String>,
+        cancellable: Option<bool>,
+        session_id: String,
+        title: Option<String>,
+        description: Option<String>,
+    },
+    /// The provider requires an explicit decision before proceeding.
+    Permission {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        presentation: Option<PermissionPresentation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tool_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        owner: Option<String>,
+        request_id: String,
+        title: String,
+        detail: String,
+        // False when only output, content or locations describe the tool. Older hosts omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        has_input: Option<bool>,
+        options: Vec<PermissionOption>,
+    },
+    /// Replace any previous progress for this tool call.
+    Tool {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        attachments: Option<Vec<PromptImage>>,
+        id: String,
+        title: String,
+        status: String,
+        detail: String,
+    },
+    /// Replace the entire current plan.
+    Plan {
+        entries: Vec<PlanEntry>,
+    },
+    /// Replace the available session settings.
+    Config {
+        options: Vec<ConfigOption>,
+        // Unsolicited updates cannot release a prompt waiting on a settings RPC.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        confirmed_config: Option<String>,
+        // Only a successful mode command can confirm the pending change.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        confirmed_mode: Option<String>,
+    },
+    /// A model change was rejected. Keep the last confirmed settings.
+    ModelRejected,
+    /// Replace the available provider commands.
+    Commands {
+        commands: Vec<SlashCommand>,
+        // Only present when the session negotiated skill support.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        skills: Option<Vec<AdvertisedSkill>>,
+    },
+    /// Supplied only when the agent reports usage.
+    Usage(Usage),
+    /// An informational or recoverable problem that does not end the turn.
+    Notice {
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        failed_session_change: Option<SessionChangeFailure>,
+    },
+    /// The next piece of the agent's reply. Append it to the current reply.
+    AgentText {
+        text: String,
+    },
+    /// A provider allowance stopped the prompt. Only v2 can confirm non-delivery.
+    QuotaExceeded {
+        #[ts(type = "number | null")]
+        reset_at: Option<u64>,
+        rejected: bool,
+    },
+    /// The agent finished its turn. `stop_reason` is ACP's, such as `end_turn`.
+    TurnEnded {
+        stop_reason: String,
+    },
+    /// The server or the agent could not handle the client's last message.
+    Error {
+        message: String,
+    },
+}
+
+/// Private profile descriptor for local launchers. Never print or export it.
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct RunningServer {
+    pub pid: u32,
+    pub port: u16,
+    pub remote_port: Option<u16>,
+    // A supervising launcher may still be starting its own services.
+    pub launcher_pid: Option<u32>,
+    pub token: String,
+    pub client_token: String,
+    pub server_version: String,
+    pub protocol_version: u32,
+}
+
+/// One JSON line the server prints on stdout so the process that launched it
+/// (such as the desktop app) can find it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "event",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum LaunchEvent {
+    /// No usable project was found. Pick a trusted directory before launching again.
+    ChooseProject,
+    /// The server is accepting connections on this loopback port.
+    Listening { port: u16 },
+    /// A profile owner started or an existing owner accepted an attachment.
+    Standalone {
+        port: u16,
+        profile: std::path::PathBuf,
+        attached: bool,
+    },
+}
+
+/// What a browser tab shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum TabKind {
+    /// A web page reached over HTTP(S).
+    Web,
+    /// A self-contained HTML document rendered offline.
+    Html,
+}
+
+/// Where the environment's browser tabs run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum BrowserHost {
+    /// Native views in the desktop app that launched this server.
+    Desktop,
+    /// A headless Chromium owned by the server. Every client sees a stream.
+    Headless,
+}
+
+/// Find-in-page progress for a tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct FindMatches {
+    pub current: u32,
+    pub count: u32,
+}
+
+/// One browser tab as clients display it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserTab {
+    pub id: String,
+    pub kind: TabKind,
+    pub title: String,
+    pub url: String,
+    pub loading: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub agent_owned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches: Option<FindMatches>,
+}
+
+/// Every tab in the environment, shared by all connected clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserState {
+    pub host: BrowserHost,
+    pub active_id: Option<String>,
+    pub tabs: Vec<BrowserTab>,
+}
+
+/// A pointer event for a streamed tab, in CSS pixels of the page viewport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum MouseAction {
+    Down,
+    Up,
+    Move,
+    Wheel,
+}
+
+/// A key event for a streamed tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum KeyAction {
+    Down,
+    Up,
+}
+
+/// A browser command from a client. Tab IDs come from [`BrowserState`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum BrowserCommand {
+    /// Open a tab, optionally at an HTTP(S) address. Replies with the tab ID.
+    Open {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        url: Option<String>,
+    },
+    /// Render self-contained HTML offline in a new tab. Replies with the tab ID.
+    Render {
+        html: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        title: Option<String>,
+    },
+    Navigate {
+        id: String,
+        url: String,
+    },
+    Back {
+        id: String,
+    },
+    Forward {
+        id: String,
+    },
+    Reload {
+        id: String,
+    },
+    Stop {
+        id: String,
+    },
+    Close {
+        id: String,
+    },
+    Activate {
+        id: String,
+    },
+    /// Search the page. Omit `forward` to start over after the text changes.
+    Find {
+        id: String,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        forward: Option<bool>,
+    },
+    /// Replies with the HTML of an offline preview tab.
+    Source {
+        id: String,
+    },
+    /// Replies with a base64 PNG of the visible page.
+    Capture {
+        id: String,
+    },
+    /// Capture a PNG and its matching key for this viewer only.
+    CaptureComparison {
+        id: String,
+    },
+    /// Stream this tab's frames to the sender, or stop streaming with `None`.
+    Watch {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        id: Option<String>,
+    },
+    /// Size a streamed tab's viewport to the viewer, in CSS pixels.
+    Viewport {
+        id: String,
+        width: u32,
+        height: u32,
+        scale: f64,
+        mobile: bool,
+    },
+    Mouse {
+        id: String,
+        action: MouseAction,
+        x: f64,
+        y: f64,
+        /// `none`, `left`, `middle` or `right`.
+        button: String,
+        /// Pressed buttons as a DOM `MouseEvent.buttons` bit mask.
+        buttons: u32,
+        click_count: u32,
+        /// Alt 1, Ctrl 2, Meta 4, Shift 8.
+        modifiers: u32,
+        delta_x: f64,
+        delta_y: f64,
+    },
+    Key {
+        id: String,
+        action: KeyAction,
+        key: String,
+        code: String,
+        key_code: u32,
+        modifiers: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        text: Option<String>,
+    },
+    /// Insert text at the focus, as a paste or IME commit does.
+    InsertText {
+        id: String,
+        text: String,
+    },
+}
+
+/// A numbered browser request. Comparison captures return [`BrowserEvent::Comparison`] on success.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserRequest {
+    pub id: u32,
+    pub command: BrowserCommand,
+}
+
+/// A private comparison result. The key covers the tab, page and visual viewport.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserShot {
+    pub data: String,
+    pub view: String,
+}
+
+/// A text message from the server on the browser WebSocket.
+///
+/// Streamed frames arrive as binary messages instead: a big-endian `u16` header
+/// length, a JSON [`FrameHeader`], then the JPEG bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum BrowserEvent {
+    Comparison {
+        id: u32,
+        shot: BrowserShot,
+    },
+    State {
+        state: BrowserState,
+    },
+    Reply {
+        id: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        value: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        error: Option<String>,
+    },
+}
+
+/// Describes the JPEG that follows it in a binary frame message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct FrameHeader {
+    pub id: String,
+    /// Viewport size in CSS pixels, for mapping pointer positions.
+    pub width: u32,
+    pub height: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn export_bindings_constants() {
+        let bindings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bindings");
+        std::fs::create_dir_all(&bindings).unwrap();
+        std::fs::write(
+            bindings.join("constants.ts"),
+            format!(
+                "// Generated by tuki-protocol. Do not edit by hand.\n\
+                 export const PROTOCOL_VERSION = {PROTOCOL_VERSION};\n\
+                 export const PHONE_PROTOCOL_VERSION = {PHONE_PROTOCOL_VERSION};\n\
+                 export const PROFILE_VENDOR = {PROFILE_VENDOR:?};\n\
+                 export const PROFILE_NAME = {PROFILE_NAME:?};\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn client_messages_use_a_type_tag() {
+        let prompt: ClientMessage =
+            serde_json::from_value(json!({ "type": "prompt", "text": "hi" }))
+                .expect("prompt should parse");
+        assert_eq!(prompt, ClientMessage::Prompt { text: "hi".into() });
+    }
+
+    #[test]
+    fn server_message_fields_are_camel_case() {
+        let ended = ServerMessage::TurnEnded {
+            stop_reason: "end_turn".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(ended).expect("message should serialize"),
+            json!({ "type": "turnEnded", "stopReason": "end_turn" })
+        );
+    }
+
+    #[test]
+    fn launch_event_matches_what_the_desktop_app_parses() {
+        assert_eq!(
+            serde_json::to_value(LaunchEvent::ChooseProject).expect("event should serialize"),
+            json!({ "event": "chooseProject" })
+        );
+        let event = LaunchEvent::Listening { port: 4321 };
+        assert_eq!(
+            serde_json::to_value(event).expect("event should serialize"),
+            json!({ "event": "listening", "port": 4321 })
+        );
+        let event = LaunchEvent::Standalone {
+            port: 4321,
+            profile: "example".into(),
+            attached: true,
+        };
+        assert_eq!(
+            serde_json::to_value(event).expect("event should serialize"),
+            json!({ "event": "standalone", "port": 4321, "profile":"example", "attached":true })
+        );
+    }
+}

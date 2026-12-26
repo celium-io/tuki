@@ -1,0 +1,425 @@
+layer: tool
+
+fileGroups:
+  # Both drivers use the Rust workspace and the client's locked dependencies.
+  quality-inputs:
+    - "Cargo.toml"
+    - "Cargo.lock"
+    - "rust-toolchain.toml"
+    - "apps/cli/Cargo.toml"
+    - "apps/cli/src/**/*"
+    - "apps/cli/tests/*.rs"
+    - "apps/server/build.rs"
+    - "apps/server/Cargo.toml"
+    - "apps/server/src/**/*"
+    - "apps/server/tests/**/*.rs"
+    - "apps/server/tests/*.ts"
+    - "apps/server/tests/proxy/*.ts"
+    - "apps/server/tests/integration/package.json"
+    - "libs/protocol/Cargo.toml"
+    - "libs/protocol/src/**/*"
+    - "libs/protocol/bindings/**/*"
+    - "apps/desktop/tests/package.json"
+    - "libs/testing/package.json"
+    - "e2e/package.json"
+    - "libs/client/package.json"
+    - "package.json"
+    - "pnpm-lock.yaml"
+    - "pnpm-workspace.yaml"
+
+  repository:
+    - ".github/actions/setup-quality/action.yml"
+    - ".github/actions/install-workspace/action.yml"
+    - ".github/workflows/quality.yml"
+    - ".github/workflows/nightly.yml"
+    - ".github/workflows/website.yml"
+    - ".github/workflows/docs.yml"
+    - ".github/pull_request_template.md"
+    - ".agents/skills/tuki-design/SKILL.md"
+    - ".agents/skills/tuki-docs/SKILL.md"
+    - ".agents/skills/tuki-client/SKILL.md"
+    - ".agents/skills/tuki-moon/SKILL.md"
+    - ".agents/skills/tuki-quality/SKILL.md"
+    - "e2e/conversations/transcript.spec.ts"
+    - "e2e/conversations/side-tabs.spec.ts"
+    - ".agents/skills/tuki-readme/SKILL.md"
+    - "AGENTS.md"
+    - "CLAUDE.md"
+    - "README.md"
+    - "DEVELOPMENT.md"
+    - "deny.toml"
+    - ".github/dependabot.yml"
+    - "moon.yml"
+    - "apps/*/README.md"
+    - "apps/*/moon.yml"
+    - "libs/*/README.md"
+    - "libs/*/moon.yml"
+    - ".github/ISSUE_TEMPLATE/*.yml"
+    - ".github/CODEOWNERS"
+    - "CONTRIBUTING.md"
+    - "LICENSE"
+    - "SECURITY.md"
+    - "GOVERNANCE.md"
+    - "CODE_OF_CONDUCT.md"
+    - "apps/mobile/tsconfig.json"
+    - "apps/server/tsconfig.json"
+    - "apps/web/tsconfig.json"
+    - "apps/website/tsconfig.json"
+    - "apps/docs/tsconfig.json"
+    - "apps/docs/sidebar.ts"
+    - ".github/quality/**/*.ts"
+    - "pnpm-lock.yaml"
+    - "pnpm-workspace.yaml"
+    - "package.json"
+    - "apps/*/package.json"
+    - "libs/*/package.json"
+    - "e2e/package.json"
+    - "e2e/tsconfig.json"
+    - "e2e/README.md"
+    - "libs/testing/moon.yml"
+    - "libs/testing/tsconfig.json"
+    - "libs/packaging/tsconfig.json"
+    - "apps/cli/tsconfig.json"
+    - "tsconfig.tools.json"
+    - "e2e/moon.yml"
+    - "apps/server/tests/integration/pairing/phone-history.test.ts"
+    - "libs/client/src/transport/transport.test.ts"
+    - "tsconfig.base.json"
+    - "libs/client/tsconfig.json"
+    - "apps/desktop/tsconfig.json"
+    - ".moon/toolchains.yml"
+    - ".moon/workspace.yml"
+    - ".moon/tasks/quality.yml"
+
+taskOptions:
+  cache: false
+
+tasks:
+  test-mutation-cache:
+    command: "node --test .github/quality/mutation-cache.test.ts"
+    toolchains: ["rust", "system"]
+    inputs: [".github/quality/mutation-cache.test.ts", ".github/quality/mutation-target.ts", "rust-toolchain.toml"]
+  check:
+    command: "node .github/quality/check.ts full"
+    toolchains: ["system"]
+    inputs: ["@group(quality-inputs)", "@group(repository)"]
+    options:
+      runInCI: false
+  check-affected:
+    command: "node .github/quality/check.ts affected"
+    toolchains: ["system"]
+    inputs: ["@group(quality-inputs)", "@group(repository)"]
+    options:
+      runInCI: false
+  clean:
+    command: "node .github/quality/clean.ts"
+    toolchains: ["system"]
+    inputs: [".github/quality/clean.ts", ".gitignore", "apps/**/.gitignore"]
+    options:
+      runInCI: false
+  coverage:
+    command: &check-coverage "node .github/quality/check-coverage.ts"
+    deps: ["desktop:coverage-ui", "~:coverage-server"]
+  # CI downloads both producers' reports before calling the same gate.
+  coverage-report:
+    command: *check-coverage
+    toolchains: ["system"]
+    inputs:
+      - ".github/quality/check-coverage.ts"
+      - ".github/quality/coverage.ts"
+  coverage-server:
+    command: "node .github/quality/measure-server.ts"
+    options:
+      outputStyle: stream
+    # These isolated targets rebuild workspace crates. Keep debug assertions
+    # and overflow checks, but omit debugger symbols as in the Quality workflow.
+    env: &check-build
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    deps: ["web:build"]
+    inputs:
+      - "@group(quality-inputs)"
+      - "apps/desktop/src/**/*"
+      - "apps/desktop/tests/*.test.ts"
+      - "apps/web/host.ts"
+      - "apps/web/start.ts"
+      - "apps/web/tests/*.test.ts"
+      - "apps/web/tests/integration/*.test.ts"
+      - "apps/mobile/tests/integration/*.test.ts"
+      - "libs/testing/*.test.ts"
+      - "e2e/fixtures/*.test.ts"
+      - "apps/cli/tests/*.ts"
+      - "apps/server/tests/prompt.ts"
+      - "apps/web/host.test.ts"
+      - "apps/server/tests/integration/*/*.test.ts"
+      - "apps/server/tests/integration/conversations/prompt-harness.ts"
+      - "apps/mobile/watch.ts"
+      - "e2e/playwright.config.ts"
+      - "e2e/run.ts"
+      - "libs/testing/phone-host.ts"
+      - "libs/testing/linked-hosts.ts"
+      - "apps/server/notifications/relay.ts"
+      - "libs/testing/paths.ts"
+      - "libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+      - "libs/testing/server-environment.ts"
+      - "libs/testing/peers/agent.ts"
+      - "libs/testing/peers/github.ts"
+      - "apps/desktop/tests/visuals.ts"
+      - "apps/desktop/tests/story-states.ts"
+      - "apps/desktop/tests/story-coverage.ts"
+      - "apps/desktop/tests/visuals/**/*.png"
+      - "@group(repository)"
+      - "apps/docs/src/content/docs/agents/tools.mdx"
+      - "apps/docs/src/content/docs/guides/workflows.mdx"
+      - "libs/client/src/**/*"
+  mutations:
+    command: "node .github/quality/run-mutations.ts"
+    options:
+      outputStyle: stream
+    env: *check-build
+    inputs:
+      - "@group(quality-inputs)"
+      - "apps/desktop/package.json"
+      - ".github/quality/**/*.ts"
+      - "apps/server/tests/integration/pairing/phones.test.ts"
+      - "apps/mobile/watch.ts"
+      - "apps/mobile/watch.test.ts"
+      - "apps/mobile/status.ts"
+      - "apps/server/tests/integration/pairing/phones-workspace.test.ts"
+      - "apps/server/tests/integration/pairing/hosts.test.ts"
+      - "apps/server/tests/integration/pairing/boards.test.ts"
+      - "apps/server/tests/integration/conversations/phrases.test.ts"
+      - "apps/server/tests/integration/workspace/home.test.ts"
+      - "libs/testing/phone-host.ts"
+      - "libs/testing/linked-hosts.ts"
+      - "apps/server/tests/integration/agents/agent-tools.test.ts"
+      - "apps/server/tests/integration/projects/project-context.test.ts"
+      - "apps/server/tests/integration/agents/context-unifier.test.ts"
+      - "apps/server/tests/integration/projects/projects.test.ts"
+      - "apps/server/tests/integration/projects/worktrees.test.ts"
+      - "apps/server/tests/integration/projects/github.test.ts"
+      - "apps/server/tests/integration/projects/code-checkpoints.test.ts"
+      - "apps/server/tests/integration/conversations/prompt.test.ts"
+      - "apps/server/tests/integration/conversations/prompt-recovery.test.ts"
+      - "apps/server/tests/integration/conversations/prompt-rewind.test.ts"
+      - "apps/server/tests/integration/conversations/prompt-harness.ts"
+      - "apps/server/tests/integration/conversations/predictions.test.ts"
+      - "apps/server/tests/integration/conversations/queue.test.ts"
+      - "apps/server/tests/integration/conversations/diff-comments.test.ts"
+      - "apps/server/tests/integration/conversations/steering.test.ts"
+      - "apps/server/tests/integration/agents/session-actions.test.ts"
+      - "apps/server/tests/integration/agents/session-options.test.ts"
+      - "apps/desktop/src/main/audio.ts"
+      - "apps/desktop/src/main/dictation.ts"
+      - "apps/desktop/src/main/dictation.test.ts"
+      - "apps/desktop/src/main/live-preview.ts"
+      - "apps/desktop/src/main/live-preview.test.ts"
+      - "apps/desktop/src/main/speech-engine.ts"
+      - "apps/desktop/src/main/speech-engine.test.ts"
+      - "libs/client/src/chat/codingScores.ts"
+      - "libs/client/src/workspace/diffProgress.ts"
+      - "libs/client/src/workspace/diffProgress.test.ts"
+      - "libs/client/src/chat/codingScores.test.ts"
+      - "libs/client/src/chat/planComments.ts"
+      - "libs/client/src/chat/planComments.test.ts"
+      - "libs/client/src/chat/modelChoices.ts"
+      - "libs/client/src/chat/publicCatalog.ts"
+      - "libs/client/src/chat/spokenWords.ts"
+      - "libs/client/src/chat/spokenWords.test.ts"
+      - "libs/client/src/chat/tidySpeech.ts"
+      - "libs/client/src/chat/tidySpeech.test.ts"
+      - "libs/client/src/chat/dictationKey.ts"
+      - "libs/client/src/chat/dictationKey.test.ts"
+      - "apps/desktop/src/main/speech-models.ts"
+      - "apps/desktop/src/main/speech-models.test.ts"
+      - "apps/desktop/tests/story-states.ts"
+      - "apps/desktop/tests/story-states.test.ts"
+      - "apps/server/tests/integration/agents/delegation.test.ts"
+      - "apps/server/tests/integration/agents/accounts.test.ts"
+      - "apps/server/tests/integration/workflows/workflows.test.ts"
+      - "libs/testing/paths.ts"
+      - "libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+      - "libs/testing/server-environment.ts"
+      - "libs/testing/peers/agent.ts"
+      - "libs/testing/peers/github.ts"
+      - "apps/web/host.ts"
+      - "apps/web/host.test.ts"
+      - "libs/client/src/automation/workflows/workflowDraft.ts"
+      - "libs/client/src/platform/session.ts"
+      - "libs/client/src/automation/workflows/workflowDraft.test.ts"
+      - "libs/client/src/whiteboard/sketches.ts"
+      - "libs/client/src/whiteboard/sketches.test.ts"
+      - "libs/client/src/host/{host,preferences}.ts"
+      - "libs/client/src/model/{activity,home,model}.ts"
+      - "libs/client/src/platform/preferences.ts"
+  verify:
+    deps:
+      - "~:verify-backend"
+      - "~:verify-frontend"
+      - "~:verify-integration"
+      - "server:typecheck"
+      - "docs:validate"
+      - "website:check"
+      - "website:build"
+      - "~:test-repository"
+      - "~:test-quality"
+      - "~:licenses-rust"
+      - "~:licenses-js"
+  licenses-rust:
+    command: "cargo deny --locked check licenses sources"
+    toolchains: ["system"]
+    inputs: ["deny.toml", "Cargo.toml", "Cargo.lock", "apps/cli/Cargo.toml", "apps/server/Cargo.toml", "libs/protocol/Cargo.toml"]
+  licenses-js:
+    command: "node .github/quality/licenses.ts"
+    toolchains: ["system"]
+    inputs:
+      - ".github/quality/licenses.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "apps/*/package.json"
+      - "libs/*/package.json"
+      - "e2e/package.json"
+  install-site-browser:
+    command: "node node_modules/@playwright/test/cli.js install --with-deps chromium"
+    inputs: ["pnpm-workspace.yaml", "package.json", "pnpm-lock.yaml"]
+    options:
+      runInCI: only
+  test-repository:
+    command: "node --test .github/quality/public-tree.test.ts .github/quality/provider-terms.test.ts .github/quality/repository/*.test.ts .github/quality/coverage-report.test.ts"
+    toolchains: ["system"]
+    inputs: ["@group(repository)", "apps/docs/src/content/docs/**/*.mdx"]
+    options:
+      shell: false
+  test-quality:
+    command: "node --test .github/quality/check.test.ts .github/quality/clean.test.ts .github/quality/mutation-target.test.ts .github/quality/plan.test.ts .github/quality/signoff.test.ts .github/quality/site-performance.test.ts .github/quality/nightly.test.ts .github/quality/licenses.test.ts .github/quality/boundaries.test.ts"
+    toolchains: ["system"]
+    inputs:
+      - "@group(quality-inputs)"
+      - ".github/quality/**/*"
+      - ".gitignore"
+      - "apps/**/.gitignore"
+      - ".moon/**/*.yml"
+      - "moon.yml"
+      - "e2e/moon.yml"
+      - "e2e/**/*.ts"
+      - "apps/desktop/tests/**/*.ts"
+      - "apps/*/moon.yml"
+      - "libs/*/moon.yml"
+      - "apps/*/package.json"
+      - "libs/*/package.json"
+      - "apps/desktop/src/**/*"
+      - "apps/{docs,website,mobile,web}/**/*.{astro,js,jsx,cjs,mjs,ts,tsx,cts,mts,rs}"
+      - "apps/{mobile,web}/index.html"
+      - "apps/server/notifications/**/*"
+      - "libs/client/src/**/*"
+      - "libs/{packaging,testing}/**/*.{astro,js,jsx,cjs,mjs,ts,tsx,cts,mts,rs}"
+      - "AGENTS.md"
+      - ".agents/skills/tuki-moon/SKILL.md"
+      - ".agents/skills/tuki-client/SKILL.md"
+  verify-backend:
+    # The group and the Git check need no JavaScript workspace dependencies.
+    toolchains: ["system"]
+    deps:
+      - "~:test-mutation-cache"
+      - "protocol:format"
+      - "protocol:lint"
+      - "protocol:test"
+      - "protocol:check-bindings"
+      - "cli:format"
+      - "cli:lint"
+      - "cli:test"
+      - "server:format"
+      - "server:lint"
+      - "server:test"
+      - "server:test-browser"
+      - "server:test-relay"
+  verify-frontend:
+    deps:
+      - "server:format-ts"
+      - "server:lint-ts"
+      - "cli:format-ts"
+      - "cli:lint-ts"
+      - "cli:typecheck"
+      - "packaging:format"
+      - "packaging:lint"
+      - "packaging:typecheck"
+      - "root:format"
+      - "root:lint"
+      - "root:typecheck"
+      - "testing:format"
+      - "testing:lint"
+      - "testing:typecheck"
+      - "e2e:format"
+      - "e2e:lint"
+      - "e2e:typecheck"
+      - "client:format"
+      - "client:lint"
+      - "client:typecheck"
+      - "web:format"
+      - "web:lint"
+      - "web:typecheck"
+      - "desktop:format"
+      - "desktop:lint"
+      - "desktop:typecheck"
+      - "mobile:format"
+      - "mobile:lint"
+      - "mobile:typecheck"
+      - "mobile:build"
+      - "desktop:test-storybook"
+  verify-integration:
+    deps:
+      - "client:test"
+      - "web:test"
+      - "web:test-startup"
+      - "cli:test-startup"
+      - "desktop:test"
+      - "desktop:test-startup"
+      - "testing:test"
+      - "e2e:test"
+      - "web:integration"
+      - "mobile:integration"
+      - "server:integration"
+      - "mobile:test"
+      - "e2e:run"
+  format:
+    command: prettier --check --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts
+    toolchains: [node]
+    inputs:
+      - ".github/quality/**/*.ts"
+      - ".agents/skills/tuki-docs/scripts/*.ts"
+      - "tsconfig.tools.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
+      - "/.gitignore"
+  lint:
+    command: oxlint --deny-warnings .github/quality .agents/skills/tuki-docs/scripts
+    toolchains: [node]
+    inputs:
+      - ".github/quality/**/*.ts"
+      - ".agents/skills/tuki-docs/scripts/*.ts"
+      - "tsconfig.tools.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
+      - "/.gitignore"
+  typecheck:
+    command: tsc --noEmit --project tsconfig.tools.json
+    toolchains: [node]
+    inputs:
+      - ".github/quality/**/*.ts"
+      - ".agents/skills/tuki-docs/scripts/*.ts"
+      - "tsconfig.tools.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
+      - "/.gitignore"
+      - "/tsconfig.base.json"
+      - "/apps/docs/sidebar.ts"
+      - "e2e/fixtures/scripted-workspace.ts"
+      - "e2e/fixtures/phone-browser.ts"
+      - "e2e/package.json"
+      - "libs/testing/paths.ts"
+      - "libs/testing/package.json"
+      - "apps/desktop/node_modules/electron/electron.d.ts"

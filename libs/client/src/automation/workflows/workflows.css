@@ -1,0 +1,89 @@
+.workflows :is(summary, .workflow-steps) {
+  font-size: 13px;
+}
+.workflows summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding-block: 5px;
+}
+.workflows summary:hover,
+.workflow-steps button:hover {
+  color: var(--accent);
+}
+.workflows .schedule-summary {
+  display: contents;
+}
+.workflows .schedule-summary > :is(strong, small) {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+.workflows .schedule-summary > details {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.workflows .schedule-state {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+@container (max-width:640px) {
+  .workflows .schedule-state {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+.workflows pre,
+.prefs .workflows .schedule-form .workflow-code {
+  padding: 12px;
+  background: var(--surface);
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workflows .schedule-form .workflow-review {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.prefs .workflows .workflow-review input {
+  width: auto;
+  accent-color: var(--accent);
+}
+.workflows .schedule-state strong {
+  text-transform: capitalize;
+}
+.workflow-history {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.workflow-steps {
+  margin: 0;
+  padding-left: 22px;
+}
+.workflow-steps li {
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.workflow-steps li::marker {
+  color: var(--muted);
+}
+.workflow-steps small {
+  margin-left: 5px;
+}
+.workflow-steps button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding-block: 6px;
+  margin-right: 18px;
+  color: var(--muted);
+}
+.workflow-steps svg {
+  width: 13px;
+  height: 13px;
+}
+.workflow-gate {
+  background: var(--surface);
+  border-left: 2px solid var(--accent);
+  padding: 12px;
+  margin-top: 10px;
+}

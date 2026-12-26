@@ -1,0 +1,348 @@
+import { useState } from "react";
+import { ArrowUpRight, CalendarClock, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import type { ScheduledTask, ScheduleSpec, WorkspaceCommand } from "@tuki/protocol";
+import { useAgents, useProviderName } from "../../agents/agents";
+import { dateLabel, defaultTiming, timingDescription, TimingFields } from "../timing/TimingFields";
+import type { Thread } from "../../model/model";
+import { useChats, useChatActions } from "../../chat/store";
+import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
+import "../automation.css";
+import { useHost } from "../../host/host";
+
+type EditorProps = {
+  task?: ScheduledTask;
+  root: string;
+  pending: boolean;
+  cancel: () => void;
+  save: (command: WorkspaceCommand) => void;
+};
+
+function Editor({ task, root, pending, cancel, save }: EditorProps) {
+  const preferredProvider = useProjectProvider();
+  const projectLabel = useProjectLabel();
+  const projects = useChats((s) => s.projects);
+  const agents = useAgents((s) => s.all);
+  const [spec, set] = useState<ScheduleSpec>(
+    () =>
+      task?.spec ?? {
+        root,
+        name: "",
+        prompt: "",
+        provider: preferredProvider(root),
+        timing: defaultTiming("weekly"),
+      },
+  );
+  const enabled = agents.filter((a) => a.enabled);
+  const valid =
+    spec.prompt.trim() &&
+    spec.name.trim() &&
+    enabled.some((a) => a.id === spec.provider) &&
+    (spec.timing.type !== "weekly" || spec.timing.days.length > 0);
+  return (
+    <form
+      className="schedule-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid && !pending)
+          save(
+            task
+              ? { type: "updateSchedule", id: task.id, revision: task.revision, spec }
+              : { type: "createSchedule", spec },
+          );
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          if (!pending) cancel();
+        }
+      }}
+    >
+      <h2>{task ? "Edit task" : "New scheduled task"}</h2>
+      <label>
+        Task name
+        <input
+          autoFocus
+          required
+          dir="auto"
+          maxLength={120}
+          value={spec.name}
+          placeholder="Review overnight changes"
+          onChange={(e) => set({ ...spec, name: e.target.value })}
+        />
+      </label>
+      <div className="schedule-pair">
+        <label>
+          Project
+          <select
+            disabled={!!task}
+            value={spec.root}
+            onChange={(e) =>
+              set({ ...spec, root: e.target.value, provider: preferredProvider(e.target.value) })
+            }
+          >
+            {projects.map((p) => (
+              <option key={p} value={p}>
+                {projectLabel(p)} — {p}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Agent
+          <select
+            value={spec.provider}
+            onChange={(e) => set({ ...spec, provider: e.target.value })}
+          >
+            {!enabled.some((a) => a.id === spec.provider) && (
+              <option disabled value={spec.provider}>
+                Choose an enabled agent
+              </option>
+            )}
+            {enabled.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Prompt
+        <textarea
+          dir="auto"
+          required
+          rows={4}
+          value={spec.prompt}
+          placeholder="What should the agent do on each run?"
+          onChange={(e) => set({ ...spec, prompt: e.target.value })}
+        />
+      </label>
+      <TimingFields value={spec.timing} onChange={(timing) => set({ ...spec, timing })} />
+      <p>
+        Each run starts a new thread with the agent’s usual permissions and may use account credits.
+        {task && !task.enabled ? " This task stays paused until you resume it." : ""}
+      </p>
+      <div className="schedule-buttons">
+        <button type="button" className="soft-btn" onClick={cancel} disabled={pending}>
+          Cancel
+        </button>
+        <button className="schedule-primary" disabled={!valid || pending}>
+          {task ? "Save changes" : "Create task"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function Schedules({
+  onClose,
+  request,
+}: {
+  onClose: () => void;
+  request?: (command: WorkspaceCommand) => Promise<void>;
+}) {
+  const host = useHost();
+  const { selectThread } = useChatActions();
+  const providerName = useProviderName();
+  const tasks = useChats((s) => s.schedules);
+  const threads = useChats((s) => s.threads);
+  const [edit, setEdit] = useState<ScheduledTask | "new">();
+  const [deleting, setDeleting] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const root = useDefaultProject();
+  const projectLabel = useProjectLabel();
+  const priorRuns = new Map<string, Thread[]>();
+  for (const thread of Object.values(threads)) {
+    if (!thread.scheduleId) continue;
+    const runs = priorRuns.get(thread.scheduleId) ?? [];
+    runs.push(thread);
+    priorRuns.set(thread.scheduleId, runs);
+  }
+  function openRun(id: string) {
+    onClose();
+    void selectThread(id);
+  }
+  function clear() {
+    setError("");
+    setDeleting(undefined);
+    setEdit(undefined);
+  }
+  async function submit(command: WorkspaceCommand) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await (request ?? host.platform.remote.request)(command);
+      clear();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  const sorted = tasks.toSorted(
+    (a, b) =>
+      (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) ||
+      a.spec.name.localeCompare(b.spec.name),
+  );
+  return (
+    <div className="schedules">
+      <div className="schedule-header">
+        <p>
+          Tasks run while the Tuki server is online. Missed runs are combined into one when it
+          returns.
+        </p>
+        {!edit && (
+          <button
+            className="schedule-primary"
+            disabled={!root || pending}
+            onClick={() => {
+              clear();
+              setEdit("new");
+            }}
+          >
+            <Plus />
+            New task
+          </button>
+        )}
+      </div>
+      {edit && root ? (
+        <Editor
+          key={edit === "new" ? "new" : edit.id}
+          root={root}
+          task={edit === "new" ? undefined : edit}
+          pending={pending}
+          cancel={clear}
+          save={submit}
+        />
+      ) : (
+        <>
+          <section aria-label="Scheduled tasks" className="schedule-list">
+            {!tasks.length && (
+              <div className="schedule-empty">
+                <CalendarClock />
+                <strong>No scheduled tasks yet</strong>
+                <p>Choose a project, a prompt and when to run it.</p>
+              </div>
+            )}
+            {sorted.map((task) => {
+              const { id, revision, enabled, spec } = task;
+              const last = task.lastThreadId ? threads[task.lastThreadId] : undefined;
+              const earlier = priorRuns.get(id)?.filter((run) => run.id !== last?.id);
+              const active = !!(last?.busy || last?.waiting);
+              const finished =
+                spec.timing.type === "once" &&
+                !enabled &&
+                !!task.lastRunAt &&
+                spec.timing.at <= Date.now();
+              return (
+                <article key={id} className="schedule-row">
+                  <div className="schedule-summary">
+                    <strong dir="auto">{spec.name}</strong>
+                    <small>
+                      <bdi title={spec.root}>{projectLabel(spec.root)}</bdi> ·{" "}
+                      <span>{providerName(spec.provider)}</span>
+                    </small>
+                    <p dir="auto">{spec.prompt}</p>
+                    <small>{timingDescription(spec.timing)}</small>
+                  </div>
+                  <div className="schedule-state">
+                    <span className={enabled ? "schedule-next" : undefined}>
+                      {task.nextRunAt
+                        ? "Next · " + dateLabel(task.nextRunAt)
+                        : finished
+                          ? "Finished"
+                          : "Paused"}
+                    </span>
+                    {last && (
+                      <button onClick={() => openRun(last.id)}>
+                        {last.waiting
+                          ? "Needs approval"
+                          : last.busy
+                            ? "Running"
+                            : "Last run · " +
+                              (last.scheduleStatus ?? dateLabel(task.lastRunAt!))}{" "}
+                        <ArrowUpRight />
+                      </button>
+                    )}
+                    {earlier && earlier.length > 0 && (
+                      <details>
+                        <summary>Earlier runs ({earlier.length})</summary>
+                        {earlier
+                          .sort(
+                            (a, b) =>
+                              (b.scheduleStartedAt ?? b.updated) -
+                              (a.scheduleStartedAt ?? a.updated),
+                          )
+                          .map((run) => (
+                            <button key={run.id} onClick={() => openRun(run.id)}>
+                              {dateLabel(run.scheduleStartedAt ?? run.updated)} ·{" "}
+                              {run.scheduleStatus}
+                              <ArrowUpRight />
+                            </button>
+                          ))}
+                      </details>
+                    )}
+                  </div>
+                  {deleting === revision ? (
+                    <div className="schedule-buttons">
+                      <span>Delete this schedule? Run history stays in chat.</span>
+                      <button disabled={pending} onClick={clear}>
+                        Cancel
+                      </button>
+                      <button
+                        disabled={pending}
+                        className="soft-btn"
+                        onClick={() => submit({ type: "deleteSchedule", id, revision })}
+                      >
+                        Confirm deletion
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="schedule-buttons">
+                      <button
+                        className="soft-btn"
+                        disabled={pending || active}
+                        onClick={() => submit({ type: "runSchedule", id, revision })}
+                      >
+                        <Play />
+                        Run now
+                      </button>
+                      {!finished && (
+                        <button
+                          disabled={pending}
+                          onClick={() =>
+                            submit({ type: "setScheduleEnabled", id, revision, enabled: !enabled })
+                          }
+                        >
+                          {enabled ? <Pause /> : <Play />}
+                          {enabled ? "Pause" : "Resume"}
+                        </button>
+                      )}
+                      <button
+                        disabled={pending}
+                        onClick={() => {
+                          clear();
+                          setEdit(task);
+                        }}
+                      >
+                        <Pencil />
+                        Edit
+                      </button>
+                      <button disabled={pending} onClick={() => setDeleting(revision)}>
+                        <Trash2 />
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}

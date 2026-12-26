@@ -1,0 +1,1144 @@
+pub(in crate::runtime) mod delegation;
+mod events;
+pub(in crate::runtime) mod history;
+mod lifecycle;
+pub(in crate::runtime) mod new_thread;
+mod search;
+pub(in crate::runtime) mod side_chat;
+use super::{
+    Arc, Composer, Data, Duration, Hub, LabFeature, PathBuf, Result, Store, Value, Viewer,
+    agent_tools, github, json, merge, mpsc, now, uuid,
+};
+use crate::storage::Operation::*;
+use crate::{WsParams, dispatch, next_event, next_tool_event, prepare};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use tuki_protocol::{ClientMessage, Prompt, PromptImage, ServerMessage, ThreadStatus};
+
+mod child_messages;
+mod continuation;
+mod metadata;
+use metadata::apply_metadata;
+mod handoff;
+mod next_model;
+pub(super) mod predictions;
+mod profile;
+mod queue;
+mod quota;
+mod requests;
+pub(super) use queue::move_file;
+mod submission;
+use crate::agent::submission::{Delivery, Pending, Receipt, Submission};
+use submission::Input;
+mod startup;
+mod task;
+mod work;
+pub(super) use task::State as TaskState;
+mod transcript;
+mod usage;
+
+const REOPEN_FOLDERS: &str =
+    "Reopen the folders in Session setup or remove them before connecting.";
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct ThreadMetadata {
+    pub id: String,
+    pub workspace: String,
+    pub provider: String,
+    #[serde(default)]
+    pub draft: String,
+    // This small placement list can move with edits without republishing file bytes.
+    #[serde(default, rename = "draftFiles", skip_serializing_if = "Vec::is_empty")]
+    pub draft_files: Vec<tuki_protocol::DraftFile>,
+    #[serde(default, rename = "projectWork", skip_serializing_if = "Vec::is_empty")]
+    pub(super) work: Vec<work::Item>,
+    #[serde(flatten)]
+    pub fields: Value,
+}
+#[derive(Serialize, Deserialize)]
+pub(super) struct Entry {
+    pub position: i64,
+    #[serde(skip)]
+    masked_remaining: usize,
+    #[serde(skip)]
+    child_masks: std::collections::HashMap<usize, usize>,
+    #[serde(
+        default,
+        rename = "delegatedRun",
+        skip_serializing_if = "Option::is_none"
+    )]
+    task: Option<task::Run>,
+    #[serde(flatten)]
+    pub fields: Value,
+    #[serde(skip)]
+    pub revision: u64,
+}
+#[derive(Serialize, Deserialize)]
+pub(super) struct PendingRequest {
+    #[serde(rename = "requestId")]
+    pub request_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(flatten)]
+    pub fields: Value,
+}
+#[derive(Serialize)]
+pub(super) struct ConversationState {
+    #[serde(rename = "nextModel", skip_serializing_if = "Option::is_none")]
+    pub next_model: Option<tuki_protocol::NextModel>,
+    #[serde(skip)]
+    applying: Option<(String, String)>,
+    #[serde(skip)]
+    pending_settings: usize,
+    #[serde(rename = "pendingModel", skip_serializing_if = "Option::is_none")]
+    pending_model: Option<String>,
+    #[serde(rename = "modelError", skip_serializing_if = "Option::is_none")]
+    pub(super) model_error: Option<&'static str>,
+    #[serde(skip)]
+    dispatch_after_save: bool,
+    // The current connection has reported its settings, even an empty list.
+    #[serde(skip)]
+    pub configured: bool,
+    pub options: Vec<tuki_protocol::ConfigOption>,
+    #[serde(skip)]
+    pub skills: Option<Vec<tuki_protocol::AdvertisedSkill>>,
+    #[serde(skip)]
+    pub suggestions: std::collections::HashMap<String, Prompt>,
+    #[serde(skip)]
+    pub prediction: predictions::Prediction,
+    // Nobody typed the message that started this turn.
+    #[serde(skip)]
+    pub automated_turn: bool,
+    #[serde(rename = "approvalRevision", skip_serializing_if = "Option::is_none")]
+    pub approval_revision: Option<String>,
+    #[serde(rename = "pendingMode", skip_serializing_if = "Option::is_none")]
+    pub pending_mode: Option<String>,
+    #[serde(skip)]
+    pub pending_providers: Option<String>,
+    #[serde(skip)]
+    pub pending_listing: Option<String>,
+    #[serde(skip)]
+    pub pending_session_changes: std::collections::HashSet<String>,
+    #[serde(rename = "workspaceTools", skip_serializing_if = "Option::is_none")]
+    pub workspace_tools: Option<tuki_protocol::WorkspaceTools>,
+    #[serde(skip)]
+    pub pending_workspace_tools: Option<tuki_protocol::WorkspaceTools>,
+    pub status: ThreadStatus,
+    pub permissions: Vec<PendingRequest>,
+    pub paused: bool,
+    #[serde(flatten)]
+    pub fields: Value,
+}
+impl ConversationState {
+    fn new(paused: bool) -> Self {
+        Self {
+            configured: false,
+            options: vec![],
+            next_model: None,
+            applying: None,
+            pending_settings: 0,
+            pending_model: None,
+            model_error: None,
+            dispatch_after_save: false,
+            skills: None,
+            suggestions: Default::default(),
+            prediction: Default::default(),
+            automated_turn: false,
+            approval_revision: None,
+            pending_mode: None,
+            pending_providers: None,
+            pending_listing: None,
+            pending_session_changes: Default::default(),
+            status: ThreadStatus::Idle,
+            workspace_tools: None,
+            pending_workspace_tools: None,
+            permissions: vec![],
+            paused,
+            fields: json!({"commands":[],"browserAccess":false}),
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+pub(super) struct Attachment {
+    #[serde(default = "uuid")]
+    pub id: String,
+    #[serde(flatten)]
+    pub image: PromptImage,
+}
+impl From<PromptImage> for Attachment {
+    fn from(image: PromptImage) -> Self {
+        Self { id: uuid(), image }
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct QueuedPrompt {
+    #[serde(default, rename = "queuedAt", skip_serializing_if = "Option::is_none")]
+    pub queued_at: Option<u64>,
+    #[serde(default, rename = "nextModel", skip_serializing_if = "Option::is_none")]
+    pub next_model: Option<tuki_protocol::NextModel>,
+    #[serde(default = "uuid")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(flatten)]
+    pub prompt: Prompt,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Outbox {
+    // Private receipts are persisted with the draft, never published to viewers.
+    #[serde(skip_serializing)]
+    plan_receipts: VecDeque<(String, String)>,
+    #[serde(skip_serializing)]
+    pub plan_revision: u32,
+    #[serde(skip_serializing)]
+    pub pending: Option<Pending>,
+    #[serde(skip_serializing)]
+    suggestion: Option<DraftSuggestion>,
+    pub queue: VecDeque<QueuedPrompt>,
+    pub images: Vec<Attachment>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stash: Vec<tuki_protocol::StashedPrompt>,
+}
+#[derive(Serialize, Deserialize)]
+struct DraftSuggestion {
+    #[serde(default = "uuid")]
+    id: String,
+    provider: String,
+    handoff: Option<i64>,
+    layout: Vec<Value>,
+}
+pub(super) struct Thread {
+    pub checkpoints: crate::runtime::Checkpoints,
+    pub processes: crate::host::Processes,
+    pub profile: profile::Recorder,
+    // Agent uploads belong to this live grant, never to a viewer's draft or SQLite.
+    pub uploads: Vec<Attachment>,
+    pub secret: Option<agent_tools::secrets::Secret>,
+    pub github_approval: Option<github::Approval>,
+    pub turn: u64,
+    steering: Option<crate::agent::steering::Offer>,
+    // Only live viewers compare this marker. Never replay alerts from storage.
+    pub completed_turn: Option<String>,
+    pub organization_revision: String,
+    pub wake_epoch: u64,
+    active_task: Option<String>,
+    pub task_revision: Option<String>,
+    has_receipts: bool,
+    // The foreground turn ended, but its provider still owns background work.
+    workflow_turn_end: Option<String>,
+    pub(super) release_after_run: bool,
+    pub(super) warm_until: Option<tokio::time::Instant>,
+    pub meta: ThreadMetadata,
+    pub chat: ConversationState,
+    pub entries: Vec<Entry>,
+    pub live: Option<mpsc::Sender<Input>>,
+    // Digest of the rules supplied to this connection, never the rules themselves.
+    pub(super) project_instructions: Option<[u8; 32]>,
+    retrying: bool,
+    resuming: bool,
+    pub(super) requested_model: Option<String>,
+    pub(super) pending_folder: Option<tuki_protocol::ProjectFolder>,
+    pub(super) board_binding: std::sync::Weak<()>,
+    pub(super) composer: Option<Composer>,
+    prompt_receipts: bool,
+    pub generation: u64,
+    pub outbox: Outbox,
+    pub outbox_revision: u64,
+    saved_outbox: Option<u64>,
+    pub transcript_revision: u64,
+    dirty: Vec<usize>,
+    replay: Vec<Value>,
+    replay_size: usize,
+}
+fn array(v: &mut Value) -> &mut Vec<Value> {
+    if !v.is_array() {
+        *v = json!([])
+    }
+    v.as_array_mut().expect("array initialized")
+}
+fn anchor(e: &Value, session: &Value) -> Value {
+    match e["type"].as_str() {
+        Some("tool") => json!(format!("tool:{}", e["id"].as_str().unwrap_or_default())),
+        Some("work") if e["kind"] == "tool" && e["owner"] == *session => {
+            json!(format!("tool:{}", e["id"].as_str().unwrap_or_default()))
+        }
+        Some("activity") if e["owner"].is_null() => e["id"].clone(),
+        Some(role @ ("user" | "agent" | "thought")) => e["messageId"]
+            .as_str()
+            .map(|id| json!(format!("{role}:{id}")))
+            .unwrap_or_default(),
+        _ => Value::Null,
+    }
+}
+fn session_plan(e: &Value) -> bool {
+    e["type"] == "plan"
+        || (e["type"] == "activity"
+            && e["owner"].is_null()
+            && e["id"].as_str().is_some_and(|id| id.starts_with("plan:")))
+}
+impl Thread {
+    pub(super) fn checkpoint(&self, id: &str) -> Option<(&Value, i64)> {
+        let point = self.chat.fields["cursors"]
+            .as_array()?
+            .iter()
+            .find(|c| c["cursorId"] == id)?;
+        let entry = self.entries[self.session_start()..]
+            .iter()
+            .find(|e| anchor(&e.fields, &self.meta.fields["sessionId"]) == point["anchor"])?;
+        Some((point, entry.position))
+    }
+    pub fn new(meta: Value, entries: Vec<Value>, outbox: Value) -> Result<Self> {
+        let outbox: Outbox = serde_json::from_value::<Option<Outbox>>(outbox)?.unwrap_or_default();
+        let mut thread = Self {
+            profile: Default::default(),
+            checkpoints: Default::default(),
+            processes: Default::default(),
+            uploads: Vec::new(),
+            secret: None,
+            github_approval: None,
+            turn: 0,
+            steering: None,
+            completed_turn: None,
+            organization_revision: uuid(),
+            wake_epoch: 0,
+            active_task: None,
+            task_revision: None,
+            has_receipts: false,
+            workflow_turn_end: None,
+            retrying: false,
+            resuming: false,
+            requested_model: None,
+            pending_folder: None,
+            board_binding: std::sync::Weak::new(),
+            composer: None,
+            prompt_receipts: false,
+            release_after_run: false,
+            warm_until: None,
+            meta: serde_json::from_value(meta)?,
+            chat: ConversationState::new(!outbox.queue.is_empty()),
+            entries: entries
+                .into_iter()
+                .map(serde_json::from_value)
+                .collect::<std::result::Result<_, _>>()?,
+            outbox,
+            outbox_revision: 0,
+            saved_outbox: None,
+            transcript_revision: 0,
+            live: None,
+            project_instructions: None,
+            generation: 0,
+            dirty: vec![],
+            replay: vec![],
+            replay_size: 0,
+        };
+        thread.expire_tasks();
+        thread.recover_work();
+        thread.has_receipts = thread.entries.iter().any(|e| e.task.is_some());
+        if thread.has_receipts || !thread.meta.work.is_empty() {
+            thread.task_revision = Some(uuid());
+        }
+        thread.recover_delivery();
+        Ok(thread)
+    }
+    pub(super) fn has_unsaved_entries(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+    pub fn busy(&self) -> bool {
+        self.applying_model()
+            || !self.chat.pending_session_changes.is_empty()
+            || (!matches!(self.chat.status, ThreadStatus::Idle | ThreadStatus::Ready)
+                && !self.can_abandon())
+    }
+    pub fn id(&self) -> String {
+        self.meta.id.clone()
+    }
+    pub fn outbox_mut(&mut self) -> &mut Outbox {
+        self.outbox_revision += 1;
+        &mut self.outbox
+    }
+    pub(super) fn saved_queue(&self) -> Value {
+        json!({
+            "id": self.meta.id,
+            "plan_receipts": self.outbox.plan_receipts,
+            "plan_revision": self.outbox.plan_revision,
+            "queue": self.outbox.queue,
+            "images": self.outbox.images,
+            "pending": self.outbox.pending,
+            "suggestion": self.outbox.suggestion,
+            "stash": self.outbox.stash,
+        })
+    }
+    pub(in crate::runtime) fn rename(&mut self, title: String) -> Result<()> {
+        if self.meta.fields["canTitle"] == true && self.chat.status == ThreadStatus::Ready {
+            self.send(ClientMessage::SetTitle {
+                title: title.clone(),
+            })?;
+        }
+        self.meta.fields["title"] = json!(title);
+        self.meta.fields["customTitle"] = json!(true);
+        Ok(())
+    }
+
+    pub(in crate::runtime) async fn change_provider(
+        &mut self,
+        hub: &Arc<Hub>,
+        provider: String,
+    ) -> Result<()> {
+        if self.has_history()
+            || !self.outbox.queue.is_empty()
+            || self.meta.fields["pendingSession"].is_object()
+            || self.busy()
+            || (self.meta.fields["sessionId"].is_string() && !self.can_abandon())
+        {
+            return Err("Start a new thread to change agent.".into());
+        }
+        let mut next = self.meta.clone();
+        if next.provider != provider {
+            // An advertised option ID belongs to the adapter that issued it.
+            if next.fields["setup"]["initial"].is_string() {
+                next.fields["setup"]["initial"] = Value::Null;
+            }
+            next.fields["setupRevision"] = json!(uuid());
+        }
+        next.provider = provider;
+        next.fields["pendingSession"] = Value::Null;
+        self.commit_settings(&hub.store, next).await?;
+        self.prepare_new(hub)
+    }
+
+    pub(in crate::runtime) fn stop(&mut self) -> Result<()> {
+        if !self.chat.pending_session_changes.is_empty()
+            && self.chat.status != ThreadStatus::Working
+        {
+            return Err("A session change is in progress.".into());
+        }
+        self.wake_epoch += 1;
+        self.secret = None;
+        if self.workflow_turn_end.is_some() {
+            self.finish_task(Err("cancelled"));
+            self.disconnect();
+            return Ok(());
+        }
+        if self.chat.status == ThreadStatus::Starting {
+            self.finish_task(Err("cancelled"));
+        }
+        self.chat.paused = !self.outbox.queue.is_empty();
+        if self.chat.status == ThreadStatus::Working {
+            self.send(ClientMessage::Cancel)?;
+            self.profile.stop();
+            self.meta.fields["running"] = json!(false);
+            self.chat.status = ThreadStatus::Stopping;
+            self.chat.permissions.retain(|p| p.owner.is_some());
+        } else if self.can_abandon() {
+            self.disconnect();
+        } else {
+            self.disconnect();
+            self.notice("Session disconnected.");
+        }
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn select_model(&mut self, hub: &Arc<Hub>, model: String) -> Result<()> {
+        if self.chat.status == ThreadStatus::Ready {
+            return self.set_option("model".into(), model);
+        }
+        if !matches!(
+            self.chat.status,
+            ThreadStatus::Idle | ThreadStatus::Starting
+        ) || !self.outbox.queue.is_empty()
+            || self.requested_model.is_some()
+            || self.resuming
+            || self.retrying
+        {
+            return Err("Wait for the provider to finish starting.".into());
+        }
+        self.connect(hub)?;
+        self.requested_model = Some(model);
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn set_option(
+        &mut self,
+        config_id: String,
+        value: String,
+    ) -> Result<()> {
+        if self.applying_model() {
+            return Err("Wait for the queued model change to finish.".into());
+        }
+        if self.chat.pending_model.is_some() {
+            return Err("Wait for the agent to confirm the model.".into());
+        }
+        if config_id == "model"
+            && (self.chat.status != ThreadStatus::Ready
+                || !self
+                    .chat
+                    .options
+                    .iter()
+                    .any(|o| o.id == "model" && o.choices.iter().any(|choice| choice.id == value)))
+        {
+            return Err("Choose an available model on an idle thread.".into());
+        }
+        let mode = (config_id == "mode").then(|| value.clone());
+        if mode.is_some() {
+            if self.chat.pending_mode.is_some() {
+                return Err("An approval mode change is pending.".into());
+            }
+            if self.chat.status != ThreadStatus::Ready
+                || !self
+                    .chat
+                    .options
+                    .iter()
+                    .any(|o| o.id == "mode" && o.choices.iter().any(|choice| choice.id == value))
+            {
+                return Err("Choose an available approval mode on an idle thread.".into());
+            }
+        }
+        let model = (config_id == "model").then(|| value.clone());
+        self.send(ClientMessage::SetConfig { config_id, value })?;
+        if let Some(model) = model {
+            self.invalidate_quota_choice();
+            self.chat.pending_model = Some(model);
+            self.chat.model_error = None;
+        }
+        self.chat.pending_settings += 1;
+        if mode.is_some() {
+            self.wake_epoch += 1;
+            // Block delegation from the moment we enqueue the command,
+            // until this generation confirms the requested mode.
+            self.chat.pending_mode = mode;
+        }
+        // Selected settings live on the adapter and would be lost on expiry.
+        self.warm_until = None;
+        Ok(())
+    }
+
+    pub(super) async fn set_setup(
+        &mut self,
+        store: &Store,
+        setup: Option<tuki_protocol::SessionSetup>,
+    ) -> Result<()> {
+        if self.live.is_some() && !self.can_abandon() {
+            return Err("Disconnect the agent before changing session setup.".into());
+        }
+        let mut next = self.meta.clone();
+        next.fields["setup"] = json!(setup);
+        next.fields["setupRevision"] = json!(uuid());
+        self.commit_settings(store, next).await
+    }
+
+    async fn commit_settings(&mut self, store: &Store, next: ThreadMetadata) -> Result<()> {
+        // A rejected write must preserve the old agent and the exact grants and
+        // revision the viewer reviewed, even across a later unrelated save.
+        // Choosing an agent alone must not publish a viewer's blank composer.
+        // Saving actual setup is an explicit edit, including in No Project.
+        if self.composer.is_none() || !next.fields["setup"].is_null() {
+            self.save_snapshot(store, json!(next), None, None, None)
+                .await?;
+        }
+        self.meta = next;
+        if self.live.is_some() {
+            self.disconnect();
+        }
+        Ok(())
+    }
+
+    pub fn disconnect(&mut self) {
+        self.processes = Default::default();
+        self.reconcile_work(true);
+        self.profile.finish(true);
+        self.github_approval = None;
+        self.requested_model = None;
+        self.uploads.clear();
+        self.secret = None;
+        self.interrupt_task("Agent disconnected.");
+        self.release_after_run = false;
+        if self.meta.fields["scheduleStatus"] == "running" {
+            self.meta.fields["scheduleStatus"] = json!("interrupted");
+        }
+        self.warm_until = None;
+        if self.preparing() {
+            Self::clear_prepared(&mut self.meta.fields);
+        }
+        self.live = None;
+        self.steering = None;
+        self.resuming = false;
+        self.project_instructions = None;
+        self.prompt_receipts = false;
+        self.retrying = false;
+        self.generation += 1;
+        self.chat = ConversationState::new(!self.outbox.queue.is_empty());
+        self.recover_delivery();
+        self.meta.fields["running"] = json!(false);
+        self.replay.clear();
+        self.replay_size = 0;
+    }
+    fn pending_user(&self) -> Option<&Entry> {
+        let pending = self.outbox.pending.as_ref()?;
+        self.entries
+            .iter()
+            .rev()
+            .find(|entry| entry.position == pending.position && entry.fields["type"] == "user")
+    }
+    fn recover_delivery(&mut self) {
+        if self.outbox.pending.is_none() {
+            return;
+        }
+        // An expired delegated run belongs to its originating agent. Never
+        // convert its lost acknowledgement into a viewer's retry authority.
+        let user_prompt = self
+            .pending_user()
+            .is_some_and(|e| e.fields["taskId"].is_null());
+        if user_prompt {
+            self.chat.fields["uncertainPrompt"] = json!(uuid());
+        } else {
+            self.outbox.pending = None;
+            self.saved_outbox = None;
+        }
+    }
+    fn next_position(&self) -> i64 {
+        self.entries.last().map_or(0, |e| e.position + 1)
+    }
+    fn next_entry(&self, mut e: Value) -> Entry {
+        e["threadId"] = json!(self.meta.id);
+        let position = self.next_position();
+        e["time"] = json!(now());
+        Entry {
+            position,
+            masked_remaining: 0,
+            child_masks: Default::default(),
+            task: None,
+            fields: e,
+            revision: 0,
+        }
+    }
+    pub fn add(&mut self, e: Value) {
+        if matches!(e["type"].as_str(), Some("user" | "agent")) {
+            self.clear_organization();
+            self.organization_revision = uuid();
+        }
+        self.dirty.push(self.entries.len());
+        self.entries.push(self.next_entry(e));
+    }
+    fn clear_interruption(&mut self) {
+        if let Some(fields) = self.meta.fields.as_object_mut() {
+            fields.remove("resumeId");
+            fields.remove("resumeSession");
+            fields.remove("quotaPause");
+        }
+    }
+    pub(super) fn mark_interrupted(&mut self) -> bool {
+        self.meta.fields["running"] = json!(false);
+        let eligible = self.meta.fields["sessionId"].is_string()
+            && self.meta.fields["archived"] != true
+            && self.meta.fields["scheduleStatus"].is_null()
+            && self.meta.fields["workflowRunId"].is_null()
+            && self.meta.fields["pendingSession"].is_null()
+            && self.outbox.pending.is_none()
+            && self
+                .entries
+                .iter()
+                .rev()
+                .find(|e| e.fields["type"] == "user")
+                .is_some_and(|e| e.fields["taskId"].is_null());
+        if eligible {
+            let id = uuid();
+            self.meta.fields["resumeId"] = json!(id);
+            self.meta.fields["resumeSession"] = self.meta.fields["sessionId"].clone();
+            self.add(json!({"type":"notice","resumeId":id,"text":"The server stopped during this turn."}));
+        } else {
+            self.notice(
+                "The server stopped during this turn. Check the workspace before retrying.",
+            );
+        }
+        eligible
+    }
+    pub(super) async fn resume_interrupted(&mut self, hub: &Arc<Hub>, id: &str) -> Result<()> {
+        if self.meta.fields["resumeId"] != id {
+            return Err("This turn is no longer available to resume.".into());
+        }
+        self.resume_saved(hub).await
+    }
+
+    async fn resume_saved(&mut self, hub: &Arc<Hub>) -> Result<()> {
+        if self.busy()
+            || self.direct_model_pending()
+            || self.resuming
+            || self.meta.fields["archived"] == true
+            || self.outbox.pending.is_some()
+            || self.meta.fields["pendingSession"].is_object()
+            || !self.meta.fields["sessionId"].is_string()
+            || self.meta.fields["sessionId"] != self.meta.fields["resumeSession"]
+        {
+            return Err("This turn is no longer available to resume.".into());
+        }
+        if self.live.is_some() {
+            return self.continue_turn(&hub.store).await;
+        }
+        self.connect(hub)?;
+        self.resuming = true;
+        Ok(())
+    }
+
+    pub fn notice(&mut self, text: &str) {
+        self.add(json!({"type":"notice","text":text}))
+    }
+    pub(super) fn require_owner(&self, connection: &Arc<()>) -> Result<()> {
+        if self
+            .composer
+            .as_ref()
+            .is_some_and(|owner| !owner.owned_by(&Arc::downgrade(connection)))
+        {
+            return Err("This draft belongs to another viewer.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn retain_composer(
+        &mut self,
+        store: &Store,
+        connection: &Arc<()>,
+    ) -> Result<()> {
+        self.require_owner(connection)?;
+        if self.composer.is_some() {
+            self.save_with_link(store, None, None).await?;
+        }
+        Ok(())
+    }
+    pub(super) async fn drain_after_rewind(&mut self, store: &Store) -> Result<()> {
+        // Truncate already saved the checkpoint. A paused or empty queue
+        // needs no further write, and only a new dispatch changes the outbox.
+        let Some(queued) = self
+            .outbox
+            .queue
+            .front()
+            .filter(|_| !self.chat.paused)
+            .cloned()
+        else {
+            return Ok(());
+        };
+        let previous = self.meta.clone();
+        let previous_len = self.entries.len();
+        if self.drain().is_err() {
+            self.disconnect();
+            self.notice("Rewind succeeded. Resume the queue to send your follow-up.");
+            return self.save(store).await;
+        }
+        // The checkpoint write already saved this queue. Model dispatch
+        // handles its own rollback and must not restore the front twice.
+        if std::mem::take(&mut self.chat.dispatch_after_save) {
+            self.dispatch_saved_queue(store).await;
+            return Ok(());
+        }
+        if self.chat.status == ThreadStatus::Working
+            && let Err(error) = self.save(store).await
+        {
+            // The adapter loop awaits this handler, so the queued command
+            // cannot have reached the agent yet. Returning the error stops
+            // that loop before it can read the abandoned command.
+            self.meta = previous;
+            self.entries.truncate(previous_len);
+            self.profile.reject();
+            self.dirty.retain(|&i| i < previous_len);
+            self.outbox_mut().queue.push_front(queued);
+            self.disconnect();
+            self.notice("Rewind succeeded, but the follow-up could not be saved. Resume the queue to try again.");
+            self.save(store).await?;
+            return Err(error);
+        }
+        Ok(())
+    }
+    pub async fn save(&mut self, store: &Store) -> Result<()> {
+        if self.composer.is_some()
+            && self.meta.draft.is_empty()
+            && self.outbox.queue.is_empty()
+            && self.outbox.images.is_empty()
+            && self.outbox.stash.is_empty()
+            && self.meta.fields["customTitle"] != true
+            && self.meta.fields["pinned"] != true
+            && self.meta.fields["githubLinks"]
+                .as_array()
+                .is_none_or(Vec::is_empty)
+            && !self.entries.iter().any(|e| e.fields["type"] == "user")
+        {
+            return Ok(());
+        }
+        let dispatch = std::mem::take(&mut self.chat.dispatch_after_save);
+        self.save_with_link(store, None, None).await?;
+        if dispatch {
+            self.dispatch_saved_queue(store).await;
+        }
+        Ok(())
+    }
+    async fn save_with_link(
+        &mut self,
+        store: &Store,
+        link: Option<&Entry>,
+        checkout_project: Option<&str>,
+    ) -> Result<()> {
+        self.save_snapshot(store, json!(self.meta), link, checkout_project, None)
+            .await
+    }
+    pub(super) async fn save_fork(&mut self, store: &Store, fork: &Thread) -> Result<()> {
+        // An empty parent and its folder are still private. Publish them only
+        // if SQLite can also insert the child that refers to them.
+        self.save_snapshot(store, json!(self.meta), None, None, Some(json!(fork.meta)))
+            .await
+    }
+    async fn save_snapshot(
+        &mut self,
+        store: &Store,
+        mut thread: Value,
+        link: Option<&Entry>,
+        checkout_project: Option<&str>,
+        fork: Option<Value>,
+    ) -> Result<()> {
+        if self.preparing() {
+            Self::clear_prepared(&mut thread);
+        }
+        let outbox = (self.saved_outbox != Some(self.outbox_revision)).then(|| self.saved_queue());
+        self.dirty.sort_unstable();
+        self.dirty.dedup();
+        let entries = self
+            .dirty
+            .iter()
+            .filter_map(|&i| self.entries.get(i))
+            .chain(link)
+            .map(|e| json!(e))
+            .collect();
+        let profile = self.profile.writes();
+        let op = if let Some(project_id) = checkout_project {
+            BindWorktree {
+                profile,
+                project_id: project_id.to_owned(),
+                preferences: None,
+                thread,
+                created: true,
+                outbox,
+                entries,
+            }
+        } else {
+            SaveConversation {
+                profile,
+                folder: self.pending_folder.clone(),
+                fork,
+                thread,
+                outbox,
+                entries,
+            }
+        };
+        let saved = store.run(op).await?;
+        let warn = self.profile.committed(saved != false);
+        self.pending_folder = None;
+        self.composer = None;
+        self.saved_outbox = Some(self.outbox_revision);
+        if !self.dirty.is_empty() {
+            self.transcript_revision += 1;
+        }
+        for &i in &self.dirty {
+            if let Some(e) = self.entries.get_mut(i) {
+                e.revision = self.transcript_revision;
+            }
+        }
+        self.dirty.clear();
+        if warn {
+            self.notice("Could not save activity timing. Tuki will retry on the next save.");
+        }
+        Ok(())
+    }
+    pub fn send(&self, value: ClientMessage) -> Result<()> {
+        self.enqueue(Input::Control(value))
+    }
+    pub(super) fn listed_session(&self, session_id: &str) -> Option<&Value> {
+        self.chat.fields["listing"]["sessions"]
+            .as_array()?
+            .iter()
+            .find(|row| row["sessionId"] == session_id)
+    }
+    pub(super) fn close_listing(&mut self) {
+        self.chat.pending_listing = None;
+        self.chat.fields["listing"] = Value::Null;
+        self.chat.fields["details"] = Value::Null;
+    }
+    pub(super) fn list_sessions(&mut self, cursor: Option<String>) -> Result<()> {
+        self.close_listing();
+        let request_id = uuid();
+        self.send(ClientMessage::ListSessions {
+            cursor,
+            request_id: Some(request_id.clone()),
+        })?;
+        self.chat.pending_listing = Some(request_id);
+        Ok(())
+    }
+    pub(in crate::runtime) fn manage_providers(
+        &mut self,
+        action: String,
+        data: Option<String>,
+    ) -> Result<()> {
+        // Invalidate the reviewed list and outstanding reads even if the agent's
+        // queue is full. Only the latest successful reply restores write access.
+        let request_id = uuid();
+        self.chat.pending_providers = Some(request_id.clone());
+        self.chat.fields["providersRevision"] = Value::Null;
+        self.send(ClientMessage::Providers {
+            action,
+            data,
+            request_id: Some(request_id),
+        })
+    }
+    fn enqueue(&self, value: Input) -> Result<()> {
+        self.live
+            .as_ref()
+            .ok_or("Connect the agent first.")?
+            .try_send(value)
+            .map_err(|_| "Agent is unavailable or busy.")?;
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn confirmed_model_label_is_bounded_masked_and_cleared_on_handoff() {
+        let store = Store::new(
+            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
+        );
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent","sessionId":"session"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        t.add(json!({"type":"user","text":"request"}));
+        for (resolved, expected) in [
+            ("Meadow 7.2".to_owned(), "Meadow 7.2".to_owned()),
+            (
+                format!("tuki_secret_{}", uuid()),
+                "[credential hidden]".to_owned(),
+            ),
+            ("x".repeat(300), "x".repeat(256)),
+        ] {
+            t.receive_json(&store,json!({"type":"config","options":[{"id":"model","name":"Model","value":"default","boolean":false,"choices":[{"id":"default","name":"Default (recommended)","resolvedModel":resolved}]}]})).await.unwrap();
+            assert_eq!(t.meta.fields["lastModel"], expected);
+        }
+        t.handoff(&store, "agent".into(), "other".into())
+            .await
+            .unwrap();
+        assert!(t.meta.fields["lastModel"].is_null());
+    }
+
+    #[test]
+    fn checkpoints_cannot_match_child_work_or_activity() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent","sessionId":"root"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        for (anchor, item) in [
+            (
+                "tool:build",
+                json!({"type":"work","owner":"root","kind":"tool","id":"build"}),
+            ),
+            ("compact:run", json!({"type":"activity","id":"compact:run"})),
+            ("message:run", json!({"type":"activity","id":"message:run"})),
+        ] {
+            let mut child = item.clone();
+            child["owner"] = json!("worker");
+            t.add(child);
+            t.chat.fields["cursors"] = json!([{"cursorId":"point","anchor":anchor}]);
+            assert!(t.checkpoint("point").is_none());
+            let root_position = t.next_position();
+            t.add(item);
+            assert_eq!(t.checkpoint("point").unwrap().1, root_position);
+        }
+    }
+    #[tokio::test]
+    async fn closed_or_failed_refresh_discards_late_pages_and_details() {
+        let store = Store::new(
+            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
+        );
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let (tx, _rx) = mpsc::channel(1);
+        t.live = Some(tx);
+        let details = json!({"type":"sessionDetails","sessionId":"saved","details":["old"]});
+        let page = json!({"type":"sessions","requestId":"prior","canLoad":true,"canResume":true,"canDelete":true,"canArchive":true,"canInspect":true,"sessions":[{"sessionId":"saved","directories":[],"archived":false}]});
+        for close in [true, false] {
+            t.chat.pending_listing = Some("prior".into());
+            t.chat.fields["listing"] = page.clone();
+            t.chat.fields["details"] = details.clone();
+            if close {
+                t.close_listing();
+            } else {
+                t.send(ClientMessage::Start).unwrap();
+                assert!(t.list_sessions(None).is_err());
+            }
+            t.receive_json(&store, page.clone()).await.unwrap();
+            t.receive_json(&store, details.clone()).await.unwrap();
+            assert!(t.chat.pending_listing.is_none());
+            assert!(t.chat.fields["listing"].is_null());
+            assert!(t.chat.fields["details"].is_null());
+        }
+    }
+    #[test]
+    fn failed_provider_dispatch_invalidates_prior_reads_and_reviews() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let (tx, _rx) = mpsc::channel(1);
+        t.live = Some(tx);
+        t.send(ClientMessage::Start).unwrap();
+        t.chat.pending_providers = Some("old".into());
+        t.chat.fields["providersRevision"] = json!("reviewed");
+        assert!(t.manage_providers("list".into(), None).is_err());
+        assert!(t.chat.fields["providersRevision"].is_null());
+        assert_ne!(t.chat.pending_providers.as_deref(), Some("old"));
+    }
+    #[tokio::test]
+    async fn stopping_a_quota_rejection_clears_the_receipt_without_recovery() {
+        let store = Store::new(
+            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
+        );
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent","sessionId":"session"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        t.add(json!({"type":"user","text":"request"}));
+        t.outbox.pending = Some(serde_json::from_value(json!({
+            "position":t.entries[0].position,"key":"pending","session":"session","digest":vec![0;32]
+        })).unwrap());
+        t.chat.status = ThreadStatus::Stopping;
+        t.receive_json(
+            &store,
+            json!({"type":"quotaExceeded","resetAt":null,"rejected":true}),
+        )
+        .await
+        .unwrap();
+        assert!(t.outbox.pending.is_none());
+        assert!(t.chat.fields["uncertainPrompt"].is_null());
+        assert!(t.meta.fields["quotaPause"].is_null());
+        assert_eq!(t.entries.last().unwrap().fields["text"], "Stopped");
+    }
+
+    #[tokio::test]
+    async fn disconnecting_an_import_does_not_count_as_a_local_turn() {
+        let store = Store::new(
+            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
+        );
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent","pendingSession":{"type":"import"}}),
+            vec![],
+            Value::Null,
+        ).unwrap();
+        for event in [
+            json!({"type":"sessionInfo","titleChanged":false,"timeChanged":true,"updatedAt":"2025-01-01T12:00:00Z"}),
+            json!({"type":"session","sessionId":"root","canFork":false,"canTitle":false,"canList":false,"resumed":false}),
+        ] {
+            t.receive_json(&store, event).await.unwrap();
+        }
+        t.disconnect();
+        t.save(&store).await.unwrap();
+        let saved = store.run(Threads).await.unwrap()[0].clone();
+        assert_eq!(saved["agentUpdatedAt"], "2025-01-01T12:00:00Z");
+        assert_eq!(saved["running"], false);
+        assert!(saved["hasLocalTurn"].is_null());
+    }
+
+    #[tokio::test]
+    async fn replay_and_live_updates_survive_storage_without_duplicate_usage_or_controls() {
+        let store = Store::new(
+            crate::storage::sqlite::Sqlite::open(std::path::Path::new(":memory:")).unwrap(),
+        );
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"agent","pendingSession":{"type":"import"}}),
+            vec![],
+            Value::Null,
+        ).unwrap();
+        let snapshot = json!({"type":"snapshot","contentChanged":true,"messageId":"m","role":"agent_message","images":[{"mimeType":"image/png","data":"AQ=="}],"text":""});
+        let usage = json!({"type":"usage","cumulative":{"totalTokens":70,"models":[{"model":"a","usage":{"totalTokens":70}}]}});
+        for m in [
+            snapshot.clone(),
+            usage.clone(),
+            json!({"type":"session","sessionId":"root","canFork":false,"canTitle":false,"canList":false,"resumed":false}),
+        ] {
+            t.receive_json(&store, m).await.unwrap();
+        }
+        assert_eq!(t.meta.fields["usage"]["totalTokens"], 70);
+        assert_eq!(t.entries[0].fields["images"][0]["data"], "AQ==");
+        t.save(&store).await.unwrap();
+        assert_eq!(store.run(Usage { start: 0 }).await.unwrap(), json!([]));
+        t.chat.status = ThreadStatus::Working;
+        for m in [
+            json!({"type":"usage","totalTokens":3}),
+            json!({"type":"usage","cumulative":{"totalTokens":80,"models":[{"model":"a","usage":{"totalTokens":80}}]}}),
+            json!({"type":"usage","totalTokens":10}),
+            json!({"type":"turnEnded","stopReason":"end_turn"}),
+            json!({"type":"sessionInfo","titleChanged":false,"timeChanged":true,"updatedAt":"2026-11-02T12:00:00Z"}),
+        ] {
+            t.receive_json(&store, m).await.unwrap();
+        }
+        assert_eq!(
+            store.run(Usage { start: 0 }).await.unwrap()[0]["totalTokens"],
+            10
+        );
+        for text in ["Hel", "Hello"] {
+            t.receive_json(&store,json!({"type":"work","owner":"root","kind":"terminal","id":"same","title":"Run","status":"running","attachments":[],"text":text,"cancellable":true})).await.unwrap();
+        }
+        assert_eq!(t.chat.fields["liveWork"].as_array().unwrap().len(), 1);
+        t.save(&store).await.unwrap();
+        let meta = store.run(Threads).await.unwrap()[0].clone();
+        let entries = store.run(Entries { id: t.id() }).await.unwrap();
+        let mut reopened =
+            Thread::new(meta, entries.as_array().unwrap().clone(), Value::Null).unwrap();
+        assert_eq!(reopened.meta.fields["hasLocalTurn"], true);
+        assert_eq!(reopened.meta.fields["usage"]["totalTokens"], 80);
+        assert_eq!(
+            reopened.meta.fields["usage"]["models"][0]["usage"]["totalTokens"],
+            80
+        );
+        assert_eq!(
+            reopened.meta.fields["agentUpdatedAt"],
+            "2026-11-02T12:00:00Z"
+        );
+        assert_eq!(reopened.entries.len(), 2);
+        assert_eq!(reopened.entries[1].fields["text"], "Hello");
+        assert!(reopened.chat.fields["liveWork"].is_null());
+        let mut replacement = snapshot;
+        replacement["images"] = json!([]);
+        reopened.content(replacement, false);
+        assert_eq!(reopened.entries.len(), 2);
+        assert_eq!(reopened.entries[0].fields["images"], json!([]));
+        reopened
+            .receive_json(
+                &store,
+                json!({"type":"sessionInfo","titleChanged":false,"timeChanged":true,"updatedAt":null}),
+            )
+            .await
+            .unwrap();
+        assert!(reopened.meta.fields["agentUpdatedAt"].is_null());
+        reopened
+            .receive_json(
+                &store,
+                json!({"type":"usage","cumulative":{"totalTokens":90}}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reopened.meta.fields["usage"]["totalTokens"], 90);
+        assert!(reopened.meta.fields["usage"]["models"].is_null());
+        reopened
+            .receive_json(&store, json!({"type":"usage","clearCumulative":true}))
+            .await
+            .unwrap();
+        assert!(reopened.meta.fields["usage"]["totalTokens"].is_null());
+    }
+}

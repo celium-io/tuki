@@ -1,0 +1,492 @@
+//! Both viewer commands and agent tools edit the current host preferences.
+use super::{
+    Data, PauseAutomations, Result, SavePreferences, Store, UnregisterProject, Value, agent_tools,
+    json, merge, predictions, uuid, workflows,
+};
+use tuki_protocol::{HomePlacement, PreferencePatch, PromptSuggestions};
+
+/// Never send conversation excerpts to a different account after removal or restore.
+pub(super) fn disable_missing_suggestions(prefs: &mut Value, gone: impl Fn(&str) -> bool) {
+    if let PromptSuggestions::Model { provider, .. } = predictions::choice(prefs)
+        && gone(&provider)
+    {
+        prefs["promptSuggestions"] = json!(PromptSuggestions::Off);
+    }
+}
+
+const DEFAULT_THEME: &str = "tuki";
+const LEGACY_THEME: &str = "laser";
+pub(super) const BUILT_INS: [&str; 3] = [DEFAULT_THEME, "light", "system"];
+
+#[derive(Clone, Copy)]
+pub(super) enum LabFeature {
+    Workflows,
+    ScheduledTasks,
+    Contexts,
+    ThreadProfiler,
+    PinnedPhrases,
+    Home,
+}
+
+impl LabFeature {
+    fn setting(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Workflows => ("labWorkflows", "Workflows"),
+            Self::ScheduledTasks => ("labScheduledTasks", "Scheduled tasks"),
+            Self::Contexts => ("labContexts", "Contexts"),
+            Self::ThreadProfiler => ("labThreadProfiler", "Thread profiler"),
+            Self::PinnedPhrases => ("labPinnedPhrases", "Pinned phrases"),
+            Self::Home => ("labHome", "Home"),
+        }
+    }
+}
+
+pub(super) fn defaults() -> Value {
+    json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},
+        "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,
+        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labThreadProfiler":false,
+        "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
+}
+
+pub(super) fn normalize_theme_id(id: &mut String) -> bool {
+    if id == LEGACY_THEME {
+        *id = DEFAULT_THEME.into();
+        return true;
+    }
+    false
+}
+
+// Migrate before adding defaults. An explicit "tuki" could select a custom
+// palette, while an omitted theme and the old built-in both select the default.
+pub(crate) fn migrate_theme(prefs: &mut Value) -> bool {
+    let mut changed = false;
+    for id in [DEFAULT_THEME, LEGACY_THEME] {
+        let selected = id == DEFAULT_THEME && prefs["theme"] == id;
+        let Some(themes) = prefs.get_mut("customThemes").and_then(Value::as_object_mut) else {
+            break;
+        };
+        let Some(palette) = themes.remove(id) else {
+            continue;
+        };
+        let mut name = String::from("tuki-custom");
+        let mut suffix = 2;
+        while themes.contains_key(&name) {
+            name = format!("tuki-custom-{suffix}");
+            suffix += 1;
+        }
+        themes.insert(name.clone(), palette);
+        if selected {
+            prefs["theme"] = Value::String(name);
+        }
+        changed = true;
+    }
+    if let Some(Value::String(id)) = prefs.get_mut("theme") {
+        changed |= normalize_theme_id(id);
+    }
+    changed
+}
+
+pub(super) fn loaded(value: &Value) -> Value {
+    let mut prefs = defaults();
+    merge(&mut prefs, value);
+    // Older profiles may omit these maps. Never index a malformed scalar as a map.
+    for key in [
+        "overrides",
+        "projectTitles",
+        "projectIcons",
+        "customThemes",
+        "projectActions",
+        "trackedRepositories",
+    ] {
+        if !prefs[key].is_object() {
+            prefs[key] = json!({});
+        }
+    }
+    prefs["promptSuggestions"] = json!(predictions::choice(&prefs));
+    // Saved separately from the defaults so a reset keeps the user's phrases.
+    if !prefs["pinnedPhrases"].is_array() {
+        prefs["pinnedPhrases"] = json!([]);
+    }
+    prefs
+}
+
+pub(super) fn check_home(layout: &[HomePlacement]) -> Result<()> {
+    for (i, placed) in layout.iter().enumerate() {
+        if layout[..i].iter().any(|p| p.section == placed.section) {
+            return Err("Place each Home section once.".into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_theme(prefs: &Value, id: &str) -> Result<()> {
+    if BUILT_INS.contains(&id) || prefs["customThemes"][id].is_object() {
+        Ok(())
+    } else {
+        Err("Choose a saved theme or supply colors to create one.".into())
+    }
+}
+
+pub(super) fn apply_override(
+    prefs: &mut Value,
+    key: &str,
+    root: &str,
+    change: Option<Option<String>>,
+) {
+    match change {
+        Some(Some(value)) => prefs[key][root] = json!(value),
+        Some(None) => {
+            if let Some(map) = prefs[key].as_object_mut() {
+                map.remove(root);
+            }
+        }
+        None => {}
+    }
+}
+
+impl Data {
+    pub(super) fn lab_enabled(&self, feature: LabFeature) -> bool {
+        self.preferences[feature.setting().0] == true
+    }
+
+    pub(super) fn require_lab(&self, feature: LabFeature) -> Result<()> {
+        if !self.lab_enabled(feature) {
+            return Err(format!("Turn on {} in Settings → Lab.", feature.setting().1).into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn load_preferences(
+        &mut self,
+        store: &Store,
+        threads: &[Value],
+    ) -> Result<()> {
+        // Only pre-Lab profiles can inherit an opt-in. Persist it once so that
+        // resolving the last approval doesn't hide the feature on next launch.
+        let legacy_workflows = self.preferences.get("labWorkflows").is_none()
+            && self
+                .workflows
+                .values()
+                .any(|flow| flow.enabled || workflows::active(flow));
+        // A one-shot is disabled as soon as it's claimed. Its thread can still
+        // be waiting for a decision when the previous version exits.
+        let legacy_tasks = self.preferences.get("labScheduledTasks").is_none()
+            && (self.schedules.values().any(|task| task.enabled)
+                || threads.iter().any(|thread| {
+                    thread["scheduleStatus"] == "running"
+                        && thread["scheduleId"]
+                            .as_str()
+                            .and_then(|id| self.schedules.get(id))
+                            .and_then(|task| task.last_thread_id.as_deref())
+                            .is_some_and(|id| thread["id"] == id)
+                }));
+        let mut saved = std::mem::take(&mut self.preferences);
+        let theme_changed = migrate_theme(&mut saved);
+        self.preferences = loaded(&saved);
+        if legacy_workflows || legacy_tasks {
+            if legacy_workflows {
+                self.preferences["labWorkflows"] = json!(true);
+            }
+            if legacy_tasks {
+                self.preferences["labScheduledTasks"] = json!(true);
+            }
+            saved = self.preferences.clone();
+        }
+        if legacy_workflows || legacy_tasks || theme_changed {
+            store.run(SavePreferences { value: saved }).await?;
+        }
+        Ok(())
+    }
+
+    // Only explicit viewer creation applies these defaults. Reopening a saved
+    // thread, handing off and starting unattended work never restore a grant.
+    pub(super) fn apply_new_chat_access(&mut self, id: &str) -> Result<()> {
+        let browser = self.preferences["defaultBrowserAccess"] == true;
+        let workspace = self.preferences["defaultWorkspaceTools"] == true;
+        let chat = &mut self.thread(id)?.chat;
+        chat.fields["browserAccess"] = json!(browser);
+        chat.pending_workspace_tools = Some(tuki_protocol::WorkspaceTools {
+            revision: uuid(),
+            enabled: workspace,
+        });
+        Ok(())
+    }
+
+    pub(super) fn owns_other_folders(&self, root: &str) -> bool {
+        self.folder(root).is_some_and(|folder| {
+            folder.primary
+                && self
+                    .folders
+                    .iter()
+                    .any(|other| other.id == folder.id && other.root != root)
+        })
+    }
+
+    pub(super) async fn unregister_project(
+        &mut self,
+        store: &Store,
+        root: &str,
+        managed: bool,
+    ) -> Result<()> {
+        if self.owns_other_folders(root) {
+            return Err("Remove linked folders and worktrees before removing this project.".into());
+        }
+        let mut preferences = self.preferences.clone();
+        for key in [
+            "projectTitles",
+            "projectIcons",
+            "overrides",
+            "projectActions",
+            "trackedRepositories",
+        ] {
+            apply_override(&mut preferences, key, root, Some(None));
+        }
+        if let Some(groups) = preferences["trackedRepositories"].as_object_mut() {
+            for group in groups.values_mut().filter_map(Value::as_array_mut) {
+                group.retain(|repo| repo["path"] != root);
+            }
+        }
+        store
+            .run(UnregisterProject {
+                root: root.into(),
+                preferences: preferences.clone(),
+                managed,
+            })
+            .await?;
+        self.preferences = preferences;
+        self.action_reviews.remove(root);
+        self.projects.retain(|r| r != root);
+        self.folders.retain(|folder| folder.root != root);
+        self.resource_revision = uuid();
+        self.managed_worktrees.remove(root);
+        Ok(())
+    }
+
+    pub(super) fn patched_preferences(&self, mut changes: PreferencePatch) -> Result<Value> {
+        if let Some(theme) = &mut changes.theme {
+            normalize_theme_id(theme);
+            check_theme(&self.preferences, theme)?;
+        }
+        if let Some(provider) = &changes.provider {
+            agent_tools::validate_provider(self, provider)?;
+        }
+        if changes.font_size.is_some_and(|n| !(12..=22).contains(&n))
+            || changes
+                .send_key
+                .as_deref()
+                .is_some_and(|s| !matches!(s, "enter" | "mod-enter"))
+        {
+            return Err("Invalid font size or send shortcut.".into());
+        }
+        if let Some(choice) = &changes.prompt_suggestions {
+            predictions::check_choice(self, choice)?;
+        }
+        if let Some(layout) = &changes.home_layout {
+            self.require_lab(LabFeature::Home)?;
+            check_home(layout)?;
+        }
+        let patch = serde_json::to_value(changes)?;
+        if patch == json!({}) {
+            return Err("Specify a setting to change.".into());
+        }
+        let mut prefs = self.preferences.clone();
+        merge(&mut prefs, &patch);
+        Ok(prefs)
+    }
+
+    pub(super) fn patched_project_preferences(
+        &self,
+        root: &str,
+        mut title: Option<Option<String>>,
+        mut icon: Option<Option<String>>,
+        provider: Option<Option<String>>,
+    ) -> Result<Value> {
+        self.check_project(root)?;
+        if title.is_none() && icon.is_none() && provider.is_none() {
+            return Err("Specify a project setting to change.".into());
+        }
+        for (change, limit) in [(&mut title, 100), (&mut icon, 4)] {
+            if let Some(Some(value)) = change {
+                if value.trim().is_empty() || value.chars().any(char::is_control) {
+                    return Err("Choose a nonempty, single-line project label.".into());
+                }
+                if value.chars().count() > limit {
+                    return Err(format!("Use at most {limit} characters.").into());
+                }
+                *value = value.trim().to_owned();
+            }
+        }
+        if let Some(Some(id)) = &provider {
+            agent_tools::validate_provider(self, id)?;
+        }
+        let mut prefs = self.preferences.clone();
+        apply_override(&mut prefs, "projectTitles", root, title);
+        apply_override(&mut prefs, "projectIcons", root, icon);
+        apply_override(&mut prefs, "overrides", root, provider);
+        Ok(prefs)
+    }
+
+    pub(super) async fn change_project_provider(
+        &mut self,
+        store: &Store,
+        root: String,
+        provider: Option<String>,
+    ) -> Result<()> {
+        let prefs = self.patched_project_preferences(&root, None, None, Some(provider))?;
+        self.save_preferences(store, prefs).await
+    }
+
+    pub(super) async fn save_preferences(&mut self, store: &Store, value: Value) -> Result<()> {
+        if self.preferences == value {
+            return Ok(());
+        }
+        let mut flows = Vec::new();
+        let mut tasks = Vec::new();
+        if self.lab_enabled(LabFeature::Workflows) && value["labWorkflows"] != true {
+            if self.workflows.values().any(workflows::active) {
+                return Err(
+                    "Finish or cancel active workflows before turning off Workflows.".into(),
+                );
+            }
+            for flow in self.workflows.values().filter(|flow| flow.enabled) {
+                let mut paused = flow.clone();
+                paused.enabled = false;
+                paused.next_run_at = None;
+                paused.revision = uuid();
+                flows.push(paused);
+            }
+        }
+        if self.lab_enabled(LabFeature::ScheduledTasks) && value["labScheduledTasks"] != true {
+            for task in self.schedules.values().filter(|task| task.enabled) {
+                let mut paused = task.clone();
+                paused.enabled = false;
+                paused.next_run_at = None;
+                paused.revision = uuid();
+                tasks.push(paused);
+            }
+        }
+        // No catch-up after opting back in. Commit the pauses and the switches
+        // together before publishing either to viewers or the scheduler.
+        if flows.is_empty() && tasks.is_empty() {
+            store
+                .run(SavePreferences {
+                    value: value.clone(),
+                })
+                .await?;
+        } else {
+            store
+                .run(PauseAutomations {
+                    preferences: value.clone(),
+                    schedules: tasks.iter().map(|task| json!(task)).collect(),
+                    workflows: flows.iter().map(|flow| json!(flow)).collect(),
+                })
+                .await?;
+            for flow in flows {
+                self.workflows.insert(flow.id.clone(), flow);
+            }
+            for task in tasks {
+                self.schedules.insert(task.id.clone(), task);
+            }
+        }
+        self.apply_preferences(value);
+        Ok(())
+    }
+
+    pub(super) fn apply_preferences(&mut self, value: Value) {
+        let suggestions = predictions::choice(&value) != predictions::choice(&self.preferences);
+        self.preferences = value;
+        if suggestions {
+            self.reset_suggestions();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::Preferences;
+    use crate::storage::sqlite::Sqlite;
+
+    #[tokio::test]
+    async fn theme_upgrade_updates_only_existing_profiles() -> Result<()> {
+        let store = Store::new(Sqlite::open(std::path::Path::new(":memory:"))?);
+        let mut data = Data::default();
+        data.load_preferences(&store, &[]).await?;
+        assert!(store.run(Preferences).await?.is_null());
+        assert_eq!(data.preferences["theme"], "tuki");
+
+        data.preferences = json!({"theme":"laser","fontSize":20});
+        data.load_preferences(&store, &[]).await?;
+        assert_eq!(data.preferences["theme"], "tuki");
+        assert_eq!(
+            store.run(Preferences).await?,
+            json!({"theme":"tuki","fontSize":20})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn theme_upgrade_preserves_unselected_palettes_without_shadowing_the_default() {
+        let mut prefs = json!({"customThemes":{
+            "tuki":{"appearance":"light"},"laser":{"appearance":"dark"}
+        }});
+        assert!(migrate_theme(&mut prefs));
+        assert_eq!(loaded(&prefs)["theme"], "tuki");
+        assert_eq!(
+            prefs,
+            json!({"customThemes":{
+                "tuki-custom":{"appearance":"light"},"tuki-custom-2":{"appearance":"dark"}
+            }})
+        );
+        assert!(!migrate_theme(&mut prefs));
+    }
+
+    #[tokio::test]
+    async fn theme_upgrade_keeps_a_selected_custom_palette_at_the_first_free_name() -> Result<()> {
+        let store = Store::new(Sqlite::open(std::path::Path::new(":memory:"))?);
+        let original = json!({"appearance":"dark","colors":{"accent":"#123abc"}});
+        let neighbor = json!({"appearance":"light","colors":{"accent":"#456def"}});
+        let prior = json!({
+            "theme":"tuki","fontSize":18,"labContexts":true,
+            "customThemes":{"tuki":original,"tuki-custom":neighbor,"tuki-custom-3":neighbor}
+        });
+        store.run(SavePreferences { value: prior }).await?;
+        let mut data = Data {
+            preferences: store.run(Preferences).await?,
+            ..Data::default()
+        };
+        data.load_preferences(&store, &[]).await?;
+        let saved = store.run(Preferences).await?;
+        assert_eq!(saved["theme"], "tuki-custom-2");
+        assert_eq!(
+            saved["customThemes"],
+            json!({"tuki-custom":neighbor,"tuki-custom-2":original,"tuki-custom-3":neighbor})
+        );
+        assert_eq!(saved["fontSize"], 18);
+        assert_eq!(saved["labContexts"], true);
+        assert!(saved.get("labWorkflows").is_none());
+        assert!(saved.get("labScheduledTasks").is_none());
+        assert_eq!(data.preferences["theme"], "tuki-custom-2");
+        let first_load = data.preferences.clone();
+        data.preferences = saved.clone();
+        data.load_preferences(&store, &[]).await?;
+        assert_eq!(data.preferences, first_load);
+        assert_eq!(store.run(Preferences).await?, saved);
+
+        for (theme, expected) in [
+            ("laser", "tuki"),
+            ("tuki", "tuki"),
+            ("tuki-custom", "tuki-custom"),
+        ] {
+            let changes = serde_json::from_value(json!({"theme":theme}))?;
+            let patched = data.patched_preferences(changes)?;
+            assert_eq!(patched["theme"], expected);
+            assert_eq!(patched["customThemes"], saved["customThemes"]);
+        }
+        assert!(
+            data.patched_preferences(serde_json::from_value(json!({"theme":"unknown"}))?)
+                .is_err()
+        );
+        Ok(())
+    }
+}

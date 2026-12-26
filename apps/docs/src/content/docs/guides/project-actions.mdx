@@ -1,0 +1,72 @@
+---
+title: "Project actions"
+description: "Save a command as a button, review shared scripts or work with several Git repositories in one thread."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Use the desktop app or a local browser on the host. **Project actions** is unavailable in a [paired workspace](/guides/headless#pair-a-device), even with terminal access.
+
+In a [named project](/guides/projects), open **Project actions** (the play icon) above a main conversation. In a narrow pane, choose **Tools → Project actions**. You can also find it with **Ctrl+K**.
+
+1. Choose **Add local action**. Try `check` for **Action ID**, `Check` for **Button label** and `echo trail-ready` for **Command**. Select **Save action**.
+2. Check the folder, command and any scripts it calls. **Trust command** allows Tuki to run the command with your host account’s permissions. Keep secrets out of commands.
+3. Choose **Run Check**. Look for `trail-ready` and exit code `0` in the **Check** [terminal](/guides/terminal).
+
+<GuideShot src="/images/project-actions.png" width={1312} height={1136} alt="Review the folder and command before enabling Run Check. The tuki.json label marks a shared action." />
+
+**Revoke trust** blocks future runs. Open **Terminal** in the right panel and choose **Kill terminal** to stop a running command. Hiding the panel keeps the command running. Refresh and review again after editing actions, switching branches, making a commit or restarting the server. Check for edits to scripts and dependencies yourself.
+
+You can also [run a trusted action from a workflow](/guides/workflows#run-a-project-action). A workflow uses the action ID in its own project and records the exit code. Check which automatic triggers could run the command before trusting it.
+
+<details>
+<summary>Share buttons with your team</summary>
+
+Delete the local `check` action first. Add this `tuki.json` at the project root, then choose **Refresh project actions**.
+
+```json
+{
+  "actions": [
+    { "id": "check", "label": "Check", "command": "echo trail-ready" }
+  ]
+}
+```
+
+Commit the file to share it. Each server needs its own review. [Backups](/guides/backups) leave out local actions, trust and tracked repository groups.
+
+If a shared ID matches a local one, choose **Delete** beside the **Local** action or change the shared ID in `tuki.json` and refresh. Review the remaining commands before trusting them again.
+
+Use a regular file up to 64 KiB and up to 32 actions across both sources. Each ID must be unique and can use up to 64 ASCII letters, digits, underscores or dashes. Keep labels and commands to one line each, up to 80 and 4,096 UTF-8 bytes respectively.
+
+</details>
+
+<details>
+<summary>Open a development server preview</summary>
+
+Enter your server command in **Command**. Set **Optional preview** to its address, for example `http://localhost:3000`. In a shared action, add `"preview": "http://localhost:3000"`.
+
+Check that the port is free. Tuki waits up to a minute for a connection before opening a [browser tab](/guides/browser). If your app uses another port, open the address in the terminal output. Use a loopback HTTP or HTTPS address with an explicit non-default port and no credentials, query or fragment.
+
+</details>
+
+## Set up or clean up a worktree
+
+Choose **Setup** or **Cleanup** under **Worktree hook**. For a shared action, add `"hook": "setup"` or `"hook": "cleanup"`.
+
+- When you create a [worktree](/guides/worktrees), Tuki offers setup commands from the new checkout and copies local hook definitions from the source. Review and run a command or choose **Skip setup**.
+- Before removal, choose **Review cleanup hooks**. Check the folder and command. Tuki blocks removal while an action runs in the checkout. After cleanup finishes, return to **Git worktrees** to confirm removal.
+
+If another thread uses the folder or a project inside it in [Session setup](/agents/sessions), remove that reference and save before running cleanup. Tuki checks the folder even when you opened it under a different path. You can still revoke trust in **Project actions**.
+
+Creating or removing a checkout never runs a hook automatically.
+
+## Track another repository
+
+Open each Git root with **Ctrl+O**. Back in your main conversation, choose **Project actions → Tracked repositories**, select the folder and choose **Track**.
+
+- In **Changes**, select the folder before reviewing a [diff or commit](/guides/files-and-git), [pushing](/guides/remotes) or opening [GitHub](/guides/github).
+- In **Git worktrees**, select the source folder before choosing a branch. Give agents access separately in [Session setup](/agents/sessions).
+
+Tracking keeps each repository’s project context separate. To share project instructions with a folder you haven’t opened yet, [link the folder](/guides/projects#work-in-another-folder) instead.
+
+Track up to 32 open repositories. **Untrack** removes the link for all viewers and keeps the files and threads.

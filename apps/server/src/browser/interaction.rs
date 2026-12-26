@@ -1,0 +1,182 @@
+use super::*;
+
+impl Browser {
+    pub(super) async fn ready(&self, id: &str) -> Result<(), String> {
+        let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+        loop {
+            {
+                let tabs = self.tabs();
+                let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
+                if !tab.loading {
+                    if let Some(error) = &tab.error {
+                        return Err(error.clone());
+                    }
+                    if tab.url.is_empty() && tab.html.is_none() {
+                        return Err("Open a page before inspecting this tab.".into());
+                    }
+                    break;
+                }
+            }
+            if tokio::time::Instant::now() > deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
+    }
+
+    /// Waits for the page to settle, then runs the compiled page script with `action` in an isolated world.
+    pub(super) async fn run(&self, id: &str, action: Value) -> Result<Value, String> {
+        self.ready(id).await?;
+        let (cdp, session) = self.session(id).await?;
+        let expression = format!("({PAGE_SCRIPT})({action})");
+        for _ in 0..2 {
+            let world = self.world(&cdp, &session, id).await?;
+            let result = cdp
+                .call(
+                    Some(&session),
+                    "Runtime.evaluate",
+                    json!({
+                        "expression": expression,
+                        "contextId": world,
+                        "returnByValue": true,
+                        "awaitPromise": true,
+                    }),
+                )
+                .await;
+            let result = match result {
+                Err(error) if error.contains("context") => {
+                    self.update(id, |tab| tab.world = None);
+                    continue;
+                }
+                other => other?,
+            };
+            return script_result(result);
+        }
+        Err("The page changed. Try again.".into())
+    }
+
+    /// Page expressions run without access to the isolated snapshot world's control map.
+    pub(super) async fn evaluate(&self, id: &str, expression: String) -> Result<Value, String> {
+        if expression.trim().is_empty() || expression.len() > 32768 {
+            return Err("Provide a JavaScript expression up to 32 KiB.".into());
+        }
+        self.ready(id).await?;
+        let (cdp, session) = self.session(id).await?;
+        let params = json!({
+            "expression": format!("(async () => {{
+                const json = JSON.stringify(await ({expression}\n));
+                if (json?.length > 65536) throw Error('Result over 64 KiB');
+                return json;
+            }})()"),
+            "awaitPromise": true,
+            "returnByValue": true,
+            "timeout": 5000,
+            "allowUnsafeEvalBlockedByCSP": false,
+        });
+        let result = tokio::time::timeout(
+            Duration::from_secs(6),
+            cdp.call(Some(&session), "Runtime.evaluate", params),
+        )
+        .await
+        .map_err(|_| "The page expression timed out.")??;
+        match script_result(result)? {
+            Value::String(value) if value.len() <= 65536 => {
+                serde_json::from_str(&value).map_err(|_| "Return a JSON value.".into())
+            }
+            Value::Null => Ok(Value::Null),
+            _ => Err("Return a JSON value up to 64 KiB.".into()),
+        }
+    }
+
+    async fn world(&self, cdp: &Cdp, session: &str, id: &str) -> Result<i64, String> {
+        let (world, frame) = {
+            let tabs = self.tabs();
+            let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
+            (tab.world, tab.frame.clone())
+        };
+        if let Some(world) = world {
+            return Ok(world);
+        }
+        let frame = match frame {
+            Some(frame) => frame,
+            None => cdp
+                .call(Some(session), "Page.getFrameTree", json!({}))
+                .await?["frameTree"]["frame"]["id"]
+                .as_str()
+                .ok_or("The page has no frame.")?
+                .to_owned(),
+        };
+        let world = cdp
+            .call(
+                Some(session),
+                "Page.createIsolatedWorld",
+                json!({ "frameId": frame, "worldName": "tuki", "grantUniveralAccess": false }),
+            )
+            .await?["executionContextId"]
+            .as_i64()
+            .ok_or("Could not inspect the page.")?;
+        self.update(id, |tab| tab.world = Some(world));
+        Ok(world)
+    }
+
+    pub async fn snapshot(&self, id: &str) -> Result<Snapshot, String> {
+        let prefix = &uuid::Uuid::new_v4().simple().to_string()[..8];
+        let page = self
+            .run(id, json!({ "type": "snapshot", "prefix": prefix }))
+            .await?;
+        let tabs = self.tabs();
+        let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
+        Ok(Snapshot {
+            title: tab.title.clone(),
+            url: tab.url.clone(),
+            page,
+        })
+    }
+
+    pub async fn click(&self, id: &str, reference: &str) -> Result<(), String> {
+        self.run(id, json!({ "type": "click", "ref": reference }))
+            .await
+            .map(drop)
+    }
+
+    pub async fn fill(&self, id: &str, reference: &str, value: &str) -> Result<(), String> {
+        self.run(
+            id,
+            json!({ "type": "fill", "ref": reference, "value": value }),
+        )
+        .await
+        .map(drop)
+    }
+
+    pub async fn find(&self, id: &str, text: &str, forward: Option<bool>) -> Result<(), String> {
+        let result = self
+            .run(
+                id,
+                json!({ "type": "find", "text": text, "forward": forward }),
+            )
+            .await?;
+        let matches = (!text.is_empty()).then(|| FindMatches {
+            current: result["current"].as_u64().unwrap_or(0) as u32,
+            count: result["count"].as_u64().unwrap_or(0) as u32,
+        });
+        self.update(id, |tab| tab.matches = matches);
+        Ok(())
+    }
+}
+
+fn script_result(mut result: Value) -> Result<Value, String> {
+    if let Some(exception) = result.get("exceptionDetails") {
+        let message = exception["exception"]["description"]
+            .as_str()
+            .or(exception["text"].as_str())
+            .unwrap_or("The page script failed.");
+        let line = message.lines().next().unwrap_or(message);
+        return Err(line
+            .trim_start_matches("Error: ")
+            .chars()
+            .take(1024)
+            .collect());
+    }
+    Ok(result["result"]["value"].take())
+}

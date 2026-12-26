@@ -1,0 +1,96 @@
+.composer > .prompt-panel {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 9px;
+  padding-bottom: 7px;
+}
+.slash {
+  position: absolute;
+  z-index: 6;
+  bottom: 100%;
+  width: 100%;
+  box-shadow: 0 8px 24px #0003;
+}
+.slash > .row,
+.slash > small {
+  padding: 5px 10px;
+  color: var(--muted);
+}
+.slash button svg {
+  flex: none;
+  width: 15px;
+  color: var(--muted);
+}
+.slash button[aria-selected="true"] svg {
+  color: var(--accent);
+}
+.slash button strong {
+  font-weight: 550;
+  flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash button span {
+  margin-left: auto;
+}
+.slash[data-title-search="true"] {
+  display: flex;
+  flex-direction: column;
+  max-height: min(320px, 45vh);
+}
+.slash[data-title-search="true"] [role="listbox"] {
+  overflow: auto;
+}
+.slash .pull-title-search {
+  margin: 0 5px 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  min-width: 0;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.composer .icon[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--accent);
+}
+.prompt-panel {
+  display: grid;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 7px 5px;
+  max-height: min(26vh, 220px);
+  overflow: auto;
+  font-size: 13px;
+}
+.prompt-panel :is(.row, input) {
+  width: 100%;
+}
+.prompt-panel input[readonly] {
+  min-height: var(--row-height);
+}
+.prompt-panel pre {
+  max-width: 100%;
+  margin-block: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.prompt-panel .stash-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-panel :is(button, .icon) {
+  flex: none;
+}
+@media (max-width: 470px) {
+  .compose-tools.row:not(:has(.provider)) {
+    flex-wrap: wrap;
+  }
+}

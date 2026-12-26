@@ -1,0 +1,831 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+  rmSync,
+  rmdirSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import type {
+  ProjectContext,
+  ThreadAction,
+  WorktreeBase,
+  WorktreeList,
+  WorktreeTarget,
+  WorkspaceCommand,
+} from "@tuki/protocol";
+import {
+  useServer,
+  connect,
+  latestChat,
+  request,
+  restartAfter,
+  thread,
+  type Snapshot,
+  type View,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+function repository(t: TestContext) {
+  const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-checkouts-"));
+  t.after(() => dir.remove());
+  const root = join(dir.path, "test project");
+  mkdirSync(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { windowsHide: true, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "tuki@example.com");
+  git("config", "core.hooksPath", join(dir.path, "disabled"));
+  git("config", "commit.gpgSign", "false");
+  git("config", "core.autocrlf", "false");
+  writeFileSync(join(root, "tracked"), "base");
+  writeFileSync(join(root, ".gitignore"), "cache\n");
+  git("add", ".");
+  git("commit", "-qm", "base");
+  return { root, git };
+}
+const act = (threadId: string, action: ThreadAction) =>
+  request({ type: "thread", threadId, action });
+async function open(root: string) {
+  await request({ type: "addRoot", root });
+  const threadId = (await connect()).views[0].selected;
+  await act(threadId, { type: "selectThread" });
+  return { root, threadId };
+}
+
+function folder(snapshot: View, root: string) {
+  assert.ok(snapshot.projectFolders);
+  const rows = snapshot.projectFolders.filter((row) => row.root === root);
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0]);
+  return rows[0];
+}
+
+function savedThread(snapshot: Snapshot, id: string) {
+  const value = snapshot.threads[id];
+  assert.ok(value, "expected thread in the saved workspace");
+  return value;
+}
+
+function baseFor(list: { bases: WorktreeBase[] }, name = "refs/heads/main") {
+  const base = list.bases.find((b) => b.name === name);
+  assert.ok(base, `missing worktree base ${name}`);
+  return base;
+}
+
+function checkoutFor(list: WorktreeList, branch: string) {
+  const checkout = list.checkouts.find((row) => row.branch === branch);
+  assert.ok(checkout, `missing checkout for ${branch}`);
+  return checkout;
+}
+
+async function assertManagedCheckout(snapshot: Snapshot, source: string, checkout: string) {
+  const owner = folder(snapshot, source);
+  assert.ok(owner.id);
+  assert.deepEqual(folder(snapshot, checkout), {
+    id: owner.id,
+    name: owner.name,
+    root: checkout,
+    primary: false,
+    kind: "worktree",
+  });
+  const profile = (await request({ type: "projects" })).root;
+  assert.equal(
+    realpathSync.native(dirname(checkout)),
+    realpathSync.native(join(profile, "managed", "worktrees", owner.id)),
+  );
+}
+
+async function agent(t: TestContext, threadId: string) {
+  const client = await connect(threadId);
+  const { act, call, access } = thread(client, threadId);
+  await act({ type: "connect" });
+  const grant = () => latestChat(client, threadId)?.workspaceTools;
+  await t.waitFor(() => assert.ok(grant()), { timeout: 15000 });
+  // Writes are refused until the connection reports its settings.
+  await t.waitFor(() => assert.ok(latestChat(client, threadId)?.options.length), {
+    timeout: 15000,
+  });
+  return {
+    client,
+    call: (name: string, args?: object) => call(t, name, args),
+    grant: async (enabled: boolean) => {
+      const current = grant();
+      assert.ok(current);
+      await access(enabled, current.revision);
+      await t.waitFor(() => assert.equal(grant()?.enabled, enabled));
+    },
+  };
+}
+
+test("isolated child uses reviewed commit and cwd, stale and unsafe removals fail", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const other = await connect(source.threadId);
+  const projectId = folder(other.views[0], root).id;
+  assert.ok(projectId);
+  await request({ type: "preferences", changes: { labContexts: true, labScheduledTasks: true } });
+  const context = {
+    type: "projectContext",
+    threadId: source.threadId,
+    projectId,
+  } satisfies WorkspaceCommand;
+  const saved: ProjectContext = await other.request({
+    ...context,
+    type: "saveProjectContext",
+    revision: (await other.request(context)).revision,
+    instructions: "Include a short test summary.",
+    memory: "Prefer a small sample.",
+    notes: "Private planning note.",
+  });
+  const list = (): Promise<WorktreeList> => request({ type: "worktrees", ...source });
+  const first = await list();
+  assert.equal(first.checkouts.length, 1);
+  const base = baseFor(first);
+  assert.equal(base.commit, git("rev-parse", "HEAD"));
+  const create = {
+    type: "createWorktree",
+    ...source,
+    branch: "feature/try",
+    base,
+    mode: "child",
+  } satisfies WorkspaceCommand;
+  await assert.rejects(request({ ...create, branch: "--force" }));
+  git("commit", "--allow-empty", "-qm", "advance");
+  await assert.rejects(request(create), /changed/);
+  create.base = baseFor(await list(), base.name);
+  writeFileSync(join(root, "tracked"), "uncommitted");
+  await act(source.threadId, { type: "setDraft", draft: "preserve this" });
+  const id: string = await request(create);
+  const child = await connect(id);
+  const meta = savedThread(child.views[0], id);
+  await assertManagedCheckout(child.views[0], root, meta.workspace);
+  await t.waitFor(() =>
+    assert.deepEqual(
+      other.views.findLast((view) => view.projectFolders)?.projectFolders,
+      child.views[0].projectFolders,
+    ),
+  );
+  assert.equal(meta.parentId, source.threadId);
+  assert.equal(meta.draft, "");
+  assert.notEqual(meta.workspace, root);
+  assert.equal(readFileSync(join(meta.workspace, "tracked"), "utf8"), "base");
+  assert.equal(readFileSync(join(root, "tracked"), "utf8"), "uncommitted");
+  assert.equal(child.views[0].threads[source.threadId]?.draft, "preserve this");
+  await assert.rejects(other.request(create), /branch/i);
+  assert.ok(other.views.every((v) => v.selected === source.threadId));
+  const checkout = checkoutFor(
+    await other.request({ type: "worktrees", ...source }),
+    create.branch,
+  );
+  assert.ok(checkout.managed && checkout.inUse);
+  const remove = { type: "removeWorktree", ...source, target: checkout } satisfies WorkspaceCommand;
+  await assert.rejects(other.request(remove), /thread|use/i);
+  await act(id, { type: "submit", text: "show checkout" });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        child.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && resolve(e.text) === resolve(meta.workspace),
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  await t.waitFor(() =>
+    assert.ok(
+      child.views.some(
+        (v) => v.threads?.[id]?.busy === false && v.threads[id].title === "show checkout",
+      ),
+    ),
+  );
+  assert.deepEqual(await child.request({ ...context, threadId: id }), { ...saved, applied: true });
+  for (const text of [saved.instructions, saved.memory, saved.notes]) {
+    assert.ok(!JSON.stringify(child.views).includes(text));
+    assert.ok(!JSON.stringify(other.views).includes(text));
+  }
+  await act(id, { type: "deleteThread" });
+  await act(source.threadId, { type: "selectThread" });
+  assert.ok(first.checkouts[0]);
+  await assert.rejects(request({ ...remove, target: first.checkouts[0] }));
+  const schedule = await request({
+    type: "createSchedule",
+    spec: {
+      root: meta.workspace,
+      provider: "claude",
+      name: "Review this checkout",
+      prompt: "Review changes",
+      timing: { type: "interval", minutes: 60 },
+    },
+  });
+  await assert.rejects(request(remove), /schedules/);
+  await request({ type: "deleteSchedule", id: schedule.id, revision: schedule.revision });
+  writeFileSync(join(meta.workspace, "cache"), "preserve ignored files");
+  await assert.rejects(request(remove), /ignored/);
+  rmSync(join(meta.workspace, "cache"));
+  await request(remove);
+  assert.deepEqual(await other.request(context), saved);
+  await t.waitFor(() => {
+    const view = other.views.findLast((v) => v.projectFolders);
+    assert.ok(view?.projectFolders);
+    assert.ok(!view.projectFolders.some((f) => f.root === meta.workspace));
+    assert.deepEqual(folder(view, root), folder(child.views[0], root));
+  });
+  await assert.rejects(other.request(remove), /changed|missing/);
+  assert.equal((await list()).checkouts.length, 1);
+  assert.equal(git("rev-parse", "feature/try"), create.base.commit);
+});
+
+test("Git refusal keeps a registered checkout available for retry", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  const list = { type: "worktrees", ...source } satisfies WorkspaceCommand;
+  const base = baseFor(await viewer.request(list));
+  const branch = "feature/retry";
+  const id = await request({ type: "createWorktree", ...source, branch, base, mode: "child" });
+  const target = checkoutFor(await viewer.request(list), branch);
+  await act(id, { type: "deleteThread" });
+  const remove = { type: "removeWorktree", ...source, target } satisfies WorkspaceCommand;
+  // Git refuses to remove a checkout with submodule metadata even when status is clean.
+  const modules = join(git("-C", target.path, "rev-parse", "--absolute-git-dir"), "modules");
+  mkdirSync(modules);
+  assert.equal(git("-C", target.path, "status", "--porcelain"), "");
+  const failure = await viewer.request(remove).catch((error: unknown) => error);
+  assert.ok(failure instanceof Error);
+  await restartAfter(0);
+  const next = await connect(source.threadId);
+  assert.ok(
+    checkoutFor(await next.request(list), branch).managed,
+    "Keep a registered worktree after Git refuses removal",
+  );
+  assert.ok(folder(next.views[0], target.path));
+  assert.equal(readFileSync(join(target.path, "tracked"), "utf8"), "base");
+  assert.equal(git("rev-parse", branch), base.commit);
+  assert.match(failure.message, /Git failed/);
+  rmdirSync(modules);
+  await next.request(remove);
+  assert.ok(!existsSync(target.path), "Remove the checkout on retry");
+  assert.equal(git("rev-parse", branch), base.commit);
+});
+
+async function withLockedFile(locked: string, check: () => Promise<void>) {
+  // Let Git read the file for status, but deny deletion until the reader closes.
+  const reader = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      '$ErrorActionPreference = "Stop"; $f = [IO.File]::OpenRead($env:TEST_FILE); [Console]::WriteLine("ready"); [Console]::ReadLine() | Out-Null; $f.Dispose()',
+    ],
+    { env: { ...process.env, TEST_FILE: locked }, windowsHide: true },
+  );
+  const closed = once(reader, "close");
+  try {
+    const [ready] = await Promise.race([once(reader.stdout, "data"), closed]);
+    assert.equal(String(ready).trim(), "ready");
+    await check();
+  } finally {
+    reader.stdin.end("\n");
+    await closed;
+  }
+}
+
+test(
+  "a locked file keeps a managed checkout intact and removable after restart",
+  { skip: process.platform !== "win32" && "Windows file sharing rules" },
+  async (t) => {
+    const { root, git } = repository(t);
+    mkdirSync(join(root, "nested"));
+    writeFileSync(join(root, "nested/locked"), "keep");
+    git("add", "nested/locked");
+    git("commit", "-qm", "nested file");
+    const source = await open(root);
+    const viewer = await connect(source.threadId);
+    const list = { type: "worktrees", ...source } satisfies WorkspaceCommand;
+    const base = baseFor(await viewer.request(list));
+    const branch = "feature/locked";
+    const id = await request({ type: "createWorktree", ...source, branch, base, mode: "child" });
+    const target = checkoutFor(await viewer.request(list), branch);
+    await act(id, { type: "deleteThread" });
+    const remove = { type: "removeWorktree", ...source, target } satisfies WorkspaceCommand;
+    const locked = join(target.path, "nested/locked");
+    await withLockedFile(locked, async () => {
+      const failure = await viewer.request(remove).catch((error: unknown) => error);
+      assert.ok(failure instanceof Error);
+      assert.ok(
+        git("worktree", "list", "--porcelain").includes("branch refs/heads/" + branch),
+        "A locked file must keep the Git registration",
+      );
+      assert.equal(readFileSync(locked, "utf8"), "keep");
+      assert.equal(readFileSync(join(target.path, "tracked"), "utf8"), "base");
+      assert.equal(git("-C", target.path, "status", "--porcelain"), "");
+      assert.ok(checkoutFor(await viewer.request(list), branch).managed);
+      assert.match(failure.message, /close.*try again/i);
+    });
+    await restartAfter(0);
+    const reopened = await connect(source.threadId);
+    const next = checkoutFor(await reopened.request(list), branch);
+    assert.ok(next.managed && !next.inUse);
+    assert.equal(next.path, target.path);
+    await reopened.request(remove);
+    assert.equal(existsSync(target.path), false);
+    assert.equal(git("rev-parse", branch), base.commit);
+    assert.equal((await reopened.request(list)).checkouts.length, 1);
+    const after = (await connect(source.threadId)).views[0];
+    assert.ok(after.projectFolders);
+    assert.ok(!after.projectFolders.some((f) => f.root === target.path));
+    assert.ok(folder(after, root));
+  },
+);
+
+for (const file of ["index", "gitdir"]) {
+  test(
+    "Git failing to delete the worktree " + file + " does not leave a broken project",
+    { skip: process.platform !== "win32" && "Windows file sharing rules" },
+    async (t) => {
+      const { root, git } = repository(t);
+      const source = await open(root);
+      const viewer = await connect(source.threadId);
+      const list = { type: "worktrees", ...source } satisfies WorkspaceCommand;
+      const base = baseFor(await viewer.request(list));
+      const branch = "feature/partial-" + file;
+      const id = await request({ type: "createWorktree", ...source, branch, base, mode: "child" });
+      const target = checkoutFor(await viewer.request(list), branch);
+      await act(id, { type: "deleteThread" });
+      const other = await connect(source.threadId);
+      assert.ok(folder(other.views[0], target.path));
+      // Git deletes the checkout before it removes the administrative files outside it.
+      const admin = git("-C", target.path, "rev-parse", "--absolute-git-dir");
+      await withLockedFile(join(admin, file), async () => {
+        await assert.rejects(
+          viewer.request({ type: "removeWorktree", ...source, target }),
+          /could not finish removing/i,
+        );
+        assert.equal(existsSync(target.path), false);
+        assert.ok(existsSync(join(admin, file)));
+        assert.equal(git("rev-parse", branch), base.commit);
+        await t.waitFor(() => {
+          const changed = other.views.findLast((view) => view.projectFolders);
+          assert.ok(changed?.projectFolders);
+          assert.ok(!changed.projectFolders.some((f) => f.root === target.path));
+          assert.ok(folder(changed, root));
+        });
+      });
+      await restartAfter(0);
+      const reopened = await connect(source.threadId);
+      assert.ok(reopened.views[0].projectFolders);
+      assert.ok(!reopened.views[0].projectFolders.some((f) => f.root === target.path));
+      assert.ok(
+        !(await reopened.request(list)).checkouts.some(
+          (row) => row.path === target.path && row.managed,
+        ),
+      );
+    },
+  );
+}
+
+test("an active project registered through an alias prevents worktree removal", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  const list = (): Promise<WorktreeList> => viewer.request({ type: "worktrees", ...source });
+  const base = baseFor(await list());
+  const id: string = await request({
+    type: "createWorktree",
+    ...source,
+    branch: "feature/alias",
+    base,
+    mode: "child",
+  });
+  const target = checkoutFor(await list(), "feature/alias");
+  await act(id, { type: "deleteThread" });
+  // New registrations cannot point into the managed home. A previously
+  // registered folder can still be redirected to a checkout after opening.
+  const alias = join(root, "..", "alias");
+  const previous = join(root, "..", "previous");
+  mkdirSync(previous);
+  symlinkSync(previous, alias, "junction");
+  await request({ type: "addRoot", root: alias });
+  unlinkSync(alias);
+  symlinkSync(target.path, alias, "junction");
+  assert.equal(realpathSync.native(alias), realpathSync.native(target.path));
+  await assert.rejects(viewer.request({ type: "removeWorktree", ...source, target }), /in use/);
+  assert.ok(existsSync(join(target.path, "tracked")));
+  assert.equal((await list()).checkouts.find((c) => c.path === target.path)?.inUse, true);
+});
+
+test("a legacy checkout with another linked folder cannot be removed from disk", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const { bases }: WorktreeList = await request({ type: "worktrees", ...source });
+  assert.ok(bases[0]);
+  const id: string = await request({
+    type: "createWorktree",
+    ...source,
+    mode: "child",
+    base: bases[0],
+    branch: "legacy",
+  });
+  const checkout = savedThread((await connect(id)).views[0], id).workspace;
+  // Simulate a previous version that recorded ownership and no project identity.
+  const profile = (await request({ type: "projects" })).root;
+  const db = new DatabaseSync(join(profile, "tuki.sqlite3"));
+  try {
+    assert.equal(db.prepare("DELETE FROM project_folders WHERE root=?").run(checkout).changes, 1);
+  } finally {
+    db.close();
+  }
+  await restartAfter(0);
+  const child = await connect(id);
+  const project = folder(child.views[0], checkout);
+  assert.ok(project.primary);
+  assert.ok(project.id);
+  assert.notEqual(project.id, folder(child.views[0], root).id);
+  const linked = join(root, "..", "linked");
+  mkdirSync(linked);
+  await child.request({ type: "preferences", changes: { labContexts: true } });
+  await child.request({ type: "linkFolder", threadId: id, projectId: project.id, root: linked });
+  await act(id, { type: "deleteThread" });
+  const parent = await connect(source.threadId);
+  const list: WorktreeList = await parent.request({ type: "worktrees", ...source });
+  const target = list.checkouts.find((row) => row.path === checkout);
+  assert.ok(target?.inUse && target.managed);
+  await assert.rejects(parent.request({ type: "removeWorktree", ...source, target }), /in use/i);
+  assert.equal(readFileSync(join(checkout, "tracked"), "utf8"), "base");
+  assert.ok(existsSync(linked));
+});
+
+test("opening a checkout preserves an existing project, or joins its source without taking ownership", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  const registered = join(root, "..", "registered");
+  const foreign = join(root, "..", "foreign");
+  git("worktree", "add", "-q", "-b", "registered", registered);
+  git("worktree", "add", "-q", "-b", "foreign", foreign);
+  const alias = [registered, "..", basename(registered)].join(sep);
+  await open(alias);
+  const before = (await connect(source.threadId)).views[0];
+  const owner = folder(before, root);
+  const existing = folder(before, alias);
+  assert.notEqual(existing.id, owner.id);
+  const checkouts: WorktreeList = await viewer.request({ type: "worktrees", ...source });
+  const openTarget = async (branch: string) => {
+    const start = viewer.views.length;
+    await viewer.request({
+      type: "openWorktree",
+      ...source,
+      target: checkoutFor(checkouts, branch),
+    });
+    await t.waitFor(() =>
+      assert.ok(viewer.views.slice(start).some((view) => view.selected !== source.threadId)),
+    );
+    const last = viewer.views.at(-1);
+    assert.ok(last);
+    return last.selected;
+  };
+  const attached = await openTarget("registered");
+  const stillBound = (await connect(attached)).views[0];
+  assert.equal(stillBound.threads[attached]?.workspace, alias);
+  assert.deepEqual(stillBound.projectFolders, before.projectFolders);
+  await viewer.request({
+    type: "thread",
+    threadId: source.threadId,
+    action: { type: "selectThread" },
+  });
+  const joined = await openTarget("foreign");
+  await restartAfter(0);
+  const reopened = await connect(source.threadId);
+  const snapshot = reopened.views[0];
+  const checkout = savedThread(snapshot, joined).workspace;
+  assert.equal(realpathSync.native(checkout), realpathSync.native(foreign));
+  assert.deepEqual(folder(snapshot, alias), existing);
+  assert.deepEqual(folder(snapshot, checkout), {
+    ...owner,
+    root: checkout,
+    primary: false,
+    kind: "worktree",
+  });
+  const list = await reopened.request({ type: "worktrees", ...source });
+  const target = checkoutFor(list, "foreign");
+  assert.equal(target.managed, false);
+  await act(joined, { type: "deleteThread" });
+  await assert.rejects(reopened.request({ type: "removeWorktree", ...source, target }), /changed/i);
+  assert.ok(existsSync(join(foreign, "tracked")));
+});
+
+test("delegation requires review before its draft can run in a worktree", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  await act(source.threadId, { type: "submit", text: "delegate isolated" });
+  const proposal = () =>
+    viewer.views.flatMap((v) => Object.values(v.threads ?? {})).find((s) => s?.worktreeProposal);
+  const child = await t.waitFor(
+    () => {
+      const proposed = proposal();
+      assert.ok(proposed);
+      return proposed;
+    },
+    { timeout: 15000 },
+  );
+  assert.ok(child.worktreeProposal);
+  assert.equal(child.worktreeProposal.branch, "review/changes");
+  assert.equal(child.draft, "Check project files");
+  await act(child.id, { type: "selectThread" });
+  await assert.rejects(act(child.id, { type: "submit", text: child.draft }), /worktree/i);
+  const args = { root, threadId: child.id };
+  const { bases }: WorktreeList = await request({ type: "worktrees", ...args });
+  assert.ok(bases[0]);
+  const command = {
+    type: "createWorktree",
+    ...args,
+    mode: "moveDraft",
+    base: bases[0],
+    branch: child.worktreeProposal.branch,
+  } satisfies WorkspaceCommand;
+  assert.equal(await request(command), child.id);
+  const after = (await connect(child.id)).views[0];
+  const moved = savedThread(after, child.id);
+  await assertManagedCheckout(after, root, moved.workspace);
+  assert.notEqual(moved.workspace, root);
+  assert.equal(moved.draft, child.draft);
+  assert.ok(!moved.worktreeProposal);
+  assert.equal(after.entries.length, 0);
+  await assert.rejects(request(command), /changed/);
+});
+
+test("worktree tools stay in scope and a text handoff opens without sending", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const { client: viewer, call, grant } = await agent(t, source.threadId);
+  await grant(false);
+  assert.match((await call("worktree_list")).error, /workspace tools/i);
+  await grant(true);
+  assert.match((await call("worktree_status", { root: "/" })).error, /invalid arguments/i);
+  const status: { checkout: WorktreeTarget; dirty: boolean } = await call("worktree_status");
+  assert.equal(status.checkout.branch, "main");
+  assert.equal(status.dirty, false);
+  const list: {
+    bases: WorktreeBase[];
+    checkouts: { checkout: WorktreeTarget }[];
+  } = await call("worktree_list");
+  assert.equal(list.checkouts.length, 1);
+  const base = baseFor(list, "refs/remotes/origin/main");
+  assert.equal(base.commit, git("rev-parse", "HEAD"));
+  const child: string = await request({
+    type: "createWorktree",
+    ...source,
+    branch: "review/new",
+    base,
+    mode: "continue",
+  });
+  const next = (await connect(child)).views[0];
+  const handoff = savedThread(next, child);
+  assert.equal(handoff.sessionId, undefined);
+  assert.match(handoff.draft, /user: tuki:.*worktree_list[\s\S]*agent:/);
+  assert.equal(next.entries.length, 0);
+  const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "review/new");
+  await assert.rejects(
+    viewer.request({
+      type: "openWorktree",
+      ...source,
+      target: { ...target, head: "0".repeat(40) },
+    }),
+    /changed/,
+  );
+  await viewer.request({ type: "openWorktree", ...source, target });
+  await t.waitFor(() =>
+    assert.ok(
+      viewer.views.some(
+        (v) => v.selected !== source.threadId && v.threads?.[v.selected]?.workspace === target.path,
+      ),
+    ),
+  );
+  await act(source.threadId, { type: "disconnect" });
+});
+
+const immediate = {
+  start: true,
+  title: "Isolated worker",
+  task: "show checkout",
+  isolation: "worktree",
+  branch: "feature/sandbox",
+  base: "main",
+};
+
+test("No Project refuses viewer, proposed and immediate agent worktrees", async (t) => {
+  const client = await connect();
+  const previous = client.views[0].selected;
+  await client.request({ type: "newScratch", provider: "claude", draft: "" });
+  const threadId = await t.waitFor(() => {
+    const last = client.views.at(-1);
+    assert.ok(last);
+    assert.notEqual(last.selected, previous);
+    return last.selected;
+  });
+  assert.equal((await connect(threadId)).views[0].threads[threadId], undefined);
+  await client.request({
+    type: "thread",
+    threadId,
+    action: { type: "setDraft", draft: "Check isolation" },
+  });
+  const snapshot = (await connect(threadId)).views[0];
+  const root = savedThread(snapshot, threadId).workspace;
+  assert.equal(folder(snapshot, root).id, null);
+  await assert.rejects(client.request({ type: "worktrees", root, threadId }), /into a project/i);
+  const { call, grant } = await agent(t, threadId);
+  await grant(true);
+  assert.deepEqual((await call("orchestrator_capabilities")).isolation, ["shared"]);
+  assert.match((await call("worktree_status")).error, /into a project/i);
+  assert.match(
+    (await call("delegate_task", { ...immediate, start: false })).error,
+    /into a project/i,
+  );
+  assert.match((await call("delegate_task", immediate)).error, /into a project/i);
+  const current = (await connect(threadId)).views[0];
+  assert.ok(!Object.values(current.threads).some((t) => t.parentId === threadId));
+  assert.deepEqual(current.projectFolders, snapshot.projectFolders);
+  await act(threadId, { type: "disconnect" });
+});
+
+test("an isolated agent cannot launch from a repository subfolder", async (t) => {
+  const { root, git } = repository(t);
+  const nested = join(root, "nested");
+  mkdirSync(nested);
+  const source = await open(nested);
+  const { call, grant } = await agent(t, source.threadId);
+  await grant(true);
+  assert.match((await call("delegate_task", immediate)).error, /repository root/);
+  assert.equal(git("branch", "--list", immediate.branch), "");
+  assert.equal((await request({ type: "worktrees", ...source })).checkouts.length, 1);
+});
+
+test("a granted agent can launch, follow up, and cancel only its own isolated tasks", async (t) => {
+  const { root, git } = repository(t);
+  // Git reports a normalized path even when a project was registered through an alias.
+  const alias = [root, "..", basename(root)].join(sep);
+  const source = await open(alias);
+  const { call, grant } = await agent(t, source.threadId);
+  await grant(false);
+  assert.match((await call("delegate_task", immediate)).error, /workspace tools/i);
+  await grant(true);
+  assert.match((await call("delegate_task", { ...immediate, base: "HEAD~1" })).error, /changed/);
+  assert.match((await call("delegate_task", { ...immediate, branch: "--force" })).error, /branch/i);
+  assert.equal(git("branch", "--list", immediate.branch), "");
+  git("switch", "-q", "-c", "development");
+  writeFileSync(join(root, "tracked"), "newer commit");
+  git("commit", "-qam", "update");
+  const child = await call("delegate_task", immediate);
+  assert.ok(child.taskId, JSON.stringify(child));
+  const { taskId, threadId, workspace, branch } = child;
+  assert.equal(branch, immediate.branch);
+  assert.notEqual(workspace, root);
+  assert.equal(readFileSync(join(workspace, "tracked"), "utf8"), "base");
+  assert.equal(git("rev-parse", branch), git("rev-parse", "main"));
+  const done = await call("task_wait", { taskId });
+  assert.equal(done.status, "completed", JSON.stringify(done));
+  assert.equal(resolve(done.result), resolve(workspace));
+  const viewer = await connect(threadId);
+  const snapshot = viewer.views[0];
+  await assertManagedCheckout(snapshot, alias, workspace);
+  const worker = savedThread(snapshot, threadId);
+  assert.equal(worker.parentId, source.threadId);
+  assert.equal(snapshot.threads[source.threadId]?.workspace, alias);
+  assert.equal(worker.workspace, workspace);
+  assert.equal(snapshot.chat.workspaceTools?.enabled, false);
+  const list: WorktreeList = await request({ type: "worktrees", ...source });
+  assert.ok(list.checkouts.some((r) => r.path === workspace && r.managed && r.inUse));
+  assert.ok((await call("tuki_thread_read", { threadId })).error);
+  const next = await call("tuki_thread_send", { threadId, message: "approval" });
+  assert.ok(next.taskId, JSON.stringify(next));
+  await t.waitFor(() => assert.ok(viewer.views.some((v) => v.chat?.permissions.length)));
+  const runs = (await request({ type: "taskGraph", ...source })).tasks.filter(
+    (run) => run.childId === threadId,
+  );
+  assert.deepEqual(
+    runs.map((run) => [run.taskId, run.parentId, run.status]),
+    [
+      [next.taskId, source.threadId, "waiting"],
+      [taskId, source.threadId, "completed"],
+    ],
+    "the original project includes both receipts from the isolated checkout",
+  );
+  assert.deepEqual(
+    (await viewer.request({ type: "taskGraph", root: workspace, threadId })).tasks
+      .filter((run) => run.childId === threadId)
+      .map((run) => ({ ...run, waitedMs: undefined })),
+    runs.map((run) => ({ ...run, waitedMs: undefined })),
+  );
+  assert.equal((await call("task_status", { taskId })).result, done.result);
+  assert.ok((await call("task_cancel", { taskId })).error);
+  const other = await connect(source.threadId);
+  await other.request({
+    type: "newThread",
+    root: alias,
+    provider: "claude",
+    draft: "Independent task",
+    parentId: null,
+  });
+  const strangerId = await t.waitFor(() => {
+    const last = other.views.at(-1);
+    assert.ok(last);
+    assert.notEqual(last.selected, source.threadId);
+    return last.selected;
+  });
+  const stranger = await agent(t, strangerId);
+  await stranger.grant(true);
+  const owned = await call("tuki_tasks", { action: "list" });
+  assert.ok(owned.tasks.some((task: { taskId: string }) => task.taskId === next.taskId));
+  const unrelated = await stranger.call("tuki_tasks", { action: "list" });
+  assert.ok(Array.isArray(unrelated.tasks));
+  assert.ok(!JSON.stringify(unrelated.tasks).includes(threadId));
+  assert.ok((await stranger.call("task_status", { taskId })).error);
+  assert.ok((await stranger.call("task_cancel", { taskId: next.taskId })).error);
+  await call("task_cancel", { taskId: next.taskId });
+  assert.equal((await call("task_wait", { taskId: next.taskId })).status, "cancelled");
+  assert.ok((await stranger.call("tuki_thread_send", { threadId, message: "not mine" })).error);
+  const project = await call("tuki_project_update", {
+    root: workspace,
+    title: "Checkout",
+    icon: "C",
+    provider: "codex",
+  });
+  assert.equal(project.title, "Checkout");
+  assert.equal(project.icon, "C");
+  assert.equal(project.provider, "codex");
+  await act(threadId, { type: "deleteThread" });
+  await act(source.threadId, { type: "selectThread" });
+  assert.match((await call("tuki_project_delete", { root: workspace })).error, /managed/i);
+  const target = list.checkouts.find((row) => row.path === workspace);
+  assert.ok(target);
+  await request({ type: "removeWorktree", ...source, target });
+  const prefs = (await connect()).views[0].preferences;
+  for (const key of ["projectTitles", "projectIcons", "overrides"] as const) {
+    assert.equal(prefs[key]?.[workspace], undefined);
+  }
+});
+
+test("revoking a grant during checkout rolls back the new branch and worktree", async (t) => {
+  const { root, git } = repository(t);
+  // A local filter pauses the real checkout after Git has created the branch.
+  const waiting = join(root, "..", "waiting");
+  const release = join(root, "..", "release");
+  const gate = join(root, "..", "gate.cjs");
+  writeFileSync(
+    gate,
+    [
+      'const fs = require("node:fs");',
+      'const { join } = require("node:path");',
+      'fs.writeFileSync(join(__dirname, "waiting"), "");',
+      "const deadline = Date.now() + 10000;",
+      'while (!fs.existsSync(join(__dirname, "release")) && Date.now() < deadline) {',
+      "  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);",
+      "}",
+      "process.stdin.pipe(process.stdout);",
+    ].join("\n"),
+  );
+  writeFileSync(join(root, ".gitattributes"), "tracked filter=gate\n");
+  git("add", ".gitattributes");
+  git("commit", "-qm", "gate");
+  git(
+    "config",
+    "filter.gate.smudge",
+    `node '${gate.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`,
+  );
+  git("config", "filter.gate.clean", "cat");
+  git("config", "filter.gate.required", "true");
+  const source = await open(root);
+  const { call, grant } = await agent(t, source.threadId);
+  await grant(true);
+  const result = call("delegate_task", immediate);
+  try {
+    await t.waitFor(() => assert.ok(existsSync(waiting)), { timeout: 10000 });
+    await grant(false);
+  } finally {
+    writeFileSync(release, "");
+  }
+  assert.match((await result).error, /workspace tools/i);
+  assert.equal(git("branch", "--list", immediate.branch), "");
+  const list = await request({ type: "worktrees", ...source });
+  assert.equal(list.checkouts.length, 1);
+  const snapshot = (await connect(source.threadId)).views[0];
+  assert.ok(!Object.values(snapshot.threads).some((v) => v?.parentId === source.threadId));
+});

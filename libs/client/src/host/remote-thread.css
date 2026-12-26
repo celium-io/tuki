@@ -1,0 +1,53 @@
+.dialog.remote-thread {
+  width: min(480px, 94vw);
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-height: 92dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.remote-thread fieldset,
+.remote-thread label,
+.remote-pair {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.remote-thread fieldset {
+  gap: 10px;
+}
+.remote-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+}
+.remote-thread :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 7px;
+  border-radius: var(--control-radius);
+}
+.remote-thread textarea {
+  resize: vertical;
+}
+@media (max-width: 440px), (max-height: 790px) {
+  .remote-thread form .row {
+    position: sticky;
+    bottom: calc(-1 * var(--gutter));
+    background: var(--raised);
+    margin-bottom: calc(-1 * var(--gutter));
+    padding-block: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .dialog.remote-thread {
+    scroll-padding-bottom: 60px;
+  }
+}
+.remote-thread small {
+  color: var(--muted);
+}

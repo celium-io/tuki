@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { useServer, connect, latestChat } from "@tuki/testing/workspace-rpc";
+import { createThread, nativeSocket, phoneThreads, startPhoneHost } from "@tuki/testing/phone-host";
+import { type WatchRequest, watchRelay, type WatchView } from "../../watch.ts";
+
+useServer();
+
+type Host = Awaited<ReturnType<typeof startPhoneHost>>;
+
+function watch(t: TestContext, { url, device }: Pick<Host, "url" | "device">) {
+  const views: WatchView[] = [];
+  const closed: string[] = [];
+  let sockets = 0;
+  const relay = watchRelay(
+    { url, device },
+    (json) => views.push(JSON.parse(json)),
+    (reason) => closed.push(reason),
+    (address) => {
+      sockets++;
+      return nativeSocket(address) as unknown as ReturnType<
+        NonNullable<Parameters<typeof watchRelay>[3]>
+      >;
+    },
+  );
+  t.after(relay.close);
+  return {
+    views,
+    closed,
+    connections: () => sockets,
+    async ask(action: WatchRequest["action"], fields: Partial<WatchRequest> = {}) {
+      const id = crypto.randomUUID();
+      await relay.receive({ id, action, ...fields });
+      const reply = views.findLast((view) => view.reply === id);
+      assert.ok(reply, "every request gets an answer");
+      return reply;
+    },
+    shows(check: (view: WatchView) => unknown) {
+      return t.waitFor(
+        () => {
+          const view = views.at(-1);
+          assert.ok(view);
+          assert.ok(check(view), JSON.stringify(view.detail));
+          return view;
+        },
+        { timeout: 15000 },
+      );
+    },
+  };
+}
+
+async function ready(t: TestContext, { desktop }: Host, threadId: string) {
+  await t.waitFor(() => assert.equal(latestChat(desktop, threadId)?.status, "ready"), {
+    timeout: 15000,
+  });
+}
+
+test("a watch reads, replies and follows the answer without touching the phone or a draft", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const draft = "Keep this draft on the computer";
+  const open = await createThread(t, host.desktop, draft);
+  await ready(t, host, open);
+  const selected = host.phone.views.at(-1)?.selected;
+  const wrist = watch(t, host);
+
+  const list = await wrist.ask("sync");
+  assert.equal(list.state, "ready");
+  assert.equal(list.detail, undefined);
+  assert.ok(list.threads.some((thread) => thread.id === open));
+  assert.ok(!JSON.stringify(list).includes(draft));
+
+  const conversation = await wrist.ask("sync", { open });
+  assert.equal(conversation.detail?.id, open);
+  assert.ok(conversation.detail.canSend);
+
+  const destination = conversation.detail.destination;
+  assert.ok(destination);
+  const refused = await wrist.ask("send", { open, destination: "stale", text: "Do not send" });
+  assert.equal(refused.result, "failed");
+  assert.match(refused.note ?? "", /agent changed/i);
+  const sent = await wrist.ask("send", {
+    open,
+    destination,
+    text: " context test from the wrist ",
+  });
+  assert.equal(sent.result, "ok");
+  const { detail } = await wrist.shows((view) => view.detail?.messages.at(-1)?.role === "agent");
+  assert.deepEqual(
+    detail?.messages.slice(-2).map(({ role, text }) => [role, text]),
+    [
+      ["user", "context test from the wrist"],
+      ["agent", "Blocks text"],
+    ],
+  );
+  await wrist.shows((view) => view.detail?.status === "finished" && view.detail.canSend);
+  assert.equal(wrist.connections(), 1);
+  assert.equal(host.phone.views.at(-1)?.selected, selected, "the phone keeps its conversation");
+  assert.equal((await connect(open)).views[0].threads[open]?.draft, draft);
+
+  const back = await wrist.ask("sync");
+  assert.equal(back.detail, undefined);
+});
+
+test("a watch may deny but never approve output and locations without tool input", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const open = await createThread(t, host.desktop, "Saved");
+  await ready(t, host, open);
+  const wrist = watch(t, host);
+  const destination = (await wrist.ask("sync", { open })).detail!.destination;
+  await wrist.ask("send", { open, destination, text: "approval without input" });
+  const request = (await wrist.shows((view) => view.detail?.ask)).detail!.ask!;
+  assert.match(request.detail, /output only/);
+  assert.match(request.detail, /file:3/);
+  assert.equal(request.canAllow, false, "output and locations are not tool input");
+  const fields = { open, destination, ask: request.id };
+  assert.equal((await wrist.ask("respond", { ...fields, allow: true })).result, "failed");
+  assert.equal((await wrist.ask("respond", { ...fields, allow: false })).result, "ok");
+  await wrist.shows((view) => view.detail?.messages.at(-1)?.text === "Permission: deny");
+});
+
+test("a watch answers a command and a question once and refuses a stale one", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const open = await createThread(t, host.desktop, "Saved");
+  await ready(t, host, open);
+  const wrist = watch(t, host);
+  const destination = (await wrist.ask("sync", { open })).detail!.destination;
+  await wrist.ask("send", { open, destination, text: "approval" });
+  const { detail } = await wrist.shows((view) => view.detail?.ask);
+  assert.equal(detail?.status, "waiting");
+  assert.equal(detail.canSend, false);
+  assert.equal(detail.ask?.title, "Read index.html");
+  assert.match(detail.ask.detail, /index\.html/);
+  assert.ok(detail.ask.canAllow);
+  const list = await wrist.ask("sync");
+  assert.equal(list.threads[0]?.id, open, "a waiting conversation comes first");
+  const allowed = await wrist.ask("respond", {
+    open,
+    destination,
+    ask: detail.ask.id,
+    allow: true,
+  });
+  assert.equal(allowed.result, "ok");
+  await wrist.shows((view) => view.detail?.messages.at(-1)?.text === "Permission: once");
+  const again = await wrist.ask("respond", { open, destination, ask: detail.ask.id, allow: true });
+  assert.equal(again.result, "failed");
+  assert.match(again.note ?? "", /already answered/);
+
+  await wrist.shows((view) => view.detail?.canSend);
+  await wrist.ask("send", { open, destination, text: "approval" });
+  const second = await wrist.shows((view) => view.detail?.ask);
+  await wrist.ask("respond", { open, destination, ask: second.detail!.ask!.id, allow: false });
+  await wrist.shows((view) => view.detail?.messages.at(-1)?.text === "Permission: deny");
+
+  await wrist.shows((view) => view.detail?.canSend);
+  await wrist.ask("send", { open, destination, text: "pick a report" });
+  const question = (await wrist.shows((view) => view.detail?.ask)).detail!.ask!;
+  assert.deepEqual(
+    question.fields.map((field) => [field.title, field.optional, field.options?.length]),
+    [
+      ["Format", false, 2],
+      ["Heading", true, undefined],
+    ],
+  );
+  const wrong = await wrist.ask("answer", {
+    open,
+    destination,
+    ask: question.id,
+    values: { format: "chart" },
+  });
+  assert.equal(wrong.result, "failed");
+  await wrist.ask("answer", { open, destination, ask: question.id, values: { format: "list" } });
+  await wrist.shows(
+    (view) => view.detail?.messages.at(-1)?.text === 'Report accept {"format":"list"}',
+  );
+});
+
+test("a watch starts a conversation, stops it and never disconnects an idle agent", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const wrist = watch(t, host);
+  const { projects } = await wrist.ask("sync");
+  const root = projects[0]?.root;
+  assert.ok(root);
+  const before = Object.keys(phoneThreads(host.phone)).length;
+  const created = await wrist.ask("create", { root, text: "wait for cancellation" });
+  assert.equal(created.result, "ok");
+  const open = created.detail?.id;
+  assert.ok(open);
+  await wrist.shows((view) => view.detail?.ask && view.detail.canStop);
+  const destination = created.detail!.destination;
+  const stopped = await wrist.ask("stop", { open, destination });
+  assert.equal(stopped.result, "ok");
+  await wrist.shows((view) => view.detail?.canSend);
+  await wrist.ask("stop", { open, destination });
+  await wrist.ask("sync", { open });
+  assert.ok(
+    !wrist.views.some((view) =>
+      view.detail?.messages.some((message) => message.text === "Session disconnected."),
+    ),
+  );
+  await t.waitFor(() => assert.equal(Object.keys(phoneThreads(host.phone)).length, before + 1));
+
+  const scratch = await wrist.ask("create", { text: "context test scratch" });
+  const row = scratch.threads.find((thread) => thread.id === scratch.detail?.id);
+  assert.ok(row && !row.project);
+  await wrist.shows((view) => view.detail?.messages.at(-1)?.text === "Blocks text");
+});
+
+test("revoking the phone on the computer ends watch access", async (t) => {
+  const host = await startPhoneHost();
+  t.after(host.stop);
+  const wrist = watch(t, host);
+  const open = await createThread(t, host.desktop, "Saved");
+  await ready(t, host, open);
+  assert.equal((await wrist.ask("sync", { open })).detail?.id, open);
+  const id = host.phone.views[0].remoteAccess.id;
+  assert.ok(id);
+  await host.desktop.request({ type: "phones", action: "revoke", id });
+  await t.waitFor(() => assert.deepEqual(wrist.closed, ["revoked"]));
+  const cleared = wrist.views.at(-1)!;
+  assert.equal(cleared.state, "revoked", "a connected watch clears without polling again");
+  assert.equal(cleared.detail, undefined);
+  assert.deepEqual(cleared.threads, []);
+  assert.deepEqual(cleared.projects, []);
+  const after = await wrist.ask("sync");
+  assert.equal(after.state, "revoked");
+});

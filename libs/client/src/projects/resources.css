@@ -1,0 +1,85 @@
+.dialog.resources {
+  width: min(540px, calc(100vw - 24px));
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-height: min(680px, calc(100dvh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.resources > p {
+  margin: 4px 0 12px;
+}
+.resources h3 {
+  font-size: 13px;
+  margin: 16px 0 6px;
+}
+.resources h3 span {
+  color: var(--muted);
+  margin-inline-start: 4px;
+  font-weight: normal;
+}
+.resource-search {
+  padding-inline-start: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+}
+.resource-search input {
+  min-width: 0;
+}
+.resources pre,
+.resource-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.resource-list .resource {
+  gap: 4px;
+}
+.resource-open {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px;
+  text-align: start;
+  border-radius: var(--control-radius);
+}
+.resource-open:hover {
+  background: var(--hover);
+}
+.resource-open > span {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.resource-open svg {
+  color: var(--muted);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.resource-open bdi,
+.resource-open small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.resource-open bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.resource-open span {
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .resources button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .resources input {
+    font-size: 16px;
+  }
+}

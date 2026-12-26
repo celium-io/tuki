@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import type { Platform } from "../platform/platform";
+
+type Manage = NonNullable<Platform["managePhones"]>;
+
+export function Phones({ manage }: { manage: Manage }) {
+  const [info, setInfo] = useState<Awaited<ReturnType<Manage>>>();
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const link = info?.pair && info.origin ? info.origin + "/#pair=" + info.pair : "";
+  useEffect(() => {
+    let current = true;
+    void manage({ action: "list" }).then(
+      (data) => {
+        if (current) setInfo(data);
+      },
+      () => {
+        if (current) setError("Unable to list devices. Check the host version and connection.");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [manage]);
+  useEffect(() => {
+    if (!link) return;
+    const timer = setTimeout(
+      () => setInfo((previous) => previous && { ...previous, pair: undefined }),
+      300000,
+    );
+    return () => clearTimeout(timer);
+  }, [link]);
+  async function run(action: Parameters<Manage>[0]) {
+    setBusy(true);
+    setError("");
+    setConfirm("");
+    setCopied(false);
+    try {
+      setInfo(await manage(action));
+    } catch {
+      setError("Could not update phone access. Refresh the device list and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="prefs-section">
+      <h2>Phone access</h2>
+      {info ? (
+        <>
+          {info.origin ? (
+            <>
+              <p>
+                Only pair devices you trust. They can read chats and diffs, send prompts and approve
+                actions that run on this computer. Keep this host awake and connected to your
+                private network.
+              </p>
+              <p>{info.origin}</p>
+            </>
+          ) : (
+            <p>
+              Off. Start a host with a private HTTPS address and a dedicated phone port to pair a
+              device.
+            </p>
+          )}
+          <div className="phone-pair-actions">
+            {info.origin && (
+              <button
+                className="soft-btn"
+                disabled={busy}
+                onClick={() => void run({ action: "pair" })}
+              >
+                Pair a phone
+              </button>
+            )}
+            <button
+              className="soft-btn"
+              disabled={busy}
+              onClick={() => void run({ action: "list" })}
+            >
+              Refresh devices
+            </button>
+          </div>
+          {link && (
+            <div>
+              <p>
+                Scan with Tuki or your phone camera. This private code works once for five minutes.
+                Refresh devices after pairing.
+              </p>
+              <QRCodeSVG
+                className="phone-code"
+                value={link}
+                size={208}
+                marginSize={4}
+                title="Private phone pairing code"
+              />
+              <div>
+                <button
+                  className="soft-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    void navigator.clipboard.writeText(link).then(
+                      () => setCopied(true),
+                      () => setError("Could not copy. Scan the code instead."),
+                    )
+                  }
+                >
+                  {copied ? "Link copied" : "Copy private link"}
+                </button>
+              </div>
+            </div>
+          )}
+          {info.devices.length === 0 && <p>No paired devices.</p>}
+          {info.devices.map(({ name, id }) => (
+            <div className="prefs-field" key={id}>
+              <span>
+                <bdi>{name}</bdi> <small>Device {id.slice(0, 8)}</small>
+              </span>
+              {confirm === id ? (
+                <div>
+                  <button
+                    className="soft-btn"
+                    disabled={busy}
+                    onClick={() => void run({ action: "revoke", id })}
+                  >
+                    Confirm revoke
+                  </button>
+                  <button className="soft-btn" disabled={busy} onClick={() => setConfirm("")}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button className="soft-btn" disabled={busy} onClick={() => setConfirm(id)}>
+                  Revoke
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      ) : (
+        !error && <p>Checking devices…</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

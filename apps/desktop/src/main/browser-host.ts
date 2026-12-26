@@ -1,0 +1,293 @@
+import { randomUUID } from "node:crypto";
+import { session, WebContentsView, type BrowserWindow } from "electron";
+import { z } from "zod";
+import { browserShortcut, webUrl } from "@tuki/client/shared/browser";
+
+/**
+ * Hosts the server's browser tabs as native views so the desktop app shows them
+ * with no streaming delay. The server drives every tab over CDP, relayed here
+ * through `webContents.debugger`. Electron only owns the views, their sessions
+ * and the guards below, which hold even if the server misbehaves.
+ */
+
+const PREVIEW_SCHEME = "tuki-preview";
+const PREVIEW_POLICY = [
+  "sandbox allow-scripts",
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data: blob:",
+  "font-src data:",
+  "media-src data: blob:",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
+
+export function htmlResponse(html: string, embedded = false) {
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": embedded
+        ? PREVIEW_POLICY
+        : PREVIEW_POLICY + "; frame-ancestors 'none'",
+      "X-DNS-Prefetch-Control": "off",
+      "Cache-Control": "no-store",
+      "Permissions-Policy":
+        "camera=(),microphone=(),geolocation=(),display-capture=(),clipboard-read=(),clipboard-write=()",
+    },
+  });
+}
+
+const relayed = z.object({
+  id: z.number().int(),
+  method: z.string().max(200),
+  params: z.record(z.string(), z.unknown()).optional(),
+  sessionId: z.string().optional(),
+});
+const createTab = z.object({
+  tabId: z.uuid(),
+  kind: z.enum(["web", "html"]),
+  context: z.string().max(200),
+  html: z.string().max(2_097_152).nullish(),
+});
+const bounds = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    width: z.number().positive(),
+    height: z.number().positive(),
+  })
+  .nullable();
+
+const dialogReply = z.object({
+  id: z.uuid(),
+  message: z.string().max(4096),
+  accept: z.boolean(),
+  promptText: z.string().max(4096),
+});
+
+interface Tab {
+  view: WebContentsView;
+  html?: string;
+  dialog?: z.infer<typeof dialogReply> & { expires: number };
+}
+
+function privateSession() {
+  const partition = session.fromPartition(randomUUID(), { cache: false });
+  partition.setPermissionCheckHandler(() => false);
+  partition.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
+  partition.setDevicePermissionHandler(() => false);
+  partition.setDisplayMediaRequestHandler((_request, reply) => reply(null));
+  partition.on("will-download", (event) => event.preventDefault());
+  return partition;
+}
+
+export function installBrowserHost(win: BrowserWindow) {
+  const host = win.webContents;
+  const tabs = new Map<string, Tab>();
+  const contexts = new Map<string, Electron.Session>();
+  const offline = privateSession();
+  let shown: string | null = null;
+  let socket: WebSocket | undefined;
+
+  // Apply the policy as a response header so even a hostile document can't weaken it.
+  offline.protocol.handle(PREVIEW_SCHEME, (request) => {
+    const html = tabs.get(new URL(request.url).hostname)?.html;
+    if (html === undefined) return new Response(null, { status: 404 });
+    return htmlResponse(html);
+  });
+  offline.webRequest.onBeforeRequest(({ url }, reply) => {
+    reply({ cancel: !url.startsWith(PREVIEW_SCHEME + ":") && !/^(data|blob):/.test(url) });
+  });
+
+  function emit(method: string, params: object, sessionId?: string) {
+    if (socket?.readyState === WebSocket.OPEN)
+      socket.send(JSON.stringify({ method, params, sessionId }));
+  }
+
+  function webSession(context: string) {
+    let partition = contexts.get(context);
+    if (!partition) contexts.set(context, (partition = privateSession()));
+    return partition;
+  }
+
+  async function create({ tabId: id, kind, context, html }: z.infer<typeof createTab>) {
+    if (tabs.has(id)) throw new Error("This tab already exists.");
+    const preview = kind === "html";
+    const view = new WebContentsView({
+      webPreferences: {
+        session: preview ? offline : webSession(context),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webviewTag: false,
+        webSecurity: true,
+        disableDialogs: true,
+      },
+    });
+    const contents = view.webContents;
+    const tab: Tab = { view, html: preview ? (html ?? "") : undefined };
+    tabs.set(id, tab);
+    view.setVisible(false);
+    // Agents can capture a tab before the panel has ever laid it out.
+    view.setBounds({ x: 0, y: 0, width: 960, height: 640 });
+    win.contentView.addChildView(view);
+    if (preview) contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+
+    contents.setWindowOpenHandler(({ url, postBody }) => {
+      if (!preview && !postBody && webUrl(url)) emit("Tuki.popup", { tabId: id, url });
+      return { action: "deny" };
+    });
+    contents.on("will-frame-navigate", (event) => {
+      if (preview ? !event.url.startsWith(PREVIEW_SCHEME + "://" + id) : !webUrl(event.url))
+        event.preventDefault();
+    });
+    contents.on("will-redirect", (event) => {
+      if (preview || !webUrl(event.url)) event.preventDefault();
+    });
+    contents.on("before-input-event", (event, input) => {
+      if (input.type !== "keyDown" || input.isComposing || input.isAutoRepeat) return;
+      const action = browserShortcut(
+        input.code,
+        input.control || input.meta,
+        input.alt,
+        input.shift,
+      );
+      if (!action || shown !== id) return;
+      event.preventDefault();
+      host.focus();
+      host.send("tuki:browser:shortcut", action);
+    });
+    contents.on("render-process-gone", () => emit("Tuki.crashed", { tabId: id }));
+    contents.once("destroyed", () => {
+      if (tabs.delete(id)) emit("Tuki.tabClosed", { tabId: id });
+    });
+    const tap = contents.debugger;
+    tap.attach("1.3");
+    tap.on("message", (_event, method, params) => {
+      if (method === "Page.frameNavigated" && !params.frame.parentId) delete tab.dialog;
+      if (method === "Page.javascriptDialogOpening") {
+        // Electron dismisses native dialogs before a server round trip can answer.
+        // Reply synchronously from the debugger and leave disableDialogs enabled.
+        const reply = tab.dialog;
+        delete tab.dialog;
+        if (reply && reply.message === params.message && Date.now() < reply.expires) {
+          void tap
+            .sendCommand("Page.handleJavaScriptDialog", {
+              accept: reply.accept,
+              promptText: reply.promptText,
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+      emit(method, params, id);
+    });
+    tap.on("detach", () => {
+      if (tabs.has(id)) close(id);
+    });
+    // A view has no renderer until it loads something, and CDP calls wait for one.
+    // Previews load their own document. Failures surface as CDP load events.
+    if (preview) await contents.loadURL(PREVIEW_SCHEME + "://" + id + "/").catch(() => {});
+  }
+
+  function close(id: string) {
+    const tab = tabs.get(id);
+    if (!tab) return;
+    tabs.delete(id);
+    if (shown === id) shown = null;
+    if (!win.isDestroyed()) win.contentView.removeChildView(tab.view);
+    const contents = tab.view.webContents;
+    if (!contents.isDestroyed()) contents.close();
+    emit("Tuki.tabClosed", { tabId: id });
+  }
+
+  function closeAll() {
+    for (const id of tabs.keys()) close(id);
+    contexts.clear();
+  }
+
+  async function relay(message: z.infer<typeof relayed>) {
+    const { method, params = {}, sessionId } = message;
+    if (method === "Tuki.createTab") return create(createTab.parse(params)).then(() => ({}));
+    if (method === "Tuki.closeTab") return (close(z.uuid().parse(params.tabId)), {});
+    const tab = sessionId && tabs.get(sessionId);
+    if (!tab) throw new Error("This tab has been closed.");
+    if (method === "Tuki.armDialog") {
+      tab.dialog = { ...dialogReply.parse(params), expires: Date.now() + 15_000 };
+      return {};
+    }
+    if (method === "Tuki.disarmDialog") {
+      if (tab.dialog?.id === params.id) delete tab.dialog;
+      return {};
+    }
+    return tab.view.webContents.debugger.sendCommand(method, params);
+  }
+
+  /** Lays out the visible tab over the panel's slot. Every other tab is hidden. */
+  host.ipc.handle("browser:layout", (event, id: unknown, input: unknown) => {
+    if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
+    const tabId = z.uuid().parse(id);
+    const slot = bounds.parse(input);
+    for (const [other, tab] of tabs) if (other !== tabId) tab.view.setVisible(false);
+    const tab = tabs.get(tabId);
+    if (!tab || !slot) {
+      tab?.view.setVisible(false);
+      if (shown === tabId) shown = null;
+      return;
+    }
+    const scale = host.getZoomFactor();
+    const { width, height } = win.getContentBounds();
+    const x = Math.max(0, Math.round(slot.x * scale));
+    const y = Math.max(0, Math.round(slot.y * scale));
+    const w = Math.min(width - x, Math.round(slot.width * scale));
+    const h = Math.min(height - y, Math.round(slot.height * scale));
+    if (w < 1 || h < 1) return tab.view.setVisible(false);
+    tab.view.setBounds({ x, y, width: w, height: h });
+    tab.view.setVisible(true);
+    shown = tabId;
+  });
+  host.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) for (const tab of tabs.values()) tab.view.setVisible(false);
+  });
+
+  return {
+    /** Connects to a server's tab relay. The server drops old tabs when a host reconnects. */
+    connect(url: string) {
+      socket?.close();
+      closeAll();
+      const current = new WebSocket(url);
+      socket = current;
+      current.onmessage = (event) => {
+        let message: z.infer<typeof relayed>;
+        try {
+          message = relayed.parse(JSON.parse(String(event.data)));
+        } catch {
+          return;
+        }
+        relay(message).then(
+          (result) => current.send(JSON.stringify({ id: message.id, result: result ?? {} })),
+          (error: unknown) =>
+            current.send(
+              JSON.stringify({
+                id: message.id,
+                error: { message: error instanceof Error ? error.message : String(error) },
+              }),
+            ),
+        );
+      };
+      current.onclose = () => {
+        if (socket !== current) return;
+        socket = undefined;
+        closeAll();
+      };
+    },
+    dispose() {
+      socket?.close();
+      socket = undefined;
+      closeAll();
+      if (!host.isDestroyed()) host.ipc.removeHandler("browser:layout");
+      offline.protocol.unhandle(PREVIEW_SCHEME);
+    },
+  };
+}

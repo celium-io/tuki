@@ -1,0 +1,709 @@
+//! Portable data only. Rebuild the same allowlist on both sides of the file boundary.
+//! In particular, an untrusted file cannot add a session, a watch or a delivery receipt.
+use super::{
+    HashMap, Result, Thread, Value, agent_tools, json, now, predictions, preferences, schedules,
+    string, uuid, worktrees,
+};
+use crate::snapshot::{Backup, Conversation};
+use crate::storage::{Operation, Storage};
+use base64::prelude::{BASE64_STANDARD, Engine as _};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use tuki_protocol::{
+    MessageRole, PlanEntry, ProfileTurn, ProjectFolderKind, Prompt, PromptImage, ScheduledTask,
+    agent_of, valid_agent_id as provider,
+};
+mod profile;
+
+// Intentionally omit provider metadata, browser and GitHub state, setup instructions,
+// worktree ownership, session and handoff state. The next send starts a fresh session.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Summary {
+    id: String,
+    workspace: String,
+    provider: String,
+    title: String,
+    #[serde(default)]
+    updated: u64,
+    #[serde(default)]
+    draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    draft_files: Vec<tuki_protocol::DraftFile>,
+    #[serde(default)]
+    pinned: bool,
+    #[serde(default)]
+    archived: bool,
+    #[serde(default)]
+    unread: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    organization: Option<tuki_protocol::ThreadOrganization>,
+    #[serde(default)]
+    custom_title: bool,
+    #[serde(default)]
+    side_chat: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_id: Option<String>,
+    // This blocks sending an isolated draft in the shared checkout until reviewed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worktree_proposal: Option<tuki_protocol::WorktreeProposal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule_started_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule_status: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct History {
+    thread_id: String,
+    position: i64,
+    #[serde(default)]
+    time: u64,
+    #[serde(flatten)]
+    content: Content,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ChildMessage {
+    text: String,
+    #[serde(rename = "messageId", skip_serializing_if = "Option::is_none")]
+    message_id: Option<String>,
+    #[serde(default)]
+    attachments: Vec<PromptImage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<MessageRole>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum Content {
+    User(Prompt),
+    Agent(Prompt),
+    Thought(Prompt),
+    Notice {
+        text: String,
+    },
+    Handoff {
+        from: String,
+        to: String,
+    },
+    Delegation {
+        child_id: String,
+        title: String,
+    },
+    Plan {
+        entries: Vec<PlanEntry>,
+    },
+    Media(PromptImage),
+    Tool {
+        id: String,
+        title: String,
+        status: String,
+        detail: String,
+        #[serde(default)]
+        attachments: Vec<PromptImage>,
+    },
+    Activity {
+        id: String,
+        title: String,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        plan_entries: Option<Vec<PlanEntry>>,
+        #[serde(default)]
+        attachments: Vec<PromptImage>,
+    },
+    Work {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        terminal_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        has_input: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        has_diff: Option<bool>,
+        id: String,
+        owner: String,
+        kind: String,
+        title: String,
+        status: String,
+        text: String,
+        #[serde(default)]
+        attachments: Vec<PromptImage>,
+    },
+    Subagent {
+        session_id: String,
+        title: Option<String>,
+        description: Option<String>,
+        state: Option<String>,
+        #[serde(default)]
+        messages: Vec<ChildMessage>,
+        #[serde(default)]
+        attachments: Vec<PromptImage>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transcript: Option<String>,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_resume: Option<bool>,
+    #[serde(default)]
+    open_links_externally: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_suggestions: Option<tuki_protocol::PromptSuggestions>,
+    theme: String,
+    font_size: u8,
+    send_key: String,
+    provider: String,
+    project_titles: BTreeMap<String, String>,
+    project_icons: BTreeMap<String, String>,
+    overrides: BTreeMap<String, String>,
+    custom_themes: BTreeMap<String, Palette>,
+    #[serde(default)]
+    pinned_phrases: Vec<tuki_protocol::PinnedPhrase>,
+    #[serde(default)]
+    home_layout: Vec<tuki_protocol::HomePlacement>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Palette {
+    appearance: String,
+    colors: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Usage {
+    id: String,
+    thread_id: String,
+    provider: String,
+    workspace: String,
+    time: u64,
+    #[serde(flatten)]
+    counts: tuki_protocol::Usage,
+}
+
+fn unique<'a>(values: impl Iterator<Item = &'a str>) -> Result<()> {
+    let mut ids = HashSet::new();
+    for id in values {
+        if id.trim().is_empty() || !ids.insert(id) {
+            return Err("Missing or duplicate identity".into());
+        }
+    }
+    Ok(())
+}
+
+fn fold_account(value: &mut Value, key: &str) {
+    if let Some(provider) = value.get_mut(key)
+        && let Some(id) = provider.as_str()
+    {
+        *provider = json!(agent_of(id));
+    }
+}
+
+fn local_project(root: &str) -> bool {
+    // Project paths are identities, never extraction targets. Preserve registered
+    // aliases (including parent components) without probing the reviewer's disk.
+    let bytes = root.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    (drive || (root.starts_with('/') && !root.starts_with("//") && !root.contains('\\')))
+        && !root.chars().any(char::is_control)
+}
+
+fn check_image(image: &PromptImage) -> Result<()> {
+    if image.mime_type.is_empty() || BASE64_STANDARD.decode(&image.data).is_err() {
+        return Err("Malformed attachment".into());
+    }
+    Thread::check_attachment_name(image)
+}
+
+fn check_positions<'a>(
+    text: &mut String,
+    offsets: impl Iterator<Item = &'a mut u32>,
+) -> Result<()> {
+    // A credential mask can shorten exported text. Keep anchors valid in
+    // the portable copy without admitting malformed offsets on import.
+    let mut filtered = text.clone();
+    agent_tools::secrets::redact_text(&mut filtered, 0, &mut 0);
+    let mut previous = 0;
+    let mut byte = 0;
+    for at in offsets {
+        let delta = at.checked_sub(previous).ok_or("Invalid attachment order")?;
+        byte += crate::session::file_position(&text[byte..], delta)
+            .ok_or("Invalid attachment position")?;
+        previous = *at;
+        if *text != filtered {
+            *at = crate::runtime::conversations::move_file(text, &filtered, *at);
+        }
+    }
+    *text = filtered;
+    Ok(())
+}
+
+fn portable_prompt(p: &mut Prompt) -> Result<()> {
+    p.layout = None;
+    if let Some(offsets) = &mut p.file_offsets {
+        if offsets.len() != p.images.len() {
+            return Err("Missing attachment position".into());
+        }
+        check_positions(&mut p.text, offsets.iter_mut())?;
+    }
+    p.images.iter().try_for_each(check_image)
+}
+
+fn history(mut raw: Value, id: &str, previous: i64) -> Result<Value> {
+    // Preserve HTML source as plain text. Rendering an imported visual would run its scripts.
+    match raw["type"].as_str() {
+        Some("visual") => {
+            raw["text"] = json!(format!(
+                "{} (HTML source)\n{}",
+                string(&raw["title"])?,
+                string(&raw["html"])?
+            ));
+            raw["type"] = json!("notice");
+        }
+        Some("extension") => {
+            raw["text"] = json!(format!("Provider extension: {}", string(&raw["name"])?));
+            raw["type"] = json!("notice");
+        }
+        Some("subagent") => raw["sessionId"] = json!(format!("history-{}", raw["position"])),
+        Some("work") => raw["owner"] = json!("history"),
+        // Portable activity omits child session IDs. Keep its readable text
+        // without turning a child's checklist into the main agent's plan.
+        Some("activity") if !raw["owner"].is_null() => raw["planEntries"] = Value::Null,
+        _ => {}
+    }
+    let mut entry: History = serde_json::from_value(raw)?;
+    if entry.thread_id != id
+        || !(0..9_007_199_254_740_991).contains(&entry.position)
+        || entry.position <= previous
+    {
+        return Err("Invalid history order or owner".into());
+    }
+    match &mut entry.content {
+        Content::Media(file) => check_image(file)?,
+        Content::User(p) | Content::Agent(p) | Content::Thought(p) => portable_prompt(p)?,
+        Content::Tool { attachments, .. }
+        | Content::Activity { attachments, .. }
+        | Content::Work { attachments, .. } => attachments.iter().try_for_each(check_image)?,
+        Content::Subagent {
+            messages,
+            attachments,
+            ..
+        } => {
+            attachments
+                .iter()
+                .chain(messages.iter().flat_map(|m| &m.attachments))
+                .try_for_each(check_image)?;
+        }
+        _ => {}
+    }
+    Ok(serde_json::to_value(entry)?)
+}
+
+impl Backup {
+    fn validate_folders(&self) -> Result<()> {
+        use ProjectFolderKind::*;
+        unique(self.folders.iter().map(|f| f.root.as_str()))?;
+        let roots: HashSet<_> = self.projects.iter().collect();
+        if self.folders.len() != roots.len() {
+            return Err("Incomplete project membership in backup.".into());
+        }
+        let mut primary = HashMap::new();
+        for f in &self.folders {
+            let named =
+                f.id.as_ref()
+                    .is_some_and(|id| !id.is_empty() && id.len() <= 80);
+            if !roots.contains(&f.root)
+                || f.name.is_empty()
+                || f.name.chars().any(char::is_control)
+                || (f.kind == Scratch && (f.id.is_some() || f.name != "No Project"))
+                || (f.kind != Scratch && !named)
+                || f.primary != matches!(f.kind, Managed | External)
+                || (f.primary && primary.insert(&f.id, f.name.as_str()).is_some())
+            {
+                return Err("Invalid project folder in backup.".into());
+            }
+        }
+        for f in self.folders.iter().filter(|f| !f.primary && f.id.is_some()) {
+            if primary.get(&f.id).copied() != Some(f.name.as_str()) {
+                return Err("Missing project for this folder.".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let mut data = serde_json::to_value(self)?;
+        agent_tools::secrets::redact(&mut data);
+        Ok(serde_json::to_vec(&data)?)
+    }
+
+    pub fn capture(db: &mut impl Storage) -> Result<Self> {
+        let mut conversations = Vec::new();
+        for thread in serde_json::from_value::<Vec<Value>>(db.execute(Operation::Threads)?)? {
+            let id = string(&thread["id"])?;
+            let entries = db.execute(Operation::Entries { id: id.clone() })?;
+            let profile = db.execute(Operation::BackupProfile {
+                thread_id: id.clone(),
+            })?;
+            let outbox = db.execute(Operation::Outbox { id })?;
+            conversations.push(Conversation {
+                thread,
+                entries: serde_json::from_value(entries)?,
+                outbox,
+                profile: serde_json::from_value(profile)?,
+            });
+        }
+        let mut schedules: Vec<ScheduledTask> =
+            serde_json::from_value(db.execute(Operation::Schedules)?)?;
+        for task in &mut schedules {
+            task.enabled = false;
+            task.next_run_at = None;
+            task.revision = uuid();
+            task.spec.provider = agent_of(&task.spec.provider).to_owned();
+        }
+        let mut prefs = db.execute(Operation::Preferences)?;
+        preferences::migrate_theme(&mut prefs);
+        // Accounts stay on this computer. A restored copy uses the agent's first one.
+        prefs = preferences::loaded(&prefs);
+        fold_account(&mut prefs, "provider");
+        preferences::disable_missing_suggestions(&mut prefs, |id| agent_of(id) != id);
+        if let Some(overrides) = prefs["overrides"].as_object_mut() {
+            for (_, provider) in overrides {
+                *provider = json!(agent_of(provider.as_str().unwrap_or_default()));
+            }
+        }
+        for conversation in &mut conversations {
+            fold_account(&mut conversation.thread, "provider");
+            for entry in &mut conversation.entries {
+                if entry["type"] == "handoff" {
+                    fold_account(entry, "from");
+                    fold_account(entry, "to");
+                }
+            }
+        }
+        let mut usage: Vec<Value> =
+            serde_json::from_value(db.execute(Operation::Usage { start: 0 })?)?;
+        for row in &mut usage {
+            fold_account(row, "provider");
+        }
+        let mut backup = Self {
+            created: now(),
+            projects: serde_json::from_value(db.execute(Operation::Projects)?)?,
+            folders: serde_json::from_value(db.execute(Operation::ProjectFolders)?)?,
+            preferences: prefs,
+            conversations,
+            schedules,
+            usage,
+        };
+        backup.validate()?;
+        Ok(backup)
+    }
+
+    pub fn validate(&mut self) -> Result<()> {
+        unique(self.projects.iter().map(String::as_str))?;
+        if !self.folders.is_empty() {
+            self.validate_folders()?;
+        }
+        if self.projects.is_empty()
+            || !self.projects.iter().all(|p| local_project(p))
+            || self.conversations.is_empty()
+            || self.schedules.len() > 200
+            || self.created > 253402300800000
+        {
+            return Err("Incomplete workspace".into());
+        }
+        let settings: Settings = serde_json::from_value(self.preferences.take())?;
+        if !(12..=22).contains(&settings.font_size)
+            || !provider(&settings.provider)
+            || !settings.overrides.values().all(|id| provider(id))
+            || !matches!(settings.send_key.as_str(), "enter" | "mod-enter")
+            || settings
+                .prompt_suggestions
+                .as_ref()
+                .is_some_and(|choice| predictions::check_shape(choice).is_err())
+            || settings.custom_themes.values().any(|p| {
+                !matches!(p.appearance.as_str(), "light" | "dark")
+                    || !p.colors.contains_key("accent")
+                    || p.colors.values().any(|s| {
+                        s.len() != 7
+                            || !s.starts_with('#')
+                            || !s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+            })
+            || super::phrases::validate(&settings.pinned_phrases).is_err()
+            || super::preferences::check_home(&settings.home_layout).is_err()
+        {
+            return Err("Invalid settings".into());
+        }
+        self.preferences = serde_json::to_value(settings)?;
+        let mut parents = HashMap::new();
+        for c in &mut self.conversations {
+            // Reuse startup recovery, including expiry of delegated prompts. Never carry
+            // pending delivery tickets into a new provider session.
+            let thread = Thread::new(
+                c.thread.take(),
+                std::mem::take(&mut c.entries),
+                c.outbox.take(),
+            )?;
+            let mut summary: Summary = serde_json::from_value(json!(thread.meta))?;
+            uuid::Uuid::parse_str(&summary.id)?;
+            if let Some(tuki_protocol::ThreadOrganization::Snoozed { until }) = summary.organization
+            {
+                if until > super::history::MAX_WAKE_TIME {
+                    return Err("Invalid thread wake time".into());
+                }
+                if until <= now() {
+                    summary.organization = None;
+                }
+            }
+            if let Some(proposal) = &summary.worktree_proposal {
+                worktrees::check_proposal(proposal)?;
+            }
+            if !self.projects.contains(&summary.workspace)
+                || !provider(&summary.provider)
+                || parents
+                    .insert(
+                        summary.id.clone(),
+                        (
+                            summary.parent_id.clone(),
+                            summary.workspace.clone(),
+                            summary.side_chat,
+                        ),
+                    )
+                    .is_some()
+            {
+                return Err("Duplicate or unregistered thread".into());
+            }
+            if summary.schedule_status.as_deref() == Some("running") {
+                summary.schedule_status = Some("interrupted".into());
+            }
+            let mut previous = -1;
+            for entry in thread.entries {
+                let row = history(serde_json::to_value(&entry)?, &summary.id, previous)?;
+                previous = entry.position;
+                c.entries.push(row);
+            }
+            profile::validate(&mut c.profile, &c.entries)?;
+            let mut outbox = thread.outbox;
+            unique(outbox.queue.iter().map(|p| p.id.as_str()))?;
+            unique(outbox.images.iter().map(|p| p.id.as_str()))?;
+            unique(outbox.stash.iter().map(|p| p.id.as_str()))?;
+            Thread::check_attachments(&outbox.images, &[])?;
+            unique(summary.draft_files.iter().map(|file| file.id.as_str()))?;
+            if summary
+                .draft_files
+                .iter()
+                .any(|file| !outbox.images.iter().any(|image| image.id == file.id))
+            {
+                return Err("Unknown draft attachment".into());
+            }
+            check_positions(
+                &mut summary.draft,
+                summary.draft_files.iter_mut().map(|file| &mut file.at),
+            )?;
+            for queued in &mut outbox.queue {
+                if queued
+                    .queued_at
+                    .is_some_and(|at| at > super::history::MAX_WAKE_TIME)
+                {
+                    return Err("Invalid queue timestamp".into());
+                }
+                Thread::check_attachments(&[], &queued.prompt.images)?;
+                portable_prompt(&mut queued.prompt)?;
+            }
+            outbox
+                .images
+                .iter()
+                .try_for_each(|a| check_image(&a.image))?;
+            c.outbox = serde_json::to_value(outbox)?;
+            c.outbox["id"] = json!(summary.id);
+            c.thread = serde_json::to_value(summary)?;
+        }
+        let mut checked = HashSet::new();
+        for id in parents.keys() {
+            let mut seen = HashSet::new();
+            let mut current = id;
+            while let Some((Some(parent), workspace, side_chat)) = parents.get(current) {
+                if checked.contains(current) {
+                    break;
+                }
+                let Some((_, parent_workspace, _)) = parents.get(parent) else {
+                    return Err("Invalid thread ancestry".into());
+                };
+                if !seen.insert(current) || (*side_chat && workspace != parent_workspace) {
+                    return Err("Invalid thread ancestry".into());
+                }
+                current = parent;
+            }
+            checked.extend(seen);
+        }
+        unique(self.schedules.iter().map(|s| s.id.as_str()))?;
+        for task in &self.schedules {
+            // Expired one-off tasks are valid history, so validate relative to the epoch.
+            schedules::next(&task.spec.timing, 0)?;
+            if task.enabled
+                || task.next_run_at.is_some()
+                || !provider(&task.spec.provider)
+                || task.revision.is_empty()
+                || !self.projects.contains(&task.spec.root)
+                || task.spec.name.trim().is_empty()
+                || task.spec.prompt.trim().is_empty()
+                || task.spec.prompt.len() > 32_000
+                || task.spec.name.chars().count() > 120
+            {
+                return Err("Invalid or active schedule".into());
+            }
+        }
+        let mut ids = HashSet::new();
+        for row in &mut self.usage {
+            row.as_object_mut()
+                .ok_or("Missing usage")?
+                .remove("metadata");
+            let mut usage: Usage = serde_json::from_value(row.take())?;
+            if !parents.contains_key(&usage.thread_id)
+                || !ids.insert(usage.id.clone())
+                || !provider(&usage.provider)
+                || !self.projects.contains(&usage.workspace)
+            {
+                return Err("Invalid usage owner or identity".into());
+            }
+            usage.counts.cumulative = None;
+            *row = serde_json::to_value(usage)?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Result<()> {
+    let id = uuid();
+    let layout = json!([{"type":"text", "text":"Review", "_meta":{"opaque":"provider-only"}}]);
+    let mut backup = Backup {
+        created: 0,
+        projects: vec!["/example".into()],
+        folders: vec![],
+        preferences: preferences::loaded(&Value::Null),
+        conversations: vec![Conversation {
+            profile: vec![],
+            thread: json!({"id":id,"workspace":"/example","provider":"claude","title":"Example","draft":"Review"}),
+            entries: vec![
+                json!({"threadId":id,"position":1,"type":"user","text":"Review","layout":layout,
+                    "images":[{"mimeType":"text/plain","data":"YQ==","name":"notes.txt"}]}),
+                json!({"threadId":id,"position":2,"type":"activity","id":"plan:a",
+                    "title":"Plan","text":"Check routes","planEntries":[
+                        {"content":"Check routes","status":"pending","priority":"high"}]}),
+                json!({"threadId":id,"position":3,"type":"activity","id":"plan:b",
+                    "owner":"provider-only","title":"Plan","text":"Check paths","planEntries":[
+                        {"content":"Check paths","status":"pending","priority":"high"}]}),
+            ],
+            outbox: json!({
+                "suggestion":{"provider":"claude","layout":layout},
+                "queue":[{"id":"one","text":"Review","layout":layout}],
+                "images":[{"id":"file","mimeType":"text/plain","data":"YQ=="}]
+            }),
+        }],
+        schedules: vec![],
+        usage: vec![],
+    };
+    backup.validate()?;
+    let portable = backup.encode()?;
+    assert!(!std::str::from_utf8(&portable)?.contains("provider-only"));
+    let with_positions = || -> Result<Backup> {
+        let mut candidate: Backup = serde_json::from_slice(&portable)?;
+        let c = &mut candidate.conversations[0];
+        c.thread["draft"] = json!("a💡b");
+        c.thread["draftFiles"] = json!([{"id":"file","at":3}]);
+        let image = json!({"mimeType":"text/plain","data":"YQ=="});
+        c.outbox["queue"][0] =
+            json!({"id":"one","text":"a💡b","images":[image,image],"fileOffsets":[1,3]});
+        Ok(candidate)
+    };
+    let mut positioned = with_positions()?;
+    positioned.validate()?;
+    let mut reopened: Backup = serde_json::from_slice(&positioned.encode()?)?;
+    reopened.validate()?;
+    let c = &reopened.conversations[0];
+    assert_eq!(c.thread["draftFiles"], json!([{"id":"file","at":3}]));
+    assert_eq!(c.entries[1]["planEntries"][0]["content"], "Check routes");
+    assert_eq!(c.entries[2]["text"], "Check paths");
+    assert!(c.entries[2].get("planEntries").is_none());
+    assert_eq!(c.outbox["queue"][0]["fileOffsets"], json!([1, 3]));
+    for invalid in [
+        json!([{"id":"gone","at":1}]),
+        json!([{"id":"file","at":2}]),
+        json!([{"id":"file","at":1},{"id":"file","at":3}]),
+    ] {
+        let mut candidate = with_positions()?;
+        candidate.conversations[0].thread["draftFiles"] = invalid;
+        assert!(candidate.validate().is_err());
+    }
+    for invalid in [json!([1]), json!([3, 1]), json!([1, 2]), json!([1, 5])] {
+        let mut candidate = with_positions()?;
+        candidate.conversations[0].outbox["queue"][0]["fileOffsets"] = invalid;
+        assert!(candidate.validate().is_err());
+    }
+    let mut candidate = with_positions()?;
+    let text = format!("tuki_secret_{} end", uuid());
+    let c = &mut candidate.conversations[0];
+    c.thread["draft"] = json!(text);
+    c.thread["draftFiles"][0]["at"] = json!(text.len());
+    candidate.validate()?;
+    let mut masked: Backup = serde_json::from_slice(&candidate.encode()?)?;
+    masked.validate()?;
+    let saved = &masked.conversations[0].thread;
+    assert_eq!(saved["draft"], "[credential hidden] end");
+    assert_eq!(
+        saved["draftFiles"][0]["at"],
+        "[credential hidden] end".len()
+    );
+    for workspace in ["/example", "/other"] {
+        let mut candidate: Backup = serde_json::from_slice(&portable)?;
+        candidate.projects.push("/other".into());
+        candidate.conversations.push(Conversation {
+            profile: vec![],
+            thread: json!({"id":uuid(),"workspace":workspace,"provider":"claude","title":"Related","sideChat":true,"parentId":id}),
+            entries: vec![],
+            outbox: Value::Null,
+        });
+        assert_eq!(candidate.validate().is_ok(), workspace == "/example");
+    }
+    let future = now() + 60_000;
+    for until in [future, 1, u64::MAX] {
+        let mut candidate: Backup = serde_json::from_slice(&portable)?;
+        candidate.conversations[0].thread["organization"] = json!({"type":"snoozed","until":until});
+        if until == u64::MAX {
+            assert!(candidate.validate().is_err());
+        } else {
+            candidate.validate()?;
+            let state = &candidate.conversations[0].thread["organization"];
+            if until == future {
+                assert_eq!(state["until"], future)
+            } else {
+                assert!(state.is_null())
+            }
+        }
+    }
+    let mut restored: Backup = serde_json::from_slice(&portable)?;
+    restored.validate()?;
+    let c = &restored.conversations[0];
+    assert_eq!(c.entries[0]["text"], "Review");
+    assert_eq!(c.entries[0]["images"][0]["name"], "notes.txt");
+    assert_eq!(c.outbox["queue"][0]["text"], "Review");
+    assert_eq!(c.outbox["images"][0]["data"], "YQ==");
+    assert_eq!(c.thread["draft"], "Review");
+    restored.conversations[0].entries[0]["images"][0]["name"] = json!("../notes.txt");
+    assert!(restored.validate().is_err());
+    Ok(())
+}

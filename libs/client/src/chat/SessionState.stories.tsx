@@ -1,0 +1,206 @@
+import { expect, within, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { Chat } from "../app/WorkArea";
+import { Message } from "./Message";
+import { useChats } from "./store";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  thread,
+  chartAttachment,
+  entry,
+  child,
+  chat,
+  noop,
+  request,
+  threadCommand,
+  transcript,
+  workEntry,
+} from "../../.storybook/workspace";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+export const LiveAgentWork = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <>
+      <Message entry={{ ...workEntry, status: "pending", text: "" }} onFile={noop} reuse={noop} />
+      <Message
+        entry={{ ...workEntry, kind: "terminal", title: "echo Hello", text: "Hello" }}
+        onFile={noop}
+        reuse={noop}
+      />
+    </>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          liveWork: [
+            ["root", "tool", "same"],
+            ["root", "terminal", "same"],
+          ],
+        },
+      },
+    });
+    await expect(canvas.getByRole("img", { name: "pending" })).toBeVisible();
+    await expect(canvas.getByRole("img", { name: "in progress" })).toBeVisible();
+    await userEvent.click(canvas.getByText("echo Hello"));
+    await expect(await canvas.findByText("Hello")).toBeVisible();
+    for (const kind of ["tool", "terminal"]) {
+      await userEvent.click(canvas.getByRole("button", { name: "Stop " + kind }));
+      await expect(request).toHaveBeenCalledWith(
+        threadCommand({ type: "cancelWork", owner: "root", kind, id: "same" }),
+      );
+    }
+    useChats.setState({ chats: { demo: chat } });
+    await waitFor(() => expect(canvas.queryByText("Stop tool")).toBeNull());
+    await expect(canvas.queryByText("Stop terminal")).toBeNull();
+  },
+});
+export const RestoredAgentWork = meta.story({
+  decorators: [transcript],
+  render: () => <Message entry={workEntry} onFile={noop} reuse={noop} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText(/Build/));
+    await expect(await canvas.findByText("Built")).toBeVisible();
+    await expect(canvas.queryByText("Stop tool")).toBeNull();
+  },
+});
+export const ReusedSessionIds = meta.story({
+  decorators: [transcript],
+  beforeEach() {
+    useChats.setState({
+      threads: { demo: { ...thread, restoredThrough: 2 } },
+      chats: { demo: { ...chat, liveWork: [["root", "tool", "same"]], liveChildren: ["worker"] } },
+    });
+  },
+  render: () => (
+    <>
+      <section aria-label="Restored entries">
+        <Message entry={workEntry} onFile={noop} reuse={noop} />
+        <Message entry={{ ...child, position: 2 }} onFile={noop} reuse={noop} />
+      </section>
+      <section aria-label="Current entries">
+        <Message entry={{ ...workEntry, position: 3 }} onFile={noop} reuse={noop} />
+        <Message entry={{ ...child, position: 4 }} onFile={noop} reuse={noop} />
+      </section>
+    </>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const restored = within(canvas.getByRole("region", { name: "Restored entries" }));
+    await userEvent.click(restored.getByText(/Build/));
+    await userEvent.click(restored.getByText(/Subagent/));
+    await expect(await restored.findByText("Built")).toBeVisible();
+    await expect(restored.getByText("Check the workspace")).toBeVisible();
+    await expect(restored.queryByText("Stop tool")).toBeNull();
+    await expect(restored.queryByText("Stop subagent")).toBeNull();
+
+    const current = within(canvas.getByRole("region", { name: "Current entries" }));
+    await userEvent.click(current.getByText(/Subagent/));
+    await userEvent.click(current.getByRole("button", { name: "Stop tool" }));
+    await userEvent.click(current.getByRole("button", { name: "Stop subagent" }));
+    await expect(request).toHaveBeenCalledTimes(2);
+    await expect(request).toHaveBeenNthCalledWith(
+      1,
+      threadCommand({ type: "cancelWork", owner: "root", kind: "tool", id: "same" }),
+    );
+    await expect(request).toHaveBeenNthCalledWith(
+      2,
+      threadCommand({ type: "cancelChild", sessionId: "worker" }),
+    );
+  },
+});
+export const UnknownSessionState = meta.story({
+  render: () => (
+    <Chat
+      thread={thread}
+      chat={{
+        ...chat,
+        status: "working",
+        workState: { type: "workState", state: "unknown", background: [] },
+      }}
+      onFile={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Waiting for the agent/)).toBeVisible();
+    await expect(canvas.queryByText(/needs your attention/)).toBeNull();
+  },
+});
+export const PreviewSessionState = meta.story({
+  render: () => (
+    <Chat
+      thread={{
+        ...thread,
+        usage: { totalTokens: 70, models: [{ model: "small", usage: { totalTokens: 70 } }] },
+      }}
+      chat={{
+        ...chat,
+        workState: { type: "workState", state: "requires_action", background: ["Terminal same"] },
+      }}
+      onFile={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/needs your attention/)).toBeVisible();
+    await expect(canvas.getByText(/Background work.*Terminal same/)).toBeVisible();
+    await expect(canvas.queryByText(/session tokens/)).toBeNull();
+  },
+});
+export const BackgroundAfterIdle = meta.story({
+  render: () => (
+    <Chat
+      thread={thread}
+      chat={{
+        ...chat,
+        canHandoff: false,
+        workState: { type: "workState", state: "idle", background: ["Tool watcher"] },
+      }}
+      onFile={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.queryByText(/needs your attention/)).toBeNull();
+    await expect(canvas.getByText(/Background work.*watcher/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: /^Select model,/ }));
+    await expect(
+      await within(document.body).findByRole("option", { name: "Claude Code" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const ImageOnlySnapshot = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{
+        ...entry,
+        type: "agent",
+        text: "",
+        images: [
+          {
+            mimeType: "image/png",
+            data: chartAttachment(),
+          },
+        ],
+      }}
+      onFile={noop}
+      reuse={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    const image = canvas.getByRole("img", { name: "Agent attachment" }) as HTMLImageElement;
+    await waitFor(() => expect(image.naturalWidth).toBe(120));
+    await expect(image).toBeVisible();
+  },
+});

@@ -1,0 +1,49 @@
+---
+interface Props {
+  src: string;
+  width: number;
+  height: number;
+  alt: string;
+  caption?: string;
+}
+
+const { src, width, height, alt, caption } = Astro.props;
+---
+
+<figure class="guide-shot" style={{ "--shot-ratio": width / height }}>
+  <a href={src} aria-label={`View full size. ${alt}`}>
+    <img {src} {width} {height} {alt} loading="lazy" />
+  </a>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<style>
+  .guide-shot {
+    margin-inline: auto;
+    max-width: 100%;
+  }
+  .guide-shot a {
+    display: block;
+    max-width: 100%;
+    margin-inline: auto;
+    border-bottom: none;
+    cursor: zoom-in;
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px var(--tuki-card-border);
+  }
+  @media (min-width: 50rem) {
+    .guide-shot a {
+      width: min(100%, calc(460px * var(--shot-ratio)));
+    }
+  }
+  .guide-shot a:is(:hover, :focus-visible) {
+    outline: 2px solid var(--tuki-accent);
+    outline-offset: 3px;
+  }
+  .guide-shot figcaption {
+    margin-block-start: 0.75rem;
+    color: var(--tuki-text);
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+</style>

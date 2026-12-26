@@ -1,0 +1,473 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { link, mkdir, readFile, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { WebSocket } from "ws";
+import type { WorkspaceCommand } from "@tuki/protocol";
+import {
+  useServer,
+  connect,
+  connectViewer,
+  createRpcProfile,
+  primary,
+  profileDir,
+  restartAfter,
+} from "@tuki/testing/workspace-rpc";
+import { createThread, exchange, freePort } from "@tuki/testing/phone-host";
+
+useServer();
+
+const origin = "https://phone.example";
+const invite = (terminal: boolean) =>
+  ({ type: "phones", action: "pairWorkspace", terminal }) as const;
+async function browser(port: number, terminal: boolean, selected?: string) {
+  const { pair } = await primary.request(invite(terminal));
+  assert.ok(pair);
+  const url = "ws://127.0.0.1:" + port + "/client";
+  await assert.rejects(exchange(url, pair), /4401/);
+  const redeem = () =>
+    fetch("http://127.0.0.1:" + port + "/pair", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ version: 1, pair, name: "Laptop" }),
+    });
+  const response = await redeem();
+  assert.equal(response.status, 204);
+  assert.equal((await redeem()).status, 401);
+  const cookie = response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie);
+  const open = () => new WebSocket(url, { origin, headers: { cookie } });
+  const login = async () => {
+    const socket = open();
+    const client = await connectViewer(socket, { version: 1, cookie: true, selected });
+    return { ...client, socket };
+  };
+  const forged = { version: 1, cookie: true, terminal: true } as const;
+  await assert.rejects(connectViewer(open(), forged), /4401/);
+  return { login, viewer: await login() };
+}
+
+test("a local-only host can revoke saved devices without enabling pairing", async () => {
+  const list = { type: "phones", action: "list" } as const;
+  const revoke = (id: string) => ({ type: "phones", action: "revoke", id }) as const;
+  const empty = { origin: null, devices: [] };
+  assert.deepEqual(await primary.request(list), empty);
+  assert.deepEqual(await primary.request(revoke("missing")), empty);
+  await assert.rejects(stat(join(profileDir(), "phones.sqlite3")), { code: "ENOENT" });
+
+  const port = await freePort();
+  const remote = () => restartAfter(0, { remotePort: port, noAdapters: true });
+  await remote();
+  const removed = await browser(port, true);
+  const kept = await browser(port, false);
+  const { devices } = await primary.request(list);
+  const id = removed.viewer.views[0].remoteAccess.id;
+  const neighbor = kept.viewer.views[0].remoteAccess.id;
+  assert.deepEqual(
+    devices.map((device) => device.id),
+    [id, neighbor],
+  );
+  await restartAfter(0, { noAdapters: true });
+  const web = await connect(undefined, true);
+  await assert.rejects(web.request(list), /profile owner/);
+  await assert.rejects(web.request(revoke(id)), /profile owner/);
+  assert.deepEqual(await primary.request(list), { origin: null, devices });
+  await assert.rejects(primary.request(invite(true)), /Enable phone access/);
+  await assert.rejects(primary.request({ type: "phones", action: "pair" }), /Enable phone access/);
+  await assert.rejects(fetch("http://127.0.0.1:" + port + "/pair"));
+  const remaining = { origin: null, devices: [devices[1]] };
+  assert.deepEqual(await primary.request(revoke(id)), remaining);
+  assert.deepEqual(await primary.request(revoke(id)), remaining);
+  assert.deepEqual(await primary.request(list), remaining);
+  await remote();
+  await assert.rejects(removed.login(), /4401/);
+  const restored = await kept.login();
+  assert.equal(restored.views[0].remoteAccess.id, neighbor);
+  await restored.request({ type: "phones", action: "forget" });
+});
+
+test("only the owner can issue a workspace grant and the terminal is a separate opt-in", async (t) => {
+  const port = await freePort();
+  const restart = () => restartAfter(0, { remotePort: port, noAdapters: true });
+  await restart();
+  const local = await connect(undefined, true);
+  await assert.rejects(local.request(invite(true)), /profile owner/);
+  const limited = await browser(port, false);
+  const { viewer } = limited;
+  const id = viewer.views[0].remoteAccess.id;
+  assert.deepEqual(viewer.views[0].remoteAccess, { id, workspace: true, terminal: false });
+  assert.equal(primary.views[0].remoteAccess, undefined);
+  const root = (await primary.request({ type: "projects" })).root;
+  assert.ok(root);
+  await assert.rejects(
+    viewer.request({ type: "query", root, query: { type: "files", path: "" } }),
+    /outside the Tuki profile/,
+  );
+  const terminalId = crypto.randomUUID();
+  const command = { type: "open", id: terminalId, root, cols: 80, rows: 24 } as const;
+  await assert.rejects(
+    viewer.request({ type: "terminal", command }),
+    /unavailable/,
+    "Terminal access requires a separate grant",
+  );
+  const project = viewer.views[0].projectFolders.find((folder) => folder.primary);
+  assert.ok(project?.id);
+  assert.equal(viewer.views[0].taskGraphRevision, undefined);
+  for (const forbidden of [
+    { type: "hostResources", threadId: viewer.views[0].selected, root: root },
+    {
+      type: "editWork",
+      threadId: viewer.views[0].selected,
+      root: root,
+      ownerId: viewer.views[0].selected,
+      revision: "old",
+      edit: { action: "create", title: "Denied" },
+    },
+    { type: "taskGraph", threadId: viewer.views[0].selected, root },
+    {
+      type: "setTaskBlocker",
+      threadId: viewer.views[0].selected,
+      root,
+      taskId: "task",
+      blockerId: "blocker",
+      blocked: true,
+      revision: "old",
+    },
+    invite(true),
+    { type: "phones", action: "list" },
+    { type: "addRoot", root },
+    {
+      type: "codeCheckpoints",
+      threadId: viewer.views[0].selected,
+      root,
+      action: { type: "list" },
+    },
+    {
+      type: "codeCheckpoints",
+      threadId: viewer.views[0].selected,
+      root,
+      action: { type: "preview", id: "edit" },
+    },
+    {
+      type: "codeCheckpoints",
+      threadId: viewer.views[0].selected,
+      root,
+      action: { type: "restore", id: "edit", preview: "review" },
+    },
+    { type: "preferences", changes: { labWorkflows: true } },
+    { type: "preferences", changes: { promptSuggestions: { mode: "off" } } },
+    { type: "projectResources", projectId: project.id },
+    { type: "dismissResource", projectId: project.id, revision: "old" },
+    { type: "setProjectDisplay", projectId: project.id, title: "Denied" },
+    {
+      type: "pinPhrase",
+      content: { slot: 1, text: "Review this", icon: "bug", color: "default" },
+    },
+    { type: "browser" },
+    { type: "reviewContexts" },
+    { type: "agentAccounts" },
+    { type: "addAgentAccount", agent: "claude", name: "Phone", folder: null },
+    { type: "addAgentAccount", agent: "registry-kiro", name: "Phone", folder: null, preview: true },
+    { type: "renameAgentAccount", id: "claude", revision: null, name: "Phone" },
+    { type: "removeAgentAccount", id: "claude~00000000", revision: "missing", deleteFolder: true },
+    {
+      type: "projectActions",
+      threadId: viewer.views[0].selected,
+      root,
+      operation: { type: "inspect" },
+    },
+    { type: "thread", threadId: viewer.views[0].selected, action: { type: "deleteThread" } },
+  ] satisfies WorkspaceCommand[])
+    await assert.rejects(viewer.request(forbidden), /unavailable/);
+  await assert.rejects(
+    viewer.requestRaw({ type: "git", root, action: { type: "push" } }),
+    /Invalid phone command/,
+  );
+  const host = (await connect()).views[0].preferences;
+  assert.equal(
+    host.projectTitles?.[project.root],
+    primary.views[0].preferences.projectTitles?.[project.root],
+  );
+  assert.equal(viewer.views[0].preferences.promptSuggestions, undefined);
+  assert.equal(viewer.views[0].workflows, undefined);
+  assert.equal(viewer.views[0].schedules, undefined);
+  const enabled = await browser(port, true);
+  const other = enabled.viewer.views[0].remoteAccess.id;
+  assert.notEqual(other, id);
+  await restart();
+  const persisted = await limited.login();
+  const shell = await enabled.login();
+  assert.deepEqual(persisted.views[0].remoteAccess, { id, workspace: true, terminal: false });
+  assert.deepEqual(shell.views[0].remoteAccess, { id: other, workspace: true, terminal: true });
+  await assert.rejects(persisted.request({ type: "terminal", command }), /unavailable/);
+  await assert.rejects(
+    shell.request({ type: "terminal", command: { ...command, login: "sign-in" } }),
+    /unavailable/,
+  );
+  await shell.request({ type: "terminal", command });
+  await t.waitFor(() => assert.ok(shell.terminals.some((item) => item.terminal === terminalId)), {
+    timeout: 15000,
+  });
+  assert.equal(persisted.terminals.length, 0);
+  const closed = once(shell.socket, "close");
+  const { devices } = await primary.request({ type: "phones", action: "revoke", id: other });
+  assert.deepEqual(devices, [{ id, name: "Laptop", workspace: true, terminal: false }]);
+  assert.equal((await closed)[0], 4401);
+  await assert.rejects(enabled.login(), /4401/);
+  assert.ok((await persisted.request({ type: "projects" })).root);
+});
+
+test("a draft typed during a thread switch stays in the saved thread it was typed in", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  using folder = createRpcProfile();
+  await primary.request({ type: "addRoot", root: folder.path });
+  const other = await connect();
+  const saved = other.views[0].selected;
+  const { viewer } = await browser(port, false, saved);
+  const open = { type: "newThread", root: folder.path, provider: null, draft: "", parentId: null };
+  await viewer.request(open as WorkspaceCommand);
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)?.selected, saved));
+  const late = (threadId: string, action: object) =>
+    viewer.request({ type: "thread", threadId, action } as WorkspaceCommand);
+  await late(saved, { type: "setDraft", draft: "River trail" });
+  await t.waitFor(() =>
+    assert.ok(other.views.some((view) => view.threads?.[saved]?.draft === "River trail")),
+  );
+  await assert.rejects(late(saved, { type: "submit", text: "River trail" }), /unavailable/);
+  await other.request(open as WorkspaceCommand);
+  await t.waitFor(() => assert.notEqual(other.views.at(-1)?.selected, saved));
+  await assert.rejects(
+    late(other.views.at(-1)!.selected, { type: "setDraft", draft: "Overwrite" }),
+    /another viewer/,
+  );
+});
+
+test("workspace edits require the reviewed text and Git acts on the selected project", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  using folder = createRpcProfile();
+  const root = folder.path;
+  const file = join(root, "notes.txt");
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+  git("init", "-q", "-b", "main", "--template=");
+  git("config", "core.hooksPath", join(root, ".git", "disabled-test-hooks"));
+  git("config", "commit.gpgSign", "false");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.invalid");
+  await writeFile(file, "draft");
+  await writeFile(join(root, "neighbor.txt"), "keep");
+  await primary.request({ type: "addRoot", root });
+  const selected = (await connect()).views[0].selected;
+  const { viewer, login } = await browser(port, false, selected);
+  const second = await login();
+  const read = { type: "query", root, query: { type: "document", path: "notes.txt" } } as const;
+  assert.deepEqual(await viewer.request(read), { ...read.query, text: "draft" });
+  const save = {
+    type: "saveDocument",
+    root,
+    path: "notes.txt",
+    expected: "draft",
+    text: "reviewed",
+  } as const;
+  await viewer.request(save);
+  assert.equal(
+    await readFile(file, "utf8"),
+    "reviewed",
+    "Publish the reviewed document to the selected project",
+  );
+  await assert.rejects(second.request({ ...save, text: "outdated" }), /changed/);
+  assert.deepEqual(await primary.request(read), { ...read.query, text: "reviewed" });
+  const stage = { type: "git", root, action: { type: "stage", path: save.path } } as const;
+  await viewer.request(stage);
+  assert.equal(git("show", ":notes.txt"), "reviewed");
+  assert.equal(git("ls-files").trim(), save.path);
+  const check = {
+    type: "query",
+    root,
+    query: { type: "diffVersion", path: save.path, revision: "staged" },
+  } as const;
+  const mark = await viewer.request<WorkspaceCommand, { version: string }>(check);
+  assert.match(mark.version, /^[0-9a-f]{64}$/);
+  assert.deepEqual(await second.request(check), mark);
+  assert.notDeepEqual(await primary.request(check), mark);
+  await assert.rejects(
+    viewer.request({ ...check, query: { ...check.query, revision: "untracked" } }),
+  );
+  await assert.rejects(viewer.request({ ...check, root: dirname(root) }));
+  const { snapshot } = await viewer.request<WorkspaceCommand, { snapshot?: string }>({
+    type: "query",
+    root,
+    query: { type: "changes" },
+  });
+  assert.ok(snapshot);
+  const commit = {
+    type: "git",
+    root,
+    action: { type: "commit", snapshot, message: "Notes" },
+  } as const;
+  await viewer.request({ ...stage, action: { type: "unstage", path: save.path } });
+  assert.equal(git("ls-files"), "");
+  await assert.rejects(second.request(commit), /changed/);
+  await viewer.request(stage);
+  await viewer.request(commit);
+  assert.equal(git("show", "HEAD:notes.txt"), "reviewed");
+  assert.equal(git("ls-tree", "--name-only", "HEAD").trim(), save.path);
+  await link(join(root, "neighbor.txt"), join(root, "linked.txt"));
+  for (const path of ["../notes.txt", ".git/config", "linked.txt", "absent.txt", file])
+    await assert.rejects(viewer.request({ ...save, path, expected: "keep" }));
+  await assert.rejects(viewer.request({ ...save, expected: "reviewed", text: "\0binary" }));
+  assert.equal(await readFile(join(root, "neighbor.txt"), "utf8"), "keep");
+  assert.equal(await readFile(file, "utf8"), "reviewed");
+  const writes = await Promise.allSettled(
+    [viewer, second].map((client, index) =>
+      client.request({ ...save, expected: "reviewed", text: "writer " + index }),
+    ),
+  );
+  assert.equal(writes.filter((write) => write.status === "fulfilled").length, 1);
+  const stale = writes.find((write) => write.status === "rejected");
+  assert.match(String(stale?.reason), /changed/);
+  const saved = "writer " + writes.findIndex((write) => write.status === "fulfilled");
+  assert.equal(await readFile(file, "utf8"), saved);
+  await assert.rejects(
+    viewer.request({ ...save, expected: saved, text: "x".repeat(2 * 1024 * 1024 + 1) }),
+    /2 MiB/,
+  );
+  await viewer.request({
+    type: "thread",
+    threadId: selected,
+    action: { type: "renameThread", title: "Reviewed" },
+  });
+  await t.waitFor(() =>
+    assert.ok(primary.views.some((v) => v.threads?.[selected]?.title === "Reviewed")),
+  );
+  assert.ok(viewer.views.slice(1).every((v) => !v.remoteAccess));
+  const side = await viewer.request({
+    type: "newSideChat",
+    parentId: selected,
+    draft: "",
+    command: null,
+  });
+  await viewer.request({ type: "watchThread", threadId: side });
+  await t.waitFor(() => assert.ok(viewer.views.some((view) => view.side?.selected === side)));
+  await viewer.request({ type: "closeSideChat", threadId: side });
+  await t.waitFor(() => assert.ok(primary.views.some((view) => view.threads?.[side] === null)));
+});
+
+test("workspace file access stays in the selected project and excludes private profile folders", async () => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  using folder = createRpcProfile();
+  const project = folder.path;
+  const nested = join(profileDir(), "private");
+  await mkdir(nested);
+  await writeFile(join(nested, "note"), "original");
+  await writeFile(join(project, "note"), "original");
+  const directoryLink = process.platform === "win32" ? "junction" : "dir";
+  await symlink(nested, join(project, "alias"), directoryLink);
+  await mkdir(join(project, "docs"));
+  await writeFile(join(project, "docs/note"), "original");
+  await symlink(join(project, "docs"), join(project, "linked-docs"), directoryLink);
+  await primary.request({ type: "addRoot", root: nested });
+  const privateThread = (await connect()).views[0].selected;
+  await primary.request({ type: "addRoot", root: project });
+  const selected = (await connect()).views[0].selected;
+  const { viewer } = await browser(port, false, selected);
+  const save = (root: string, path: string) =>
+    viewer.request({ type: "saveDocument", root, path, expected: "original", text: "edited" });
+  await assert.rejects(save(nested, "note"), /Select this project/);
+  await assert.rejects(save(project, "alias/note"), /inside the project/);
+  await assert.rejects(save(project, "linked-docs/note"), /unlinked/);
+  assert.equal(await readFile(join(project, "docs/note"), "utf8"), "original");
+  await viewer.request({
+    type: "thread",
+    threadId: privateThread,
+    action: { type: "selectThread" },
+  });
+  await assert.rejects(save(nested, "note"), /outside the Tuki profile/);
+  assert.equal(await readFile(join(nested, "note"), "utf8"), "original");
+  assert.equal(await readFile(join(project, "note"), "utf8"), "original");
+  await primary.request({ type: "createProject", name: "Maps", git: false });
+  const fresh = (await connect()).views[0];
+  const managed = fresh.threads[fresh.selected]!.workspace;
+  await writeFile(join(managed, "note"), "original");
+  await viewer.request({
+    type: "thread",
+    threadId: fresh.selected,
+    action: { type: "selectThread" },
+  });
+  await save(managed, "note");
+  assert.equal(await readFile(join(managed, "note"), "utf8"), "edited");
+  await rename(managed, managed + "-original");
+  await symlink(nested, managed, directoryLink);
+  await assert.rejects(save(managed, "note"), /outside the Tuki profile/);
+  assert.equal(await readFile(join(nested, "note"), "utf8"), "original");
+});
+
+test("continue creates a bounded draft without paging a paired workspace", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  const { root } = await primary.request({ type: "projects" });
+  const parentId = crypto.randomUUID();
+  await primary.request({
+    type: "importThread",
+    data: {
+      thread: {
+        id: parentId,
+        workspace: root,
+        provider: "claude",
+        title: "Trail notes",
+        draft: "keep",
+      },
+      entries: Array.from({ length: 10000 }, (_, position) => ({
+        threadId: parentId,
+        position,
+        type: position === 9998 ? "thought" : position % 2 ? "agent" : "user",
+        text: position === 9998 ? "hidden detail" : "Update " + position,
+      })),
+      usage: [],
+    },
+  });
+  const { viewer } = await browser(port, false, parentId);
+  const command = { type: "continueThread", parentId, provider: "claude" } as const;
+  assert.equal(viewer.views[0].entries.length, 100);
+  await assert.rejects(viewer.request({ ...command, handoffPosition: 3 }), /agent changed/);
+  await viewer.request(command);
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)?.selected, parentId));
+  await assert.rejects(viewer.request(command), /unavailable/);
+  const child = viewer.views.at(-1)!.selected;
+  const snapshot = (await connect(child)).views[0];
+  const thread = snapshot.threads[child]!;
+  assert.equal(thread.parentId, parentId);
+  assert.equal(thread.workspace, root);
+  assert.equal(thread.provider, "claude");
+  assert.equal(snapshot.threads[parentId]?.draft, "keep");
+  assert.match(thread.draft, /user: Update 9800/);
+  assert.match(thread.draft, /agent: Update 9999\n\nNext task: $/);
+  assert.doesNotMatch(thread.draft, /hidden detail|Update 0\b/);
+  assert.ok(thread.draft.length < 24100);
+  assert.deepEqual(
+    viewer.views.filter((v) => v.selected === parentId && v.entries).map((v) => v.entries?.length),
+    [100],
+  );
+});
+
+test("a paired workspace sees a turn end without the marker behind finished alerts", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port });
+  const threadId = await createThread(t, primary, "");
+  const { viewer } = await browser(port, false, threadId);
+  const text = "Water the beans";
+  await primary.request({ type: "thread", threadId, action: { type: "submit", text } });
+  const latest = (views: typeof primary.views) =>
+    views.findLast((view) => view.threads?.[threadId])?.threads?.[threadId];
+  await t.waitFor(() => assert.ok(latest(primary.views)?.completedTurn), { timeout: 15000 });
+  await t.waitFor(() => {
+    assert.ok(viewer.views.some((view) => view.threads?.[threadId]?.busy));
+    assert.equal(latest(viewer.views)?.busy, false);
+  });
+  assert.ok(viewer.views.every((view) => !view.threads?.[threadId]?.completedTurn));
+});

@@ -1,0 +1,502 @@
+use crate::runtime::{
+    Arc, Duration, HashMap, Hub, PathBuf, Result, Value, Viewer, json, mpsc, string, uuid,
+};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use std::io::{Read, Write};
+use std::path::Path;
+use tuki_protocol::{TerminalCommand, TerminalEvent};
+
+#[derive(serde::Serialize)]
+pub(in crate::runtime) struct Frame {
+    pub terminal: String,
+    #[serde(skip)]
+    pub generation: String,
+    pub event: TerminalEvent,
+}
+
+pub(in crate::runtime) struct Terminal {
+    pid: Option<u32>,
+    pub(in crate::runtime) thread: Option<String>,
+    master: Arc<std::sync::Mutex<Option<Box<dyn MasterPty + Send>>>>,
+    writer: Box<dyn Write + Send>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
+    pub generation: String,
+}
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        if self.master.lock().unwrap().is_some() {
+            let _ = self.killer.kill();
+        }
+    }
+}
+fn size(cols: u16, rows: u16) -> Result<PtySize> {
+    if !(2..=1000).contains(&cols) || !(1..=500).contains(&rows) {
+        return Err("Invalid terminal dimensions".into());
+    }
+    Ok(PtySize {
+        cols,
+        rows,
+        pixel_width: 0,
+        pixel_height: 0,
+    })
+}
+pub(in crate::runtime) struct Login {
+    pub provider: String,
+    pub revision: Value,
+    pub command: Vec<String>,
+    pub env: HashMap<String, String>,
+    pub root: String,
+    pub account: String,
+}
+impl Login {
+    pub(in crate::runtime) async fn check_profile(&mut self, hub: &Hub) -> Result<()> {
+        if tuki_protocol::agent_of(&self.provider) == self.provider {
+            crate::runtime::accounts::apply_profile(
+                Some(&hub.store),
+                &self.provider,
+                &mut self.env,
+            )
+            .await
+            .map_err(crate::unavailable)?;
+        } else {
+            crate::adapter_launch(&hub.app, &self.provider, self.root.clone().into())
+                .await
+                .map_err(crate::unavailable)?
+                .ok_or("Sign-in expired")?;
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::runtime) struct Run {
+    pub terminal: Terminal,
+    pub output: mpsc::Receiver<String>,
+    pub exit: tokio::sync::oneshot::Receiver<i64>,
+}
+
+impl Terminal {
+    pub(in crate::runtime) fn live_pid(&self) -> Option<u32> {
+        self.master.lock().ok()?.as_ref()?;
+        self.pid
+    }
+}
+
+fn start(
+    root: Arc<Path>,
+    mut program: CommandBuilder,
+    env: HashMap<String, String>,
+    size: PtySize,
+) -> Result<Run> {
+    // Windows PowerShell cannot resolve relative file operations from a
+    // verbatim drive path. Keep the canonical target while using shell syntax.
+    program.cwd(dunce::simplified(&root));
+    program.env_clear();
+    for (k, v) in std::env::vars_os() {
+        let key = k.to_string_lossy().to_ascii_uppercase();
+        if !key.starts_with("TUKI_") && !key.starts_with("ELECTRON_") {
+            program.env(k, v)
+        }
+    }
+    program.env("TERM", "xterm-256color");
+    for (k, v) in env {
+        program.env(k, v)
+    }
+    let pair = native_pty_system().openpty(size)?;
+    let mut reader = pair.master.try_clone_reader()?;
+    let writer = pair.master.take_writer()?;
+    let mut child = pair.slave.spawn_command(program)?;
+    drop(pair.slave);
+    let pid = child.process_id();
+    let killer = child.clone_killer();
+    let master = Arc::new(std::sync::Mutex::new(Some(pair.master)));
+    let (done, exit) = tokio::sync::oneshot::channel();
+    let owner = master.clone();
+    // ConPTY keeps the output pipe open until its master closes. Wait for
+    // the process independently, then drain all remaining output before exit.
+    std::thread::spawn(move || {
+        let code = child
+            .wait()
+            .map_or(-1, |status| i64::from(status.exit_code()));
+        let handle = owner.lock().unwrap().take();
+        drop(handle);
+        drop(root);
+        let _ = done.send(code);
+    });
+    let (tx, output) = mpsc::channel(32);
+    std::thread::spawn(move || {
+        let mut buf = [0; 8192];
+        let mut partial = vec![];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            partial.extend_from_slice(&buf[..n]);
+            let len = match std::str::from_utf8(&partial) {
+                Err(e) if e.error_len().is_none() => e.valid_up_to(),
+                _ => partial.len(),
+            };
+            let text = String::from_utf8_lossy(&partial[..len]);
+            if tx.blocking_send(text.into_owned()).is_err() {
+                return;
+            }
+            partial.drain(..len);
+        }
+    });
+    Ok(Run {
+        terminal: Terminal {
+            pid,
+            thread: None,
+            master,
+            writer,
+            killer,
+            generation: uuid(),
+        },
+        output,
+        exit,
+    })
+}
+
+fn powershell() -> CommandBuilder {
+    CommandBuilder::new(
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe"),
+    )
+}
+
+pub(in crate::runtime) fn action(root: Arc<Path>, command: &str) -> Result<Run> {
+    let program = if cfg!(windows) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\n{command}\nif ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }}"
+        );
+        let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut shell = powershell();
+        shell.args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            &STANDARD.encode(bytes),
+        ]);
+        shell
+    } else {
+        let mut shell = CommandBuilder::new("/bin/sh");
+        shell.args(["-c", command]);
+        shell
+    };
+    let mut run = start(root, program, HashMap::new(), PtySize::default())?;
+    // ConPTY asks for the initial cursor position. A workflow has no xterm
+    // attached to answer that query, so start each action at the top left.
+    if cfg!(windows) {
+        run.terminal.writer.write_all(b"\x1b[1;1R")?;
+    }
+    Ok(run)
+}
+
+async fn wait_for_preview(preview: Option<&str>) -> bool {
+    let Some(url) = preview.and_then(|s| reqwest::Url::parse(s).ok()) else {
+        return false;
+    };
+    let Some(port) = url.port() else { return false };
+    let addresses: &[&str] = match url.host_str() {
+        Some("localhost") => &["127.0.0.1", "::1"],
+        Some("127.0.0.1") => &["127.0.0.1"],
+        Some("[::1]") => &["::1"],
+        _ => return false,
+    };
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            for &host in addresses {
+                if tokio::net::TcpStream::connect((host, port)).await.is_ok() {
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
+impl Viewer {
+    pub(in crate::runtime) fn check_terminal(&self, id: &str) -> Result<()> {
+        uuid::Uuid::parse_str(id)?;
+        if self.terminals.len() >= 16 || self.terminals.contains_key(id) {
+            return Err("Close another terminal first.".into());
+        }
+        Ok(())
+    }
+    pub(in crate::runtime) fn attach_terminal(
+        &mut self,
+        id: String,
+        mut run: Run,
+        preview: Option<String>,
+    ) {
+        let generation = run.terminal.generation.clone();
+        self.terminals.insert(id.clone(), run.terminal);
+        let tx = self.output.clone();
+        tokio::spawn(async move {
+            let frame = |event| Frame {
+                terminal: id.clone(),
+                generation: generation.clone(),
+                event,
+            };
+            let ready = wait_for_preview(preview.as_deref());
+            tokio::pin!(ready);
+            let mut waiting = preview.is_some();
+            loop {
+                let event = tokio::select! {
+                    text = run.output.recv() => match text {
+                        Some(data) => TerminalEvent::Data{data},
+                        None => break,
+                    },
+                    opened = &mut ready, if waiting => {
+                        waiting = false;
+                        if let Some(url) = preview.as_ref().filter(|_| opened) {
+                            TerminalEvent::Preview { preview: url.clone() }
+                        } else {
+                            TerminalEvent::Data {
+                                data: "\r\nPreview unavailable. Check the port and open it manually.\r\n".into(),
+                            }
+                        }
+                    }
+                };
+                if tx.send(frame(event)).await.is_err() {
+                    return;
+                }
+            }
+            let _ = tx
+                .send(frame(TerminalEvent::Exit {
+                    exit_code: run.exit.await.unwrap_or(-1),
+                    error: None,
+                }))
+                .await;
+        });
+    }
+    pub(in crate::runtime) fn terminal(
+        &mut self,
+        cmd: TerminalCommand,
+        owner: Option<String>,
+    ) -> Result<()> {
+        use TerminalCommand::*;
+        let id = match &cmd {
+            Open { id, .. } | Resize { id, .. } | Write { id, .. } | Close { id } => id,
+        };
+        uuid::Uuid::parse_str(id).map_err(|_| "Invalid terminal id")?;
+        match cmd {
+            Open {
+                id,
+                root,
+                login,
+                cols,
+                rows,
+            } => {
+                let dimensions = size(cols, rows)?;
+                self.check_terminal(&id)?;
+                let login = if let Some(key) = login.as_deref() {
+                    Some(
+                        self.logins
+                            .remove(key)
+                            .filter(|l| l.root == root)
+                            .ok_or("Sign-in expired")?,
+                    )
+                } else {
+                    None
+                };
+                let program = if let Some(l) = &login {
+                    let mut p =
+                        CommandBuilder::new(l.command.first().ok_or("Missing login program")?);
+                    p.args(&l.command[1..]);
+                    p
+                } else if cfg!(windows) {
+                    let mut p = powershell();
+                    p.arg("-NoLogo");
+                    p
+                } else {
+                    CommandBuilder::new(
+                        std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into()),
+                    )
+                };
+                let owner = owner.filter(|_| login.is_none());
+                let mut run = start(
+                    Path::new(&root).into(),
+                    program,
+                    login.map(|l| l.env).unwrap_or_default(),
+                    dimensions,
+                )?;
+                run.terminal.thread = owner;
+                self.attach_terminal(id, run, None);
+            }
+            Close { id } => {
+                self.terminals.remove(&id);
+            }
+            Resize { id, cols, rows } => {
+                let dimensions = size(cols, rows)?;
+                if let Some(pty) = self.terminals.get(&id)
+                    && let Some(master) = pty.master.lock().unwrap().as_ref()
+                {
+                    master.resize(dimensions)?;
+                }
+            }
+            Write { id, data } => {
+                if let Some(pty) = self.terminals.get_mut(&id) {
+                    pty.writer.write_all(data.as_bytes())?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+// A login can pause for a form or URL. Only the initiating viewer may answer.
+pub(in crate::runtime) struct PendingAccount {
+    pub input: Value,
+    revision: Value,
+    request_id: String,
+    pub session: crate::session::Session,
+}
+pub(in crate::runtime) async fn account(
+    h: &Hub,
+    v: &mut Viewer,
+    input: &Value,
+    request: tuki_protocol::ClientMessage,
+) -> Result<Value> {
+    let root = string(&input["workspace"])?;
+    let provider = string(&input["provider"])?;
+    let revision = {
+        let d = h.data.lock().await;
+        d.check(&root)?;
+        d.provider_revision(&provider)
+    };
+    use tuki_protocol::ClientMessage;
+    let answer = match &request {
+        ClientMessage::Answer { request_id, .. } => Some(request_id),
+        ClientMessage::Account { .. } => None,
+        _ => return Err("Invalid account operation".into()),
+    };
+    let account_id = string(&input["id"])?;
+    let mut config = crate::adapter_launch(&h.app, &provider, root.clone().into())
+        .await
+        .map_err(crate::unavailable)?;
+    let launch = config.as_ref().ok_or("Agent unavailable")?;
+    let cmd = launch.command.clone();
+    let env = launch.env.clone();
+    let mut session = if let Some(request_id) = answer {
+        let pending = v
+            .account
+            .take_if(|p| p.input == *input && request_id == &p.request_id)
+            .ok_or("This sign-in question has expired.")?;
+        if pending.revision != revision {
+            pending.session.close().await;
+            return Err("This sign-in question has expired.".into());
+        }
+        config = None;
+        Some(pending.session)
+    } else {
+        if let Some(previous) = v.account.take() {
+            previous.session.close().await;
+        }
+        v.logins.retain(|_, l| l.account != account_id);
+        None
+    };
+    if let Some(msg) = crate::dispatch(request, &mut config, &mut session, None) {
+        return Err(format!("Account unavailable: {msg:?}").into());
+    }
+    let mut session = session.ok_or("Agent unavailable")?;
+    let result = tokio::time::timeout(Duration::from_secs(120), async {
+        while let Some(msg) = session.next().await {
+            match msg {
+                q @ tuki_protocol::ServerMessage::Question { .. } => return Ok(json!(q)),
+                tuki_protocol::ServerMessage::Account {
+                    state,
+                    quota,
+                    methods,
+                    terminals,
+                    can_logout,
+                } => {
+                    let mut d = h.data.lock().await;
+                    if d.provider_revision(&provider) != revision {
+                        return Err("This sign-in has expired.".into());
+                    }
+                    d.update_account(
+                        &h.store,
+                        provider.clone(),
+                        root.clone(),
+                        json!({"state":state,"quota":quota}),
+                    )
+                    .await?;
+                    drop(d);
+                    h.notify();
+                    let mut choices = vec![];
+                    for terminal in terminals {
+                        let id = uuid();
+                        let mut command = cmd.clone();
+                        command.extend(terminal.args);
+                        let mut vars = env.clone();
+                        let agent = tuki_protocol::agent_of(&provider);
+                        if agent != provider
+                            && crate::runtime::accounts::shared_storage(
+                                agent,
+                                terminal.env.iter().map(|(k, v)| (k, v.as_str())),
+                            )
+                        {
+                            return Err("This sign-in method uses shared storage.".into());
+                        }
+                        vars.extend(terminal.env.into_iter().filter(|(key, _)| {
+                            agent == provider
+                                || !crate::runtime::accounts::protected_setting(agent, key)
+                        }));
+                        v.logins.insert(
+                            id.clone(),
+                            Login {
+                                provider: provider.clone(),
+                                revision: revision.clone(),
+                                command,
+                                env: vars,
+                                root: root.clone(),
+                                account: string(&input["id"])?,
+                            },
+                        );
+                        choices.push(json!({"name":terminal.name,"id":id}));
+                    }
+                    return Ok(json!({
+                        "type":"account","state":state,"quota":quota,"canLogout":can_logout,
+                        "methods":methods,"terminals":choices
+                    }));
+                }
+                tuki_protocol::ServerMessage::Error { message } => return Err(message.into()),
+                _ => (),
+            }
+        }
+        Err("Account connection closed.".into())
+    })
+    .await;
+    if let Ok(Ok(q)) = &result
+        && q["type"] == "question"
+    {
+        v.account = Some(PendingAccount {
+            revision,
+            input: input.clone(),
+            request_id: string(&q["requestId"])?,
+            session,
+        });
+    } else {
+        session.close().await;
+    }
+    result?
+}
+
+#[test]
+fn terminal_generation_stays_inside_the_server() {
+    let frame = Frame {
+        terminal: "example".into(),
+        generation: "internal".into(),
+        event: TerminalEvent::Exit {
+            exit_code: 0,
+            error: None,
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(frame).unwrap(),
+        json!({"terminal":"example","event":{"exitCode":0}})
+    );
+}

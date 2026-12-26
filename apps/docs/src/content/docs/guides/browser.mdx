@@ -1,0 +1,41 @@
+---
+title: "Browser"
+description: "Test a site at phone width or send a screenshot to your agent."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+1. Click a web link in a chat or [terminal](/guides/terminal). Links open in the sidebar by default. You can [change the default](/guides/settings#choose-where-links-open) or right-click and choose **Open in external browser**. To enter an address yourself, press **Ctrl+T**. For a local site, enter just the port. For example, `3000` opens `http://localhost:3000/`. Enter a web address instead of search terms.
+2. Switch between **Use phone width** and **Use full width**. Press **Ctrl+F** to find text.
+3. Choose **Attach screenshot to draft**. Check the visible area for private details before sending.
+
+<GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page inside a wider Browser panel. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
+
+Opening a tab shows the panel only in the window you used. Tabs opened in another window or by an agent stay available under **Browser** without covering your chat. **Hide browser** leaves tabs open across connected windows. Close unused tabs if you reach 24.
+
+Desktop uses its built-in browser by default. If you start the web server first or enable streaming, the first tab may [download a browser](/reference/configuration#streamed-tabs).
+
+If you started Tuki from the desktop app, quitting it closes the tabs for everyone connected to that server. If you started the web server first, the tabs stay open until you stop the server.
+
+## Compare two screenshots
+
+1. Open the page in the desktop app or on the host’s web interface. Choose **Use phone width** first if you’re testing a small screen. Paired phones can’t control Browser.
+2. Choose **Save before** beside the tabs. Make your change and reload the same page in the same tab.
+3. Choose **Compare with current**. Check that both images show the same theme, data and page state. In a narrow panel, switch between **Before** and **After**.
+4. Check both images for private details. **Attach both** adds **Before.png** and **After.png** to the shared draft without sending it. For example, ask “Keep the width fix and restore the original button color.”
+
+<GuideShot src="/images/browser-comparison.png" width={1236} height={916} alt="Before and After show a checkout button that now fits the panel but has changed from green to blue." caption="The button fits after the change. Compare the color too." />
+
+Choose **Back to page** to leave the comparison without attaching anything. If the views don’t match, return to the original address, panel size, zoom and scroll position. Choose **Discard before** to start over. The draft can hold eight files totaling 9 MiB, including existing attachments.
+
+Only your window keeps the latest Before image. Saving another replaces it. Closing the tab, leaving Browser or switching conversations clears it. Other viewers can still see the shared page.
+
+## Let an agent use a site
+
+Open **Settings → Agent access**. On the **Browser control** row, check **This session**. Tabs marked **Agent** have separate cookies from yours. Browser control starts on for new main chats you create. Change that default with **New threads** on the same row.
+
+Use test data. The agent can visit local services, click, type, scroll, drag, handle dialogs, run JavaScript and upload project files up to 2 MiB each.
+
+Ask it to change screen size or theme, take screenshots or record a silent WebP clip. Recordings stop at 30 seconds or 12 MiB and go to your computer's temporary folder.
+
+Clear **This session** beside **Browser control** to stop web control and cancel pending reads. The agent can still use its [offline previews](/guides/previews). [Other permissions](/agents/permissions) stay the same.

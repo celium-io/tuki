@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { exchange, freePort } from "@tuki/testing/phone-host";
+import {
+  connect,
+  connectViewer,
+  latestChat,
+  primary,
+  profileDir,
+  restartAfter,
+  thread,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+const requests = () => {
+  const path = join(profileDir(), "steering.jsonl");
+  return existsSync(path)
+    ? readFileSync(path, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+    : [];
+};
+const setup = { codexScript: "steering.ts", codexFlag: "--v1" };
+async function open(t: TestContext, codexFlag = "--v1", remotePort?: number) {
+  await restartAfter(0, { ...setup, codexFlag, remotePort });
+  const { root } = await primary.request({ type: "projects" });
+  const initial = primary.views[0].selected;
+  await primary.request({
+    type: "newThread",
+    root,
+    provider: "codex",
+    parentId: null,
+    draft: "",
+  });
+  await t.waitFor(() => assert.notEqual(primary.views.at(-1)?.selected, initial));
+  const id = primary.views.at(-1)!.selected;
+  const client = thread(primary, id);
+  const count = requests().length;
+  await client.act({ type: "submit", text: "Review tests" });
+  await t.waitFor(
+    () => {
+      assert.equal(requests()[count]?.method, "session/prompt");
+      assert.equal(latestChat(primary, id)?.status, "working");
+    },
+    { timeout: 15000 },
+  );
+  return client;
+}
+
+test("ACP v1 steering targets one live turn, preserves the queue, attachment and draft and survives reopening", async (t) => {
+  const start = requests().length;
+  const { act, actRaw, threadId: id } = await open(t);
+  const turn = () => latestChat(primary, id)?.steeringTurn;
+  await t.waitFor(() => assert.ok(turn()));
+  const turnId = turn()!;
+  const other = thread(await connect(id, true), id);
+  const action = { type: "steer", turnId, text: "Only review tests" } as const;
+  await assert.rejects(
+    actRaw({ type: "steer", text: "missing turn" }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(act({ ...action, text: "  " }), /Enter a direction/);
+  await assert.rejects(act({ ...action, text: "x".repeat(32001) }), /Enter a direction/);
+  await assert.rejects(act({ ...action, turnId: "stale" }), /no longer available/);
+  await act({ type: "submit", text: "Next request" });
+  await other.act({ type: "setDraft", draft: "Unsent message" });
+  await other.act({
+    type: "attachImages",
+    images: [{ mimeType: "image/png", data: "QQ==", name: "map.png" }],
+  });
+  const before = (await connect(id)).views[0];
+  await assert.rejects(
+    act({ ...action, text: "reject" }),
+    /did not accept/,
+    "Idle refusal must never acknowledge a direction",
+  );
+  await t.waitFor(() => assert.equal(turn(), turnId));
+  await other.act(action);
+  await assert.rejects(act(action), /no longer available/);
+  await t.waitFor(() => {
+    assert.ok(turn() && turn() !== turnId);
+    assert.ok(
+      primary.views.some((v) =>
+        v.entries?.changed.some(
+          ([, e]) => e.type === "agent" && e.text.includes("Review now covers Only review tests"),
+        ),
+      ),
+    );
+  });
+  const after = (await connect(id)).views[0];
+  assert.equal(after.chat.status, "working");
+  assert.equal(after.threads[id]?.draft, "Unsent message");
+  assert.deepEqual(after.outbox, before.outbox);
+  const accepted = (snapshot: typeof after) =>
+    snapshot.entries.changed
+      .filter(([, e]) => e.type === "notice" && e.steered)
+      .map(([, e]) => "text" in e && e.text);
+  assert.deepEqual(accepted(after), [action.text]);
+  const log = requests().slice(start);
+  assert.deepEqual(
+    log.map((r) => r.method),
+    ["session/prompt", "_session/steering", "_session/steering"],
+  );
+  assert.deepEqual(log[2].params, {
+    sessionId: "review",
+    prompt: [{ type: "text", text: action.text }],
+    _meta: { steering: { idleBehavior: "promptRequired" } },
+  });
+  const held = assert.rejects(
+    act({ ...action, turnId: turn()!, text: "hold" }),
+    /could not be confirmed/,
+  );
+  await t.waitFor(() => assert.equal(requests().at(-1)?.params.prompt[0].text, "hold"));
+  await act({ type: "stop" });
+  await held;
+  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
+  assert.equal(turn(), undefined);
+  await restartAfter(0, setup);
+  const restored = (await connect(id)).views[0];
+  assert.deepEqual(accepted(restored), [action.text]);
+  assert.equal(restored.chat.steeringTurn, undefined);
+  assert.deepEqual(restored.outbox, before.outbox);
+  assert.equal(requests().length, start + 5);
+});
+
+test("a paired viewer can steer only its selected live turn, and an old grant cannot steer a reloaded session", async (t) => {
+  const port = await freePort();
+  const { act, threadId: id } = await open(t, "--v1", port);
+  const url = "ws://127.0.0.1:" + port + "/client";
+  const { pair } = await primary.request({ type: "phones", action: "pair" });
+  const device = await exchange(url, pair);
+  const phone = await connectViewer(new WebSocket(url, { origin: "capacitor://localhost" }), {
+    device,
+    version: 1,
+    selected: id,
+  });
+  await t.waitFor(() => assert.ok(latestChat(phone, id)?.steeringTurn));
+  const turnId = latestChat(phone, id)!.steeringTurn!;
+  const action = { type: "steer", turnId, text: "Check phone layout" } as const;
+  const calls = requests().length;
+  await assert.rejects(thread(phone, "unselected").act(action), /unavailable on a paired phone/);
+  await thread(phone, id).act(action);
+  assert.equal(requests().length, calls + 1);
+  await act({ type: "stop" });
+  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
+  await restartAfter(0, setup);
+  const viewer = await connect(id);
+  const saved = thread(viewer, id);
+  await saved.act({ type: "submit", text: "Continue reviewing" });
+  await t.waitFor(() => assert.ok(latestChat(viewer, id)?.steeringTurn), { timeout: 15000 });
+  await assert.rejects(saved.act(action), /no longer available/);
+  const fresh = latestChat(viewer, id)!.steeringTurn!;
+  await saved.act({ ...action, turnId: fresh, text: "Review touch targets" });
+  assert.deepEqual(
+    requests()
+      .slice(calls)
+      .map((r) => r.method),
+    ["_session/steering", "session/cancel", "session/prompt", "_session/steering"],
+  );
+  await saved.act({ type: "stop" });
+});
+
+for (const text of ["inject first", "finish first"]) {
+  test("a single write preserves steering and turn result order, " + text, async (t) => {
+    const { act, threadId } = await open(t);
+    await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
+    const turnId = latestChat(primary, threadId)!.steeringTurn!;
+    const count = requests().length;
+    const reply = act({ type: "steer", turnId, text });
+    if (text === "inject first") await reply;
+    else await assert.rejects(reply, /could not be confirmed/);
+    await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
+    assert.deepEqual(
+      requests()
+        .slice(count)
+        .map((r) => r.method),
+      ["_session/steering"],
+    );
+    await restartAfter(0, setup);
+    const restored = (await connect(threadId)).views[0];
+    assert.equal(restored.chat.steeringTurn, undefined);
+    assert.deepEqual(restored.outbox.queue, []);
+    assert.deepEqual(
+      restored.entries.changed.flatMap(([, e]) =>
+        e.type === "notice" && e.steered ? [e.text] : [],
+      ),
+      text === "inject first" ? [text] : [],
+    );
+  });
+}
+
+test("a late response cannot acknowledge a direction on the next queued turn", async (t) => {
+  const { act, threadId } = await open(t);
+  const turn = () => latestChat(primary, threadId)?.steeringTurn;
+  await t.waitFor(() => assert.ok(turn()));
+  const turnId = turn()!;
+  await act({ type: "submit", text: "Next queued prompt" });
+  const before = requests().length;
+  const stale = { type: "steer", turnId, text: "too late" } as const;
+  await assert.rejects(act(stale), /could not be confirmed/);
+  await t.waitFor(() => {
+    assert.ok(turn() && turn() !== turnId);
+    assert.equal(requests().at(-1)?.params.prompt[0].text, "Next queued prompt");
+  });
+  await assert.rejects(act(stale), /no longer available/);
+  await act({ type: "steer", turnId: turn()!, text: "Only the new turn" });
+  const now = (await connect(threadId)).views[0];
+  assert.deepEqual(now.outbox.queue, []);
+  assert.doesNotMatch(JSON.stringify(now), /too late/);
+  assert.deepEqual(
+    requests()
+      .slice(before)
+      .map((r) => r.method),
+    ["_session/steering", "session/prompt", "_session/steering"],
+  );
+  await act({ type: "stop" });
+});
+
+test("a malformed steering result never shows success or leaks the response", async (t) => {
+  const { act, threadId } = await open(t);
+  const turn = () => latestChat(primary, threadId)?.steeringTurn;
+  await t.waitFor(() => assert.ok(turn()));
+  await assert.rejects(
+    act({ type: "steer", turnId: turn()!, text: "malformed" }),
+    /could not be confirmed/,
+  );
+  const snapshot = (await connect(threadId)).views[0];
+  assert.equal(snapshot.chat.status, "working");
+  assert.equal(snapshot.chat.steeringTurn, undefined);
+  assert.doesNotMatch(JSON.stringify(snapshot), /private adapter data|malformed/);
+  await act({ type: "stop" });
+});
+
+for (const mode of ["--old", "--disabled", "--v2"]) {
+  test("steering stays unavailable with " + mode, async (t) => {
+    const { act, threadId } = await open(t, mode);
+    const snapshot = (await connect(threadId)).views[0];
+    assert.equal(snapshot.chat.status, "working");
+    assert.equal(snapshot.chat.steeringTurn, undefined);
+    await assert.rejects(
+      act({ type: "steer", turnId: "other", text: "not supported" }),
+      /no longer available/,
+    );
+    assert.equal(requests().at(-1)?.method, "session/prompt");
+    await act({ type: "stop" });
+    await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
+  });
+}

@@ -1,0 +1,50 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ProjectTask } from "@tuki/protocol";
+import { projectTasks } from "./projectTasks.ts";
+
+const task = (
+  taskId: string,
+  blockers: string[] = [],
+  status: ProjectTask["status"] = "running",
+): ProjectTask => ({
+  parentId: "guide",
+  childId: taskId,
+  taskId,
+  title: taskId,
+  time: 1,
+  status,
+  blockers,
+});
+test("trace follows open paths and visits a shared dependent once", () => {
+  const tasks = [
+    task("root"),
+    task("a", ["root"]),
+    task("b", ["root"]),
+    task("both", ["a", "b"]),
+    task("done", ["root"], "completed"),
+    task("later", ["done"]),
+    task("stopped", ["root"], "cancelled"),
+  ];
+  const result = projectTasks(tasks, "root");
+  assert.equal(result.impact?.[0], "root");
+  assert.deepEqual(
+    result.items.map((t) => t.taskId),
+    ["root", "a", "b", "both"],
+  );
+  assert.equal(projectTasks(tasks, "a").impact?.[0], "a");
+});
+test("an unavailable blocker still appears on the card without becoming a trace target", () => {
+  const visible = [task("publish", ["missing"])];
+  const result = projectTasks(visible, "missing");
+  assert.equal(result.focus, "");
+  assert.equal(result.impact, undefined);
+  assert.deepEqual(result.items, visible);
+});
+test("long chains are iterative and do not change the order of the server snapshot", () => {
+  const tasks = Array.from({ length: 10000 }, (_, i) =>
+    task(String(i), i ? [String(i - 1)] : []),
+  ).reverse();
+  assert.equal(projectTasks(tasks, "0").items.length, 10000);
+  assert.equal(tasks[0]?.taskId, "9999");
+});

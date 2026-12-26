@@ -1,0 +1,45 @@
+---
+title: "Agent registry"
+description: "Install agents on desktop and use them on desktop or web on the same computer."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Install a registry agent
+
+If you already use Claude Code or Codex, [check for a local installation](/agents/setup#choose-an-agent) first. Agents and installers can access your files and network. Only install software you trust.
+
+1. Open **Settings → Agent Providers**. **Add an agent** lists the agents on your computer and in the ACP Registry. Search by name.
+2. Choose **Install**. In the Tuki review window, check the source, version and warnings before choosing **Trust and enable**. Press **Esc** to cancel. Tuki warns when a download has no publisher checksum and installs nothing if the checksum doesn't match.
+3. Follow the progress bar beside the provider. Downloads show a percentage when the size is known. If installation fails, check the error and choose **Try again**.
+4. Under **Your agents**, [sign in](/agents/setup#sign-in), then choose **New thread**.
+
+Claude Code and Codex can [keep several accounts](/agents/setup#use-more-than-one-account). Other agents use one.
+
+Pi's ACP adapter gets its own copy of Pi, separate from any Pi you installed yourself.
+
+<details>
+<summary>Can't install an agent?</summary>
+
+**Unavailable** means this release doesn't support your system. The desktop installers include Node.js and npm for registry agents. A source build uses the Node.js and npm installed on your computer. Some agents need a separate `uvx` installation or an archive extractor.
+
+</details>
+
+## Update a registry agent
+
+Finish work and choose **Thread menu → Disconnect agent** in each connected thread. Under **Add an agent**, choose **Refresh**. An available update adds an **Update** button beside the agent.
+
+<GuideShot src="/images/agent-management.png" width={1460} height={368} alt="An installed agent’s menu with Automatic updates turned on." />
+
+To let a trusted installer run without asking again, open the **⋯** menu beside the agent, select **Automatic updates**, check the installed version and choose **Allow automatic updates**. Tuki checks at startup and every six hours. It skips disabled or connected agents and asks you to review changes to the source or launcher.
+
+## Disable or remove a registry agent
+
+If you don’t see **Scheduled tasks** or **Workflows** in the sidebar, turn on the feature in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). Paused tasks and triggers stay paused.
+
+Open the **⋯** menu beside the agent.
+
+- **Disable** blocks new connections for all its accounts. Pause its [schedules](/guides/scheduled-tasks) and [workflow triggers](/guides/workflows) first. **Enable** brings it back.
+- **Uninstall** clears saved sign-in status and defaults but keeps conversations. For a local agent, **Remove** leaves the programs on your computer. First disconnect all threads and reassign or delete every schedule, including paused ones. Remove workflows that use the agent. Accounts you added keep their folders and return if you add the agent again.
+
+At the bottom of the page, **Clean up old versions** frees disk space after updates or removal.

@@ -1,0 +1,36 @@
+---
+title: "Branches and remotes"
+description: "Copy a repository, switch branches or share your commits."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Press **Ctrl+Shift+G** to open **Changes**, then choose **Repository**.
+
+## Clone a repository
+
+1. Open the parent folder and choose **Clone**. Enter a trusted HTTPS or SSH address without credentials, or an absolute local path.
+2. Name a new folder and choose **Clone repository**. Check the destination, then choose **Confirm clone → Open project**.
+
+## Start a branch for the fix
+
+Switching affects everyone using this folder. Commit or stash your changes first. Use a [worktree](/guides/worktrees) for parallel work.
+
+1. Under **Sync**, select a remote and **Fetch** to refresh branches without changing your files.
+2. Under **Branches**, enter a name, choose a starting point and select **Create and switch**.
+
+Use **Switch** for an existing branch, **Rename current** to rename yours or **Delete** for a merged local branch.
+
+## Publish or push a branch
+
+After [committing](/guides/files-and-git), open **Sync**. Check the branch and push address. Choose **Publish branch** the first time or **Push** to update it. Check the destination again and choose **Confirm publish branch** or **Confirm push**. After the push succeeds, you can [open a pull request](/guides/github#open-a-pull-request).
+
+<GuideShot src="/images/publish.png" width={1012} height={620} alt="Push confirmation shows the local commit, remote branch and destination URL above Back and Confirm push." />
+
+If the remote is ahead, fetch and merge or rebase in the [terminal](/guides/terminal).
+
+## Manage remotes
+
+In **Remotes**, enter the repository address and a local name, then choose **Add remote**.
+
+To change an address, leave **New remote name** empty and choose **Update**. Check for a separate push address. **Remove remote** disconnects the repository locally without deleting it.

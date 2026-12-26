@@ -1,0 +1,144 @@
+@import "./attention-list.css";
+
+.home {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px var(--gutter) 24px;
+}
+.home > * {
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
+.home-section {
+  margin-bottom: 24px;
+}
+.home h2 {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.home h2 b {
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.home .attention-list {
+  margin-inline: -9px;
+}
+.home .attention-list span {
+  flex: 1;
+}
+.home .attention-list p {
+  margin: 0;
+  padding: 6px 9px;
+  text-align: start;
+}
+.home svg {
+  width: 16px;
+  height: 16px;
+}
+.home > .text-action {
+  width: auto;
+  margin-inline: auto;
+}
+.home-empty {
+  margin-block: 24px 12px;
+  text-align: center;
+  color: var(--muted);
+}
+.home-prompt {
+  padding: 10px 10px 8px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line), var(--muted) 18%);
+  border-radius: 14px;
+}
+.home-prompt:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.home-prompt textarea {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  min-height: calc(2lh + 10px);
+  max-height: 31dvh;
+  padding: 1px 6px 9px;
+  outline: none;
+  resize: none;
+  font-size: var(--chat-size);
+  line-height: 1.55;
+}
+.home-prompt .row {
+  justify-content: space-between;
+}
+.home-prompt select {
+  min-width: 0;
+  max-width: 60%;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  text-overflow: ellipsis;
+}
+.home-prompt small {
+  display: block;
+  padding: 6px 6px 0;
+}
+.home-prompt [role="alert"],
+.home-arrange [role="alert"] {
+  margin: 6px;
+  color: var(--orange);
+  overflow-wrap: anywhere;
+}
+:is(.home-prompt, .home-arrange) small,
+.home-arrange p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.home-arrange {
+  outline: none;
+}
+.home-arrange ol {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+.home-arrange li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+}
+.home-arrange li + li {
+  border-top: 1px solid var(--line);
+}
+.home-arrange li > span {
+  flex: 1;
+  min-width: 0;
+}
+.home-arrange li[data-hidden="true"] > span {
+  color: var(--muted);
+}
+.home-moved {
+  min-height: 1lh;
+  margin: 6px 0;
+}
+.home-arrange > .row {
+  justify-content: flex-end;
+}
+@media (pointer: coarse) {
+  .home :is(.icon, .text-action, .soft-btn, .primary-btn, select, .attention-list button) {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+  .home :is(textarea, select) {
+    font-size: 16px;
+  }
+}

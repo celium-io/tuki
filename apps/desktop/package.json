@@ -1,0 +1,61 @@
+{
+  "name": "@tuki/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "tuki desktop shell: launches the Rust server and shows the React UI.",
+  "main": "./out/main/index.js",
+  "files": [
+    "out"
+  ],
+  "scripts": {
+    "postinstall": "install-electron",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "package": "node packaging/build.ts",
+    "test-package": "node packaging/smoke.ts",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=4 \"src/**/*.test.ts\" tests/story-coverage.test.ts tests/story-states.test.ts",
+    "test-startup": "node --test tests/backup-ipc.test.ts tests/packaged-startup.test.ts",
+    "test-providers": "node tests/providers.ts",
+    "test-storybook": "node tests/stories.ts",
+    "coverage-ui": "node tests/stories.ts --coverage && node tests/report-ui.ts",
+    "lint": "oxlint --deny-warnings src tests packaging electron.vite.config.ts",
+    "format": "prettier --check src tests packaging *.ts *.json"
+  },
+  "dependencies": {
+    "dexie": "4.4.7",
+    "sherpa-onnx-node": "2.0.4"
+  },
+  "optionalDependencies": {
+    "@fugood/node-whisper-win32-x64-vulkan": "1.2.0-rc.3"
+  },
+  "devDependencies": {
+    "@electron/osx-sign": "2.7.2",
+    "@playwright/test": "1.66.1",
+    "@tuki/client": "workspace:*",
+    "@tuki/protocol": "workspace:*",
+    "@tuki/testing": "workspace:*",
+    "@types/node": "26.6.12",
+    "@types/pngjs": "6.0.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "axe-core": "4.14.1",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "nyc": "18.0.0",
+    "oxlint": "1.98.0",
+    "pixelmatch": "8.0.0",
+    "pngjs": "7.0.0",
+    "prettier": "3.10.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "storybook": "11.0.7",
+    "typescript": "7.0.2",
+    "vite": "8.4.5",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,705 @@
+// Run from the checkout after `moon run client:build-storybook`.
+import { mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { chromium, type Page, type Route } from "@playwright/test";
+import { taskTemp } from "../../../../.github/quality/clean.ts";
+
+type Fixture = {
+  story: string;
+  crop: string;
+  width?: number;
+  height?: number;
+  margin?: number;
+  padding?: string;
+  keepFocus?: boolean;
+  hasTouch?: boolean;
+  prepare?(page: Page): Promise<unknown>;
+};
+
+type StoryWindow = typeof window & {
+  __STORYBOOK_PREVIEW__: {
+    currentRender: {
+      phase: string;
+      channel: {
+        last(event: "storyFinished"): [{ storyId: string; status: string }] | undefined;
+        last(event: "playFunctionThrewException"): unknown[] | undefined;
+      };
+    };
+  };
+};
+
+const root = resolve("libs/client/storybook-static");
+const origin = "https://storybook.invalid";
+const composer = { padding: "21px 0 0", keepFocus: true };
+const fixtures: Record<string, Fixture> = {
+  "plan-steps": {
+    story: "chat-message--plan",
+    crop: ".plan",
+    width: 580,
+  },
+  "plan-comments": {
+    story: "chat-plan-review--review-comments",
+    crop: ".plan-review",
+    margin: 0,
+  },
+  "prompt-shortcuts": {
+    story: "workspace-client--first-prompt",
+    crop: ".composer, .popup",
+    width: 550,
+    keepFocus: true,
+    prepare: (page) => page.getByRole("button", { name: "Attach", exact: true }).click(),
+  },
+  "whiteboard-access": {
+    story: "workspace-whiteboard--board-access",
+    crop: ".board-sharing",
+    margin: 0,
+    width: 860,
+    height: 620,
+  },
+  whiteboard: {
+    story: "workspace-whiteboard--saved-sketch",
+    crop: ".dialog",
+    margin: 0,
+    width: 860,
+    height: 620,
+  },
+  "settings-search": {
+    story: "preferences-settings--search-settings",
+    crop: ".settings-search, .prefs-section:not([hidden])",
+    margin: 8,
+    width: 560,
+  },
+  "narrow-tools": {
+    story: "workspace-client--narrow-tools",
+    crop: ".center .topbar, .side-menu",
+    width: 1100,
+    height: 800,
+    keepFocus: true,
+  },
+  "project-activity": {
+    story: "workspace-client--project-activity-board",
+    crop: ".project-activity",
+    width: 880,
+    margin: 0,
+  },
+  "project-timeline": {
+    story: "workspace-client--project-activity-timeline",
+    crop: ".project-activity",
+    width: 880,
+    height: 1300,
+    margin: 0,
+  },
+  "task-graph": {
+    story: "workspace-client--project-dependencies",
+    crop: ".task-graph",
+    width: 760,
+    height: 850,
+    margin: 0,
+  },
+  "delegated-tasks": {
+    story: "workspace-client--delegated-tasks",
+    crop: ".side-view",
+    width: 400,
+    height: 650,
+    margin: 0,
+  },
+  "open-project": {
+    story: "workspace-navigation--open-project-retry",
+    crop: ".dialog",
+    margin: 0,
+    width: 760,
+    height: 640,
+  },
+  "project-resources": {
+    story: "workspace-client--linked-resources",
+    crop: ".dialog.resources",
+    margin: 0,
+    width: 760,
+    height: 850,
+  },
+  "queue-summary": {
+    story: "workspace-client--long-queue",
+    crop: ".prompt-queue",
+    width: 510,
+    padding: "20px",
+  },
+  "find-command": { story: "workspace-client--search-commands", crop: "[role=dialog]", width: 510 },
+  changes: { story: "workspace-client--changes", crop: ".ws-panel", width: 440, height: 370 },
+  "review-progress": {
+    story: "workspace-files-and-changes--review-progress",
+    crop: ".ws-panel",
+    width: 430,
+    height: 230,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Go back" }).click();
+      await page.getByText("1/2 reviewed").waitFor();
+      await page.getByRole("button", { name: /M routes.txt Viewed/ }).click();
+      await page.getByRole("checkbox", { checked: true }).waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    },
+  },
+  "thread-groups": {
+    story: "workspace-navigation--snoozed-and-settled",
+    crop: ".sidebar",
+    width: 400,
+    height: 565,
+  },
+  "phone-diff": {
+    story: "workspace-files-and-changes--phone-diff",
+    crop: ".ws-panel",
+    width: 390,
+    height: 290,
+    hasTouch: true,
+  },
+  "project-picker": {
+    story: "workspace-client--project-choice",
+    crop: ".project-trigger, [role=menu]",
+    width: 960,
+    height: 660,
+    async prepare(page) {
+      await page.locator(".project-trigger").click();
+      await page.getByRole("menuitemradio", { checked: true }).waitFor();
+    },
+  },
+  "project-context": {
+    story: "workspace-contexts--edit-project",
+    crop: ".project-editor",
+    width: 540,
+  },
+  "activity-summary": { story: "workspace-timeline--summary", crop: ".thread-details", width: 400 },
+  "turn-timeline": {
+    story: "workspace-timeline--drill-down",
+    crop: ".time-segments",
+    margin: 6,
+    width: 455,
+  },
+  "pinned-phrases": {
+    story: "workspace-pinned-phrases--manage",
+    crop: ".popup, .composer-frame",
+    width: 530,
+  },
+  dictation: {
+    story: "workspace-prompt-tools--speech-preview",
+    crop: ".composer, .popup",
+    width: 450,
+  },
+  "dictation-tidied": {
+    story: "workspace-prompt-tools--tidied-speech",
+    crop: ".composer, .popup",
+    width: 450,
+  },
+  home: {
+    story: "workspace-home--projects",
+    crop: ".home > *",
+    width: 1010,
+    height: 800,
+  },
+  "phone-home": {
+    story: "workspace-home--phone-home",
+    crop: ".phone-title, .home > *",
+    width: 320,
+    height: 760,
+    margin: 16,
+    hasTouch: true,
+  },
+  "home-customize": {
+    story: "workspace-home--customize",
+    crop: ".home-arrange",
+    width: 560,
+  },
+  lab: {
+    story: "preferences-settings--lab",
+    crop: ".prefs-section:has(.lab-warning)",
+    width: 690,
+    prepare: (page) => page.locator(".prefs-section:has(.lab-warning)").scrollIntoViewIfNeeded(),
+  },
+  unifier: {
+    story: "preferences-context-unifier--select-sources",
+    crop: ".dialog",
+    width: 610,
+    margin: 0,
+  },
+  providers: {
+    story: "workspace-agent-management--detected-providers",
+    crop: ".agent-list:nth-child(2) .prefs-field, .agent-search",
+    width: 610,
+    margin: 10,
+  },
+  "account-preview": {
+    story: "workspace-agent-accounts--preview-warning",
+    crop: ".dialog",
+  },
+  accounts: {
+    story: "workspace-agent-management--accounts",
+    crop: ".agent-card:first-of-type",
+    width: 610,
+    margin: 8,
+  },
+  "account-header": {
+    story: "workspace-client--account-header",
+    crop: ".center .topbar",
+    width: 1100,
+    margin: 8,
+  },
+  suggestions: {
+    story: "preferences-suggestions--model-choices",
+    crop: ".prefs-section",
+    width: 690,
+  },
+  "dictation-choice": {
+    story: "workspace-prompt-tools--download-speech",
+    crop: ".popup",
+    width: 450,
+    margin: 6,
+  },
+  recognizer: {
+    story: "preferences-dictation--local-models",
+    crop: ".prefs-section",
+    width: 590,
+  },
+  publish: { story: "workspace-repository--review-push", crop: ".dialog", width: 540 },
+  terminal: {
+    story: "workspace-terminal--search",
+    crop: ".ws-terminal",
+    width: 600,
+    height: 270,
+  },
+  commit: {
+    story: "workspace-files-and-changes--commit-confirmation",
+    crop: ".dialog",
+    width: 535,
+    margin: 0,
+  },
+  "edit-file": {
+    story: "workspace-files-and-changes--edit-file",
+    crop: ".dialog",
+    width: 540,
+    height: 365,
+    margin: 0,
+  },
+  "browser-comparison": {
+    story: "workspace-browser--compare-screenshots",
+    crop: ".tuki-browser",
+    width: 630,
+    height: 470,
+  },
+  browser: {
+    story: "workspace-browser--phone-width",
+    crop: ".bp-strip, .bp-toolbar, .bp-stage",
+    width: 630,
+    height: 370,
+  },
+  "side-chat": {
+    story: "workspace-client--side-chat-tabs",
+    crop: ".panel-head, .side-actions, .transcript",
+    margin: 2,
+    width: 495,
+    height: 390,
+  },
+  "session-setup": {
+    story: "workspace-client--session-options",
+    crop: ".dialog",
+    width: 520,
+    async prepare(page) {
+      await page.getByText("External tools and initial settings").click();
+      await page.getByLabel("Additional instructions").fill("Ask me before installing a package.");
+    },
+  },
+  "share-files": {
+    story: "workspace-client--share-files",
+    crop: ".composer",
+    width: 505,
+    padding: "15px 0",
+    prepare: (page) => page.getByLabel("Destination thread").selectOption("other"),
+  },
+  "model-effort": {
+    padding: "460px 0 0",
+    story: "workspace-client--session-controls",
+    crop: ".composer, .popup",
+    width: 580,
+    prepare: (page) => page.getByRole("combobox").press("Home"),
+  },
+  "model-picker": {
+    story: "workspace-client--model-search",
+    crop: ".popup",
+    margin: 6,
+    width: 550,
+    async prepare(page) {
+      await page.getByPlaceholder("Search models").fill("");
+      await page.getByText("Fern 2.1").waitFor();
+    },
+  },
+  "model-scores": {
+    story: "workspace-client--coding-scores",
+    crop: ".popup",
+    margin: 6,
+    width: 550,
+    prepare: (page) => page.getByRole("combobox").press("Home"),
+  },
+  "usage-limit": {
+    story: "workspace-client--usage-limit",
+    crop: ".usage-limit",
+    width: 520,
+    margin: 3,
+  },
+  "usage-limit-phone": {
+    story: "workspace-client--phone-usage-limit",
+    crop: ".usage-limit",
+    width: 320,
+    margin: 3,
+    hasTouch: true,
+  },
+  delivery: {
+    story: "workspace-client--uncertain-delivery",
+    crop: ".queued",
+    width: 515,
+    margin: 3,
+  },
+  languages: {
+    story: "workspace-client--mixed-directions",
+    crop: ".transcript",
+    width: 810,
+    margin: 0,
+  },
+  commands: { story: "workspace-client--command-group", crop: ".transcript", width: 510 },
+  "project-actions": {
+    story: "workspace-project-actions--review",
+    crop: ".dialog.project-actions",
+    width: 760,
+  },
+  thread: {
+    story: "workspace-client--empty-project",
+    crop: "#storybook-root",
+    width: 1000,
+    height: 670,
+  },
+  approval: { story: "chat-approval--awaiting-decision", crop: ".approval", width: 565 },
+  account: { story: "workspace-client--account", crop: ".dialog" },
+  timeline: { story: "workspace-client--timeline", crop: ".dialog" },
+  backups: {
+    story: "preferences-settings--backup-review",
+    crop: ".backup-review",
+    width: 570,
+    margin: 9,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Review backup" }).click();
+      await page.getByText("Project paths (1)").click();
+      await page.getByText("D:/projects/atlas").waitFor();
+    },
+  },
+  worktree: {
+    story: "workspace-worktrees--proposed-checkout",
+    crop: ".dialog.worktrees",
+    width: 760,
+  },
+  usage: {
+    story: "preferences-usage--tokens",
+    crop: ".usage",
+    width: 850,
+    height: 820,
+    margin: 12,
+  },
+  settings: {
+    story: "preferences-settings--project-override",
+    crop: ".prefs-section:has(#project-scope)",
+    width: 770,
+    margin: 20,
+  },
+  "phone-access": {
+    story: "preferences-phones--revoke-confirmation",
+    crop: ".prefs-section",
+    width: 360,
+    async prepare(page) {
+      // Show the paired device, never the invitation QR code.
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Refresh devices" }).click();
+      await page.getByRole("button", { name: "Revoke" }).waitFor();
+      await page
+        .getByRole("img", { name: "Private phone pairing code" })
+        .waitFor({ state: "hidden" });
+    },
+  },
+  "phone-pairing": {
+    story: "workspace-phone--pairing",
+    crop: ".pair-phone .soft-btn",
+    width: 390,
+    hasTouch: true,
+    margin: 16,
+    prepare: (page) => page.getByLabel("Device name").fill("Workshop phone"),
+  },
+  "phone-watch-access": {
+    story: "workspace-phone--watch-access",
+    crop: ".phone",
+    width: 390,
+    height: 440,
+    hasTouch: true,
+    margin: 0,
+  },
+  "phone-chat": {
+    story: "workspace-phone--conversation",
+    crop: ".phone",
+    width: 390,
+    height: 460,
+    hasTouch: true,
+    margin: 0,
+  },
+  html: { story: "chat-html-visual--interactive", crop: ".inline-visual", width: 580, height: 505 },
+  contexts: {
+    story: "workspace-contexts--local-skills",
+    crop: ".context-sections, .context-search, .context-hint, .context-entry",
+    width: 405,
+  },
+  "agent-management": {
+    story: "workspace-agent-management--automatic-updates",
+    crop: ".agent-card:last-child, .popup",
+    width: 750,
+    margin: 12,
+  },
+  "agent-handoff": {
+    padding: "460px 0 0",
+    story: "workspace-client--agent-handoff",
+    keepFocus: false,
+    crop: ".composer, .popup",
+    width: 680,
+    margin: 20,
+  },
+  continuation: {
+    ...composer,
+    story: "workspace-client--reviewed-continuation",
+    crop: ".composer-area",
+    width: 560,
+    prepare: (page) =>
+      page
+        .getByLabel("Continuation instructions")
+        .fill("Check the search diff and run the tests before editing any files."),
+  },
+  "workspace-tools": {
+    story: "workspace-client--revoke-workspace-tools",
+    crop: ".prefs-body",
+    width: 680,
+    prepare: (page) => page.addStyleTag({ path: "libs/client/src/preferences/preferences.css" }),
+  },
+  "prompt-tools": {
+    story: "workspace-prompt-tools--file-suggestions",
+    crop: ".composer, .slash",
+    width: 580,
+    padding: "10px 0 0",
+    keepFocus: true,
+  },
+  queue: {
+    story: "workspace-client--edit-queue",
+    crop: ".prompt-queue",
+    width: 560,
+    margin: 19,
+    padding: "20px",
+    keepFocus: true,
+    async prepare(page) {
+      await page.getByLabel("Edit queued prompt").nth(1).click();
+      await page
+        .getByLabel("Queued message", { exact: true })
+        .fill("Run the tests and tell me which ones failed.");
+    },
+  },
+  "review-line": {
+    story: "workspace-github--discussion-lines",
+    crop: '.gh-panel section[aria-label="New line discussion"]',
+    width: 780,
+    height: 1700,
+    margin: 10,
+  },
+  "resolve-discussion": {
+    story: "workspace-github--resolve-discussion",
+    crop: ".gh-panel",
+    width: 780,
+    height: 1100,
+  },
+  "review-thread": {
+    story: "workspace-github--inline-discussion",
+    crop: ".gh-panel details[open]",
+    width: 780,
+    height: 1700,
+    margin: 10,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Review reply" }).waitFor();
+      await page
+        .locator(".gh-panel details[open]")
+        .evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+    },
+  },
+  "code-checkpoint": {
+    story: "workspace-files-and-changes--restore-preview",
+    crop: ".ws-checkpoints",
+    width: 700,
+  },
+  "pull-title": {
+    story: "workspace-prompt-tools--pull-title-search",
+    crop: ".composer, .slash",
+    width: 580,
+    padding: "10px 0 0",
+    keepFocus: true,
+  },
+  "exact-pull": {
+    story: "workspace-prompt-tools--exact-pull-request",
+    crop: ".composer, .slash",
+    width: 580,
+    padding: "10px 0 0",
+    keepFocus: true,
+  },
+  "issue-draft": {
+    story: "workspace-github--issue-draft",
+    crop: ".gh-panel",
+    width: 780,
+    height: 900,
+  },
+  "failure-trends": {
+    story: "workspace-github--failure-trends",
+    crop: ".gh-panel",
+    width: 780,
+    height: 1050,
+  },
+  "run-history": {
+    story: "workspace-github--run-history",
+    crop: ".gh-panel",
+    width: 780,
+    height: 1050,
+  },
+  steering: {
+    story: "workspace-client--steer-current-turn",
+    crop: ".dialog.steering",
+    width: 690,
+  },
+  checks: {
+    story: "workspace-github--live-checks",
+    crop: ".gh-panel",
+    width: 780,
+    height: 1200,
+    margin: 20,
+    async prepare(page) {
+      await page.getByRole("button", { name: /Fix search/ }).click();
+      await page.getByText("Tests · success").waitFor();
+    },
+  },
+  "workflow-editor": {
+    story: "workspace-workflow-editor--linked-steps",
+    crop: ".workflow-path .is-open, .workflow-add",
+    margin: 9,
+    width: 565,
+    height: 1200,
+  },
+  workflow: {
+    story: "workspace-workflows--review-gate",
+    crop: ".workflows .schedule-row",
+    width: 555,
+  },
+  schedule: {
+    story: "workspace-scheduled-tasks--new-task",
+    crop: ".schedule-form",
+    width: 695,
+    async prepare(page) {
+      await page.getByLabel("Task name", { exact: true }).fill("Morning code review");
+      await page
+        .locator(".schedule-form textarea")
+        .fill(
+          "Review the last 24 hours of commits. Flag risky changes and missing tests. Leave the files unchanged.",
+        );
+      await page.getByRole("button", { name: "On selected days" }).click();
+      await page.getByRole("group", { name: "Days of the week" }).waitFor();
+    },
+  },
+};
+
+// No listener or signed-in profile. Every request is served from the build or blocked.
+async function localAsset(route: Route) {
+  const url = new URL(route.request().url());
+  if (url.origin !== origin) return route.abort();
+  const file = resolve(root, "." + decodeURIComponent(url.pathname));
+  if (!file.startsWith(root + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    return route.fulfill({ status: 404, body: "Missing story asset" });
+  }
+  await route.fulfill({ path: file });
+}
+
+// Popups can live outside the composer. Include all selected controls and their margins.
+function bounds(elements: Element[], margin: number) {
+  const boxes = elements.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+  if (!boxes.length) throw Error("No visible controls to capture");
+  const x = Math.max(0, Math.floor(Math.min(...boxes.map((r) => r.left))) - margin);
+  const y = Math.max(0, Math.floor(Math.min(...boxes.map((r) => r.top))) - margin);
+  const right = Math.min(innerWidth, Math.ceil(Math.max(...boxes.map((r) => r.right))) + margin);
+  const bottom = Math.min(innerHeight, Math.ceil(Math.max(...boxes.map((r) => r.bottom))) + margin);
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+async function capture(page: Page, fixture: Fixture) {
+  const { story, width = 820, height = 900, crop, margin = 18, padding, prepare } = fixture;
+  await page.setViewportSize({ width, height });
+  await page.goto(origin + "/iframe.html?viewMode=story&id=" + story);
+  // As in apps/desktop/tests/stories.ts, wait for the play function before interacting.
+  await page.waitForFunction(
+    () => (window as StoryWindow).__STORYBOOK_PREVIEW__?.currentRender?.phase === "finished",
+  );
+  const result = await page.evaluate(() => {
+    const { channel } = (window as StoryWindow).__STORYBOOK_PREVIEW__.currentRender;
+    if (channel.last("playFunctionThrewException")?.length) return;
+    return channel.last("storyFinished")?.[0];
+  });
+  if (result?.storyId !== story || result.status !== "success")
+    throw Error("Story failed: " + story);
+  if (padding) await page.addStyleTag({ content: `#storybook-root { padding: ${padding} }` });
+  await prepare?.(page);
+  if (!fixture.keepFocus) {
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement || active instanceof SVGElement) active.blur();
+    });
+  }
+  await page.mouse.move(width - 1, height - 1);
+  for (const selector of crop.split(",")) await page.locator(selector.trim()).first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const clip = await page.locator(crop).evaluateAll(bounds, margin);
+  return page.screenshot({ clip, animations: "disabled" });
+}
+
+async function main(names: string[]) {
+  const selected = [...new Set(names.length ? names : Object.keys(fixtures))].map((name) => {
+    const fixture = fixtures[name];
+    if (!Object.hasOwn(fixtures, name) || !fixture) throw Error("Unknown fixture: " + name);
+    return { name, fixture };
+  });
+  if (!statSync(join(root, "iframe.html"), { throwIfNoEntry: false })?.isFile()) {
+    throw Error("Run moon run client:build-storybook first.");
+  }
+  const output = mkdtempSync(join(taskTemp(), "tuki-docs-"));
+  console.log(output);
+  const browser = await chromium.launch();
+  try {
+    for (const [hasTouch, shots] of Map.groupBy(selected, ({ fixture }) => !!fixture.hasTouch)) {
+      const context = await browser.newContext({
+        hasTouch,
+        deviceScaleFactor: 2,
+        timezoneId: "Europe/London",
+        locale: "en-US",
+        colorScheme: "dark",
+        reducedMotion: "reduce",
+        serviceWorkers: "block",
+      });
+      context.setDefaultTimeout(10000);
+      await context.clock.setFixedTime(new Date("2026-12-04T09:00:00Z"));
+      await context.route("**/*", localAsset);
+      await context.routeWebSocket("**/*", (socket) => socket.close());
+      const page = await context.newPage();
+      for (const { name, fixture } of shots) {
+        const image = await capture(page, fixture);
+        writeFileSync(join(output, name + ".png"), image, { flag: "wx" });
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+main(process.argv.slice(2)).catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

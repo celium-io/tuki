@@ -1,0 +1,603 @@
+import { Fragment, lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
+import { CopyButton, preview } from "./MessageActions";
+import { PatchExcerpt } from "../workspace/PatchExcerpt";
+import { linkedText } from "../WebLink";
+import { revealMatch, type SearchHit } from "./revealMatch";
+import {
+  ArrowUpRight,
+  ArrowRightLeft,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  CircleSlash,
+  Clock,
+  Code2,
+  CornerUpLeft,
+  FileCode2,
+  Laptop,
+  LoaderCircle,
+  MessageSquarePlus,
+  Play,
+  TriangleAlert,
+  Wrench,
+  XCircle,
+} from "lucide-react";
+import type { Visual } from "../platform/session";
+import { childMessages, imageUrl, inCurrentSession, promptParts, type Entry } from "./history";
+import { useChats, useChatActions } from "./store";
+import { useHost } from "../host/host";
+import { useProviderName } from "../agents/agents";
+import { steps, type Step } from "./planComments";
+
+const Answer = lazy(() => import("./Answer"));
+
+export function InlineVisual({ html, title }: Visual) {
+  const host = useHost();
+  const [url, setUrl] = useState<string>();
+  const enabled = host.platform.capabilities.previewHtml;
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    let current: string | undefined;
+    void host.platform
+      .visual(html)
+      .then((next) => {
+        if (disposed) void host.platform.releaseVisual(next);
+        else {
+          current = next;
+          setUrl(next);
+        }
+      })
+      .catch(host.report);
+    return () => {
+      disposed = true;
+      if (current) void host.platform.releaseVisual(current);
+    };
+  }, [host, html, enabled]);
+  return (
+    <VisualCard
+      html={html}
+      title={title}
+      url={url}
+      onOpen={enabled ? () => preview(host, html, title) : undefined}
+    />
+  );
+}
+
+export function VisualCard({
+  html,
+  title,
+  url,
+  onOpen,
+}: Visual & { url?: string; onOpen?: () => void }) {
+  const [source, setSource] = useState(false);
+  return (
+    <section className="inline-visual">
+      <div className="code-header">
+        <FileCode2 />
+        <span dir="auto">{title}</span>
+        {onOpen && (
+          <button
+            className="icon"
+            title={source ? "Show preview" : "View source"}
+            aria-label={source ? "Show preview" : "View source"}
+            onClick={() => setSource(!source)}
+          >
+            {source ? <Laptop /> : <Code2 />}
+          </button>
+        )}
+        <CopyButton getText={() => html} />
+        {onOpen && (
+          <button
+            className="icon"
+            aria-label="Open in browser panel"
+            title="Open in browser panel"
+            onClick={onOpen}
+          >
+            <ArrowUpRight />
+          </button>
+        )}
+      </div>
+      {!onOpen || source ? (
+        <pre tabIndex={0}>{html}</pre>
+      ) : (
+        url && (
+          <iframe
+            loading="lazy"
+            title={title}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            src={url}
+          />
+        )
+      )}
+    </section>
+  );
+}
+
+// ACP details can mix compact JSON, terminal output, diffs and locations.
+// Format only complete objects and arrays. Leave arbitrary text and large logs alone.
+function toolOutput(text: string) {
+  if (text.length > 32 * 1024 || (text.match(/[[{]/g)?.length ?? 0) > 256)
+    return { text, label: "Output" };
+  function pretty(part: string) {
+    try {
+      // Some agents send a JSON string as rawOutput instead of an object.
+      const source: unknown = /^\s*"\s*[[{]/.test(part) ? JSON.parse(part) : part;
+      if (typeof source !== "string" || !/^\s*[[{]/.test(source)) return;
+      if ((source.match(/[[{,]/g)?.length ?? 0) > 1024) return;
+      const value = JSON.parse(source, (_, v: unknown) => {
+        // Keep identifiers that can't be represented by a JS number intact.
+        if (
+          typeof v === "number" &&
+          (!Number.isFinite(v) || (Number.isInteger(v) && !Number.isSafeInteger(v)))
+        )
+          throw new Error();
+        return v;
+      });
+      const rendered = JSON.stringify(value, null, 2);
+      return rendered.length <= 96 * 1024 ? rendered : undefined;
+    } catch {
+      return;
+    }
+  }
+  const json = pretty(text);
+  if (json) return { text: json, label: "JSON" };
+  return {
+    text: text
+      .split("\n")
+      .map((line) => pretty(line) ?? line)
+      .join("\n"),
+    label: "Output",
+  };
+}
+
+function ToolOutput({ text, label }: { text: string; label?: string }) {
+  const output = useMemo(() => toolOutput(text), [text]);
+  return (
+    <section className="code-block">
+      <div className="code-header">
+        <span>{label ?? output.label}</span>
+        <CopyButton getText={() => output.text} />
+      </div>
+      <pre tabIndex={0}>
+        <code>{output.text}</code>
+      </pre>
+    </section>
+  );
+}
+
+function ToolStatus({ status }: { status: string }) {
+  switch (status) {
+    case "completed":
+    case "Exit code 0":
+      return <CheckCircle2 className="tool-done" />;
+    case "failed":
+      return <XCircle className="danger" />;
+    case "pending":
+      return <Clock />;
+    case "cancelled":
+    case "exited":
+      return <CircleSlash />;
+    case "in_progress":
+    case "running":
+      return <LoaderCircle className="spin" />;
+    default:
+      return status.startsWith("Exit code ") ? <XCircle className="danger" /> : <Wrench />;
+  }
+}
+
+type Work = Extract<Entry, { type: "work" }>;
+
+function toolTitle(title: string, workspace?: string) {
+  if (!workspace) return title;
+  const root = workspace.replace(/[\\/]+$/, "");
+  if (!root) return title;
+  for (const path of new Set([root, root.replaceAll("\\", "/")])) {
+    for (const cwd of [path, '"' + path + '"', "'" + path + "'"]) {
+      const prefix = "cd " + cwd + " && ";
+      if (title.startsWith(prefix)) title = title.slice(prefix.length);
+    }
+    for (const separator of ["/", "\\"]) {
+      title = title.replaceAll(path + separator, (match, offset: number, source: string) =>
+        !offset || /[\s"'(=]/.test(source[offset - 1]!) ? "" : match,
+      );
+    }
+  }
+  return title;
+}
+
+export function ToolCall({
+  entry,
+  linked,
+}: {
+  entry: Extract<Entry, { type: "tool" | "work" }>;
+  linked?: Work;
+}) {
+  const workspace = useChats((state) => state.threads[entry.threadId]?.workspace);
+  const [expanded, setExpanded] = useState(false);
+  const toolStatus = linked && linked.status !== "completed" ? linked.status : undefined;
+  const status =
+    entry.status.replaceAll("_", " ") +
+    (toolStatus ? " · Tool " + toolStatus.replaceAll("_", " ") : "");
+  const tool = linked ?? (entry.type === "work" ? entry : undefined);
+  const text = tool?.text ?? (entry.type === "tool" ? entry.detail : "");
+  const split = tool?.hasInput ? text.indexOf("\n") : -1;
+  const input = tool?.hasInput ? text.slice(0, split < 0 ? undefined : split) : "";
+  const output = tool?.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
+  const detail = linked && output === "Terminal " + entry.id ? "" : output;
+  const title = toolTitle(entry.title, workspace);
+  return (
+    <details className="tool" onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <summary>
+        <span role="img" aria-label={status} title={status}>
+          <ToolStatus
+            status={toolStatus && entry.status === "Exit code 0" ? toolStatus : entry.status}
+          />
+        </span>
+        <span dir="auto" className="tool-title" title={entry.title}>
+          {title}
+        </span>
+        <ChevronRight />
+      </summary>
+      {expanded && (
+        <>
+          {entry.type === "work" && <small>{status}</small>}
+          {entry.type === "work" && entry.kind === "terminal" && (
+            <ToolOutput text={entry.title} label="Command" />
+          )}
+          {linked && entry.type === "work" && <ToolOutput text={entry.text} label="Output" />}
+          {detail &&
+            (tool?.hasDiff ? (
+              <PatchExcerpt label="Changes" text={detail} />
+            ) : (
+              <ToolOutput text={detail} />
+            ))}
+          {input && (
+            <details>
+              <summary>Input</summary>
+              <ToolOutput text={input} label="Input" />
+            </details>
+          )}
+          {!text && !entry.attachments?.length && !linked && <small>No additional output.</small>}
+          {linked?.attachments.map((file, i) => (
+            <Attachment key={"tool" + i} file={file} />
+          ))}
+          {entry.attachments?.map((file, i) => (
+            <Attachment key={i} file={file} />
+          ))}
+        </>
+      )}
+    </details>
+  );
+}
+
+function DelegatedThread({ id }: { id: string }) {
+  const { selectThread } = useChatActions();
+  const child = useChats((s) => s.threads[id]);
+  if (!child) return <small>Subthread deleted</small>;
+  const label = child.waiting
+    ? "Needs attention"
+    : child.busy || child.running
+      ? "Running"
+      : !child.sessionId && child.draft
+        ? "Review subthread draft"
+        : "Open subthread";
+  return (
+    <button className="soft-btn" onClick={() => void selectThread(id)}>
+      {label} / <bdi>{child.title}</bdi>
+    </button>
+  );
+}
+function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
+  if (/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType))
+    return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
+  if (/^audio\/(wav|mpeg|ogg|webm|mp4)$/.test(file.mimeType))
+    return <audio controls src={imageUrl(file)} />;
+  if (
+    ["text/plain", "text/markdown", "application/json", "application/pdf"].includes(file.mimeType)
+  )
+    return (
+      <a
+        download={file.mimeType === "application/pdf" ? "attachment.pdf" : "attachment.txt"}
+        href={imageUrl(file)}
+      >
+        Download {file.mimeType}
+      </a>
+    );
+  return <small>Unsupported attachment ({file.mimeType})</small>;
+}
+function StopWork({ entry }: { entry: Work }) {
+  const host = useHost();
+  const { cancelWork } = useChatActions();
+  const live = useChats(
+    (s) =>
+      inCurrentSession(s.threads[entry.threadId], entry) &&
+      s.chats[entry.threadId]?.liveWork?.some(
+        ([owner, kind, id]) => owner === entry.owner && kind === entry.kind && id === entry.id,
+      ),
+  );
+  return (
+    <>
+      {host.platform.capabilities.controlSessions && live && entry.cancellable && (
+        <button
+          className="soft-btn"
+          onClick={() => cancelWork(entry.threadId, entry.owner, entry.kind, entry.id)}
+        >
+          Stop {entry.kind}
+        </button>
+      )}
+    </>
+  );
+}
+function ChildActivity({ entry }: { entry: Extract<Entry, { type: "subagent" }> }) {
+  const host = useHost();
+  const { cancelChild } = useChatActions();
+  const active = useChats(
+    (s) =>
+      inCurrentSession(s.threads[entry.threadId], entry) &&
+      s.chats[entry.threadId]?.liveChildren?.includes(entry.sessionId),
+  );
+  return (
+    <details className="agent-detail">
+      <summary>
+        {entry.parentId && entry.parentId + " → "}Subagent /{" "}
+        <bdi>{entry.title ?? entry.sessionId}</bdi>
+        {entry.state && " / " + entry.state}
+      </summary>
+      {entry.description && <p dir="auto">{entry.description}</p>}
+      {!!entry.background?.length && <p>Background work / {entry.background.join(", ")}</p>}
+      {entry.options?.map((option) => (
+        <div key={option.id}>
+          {option.name} /{" "}
+          {option.choices.find((choice) => choice.id === option.value)?.name ?? option.value}
+        </div>
+      ))}
+      {!!entry.commands?.length && (
+        <p>
+          Commands include{" "}
+          {entry.commands
+            .map(({ name, hint }) => "/" + name + (hint ? " (" + hint + ")" : ""))
+            .join(", ")}
+        </p>
+      )}
+      {entry.transcript && <bdi className="plain-text">{entry.transcript}</bdi>}
+      {entry.attachments?.map((file, i) => (
+        <Attachment key={i} file={file} />
+      ))}
+      {childMessages(entry).map(({ key, label, text, attachments }) => (
+        <div key={key}>
+          {label && <strong>{label}</strong>}
+          {text && (
+            <div className="plain-text" dir="auto">
+              {text}
+            </div>
+          )}
+          {attachments.map((file, i) => (
+            <Attachment key={i} file={file} />
+          ))}
+        </div>
+      ))}
+      {host.platform.capabilities.controlSessions &&
+        active &&
+        entry.cancellable &&
+        entry.state !== "Idle" && (
+          <button className="soft-btn" onClick={() => cancelChild(entry.threadId, entry.sessionId)}>
+            Stop subagent
+          </button>
+        )}
+    </details>
+  );
+}
+function ResumeButton({ threadId, resumeId }: { threadId: string; resumeId: string }) {
+  const { resumeInterrupted } = useChatActions();
+  const thread = useChats((s) => s.threads[threadId]);
+  if (thread?.resumeId !== resumeId || thread.archived) return null;
+  return (
+    <button
+      className="icon"
+      title="Resume interrupted turn"
+      aria-label="Resume interrupted turn"
+      disabled={thread.busy}
+      onClick={() => void resumeInterrupted(threadId, resumeId)}
+    >
+      <Play />
+    </button>
+  );
+}
+
+export const Message = memo(function Message({
+  entry,
+  onComment,
+  linked,
+  onFile,
+  reuse,
+  match,
+  streaming,
+}: {
+  entry: Entry;
+  onComment?: (step: Step) => void;
+  linked?: Work;
+  onFile?: (path: string) => void;
+  reuse: (text: string) => void;
+  match?: SearchHit;
+  streaming?: boolean;
+}) {
+  const host = useHost();
+  const providerName = useProviderName();
+  if (
+    entry.type === "plan" ||
+    (entry.type === "activity" && entry.planEntries?.length && !entry.owner)
+  ) {
+    const items = steps(entry);
+    if (!items.length) return null;
+    return (
+      <ol className="plan" aria-label="Agent plan">
+        {items.map((step, index) => (
+          <li key={index + ":" + step.content} data-status={step.status}>
+            {step.status === "completed" ? (
+              <CheckCircle2 />
+            ) : step.status === "pending" ? (
+              <Circle />
+            ) : step.status === "in_progress" || step.status === "inProgress" ? (
+              <LoaderCircle className="spin" />
+            ) : (
+              <CircleSlash />
+            )}
+            <div>
+              <bdi>{step.content}</bdi>
+              {entry.type === "activity" && (
+                <small>
+                  {step.priority} / {step.status.replaceAll("_", " ")}
+                </small>
+              )}
+            </div>
+            {onComment && (
+              <button
+                className="icon"
+                aria-label={`Comment on step ${index + 1}`}
+                data-tooltip={`Comment on step ${index + 1}`}
+                onClick={() => onComment({ plan: entry, index })}
+              >
+                <MessageSquarePlus />
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  switch (entry.type) {
+    case "work": {
+      const terminal = linked?.kind === "terminal" ? linked : entry;
+      const tool = terminal === entry ? linked : entry;
+      return (
+        <div className="tool-row">
+          <ToolCall entry={terminal} linked={tool} />
+          <StopWork entry={terminal} />
+          {tool && <StopWork entry={tool} />}
+        </div>
+      );
+    }
+    case "delegation":
+      return <DelegatedThread id={entry.childId} />;
+    case "thought":
+    case "activity":
+      return (
+        <details className="agent-detail">
+          <summary>
+            {entry.type === "thought"
+              ? "Reasoning"
+              : [entry.owner, entry.title].filter(Boolean).join(" / ")}
+          </summary>
+          {entry.type === "activity" &&
+            entry.attachments?.map((file, i) => <Attachment key={i} file={file} />)}
+          <bdi className="plain-text">{entry.text}</bdi>
+          {entry.type === "thought" &&
+            entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
+        </details>
+      );
+    case "extension":
+      return (
+        <details className="agent-detail">
+          <summary>
+            Agent extension / {entry.name} / {entry.owner}
+          </summary>
+          <pre>
+            {JSON.stringify(entry.fields, (key, value) => (key === "_meta" ? undefined : value), 2)}
+          </pre>
+        </details>
+      );
+    case "media":
+      return <Attachment file={entry} />;
+    case "subagent":
+      return <ChildActivity entry={entry} />;
+    case "handoff":
+      return (
+        <div className="message-meta handoff">
+          <ArrowRightLeft />
+          {providerName(entry.from)} → {providerName(entry.to)}
+        </div>
+      );
+    case "notice":
+      if (entry.text === "Stopped" && !entry.resumeId)
+        return <small className="stopped">Stopped</small>;
+      return (
+        <div className="notice">
+          {entry.steered ? <CheckCircle2 /> : <TriangleAlert />}
+          <div className="plain-text" dir="auto">
+            {entry.steered && <strong>Direction accepted </strong>}
+            {entry.text}
+          </div>
+          {host.platform.capabilities.controlSessions && entry.resumeId && (
+            <ResumeButton threadId={entry.threadId} resumeId={entry.resumeId} />
+          )}
+        </div>
+      );
+    case "tool":
+      return <ToolCall entry={entry} />;
+    case "visual":
+      return <InlineVisual {...entry} />;
+    default:
+      return (
+        <article
+          data-position={entry.position}
+          data-search-match={match ? true : undefined}
+          className={"message " + entry.type}
+        >
+          {entry.type === "agent" &&
+            entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
+          {entry.type === "agent" ? (
+            <Suspense
+              fallback={
+                <div className="prose plain-text" dir="auto">
+                  {entry.text}
+                </div>
+              }
+            >
+              <Answer text={entry.text} onFile={onFile} streaming={streaming} match={match} />
+            </Suspense>
+          ) : entry.continuation ? (
+            <details className="agent-detail" open={match ? true : undefined}>
+              <summary>Tuki requested a continuation</summary>
+              <div className="plain-text" dir="auto" ref={match ? revealMatch(match) : undefined}>
+                {entry.text}
+              </div>
+            </details>
+          ) : (
+            <div
+              className="bubble plain-text"
+              dir="auto"
+              ref={match ? revealMatch(match) : undefined}
+            >
+              {promptParts(entry, 0).map((part, i) =>
+                typeof part === "string" ? (
+                  <Fragment key={i}>{linkedText(part)}</Fragment>
+                ) : part.mimeType.startsWith("image/") ? (
+                  <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
+                ) : (
+                  <bdi key={i}>[{part.name || part.mimeType}]</bdi>
+                ),
+              )}
+            </div>
+          )}
+          <div className="message-meta">
+            <time>
+              {new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </time>
+            <CopyButton getText={() => entry.text} />
+            {entry.type === "user" && (
+              <button
+                className="icon"
+                aria-label="Reuse prompt"
+                title="Reuse prompt"
+                onClick={() => reuse(entry.text)}
+              >
+                <CornerUpLeft />
+              </button>
+            )}
+          </div>
+        </article>
+      );
+  }
+});

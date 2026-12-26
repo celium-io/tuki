@@ -1,0 +1,35 @@
+---
+// Search the actual guide links so the index stays readable without a second list of keywords.
+---
+
+<div class="tuki-finder">
+  <label for="feature-query">What would you like to do?</label>
+  <input
+    id="feature-query"
+    placeholder="Try “screenshot”, “GitHub”, or “queue”"
+    type="search"
+    autocomplete="off"
+  />
+  <div role="status"></div>
+  <div class="tuki-finder-list"><slot /></div>
+</div>
+
+<script>
+  const finder = document.querySelector<HTMLElement>(".tuki-finder")!;
+  const input = finder.querySelector<HTMLInputElement>("#feature-query")!;
+  const status = finder.querySelector<HTMLElement>("[role=status]")!;
+  input.addEventListener("input", () => {
+    const words = input.value.toLowerCase().trim().split(/\s+/);
+    let count = 0;
+    for (const group of finder.querySelectorAll<HTMLElement>(".tuki-finder-list section")) {
+      const before = count;
+      for (const item of group.querySelectorAll<HTMLElement>("li")) {
+        const text = (item.textContent ?? "").toLowerCase();
+        item.hidden = !words.every((word) => text.includes(word));
+        if (!item.hidden) count++;
+      }
+      group.hidden = before === count;
+    }
+    status.textContent = count ? "" : "No matching guide. Try one word, like “file” or “agent”.";
+  });
+</script>

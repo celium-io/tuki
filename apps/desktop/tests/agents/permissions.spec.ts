@@ -1,0 +1,95 @@
+import { test } from "../../../../e2e/fixtures/desktop.ts";
+import { expect } from "@playwright/test";
+import { startAgent } from "../../../../e2e/fixtures/scripted-workspace.ts";
+
+test("a credential can be shared once without entering the transcript or the draft", async ({
+  desktop: { page, button, prompt, send },
+}) => {
+  await startAgent(page);
+  await page.keyboard.press("Control+Comma");
+  await button("Agent access").click();
+  const tools = page.getByLabel("Workspace tools for this session");
+  await expect(tools).not.toBeChecked();
+  await tools.click();
+  await expect(tools).toBeChecked();
+  await page.keyboard.press("Escape");
+  await send(
+    "tuki:" +
+      JSON.stringify({
+        name: "request_secret",
+        arguments: { label: "Private token", reason: "Authenticate the test command" },
+      }),
+  );
+  const input = page.getByLabel("Private token", { exact: true });
+  await expect(input).toHaveAttribute("type", "password");
+  const fixture = crypto.randomUUID();
+  await input.fill(fixture);
+  await button("Share once").click();
+  await expect(input).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Approval required" })).toContainText(
+    "POST with Bearer [credential hidden]",
+  );
+  await expect(page.locator("body")).not.toContainText("tuki_secret_");
+  await button("Allow once").click();
+  await expect(page.locator(".message.agent").last()).toContainText('"reused":401');
+  await expect(prompt()).toHaveValue("");
+  await page.reload();
+  await expect(page.locator(".message.agent").last()).toContainText('"reused":401');
+  await expect(page.locator("body")).not.toContainText(fixture);
+  await expect(page.locator("body")).not.toContainText("tuki_secret_");
+  await page.keyboard.press("Control+Comma");
+  await button("Agent access").click();
+  await tools.click();
+  await expect(tools).not.toBeChecked();
+  await page.keyboard.press("Escape");
+});
+
+test("ACP file and terminal operations require separate approvals", async ({
+  desktop: { page, button, send },
+}) => {
+  await send("host");
+  for (const label of [
+    "Replace project file",
+    "Read project file",
+    "Run command on this computer",
+  ]) {
+    await expect(page.getByText(label)).toBeVisible();
+    await button("Allow once").click();
+  }
+  await expect(page.getByText("Client services verified")).toBeVisible();
+});
+
+test("denying an ACP write leaves the workspace untouched", async ({
+  desktop: { page, button, send, git },
+}) => {
+  await send("host");
+  await button("Cancel request").click();
+  await expect(page.getByText("Write denied")).toBeVisible();
+  expect(git("status", "--porcelain")).not.toContain("acp.txt");
+});
+
+test("ACP form fields preserve numbers and booleans", async ({
+  desktop: { page, button, send },
+}) => {
+  await send("questions");
+  await page.getByRole("textbox", { name: /^Count/ }).fill("7");
+  await page.getByRole("combobox").selectOption("false");
+  await button("Send answers").click();
+  await expect(page.getByText("Answered accept 7 false")).toBeVisible();
+});
+
+test("structured file links, audio and documents reach ACP", async ({
+  desktop: { page, button, prompt, send },
+}) => {
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
+    { name: "sound.wav", mimeType: "audio/wav", buffer: Buffer.from("audio") },
+  ]);
+  // File selection returns before the server assigns the attachment IDs used by Send.
+  await expect(button("Remove attachment, note.txt")).toBeVisible();
+  await expect(button("Remove attachment, sound.wav")).toBeVisible();
+  await send('context test @"index.html"');
+  await expect(page.getByText("Blocks text,resource,audio,resource_link")).toBeVisible();
+  await expect(prompt()).toHaveValue("");
+  await expect(page.getByRole("button", { name: /^Remove attachment,/ })).toHaveCount(0);
+});

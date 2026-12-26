@@ -1,0 +1,925 @@
+use crate::runtime::{
+    Arc, Composer, Hub, Imported, MarkImported, Result, Usage, Value, Viewer, ViewerRole,
+    agent_tools, json, merge, phones, preferences, project_actions, projects, schedules, terminal,
+    tracked, unifier, uuid, workflows, workspace, worktrees,
+};
+use tuki_protocol::WorkspaceCommand as Cmd;
+
+impl Viewer {
+    fn require_owner(&self) -> Result<()> {
+        if !matches!(self.role, ViewerRole::Owner) {
+            return Err("This operation requires the profile owner.".into());
+        }
+        Ok(())
+    }
+}
+
+impl Hub {
+    pub(in crate::runtime) async fn command(
+        self: &Arc<Self>,
+        v: &mut Viewer,
+        command: Cmd,
+    ) -> Result<Value> {
+        let store = &self.store;
+        if let Some(grant) = v.role.phone() {
+            grant.authorize(v, &command)?;
+        }
+        // Viewer-local operations and independent I/O never hold the shared state lock.
+        match command {
+            Cmd::Phones {
+                action: tuki_protocol::PhoneAction::Forget,
+            } => {
+                let grant = v
+                    .role
+                    .phone()
+                    .ok_or("Only a phone can disconnect itself.")?;
+                return self.phone_registry()?.forget(grant).await;
+            }
+            Cmd::Phones { action } => {
+                v.require_owner()?;
+                if let Some(registry) = &self.phones {
+                    return registry.manage(action).await;
+                }
+                return phones::manage_saved(action).await;
+            }
+            Cmd::Board { thread_id, action } => {
+                if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {
+                    return Err("Selected conversation changed.".into());
+                }
+                if !matches!(
+                    action,
+                    tuki_protocol::BoardAction::Read { .. }
+                        | tuki_protocol::BoardAction::Save { .. }
+                ) {
+                    v.require_owner()?;
+                }
+                let mut device = v.role.phone().cloned();
+                let mut view = tokio::select! {
+                    biased;
+                    _=phones::revoked(&mut device)=>return Err("Device access ended.".into()),
+                    result=self.board(&thread_id,action,None)=>result?,
+                };
+                if !matches!(v.role, ViewerRole::Owner) {
+                    view.requests.clear();
+                }
+                v.check_connected()?;
+                return Ok(serde_json::to_value(view)?);
+            }
+            Cmd::RunRemote { thread_id, run } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                if v.remote.is_some() {
+                    return Err("A remote request is in progress.".into());
+                }
+                let hub = self.clone();
+                v.remote = Some(Box::pin(async move {
+                    hub.run_remote(&thread_id, run, None).await
+                }));
+                return Ok(Value::Null);
+            }
+            Cmd::RemoteResult {
+                thread_id,
+                host,
+                task_id,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                if v.remote.is_some() {
+                    return Err("A remote request is in progress.".into());
+                }
+                let hub = self.clone();
+                v.remote = Some(Box::pin(async move {
+                    hub.remote_result(&thread_id, &host, &task_id).await
+                }));
+                return Ok(Value::Null);
+            }
+            Cmd::Hosts { action } => {
+                v.require_owner()?;
+                return Ok(serde_json::to_value(self.manage_hosts(action).await?)?);
+            }
+            Cmd::RegisterPush { platform, token } => {
+                let grant = v.role.phone().ok_or("Pair a phone first.")?;
+                return self
+                    .phone_registry()?
+                    .register(grant, platform, token)
+                    .await;
+            }
+            Cmd::HostResources { thread_id, root } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                let roots = {
+                    let data = self.data.lock().await;
+                    v.process_roots(&data, &thread_id, &root)?
+                };
+                let mut readings = super::resources::read(roots.clone()).await?;
+                v.check_connected()?;
+                // Re-check after sampling. Never charge a closed process to a new session.
+                let current = {
+                    let data = self.data.lock().await;
+                    v.process_roots(&data, &thread_id, &root)?
+                };
+                for (pid, owner) in roots {
+                    if current.get(&pid) != Some(&owner) {
+                        readings.threads.remove(&owner);
+                    }
+                }
+                return Ok(serde_json::to_value(readings)?);
+            }
+            Cmd::TaskGraph { thread_id, root } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                let graph = self.data.lock().await.task_graph(&thread_id, &root)?;
+                return Ok(serde_json::to_value(graph)?);
+            }
+            Cmd::EditWork {
+                thread_id,
+                root,
+                owner_id,
+                revision,
+                mut edit,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                let mut data = self.data.lock().await;
+                v.check_connected()?;
+                let graph = data.task_graph(&thread_id, &root)?;
+                if graph.revision != revision
+                    || !data.threads.get(&owner_id).is_some_and(|t| {
+                        data.folder(&t.meta.workspace).and_then(|f| f.id.as_ref())
+                            == data.folder(&root).and_then(|f| f.id.as_ref())
+                    })
+                {
+                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
+                }
+                if let tuki_protocol::WorkEdit::Create { title } = &mut edit {
+                    agent_tools::secrets::redact_text(title, 0, &mut 0);
+                }
+                data.thread(&owner_id)?
+                    .edit_work(store, edit, false)
+                    .await?;
+                self.notify();
+                return Ok(Value::Null);
+            }
+            Cmd::SetTaskBlocker {
+                thread_id,
+                root,
+                task_id,
+                blocker_id,
+                blocked,
+                revision,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                let mut data = self.data.lock().await;
+                v.check_connected()?;
+                let graph = data.task_graph(&thread_id, &root)?;
+                if graph.revision != revision {
+                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
+                }
+                data.set_task_blocker(store, &graph, &task_id, blocker_id, blocked)
+                    .await?;
+                self.notify();
+                return Ok(Value::Null);
+            }
+            Cmd::SearchMessages {
+                thread_id,
+                root,
+                query,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                let matches = self.search_messages(&thread_id, &root, &query).await?;
+                return Ok(serde_json::to_value(matches)?);
+            }
+            Cmd::LoadProfile {
+                thread_id,
+                before_turn,
+                turn,
+                limit,
+            } => {
+                return self
+                    .load_profile(v, thread_id, before_turn, turn, limit)
+                    .await;
+            }
+            Cmd::LoadHistory {
+                thread_id,
+                before,
+                all,
+            } => {
+                if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {
+                    return Err("Select this conversation first.".into());
+                }
+                v.previous.load_history(&thread_id, before as usize, all)?;
+            }
+            Cmd::ReviewContexts => return self.unify(unifier::Request::Review).await,
+            Cmd::PreviewImport { revision, id } => {
+                return self.unify(unifier::Request::Preview { revision, id }).await;
+            }
+            Cmd::SyncContexts {
+                revision,
+                items,
+                agents,
+                automatic,
+            } => {
+                return self
+                    .unify(unifier::Request::Sync {
+                        revision,
+                        items,
+                        agents,
+                        automatic,
+                    })
+                    .await;
+            }
+            Cmd::DisableContextSync { revision } => {
+                return self.unify(unifier::Request::Stop { revision }).await;
+            }
+            Cmd::NewScratch { provider, draft } => {
+                let folder = projects::scratch_folder().await?;
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                if draft.is_empty() {
+                    let mut t = d.compose_thread(folder.root.clone(), provider, json!({}))?;
+                    t.composer = Some(Composer::Owned(Arc::downgrade(&v.connection)));
+                    d.check_removal(&folder.root)?;
+                    t.pending_folder = Some(folder.clone());
+                    d.publish_folder(folder, None);
+                    v.selected = t.id();
+                    d.threads.insert(t.id(), t);
+                } else {
+                    v.selected = d
+                        .register_conversation(store, folder, provider, draft)
+                        .await?;
+                }
+                if v.role.phone().is_none() {
+                    d.apply_new_chat_access(&v.selected)?;
+                }
+                if self.available_provider(&d, &d.threads[&v.selected].meta.provider) {
+                    d.thread(&v.selected)?.prepare_new(self)?;
+                }
+                self.notify();
+                return Ok(json!(v.selected));
+            }
+            Cmd::CreateProject { name, git } => {
+                let folder = projects::managed_folder(&name, git).await?;
+                let mut d = self.data.lock().await;
+                v.selected = d.open_folder(store, folder, None).await?;
+                d.apply_new_chat_access(&v.selected)?;
+            }
+            Cmd::PromoteScratch { thread_id, name } => {
+                self.promote_scratch(&v.selected, &v.connection, &thread_id, &name)
+                    .await?;
+            }
+            Cmd::LinkFolder {
+                thread_id,
+                project_id,
+                root,
+            } => {
+                self.link_folder(&v.selected, &thread_id, &project_id, root)
+                    .await?;
+            }
+            Cmd::ProjectResources { project_id, offset } => {
+                return self
+                    .view_resources(&project_id, offset.unwrap_or_default() as usize, None)
+                    .await;
+            }
+            Cmd::DismissResource {
+                project_id,
+                revision,
+            } => {
+                return self.view_resources(&project_id, 0, Some(revision)).await;
+            }
+            Cmd::ProjectContext {
+                thread_id,
+                project_id,
+            } => {
+                return self
+                    .project_context(&v.selected, &thread_id, &project_id, None)
+                    .await;
+            }
+            Cmd::SaveProjectContext {
+                thread_id,
+                project_id,
+                edit,
+            } => {
+                return self
+                    .project_context(&v.selected, &thread_id, &project_id, Some(edit))
+                    .await;
+            }
+            Cmd::ProjectActions {
+                thread_id,
+                root,
+                tracked_id,
+                checkout,
+                operation,
+            } => {
+                let selected = v.selected.clone();
+                let source = worktrees::Source {
+                    selected: &selected,
+                    id: &thread_id,
+                    root: &root,
+                    tracked_id: tracked_id.as_deref(),
+                };
+                return self
+                    .project_actions(
+                        v,
+                        project_actions::Owner {
+                            source,
+                            checkout: checkout.as_ref(),
+                        },
+                        operation,
+                    )
+                    .await;
+            }
+            Cmd::TrackRepository {
+                thread_id,
+                root,
+                path,
+            } => {
+                return self
+                    .membership(
+                        &v.selected,
+                        &thread_id,
+                        &root,
+                        tracked::Membership::Track(path),
+                    )
+                    .await;
+            }
+            Cmd::UntrackRepository {
+                thread_id,
+                root,
+                id,
+            } => {
+                return self
+                    .membership(
+                        &v.selected,
+                        &thread_id,
+                        &root,
+                        tracked::Membership::Untrack(id),
+                    )
+                    .await;
+            }
+            Cmd::Contexts {
+                thread_id,
+                provider,
+            } => {
+                return self
+                    .contexts(&v.selected, &thread_id, &provider, None)
+                    .await;
+            }
+            Cmd::ReadContext {
+                thread_id,
+                provider,
+                id,
+            } => {
+                return self
+                    .contexts(&v.selected, &thread_id, &provider, Some(id))
+                    .await;
+            }
+            Cmd::Github {
+                tracked_id,
+                thread_id,
+                repo,
+                action,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Select this conversation first.".into());
+                }
+                if matches!(action, tuki_protocol::GithubAction::Trends { .. }) {
+                    let hub = self.clone();
+                    v.comparison = Some(Box::pin(async move {
+                        hub.github(&thread_id, &repo, action, None, tracked_id.as_deref())
+                            .await
+                    }));
+                    return Ok(Value::Null);
+                }
+                return self
+                    .github(&thread_id, &repo, action, None, tracked_id.as_deref())
+                    .await;
+            }
+            Cmd::DraftIssue { draft } => {
+                self.draft_issue(v, draft).await?;
+                self.notify();
+                return Ok(json!(v.selected));
+            }
+            Cmd::AnswerGithub {
+                thread_id,
+                request_id,
+                approve,
+            } => {
+                self.answer_github(&v.selected, &thread_id, &request_id, approve)
+                    .await?;
+            }
+            Cmd::SetWorkspaceTools {
+                thread_id,
+                revision,
+                enabled,
+            } => {
+                if thread_id != v.selected {
+                    return Err("Select this conversation first.".into());
+                }
+                self.data
+                    .lock()
+                    .await
+                    .thread(&thread_id)?
+                    .set_workspace_tools(&revision, enabled)?;
+            }
+            Cmd::AnswerSecret {
+                thread_id,
+                request_id,
+                value,
+            } => {
+                agent_tools::secrets::answer(
+                    self,
+                    &v.selected,
+                    &thread_id,
+                    &request_id,
+                    Some(value),
+                )
+                .await?;
+            }
+            Cmd::DeclineSecret {
+                thread_id,
+                request_id,
+            } => {
+                agent_tools::secrets::answer(self, &v.selected, &thread_id, &request_id, None)
+                    .await?;
+            }
+            Cmd::CreateWorkflow { root, definition } => {
+                return self.create_workflow(root, definition).await;
+            }
+            Cmd::RunWorkflow { target } => {
+                return self.workflow(target, workflows::Change::Run).await;
+            }
+            Cmd::SetWorkflowEnabled { target, enabled } => {
+                return self
+                    .workflow(target, workflows::Change::Enable(enabled))
+                    .await;
+            }
+            Cmd::AnswerWorkflow {
+                target,
+                run_id,
+                step_id,
+                approve,
+            } => {
+                return self
+                    .workflow(
+                        target,
+                        workflows::Change::Answer {
+                            run_id,
+                            step_id,
+                            approve,
+                        },
+                    )
+                    .await;
+            }
+            Cmd::CancelWorkflow { target, run_id } => {
+                return self
+                    .workflow(target, workflows::Change::Cancel(run_id))
+                    .await;
+            }
+            Cmd::DeleteWorkflow { target } => {
+                return self.workflow(target, workflows::Change::Delete).await;
+            }
+            Cmd::CreateSchedule { spec } => {
+                return self.schedule(None, schedules::Change::Create(spec)).await;
+            }
+            Cmd::UpdateSchedule { id, revision, spec } => {
+                return self
+                    .schedule(None, schedules::Change::Update(id, revision, spec))
+                    .await;
+            }
+            Cmd::SetScheduleEnabled {
+                id,
+                revision,
+                enabled,
+            } => {
+                return self
+                    .schedule(None, schedules::Change::Enable(id, revision, enabled))
+                    .await;
+            }
+            Cmd::RunSchedule { id, revision } => {
+                return self
+                    .schedule(None, schedules::Change::Run(id, revision))
+                    .await;
+            }
+            Cmd::DeleteSchedule { id, revision } => {
+                return self
+                    .schedule(None, schedules::Change::Delete(id, revision))
+                    .await;
+            }
+            Cmd::Terminal { command } => {
+                let mut owner = None;
+                if let tuki_protocol::TerminalCommand::Open { root, login, .. } = &command {
+                    let d = self.data.lock().await;
+                    d.check(root)?;
+                    if d.threads
+                        .get(&v.selected)
+                        .is_some_and(|t| t.meta.workspace == *root)
+                    {
+                        owner = Some(v.selected.clone());
+                    }
+                    if v.role.phone().is_some() && d.project_owner(&v.selected)? != root.as_str() {
+                        return Err("Select the terminal's project first.".into());
+                    }
+                    if let Some(login) = login.as_deref().and_then(|key| v.logins.get_mut(key)) {
+                        if d.provider_revision(&login.provider) != login.revision {
+                            return Err("Sign-in expired".into());
+                        }
+                        drop(d);
+                        // A folder or link can change while the sign-in dialog is open.
+                        login.check_profile(self).await?;
+                        let d = self.data.lock().await;
+                        d.check(root)?;
+                        if d.provider_revision(&login.provider) != login.revision {
+                            return Err("Sign-in expired".into());
+                        }
+                    }
+                }
+                v.check_connected()?;
+                v.terminal(command, owner)?;
+                return Ok(Value::Null);
+            }
+            Cmd::PreloadModels {
+                thread_id,
+                provider,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Select this thread first.".into());
+                }
+                self.preload_models(&thread_id, provider).await?;
+                return Ok(Value::Null);
+            }
+            Cmd::SessionOptions {
+                thread_id,
+                target,
+                handoff_position,
+                directories,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Select this thread first.".into());
+                }
+                return self
+                    .session_options(&thread_id, &target, handoff_position, directories)
+                    .await;
+            }
+            Cmd::Account { input, operation } => {
+                return terminal::account(self, v, &input, operation).await;
+            }
+            Cmd::Usage { start } => return store.run(Usage { start }).await,
+            Cmd::Browser => {
+                return Ok(json!(format!(
+                    "{}/browser?token={}",
+                    self.origin.replacen("http", "ws", 1),
+                    self.token
+                )));
+            }
+            Cmd::Visual { html } => {
+                if html.len() > 2097152 {
+                    return Err("Preview too large".into());
+                }
+                let id = uuid();
+                self.visuals.lock().await.insert(id.clone(), html);
+                v.visuals.push(id.clone());
+                return Ok(json!(format!("/visual/{id}")));
+            }
+            Cmd::ReleaseVisual { url } => {
+                let id = url.trim_start_matches("/visual/");
+                if v.visuals.iter().any(|key| key == id) {
+                    self.visuals.lock().await.remove(id);
+                    v.visuals.retain(|key| key != id);
+                }
+                return Ok(Value::Null);
+            }
+            Cmd::Release { id } => {
+                v.logins.retain(|_, l| l.account != id);
+                if let Some(pending) = v.account.take_if(|p| p.input["id"] == id) {
+                    pending.session.close().await;
+                }
+                return Ok(Value::Null);
+            }
+            Cmd::Worktrees {
+                thread_id,
+                root,
+                tracked_id,
+            } => {
+                return self
+                    .list_worktrees(worktrees::Source {
+                        selected: &v.selected,
+                        id: &thread_id,
+                        root: &root,
+                        tracked_id: tracked_id.as_deref(),
+                    })
+                    .await;
+            }
+            Cmd::CreateWorktree {
+                thread_id,
+                root,
+                tracked_id,
+                branch,
+                base,
+                mode,
+            } => {
+                let source = worktrees::Source {
+                    selected: &v.selected,
+                    id: &thread_id,
+                    root: &root,
+                    tracked_id: tracked_id.as_deref(),
+                };
+                v.selected = self.create_worktree(source, &branch, base, mode).await?;
+                self.notify();
+                return Ok(json!(v.selected));
+            }
+            Cmd::OpenWorktree {
+                thread_id,
+                root,
+                tracked_id,
+                target,
+            } => {
+                let source = worktrees::Source {
+                    selected: &v.selected,
+                    id: &thread_id,
+                    root: &root,
+                    tracked_id: tracked_id.as_deref(),
+                };
+                v.selected = self.open_worktree(source, target).await?;
+            }
+            Cmd::RemoveWorktree {
+                thread_id,
+                root,
+                tracked_id,
+                target,
+            } => {
+                let source = worktrees::Source {
+                    selected: &v.selected,
+                    id: &thread_id,
+                    root: &root,
+                    tracked_id: tracked_id.as_deref(),
+                };
+                self.remove_worktree(source, target).await?;
+            }
+            Cmd::CodeCheckpoints {
+                thread_id,
+                root,
+                action,
+            } => {
+                return workspace::checkpoints::command(self, v, &thread_id, root, action).await;
+            }
+            Cmd::SaveDocument {
+                root,
+                path,
+                expected,
+                text,
+            } => {
+                workspace::save_document(self, v, root, path, expected, text).await?;
+                return Ok(Value::Null);
+            }
+            Cmd::Query {
+                root,
+                query,
+                target,
+            } => {
+                if query.is_diff() {
+                    self.data.lock().await.check_project(&root)?;
+                }
+                self.validate_target(&v.selected, &root, target.as_ref())
+                    .await?;
+                return Ok(serde_json::to_value(
+                    workspace::query(self, v, &root, query).await?,
+                )?);
+            }
+            Cmd::Git {
+                root,
+                action,
+                target,
+            } => {
+                self.data.lock().await.check_project(&root)?;
+                self.validate_target(&v.selected, &root, target.as_ref())
+                    .await?;
+                return workspace::apply_git(self, v, &root, action, target.as_ref()).await;
+            }
+            Cmd::Repository {
+                root,
+                action,
+                target,
+            } => {
+                self.data.lock().await.check_project(&root)?;
+                self.validate_target(&v.selected, &root, target.as_ref())
+                    .await?;
+                return workspace::repository(self, &root, action, target.as_ref()).await;
+            }
+            Cmd::Imported { source } => {
+                v.require_owner()?;
+                return store.run(Imported { source }).await;
+            }
+            Cmd::MarkImported { source } => {
+                v.require_owner()?;
+                return store.run(MarkImported { source }).await;
+            }
+            Cmd::AddRoot { root, provider } => {
+                projects::external_path(&root).await?;
+                let mut d = self.data.lock().await;
+                v.selected = d
+                    .open_folder(store, crate::project::external_folder(root), provider)
+                    .await?;
+                d.apply_new_chat_access(&v.selected)?;
+            }
+            Cmd::Projects => {
+                let d = self.data.lock().await;
+                let root = if crate::paths::get().workspace.is_some() {
+                    self.app.workspace.to_str()
+                } else {
+                    d.threads
+                        .get(&v.selected)
+                        .map(|t| t.meta.workspace.as_str())
+                };
+                return Ok(json!({"root":root,"projects":d.visible_projects(&v.selected).0}));
+            }
+            Cmd::Agents => return Ok(self.data.lock().await.installed()),
+            Cmd::Preferences { changes } => {
+                // Let a project edit already writing files finish before opt-out.
+                let _writes = if changes.lab_contexts == Some(false) {
+                    Some(self.context_writes.lock().await)
+                } else {
+                    None
+                };
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                let next = d.patched_preferences(changes)?;
+                d.save_preferences(store, next).await?;
+            }
+            Cmd::ResetPreferences => {
+                let _writes = self.context_writes.lock().await;
+                let mut d = self.data.lock().await;
+                let mut next = d.preferences.clone();
+                merge(&mut next, &preferences::defaults());
+                d.save_preferences(store, next).await?;
+            }
+            Cmd::SetProjectDisplay {
+                project_id,
+                title,
+                icon,
+            } => {
+                let mut d = self.data.lock().await;
+                let project = d
+                    .project_by_id(&project_id)
+                    .ok_or("Project is no longer registered.")?;
+                let next = d.patched_project_preferences(&project.root, title, icon, None)?;
+                d.save_preferences(store, next).await?;
+            }
+            Cmd::PinPhrase { content } => {
+                self.data.lock().await.pin_phrase(store, content).await?;
+            }
+            Cmd::EditPhrase {
+                id,
+                revision,
+                content,
+            } => {
+                let mut d = self.data.lock().await;
+                d.edit_phrase(store, &id, &revision, content).await?;
+            }
+            Cmd::UnpinPhrase { id, revision } => {
+                let mut d = self.data.lock().await;
+                d.unpin_phrase(store, &id, &revision).await?;
+            }
+            Cmd::SetProjectProvider { root, provider } => {
+                self.data
+                    .lock()
+                    .await
+                    .change_project_provider(store, root, Some(provider))
+                    .await?;
+            }
+            Cmd::ClearProjectProvider { root } => {
+                self.data
+                    .lock()
+                    .await
+                    .change_project_provider(store, root, None)
+                    .await?;
+            }
+            Cmd::NewSideChat {
+                parent_id,
+                handoff_position,
+                draft,
+                command,
+            } => {
+                let id = self
+                    .new_side_chat(v, &parent_id, handoff_position, draft, command)
+                    .await?;
+                self.notify();
+                return Ok(json!(id));
+            }
+            Cmd::WatchThread { thread_id } => {
+                if let Some(id) = &thread_id {
+                    let mut d = self.data.lock().await;
+                    v.check_connected()?;
+                    let t = d.thread(id)?;
+                    if t.composer.is_some() {
+                        return Err("This draft belongs to another viewer.".into());
+                    }
+                    if t.meta.fields["archived"] == true || id == &v.selected {
+                        return Err(
+                            "Cannot open this thread beside itself or while archived.".into()
+                        );
+                    }
+                    if t.meta.fields["unread"] == true {
+                        t.set_flag(store, "unread", false).await?;
+                    }
+                }
+                v.watching = thread_id;
+            }
+            Cmd::CloseSideChat { thread_id } => {
+                self.close_unused_side_chat(v, &thread_id).await?;
+            }
+            Cmd::NewThread {
+                root,
+                provider,
+                draft,
+                parent_id,
+            } => {
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                self.open_thread(&mut d, v, root, provider, draft, parent_id)
+                    .await?;
+                self.notify();
+                return Ok(json!(v.selected));
+            }
+            Cmd::ContinueThread {
+                parent_id,
+                provider,
+                handoff_position,
+            } => {
+                self.continue_thread(v, parent_id, provider, handoff_position)
+                    .await?;
+            }
+            Cmd::Enable {
+                id,
+                revision,
+                enabled,
+            } => return self.enable_agent(id, revision, enabled).await,
+            Cmd::SaveAgent {
+                id,
+                agent,
+                revision,
+            } => {
+                v.require_owner()?;
+                return self.install_agent(id, revision, agent).await;
+            }
+            Cmd::UninstallAgent { id, revision } => {
+                v.require_owner()?;
+                return self.uninstall_agent(id, revision).await;
+            }
+            Cmd::CleanAgentFiles => {
+                v.require_owner()?;
+                return self.clean_agent_files().await;
+            }
+            Cmd::AgentAccounts => return Ok(json!(self.data.lock().await.account_status())),
+            Cmd::AddAgentAccount {
+                agent,
+                name,
+                folder,
+                preview,
+            } => {
+                v.require_owner()?;
+                return self
+                    .add_agent_account(agent, name, folder, preview == Some(true))
+                    .await;
+            }
+            Cmd::RenameAgentAccount { id, revision, name } => {
+                v.require_owner()?;
+                return self.rename_agent_account(id, revision, name).await;
+            }
+            Cmd::RemoveAgentAccount {
+                id,
+                revision,
+                delete_folder,
+            } => {
+                v.require_owner()?;
+                return self.remove_agent_account(id, revision, delete_folder).await;
+            }
+            Cmd::ImportPreferences { value } => {
+                v.require_owner()?;
+                self.import_preferences(value).await?;
+            }
+            Cmd::ImportThread { data } => {
+                v.require_owner()?;
+                self.import_thread(data).await?;
+            }
+            Cmd::Thread {
+                thread_id,
+                handoff_position,
+                action,
+            } => {
+                self.thread_command(v, thread_id, handoff_position, action)
+                    .await?
+            }
+        }
+        self.notify();
+        Ok(Value::Null)
+    }
+}

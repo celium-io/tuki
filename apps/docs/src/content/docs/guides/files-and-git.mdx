@@ -1,0 +1,77 @@
+---
+title: "Files and commits"
+description: "Edit a project file, review changes and choose what goes into a commit."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Inspect a file
+
+Press **Ctrl+P** to find a file by name or **Ctrl+Shift+E** to browse folders. A source link in chat opens the matching line.
+
+Press **Ctrl+F** to find text. **Attach file** adds a [reference](/guides/attachments#reference-a-project-file) to your draft. On the host, **Preview HTML** opens an [offline preview](/guides/previews).
+
+## Edit a file
+
+In **Files**, select a text file and choose **Edit file**. Make your changes, then choose **Save changes** or press **Ctrl+S** (**Cmd+S** on macOS). **Cancel** discards your unsaved edits. Saving changes the file on the host, including when you use a [paired workspace browser](/guides/headless#pair-a-device).
+
+<GuideShot src="/images/edit-file.png" width={1016} height={586} alt="The Edit file dialog shows the path and editable contents above Cancel and Save changes." />
+
+If someone changed the file while you were editing, copy your unsaved edits before closing the dialog. Reopen the file, check the latest version and reapply the changes you want.
+
+Select a conversation in the project first. Tuki edits existing writable UTF-8 text files up to 2 MiB. Use another editor for linked files, binary files, mixed line endings or larger files.
+
+## Resume a diff review
+
+In **Changes**, open a file and check **Viewed** after reading its diff. Choose **Next unread** to continue. The count includes working and staged changes separately, even for the same file. Untracked files have no diff.
+
+<GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of two diffs is viewed and Next unread is available." />
+
+Reopen **Changes** in the same app profile or browser at the same address. Tuki checks saved marks before counting them. If a diff changes, it becomes unread again. Choose **Refresh** to check for edits while the panel is open.
+
+Clear **Viewed** to revisit a file. Marks stay on this device. They never stage files, approve actions or post a GitHub review.
+
+## Comment on changed lines
+
+1. In **Changes**, open a file under **Changes** or **Staged**. Removed lines use the original file numbers. Added and unchanged lines use the new numbers. Choose the speech bubble beside an added or removed line.
+2. Type your feedback and choose **Add comment**. Use **Go back** to comment on another file in the same repository.
+
+<GuideShot src="/images/diff-comment.png" width={603} height={238} alt="Speech bubbles beside a removed route and its replacement in Changes" />
+
+3. Choose **Review comments** and remove any notes you no longer need. **Add to draft** checks the diff again, then appends the comments to your existing message. Your attachments stay in place.
+4. Edit the message and send it when ready. This sends feedback to the agent. It does not post a GitHub review.
+
+<GuideShot src="/images/diff-review.png" width={880} height={784} alt="Review comments shows two filenames, their changed lines and the feedback that will go into the draft" />
+
+If a change is out of date, remove the flagged comment, refresh the file and comment again. Until you add them to the draft, comments stay in this window for this thread and repository. Reloading the window clears them.
+
+If another device edits the draft during the check, Tuki keeps its changes and leaves your comments open. Review the latest draft before trying again. If you lost the connection, check whether the comments already arrived.
+
+## Restore one agent edit
+
+On the host, open the conversation where the edit happened. In **Changes**, select the conversation’s own folder and choose **Code checkpoints** (the history icon).
+
+1. Choose **Preview** beside a file. Lines starting with `-` will disappear. Lines starting with `+` will return.
+2. Select **Restore file** to replace that file, or **Cancel** to leave it alone. Your other files, staged changes and conversation stay as they were.
+
+<GuideShot src="/images/code-checkpoint.png" width={1012} height={748} alt="The restore preview removes Garden and puts Lake back in routes.txt." />
+
+Tuki keeps the latest eligible edit for up to eight files in this thread until the server stops. An agent must have asked Tuki to replace an existing Git-tracked text file up to 64 KiB. Shell commands, direct edits by the agent and new files don’t create checkpoints. If a file, its staged version or the checkout changes, Tuki can refuse the restore. Review the current diff before continuing.
+
+## Commit a reviewed change
+
+Open a Git repository in a [named project](/guides/projects). **Changes** is unavailable in **No Project**.
+
+1. Press **Ctrl+Shift+G**. If you [track several repositories](/guides/project-actions#track-another-repository), select the folder first. Check the branch and select each file to see its changes.
+2. Select **+** to stage a file or **−** to unstage it without losing edits. Git commits everything under **Staged**, even filtered files.
+3. [Run your tests](/guides/terminal), enter a **Commit message** and choose **Commit staged**. Check the file list, then **Confirm commit**.
+
+<GuideShot src="/images/commit.png" width={882} height={552} alt="The confirmation lists the branch, commit message and one staged file, routes.txt." caption="If a file is missing or unexpected, cancel and check the Staged list again." />
+
+**Created local commit** means the changes are saved on your computer. [Push the branch](/guides/remotes#publish-or-push-a-branch) to share them.
+
+## If Tuki blocks the commit
+
+Open the repository root, clear filters and select **Refresh**. Run `git status` to check for conflicts. If a Git hook failed, fix the reported problem and review the staged files again.
+
+In a paired workspace, use the selected project’s repository. Use Tuki on the host to manage other repositories or push a branch.

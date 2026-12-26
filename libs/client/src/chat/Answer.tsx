@@ -1,0 +1,158 @@
+import { useState, useMemo, useRef, type ReactNode } from "react";
+import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeHighlight from "rehype-highlight";
+import { Play } from "lucide-react";
+import { CopyButton, preview } from "./MessageActions";
+import { canOpenWebLinks, WebLink } from "../WebLink";
+import { revealMatch, type SearchHit } from "./revealMatch";
+import { useHost, type Host } from "../host/host";
+
+function CodeBlock({ children, language }: { children: ReactNode; language: string }) {
+  const host = useHost();
+  const block = useRef<HTMLPreElement>(null);
+  const code = () => block.current?.textContent ?? "";
+  return (
+    <section className="code-block" dir="ltr">
+      <div className="code-header">
+        <span>{language || "text"}</span>
+        {host.platform.capabilities.previewHtml && /^html?$/i.test(language) && (
+          <button className="text-action" onClick={() => preview(host, code(), "HTML preview")}>
+            <Play />
+            Run HTML
+          </button>
+        )}
+        <CopyButton getText={code} />
+      </div>
+      <pre ref={block} tabIndex={0}>
+        {children}
+      </pre>
+    </section>
+  );
+}
+
+function linkUrl(url: string) {
+  // Make drive letters and single-file line references paths, never URL schemes.
+  if (/^[a-z]:[\\/]/i.test(url)) return "/" + url;
+  if (/^[^:/]+:\d+(?::\d+)?$/.test(url)) return "./" + url;
+  return defaultUrlTransform(url);
+}
+
+type MarkdownParent = NonNullable<Parameters<AllowElement>[2]>;
+
+// Set direction on the generated elements so IDs, classes and accessibility attributes survive.
+// A quote or loose list item needs its first paragraph to inherit its direction. Otherwise
+// dir=auto skips that paragraph when choosing which side to place the border or marker on.
+function rehypeDirection() {
+  return function visit(parent: MarkdownParent) {
+    let inherit =
+      parent.type === "element" && (parent.tagName === "li" || parent.tagName === "blockquote");
+    for (const child of parent.children) {
+      if (child.type !== "element") continue;
+      const tag = child.tagName;
+      if (tag === "code" || tag === "pre") {
+        child.properties.dir = "ltr";
+      } else {
+        if (/^(h[1-6]|li|blockquote|td|th)$/.test(tag) || (tag === "p" && !inherit))
+          child.properties.dir = "auto";
+        visit(child);
+      }
+      inherit = false;
+    }
+  };
+}
+
+function renderers(host: Host, onFile?: (path: string) => void): Components {
+  function link(url: string | undefined, children: ReactNode) {
+    if (!url) return children;
+    const web = /^https?:\/\//i.test(url);
+    if (web && canOpenWebLinks()) return <WebLink href={url}>{children}</WebLink>;
+    if (web || !onFile || !host.platform.capabilities.browseProject)
+      return (
+        <span>
+          {children}
+          {children !== url && <code dir="ltr"> ({url})</code>}
+        </span>
+      );
+    const follow = (event: React.MouseEvent) => {
+      event.preventDefault();
+      try {
+        onFile(decodeURIComponent(url).replace(/^\/([A-Za-z]:[\\/])/, "$1"));
+      } catch {
+        host.report("This file link has an invalid path.");
+      }
+    };
+    return (
+      <a dir="auto" href={url} onClick={follow}>
+        {children}
+      </a>
+    );
+  }
+  return {
+    a: ({ href, children }) => link(href, children),
+    // External images load only through an explicit user action.
+    img: ({ alt, src }) => link(typeof src === "string" ? src : undefined, alt || "Image"),
+    table: ({ children }) => (
+      <div className="table-scroll">
+        <table>{children}</table>
+      </div>
+    ),
+    pre({ node, children }) {
+      const code = node?.children[0];
+      const classes = code?.type === "element" ? String(code.properties.className) : "";
+      return (
+        <CodeBlock language={classes.match(/language-([\w+#-]+)/)?.[1] ?? ""}>{children}</CodeBlock>
+      );
+    },
+  };
+}
+
+/** Keep fenced HTML inert until the user chooses Run HTML. */
+export default function Answer({
+  text,
+  onFile,
+  streaming,
+  match,
+}: {
+  match?: SearchHit;
+  text: string;
+  onFile?: (path: string) => void;
+  streaming?: boolean;
+}) {
+  const host = useHost();
+  const [source, setSource] = useState<{ text: string; query: string }>();
+  const components = useMemo(() => renderers(host, onFile), [host, onFile]);
+  const content = useMemo(
+    () => (
+      <Markdown
+        urlTransform={linkUrl}
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={
+          // Bound the number of syntax spans mounted with a single reply.
+          streaming || text.length > 32 * 1024
+            ? [rehypeDirection]
+            : [rehypeDirection, [rehypeHighlight, { ignoreMissing: true }]]
+        }
+        components={components}
+      >
+        {text}
+      </Markdown>
+    ),
+    [components, streaming, text],
+  );
+  // A URL or fence language can match in Markdown but disappear when rendered.
+  if (match && source?.text === text && source.query === match.text)
+    return (
+      <div className="prose plain-text" ref={revealMatch(match)}>
+        {text}
+      </div>
+    );
+  return (
+    <div
+      className="prose"
+      ref={match ? revealMatch(match, () => setSource({ text, query: match.text })) : undefined}
+    >
+      {content}
+    </div>
+  );
+}

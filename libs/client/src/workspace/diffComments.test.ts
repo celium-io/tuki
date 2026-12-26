@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import fc from "fast-check";
+import { patchRows, changedLines, diffFeedback, sameChange } from "./diffComments.ts";
+
+const patch = [
+  "diff --git a/routes b/routes",
+  "--- a/routes",
+  "+++ b/routes",
+  "@@ -8,3 +12,4 @@ routes",
+  " park",
+  "-lake",
+  "+garden",
+  "+++ orchard",
+  " home",
+  "@@ -30 +35 @@",
+  "--- field",
+  "\\ No newline at end of file",
+  "+path",
+  "",
+].join("\n");
+
+test("review addresses use source positions on the correct side, excluding patch metadata", () => {
+  assert.deepEqual(
+    [...patchRows(patch).numbers],
+    [
+      [5, 12],
+      [6, 9],
+      [7, 13],
+      [8, 14],
+      [9, 15],
+      [11, 30],
+      [13, 35],
+    ],
+  );
+  assert.equal(patchRows("@@ -1,2 +1 @@\n-removed").numbers.size, 0);
+  const lines = changedLines(patch);
+  assert.deepEqual(
+    lines.map(({ row, number, text }) => [row, number, text]),
+    [
+      [6, 9, "-lake"],
+      [7, 13, "+garden"],
+      [8, 14, "+++ orchard"],
+      [11, 30, "--- field"],
+      [13, 35, "+path"],
+    ],
+  );
+  assert.deepEqual(changedLines("Binary files differ\n"), []);
+  assert.deepEqual(changedLines("@@@ -1 -1 +1 @@@\n+conflict"), []);
+  assert.deepEqual(changedLines("@@ -1,2 +1 @@\n-removed"), []);
+});
+
+test("a stale hunk invalidates only its own comments, including when the selected line survived", () => {
+  const before = changedLines(patch);
+  const after = changedLines(patch.replace(" home", " cabin"));
+  assert.equal(sameChange(before[0]!, after[0]!), false);
+  assert.equal(sameChange(before[3]!, after[3]!), true);
+  assert.equal(sameChange(before[0]!, before[1]!), false);
+});
+
+test("multiple comments append in review order, with file, revision, line, excerpt and feedback", () => {
+  const lines = changedLines(patch);
+  assert.equal(
+    diffFeedback([
+      { ...lines[0]!, path: "north/routes", revision: "working", comment: "Keep it." },
+      { ...lines[4]!, path: "south/routes", revision: "staged", comment: "Add a test." },
+    ]),
+    "north/routes:9 (working, removed)\n> -lake\nKeep it.\n\nsouth/routes:35 (staged, added)\n> +path\nAdd a test.",
+  );
+});
+
+test("insertions and deletions preserve source numbering for generated zero-context hunks", () => {
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 1, max: 10000 }),
+      fc.array(fc.constantFrom("+", "-"), { minLength: 1 }),
+      (start, signs) => {
+        const removed = signs.filter((s) => s === "-").length;
+        const rows = changedLines(
+          [`@@ -${start},${removed} +${start},${signs.length - removed} @@`, ...signs].join("\r\n"),
+        );
+        for (const sign of ["+", "-"]) {
+          assert.deepEqual(
+            rows.filter((row) => row.text === sign).map((row) => row.number),
+            signs.filter((s) => s === sign).map((_, i) => start + i),
+          );
+        }
+      },
+    ),
+  );
+});

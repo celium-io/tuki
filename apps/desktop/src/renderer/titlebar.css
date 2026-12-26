@@ -1,0 +1,85 @@
+html:is([data-mac-titlebar], [data-windows-titlebar]) {
+  .desk :is(.brand, .topbar, .panel-head) {
+    app-region: drag;
+    user-select: none;
+  }
+  .desk
+    :is(.brand, .topbar, .panel-head)
+    :is(button, select, .crumb, .thread-account, .panel-tabs) {
+    app-region: no-drag;
+  }
+  .brand {
+    height: var(--bar-height);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: inherit;
+  }
+}
+html[data-mac-titlebar] {
+  .brand,
+  .desk:not(:has(#navigation)) .topbar,
+  .desk[data-compact="true"] .panel-head,
+  #root > p {
+    padding-left: 88px;
+  }
+  .prefs > nav {
+    position: relative;
+    padding-top: var(--bar-height);
+  }
+  .prefs > nav::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--bar-height);
+    app-region: drag;
+  }
+}
+
+/* Leave the right edge of the visible header to the native caption buttons. */
+html[data-windows-titlebar] {
+  --caption-width: max(138px, calc(100vw - env(titlebar-area-width, 100vw)));
+  .desk:not(:has(#tools)) .topbar,
+  .desk .panel-head,
+  .desk[data-compact="true"] .brand,
+  #root > p {
+    padding-right: calc(var(--caption-width) + 10px);
+  }
+  .side-view {
+    container: right-panel / inline-size;
+  }
+  @container right-panel (width < 422px) {
+    .panel-tabs {
+      grid-auto-columns: min(100%, 156px);
+    }
+  }
+  @container chat-header (width < 660px) {
+    .desk:not(:has(#tools)) .center .topbar .quick-tools {
+      display: none;
+    }
+    .desk:not(:has(#tools)) .center .topbar .tools-menu {
+      display: inline-flex;
+    }
+    .desk:not(:has(#tools)) .center .crumb {
+      flex: 1;
+      margin-left: 0;
+    }
+    .desk:not(:has(#tools)) .center .crumb > :not(strong) {
+      display: none;
+    }
+    .desk:not(:has(#tools)) .center .topbar .spacer {
+      flex: none;
+    }
+  }
+  #root > .prefs {
+    padding-top: var(--bar-height);
+    position: relative;
+  }
+  #root > .prefs::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--bar-height);
+    app-region: drag;
+  }
+}

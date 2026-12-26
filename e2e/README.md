@@ -1,0 +1,70 @@
+# Tuki tests
+
+This workspace runs cross-client journeys and owns Playwright setup. Its Moon layer is `automation` because it drives the applications under test. A phone can send a prompt, a web viewer can see the approval and the same response can reach the desktop. Keep those steps in [one scenario](pairing/phone.spec.ts).
+
+## Choose the owner
+
+| Behavior | Location | Run from the repository root |
+| --- | --- | --- |
+| Shared client logic and controlled sockets | [Client](../libs/client/src/transport/transport.test.ts) | `moon run client:test` |
+| Electron shell modules | [Desktop](../apps/desktop/src) | `moon run desktop:test` |
+| CLI startup, profile ownership and pairing | [CLI](../apps/cli/tests) | `moon run cli:test-startup` |
+| Desktop startup and backup | [Desktop](../apps/desktop/tests) | `moon run desktop:test-startup` |
+| Local and paired HTTP listeners | [Web](../apps/web/host.test.ts) | `moon run web:test` |
+| Standalone web startup and shutdown | [Web](../apps/web/tests) | `moon run web:test-startup` |
+| Mobile shell, watch relay and platform configuration | [Mobile](../apps/mobile) | `moon run mobile:test` |
+| Server and protocol internals | [Server](../apps/server/README.md) and [protocol](../libs/protocol/README.md) | `moon run server:test protocol:test` |
+| Real WebSocket viewers and scripted ACP agents | [Server](../apps/server/tests/integration) | `moon run server:integration` |
+| Pairing through the web host | [Web](../apps/web/tests/integration/pairing.test.ts) | `moon run web:integration` |
+| Watch relay with a real host | [Mobile](../apps/mobile/tests/integration/watch.test.ts) | `moon run mobile:integration` |
+| Test launch settings | [Fixtures](fixtures/launch-settings.test.ts) | `moon run testing:test e2e:test` |
+| Shared user journeys and Electron-only specs | [Playwright](playwright.config.ts) | `moon run e2e:run` |
+| Contributor rules and CI selection | [Quality](../.github/quality) | `moon run root:test-repository root:test-quality` |
+| Mutation artifact reuse | [Quality](../.github/quality) | `moon run root:test-mutation-cache` |
+
+Place `*.test.ts` beside the module it exercises. Keep package-wide startup and platform checks in the owning package's `tests/` directory. Group integration tests by owner and server area. Group cross-client journeys by feature in `e2e/<area>/`. Use `apps/desktop/tests/<area>/` for Electron-only specs.
+
+## Run one area
+
+- Run all conversation journeys across both Playwright projects with `moon run e2e:run -- conversations`. Add `--project=desktop` to restrict the run to Electron-only specs.
+- Run one file with `moon run e2e:run -- phone.spec.ts` or reproduce a CI shard with `moon run e2e:run -- --shard=1/2`.
+- Scope account controls to the agent region. Both Claude Code and Codex can have a **Manage Default** button, so a page-wide lookup fails. The [account journey](agents/accounts.spec.ts) renames one default account and checks that the other keeps its name.
+- For a controlled textarea inside a label, find the textbox by role and accessible name. Exact label text can stop matching once the textarea contains a value. The [steering journey](conversations/steering.spec.ts) checks that a rejected direction stays editable and can be sent again.
+- When a [phone journey](pairing/phone.spec.ts) fails on your computer, open its trace from `test-results/` with `pnpm exec playwright show-trace <trace.zip>`. The failure report only describes the desktop page. The trace also shows what the phone displayed at each step. A failed GitHub run keeps the same files in its `verify-e2e-1-failures` or `verify-e2e-2-failures` artifact.
+- GitHub’s runners get longer waits because they can stall just after they start. See `timeout` in [the configuration](playwright.config.ts). Keep a journey’s own limit above it with `test.slow()`.
+- Run `moon run server:integration-pairing` to build the Rust binary and exercise phone permissions. Substitute `agents`, `conversations`, `projects`, `workflows` or `workspace` for `pairing` to run another area. Add `web:integration` when the change also affects the web host and `mobile:integration` when it affects the watch relay.
+
+On machines with at least six available CPUs, a full local `moon run e2e:run` uses two workers and then runs transcript and model picker timings alone. Both groups must pass. A subsequent `--last-failed` sees failures from either group. A custom `PLAYWRIGHT_LAST_RUN_OUTPUT_FILE` keeps the single invocation. Add new timed files to the [shared filter](run.ts) and compare the combined test names against the unfiltered list. Explicit arguments such as `--shard` or a file name keep the original Playwright selection.
+
+Playwright distributes whole files between CI shards with the current configuration. Keep related journeys together and split unrelated features into separate files. Compare elapsed time and failures before increasing worker counts.
+
+## Share fixtures
+
+- Run the [watch relay tests](../apps/mobile/tests/integration/watch.test.ts) with a paired phone and a second desktop viewer. Check the answer on the watch, the entries on the desktop, the untouched draft and the selected option at the adapter.
+- Use the [desktop fixture](fixtures/desktop.ts) for a fresh Electron profile and Git workspace. Set `test.use({ registryAgent: true })` for a seeded registry. Keep setup independent of the test title.
+- For paired workspace tests, give the profile and project separate folders. Use the [paired listener](fixtures/phone-browser.ts) and a real browser cookie. Verify the [device grant and rejected commands](../apps/server/tests/integration/pairing/phones-workspace.test.ts) separately from [the visible controls](pairing/workspace.spec.ts).
+- Use the [workspace fixture](fixtures/scripted-workspace.ts) for an isolated Electron host and browser viewer. Call `useServer()` in Node suites that need the [workspace RPC server](../libs/testing/server.ts). Both can use the [scripted peer](../libs/testing/peers/agent.ts). Agent scripts shared with Rust stay in [server tests](../apps/server/tests).
+- Use [fixture paths](../libs/testing/paths.ts) for the app, server and peers. A path relative to the current directory can work in one runner and fail under coverage or mutation testing. Start test servers with [serverEnvironment](../libs/testing/server-environment.ts) to isolate phone settings and keep child processes out of Node coverage.
+- After switching threads, wait for the destination title or another identifying detail before typing. The previous thread can also have an empty composer. See the [thread references test](conversations/references.spec.ts).
+- For a permission saved by the server, verify the initial checkbox state, click once and wait for `expect(...).toBeChecked()`. Playwright's `check()` can inspect the checkbox before the server replies. The [delegation tests](conversations/delegated-tasks.spec.ts) wait for the grant before sending a request that uses it.
+- When a second viewer replaces a shared draft, first assert that its composer shows the first viewer's exact draft. An early fill can combine both drafts. The [file reference test](conversations/references.spec.ts) checks the text in both directions.
+
+## Keep setup reproducible
+
+Use Playwright’s `ControlOrMeta` for native Undo, Select All and modified clicks. Sending Control on macOS missed the native action. Keep explicit Control bindings when testing a Tuki shortcut. Check the resulting text or selection.
+
+The [whiteboard paste test](conversations/whiteboard.spec.ts) once left shapes behind on macOS because Control+A did not select the whole drawing. Use `ControlOrMeta+a` and check that the sketch stays empty after Delete and reload. The [boundary tests](../.github/quality/boundaries.test.ts) flag hardcoded Select All modifiers in Playwright specs.
+
+On touch devices a prepended page can show the previous row before the scroll offset changes. The [phone transcript journey](conversations/transcript.spec.ts) checks that row again after the offset moves, before scrolling to the new top.
+
+Declare the test workspace's client and protocol dependencies with `scope: development` in [Moon](moon.yml). Otherwise Moon can add them to the production dependencies on the next run, breaking a clean frozen install. Run `moon run e2e:typecheck` and confirm `git diff --exit-code -- e2e/package.json pnpm-lock.yaml` stays clean after staging the intended changes.
+
+Only the launch-settings unit test can [resume](../DEVELOPMENT.md#resuming-checks). Keep specs independent and put shared behavior in fixtures. The planner runs both shards of the changed project for a spec-only change and both projects for shared inputs.
+
+## Move a suite
+
+After merging another branch, check for new tests in the old directory. Git can merge them cleanly even when their fixture imports no longer resolve. Move each new suite to its owner and check its imports and launch paths before repeating the steps below.
+
+1. Compare `pnpm --dir e2e exec playwright test --list` or the Node test names before and after the move. Compare the combined shard lists with the full list, including duplicate names. Run the owning task and `moon run root:test-repository`. A file outside the runner's glob can disappear from a green run.
+2. Update the owning project's Moon inputs, [shared checks](moon.yml), [coverage](../.github/quality/measure-server.ts), [mutation selection](../.github/quality/mutations.ts) and [CI selection](../.github/quality/plan.ts) together. Check affected and unrelated paths with real Git diffs in [the planner tests](../.github/quality/plan.test.ts).
+3. Update the [regression links](../AGENTS.md#regression-cases), relevant skills and package READMEs. Follow the [verification steps](../DEVELOPMENT.md#verification).

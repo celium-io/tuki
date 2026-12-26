@@ -1,0 +1,164 @@
+import type { RepositoryTarget } from "@tuki/protocol";
+import type {
+  Account,
+  AccountRequest,
+  Connection,
+  InstalledAgent,
+  ProjectList,
+  RegistryEntry,
+} from "./session";
+import type { BrowserBounds, BrowserShortcut } from "./browser";
+import type { DetectedAgent } from "./agentRegistry";
+import type {
+  GitAction,
+  TerminalCommand,
+  TerminalEvent,
+  WorkspacePage,
+  WorkspaceQuery,
+} from "./workspace";
+import type { UsageRecord } from "../model/model";
+
+declare global {
+  interface Window {
+    tuki: Platform;
+  }
+}
+
+export type BackupReview = {
+  id: string;
+  name: string;
+  created: number;
+  projects: string[];
+  threads: number;
+  schedules: number;
+  queued: number;
+  entries: number;
+};
+export type DailyBackup = { enabled: boolean; directory: string; saved?: string; error?: string };
+export type SpeechModel = "parakeet" | "base" | "small" | "large-v3-turbo-q5_0";
+export type SpeechActivity =
+  | { type: "level"; value: number }
+  | { type: "preview"; text: string }
+  | { type: "transcribing"; limit: boolean };
+export type SpeechSettings = {
+  needsSetup?: boolean;
+  selected: SpeechModel | "windows";
+  language: string;
+  models: { id: SpeechModel; name: string; size: number; installed: boolean }[];
+  download?: { id: SpeechModel; percent: number; installing?: boolean };
+};
+export type SpeechAction =
+  | { type: "install" | "remove"; id: SpeechModel }
+  | { type: "select"; id: SpeechSettings["selected"] }
+  | { type: "language"; language: string }
+  | { type: "cancel" }
+  | { type: "unload" };
+// UI availability only. The host independently authorizes every command.
+export const workspaceCapabilities = {
+  editDocument: true,
+  editRepository: true,
+  browseProject: true,
+} as const;
+export const localCapabilities = {
+  ...workspaceCapabilities,
+  manageHost: true,
+  terminal: true,
+  configureAgents: true,
+  controlSessions: true,
+  previewHtml: true,
+  openLinks: true,
+  shareAttachments: true,
+  copyPromptLink: true,
+  enterSecrets: true,
+  dictation: true,
+  editPhrases: true,
+} as const;
+
+export interface Platform {
+  capabilities: Partial<typeof localCapabilities>;
+  pairedHost?: { origin: string; forget: () => Promise<void> };
+  board?: (
+    threadId: string,
+    action: import("@tuki/protocol").BoardAction,
+  ) => Promise<import("@tuki/protocol").BoardView>;
+  manageHosts?: (
+    action: import("@tuki/protocol").HostAction,
+  ) => Promise<import("@tuki/protocol").HostSettings>;
+  managePhones?: (action: import("@tuki/protocol").PhoneAction) => Promise<{
+    origin: string | null;
+    devices: { id: string; name: string }[];
+    pair?: string;
+  }>;
+  notifications?: {
+    supported(): Promise<boolean>;
+    show(id: string, kind: "attention" | "completed"): Promise<void>;
+    onOpen(handler: (id: string) => void): () => void;
+  };
+  backups?: {
+    daily(enabled?: boolean): Promise<DailyBackup>;
+    export(): Promise<string | undefined>;
+    review(): Promise<BackupReview | undefined>;
+    restore(id: string): Promise<string | undefined>;
+    restored(): Promise<string | undefined>;
+    open(profile: string): Promise<void>;
+  };
+  dictation?: {
+    local: boolean;
+    finish?(): void;
+    settings?(action?: SpeechAction): Promise<SpeechSettings>;
+    start(
+      onActivity?: (activity: SpeechActivity) => void,
+      words?: readonly string[],
+    ): Promise<string>;
+    cancel(): void;
+  };
+  promptOrigin(): Promise<string>;
+  agents: {
+    canInstall?: boolean;
+    account(
+      request: Connection,
+      operation: AccountRequest,
+    ): Promise<Account | Extract<import("@tuki/protocol").ServerMessage, { type: "question" }>>;
+    list(): Promise<InstalledAgent[]>;
+    detect?(): Promise<DetectedAgent[]>;
+    useDetected?(agent: DetectedAgent): Promise<InstalledAgent[]>;
+    catalog(): Promise<RegistryEntry[]>;
+    install(
+      id: string,
+      version: string,
+      revision?: string,
+      previous?: string,
+    ): Promise<InstalledAgent[]>;
+    enable(id: string, enabled: boolean, revision: string): Promise<InstalledAgent[]>;
+    uninstall(id: string, revision: string): Promise<InstalledAgent[]>;
+    clean(): Promise<{ removed: number; retained: number }>;
+    automatic?(installId: string, enabled?: boolean): Promise<boolean | null>;
+  };
+  browser: {
+    endpoint(): Promise<string>;
+    layout?(id: string, bounds: BrowserBounds | null): Promise<void>;
+    onShortcut?(callback: (action: BrowserShortcut) => void): () => void;
+  };
+  workspace: {
+    git(root: string, action: GitAction, target?: RepositoryTarget): Promise<void>;
+    query(root: string, query: WorkspaceQuery, target?: RepositoryTarget): Promise<WorkspacePage>;
+    terminal(command: TerminalCommand): void;
+    onTerminal(id: string, receive: (event: TerminalEvent) => void): () => void;
+  };
+  chooseFolder?(): Promise<string | undefined>;
+  openExternal?(url: string): Promise<void>;
+  projects(): Promise<ProjectList>;
+
+  release(id: string): Promise<void>;
+  exportThread(content: string): Promise<void>;
+  visual(html: string): Promise<string>;
+  releaseVisual(url: string): Promise<void>;
+  remote: {
+    start(): Promise<void>;
+    resume?(): void;
+    setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
+    syncDraft(threadId: string): Promise<void>;
+    request<T = void>(command: import("@tuki/protocol").WorkspaceCommand): Promise<T>;
+    usage(start: number): Promise<UsageRecord[]>;
+  };
+}

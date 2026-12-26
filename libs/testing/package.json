@@ -1,0 +1,27 @@
+{
+  "name": "@tuki/testing",
+  "private": true,
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "type": "module",
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@tuki/client": "workspace:*",
+    "@tuki/protocol": "workspace:*",
+    "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
+    "typescript": "7.0.2",
+    "ws": "8.23.4"
+  },
+  "exports": {
+    "./paths": "./paths.ts",
+    "./server-environment": "./server-environment.ts",
+    "./peer": "./peers/agent.ts",
+    "./github-peer": "./peers/github.ts",
+    "./workspace-rpc": "./workspace-rpc.ts",
+    "./phone-host": "./phone-host.ts",
+    "./linked-hosts": "./linked-hosts.ts"
+  }
+}

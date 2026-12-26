@@ -1,0 +1,22 @@
+---
+title: "HTML previews"
+description: "Try a page or an interactive example without starting a server."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+- Open an HTML file in [Files](/guides/files-and-git) and choose **Preview HTML**.
+- In a reply, choose **Run HTML** on a code block you trust.
+- To paste code, press **Ctrl+T**, choose **Paste HTML** and select **Render in new tab**.
+
+Edit **HTML source** and render again to compare versions. **Copy HTML** copies your edits to the clipboard. The original file stays unchanged.
+
+## Save a visual in the conversation
+
+Ask the agent to show an interactive visual in chat. For example, try “Show a progress bar for 32 checks in this chat. Add a slider so I can change how many pass.” The visual reopens with the thread.
+
+<GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
+
+Choose **View source**, **Show preview** or **Open in browser panel**.
+
+Previews run inline scripts offline, even with agent browser control off. Embed all assets within 2 MiB. For external files, forms or network requests, [open the running app](/guides/browser).

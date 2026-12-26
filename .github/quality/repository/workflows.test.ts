@@ -1,0 +1,561 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { plan as qualityPlan } from "../plan.ts";
+import { root, readYaml, type Step, type Job, type Workflow } from "./config.ts";
+
+test("Quality checks the proposed branch's sign-offs before planning", async () => {
+  const { plan } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
+  const check = plan.steps.find((step) => step.run === "node .github/quality/signoff.ts");
+  assert.ok(check);
+  assert.equal(check.if, "github.event_name == 'pull_request'");
+  assert.equal(check.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(check.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+  // The exemption for Dependabot must come from GitHub, never from commit metadata.
+  assert.equal(check.env.PR_AUTHOR, "${{ github.event.pull_request.user.login }}");
+  assert.ok(plan.steps.indexOf(check) < plan.steps.findIndex((step) => step.id === "plan"));
+});
+
+test("Quality jobs use GitHub-hosted runners", async () => {
+  const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  for (const name of ["plan", "repository", "sites", "verify", "coverage", "mutations"] as const)
+    assert.equal(jobs[name]["runs-on"], "ubuntu-latest", name);
+  for (const name of ["groups", "coverage-server", "coverage-ui", "mutation-cases"] as const)
+    assert.equal(jobs[name]["runs-on"], "windows-2025", name);
+});
+
+test("quality jobs own their checks and install only the tools they use", async () => {
+  const rules = await readFile(new URL("AGENTS.md", root), "utf8");
+  assert.match(rules, /Moon tasks.*matrix/i);
+  assert.match(rules, /shared step list/i);
+
+  const workflow = await readYaml<Workflow>(".github/workflows/quality.yml");
+  const { plan, groups, coverage, repository } = workflow.jobs;
+  const mutations = workflow.jobs["mutation-cases"];
+  const gate = workflow.jobs.mutations;
+  assert.deepEqual(workflow.on.release.types, ["published"]);
+  assert.equal(workflow.on.schedule.length, 1);
+  assert.deepEqual(workflow.on.push.branches, ["main"]);
+  assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
+  const server = workflow.jobs["coverage-server"];
+  const ui = workflow.jobs["coverage-ui"];
+  assert.ok(workflow.on.pull_request.branches.includes("main"));
+  assert.equal(workflow.env.MOON_CONCURRENCY, "1", "Isolate timed suites on each runner");
+  for (const output of ["groups", "sites", "coverage", "mutations", "reuse"])
+    assert.equal(plan.outputs[output], "${{ steps.plan.outputs." + output + " }}");
+  assert.equal(plan.steps[0]!.with["fetch-depth"], 0);
+  assert.equal(plan.steps.at(-1)!.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(plan.steps.at(-1)!.run, "node .github/quality/plan.ts");
+  assert.ok(repository.steps.some((step) => step.run === "moon run root:test-repository --force"));
+  assert.ok(repository.steps.some((step) => step.run?.includes("--filter 'tuki>js-yaml'")));
+  assert.ok(repository.steps.some((step) => step.run === "moon run root:test-quality --force"));
+  const sites = workflow.jobs.sites;
+  assert.equal(sites.needs, "plan");
+  assert.equal(sites.strategy["fail-fast"], false);
+  assert.ok(
+    sites.steps.some(
+      (step) =>
+        step.run?.includes("--filter tuki --filter '@tuki/${{ matrix.site }}'") &&
+        step.run.includes("--ignore-scripts"),
+    ),
+  );
+  assert.equal(sites.if, "needs.plan.outputs.sites != '[]'");
+  assert.equal(sites.strategy.matrix.site, "${{ fromJSON(needs.plan.outputs.sites) }}");
+  const measure = sites.steps.find(
+    (step) => step.run === "moon run ${{ matrix.site }}:performance --force",
+  );
+  assert.ok(measure && !measure.if);
+  const reports = sites.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  assert.ok(reports);
+  assert.equal(reports.if, "always()");
+  assert.equal(reports.with["if-no-files-found"], "error");
+  assert.equal(reports.with["include-hidden-files"], true);
+  assert.equal(
+    reports.with.path,
+    "test-results/lighthouse/${{ matrix.site }}/*/.lighthouseci/lhr-*",
+  );
+  assert.equal(reports.with.name, "lighthouse-${{ matrix.site }}");
+  const { tasks } = await readYaml("moon.yml");
+  assert.match(tasks["test-quality"]!.command, /site-performance\.test\.ts/);
+  assert.equal(tasks["install-site-browser"]!.options.runInCI, "only");
+  assert.match(tasks["install-site-browser"]!.command, /cli\.js install --with-deps chromium/);
+  for (const site of ["docs", "website"]) {
+    const task = (await readYaml("apps/" + site + "/moon.yml")).tasks.performance;
+    assert.ok(task);
+    assert.equal(
+      task.command,
+      "node .agents/skills/tuki-docs/scripts/check-preview.ts --built " + site + " --lighthouse",
+    );
+    assert.deepEqual(
+      task.deps,
+      site === "docs"
+        ? ["~:validate", "root:install-site-browser"]
+        : ["~:check", "~:build", "root:install-site-browser"],
+    );
+    assert.ok(task.inputs.includes("/.github/quality/site-performance.ts"));
+    assert.ok(task.inputs.includes("/.agents/skills/tuki-docs/scripts/check-preview.ts"));
+  }
+  for (const [job, command, scope] of [
+    [groups, "moon run ${{ matrix.targets }}"],
+    [server, "moon run root:coverage-server --force", "server"],
+    [ui, "moon run desktop:coverage-ui --force", "ui"],
+    [mutations, "moon run root:mutations --force -- ${{ matrix.cases }}"],
+  ] as const) {
+    assert.equal(job.needs, "plan", command + " must run independently");
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    assert.ok(checkout);
+    assert.equal(checkout.with["fetch-depth"], 0);
+    const commands = job.steps.filter((step) => step.run?.startsWith("moon run"));
+    assert.equal(commands.length, scope ? 2 : 1);
+    assert.ok(commands[0]);
+    assert.equal(commands[0].run, command);
+    if (scope) assert.equal(commands[1], job.steps.at(-2));
+    assert.equal(commands[0].if, undefined);
+    // PowerShell strips `--` before the npm moon shim, turning passthrough arguments into targets.
+    if (job === groups || command.includes(" -- "))
+      assert.equal(commands[0].shell, "bash", command + " must keep its passthrough arguments");
+    for (const key of ["TEMP", "TMP"])
+      assert.equal(commands[0].env?.[key], "${{ runner.temp }}", command + " " + key);
+  }
+  const setup = await readYaml<{ runs: { steps: Step[] } }>(
+    ".github/actions/setup-quality/action.yml",
+  );
+  assert.ok(setup.runs.steps.every((step) => step.if === undefined));
+  assert.doesNotMatch(JSON.stringify(setup.runs.steps), /pnpm install|llvm|upload-artifact|rustup/);
+  assert.doesNotMatch(
+    JSON.stringify(workflow.jobs),
+    /github\.job|continue-on-error|playwright install/,
+  );
+  const install = (step: Step) => step.uses === "./.github/actions/install-workspace";
+  const workspace = await readYaml<{ runs: { steps: Step[] } }>(
+    ".github/actions/install-workspace/action.yml",
+  );
+  assert.equal(workspace.runs.steps.at(-1)!.run, "pnpm install --frozen-lockfile");
+  const cache = workspace.runs.steps.find((step) => step.uses?.startsWith("actions/cache@"));
+  assert.ok(cache);
+  assert.equal(cache.with.path, "${{ steps.store.outputs.path }}");
+  assert.match(cache.with.key, /pnpm-lock/);
+  const artifact = (step: Step) => step.uses?.startsWith("actions/upload-artifact@");
+  assert.equal(groups.steps.find(install)!.if, "matrix.name != 'verify-backend'");
+  const [visuals, journeys, ...others] = groups.steps.filter(artifact);
+  assert.equal(visuals!.if, "always() && matrix.name == 'verify-storybook'");
+  assert.equal(
+    journeys!.if,
+    "(failure() || cancelled()) && startsWith(matrix.name, 'verify-e2e-')",
+  );
+  assert.equal(journeys!.with.path, "e2e/test-results/");
+  assert.deepEqual(others, []);
+  assert.doesNotMatch(JSON.stringify([groups, ui, coverage]), /llvm/);
+  assert.ok(server.steps.some((step) => step.with?.tool?.startsWith("cargo-llvm-cov@")));
+  for (const producer of [server, ui]) {
+    const scope = producer === server ? "server" : "ui";
+    assert.equal(
+      producer.if,
+      "needs.plan.outputs.coverage == '" + scope + "' || needs.plan.outputs.coverage == 'both'",
+    );
+    assert.ok(producer.steps.some(install));
+    const upload = producer.steps.find(artifact);
+    assert.ok(upload);
+    assert.equal(upload.with["if-no-files-found"], "error");
+    const report = producer.steps.at(-2);
+    assert.ok(report);
+    assert.ok(producer.steps.indexOf(upload) < producer.steps.indexOf(report));
+    assert.equal(report.run, "moon run root:coverage-report --force -- " + scope);
+    assert.equal(report.if, "github.event_name == 'pull_request'");
+    assert.equal(report.shell, "bash");
+    const download = coverage.steps.find(
+      (step) =>
+        step.uses?.startsWith("actions/download-artifact@") && step.with.name === upload.with.name,
+    );
+    assert.ok(download);
+    assert.equal(download.if, producer.if);
+    assert.equal(download.with.path, producer === ui ? "coverage/ui" : "coverage");
+  }
+  assert.deepEqual(coverage.needs, ["plan", "coverage-server", "coverage-ui"]);
+  assert.equal(coverage.if, "${{ always() && needs.plan.outputs.coverage != 'none' }}");
+  const script = coverage.steps[0]?.run;
+  assert.ok(script);
+  for (const [scope, expected] of [
+    ["server", "success/skipped"],
+    ["ui", "skipped/success"],
+    ["both", "success/success"],
+  ])
+    assert.ok(script.includes(scope + ') test "$SERVER/$UI" = ' + expected));
+  assert.ok(script.includes("*) exit 1"));
+  assert.equal(
+    coverage.steps.at(-1)!.run,
+    "moon run root:coverage-report --force -- ${{ needs.plan.outputs.coverage }}",
+  );
+  assert.doesNotMatch(JSON.stringify(mutations), /llvm|pnpm install|upload-artifact/);
+  assert.equal(mutations.if, "needs.plan.outputs.mutations != '[]'");
+  assert.equal(mutations.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
+  assert.equal(mutations.strategy.matrix.cases, "${{ fromJSON(needs.plan.outputs.mutations) }}");
+  assert.deepEqual(gate.needs, ["plan", "mutation-cases"]);
+  assert.equal(gate.if, "${{ always() && needs.plan.outputs.mutations != '[]' }}");
+  assert.equal(gate.steps[0]!.env.RESULT, "${{ needs.mutation-cases.result }}");
+  assert.equal(gate.steps[0]!.run, 'test "$PLAN/$RESULT" = success/success');
+  const driver = mutations.steps.findIndex(
+    (step) => step.run === "moon run root:mutations --force -- ${{ matrix.cases }}",
+  );
+  const dependencies = mutations.steps.findIndex((step) =>
+    step.run?.endsWith(
+      [
+        "pnpm --filter '@tuki/server-integration'",
+        "--filter '@tuki/client>react' --filter '@tuki/client>zod' --filter '@tuki/client>zustand'",
+        "--filter '@tuki/desktop>zod'",
+        "--filter '@tuki/mobile>@tuki/client' --filter '@tuki/mobile>@tuki/protocol'",
+        "--filter '@tuki/testing>@modelcontextprotocol/client' --filter '@tuki/testing>ws'",
+        "install --frozen-lockfile --ignore-scripts --fail-if-no-match",
+      ].join(" "),
+    ),
+  );
+  assert.ok(
+    dependencies >= 0 && dependencies < driver,
+    "Install the dependencies of each mutation workspace before running its tests",
+  );
+  assert.equal(mutations.steps[driver]!.env.MOON_SKIP_INSTALL_DEPS, "javascript");
+});
+
+test("Verify requires every scheduled group and the repository checks", async () => {
+  const { groups, verify } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
+  const { tasks } = await readYaml("moon.yml");
+  assert.equal(groups.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
+  assert.equal(groups.if, "needs.plan.outputs.groups != '[]'");
+  assert.equal(groups.strategy.matrix.include, "${{ fromJSON(needs.plan.outputs.groups) }}");
+  assert.deepEqual(tasks.verify!.deps, [
+    "~:verify-backend",
+    "~:verify-frontend",
+    "~:verify-integration",
+    "server:typecheck",
+    "docs:validate",
+    "website:check",
+    "website:build",
+    "~:test-repository",
+    "~:test-quality",
+    "~:licenses-rust",
+    "~:licenses-js",
+  ]);
+  const scheduled = qualityPlan().groups.flatMap(({ targets }) =>
+    targets.split(" -- ")[0]!.split(" "),
+  );
+  const serverIntegration = (await readYaml("apps/server/moon.yml")).tasks.integration!;
+  const expected = [
+    "root:verify-backend",
+    "server:typecheck",
+    ...tasks["verify-frontend"]!.deps,
+    ...tasks["verify-integration"]!.deps.flatMap((task) =>
+      task === "server:integration"
+        ? serverIntegration.deps.map((area) => area.replace("~:", "server:"))
+        : [task],
+    ),
+  ];
+  assert.deepEqual(
+    new Set(scheduled),
+    new Set(expected),
+    "Full CI must cover the local verification tasks",
+  );
+  assert.ok(tasks["verify-backend"]!.deps.includes("server:test-relay"));
+  for (const check of ["cli:format", "cli:lint", "cli:test"])
+    assert.ok(tasks["verify-backend"]!.deps.includes(check), "Missing verification for " + check);
+  const relay = (await readYaml("apps/server/moon.yml")).tasks["test-relay"]!;
+  assert.equal(relay.command, "node --test notifications/relay.test.ts");
+  assert.ok(relay.inputs.includes("notifications/*.ts"));
+  assert.ok(tasks["verify-integration"]!.deps.includes("e2e:run"));
+  assert.ok(tasks["verify-integration"]!.deps.includes("cli:test-startup"));
+  assert.deepEqual(scheduled.filter((task) => task.startsWith("mobile:")).sort(), [
+    "mobile:build",
+    "mobile:format",
+    "mobile:integration",
+    "mobile:lint",
+    "mobile:test",
+    "mobile:typecheck",
+  ]);
+  const mobile = (await readYaml("apps/mobile/moon.yml")).tasks;
+  assert.equal(mobile.test?.command, "node --test *.test.ts tests/*.test.ts");
+  for (const platform of ["android", "ios"])
+    assert.equal(mobile[platform]!.options.runInCI, false, platform + " builds stay local");
+  const desktop = (await readYaml("apps/desktop/moon.yml")).tasks;
+  const shared = (await readYaml("e2e/moon.yml")).tasks;
+  const pairing = (await readYaml("apps/server/moon.yml")).tasks["integration-pairing"]!;
+  assert.ok(pairing.inputs.includes("notifications/relay.ts"));
+  assert.ok(tasks["coverage-server"]!.deps.includes("web:build"));
+  assert.ok(tasks["coverage-server"]!.inputs.includes("apps/server/notifications/relay.ts"));
+  assert.ok(shared.run!.deps.includes("desktop:install-chromium"));
+  assert.equal(desktop["install-chromium"]!.options.runInCI, "only");
+  assert.equal(desktop["install-chromium"]!.command, "playwright install chromium --only-shell");
+  assert.deepEqual(verify.needs, ["plan", "repository", "licenses", "groups", "sites"]);
+  assert.equal(verify.if, "${{ always() }}");
+  assert.equal(verify.steps[0]!.if, undefined);
+  assert.deepEqual(verify.steps[0]!.env, {
+    PLAN: "${{ needs.plan.result }}",
+    REPOSITORY: "${{ needs.repository.result }}",
+    LICENSES: "${{ needs.licenses.result }}",
+    EXPECTED: "${{ needs.plan.outputs.groups == '[]' && 'skipped' || 'success' }}",
+    RESULT: "${{ needs.groups.result }}",
+    EXPECTED_SITES: "${{ needs.plan.outputs.sites == '[]' && 'skipped' || 'success' }}",
+    SITES: "${{ needs.sites.result }}",
+  });
+  assert.deepEqual(verify.steps[0]?.run?.trim().split("\n"), [
+    'test "$PLAN" = success',
+    'test "$REPOSITORY" = success',
+    'test "$LICENSES" = success',
+    'test "$RESULT" = "$EXPECTED"',
+    'test "$SITES" = "$EXPECTED_SITES"',
+  ]);
+});
+
+test("every pull request checks Rust and production JavaScript licenses", async () => {
+  const { licenses } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
+  const { tasks } = await readYaml("moon.yml");
+  const suites = tasks["test-quality"]!.command.split(" ");
+  for (const name of ["plan", "signoff", "nightly", "licenses", "boundaries"])
+    assert.ok(suites.includes(".github/quality/" + name + ".test.ts"), name);
+  assert.equal(licenses.if, undefined);
+  assert.equal(tasks["licenses-rust"]!.command, "cargo deny --locked check licenses sources");
+  assert.equal(tasks["licenses-js"]!.command, "node .github/quality/licenses.ts");
+  assert.equal(licenses["runs-on"], "${{ matrix.os }}");
+  assert.equal(licenses.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
+  assert.deepEqual(licenses.strategy.matrix.os, ["ubuntu-latest", "windows-2025"]);
+  const runs = licenses.steps
+    .slice(0, -1)
+    .map((step) => step.run?.trim())
+    .filter(Boolean);
+  assert.ok(runs.at(-2)?.endsWith("pnpm install --frozen-lockfile --ignore-scripts --prod"));
+  assert.equal(runs.at(-1), "moon run root:licenses-rust root:licenses-js --force");
+  const deny = licenses.steps.find((step) => step.uses?.startsWith("taiki-e/install-action@"));
+  assert.ok(deny?.with.tool);
+  assert.match(deny.with.tool, /^cargo-deny@\d+\.\d+\.\d+$/);
+  const policy = await readFile(new URL("deny.toml", root), "utf8");
+  assert.match(policy, /unknown-registry = "deny"/);
+  assert.match(policy, /unknown-git = "deny"/);
+  assert.doesNotMatch(policy, /^\s*"(?:A?GPL|LGPL|SSPL|BUSL)/m);
+});
+
+test("Dependabot proposes weekly, grouped and delayed updates for every ecosystem", async () => {
+  const { version, updates } = await readYaml<{
+    version: number;
+    updates: {
+      "package-ecosystem": string;
+      schedule: { interval: string; day: string };
+      cooldown: { "default-days": number };
+      groups: Record<string, { patterns?: string[]; "update-types"?: string[] }>;
+      directories?: string[];
+    }[];
+  }>(".github/dependabot.yml");
+  assert.equal(version, 2);
+  assert.deepEqual(updates.map((update) => update["package-ecosystem"]).sort(), [
+    "cargo",
+    "github-actions",
+    "npm",
+  ]);
+  for (const update of updates) {
+    assert.deepEqual(update.schedule, { interval: "weekly", day: "monday" });
+    assert.deepEqual(update.cooldown, { "default-days": 3 });
+    const ecosystem = update["package-ecosystem"];
+    assert.deepEqual(
+      update.groups,
+      ecosystem === "github-actions"
+        ? { actions: { patterns: ["*"] } }
+        : { [ecosystem]: { "update-types": ["minor", "patch"] } },
+    );
+  }
+  const actions = updates.find((update) => update["package-ecosystem"] === "github-actions");
+  assert.ok(actions);
+  assert.deepEqual(actions.directories, ["/", "/.github/actions/*"]);
+});
+
+test("only workers request cancellation after a pull request failure", async () => {
+  const { jobs, permissions } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  assert.deepEqual(permissions, { contents: "read" });
+  const workers = [
+    "repository",
+    "licenses",
+    "groups",
+    "coverage-server",
+    "coverage-ui",
+    "mutation-cases",
+  ];
+  for (const [name, job] of Object.entries(jobs)) {
+    if (!workers.includes(name)) {
+      assert.equal(job.permissions, undefined, name + " must keep the read-only token");
+      continue;
+    }
+    assert.deepEqual(job.permissions, { actions: "write", contents: "read" }, name);
+    assert.deepEqual(
+      job.steps.at(-1),
+      {
+        if: "failure() && github.event_name == 'pull_request'",
+        run: "gh run cancel ${{ github.run_id }}",
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" },
+      },
+      name + " must cancel the run after a pull request failure",
+    );
+  }
+});
+
+for (const [site, flag] of [
+  ["website", "WEBSITE_AUTO_DEPLOY"],
+  ["docs", "DOCS_AUTO_DEPLOY"],
+]) {
+  test(
+    "only main deploys the " + site + ", and only the deploy step sees Cloudflare credentials",
+    async () => {
+      const workflow = await readYaml<Workflow>(".github/workflows/" + site + ".yml");
+      assert.deepEqual(Object.keys(workflow.on).sort(), ["push", "workflow_dispatch"]);
+      assert.deepEqual(workflow.on.push.branches, ["main"]);
+      assert.deepEqual(workflow.permissions, { contents: "read" });
+      assert.equal(workflow.concurrency["cancel-in-progress"], false);
+      const { deploy } = workflow.jobs;
+      assert.equal(
+        deploy.if,
+        "github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars." +
+          flag +
+          " == 'true')",
+      );
+      assert.equal(deploy["runs-on"], "ubuntu-latest");
+      const checkout = deploy.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+      assert.ok(checkout);
+      assert.equal(checkout.with["persist-credentials"], false);
+      for (const step of deploy.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
+        assert.match(step.uses ?? "", /@[0-9a-f]{40}$/, step.uses + " must be pinned to a commit");
+
+      const secret = (step: unknown) => JSON.stringify(step).includes("secrets.");
+      const holders = deploy.steps.filter(secret);
+      assert.equal(holders.length, 1, "Only one step may read secrets");
+      assert.equal(holders[0], deploy.steps.at(-1), "Deploy last, after the checks pass");
+      assert.match(holders[0]?.run ?? "", new RegExp("moon run " + site + ":deploy --force"));
+      assert.ok(!secret(deploy.env ?? {}) && !secret(workflow.env ?? {}));
+      const check = deploy.steps.findIndex(
+        (step) => step.run === "moon run " + site + ":check --force",
+      );
+      assert.ok(check >= 0 && check < deploy.steps.length - 1, "Type-check before deploying");
+
+      // Other apps, lockfile and workflow edits must never publish this site.
+      assert.deepEqual(workflow.on.push.paths, ["apps/" + site + "/**"]);
+      const { fileGroups, tasks } = await readYaml("apps/" + site + "/moon.yml");
+      assert.deepEqual(tasks.deploy!.deps, ["~:build"]);
+      assert.ok(fileGroups.sources.includes("src/**/*"));
+      const other = site === "docs" ? "website" : "docs";
+      assert.doesNotMatch(JSON.stringify(fileGroups), new RegExp("apps/" + other));
+    },
+  );
+}
+
+test("nightlies publish only green Quality runs on main, each under its own tag", async () => {
+  type NightlyJob = Pick<Job, "needs" | "steps" | "permissions"> & { if: string };
+  const workflow = await readYaml<{
+    on: {
+      workflow_run: { workflows: string[]; types: string[]; branches: string[] };
+      pull_request: { paths: string[] };
+    };
+    permissions: Record<string, string>;
+    jobs: {
+      plan: NightlyJob;
+      package: NightlyJob & {
+        strategy: { matrix: { include: { name: string; os: string }[] } };
+      };
+      publish: NightlyJob;
+    };
+  }>(".github/workflows/nightly.yml");
+  assert.deepEqual(workflow.on.workflow_run, {
+    workflows: ["Quality"],
+    types: ["completed"],
+    branches: ["main"],
+  });
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  for (const path of [
+    ".github/quality/nightly.ts",
+    ".github/quality/plan.ts",
+    "apps/desktop/src/main/launcher.ts",
+    "apps/web/host.ts",
+  ])
+    assert.ok(workflow.on.pull_request.paths.includes(path), path);
+  const { plan, package: build, publish } = workflow.jobs;
+  // Gate the whole matrix, including manual and PR artifacts. A skipped plan
+  // must block both later jobs even when the trigger isn't a Quality run.
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ["package", "plan", "publish"]);
+  assert.equal(build.needs, "plan");
+  assert.equal(
+    plan.if.trim(),
+    [
+      "github.event.repository.private == true &&",
+      "vars.ENABLE_NIGHTLY_PACKAGES == 'true' &&",
+      "(github.event_name != 'workflow_run' ||",
+      "(github.event.workflow_run.conclusion == 'success' &&",
+      "github.event.workflow_run.head_branch == 'main' &&",
+      "github.event.workflow_run.head_repository.full_name == github.repository &&",
+      'contains(fromJSON(\'["schedule", "workflow_dispatch"]\'), github.event.workflow_run.event) &&',
+      "vars.PAUSE_NIGHTLY != 'true'))",
+    ].join(" "),
+  );
+  const planning = plan.steps.at(-1);
+  assert.ok(planning);
+  assert.equal(planning.run, "node .github/quality/nightly.ts plan");
+  assert.equal(planning.env.SHA, "${{ github.event.workflow_run.head_sha || github.sha }}");
+  const [source, setup] = plan.steps;
+  assert.ok(source && setup);
+  assert.equal(source.with.ref, planning.env.SHA);
+  assert.equal(source.with["fetch-depth"], 0, "Compare with the last published nightly");
+  assert.equal(source.with["persist-credentials"], false);
+  assert.equal(source.with["sparse-checkout"], undefined, "Moon needs the project graph");
+  assert.equal(setup.uses, "./.github/actions/setup-quality");
+  assert.equal(
+    build.if,
+    "needs.plan.outputs.publish == 'true' || github.event_name != 'workflow_run'",
+  );
+
+  assert.deepEqual(
+    build.strategy.matrix.include.map(({ name, os }) => [name, os]),
+    [
+      ["windows-x64", "windows-2025"],
+      ["mac-arm64", "macos-26"],
+      ["linux-x64", "ubuntu-24.04"],
+    ],
+  );
+  const smoke = build.steps.find((step) => step.run?.includes("desktop:test-package"));
+  assert.ok(smoke);
+  const install = build.steps.findIndex(
+    (step) => step.uses === "./.github/actions/install-workspace",
+  );
+  const licenses = build.steps.findIndex(
+    (step) => step.run === "moon run root:licenses-js --force",
+  );
+  assert.ok(install >= 0 && install < licenses && licenses < build.steps.indexOf(smoke));
+  assert.equal(smoke.env.TUKI_VERSION, "${{ needs.plan.outputs.version }}");
+  const assets = build.steps.at(-2);
+  assert.ok(assets);
+  assert.equal(assets.run, "node .github/quality/nightly.ts assets");
+  assert.equal(assets.env.VERSION, smoke.env.TUKI_VERSION);
+  assert.equal(build.steps.at(-1)?.with.path, "${{ steps.assets.outputs.paths }}");
+  const checkout = build.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+  assert.ok(checkout);
+  assert.equal(checkout.with.ref, "${{ needs.plan.outputs.sha }}");
+  assert.equal(checkout.with["fetch-depth"], 0, "Moon must resolve main from a detached checkout");
+  assert.equal(checkout.with["persist-credentials"], false);
+
+  assert.deepEqual(publish.needs, ["plan", "package"]);
+  assert.equal(
+    publish.if,
+    "github.event_name == 'workflow_run' && needs.plan.outputs.publish == 'true'",
+  );
+  assert.deepEqual(publish.permissions, { contents: "write" });
+  assert.equal(build.permissions, undefined, "Only the publish job may write releases");
+  assert.equal(plan.permissions, undefined);
+  const release = publish.steps.at(-1);
+  assert.ok(release);
+  assert.equal(release.run, "node .github/quality/nightly.ts publish");
+  assert.equal(release.env.SHA, "${{ needs.plan.outputs.sha }}");
+  assert.equal(release.env.VERSION, smoke.env.TUKI_VERSION);
+  assert.equal(publish.steps[0]!.with["persist-credentials"], false);
+  assert.equal(publish.steps[0]!.with["sparse-checkout"], ".github/quality");
+  assert.equal(
+    publish.steps[0]!.with.ref,
+    undefined,
+    "Publish only with the default branch script",
+  );
+  assert.doesNotMatch(JSON.stringify(workflow), /--clobber|secrets\./);
+
+  for (const job of Object.values(workflow.jobs))
+    for (const step of job.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
+      assert.match(step.uses!, /@[0-9a-f]{40}$/, step.uses + " must be pinned to a commit");
+});

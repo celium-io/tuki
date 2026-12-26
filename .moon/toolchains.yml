@@ -1,0 +1,15 @@
+$schema: "https://moonrepo.dev/schemas/toolchains.json"
+
+# moon installs these exact Node and pnpm versions (through proto) before running tasks.
+javascript:
+  packageManager: "pnpm"
+  dedupeOnLockfileChange: false
+
+node:
+  version: "26.12.1"
+
+pnpm:
+  version: "12.29.0"
+
+# Rust's version is pinned in /rust-toolchain.toml, which rustup reads directly.
+rust: {}

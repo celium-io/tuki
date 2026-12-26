@@ -1,0 +1,288 @@
+//! Load durable state and construct the independent listeners.
+use super::viewers::{
+    admin,
+    connection::{upgrade, visual},
+};
+use super::{
+    Accounts, AddProject, Agents, AppState, Arc, Data, Entries, HashMap, Hub, LoadAgentAccounts,
+    ManagedWorktrees, Mutex, Outbox, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects,
+    Result, Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows,
+    agent_tools, get, json, post, projects, string, uuid, watch, workflows,
+};
+pub enum Startup {
+    Source,
+    Resume,
+    OpenProject,
+    Scratch(tuki_protocol::ProjectFolder),
+}
+
+pub(super) async fn available(workspace: &str) -> bool {
+    std::path::Path::new(workspace).is_absolute()
+        && tokio::fs::metadata(workspace)
+            .await
+            .is_ok_and(|m| m.is_dir())
+}
+
+pub async fn startup_project(
+    store: &Store,
+    requested: Option<PathBuf>,
+) -> Result<Option<(PathBuf, Startup)>> {
+    let projects: Vec<String> = serde_json::from_value(store.run(Projects).await?)?;
+    if let Some(dir) = requested {
+        let Some(root) = dir.to_str() else {
+            return Ok(None);
+        };
+        // Existing managed folders can reopen. New ones must pass the same
+        // checks as Open project before they can be registered as external.
+        let valid = if projects.iter().any(|p| p == root) {
+            available(root).await
+        } else {
+            projects::external_path(root).await.is_ok()
+        };
+        return Ok(valid.then_some((dir, Startup::OpenProject)));
+    }
+    if projects.is_empty() {
+        // Give the server the same safe working directory as the first chat.
+        // Passing it as an explicit workspace would register an external project.
+        let folder = projects::scratch_folder().await?;
+        return Ok(Some((
+            PathBuf::from(&folder.root),
+            Startup::Scratch(folder),
+        )));
+    }
+    for root in projects {
+        if available(&root).await {
+            return Ok(Some((root.into(), Startup::Resume)));
+        }
+    }
+    Ok(None)
+}
+
+pub struct ClientRoutes {
+    pub local: Router,
+    pub admin: Router,
+    pub remote: Option<(tokio::net::TcpListener, Router)>,
+}
+
+pub async fn routes(
+    app: Arc<AppState>,
+    store: Store,
+    origin: String,
+    token: String,
+    startup: Option<Startup>,
+    phone_endpoint: Option<PhoneEndpoint>,
+) -> Result<ClientRoutes> {
+    let root = app.workspace.to_string_lossy().into_owned();
+    let explicit_workspace = crate::paths::get().workspace.is_some();
+    if startup.is_some() && explicit_workspace {
+        store.run(AddProject { root: root.clone() }).await?;
+    }
+    let mut data = Data {
+        resource_revision: crate::runtime::uuid(),
+        startup_thread: None,
+        action_reviews: HashMap::new(),
+        active_actions: vec![],
+        remote_tasks: vec![],
+        managed_worktrees: serde_json::from_value(store.run(ManagedWorktrees).await?)?,
+        removing_worktree: None,
+        workflows: serde_json::from_value::<Vec<tuki_protocol::Workflow>>(
+            store.run(Workflows).await?,
+        )?
+        .into_iter()
+        .map(|flow| (flow.id.clone(), flow))
+        .collect(),
+        schedules: serde_json::from_value::<Vec<tuki_protocol::ScheduledTask>>(
+            store.run(Schedules).await?,
+        )?
+        .into_iter()
+        .map(|task| (task.id.clone(), task))
+        .collect(),
+        projects: serde_json::from_value(store.run(Projects).await?)?,
+        folders: serde_json::from_value(store.run(ProjectFolders).await?)?,
+        threads: HashMap::new(),
+        preferences: store.run(Preferences).await?,
+        configured: [
+            app.claude.as_ref().map(|_| "claude"),
+            app.codex.as_ref().map(|_| "codex"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+        agents: store.run(Agents).await?,
+        models: Default::default(),
+        predictions: Default::default(),
+        accounts: HashMap::new(),
+        agent_accounts: serde_json::from_value::<Vec<super::accounts::AgentAccount>>(
+            store.run(LoadAgentAccounts).await?,
+        )?
+        .into_iter()
+        .map(|account| (account.id.clone(), account))
+        .collect(),
+    };
+    // Legacy installs predate revision checks. Stamp them before any viewer connects.
+    if let Some(agents) = data.agents.as_object_mut() {
+        for agent in agents
+            .values_mut()
+            .filter(|a| a.is_object() && !a["revision"].is_string())
+        {
+            agent["revision"] = json!(uuid());
+        }
+    }
+    for item in store
+        .run(Accounts)
+        .await?
+        .as_array()
+        .ok_or("Invalid accounts")?
+    {
+        data.accounts.insert(
+            (string(&item["provider"])?, string(&item["root"])?),
+            item["account"].clone(),
+        );
+    }
+    // Remember which automations were live before recovery pauses interrupted runs.
+    let threads = store.run(Threads).await?;
+    let threads = threads.as_array().ok_or("Invalid threads")?;
+    data.load_preferences(&store, threads).await?;
+    // Setup shares profile ownership and registration rules, without consuming
+    // interrupted turns or creating an initial conversation before agent selection.
+    let interrupted = if let Some(startup) = &startup {
+        restore(
+            &mut data,
+            &store,
+            threads,
+            startup,
+            root,
+            explicit_workspace,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
+    let hub = Arc::new(Hub {
+        app,
+        store,
+        data: Mutex::new(data),
+        context_writes: Mutex::new(()),
+        model_reads: tokio::sync::Semaphore::new(2),
+        predictions: tokio::sync::Semaphore::new(2),
+        changed: watch::channel(0).0,
+        origin,
+        visuals: Mutex::default(),
+        phones: phone_endpoint.as_ref().map(|p| p.registry.clone()),
+        hosts: if startup.is_some() {
+            super::hosts::Hosts::configured()?
+        } else {
+            None
+        },
+        token,
+    });
+    let admin = Router::new()
+        .route("/admin", post(admin::request))
+        .with_state(hub.clone());
+    if startup.is_none() {
+        return Ok(ClientRoutes {
+            local: Router::new(),
+            admin,
+            remote: None,
+        });
+    }
+    for (id, ticket) in interrupted {
+        let mut data = hub.data.lock().await;
+        if hub.available_provider(&data, &data.threads[&id].meta.provider) {
+            let t = data.thread(&id)?;
+            if t.resume_interrupted(&hub, string(&ticket)?.as_str())
+                .await
+                .is_err()
+            {
+                t.notice("Could not start automatic recovery.");
+                t.save(&hub.store).await?;
+            }
+        }
+    }
+    hub.start_scheduler();
+    hub.start_context_sync();
+    hub.start_github_watches();
+    hub.start_links().await?;
+    let remote = phone_endpoint.map(|endpoint| endpoint.routes(hub.clone()));
+    let local = Router::new()
+        .route("/hooks/workflows/{id}", post(workflows::webhook))
+        .route("/client", get(upgrade))
+        .route("/secret", post(agent_tools::secrets::redeem))
+        .route("/visual/{id}", get(visual))
+        .with_state(hub);
+    Ok(ClientRoutes {
+        local,
+        admin,
+        remote,
+    })
+}
+
+async fn restore(
+    data: &mut Data,
+    store: &Store,
+    threads: &[Value],
+    startup: &Startup,
+    root: String,
+    explicit_workspace: bool,
+) -> Result<Vec<(String, Value)>> {
+    data.recover_workflows(store).await?;
+    let mut interrupted = Vec::new();
+    for meta in threads {
+        let id = string(&meta["id"])?;
+        let mut t = Thread::new(
+            meta.clone(),
+            serde_json::from_value(store.run(Entries { id: id.clone() }).await?)?,
+            store.run(Outbox { id: id.clone() }).await?,
+        )?;
+        if t.meta.fields["running"] == true || t.meta.fields["scheduleStatus"] == "running" {
+            if t.meta.fields["scheduleStatus"] == "running" {
+                t.meta.fields["scheduleStatus"] = json!("interrupted");
+            }
+            // Choosing a replacement project must not resume work in a missing folder.
+            if t.mark_interrupted()
+                && data.preferences["autoResume"] == true
+                && available(&t.meta.workspace).await
+            {
+                interrupted.push((id.clone(), t.meta.fields["resumeId"].clone()));
+            }
+        }
+        if t.has_unsaved_entries() {
+            t.save(store).await?;
+        }
+        data.threads.insert(id, t);
+    }
+    // Restored timestamps can be ahead of this computer's clock. Use the
+    // chosen conversation's ID for the first window instead of relying on time.
+    let initial = match startup {
+        Startup::Source => data.latest(None),
+        Startup::Resume => data.latest_available().await,
+        Startup::OpenProject => data.latest(Some(&root)),
+        Startup::Scratch(folder) => Some(
+            data.register_conversation(store, folder.clone(), None, String::new())
+                .await?,
+        ),
+    };
+    // Never start an unrelated chat in an old scratch directory, even
+    // if it's the first saved folder still present on disk.
+    let scratch =
+        data.is_scratch(&root) || (matches!(startup, Startup::Source) && !explicit_workspace);
+    let id = match initial {
+        Some(id) => id,
+        None if scratch => {
+            data.register_conversation(
+                store,
+                projects::scratch_folder().await?,
+                None,
+                String::new(),
+            )
+            .await?
+        }
+        None => data.create(store, root, None, json!({})).await?,
+    };
+    data.startup_thread = match startup {
+        Startup::Source => None,
+        Startup::OpenProject => Some(StartupThread::Open(id)),
+        Startup::Resume | Startup::Scratch(_) => Some(StartupThread::Fallback(id)),
+    };
+    Ok(interrupted)
+}

@@ -1,0 +1,85 @@
+import { test } from "../../../../e2e/fixtures/desktop.ts";
+import { expect } from "@playwright/test";
+import { type AddressInfo } from "node:net";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { browserFlow } from "../../../../e2e/fixtures/browser-flow.ts";
+
+test("agent previews, offline inline scripts, saved visual, Markdown and usage", async ({
+  desktop: { page, button, send },
+}) => {
+  await send("visual");
+  await expect(page.getByText("Published.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Browser tabs")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+b");
+  await expect(page.getByLabel("Browser tabs")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Build report", exact: true })).toBeVisible();
+  const frame = page.frameLocator('iframe[title="Build report"]');
+  await page.screenshot({ path: test.info().outputPath("visual.png") });
+  await expect(frame.locator("body")).toHaveAttribute("data-blocked", "yes");
+  await expect(frame.locator("#result")).toHaveText("undefined undefined");
+  await frame.getByText("Inspect").click();
+  await expect(frame.getByText("Selected")).toBeVisible();
+  await button("Hide browser").click();
+  await page.reload();
+  await expect(frame.getByText("Build report")).toBeVisible();
+  await button("Run HTML").click();
+  await expect(page.getByText("Offline preview")).toBeVisible();
+  await button("Hide browser").click();
+  await page.keyboard.press("Control+u");
+  await expect(page.getByRole("heading", { name: "Usage", exact: true })).toBeVisible();
+  await expect(page.locator(".prefs-counts").getByText("100", { exact: true })).toBeVisible();
+  await button("Close usage").hover();
+  const hint = page.locator("dialog[open]").getByRole("tooltip");
+  await expect(hint).toHaveText("Close usage (Esc)");
+  await expect(hint).toBeInViewport();
+  await hint.hover({ timeout: 2500 });
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(button("Close usage")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await send("web");
+  await expect(page.getByText("Agent web access blocked")).toBeVisible();
+});
+
+test("web navigation, search, isolation and interrupted loading", ({ desktop: { page, app } }) =>
+  browserFlow(page, app));
+
+test("MCP controls only the agent's own tabs and revocation cancels a pending read", async ({
+  desktop: { page, button, send },
+}) => {
+  const fixture = createServer((req, res) => {
+    if (req.url === "/hold") return;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(
+      "<input><button onclick=\"document.body.innerText=document.querySelector('input').value\">Submit</button>",
+    );
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  const url = "http://127.0.0.1:" + (fixture.address() as AddressInfo).port;
+  try {
+    await page.keyboard.press("Control+t");
+    await expect(page.getByLabel("Browser address")).toBeVisible();
+    await page.keyboard.press("Control+Comma");
+    await button("Agent access").click();
+    const access = page.getByLabel("Browser control for this session");
+    await access.click();
+    await expect(access).toBeChecked();
+    await page.keyboard.press("Escape");
+    await send("browse " + url);
+    await expect(page.getByText("Prior tabs 0. Result Edited")).toBeVisible();
+    await send("browse " + url + "/hold");
+    await expect(page.getByLabel("Browser address")).toHaveValue(url + "/hold");
+    await page.keyboard.press("Control+Comma");
+    await button("Agent access").click();
+    await access.click();
+    await expect(access).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Snapshot denied")).toBeVisible();
+    await button("Stop loading").click();
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+});

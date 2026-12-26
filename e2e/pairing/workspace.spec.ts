@@ -1,0 +1,310 @@
+import { expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "../fixtures/scripted-workspace.ts";
+import { button, openPairingHost } from "../fixtures/phone-browser.ts";
+import { peer } from "@tuki/testing/paths";
+
+test.use({ ignoreHTTPSErrors: true });
+
+async function pair(desktop: Page, page: Page, terminal: boolean) {
+  const { origin, pair } = await desktop.evaluate(
+    async (terminal) => window.tuki.managePhones!({ action: "pairWorkspace", terminal }),
+    terminal,
+  );
+  if (!origin || !pair) throw new Error("Missing pairing invitation");
+  await page.goto(origin + "/#pair=" + pair);
+  await expect(page).toHaveURL(origin + "/");
+  await page.getByLabel("Device name").fill("Workshop laptop");
+  await button(page, "Pair device").click();
+  await expect(button(page, "Files")).toBeVisible();
+  expect(await page.evaluate(() => [document.cookie, sessionStorage.getItem("access")])).toEqual([
+    "",
+    null,
+  ]);
+}
+
+test("a paired workspace edits and stages a project file, reconnects and loses access on revocation", async ({
+  workspace,
+  context,
+}) => {
+  const project = join(workspace.dir, "trails");
+  await mkdir(project);
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: project, encoding: "utf8", windowsHide: true });
+  git("init", "-q");
+  const file = join(project, "route.md");
+  const map = join(project, "map.md");
+  await writeFile(file, "North trail\r\n");
+  await writeFile(map, "Old map\r\nLegend\n");
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await desktop.evaluate(
+      (root) => window.tuki.remote.request({ type: "addRoot", root }),
+      project,
+    );
+    await pair(desktop, page, false);
+    for (const action of ["Open project", "Terminal", "Browser", "Settings", "Project actions"])
+      await expect(button(page, action)).toHaveCount(0);
+    await page.keyboard.press("Control+Backquote");
+    await expect(page.locator(".ws-terminal")).toHaveCount(0);
+    await button(page, "New thread in No Project").click();
+    await expect(page.locator(".crumb")).not.toContainText("trails");
+    await button(page, "New thread in trails").click();
+    await expect(page.locator(".crumb")).toContainText("trails");
+    await expect(page.locator(".welcome h1")).toHaveText("trails");
+    const picker = page.locator(".welcome h1").getByRole("button");
+    await picker.click();
+    await page.getByRole("menuitemradio", { name: "No Project" }).click();
+    await expect(picker).toHaveAccessibleName("What’s on your mind?");
+    await picker.click();
+    await page.getByRole("menuitemradio", { name: "trails", exact: true }).click();
+    await expect(picker).toHaveAccessibleName("trails");
+    await expect(page.locator(".welcome h1")).toHaveAttribute("title", project);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("approval");
+    await button(page, "Send message").click();
+    await button(page, "Allow once").click();
+    await expect(page.locator(".message.agent").last()).toContainText("Permission: once");
+    await button(page, "Files").click();
+    await button(page, "map.md").click();
+    const preview = page.getByLabel("File contents", { exact: true });
+    await expect(preview).toContainText("Old map");
+    await expect(button(page, "Edit file")).toHaveCount(0);
+    await writeFile(map, "New map\nLegend\n");
+    await button(page, "Refresh").click();
+    await expect(preview).toContainText("New map");
+    await expect(button(page, "Edit file")).toBeEnabled();
+    await button(page, "Browse files").click();
+    await button(page, "route.md").click();
+    const edit = async (target: Page, text: string) => {
+      await button(target, "Edit file").click();
+      await target.getByLabel("Edit file contents").focus();
+      await target.keyboard.press("ControlOrMeta+a");
+      await target.keyboard.type(text);
+      await target.keyboard.press("Enter");
+    };
+    await edit(page, "Discard");
+    await button(page, "Cancel").click();
+    expect(await readFile(file, "utf8")).toBe("North trail\r\n");
+    await edit(page, "River trail");
+    await button(page, "Save changes").click();
+    await expect(preview).toContainText("River trail");
+    expect(await readFile(file, "utf8")).toBe("River trail\r\n");
+    await edit(page, "Older route");
+    await button(desktop, "Files").click();
+    await button(desktop, "route.md").click();
+    await edit(desktop, "Newer route");
+    await button(desktop, "Save changes").click();
+    await expect(desktop.getByLabel("File contents", { exact: true })).toContainText("Newer route");
+    await button(page, "Save changes").click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toContainText(/changed/i);
+    await expect(page.getByLabel("Edit file contents")).toContainText("Older route");
+    await button(page, "Cancel").click();
+    await button(page, "Changes").click();
+    await expect(button(page, "GitHub")).toHaveCount(0);
+    await expect(button(page, "Repository")).toHaveCount(0);
+    await button(page, "Stage route.md").click();
+    await expect(button(page, "Unstage route.md")).toBeVisible();
+    expect(git("show", ":route.md").trim()).toBe("Newer route");
+    expect(git("ls-files").trim()).toBe("route.md");
+    expect(await readFile(map, "utf8")).toBe("New map\nLegend\n");
+    await page.reload();
+    await expect(button(page, "Unstage route.md")).toBeVisible();
+    await expect(button(page, "Terminal")).toHaveCount(0);
+    const device = await desktop.evaluate(
+      async () => (await window.tuki.managePhones!({ action: "list" })).devices[0],
+    );
+    expect(device?.name).toBe("Workshop laptop");
+    await desktop.evaluate((id) => window.tuki.managePhones!({ action: "revoke", id }), device!.id);
+    await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await expect(page.locator(".desk")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
+test("typing while a new thread opens keeps every character on a slow connection", async ({
+  workspace,
+  context,
+}) => {
+  const project = join(workspace.dir, "trails");
+  await mkdir(project);
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  // Hold replies past the draft delay so the old composer sends its last edit.
+  await page.routeWebSocket(/\/client$/, (socket) => {
+    socket.connectToServer().onMessage((data) => {
+      setTimeout(() => socket.send(data), 500);
+    });
+  });
+  try {
+    await desktop.evaluate(
+      (root) => window.tuki.remote.request({ type: "addRoot", root }),
+      project,
+    );
+    await pair(desktop, page, false);
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    const scene = page.locator(".welcome h1");
+    const open = button(page, "New thread in trails");
+    await button(page, "New thread in No Project").click();
+    await expect(page.locator(".crumb")).not.toContainText("trails");
+    await open.click();
+    await expect(page.locator(".crumb")).toContainText("trails");
+    // The open composer is unsaved, so the next one replaces it.
+    await open.click();
+    await input.click();
+    await page.keyboard.type("Walk the river trail", { delay: 60 });
+    await expect(input).toHaveValue("Walk the river trail");
+    const row = page.locator(".sidebar").getByText("Walk the river trail");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await button(page, "Send message").click();
+    await expect(page.locator(".message.user")).toContainText("Walk the river trail");
+    await expect(row).toBeVisible();
+    // A saved thread keeps the text that was typed in it.
+    await open.click();
+    await input.fill("Bring a map");
+    await expect(input).toHaveValue("");
+    await expect(scene).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await row.click();
+    await expect(input).toHaveValue("Bring a map");
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
+test("a project switch restores only that project's files, even if the last read fails", async ({
+  workspace,
+  context,
+}) => {
+  const orchard = join(workspace.dir, "orchard");
+  const trails = join(workspace.dir, "trails");
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    for (const root of [orchard, trails]) {
+      await mkdir(root);
+      await desktop.evaluate((root) => window.tuki.remote.request({ type: "addRoot", root }), root);
+    }
+    const fruit = join(orchard, "fruit.txt");
+    await writeFile(fruit, "Plums");
+    await writeFile(join(trails, "route.md"), "Lake trail");
+    await pair(desktop, page, false);
+    await button(page, "New thread in orchard").click();
+    await expect(page.locator(".crumb")).toContainText("orchard");
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    await input.fill("Inspect fruit");
+    await button(page, "Send message").click();
+    await expect(page.getByText("Received: Inspect fruit")).toBeVisible();
+    await button(page, "Files").click();
+    await button(page, "fruit.txt").click();
+    const preview = page.getByLabel("File contents", { exact: true });
+    await expect(preview).toContainText("Plums");
+    await button(page, "New thread in trails").click();
+    await expect(page.locator(".crumb")).toContainText("trails");
+    await input.fill("[Route](route.md)");
+    await button(page, "Send message").click();
+    await page.getByRole("link", { name: "Route" }).click();
+    await expect(preview).toContainText("Lake trail");
+    await expect(button(page, "File tab fruit.txt")).toHaveCount(0);
+    await rm(fruit);
+    await page.getByRole("button", { name: /^Inspect fruit/ }).click();
+    await expect(page.getByLabel("Project files").getByRole("alert")).toBeVisible();
+    await expect(button(page, "File tab fruit.txt")).toHaveAttribute("aria-pressed", "true");
+    await expect(preview).toHaveCount(0);
+    await expect(button(page, "Edit file")).toHaveCount(0);
+    await expect(button(page, "File tab route.md")).toHaveCount(0);
+    await writeFile(fruit, "Pears");
+    await button(page, "Refresh").click();
+    await expect(preview).toContainText("Pears");
+    await expect(button(page, "Edit file")).toBeEnabled();
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
+test("desktop can revoke a paired workspace after restarting with remote access off", async ({
+  workspace,
+  context,
+}) => {
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await pair(desktop, page, false);
+  } finally {
+    await page.close();
+    await close();
+  }
+  await workspace.close();
+  const local = await workspace.open(peer);
+  await button(local, "Settings").click();
+  await expect(local.getByText(/Off\. Start a host/)).toBeVisible();
+  await expect(button(local, "Pair a phone")).toHaveCount(0);
+  await button(local, "Refresh devices").click();
+  await expect(local.getByText("Workshop laptop")).toBeVisible();
+  await button(local, "Revoke").click();
+  await button(local, "Confirm revoke").click();
+  await expect(local.getByText("No paired devices.")).toBeVisible();
+  await workspace.close();
+  const reopened = await workspace.open(peer);
+  expect(
+    await reopened.evaluate(
+      async () => (await window.tuki.managePhones!({ action: "list" })).devices,
+    ),
+  ).toEqual([]);
+});
+
+test("workspace terminal requires an explicit grant and disconnecting removes that grant", async ({
+  workspace,
+  context,
+}) => {
+  const project = join(workspace.dir, "orchard");
+  await mkdir(project);
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await desktop.evaluate(
+      (root) => window.tuki.remote.request({ type: "addRoot", root }),
+      project,
+    );
+    await pair(desktop, page, true);
+    await button(page, "New thread in No Project").click();
+    await expect(page.locator(".crumb")).not.toContainText("orchard");
+    await button(page, "New thread in orchard").click();
+    await expect(page.locator(".crumb")).toContainText("orchard");
+    await button(page, "Terminal").click();
+    const terminal = page.locator(".ws-term-host").first();
+    await expect(terminal.locator(".xterm-viewport")).toHaveCSS(
+      "background-color",
+      await terminal.evaluate((node) => getComputedStyle(node).backgroundColor),
+    );
+    await page.locator(".xterm-helper-textarea").first().focus();
+    await page.keyboard.type("node -e \"require('fs').writeFileSync('proof.txt','ready')\"");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await readFile(join(project, "proof.txt"), "utf8").catch(() => "")).trim())
+      .toBe("ready");
+    await button(page, "Close panel").click();
+    await button(page, "Disconnect this device").click();
+    await button(page, "Cancel").click();
+    await expect(button(page, "Terminal")).toBeVisible();
+    await button(page, "Disconnect this device").click();
+    await button(page, "Disconnect").click();
+    await expect(page.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    expect(
+      await desktop.evaluate(
+        async () => (await window.tuki.managePhones!({ action: "list" })).devices,
+      ),
+    ).toEqual([]);
+  } finally {
+    await page.close();
+    await close();
+  }
+});

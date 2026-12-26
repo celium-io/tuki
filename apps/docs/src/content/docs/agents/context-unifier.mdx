@@ -1,0 +1,67 @@
+---
+title: "Share context across agents"
+sidebar:
+  label: "Context Unifier"
+description: "Choose which skills, instructions, rules and memories your agents can use from one local folder."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Open **Settings → Context Unifier → Review contexts** on desktop or web. The review shows files on the computer running Tuki. You can close it without changing anything.
+
+You can review and stop sharing even when **Contexts** is off in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). Turning off **Contexts** leaves sync running.
+
+## Choose what to share
+
+Only share trusted content. A skill can include scripts beyond the preview. Agents may send what they read to their provider.
+
+1. Select the agents to set up. If you [added accounts](/agents/setup#use-more-than-one-account), select each account that should use the library. **Claude Code** and **Codex** can use the library outside Tuki too. **Other compatible Tuki agents** need support for session instructions and permission to read the files.
+2. Search by name, type, path or project. Choose **Preview** and check the source before selecting it. **Global** items apply across projects. Codex memory can include details from several projects.
+3. Leave **Automatic updates** checked to refresh selected documents about once a minute while the Tuki server runs. Clear it for manual updates. Linked skills always reflect edits.
+4. Choose **Enable and sync**. After **Sync complete**, reconnect open sessions or start a new chat.
+
+<GuideShot src="/images/unifier.png" width={1148} height={1464} alt="Context Unifier lists agents, source files, Preview buttons and Automatic updates." caption="Check both ends of the transfer. The boxes at the top choose the agents. The boxes beside the files choose what to share." />
+
+Selecting any item from a project adds its working folder paths to the library, including linked folders. Project labels guide agents to the right files. They don’t restrict file access.
+
+## Check the result
+
+Open the folder shown in the review. The default is `~/.tuki/contexts/`. A [custom profile](/reference/configuration#where-tuki-stores-files) uses its own `managed/contexts/` folder.
+
+Check `shared/INDEX.md` for global items. For a project with selected items, find its working folder in `projects.json`, then open `projects/<id>/INDEX.md`. Ask the agent to read its index and name a rule you selected. For skills, check [Contexts → Skills](/agents/sessions#explore-contexts). **On disk** alone doesn’t confirm the agent loaded a skill.
+
+To save a new decision, ask the agent to remember it for this project. Check `memory.md` beside the project index. Agents with write access can also save global notes beside the shared index. These files are separate from each agent’s own memory and the [project editor](/guides/projects#save-project-context).
+
+<details>
+<summary>Which files change?</summary>
+
+Tuki adds a marked section to the selected agent’s user instructions. By default, Claude Code uses `~/.claude/CLAUDE.md` and Codex uses `~/.codex/AGENTS.md`. A nonempty `AGENTS.override.md` takes precedence for Codex. Tuki respects `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. An account you added has the same files in its own folder. Find it under **Agent Providers → Manage → Rename**.
+
+For an [account in preview](/agents/setup#try-multiple-accounts-in-preview), select its name to share the library in compatible Tuki sessions. **Other compatible Tuki agents** covers the first account. Added accounts start unchecked. Tuki leaves their profile files alone. Reconnect the thread after changing the selection.
+
+Existing instructions and imports remain active. For example, if Claude Code imports Codex instructions, Claude Code can read the shared section even when you select only Codex.
+
+Global skills stay in their original folders, including an existing `~/.agents/skills/` collection. Tuki links them into the library and, where needed, into `~/.claude/skills/` or `~/.codex/skills/`. Other apps may already read those folders. A project skill stays in its project and appears in that project’s index.
+
+Tuki copies selected documents into the library. Edit the originals to update them. Sync never writes those copies back to the original memory stores. Back up the [library and original files](/guides/backups#save-a-copy) separately.
+
+</details>
+
+## Change or stop sharing
+
+Reopen **Review contexts**, adjust the selection and choose **Sync now**. Do this after changing a project's linked folders so agents outside Tuki can find the right memory. New sources need your selection. **Refresh list** discards unsaved choices.
+
+To stop, choose **Stop syncing → Confirm stop**. Tuki removes unchanged links and instruction sections it created. Original files, imported copies and shared notes remain on disk. Check any warnings about edited sections or replaced links. Reconnect open sessions.
+
+<details>
+<summary>A file is missing or a sync failed</summary>
+
+If a source is missing, empty or blocked, automatic updates leave the last copy in the index. Review the selection and choose **Sync now** to remove that entry. Saved project notes stay available when a working folder is offline. Sync again after reconnecting the folder.
+
+Check the source path and the warnings in the review. Resolve duplicate skill names or an existing folder at the destination. Keep a copy of any edits to generated files, reconcile them with the source, then refresh and review again.
+
+Tuki reviews up to 2,048 sources. Use regular UTF-8 documents up to 2 MiB. Previews show the first 256 KiB. Tuki skips provider-managed skill caches and unsafe or oversized skill folders, including those with nested links or private key files.
+
+If you lost the connection, reopen the review to see what was saved before trying again.
+
+</details>

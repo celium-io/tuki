@@ -1,0 +1,65 @@
+import { test } from "../../../../e2e/fixtures/desktop.ts";
+import { expect } from "@playwright/test";
+
+test("settings persist and project defaults apply to new threads", async ({
+  desktop: { page, workspace, button, prompt },
+}) => {
+  await page.keyboard.press("Control+Comma");
+  const recovery = page.getByRole("checkbox", { name: /Automatically resume interrupted threads/ });
+  await expect(recovery).toBeChecked();
+  await recovery.click();
+  await expect(recovery).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "Tuki", exact: true })).toBeChecked();
+  await page.getByText("Light", { exact: true }).click();
+  await page
+    .getByRole("group", { name: "Send message" })
+    .getByRole("button", { name: /\+ Enter$/ })
+    .click();
+  await page.locator("#project-scope").selectOption(workspace);
+  await page.locator("#default-provider").selectOption("codex");
+  // The project label changes only once the host has saved and broadcast the override.
+  await expect(page.locator("#project-scope option:checked")).toContainText("Codex");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code/);
+  await prompt().fill("New line");
+  await prompt().press("Enter");
+  await expect(prompt()).toHaveValue("New line\n");
+  await button("New thread in workspace").click();
+  await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
+  await page.keyboard.press("Control+Comma");
+  await expect(recovery).not.toBeChecked();
+  await button("Restore defaults").click();
+  await button("Reset settings").click();
+  await expect(recovery).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "tuki");
+});
+
+test("a custom theme named tuki survives desktop import and stays selectable", async ({
+  desktop: { page },
+}) => {
+  await page.evaluate(() => {
+    const state = {
+      theme: "tuki",
+      customThemes: {
+        tuki: { appearance: "dark", colors: { accent: "#1166cc" } },
+        "tuki-custom": { appearance: "light", colors: { accent: "#884422" } },
+      },
+    };
+    localStorage.setItem("tuki.preferences", JSON.stringify({ state }));
+  });
+  await page.reload();
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "tuki-custom-2");
+  await expect(root).toHaveCSS("--accent", "#1166cc");
+  await page.keyboard.press("Control+Comma");
+  const choice = (name: string) => page.getByRole("radio", { name, exact: true });
+  await expect(choice("tuki-custom-2")).toBeChecked();
+  await choice("Tuki").click();
+  await expect(root).toHaveAttribute("data-theme", "tuki");
+  await expect(root).not.toHaveAttribute("data-appearance");
+  await choice("tuki-custom").click();
+  await expect(root).toHaveCSS("--accent", "#884422");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "tuki-custom");
+});

@@ -1,0 +1,16 @@
+{
+  "name": "@tuki/server-integration",
+  "private": true,
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "type": "module",
+  "devDependencies": {
+    "@tuki/client": "workspace:*",
+    "@tuki/protocol": "workspace:*",
+    "@tuki/testing": "workspace:*",
+    "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
+    "fast-check": "4.11.0",
+    "ws": "8.23.4"
+  }
+}

@@ -1,0 +1,399 @@
+use super::{
+    Entry, Thread, ThreadStatus, Value, agent_tools, apply_metadata, array, child_messages, json,
+    merge, metadata,
+};
+use agent_tools::secrets::redact_text;
+
+pub(super) fn redact_replacement(m: &mut Value) -> usize {
+    let mut remaining = 0;
+    if let Some(Value::String(text)) = m.get_mut("text") {
+        redact_text(text, 0, &mut remaining);
+    }
+    remaining
+}
+
+pub(super) fn append_text(target: &mut Value, delta: &Value, remaining: &mut usize) {
+    let text = delta.as_str().unwrap_or_default();
+    if !target.is_string() {
+        *target = Value::String(String::new());
+    }
+    if let Value::String(current) = target {
+        let previous = current.len();
+        current.push_str(text);
+        redact_text(current, previous, remaining);
+    }
+}
+
+impl Thread {
+    // Providers may re-use every remote ID after a handoff.
+    fn last_in_session(&self, matches: impl Fn(&Value) -> bool) -> Option<usize> {
+        let start = self.session_start();
+        self.entries[start..]
+            .iter()
+            .rposition(|e| matches(&e.fields))
+            .map(|i| start + i)
+    }
+
+    fn message_index(&self, message_id: &Value, role: &str) -> Option<usize> {
+        // A fresh turn may reuse a provider's message ID. Never splice new
+        // text into a completed task, or a task into an older conversation.
+        self.last_in_session(|e| e["messageId"] == *message_id && e["type"] == role)
+            .filter(|&i| {
+                self.entries[i].task.is_none() && self.active_marker().is_none_or(|start| i > start)
+            })
+    }
+
+    pub(super) fn content(&mut self, mut m: Value, importing: bool) {
+        let Some(kind) = m["type"].as_str().map(str::to_owned) else {
+            return;
+        };
+        if !importing && self.chat.status == ThreadStatus::Working && m["owner"].is_null() {
+            let entries = if kind == "plan" {
+                m["entries"].as_array()
+            } else {
+                m["planEntries"].as_array()
+            };
+            if let Some(entries) = entries {
+                let key = format!(
+                    "{}:{}:{}",
+                    self.meta.fields["sessionId"],
+                    self.active_task.as_deref().unwrap_or(""),
+                    m["id"]
+                );
+                self.sync_plan(key, entries);
+            }
+        }
+        if kind == "subagent" {
+            let children = array(&mut self.chat.fields["liveChildren"]);
+            children.retain(|key| *key != m["sessionId"]);
+            if !importing
+                && (m["cancellable"] == true
+                    || matches!(
+                        m["state"].as_str(),
+                        Some("Running" | "Needs attention" | "Cancelling")
+                    )
+                    || m["background"]
+                        .as_array()
+                        .is_some_and(|items| !items.is_empty()))
+            {
+                children.push(m["sessionId"].clone());
+            }
+        }
+        if kind == "media" && m["role"] == "user" && !importing {
+            return;
+        }
+        let mut index = None;
+        match kind.as_str() {
+            // A full v2 replay announces current checkpoints. The import
+            // buffer only reaches here after the agent completes the replay.
+            "cursor" => {
+                let cursors = array(&mut self.chat.fields["cursors"]);
+                if let Some(cursor) = cursors.iter_mut().find(|c| c["cursorId"] == m["cursorId"]) {
+                    metadata::merge_patch(cursor, &mut m);
+                    merge(cursor, &m);
+                } else {
+                    metadata::resolve_new(&mut m);
+                    cursors.push(m)
+                }
+                return;
+            }
+            "sessionTitle" | "sessionInfo" => {
+                apply_metadata(&mut self.meta.fields, &m);
+                if self.meta.fields["customTitle"] != true
+                    && (kind == "sessionTitle" || m["titleChanged"] == true)
+                {
+                    self.meta.fields["title"] = json!(
+                        m["title"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("New thread")
+                    );
+                }
+                if m["timeChanged"] == true {
+                    self.meta.fields["agentUpdatedAt"] = m["updatedAt"].clone();
+                }
+                return;
+            }
+            "snapshot" => {
+                let role = match m["role"].as_str() {
+                    Some("agent_message") => "agent",
+                    Some("user_message") => "user",
+                    _ => "thought",
+                };
+                m["type"] = json!(role);
+                let matched = self.message_index(&m["messageId"], role).or_else(|| {
+                    if role == "user"
+                        && !self.prompt_receipts
+                        && self.chat.status == ThreadStatus::Working
+                        && !importing
+                    {
+                        self.message_index(&Value::Null, role)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(i) = matched {
+                    if !importing && m["contentChanged"] != false {
+                        self.profile.observe(&m, self.entries[i].position);
+                    }
+                    let side_prompt =
+                        role == "user" && self.side_context(self.entries[i].position).is_some();
+                    let entry = &mut self.entries[i];
+                    entry.fields["messageId"] = m["messageId"].take();
+                    apply_metadata(&mut entry.fields, &m);
+                    // A provider echo includes the historical block. Keep the local prompt intact.
+                    if m["contentChanged"] != false
+                        && !side_prompt
+                        && entry.fields["withHistory"] != true
+                        && entry.fields["taskId"].is_null()
+                    {
+                        entry.masked_remaining = redact_replacement(&mut m);
+                        entry.fields["text"] = m["text"].take();
+                        entry.fields["images"] = m["images"].take();
+                    }
+                    self.dirty.push(i);
+                    return;
+                }
+            }
+            "agentText" | "thought" | "chunk" | "userText" => {
+                let role = match kind.as_str() {
+                    "agentText" => "agent",
+                    "userText" => "user",
+                    "chunk" => m["role"].as_str().unwrap_or("thought"),
+                    _ => "thought",
+                }
+                .to_owned();
+                if role == "user" && !importing {
+                    if !self.prompt_receipts
+                        && self.chat.status == ThreadStatus::Working
+                        && let Some(i) = self.last_in_session(|e| e["type"] == "user")
+                        && self.entries[i].fields["messageId"].is_null()
+                    {
+                        self.entries[i].fields["messageId"] = m["messageId"].clone();
+                        self.dirty.push(i)
+                    }
+                    return;
+                }
+                m["type"] = json!(role);
+                if kind == "chunk" {
+                    index = self.message_index(&m["messageId"], &role)
+                } else if self.entries[self.session_start()..]
+                    .last()
+                    .is_some_and(|e| e.task.is_none() && e.fields["type"] == role)
+                {
+                    index = Some(self.entries.len() - 1)
+                }
+            }
+            "childText" | "childMessage" | "subagent" => {
+                index = self.last_in_session(|e| {
+                    e["type"] == "subagent" && e["sessionId"] == m["sessionId"]
+                });
+                if kind != "subagent" && index.is_none() {
+                    return;
+                }
+            }
+            "work" => {
+                let key = json!([m["owner"], m["kind"], m["id"]]);
+                let live = array(&mut self.chat.fields["liveWork"]);
+                live.retain(|k| k != &key);
+                if !importing && m["cancellable"] == true {
+                    live.push(key);
+                }
+                index = self.last_in_session(|e| {
+                    e["type"] == "work"
+                        && e["owner"] == m["owner"]
+                        && e["kind"] == m["kind"]
+                        && e["id"] == m["id"]
+                });
+            }
+            "activity" => {
+                index = self.last_in_session(|e| {
+                    e["type"] == "activity" && e["id"] == m["id"] && e["owner"] == m["owner"]
+                })
+            }
+            "tool" | "plan" => {
+                index = self
+                    .last_in_session(|e| {
+                        e["type"] == "user"
+                            || (e["type"] == kind && (kind == "plan" || e["id"] == m["id"]))
+                    })
+                    .filter(|i| self.entries[*i].fields["type"] != "user")
+            }
+            "media" | "visual" | "extension" => (),
+            _ => return,
+        }
+        if !importing && (kind != "snapshot" || m["contentChanged"] != false) {
+            let position = index.map_or_else(|| self.next_position(), |i| self.entries[i].position);
+            // Root approvals have no owner. Normalize the v2 root tool for the
+            // recorder only, preserving the original session on its work card.
+            if kind == "work" && m["owner"] == self.meta.fields["sessionId"] {
+                let owner = m["owner"].take();
+                self.profile.observe(&m, position);
+                m["owner"] = owner;
+            } else {
+                self.profile.observe(&m, position);
+            }
+        }
+        // Timing hints belong to the recorder, never to durable transcript cards.
+        if let Some(fields) = m.as_object_mut() {
+            match kind.as_str() {
+                "tool" => fields.remove("kind"),
+                "activity" => fields.remove("compactionStatus"),
+                "work" => fields.remove("toolKind"),
+                _ => None,
+            };
+        }
+        if let Some(i) = index {
+            let Entry {
+                fields: e,
+                masked_remaining,
+                child_masks,
+                ..
+            } = &mut self.entries[i];
+            if matches!(kind.as_str(), "work" | "activity" | "subagent") {
+                metadata::merge_patch(e, &mut m);
+            }
+            match kind.as_str() {
+                "childMessage" | "childText" => child_messages::apply(e, &mut m, child_masks),
+                "activity" if m["append"] != true => {
+                    *masked_remaining = redact_replacement(&mut m);
+                    merge(e, &m)
+                }
+                "chunk" | "activity" => {
+                    let files_key = if kind == "activity" {
+                        e["title"] = m["title"].take();
+                        "attachments"
+                    } else {
+                        "images"
+                    };
+                    append_text(&mut e["text"], &m["text"], masked_remaining);
+                    if let Some(files) = m[files_key].as_array_mut() {
+                        array(&mut e[files_key]).append(files);
+                    }
+                }
+                "work" => {
+                    if m.get("terminalId").is_none() {
+                        e.as_object_mut().unwrap().remove("terminalId");
+                    }
+                    merge(e, &m)
+                }
+                "tool" | "plan" | "subagent" => merge(e, &m),
+                _ => append_text(&mut e["text"], &m["text"], masked_remaining),
+            }
+            self.dirty.push(i)
+        } else {
+            let remaining = redact_replacement(&mut m);
+            metadata::resolve_new(&mut m);
+            self.add(m);
+            self.entries
+                .last_mut()
+                .expect("entry was added")
+                .masked_remaining = remaining;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checklist_replacement_keeps_only_current_steps_for_review() {
+        let mut thread = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"claude"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let plan = |items: Value| {
+            json!({"type":"activity","id":"plan:a","title":"Plan",
+            "text":"Plan text","planEntries":items,"append":false})
+        };
+        let steps = json!([{"content":"Inspect","status":"pending","priority":"high"}]);
+        thread.content(plan(steps.clone()), true);
+        assert_eq!(
+            thread.entries[0].fields["planEntries"], steps,
+            "retain structured steps"
+        );
+        thread.content(plan(json!([])), false);
+        assert_eq!(thread.entries.len(), 1);
+        assert_eq!(thread.entries[0].fields["planEntries"], json!([]));
+    }
+
+    #[test]
+    fn a_fresh_session_cannot_overwrite_restored_history_or_share_it_as_a_handoff() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"claude","restoredThrough":3}),
+            vec![
+                json!({"position":0,"type":"tool","id":"same","detail":"old"}),
+                json!({"position":3,"type":"agent","text":"saved"}),
+            ],
+            Value::Null,
+        )
+        .unwrap();
+        t.content(json!({"type":"agentText","text":"new"}), false);
+        t.content(json!({"type":"tool","id":"same","detail":"current"}), false);
+        assert_eq!(t.entries.len(), 4);
+        assert_eq!(t.entries[0].fields["detail"], "old");
+        assert_eq!(t.entries[1].fields["text"], "saved");
+        assert_eq!(t.entries[2].fields["text"], "new");
+        assert_eq!(t.entries[3].fields["detail"], "current");
+        assert!(!t.pending_handoff());
+    }
+
+    #[test]
+    fn handoff_keeps_echo_metadata_and_scopes_children_and_activities_to_the_new_session() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"codex"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let activity = |owner: &str, text: &str| {
+            json!({
+                "type":"activity","owner":owner,"id":"shared","text":text,"append":true
+            })
+        };
+        let child = |background: Vec<&str>| {
+            json!({
+                "type":"subagent","sessionId":"same","state":"Idle","background":background,"cancellable":false
+            })
+        };
+        t.add(json!({"type":"user","messageId":"prompt","text":"old"}));
+        t.content(child(vec![]), false);
+        t.content(activity("root", "original"), false);
+        t.add(json!({"type":"handoff"}));
+        t.meta.fields["handoffPosition"] = json!(3);
+        let image = json!({"mimeType":"image/png","data":"AQ=="});
+        t.add(json!({"type":"user","text":"continue","images":[image],"withHistory":true}));
+        t.chat.status = ThreadStatus::Working;
+        t.content(
+            json!({"type":"snapshot","role":"user_message","messageId":"prompt",
+            "text":"history + continue","images":[],"metadata":{"set":{"revision":1}}}),
+            false,
+        );
+        assert_eq!(t.entries[0].fields["text"], "old");
+        let local = &t.entries[4].fields;
+        assert_eq!(local["messageId"], "prompt");
+        assert_eq!(local["metadata"]["revision"], 1);
+        assert_eq!(local["text"], "continue");
+        assert_eq!(local["images"][0], image);
+        let output = json!({"type":"childMessage","sessionId":"same","messageId":"m",
+            "role":"agent","text":"reply","append":true});
+        t.content(output.clone(), false);
+        assert!(t.entries[1].fields["messages"].is_null());
+        t.content(child(vec!["in progress"]), false);
+        t.content(output, false);
+        assert_eq!(t.entries[5].fields["messages"][0]["text"], "reply");
+        assert_eq!(t.chat.fields["liveChildren"], json!(["same"]));
+        t.content(child(vec![]), false);
+        assert_eq!(t.chat.fields["liveChildren"], json!([]));
+        t.content(activity("root", "new"), false);
+        t.content(activity("same", "worker"), false);
+        t.content(activity("root", "!"), false);
+        assert_eq!(t.entries[2].fields["text"], "original");
+        assert_eq!(t.entries[6].fields["text"], "new!");
+        assert_eq!(t.entries[7].fields["text"], "worker");
+    }
+}

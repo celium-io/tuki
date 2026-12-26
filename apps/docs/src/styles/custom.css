@@ -1,0 +1,525 @@
+/* Tuki's guides keep the look of the earlier Mintlify site: Inter, a banner above the
+   header, plain sidebar groups, an accent eyebrow over each title and bordered cards. */
+
+:root {
+  --tuki-bg: #080b16;
+  --tuki-text: #a49fa0;
+  --tuki-muted: rgb(255 255 255 / 0.5);
+  --tuki-nav-link: #a49fa0;
+  --tuki-heading: #e4dfe0;
+  --tuki-h2: #ffffff;
+  --tuki-strong: #f8f3f5;
+  --tuki-accent: #ff7297;
+  --tuki-active-bg: rgb(255 114 151 / 0.1);
+  --tuki-hairline: rgb(127 127 127 / 0.25);
+  --tuki-card-border: rgb(255 255 255 / 0.1);
+  --tuki-code-bg: #0b0c0e;
+  --tuki-inline-code-bg: rgb(255 255 255 / 0.05);
+  --tuki-summary-open: rgb(255 255 255 / 0.05);
+  --tuki-banner: #89173c;
+
+  --sl-font: "Inter Variable", Inter;
+  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  --sl-nav-height: 104px;
+  --sl-nav-pad-x: 48px;
+  --sl-sidebar-width: 320px;
+  --sl-content-width: 45rem;
+  --sl-content-pad-x: 20px;
+  --sl-color-accent-low: #3b0a1c;
+  --sl-color-accent: #ff7297;
+  --sl-color-accent-high: #ffd5e0;
+  --sl-color-text-accent: var(--tuki-accent);
+  --sl-color-white: var(--tuki-heading);
+  --sl-color-text: var(--tuki-text);
+  --sl-color-black: var(--tuki-bg);
+  --sl-color-bg: var(--tuki-bg);
+  --sl-color-bg-nav: var(--tuki-bg);
+  --sl-color-bg-sidebar: var(--tuki-bg);
+  --sl-color-hairline-light: var(--tuki-hairline);
+  --sl-color-hairline: var(--tuki-hairline);
+  --sl-color-hairline-shade: var(--tuki-hairline);
+}
+:root[data-theme="light"] {
+  --tuki-bg: #ffffff;
+  --tuki-text: #443f40;
+  --tuki-muted: #757072;
+  --tuki-nav-link: #555052;
+  --tuki-heading: #1c1719;
+  --tuki-h2: #101828;
+  --tuki-strong: #1c1719;
+  --tuki-accent: #bd174a;
+  --tuki-active-bg: rgb(189 23 74 / 0.1);
+  --tuki-card-border: rgb(226 223 224 / 0.7);
+  --tuki-code-bg: #ffffff;
+  --tuki-inline-code-bg: rgb(239 236 237 / 0.5);
+  --tuki-summary-open: #f3f0f1;
+  --tuki-banner: #a81642;
+
+  --sl-color-accent-low: #ffd5e0;
+  --sl-color-accent: #bd174a;
+  --sl-color-accent-high: #6e0d2c;
+}
+@media (min-width: 50rem) {
+  :root {
+    --sl-content-pad-x: 44px;
+  }
+}
+
+body {
+  font-size: 16px;
+  line-height: 28px;
+}
+
+/* Banner and header */
+header.header {
+  padding: 0;
+  border-bottom: 1px solid var(--tuki-hairline);
+}
+.tuki-header {
+  height: 100%;
+}
+.tuki-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding-inline: 16px;
+  background: var(--tuki-banner);
+  color: rgb(255 255 255 / 0.95);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+}
+.tuki-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  height: 63px;
+  padding-inline: 16px 64px;
+}
+.tuki-title .site-title img {
+  height: 28px;
+  width: auto;
+}
+.tuki-links {
+  justify-self: end;
+  align-items: center;
+  gap: 24px;
+}
+.tuki-links > a {
+  color: var(--tuki-nav-link);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+}
+.tuki-links > a:hover {
+  color: var(--tuki-heading);
+}
+/* The theme menu shows only its icon, like the earlier site. */
+.tuki-links starlight-theme-select select {
+  width: 1.75rem;
+  color: transparent;
+}
+.tuki-links starlight-theme-select select option {
+  color: var(--tuki-heading);
+}
+.tuki-links starlight-theme-select .caret {
+  display: none;
+}
+.tuki-search site-search button[data-open-modal] kbd {
+  margin-inline-start: auto;
+  background: transparent;
+  color: var(--tuki-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* On phones the menu button sits at the end of the logo row. */
+.sl-menu-button {
+  top: calc(40px + (63px - var(--sl-menu-button-size)) / 2);
+  inset-inline-end: 16px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tuki-heading);
+  box-shadow: none;
+}
+:root[data-theme="light"] .sl-menu-button {
+  background: transparent;
+  color: var(--tuki-heading);
+}
+.sl-menu-button:has(~ :popover-open),
+:root[data-theme="light"] .sl-menu-button:has(~ :popover-open) {
+  background: var(--tuki-active-bg);
+}
+@media (min-width: 50rem) {
+  .tuki-nav {
+    padding-inline: var(--sl-nav-pad-x);
+  }
+  .tuki-search site-search button[data-open-modal] {
+    justify-content: flex-start;
+    gap: 8px;
+    height: 36px;
+    border: 0;
+    border-radius: 12px;
+    box-shadow: 0 0 0 1px rgb(127 127 127 / 0.3);
+    background: var(--tuki-bg);
+    color: var(--tuki-muted);
+    font-size: 14px;
+    width: 437px;
+    max-width: 34vw;
+    padding-inline: 14px 12px;
+  }
+}
+@media (max-width: 49.99rem) {
+  .tuki-nav {
+    display: flex;
+    justify-content: space-between;
+    padding-inline: 20px 56px;
+  }
+}
+
+/* Sidebar */
+#starlight__sidebar .sidebar-content {
+  padding: 36px 17px 32px 32px;
+}
+@media (max-width: 49.99rem) {
+  #starlight__sidebar .sidebar-content {
+    padding: 24px 20px;
+  }
+}
+.sidebar-content ul {
+  --sl-sidebar-item-padding-inline: 0;
+}
+.sidebar-content ul ul li {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.sidebar-content .top-level > li + li {
+  margin-top: 32px;
+}
+.sidebar-content .top-level > li > details > summary {
+  padding: 0 16px 8px;
+  cursor: default;
+  pointer-events: none;
+}
+.sidebar-content .top-level > li > details > summary .large {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--tuki-heading);
+}
+.sidebar-content .top-level > li > details > summary .caret {
+  display: none;
+}
+.sidebar-content a,
+.sidebar-content ul ul summary {
+  display: flex;
+  align-items: center;
+  margin-top: 1px;
+  padding: 6px 12px 6px 16px;
+  border-radius: 12px;
+  color: var(--tuki-text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.sidebar-content ul ul summary {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.sidebar-content ul ul summary .large {
+  font-size: 14px;
+  font-weight: 400;
+  color: inherit;
+}
+.sidebar-content ul ul summary .caret {
+  width: 14px;
+  height: 14px;
+  color: var(--tuki-muted);
+}
+.sidebar-content ul ul ul a {
+  padding-inline-start: 28px;
+}
+.sidebar-content a:hover,
+.sidebar-content ul ul summary:hover {
+  color: var(--tuki-heading);
+}
+.sidebar-content [aria-current="page"],
+.sidebar-content [aria-current="page"]:hover,
+.sidebar-content [aria-current="page"]:focus {
+  background: var(--tuki-active-bg);
+  color: var(--tuki-accent);
+  font-weight: 400;
+}
+
+/* Page title */
+.content-panel {
+  padding-block: 0;
+  border: 0;
+}
+.content-panel + .content-panel {
+  border-top: 0;
+}
+.tuki-page-title {
+  padding-top: 42px;
+}
+.tuki-eyebrow {
+  margin: 0 0 10px;
+  color: var(--tuki-accent);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.tuki-page-title h1 {
+  margin: 0;
+  color: var(--tuki-heading);
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.9px;
+  line-height: 40px;
+}
+.tuki-description {
+  margin: 8px 0 0;
+  color: var(--tuki-text);
+  font-size: 18px;
+  line-height: 28px;
+}
+.sl-markdown-content {
+  padding-top: 32px;
+  padding-bottom: 48px;
+}
+
+/* Body text */
+.sl-markdown-content {
+  color: var(--tuki-text);
+  font-size: 16px;
+  line-height: 28px;
+}
+.sl-markdown-content
+  :not(a, strong, em, del, span, input, code, br)
+  + :not(a, strong, em, del, span, input, code, br, li, :where(.not-content *)) {
+  margin-top: 20px;
+}
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  color: var(--tuki-h2);
+  font-weight: 600;
+}
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  font-size: 24px;
+  letter-spacing: -0.6px;
+  line-height: 32px;
+}
+.sl-markdown-content h3:not(:where(.not-content *)) {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  line-height: 28px;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h2:not(:where(.not-content *)) {
+  margin-top: 40px;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h3:not(:where(.not-content *)) {
+  margin-top: 32px;
+}
+.sl-markdown-content .sl-heading-wrapper:first-child {
+  margin-top: 0;
+}
+.sl-markdown-content .sl-heading-wrapper + * {
+  margin-top: 16px;
+}
+.sl-markdown-content strong:not(:where(.not-content *)) {
+  color: var(--tuki-strong);
+  font-weight: 600;
+}
+.sl-markdown-content a:not(:where(.not-content *, .sl-anchor-link)) {
+  color: var(--tuki-h2);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid var(--tuki-accent);
+}
+.sl-markdown-content a:not(:where(.not-content *, .sl-anchor-link)):hover {
+  border-bottom-width: 2px;
+}
+:root:not([data-theme="light"]) .sl-markdown-content a:not(:where(.not-content *, .sl-anchor-link)) {
+  color: var(--tuki-strong);
+}
+.sl-markdown-content code:not(:where(.not-content *, .expressive-code *)) {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--tuki-inline-code-bg);
+  color: var(--tuki-h2);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 21px;
+}
+.sl-markdown-content :is(ul, ol):not(:where(.not-content *)) {
+  padding-inline-start: 22px;
+}
+.sl-markdown-content li:not(:where(.not-content *)) {
+  margin-block: 8px;
+  padding-inline-start: 9px;
+}
+.sl-markdown-content li::marker {
+  color: var(--tuki-muted);
+}
+.sl-markdown-content img[src^="/images/"][src$=".png"]:not(:where(.not-content *)) {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin-inline: auto;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+/* Uncommon details fold into bordered cards. Neighbouring cards share one border. */
+.sl-markdown-content details:not(:where(.not-content *)) {
+  border: 1px solid var(--tuki-card-border);
+  border-radius: 16px;
+  padding: 0;
+  overflow: clip;
+}
+.sl-markdown-content details:not(:where(.not-content *)):hover {
+  border-color: var(--tuki-card-border);
+}
+.sl-markdown-content details:has(+ details) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.sl-markdown-content details + details {
+  margin-top: 0;
+  border-top-width: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.sl-markdown-content summary:not(:where(.not-content *)) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  color: var(--tuki-text);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 28px;
+}
+.sl-markdown-content summary:not(:where(.not-content *)):hover {
+  color: var(--tuki-heading);
+}
+.sl-markdown-content details[open] > summary:not(:where(.not-content *)) {
+  margin: 0;
+  background: var(--tuki-summary-open);
+  color: var(--tuki-heading);
+}
+.sl-markdown-content summary:not(:where(.not-content *))::before {
+  flex: none;
+  width: 0;
+  height: 0;
+  margin: 0;
+  border-block: 5px solid transparent;
+  border-inline-start: 8px solid var(--tuki-heading);
+  background: none;
+  mask: none;
+  transition: transform 0.15s ease;
+}
+.sl-markdown-content details[open] > summary:not(:where(.not-content *))::before {
+  transform: rotate(90deg);
+}
+.sl-markdown-content details > :not(summary) {
+  margin-inline: 20px;
+}
+.sl-markdown-content details > summary + * {
+  margin-top: 12px;
+}
+.sl-markdown-content details > :last-child:not(summary) {
+  margin-bottom: 20px;
+}
+
+/* Tabs */
+starlight-tabs [role="tablist"] {
+  gap: 24px;
+  border-bottom: 1px solid var(--tuki-hairline);
+}
+starlight-tabs .tab > [role="tab"] {
+  margin-bottom: -1px;
+  padding: 10px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--tuki-heading);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+}
+starlight-tabs .tab [aria-selected="true"] {
+  border-bottom-color: var(--tuki-accent);
+  color: var(--tuki-accent);
+}
+
+/* On this page */
+.right-sidebar {
+  border-inline-start: 0;
+}
+.right-sidebar-panel {
+  padding: 48px 32px 32px 0;
+}
+starlight-toc nav {
+  border-inline-start: 1px solid var(--tuki-hairline);
+}
+starlight-toc h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: var(--tuki-text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+}
+starlight-toc h2::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  mask: linear-gradient(currentColor 0 0) 0 1px / 100% 1.5px no-repeat,
+    linear-gradient(currentColor 0 0) 0 5.25px / 70% 1.5px no-repeat,
+    linear-gradient(currentColor 0 0) 0 9.5px / 100% 1.5px no-repeat;
+}
+starlight-toc li:has(> a[href="#_top"]) {
+  display: none;
+}
+starlight-toc a {
+  padding-block: 4px;
+  padding-inline-start: calc(var(--depth) * 16px);
+  color: var(--tuki-nav-link);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+}
+starlight-toc a:hover {
+  color: var(--tuki-heading);
+}
+starlight-toc a[aria-current="true"],
+starlight-toc a[aria-current="true"]:hover {
+  color: var(--tuki-accent);
+}
+
+/* Feature finder */
+.tuki-finder label {
+  color: var(--tuki-heading);
+  font-weight: 600;
+}
+#feature-query {
+  display: block;
+  margin: 7px 0 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #8889;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font-size: 16px;
+}
+.tuki-finder [hidden] {
+  display: none;
+}

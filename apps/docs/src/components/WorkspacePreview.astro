@@ -1,0 +1,96 @@
+---
+import { getImage, Image } from "astro:assets";
+import chat from "../../public/images/workspace-chat.png";
+import review from "../../public/images/workspace-review.png";
+
+const mobile = await getImage({ src: chat, format: "webp" });
+const description = "The phone shows an approval request to edit search.js. The watch preview shows a microphone and Reply on a finished thread.";
+---
+
+<button type="button" id="expand-workspace" aria-label="Expand workspace image" aria-haspopup="dialog">
+  <picture>
+    <source media="(max-width: 639px)" srcset={mobile.src} width={chat.width} height={chat.height} />
+    <Image src={review} alt={description} priority />
+  </picture>
+</button>
+<dialog id="workspace-preview" aria-label="Tuki workspace">
+  <button type="button">Close</button>
+  <img alt={description} />
+</dialog>
+
+<script>
+  const expand = document.querySelector<HTMLButtonElement>("#expand-workspace")!;
+  const preview = document.querySelector<HTMLDialogElement>("#workspace-preview")!;
+  expand.addEventListener("click", () => {
+    preview.querySelector("img")!.src = expand.querySelector("img")!.currentSrc;
+    preview.showModal();
+  });
+  preview.querySelector("button")!.addEventListener("click", () => preview.close());
+</script>
+
+<style>
+  #expand-workspace {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: zoom-in;
+  }
+  dialog {
+    --controls-height: 3rem;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0.6rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    max-width: 96vw;
+    max-height: 96dvh;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 75%);
+  }
+  dialog button {
+    display: block;
+    height: var(--controls-height);
+    margin-left: auto;
+    padding: 0 1rem;
+    border: 0;
+    background: var(--sl-color-bg);
+    color: inherit;
+    cursor: pointer;
+  }
+  #workspace-preview img {
+    width: auto;
+    max-width: 96vw;
+    max-height: calc(96dvh - var(--controls-height));
+    margin-inline: auto;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog,
+    dialog::backdrop {
+      transition:
+        opacity 160ms ease-out,
+        transform 160ms ease-out,
+        display 160ms allow-discrete,
+        overlay 160ms allow-discrete;
+    }
+    dialog:not([open]),
+    dialog:not([open])::backdrop {
+      opacity: 0;
+    }
+    dialog:not([open]) {
+      transform: scale(0.97);
+    }
+    @starting-style {
+      dialog[open]::backdrop {
+        opacity: 0;
+      }
+      dialog[open] {
+        opacity: 0;
+        transform: scale(0.97);
+      }
+    }
+  }
+</style>

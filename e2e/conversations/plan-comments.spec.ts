@@ -1,0 +1,269 @@
+import { expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+test("plan feedback leaves a live approval and queue untouched in a narrow pane", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  await message(desktop).fill("hold checklist");
+  await message(desktop).press("Enter");
+  await expect(button(page, "Allow once")).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await page.addStyleTag({ content: ".center .chat { width: 320px; }" });
+  const step = button(page, "Comment on step 2");
+  await expect(step).toBeInViewport({ ratio: 1 });
+  await step.click();
+  await page.getByRole("dialog").getByLabel("Comment").fill("Wait for the report.");
+  await button(page, "Add comment").click();
+  await button(page, "Review comments (1)").click();
+  await button(page, "Add to draft").click();
+  for (const viewer of [desktop, page]) {
+    await expect(message(viewer)).toHaveValue("Plan step 2\n> Notify team\nWait for the report.");
+    await expect(button(viewer, "Allow once")).toBeEnabled();
+    await expect(button(viewer, "Edit queued prompt")).toHaveCount(0);
+    await expect(viewer.locator(".message.user")).toHaveCount(1);
+  }
+  await button(desktop, "Deny").click();
+  await expect(page.getByText("Permission: deny")).toBeVisible();
+});
+
+test("a lost plan feedback reply cannot replay a saved note after another viewer edits the draft", async ({
+  workspace,
+  page: web,
+}) => {
+  let attempts = 0;
+  const typing = Promise.withResolvers<() => void>();
+  const saved = Promise.withResolvers<string | undefined>();
+  await web.routeWebSocket("**/*", (socket) => {
+    const server = socket.connectToServer();
+    let edit: number | undefined;
+    let drop: number | undefined;
+    let visibleDraft: string | undefined;
+    socket.onMessage((frame) => {
+      const { id, command } = JSON.parse(String(frame));
+      if (command?.action?.type === "setDraft" && !attempts) edit = id;
+      if (command?.action?.type === "appendPlanComments" && ++attempts === 1) drop = id;
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      const { id, view } = JSON.parse(String(frame));
+      if (view?.threads?.[view.selected]) visibleDraft = view.threads[view.selected].draft;
+      if (edit !== undefined && id === edit) typing.resolve(() => socket.send(frame));
+      else if (drop !== undefined && id === drop) {
+        saved.resolve(visibleDraft);
+        void socket.close();
+      } else socket.send(frame);
+    });
+  });
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
+  await message(desktop).fill("Plan review");
+  await button(desktop, "Send message").click();
+  await expect(button(web, "Comment on step 1")).toBeVisible();
+  const note = "Plan step 1\n> Test routes\nInclude the park.";
+  const before = note + "\n\nList any detours.";
+  await message(web).fill(before);
+  const acknowledge = await typing.promise;
+  await expect(message(desktop)).toHaveValue(before);
+  await button(web, "Comment on step 1").click();
+  await web.getByRole("dialog").getByLabel("Comment", { exact: true }).fill("Include the park.");
+  await button(web, "Add comment").click();
+  await button(web, "Review comments (1)").click();
+  await button(web, "Add to draft").click();
+  await expect(button(web, "Adding…")).toBeDisabled();
+  expect(attempts).toBe(0);
+  acknowledge();
+  expect(await saved.promise).toBe(before + "\n\n" + note);
+  await expect(message(desktop)).toHaveValue(before + "\n\n" + note);
+  const edited = before.replace("park", "lake") + "\n\n" + note + " Check both exits.";
+  await message(desktop).fill(edited);
+  await expect(web.locator("#prompt")).toHaveValue(edited);
+  await expect(web.getByRole("dialog").getByRole("alert")).toContainText("Check your draft");
+  expect(attempts).toBe(1);
+  await button(web, "Add to draft").click();
+  await expect(web.getByRole("dialog")).toHaveCount(0);
+  await expect(message(web)).toHaveValue(edited);
+  await expect(message(desktop)).toHaveValue(edited);
+  expect(attempts).toBe(2);
+  await message(web).press("End");
+  await message(web).pressSequentially(" Keep the map.");
+  await expect(message(desktop)).toHaveValue(edited + " Keep the map.");
+});
+
+test("a reorder in flight requires review, but a progress update does not", async ({
+  workspace,
+  page: web,
+}) => {
+  let held = Promise.withResolvers<() => void>();
+  await web.routeWebSocket("**/*", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      if (frame.includes("appendPlanComments")) held.resolve(() => server.send(frame));
+      else server.send(frame);
+    });
+    server.onMessage((frame) => socket.send(frame));
+  });
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
+  const send = async (text: string) => {
+    await message(desktop).fill(text);
+    await button(desktop, "Send message").click();
+    await expect(message(desktop)).toHaveValue("");
+  };
+  const comment = async () => {
+    await button(web, "Comment on step 2").click();
+    await web.getByRole("dialog").getByLabel("Comment", { exact: true }).fill("Include paths.");
+    await button(web, "Add comment").click();
+    await button(web, "Review comments (1)").click();
+    await button(web, "Add to draft").click();
+    return held.promise;
+  };
+  await send("Plan review");
+  const progress = await comment();
+  await send("Finish step");
+  await expect(web.locator(".plan li").first()).toHaveAttribute("data-status", "completed");
+  progress();
+  const note = "Plan step 2\n> Update map\nInclude paths.";
+  await expect(message(desktop)).toHaveValue(note);
+  await expect(web.getByRole("dialog")).toHaveCount(0);
+  await message(desktop).fill("");
+  await expect(message(web)).toHaveValue("");
+  held = Promise.withResolvers<() => void>();
+  const reordered = await comment();
+  await send("Reorder plan");
+  await expect(web.locator(".plan li bdi").last()).toHaveText("Update map");
+  reordered();
+  await expect(web.getByRole("dialog").getByRole("alert")).toContainText("plan changed");
+  await expect(message(desktop)).toHaveValue("");
+  await expect(button(web, "Add to draft")).toBeDisabled();
+  await web.keyboard.press("Tab");
+  await expect(button(web, "Remove comment on step 2")).toBeFocused();
+  await web.keyboard.press("Tab");
+  await expect(web.getByRole("checkbox")).toBeFocused();
+  await web.keyboard.press("Space");
+  await expect(button(web, "Add to draft")).toBeEnabled();
+  held = Promise.withResolvers<() => void>();
+  await button(web, "Add to draft").click();
+  (await held.promise)();
+  await expect(message(desktop)).toHaveValue(note);
+});
+
+for (const version of ["v1", "v2"]) {
+  test(
+    version + " reviews quoted plan steps before explicitly sending feedback",
+    async ({ workspace, page: web }) => {
+      const held = Promise.withResolvers<() => void>();
+      if (version === "v2") {
+        await web.routeWebSocket("**/*", (socket) => {
+          const server = socket.connectToServer();
+          let intercepted = false;
+          socket.onMessage((frame) => {
+            if (!intercepted && frame.includes("appendPlanComments")) {
+              intercepted = true;
+              held.resolve(() => server.send(frame));
+            } else server.send(frame);
+          });
+          server.onMessage((frame) => socket.send(frame));
+        });
+      }
+      const desktop = await workspace.open("session-options.ts", {
+        TUKI_TEST_PREVIEW: version + "-picker-plans",
+      });
+      const [page, other] = version === "v1" ? [desktop, web] : [web, desktop];
+      await web.setViewportSize({ width: 320, height: 680 });
+      const prompts = async () =>
+        (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+          .filter((r) => r.method === "session/prompt");
+      const send = async (text: string) => {
+        await message(page).fill(text);
+        await button(page, "Send message").click();
+        await expect(message(page)).toHaveValue("");
+      };
+      const step = (n: number) => button(page, "Comment on step " + n);
+      await expect(step(1)).toHaveCount(0);
+      await send("Plan review");
+      await expect(step(3)).toBeVisible();
+      await step(1).press("Enter");
+      await button(page, "Cancel").click();
+      await expect(step(1)).toBeFocused();
+      const comment = async (n: number, text: string) => {
+        await step(n).click();
+        await page.getByRole("dialog").getByLabel("Comment", { exact: true }).fill(text);
+        await button(page, "Add comment").click();
+      };
+      await comment(1, "Include the park.");
+      await comment(3, "Check the detour.");
+      const review = button(page, "Review comments (2)");
+      await expect(button(other, "Review comments (2)")).toHaveCount(0);
+      await send("Finish step");
+      await expect(page.locator(".plan li").first()).toHaveAttribute("data-status", "completed");
+      await review.click();
+      await expect(button(page, "Add to draft")).toBeEnabled();
+      await button(page, "Back").click();
+      await send("Reorder plan");
+      await expect(page.locator(".plan li bdi").last()).toHaveText("Update map");
+      await review.click();
+      await expect(button(page, "Add to draft")).toBeDisabled();
+      await button(page, "Back").click();
+      await send("Replace plan");
+      await expect(page.getByText("Check the map")).toBeAttached();
+      await expect(step(1)).toHaveCount(0);
+      await message(page).fill("Current draft");
+      await page.locator('.composer input[type="file"]').setInputFiles({
+        name: "map.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Map"),
+      });
+      const file = (target: Page) => button(target, "Remove attachment, map.txt");
+      await expect(file(other)).toBeVisible();
+      await review.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText("Test routes", { exact: true })).toHaveCount(2);
+      await expect(button(page, "Add to draft")).toBeDisabled();
+      await dialog.getByRole("checkbox").check();
+      if (page === web) {
+        await button(page, "Add to draft").click();
+        const release = await held.promise;
+        await message(other).fill("Edited elsewhere");
+        await expect(page.locator("#prompt")).toHaveValue("Edited elsewhere");
+        release();
+        await expect(dialog.getByRole("alert")).toContainText("Check your draft");
+        await expect(dialog.getByText("Check the detour.")).toBeVisible();
+      }
+      await button(page, "Add to draft").click();
+      const draft =
+        (page === web ? "Edited elsewhere" : "Current draft") +
+        "\n\nPlan step 1\n> Test routes\nInclude the park.\n\nPlan step 3\n> Test routes\nCheck the detour.";
+      for (const viewer of [page, other]) {
+        await expect(message(viewer)).toHaveValue(draft);
+        await expect(file(viewer)).toBeVisible();
+      }
+      expect(await prompts()).toHaveLength(4);
+      await button(page, "Send message").click();
+      await expect.poll(async () => (await prompts()).length).toBe(5);
+      const blocks = (await prompts()).at(-1).params.prompt;
+      expect(blocks).toContainEqual(
+        expect.objectContaining({
+          type: "resource",
+          resource: expect.objectContaining({ text: "Map", mimeType: "text/plain" }),
+        }),
+      );
+      expect(blocks.map((b: { text?: string }) => b.text).join("")).toContain(
+        "Plan step 3\n> Test routes\nCheck the detour.",
+      );
+      await expect(review).toHaveCount(0);
+    },
+  );
+}

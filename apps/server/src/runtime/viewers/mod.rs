@@ -1,0 +1,66 @@
+pub(in crate::runtime) mod admin;
+pub(in crate::runtime) mod commands;
+pub(super) mod connection;
+pub(in crate::runtime) mod hosts;
+pub(in crate::runtime) mod phones;
+pub(in crate::runtime) mod push;
+mod resources;
+pub(in crate::runtime) mod snapshots;
+mod thread_commands;
+use super::{Arc, HashMap, mpsc, terminal};
+type PendingReply = std::pin::Pin<Box<dyn Future<Output = super::Result<super::Value>> + Send>>;
+pub(super) struct Viewer {
+    comparison: Option<PendingReply>,
+    remote: Option<PendingReply>,
+    pub(super) connection: Arc<()>,
+    pub(super) terminals: HashMap<String, terminal::Terminal>,
+    pub(super) logins: HashMap<String, terminal::Login>,
+    steering: Option<crate::agent::steering::Confirmation>,
+    pub(super) account: Option<terminal::PendingAccount>,
+    pub(super) output: mpsc::Sender<terminal::Frame>,
+    pub(super) selected: String,
+    pub(super) watching: Option<String>,
+    pub(super) visuals: Vec<String>,
+    pub(super) previous: snapshots::Previous,
+    pub(super) role: ViewerRole,
+}
+
+impl Viewer {
+    fn new(
+        role: ViewerRole,
+        output: mpsc::Sender<terminal::Frame>,
+        selected: String,
+        watching: Option<String>,
+    ) -> Self {
+        Self {
+            connection: Arc::new(()),
+            output,
+            terminals: HashMap::new(),
+            logins: HashMap::new(),
+            account: None,
+            steering: None,
+            comparison: None,
+            remote: None,
+            watching,
+            selected,
+            visuals: vec![],
+            previous: snapshots::Previous::default(),
+            role,
+        }
+    }
+}
+
+pub(super) enum ViewerRole {
+    Owner,
+    Local,
+    Phone(phones::Grant),
+}
+
+impl ViewerRole {
+    pub(super) fn phone(&self) -> Option<&phones::Grant> {
+        match self {
+            Self::Phone(grant) => Some(grant),
+            Self::Owner | Self::Local => None,
+        }
+    }
+}

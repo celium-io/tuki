@@ -1,0 +1,78 @@
+.prompt-queue[data-sending] {
+  width: fit-content;
+  max-width: 88%;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: var(--panel-radius) var(--panel-radius) 4px var(--panel-radius);
+  background: var(--hover);
+  font-size: inherit;
+}
+.prompt-queue[data-sending] .row span {
+  color: var(--fg);
+  flex: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.queue-toggle {
+  margin-bottom: 4px;
+}
+@media (pointer: coarse) {
+  .prompt-queue .row {
+    flex-wrap: wrap;
+  }
+  .prompt-queue .row > span {
+    min-width: 45%;
+  }
+  .prompt-queue .queue-edit textarea {
+    font-size: 16px;
+  }
+  .prompt-queue .soft-btn,
+  .prompt-queue .row .icon,
+  .queue-toggle {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+}
+.prompt-queue .row {
+  gap: 4px;
+}
+.prompt-queue .icon {
+  width: 26px;
+  height: 28px;
+  flex: none;
+}
+.prompt-queue .icon svg {
+  width: 15px;
+  height: 15px;
+}
+.queue-edit,
+.share-panel {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0;
+}
+.queue-edit textarea,
+.share-panel input,
+.share-panel select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+}
+.queue-edit textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+.queued-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 35%;
+}
+.share-panel .row {
+  flex-wrap: wrap;
+}

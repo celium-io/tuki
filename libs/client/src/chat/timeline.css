@@ -1,0 +1,237 @@
+.thread-timeline {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.thread-timeline :is(p, small, time, .time-meta) {
+  color: var(--muted);
+}
+.thread-timeline h3 {
+  margin: 16px 0 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.thread-timeline :is(strong, b, h3) {
+  font-weight: 600;
+  color: var(--fg);
+}
+.thread-timeline small {
+  display: block;
+  font-size: 11px;
+}
+.thread-timeline ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.thread-details .time-totals,
+.time-totals {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0 10px;
+  flex-wrap: wrap;
+}
+.time-totals div {
+  flex: 1;
+}
+.time-totals dt {
+  color: var(--muted);
+}
+.time-worked {
+  background: var(--accent);
+}
+.time-waited {
+  background: var(--orange);
+}
+.time-totals dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.time-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  gap: 1px;
+  border-radius: 4px;
+}
+[data-activity] {
+  background-color: var(--muted);
+}
+[data-activity="waitingForModel"] {
+  background-color: color-mix(in srgb, var(--muted) 65%, var(--accent));
+}
+[data-activity="thinking"],
+[data-activity="think"] {
+  background-color: var(--accent);
+}
+[data-activity="responding"] {
+  background-color: color-mix(in srgb, var(--accent) 60%, var(--fg));
+}
+[data-activity="other"],
+[data-activity="execute"] {
+  background-color: var(--lime);
+}
+[data-activity="edit"],
+[data-activity="delete"],
+[data-activity="move"] {
+  background-color: color-mix(in srgb, var(--lime) 65%, var(--orange));
+}
+[data-activity="search"],
+[data-activity="fetch"],
+[data-activity="read"] {
+  background-color: color-mix(in srgb, var(--lime) 65%, var(--muted));
+}
+[data-activity="childAgent"],
+[data-activity="background"] {
+  background-color: var(--fg);
+}
+[data-activity="approval"],
+[data-activity="question"] {
+  background-color: var(--orange);
+}
+.time-categories {
+  margin-top: 14px;
+  border-collapse: collapse;
+  width: 100%;
+  text-align: right;
+}
+.time-categories :is(td, th) {
+  padding: 5px 0 5px 8px;
+  font-weight: 450;
+}
+.time-categories :is(thead, td:last-child, td:nth-child(3)) {
+  color: var(--muted);
+}
+.time-categories th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.time-categories td {
+  white-space: nowrap;
+}
+.time-totals dt span,
+.time-categories [data-activity],
+.time-segments li > :first-child [data-activity] {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 2px;
+}
+.time-categories small {
+  margin-left: 15px;
+}
+.thread-timeline :is(summary, .time-flag, .time-segments li > :first-child) {
+  width: calc(100% + 12px);
+  margin-inline: -6px;
+  padding: 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+.thread-timeline :is(summary, button:enabled):hover {
+  background: var(--hover);
+}
+.time-flag svg {
+  color: var(--orange);
+}
+.time-flag span,
+.thread-timeline summary strong {
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.time-flag span {
+  color: var(--muted);
+}
+.thread-timeline summary {
+  cursor: pointer;
+  display: block;
+  list-style: none;
+  padding-block: 10px;
+  font-size: 13px;
+}
+.thread-timeline summary::-webkit-details-marker {
+  display: none;
+}
+.thread-timeline summary svg {
+  transition: transform 160ms ease-out;
+}
+.thread-timeline details[open] summary svg {
+  transform: rotate(90deg);
+}
+.thread-timeline details[open] .time-meta {
+  margin-top: 6px;
+}
+.thread-timeline summary .time-bar {
+  height: 5px;
+  margin-block: 8px;
+}
+.time-meta {
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.time-segments {
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+.time-segments li > :first-child {
+  display: grid;
+  grid-template-columns: 5em 8px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 7px;
+}
+.time-axis {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  margin-block: 10px 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.time-axis span:last-child {
+  text-align: right;
+}
+.time-segments ol {
+  position: relative;
+}
+.time-interval {
+  position: absolute;
+  min-width: 1px;
+  height: 11px;
+  border-radius: 2px;
+}
+.time-segments li:is(:hover, :focus-within) .time-interval {
+  outline: 1px solid var(--fg);
+  z-index: 1;
+}
+.time-segments li:hover > :first-child {
+  background: var(--hover);
+}
+.time-segments :is(li > :first-child > span:first-child, svg) {
+  color: var(--muted);
+}
+.time-segments svg {
+  width: 16px;
+  height: 16px;
+}
+@media (pointer: coarse), (max-width: 680px) {
+  .thread-timeline button {
+    min-height: 44px;
+  }
+}
+.transcript-row[data-timeline-entry] {
+  border-radius: 10px;
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  background: var(--soft-pink);
+}

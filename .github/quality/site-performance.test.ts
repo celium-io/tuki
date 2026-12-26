@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checkReports } from "./site-performance.ts";
+
+const url = "http://127.0.0.1:4321/";
+function report(mode = "mobile", kib = 55) {
+  return {
+    finalDisplayedUrl: url,
+    configSettings: { formFactor: mode },
+    categories: { performance: { score: 0.95 } },
+    audits: {
+      "largest-contentful-paint": { numericValue: 2000 },
+      "cumulative-layout-shift": { numericValue: 0.05 },
+      "total-blocking-time": { numericValue: 100 },
+      "total-byte-weight": { numericValue: kib * 1024 },
+      "network-requests": {
+        details: {
+          items: [
+            {
+              url: url + "_astro/workspace-" + (mode === "mobile" ? "chat" : "review") + ".webp",
+              statusCode: 200,
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+test("each metric uses the median of three valid runs and includes the boundary", () => {
+  type Fixture = ReturnType<typeof report>;
+  const check = (...runs: Fixture[]) => checkReports("website", "mobile", url, runs);
+  for (const [name, regress] of [
+    ["performance", (r) => (r.categories.performance.score = 0.94)],
+    ["largest-contentful-paint", (r) => r.audits["largest-contentful-paint"].numericValue++],
+    ["cumulative-layout-shift", (r) => (r.audits["cumulative-layout-shift"].numericValue += 0.001)],
+    ["total-blocking-time", (r) => r.audits["total-blocking-time"].numericValue++],
+    ["total-byte-weight", (r) => r.audits["total-byte-weight"].numericValue++],
+  ] satisfies [string, (r: Fixture) => void][]) {
+    const bad = report();
+    regress(bad);
+    check(report(), bad, report());
+    assert.throws(() => check(bad, report(), bad), new RegExp(name));
+  }
+  assert.throws(() => check(), /three/);
+  assert.throws(() => check(report(), report()), /three/);
+  for (const damage of [
+    (r) => Object.assign(r, { runtimeError: { message: "NO_FCP" } }),
+    (r) => (r.finalDisplayedUrl += "404"),
+    (r) => (r.configSettings.formFactor = "desktop"),
+    (r) => Object.assign(r.categories.performance, { score: null }),
+    (r) => (r.categories.performance.score = 100),
+    (r) => (r.audits["total-byte-weight"].numericValue = 0),
+    (r) => (r.audits["total-blocking-time"].numericValue = NaN),
+    (r) => Reflect.deleteProperty(r.audits, "largest-contentful-paint"),
+    (r) => (r.audits["network-requests"].details.items = []),
+  ] satisfies ((r: Fixture) => void)[]) {
+    const broken = report();
+    damage(broken);
+    assert.throws(() => check(report(), broken, report()));
+  }
+});
+
+test("each site and device has its own transfer ceiling", () => {
+  for (const [site, mode, kib] of [
+    ["docs", "mobile", 300],
+    ["docs", "desktop", 300],
+    ["website", "mobile", 55],
+    ["website", "desktop", 125],
+  ] as const) {
+    const run = (size: number) =>
+      checkReports(
+        site,
+        mode,
+        url,
+        Array.from({ length: 3 }, () => report(mode, size)),
+      );
+    run(kib);
+    assert.throws(() => run(kib + 1), /total-byte-weight/);
+  }
+});

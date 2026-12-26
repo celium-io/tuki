@@ -1,0 +1,32 @@
+# Tuki packaging
+
+Shared release steps for the desktop installers and the CLI archive.
+
+Each app assembles its own download. This library checks the build machine, compiles the release binaries and copies the bundled npm. It runs only when a package is built and never ships with Tuki.
+
+## Where it fits
+
+- **Depends on:** nothing inside Tuki. It builds the [server](../../apps/server/README.md) and [CLI](../../apps/cli/README.md) through Cargo.
+- **Used by:** the [desktop installer build](../../apps/desktop/packaging/build.ts) and the [CLI archive build](../../apps/cli/package.ts). The [Nightly workflow](../../.github/workflows/nightly.yml) runs both.
+
+## Common tasks
+
+Run these from the repository root. The library has no tasks of its own.
+
+| Command | What it does |
+| --- | --- |
+| `moon run cli:test-package` | Builds the CLI archive, extracts it and exercises it |
+| `moon run desktop:test-package` | Builds the installer and launches the packaged app |
+| `moon run packaging:lint packaging:format packaging:typecheck` | Checks the packaging scripts |
+
+## Rules and pitfalls
+
+- Build natively on Windows x64, macOS arm64 or Linux x64 with the pinned Node. When updating Node, change its version, the npm version and all three hashes in [index.ts](index.ts). Each hash is for the Node executable inside the official archive. Update the matching pins in the [Moon toolchain](../../.moon/toolchains.yml), [CI setup](../../.github/actions/setup-quality/action.yml), [Nightly workflow](../../.github/workflows/nightly.yml) and [desktop smoke test](../../apps/desktop/packaging/smoke.ts) in the same change.
+- Call it from an app's own directory, as Moon does. It finds the repository two levels above the working directory.
+- `release()` fails if a binary contains the repository or home directory path. On Windows it also fails if the binary needs the Visual C++ Redistributable. Fix the build flags and keep both checks.
+- Add a step here only when both downloads need it. Keep installer and archive details in the owning app.
+
+## Related docs
+
+- [Application boundaries](../../AGENTS.md#application-boundaries)
+- [Privacy review](../../AGENTS.md#privacy-review)

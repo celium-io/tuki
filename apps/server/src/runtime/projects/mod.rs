@@ -1,0 +1,414 @@
+//! A folder always scopes execution. Project membership only shares instructions
+//! and defaults. Scratch folders deliberately have no common project identity.
+pub(in crate::runtime) mod project_actions;
+pub(in crate::runtime) mod project_context;
+pub(in crate::runtime) mod resources;
+pub(crate) mod worktrees;
+use super::{
+    Arc, Data, Hub, LabFeature, PathBuf, PromoteScratch, RegisterFolder, Result, Store, Thread,
+    Value, agent_tools, json, uuid, workspace,
+};
+use crate::project::external_folder;
+use std::{fs, path::Path};
+use tuki_protocol::{ProjectFolder, ProjectFolderKind as Kind};
+
+fn home() -> Result<PathBuf> {
+    let path = crate::paths::get()
+        .managed
+        .clone()
+        .ok_or("Missing project home.")?;
+    if !path.is_absolute() {
+        return Err("Choose an absolute project home.".into());
+    }
+    Ok(path)
+}
+
+// Never let a symlink, junction, or a name from a backup redirect managed writes.
+fn directory(parts: &[&str], create: bool) -> Result<Option<PathBuf>> {
+    let home = home()?;
+    let mut dir = dunce::canonicalize(home.parent().ok_or("Invalid project home.")?)?;
+    if create
+        && dir
+            .ancestors()
+            .any(|p| p.join(".git").symlink_metadata().is_ok())
+    {
+        return Err("Keep the managed project home outside Git repositories.".into());
+    }
+    for part in std::iter::once(home.file_name().ok_or("Invalid project home.")?)
+        .chain(parts.iter().map(std::ffi::OsStr::new))
+    {
+        dir.push(part);
+        if create {
+            let builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            let builder = {
+                use std::os::unix::fs::DirBuilderExt as _;
+                let mut builder = builder;
+                builder.mode(0o700);
+                builder
+            };
+            if let Err(e) = builder.create(&dir)
+                && e.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(e.into());
+            }
+        }
+        let meta = match fs::symlink_metadata(&dir) {
+            Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            value => value?,
+        };
+        if !meta.is_dir() || dunce::canonicalize(&dir)? != dir {
+            return Err("Choose a project home without linked directories.".into());
+        }
+        if dir.join(".git").symlink_metadata().is_ok() {
+            return Err("Keep the managed project home outside Git repositories.".into());
+        }
+    }
+    Ok(Some(dir))
+}
+
+fn checked_id(id: &str) -> Result<&str> {
+    if id.len() > 80 || id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("Invalid project identity.".into());
+    }
+    Ok(id)
+}
+
+pub(super) fn library(create: bool) -> Result<PathBuf> {
+    Ok(directory(&["contexts"], create)?.unwrap_or(home()?.join("contexts")))
+}
+
+pub(super) fn existing_context_dir(id: &str) -> Result<Option<PathBuf>> {
+    directory(&["projects", checked_id(id)?, "context"], false)
+}
+
+pub(super) fn context_dir(id: &str) -> Result<PathBuf> {
+    directory(&["projects", checked_id(id)?, "context"], true)?
+        .ok_or_else(|| "Missing context folder.".into())
+}
+
+pub(super) fn worktrees_dir(id: &str) -> Result<PathBuf> {
+    directory(&["worktrees", checked_id(id)?], true)?
+        .ok_or_else(|| "Missing worktree folder.".into())
+}
+
+fn new_id(name: &str) -> Result<(String, String)> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
+        return Err("Enter a single-line project name of up to 120 characters.".into());
+    }
+    let slug = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase();
+    let slug = if slug.is_empty() {
+        "project"
+    } else {
+        &slug[..slug.len().min(24)]
+    };
+    Ok((
+        format!(
+            "{slug}-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..16]
+        ),
+        name.into(),
+    ))
+}
+
+fn writable_folder(parts: &[&str]) -> Result<String> {
+    let parent = directory(&parts[..parts.len() - 1], true)?.ok_or("Missing project home.")?;
+    let folder = parent.join(parts.last().unwrap());
+    fs::create_dir(&folder)?;
+    Ok(folder.to_str().ok_or("Invalid folder path.")?.to_owned())
+}
+
+/// An empty folder for hidden prompt suggestion sessions. It never holds a project.
+pub(super) async fn suggestions_folder() -> Result<PathBuf> {
+    tokio::task::spawn_blocking(|| {
+        directory(&["suggestions"], true)?.ok_or_else(|| "Missing project home.".into())
+    })
+    .await?
+}
+
+pub(super) async fn scratch_folder() -> Result<ProjectFolder> {
+    tokio::task::spawn_blocking(|| {
+        Ok(ProjectFolder {
+            name: "No Project".into(),
+            id: None,
+            primary: false,
+            kind: Kind::Scratch,
+            root: writable_folder(&["scratch", &uuid()])?,
+        })
+    })
+    .await?
+}
+
+pub(super) async fn managed_folder(name: &str, git: bool) -> Result<ProjectFolder> {
+    let (id, name) = new_id(name)?;
+    let folder = tokio::task::spawn_blocking(move || -> Result<ProjectFolder> {
+        context_dir(&id)?;
+        let root = writable_folder(&["projects", &id, "files"])?;
+        Ok(ProjectFolder {
+            id: Some(id),
+            name,
+            root,
+            primary: true,
+            kind: Kind::Managed,
+        })
+    })
+    .await??;
+    if git {
+        workspace::git(Path::new(&folder.root), &["init", "-q", "-b", "main"]).await?;
+    }
+    Ok(folder)
+}
+
+pub(super) async fn external_path(root: &str) -> Result<PathBuf> {
+    let path = PathBuf::from(root);
+    if !path.is_absolute() || !tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_dir()) {
+        return Err("Choose an existing absolute directory.".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        let real = dunce::canonicalize(path)?;
+        if let Some(home) = directory(&[], false)?
+            && real.starts_with(&home)
+        {
+            return Err("Choose a folder outside Tuki's managed home.".into());
+        }
+        Ok(real)
+    })
+    .await?
+}
+
+impl Data {
+    pub(super) fn folder(&self, root: &str) -> Option<&ProjectFolder> {
+        self.folders.iter().find(|f| f.root == root)
+    }
+
+    pub(super) fn is_scratch(&self, root: &str) -> bool {
+        self.folder(root).is_some_and(|f| f.kind == Kind::Scratch)
+    }
+
+    pub(super) fn check_project(&self, root: &str) -> Result<()> {
+        self.check(root)?;
+        if self.is_scratch(root) {
+            return Err("Turn this conversation into a project first.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn primary_folder(&self, root: &str) -> Option<&ProjectFolder> {
+        self.project_by_id(self.folder(root)?.id.as_deref()?)
+    }
+
+    pub(super) fn project_by_id(&self, id: &str) -> Option<&ProjectFolder> {
+        self.folders
+            .iter()
+            .find(|f| f.primary && f.id.as_deref() == Some(id))
+    }
+
+    pub(super) fn default_provider<'a>(&'a self, root: &str, prefs: &'a Value) -> &'a str {
+        let preferred = prefs["overrides"][root]
+            .as_str()
+            .or_else(|| prefs["overrides"][&self.primary_folder(root)?.root].as_str())
+            .or_else(|| prefs["provider"].as_str())
+            .unwrap_or("claude");
+        if agent_tools::validate_provider(self, preferred).is_ok() {
+            return preferred;
+        }
+        // Resolve only implicit choices for new threads. Existing conversations
+        // retain their provider even if its installation is currently disabled.
+        let mut enabled = self.configured.iter().copied().chain(
+            self.agents
+                .as_object()
+                .into_iter()
+                .flat_map(|a| a.keys())
+                .map(String::as_str)
+                .filter(|id| {
+                    !self.configured.contains(id)
+                        && agent_tools::validate_provider(self, id).is_ok()
+                }),
+        );
+        let Some(first) = enabled.next() else {
+            return preferred;
+        };
+        if enabled.next().is_none() {
+            return first;
+        }
+        // A paired browser cannot change agents. Reuse this project's most
+        // recent available choice before falling back to the first enabled one.
+        self.visible_threads()
+            .filter(|t| {
+                t.meta.workspace == root
+                    && agent_tools::validate_provider(self, &t.meta.provider).is_ok()
+            })
+            .max_by_key(|t| (t.meta.fields["updated"].as_u64(), &t.meta.provider))
+            .map_or(first, |t| &t.meta.provider)
+    }
+
+    pub(super) fn register_worktree(&mut self, root: &str, project_id: &str) {
+        if self.folder(root).is_none() {
+            let main = self
+                .project_by_id(project_id)
+                .expect("The source project was checked before binding the checkout");
+            self.folders.push(ProjectFolder {
+                root: root.to_owned(),
+                kind: Kind::Worktree,
+                primary: false,
+                ..main.clone()
+            });
+        }
+    }
+
+    async fn register(
+        &mut self,
+        store: &Store,
+        folder: ProjectFolder,
+        thread: Option<Thread>,
+    ) -> Result<()> {
+        self.check_removal(&folder.root)?;
+        store
+            .run(RegisterFolder {
+                folder: folder.clone(),
+                thread: thread.as_ref().map(|t| json!(t.meta)),
+            })
+            .await?;
+        self.publish_folder(folder, thread);
+        Ok(())
+    }
+
+    pub(super) fn publish_folder(&mut self, folder: ProjectFolder, thread: Option<Thread>) {
+        self.projects.push(folder.root.clone());
+        self.folders.push(folder);
+        if let Some(t) = thread {
+            self.threads.insert(t.id(), t);
+        }
+    }
+
+    pub(super) async fn register_external(&mut self, store: &Store, root: String) -> Result<()> {
+        self.register(store, external_folder(root), None).await
+    }
+
+    pub(super) async fn register_conversation(
+        &mut self,
+        store: &Store,
+        folder: ProjectFolder,
+        provider: Option<String>,
+        draft: String,
+    ) -> Result<String> {
+        let t = self.compose_thread(folder.root.clone(), provider, json!({"draft":draft}))?;
+        let id = t.id();
+        self.register(store, folder, Some(t)).await?;
+        Ok(id)
+    }
+
+    pub(super) async fn open_folder(
+        &mut self,
+        store: &Store,
+        folder: ProjectFolder,
+        provider: Option<String>,
+    ) -> Result<String> {
+        if let Some(id) = &provider {
+            agent_tools::validate_provider(self, id)?;
+        }
+        if self.folder(&folder.root).is_some() {
+            if self.is_scratch(&folder.root) {
+                return Err("Turn this conversation into a project first.".into());
+            }
+            return self.create(store, folder.root, provider, json!({})).await;
+        }
+        self.register_conversation(store, folder, provider, String::new())
+            .await
+    }
+}
+
+impl Hub {
+    pub(super) async fn link_folder(
+        &self,
+        selected: &str,
+        thread: &str,
+        project: &str,
+        root: String,
+    ) -> Result<()> {
+        let roots = {
+            let data = self.data.lock().await;
+            data.require_lab(LabFeature::Contexts)?;
+            data.projects.clone()
+        };
+        let real = external_path(&root).await?;
+        let (registered, duplicate) = tokio::task::spawn_blocking(move || {
+            let duplicate = roots
+                .iter()
+                .any(|p| dunce::canonicalize(p).is_ok_and(|s| s == real));
+            (roots, duplicate)
+        })
+        .await?;
+        let mut d = self.data.lock().await;
+        d.require_lab(LabFeature::Contexts)?;
+        let source = d.project_owner(thread)?;
+        let parent = d
+            .folder(source)
+            .filter(|f| selected == thread && f.id.as_deref() == Some(project))
+            .ok_or("Select this project's conversation first.")?;
+        if d.projects != registered {
+            return Err("Open folders changed. Choose the folder again.".into());
+        }
+        if duplicate || d.folder(&root).is_some() {
+            return Err("This folder is already open in a project.".into());
+        }
+        let folder = ProjectFolder {
+            root,
+            kind: Kind::Linked,
+            primary: false,
+            ..parent.clone()
+        };
+        d.register(&self.store, folder, None).await
+    }
+
+    pub(super) async fn promote_scratch(
+        &self,
+        selected: &str,
+        connection: &Arc<()>,
+        thread: &str,
+        name: &str,
+    ) -> Result<()> {
+        let (id, name) = new_id(name)?;
+        let mut d = self.data.lock().await;
+        let root = d.project_owner(thread)?.to_owned();
+        if selected != thread || !d.is_scratch(&root) {
+            return Err("Select a No Project conversation first.".into());
+        }
+        if d.threads
+            .values()
+            .any(|t| t.meta.workspace == root && t.busy_including_scheduled_work())
+        {
+            return Err("Wait for conversations using this folder to finish.".into());
+        }
+        let folder = ProjectFolder {
+            id: Some(id),
+            name,
+            root: root.clone(),
+            primary: true,
+            kind: Kind::Managed,
+        };
+        d.thread(thread)?
+            .retain_composer(&self.store, connection)
+            .await?;
+        self.store
+            .run(PromoteScratch {
+                folder: folder.clone(),
+            })
+            .await?;
+        for t in d.threads.values_mut().filter(|t| t.meta.workspace == root) {
+            t.disconnect();
+        }
+        *d.folders
+            .iter_mut()
+            .find(|f| f.root == root)
+            .expect("checked scratch folder") = folder;
+        Ok(())
+    }
+}

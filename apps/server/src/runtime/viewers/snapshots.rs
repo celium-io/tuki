@@ -1,0 +1,642 @@
+//! One snapshot per connection, then replacements for changed sections.
+//! Phones initially receive only the end of each selected or watched transcript.
+//! Transcript revisions survive coalesced notifications and position reuse.
+use crate::runtime::{
+    Arc, Composer, Data, HashMap, Hub, LabFeature, Result, Thread, Value, Viewer, delegation, json,
+    phones,
+};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use tuki_protocol::{ChatPatch, EntryPatch, ProjectFolder, ScheduledTask, WorkspacePatch};
+
+impl Data {
+    pub(in crate::runtime) fn visible_projects(
+        &self,
+        selected: &str,
+    ) -> (Vec<&String>, Vec<&tuki_protocol::ProjectFolder>) {
+        let hidden: std::collections::HashSet<_> = self
+            .threads
+            .values()
+            .filter(|t| t.meta.id != selected)
+            .filter_map(|t| t.pending_folder.as_ref().map(|f| &f.root))
+            .collect();
+        (
+            self.projects
+                .iter()
+                .filter(|p| !hidden.contains(p))
+                .collect(),
+            self.folders
+                .iter()
+                .filter(|f| !hidden.contains(&f.root))
+                .collect(),
+        )
+    }
+}
+
+#[derive(Default)]
+pub(in crate::runtime) struct Previous {
+    main: Transcript,
+    side: Transcript,
+    resource_revision: Option<String>,
+    task_signal: Option<u64>,
+    hosts: Option<super::hosts::Sent>,
+    projects: Option<Vec<String>>,
+    folders: Option<Vec<ProjectFolder>>,
+    schedules: Option<Vec<ScheduledTask>>,
+    agents: Option<Value>,
+    preferences: Option<Value>,
+    model_previews: Option<Value>,
+    threads: HashMap<String, Value>,
+    workflow_revisions: Option<Vec<String>>,
+    model_generation: u64,
+}
+#[derive(Default)]
+struct Transcript {
+    // Parent link row to last known child receipt row, never cached content.
+    links: std::collections::BTreeMap<usize, Option<usize>>,
+    selected: String,
+    chat: Value,
+    start: usize,
+    entries: Vec<Option<(i64, u64)>>,
+    transcript_revision: u64,
+    outbox: Option<u64>,
+}
+
+const HISTORY_PAGE: usize = 100;
+
+impl Previous {
+    pub(in crate::runtime) fn load_history(
+        &mut self,
+        id: &str,
+        before: usize,
+        all: bool,
+    ) -> Result<()> {
+        let transcript = [&mut self.main, &mut self.side]
+            .into_iter()
+            .find(|page| page.selected == id && before > 0 && before == page.start)
+            .ok_or("History changed. Open the conversation again.")?;
+        transcript.prepend(if all {
+            0
+        } else {
+            before.saturating_sub(HISTORY_PAGE)
+        });
+        Ok(())
+    }
+
+    // The editor applied the draft optimistically. A submit can clear it before
+    // the next broadcast, leaving the server summary equal to its previous value.
+    pub(in crate::runtime) fn invalidate_draft(&mut self, id: &str) {
+        // Keep membership so a concurrent deletion still emits a tombstone.
+        if let Some(summary) = self.threads.get_mut(id) {
+            *summary = Value::Null;
+        }
+    }
+}
+
+fn changed<T: Clone + PartialEq>(previous: &mut Option<T>, next: T) -> Option<T> {
+    if previous.as_ref() == Some(&next) {
+        return None;
+    }
+    *previous = Some(next.clone());
+    Some(next)
+}
+
+impl Hub {
+    pub(in crate::runtime) async fn view(
+        self: &Arc<Self>,
+        v: &mut Viewer,
+    ) -> WorkspacePatch<Value> {
+        let mut d = self.data.lock().await;
+        let old = &v.previous.main.selected;
+        if old != &v.selected {
+            if d.threads
+                .get(old)
+                .and_then(|t| t.composer.as_ref())
+                .is_some_and(|c| c.owned_by(&Arc::downgrade(&v.connection)))
+            {
+                d.discard_composer(old);
+            }
+            if let Some(owner) = d
+                .threads
+                .get_mut(&v.selected)
+                .and_then(|t| t.composer.as_mut())
+            {
+                if let Composer::Owned(previous) = owner
+                    && previous.upgrade().is_none()
+                {
+                    *previous = Arc::downgrade(&v.connection);
+                } else if !owner.owned_by(&Arc::downgrade(&v.connection)) {
+                    v.selected = d.latest(None).unwrap_or_default();
+                }
+            }
+        }
+        if !d.threads.contains_key(&v.selected) {
+            v.selected = d.latest(None).unwrap_or_default();
+        }
+        let Some(t) = d.threads.get(&v.selected) else {
+            return WorkspacePatch::default();
+        };
+        let prev = &mut v.previous;
+        let phone = v.role.phone().is_some();
+        let workspace = v.role.phone().is_some_and(phones::Grant::workspace);
+        let (projects, folders) = d.visible_projects(&v.selected);
+        let mut view = WorkspacePatch {
+            projects: changed(&mut prev.projects, projects.into_iter().cloned().collect()),
+            project_folders: changed(&mut prev.folders, folders.into_iter().cloned().collect()),
+            agents: changed(&mut prev.agents, d.installed()),
+            hosts: if v.role.phone().is_some_and(|grant| grant.host.is_some()) {
+                None
+            } else {
+                self.hosts_view(&mut prev.hosts)
+            },
+            ..Default::default()
+        };
+        if !phone {
+            view.resource_revision =
+                changed(&mut prev.resource_revision, d.resource_revision.clone());
+            if prev.model_generation != d.models.generation
+                || prev
+                    .model_previews
+                    .as_ref()
+                    .is_none_or(|models| models["workspace"] != t.meta.workspace)
+            {
+                view.model_previews = changed(
+                    &mut prev.model_previews,
+                    d.model_previews(&t.meta.workspace),
+                );
+                prev.model_generation = d.models.generation;
+            }
+            let schedules = if d.lab_enabled(LabFeature::ScheduledTasks) {
+                d.schedules.values().cloned().collect()
+            } else {
+                vec![]
+            };
+            view.schedules = changed(&mut prev.schedules, schedules);
+            // Avoid serializing templates and checkpoint history on every streamed token.
+            let enabled = d.lab_enabled(LabFeature::Workflows);
+            let workflows = d.workflows.values().filter(|_| enabled);
+            let revisions = workflows.clone().map(|w| w.revision.clone()).collect();
+            if prev.workflow_revisions.as_ref() != Some(&revisions) {
+                view.workflows = Some(workflows.cloned().collect());
+                prev.workflow_revisions = Some(revisions);
+            }
+        }
+        // Explicit host commands last for the connection. Saved installations can change.
+        if prev.main.selected.is_empty() {
+            view.remote_access = v.role.phone().map(phones::Grant::access);
+            view.builtin_providers = Some(d.configured.iter().map(|id| id.to_string()).collect());
+        }
+        let mut preferences = d.preferences.clone();
+        if phone {
+            phones::filter_preferences(&mut preferences);
+        } else {
+            preferences
+                .as_object_mut()
+                .unwrap()
+                .remove("projectActions");
+        }
+        view.preferences = changed(&mut prev.preferences, preferences);
+        let mut updates = std::collections::BTreeMap::new();
+        let mut task_signal = DefaultHasher::new();
+        for (id, thread) in &d.threads {
+            if thread.composer.is_some() && id != &v.selected {
+                continue;
+            }
+            let meta = &thread.meta;
+            let mut summary = meta.fields.clone();
+            summary["id"] = json!(meta.id);
+            summary["workspace"] = json!(meta.workspace);
+            summary["provider"] = json!(meta.provider);
+            summary["draft"] = json!(meta.draft);
+            if thread.outbox.plan_revision != 0 {
+                summary["planRevision"] = json!(thread.outbox.plan_revision);
+            }
+            if !meta.draft_files.is_empty() {
+                summary["draftFiles"] = json!(meta.draft_files);
+            }
+            if id != &v.selected && v.watching.as_ref() != Some(id) {
+                summary.as_object_mut().unwrap().remove("quotaPause");
+            } else if summary["quotaPause"].is_object() {
+                summary["quotaPause"]["blocked"] = json!(thread.quota_blocked());
+                if !phone {
+                    let now = crate::runtime::now();
+                    let limits: Vec<_> = d
+                        .threads
+                        .values()
+                        .filter_map(|other| {
+                            let pause = &other.meta.fields["quotaPause"];
+                            if other.meta.workspace != thread.meta.workspace
+                                || pause["resetAt"].as_u64()? <= now
+                            {
+                                return None;
+                            }
+                            Some((&other.meta.provider, pause["source"]["id"].as_str()?))
+                        })
+                        .collect();
+                    summary["quotaPause"]["limited"] = json!(limits);
+                }
+                summary["quotaPause"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("contextPosition");
+            }
+            if phone {
+                phones::filter_thread(&mut summary);
+            }
+            if thread.composer.is_some() {
+                summary["transient"] = json!(true);
+            }
+            summary.as_object_mut().unwrap().remove("sideContext");
+            if summary["sideChat"] == true {
+                summary["hasAnswer"] = json!(
+                    thread
+                        .entries
+                        .iter()
+                        .rev()
+                        .any(|e| e.fields["type"] == "agent")
+                );
+            }
+            summary["busy"] = json!(thread.busy_including_scheduled_work());
+            summary["waiting"] = json!(thread.needs_attention(phone));
+            // Invalidate only. Never scan task history on typing or streaming.
+            // The actual edit revision is checked separately for the project.
+            if !phone {
+                if thread.meta.fields["archived"] == true {
+                    id.hash(&mut task_signal);
+                }
+                if thread.busy() || !thread.meta.work.is_empty() {
+                    id.hash(&mut task_signal);
+                    thread.turn.hash(&mut task_signal);
+                    thread.profile.activity_label().hash(&mut task_signal);
+                    (summary["busy"] == true).hash(&mut task_signal);
+                    (summary["waiting"] == true).hash(&mut task_signal);
+                }
+                if let Some(revision) = &thread.task_revision {
+                    revision.hash(&mut task_signal);
+                    thread.meta.fields["title"].as_str().hash(&mut task_signal);
+                    thread.meta.workspace.hash(&mut task_signal);
+                    if thread.has_active_task() {
+                        std::mem::discriminant(&thread.chat.status).hash(&mut task_signal);
+                        (summary["waiting"] == true).hash(&mut task_signal);
+                    }
+                }
+            }
+            if !phone || workspace {
+                summary["organizationRevision"] = json!(thread.organization_revision);
+            }
+            if !workspace && let Some(marker) = &thread.completed_turn {
+                summary["completedTurn"] = json!(marker);
+            }
+            if prev.threads.get(id) != Some(&summary) {
+                prev.threads.insert(id.clone(), summary.clone());
+                updates.insert(id.clone(), Some(summary));
+            }
+        }
+        prev.threads.retain(|id, _| {
+            if d.threads
+                .get(id)
+                .is_some_and(|t| t.composer.is_none() || id == &v.selected)
+            {
+                return true;
+            }
+            updates.insert(id.clone(), None);
+            false
+        });
+        if !phone
+            && (changed(&mut prev.task_signal, task_signal.finish()).is_some()
+                || view.project_folders.is_some())
+        {
+            view.task_graph_revision = Some(crate::runtime::uuid());
+        }
+        if !updates.is_empty() {
+            view.threads = Some(updates);
+        }
+        view.main = prev.main.patch(&d, t, true, phone);
+        if let Some(side) = v.watching.as_ref().and_then(|id| d.threads.get(id))
+            && side.composer.is_none()
+            && side.meta.id != v.selected
+            && side.meta.fields["archived"] != true
+        {
+            view.side = Some(prev.side.patch(&d, side, false, phone));
+        } else {
+            v.watching = None;
+            prev.side = Transcript::default();
+        }
+        let open: Vec<_> = std::iter::once(&v.selected)
+            .chain(&v.watching)
+            .cloned()
+            .collect();
+        d.predictions.viewing(&v.connection, open.clone());
+        for id in &open {
+            self.predict(&mut d, id);
+        }
+        view
+    }
+}
+
+impl Transcript {
+    fn prepend(&mut self, start: usize) {
+        // Preserve revision tracking for the rows already on the device.
+        self.entries
+            .splice(0..0, std::iter::repeat_n(None, self.start - start));
+        self.start = start;
+    }
+
+    fn patch(&mut self, d: &Data, t: &Thread, selected: bool, phone: bool) -> ChatPatch<Value> {
+        let mut view = ChatPatch {
+            selected: t.meta.id.clone(),
+            ..Default::default()
+        };
+        let reset = self.selected != t.meta.id;
+        let latest = if phone {
+            t.entries.len().saturating_sub(HISTORY_PAGE)
+        } else {
+            0
+        };
+        if reset {
+            self.links.clear();
+            self.entries.clear();
+            self.start = latest;
+            self.selected.clone_from(&t.meta.id);
+            self.outbox = None;
+        } else if latest < self.start {
+            // A rewind can remove the entire visible page.
+            self.prepend(latest);
+        }
+        let mut chat = json!(t.chat);
+        if let Some(turn) = t.steering_turn() {
+            chat["steeringTurn"] = json!(turn);
+        }
+        // Selection can span session startup and the subsequent settings RPC.
+        if let Some(requested) = &t.requested_model {
+            chat["pendingModel"] = json!(requested);
+        }
+        if t.applying_model() {
+            chat["applyingModel"] = json!(true);
+        }
+        if let Some(id) = t.suggested_draft_id() {
+            chat["suggestedDraftId"] = json!(id);
+        }
+        if selected && !phone {
+            if let Some(pending) = &t.chat.pending_workspace_tools {
+                chat["pendingWorkspaceTools"] = json!(pending);
+            }
+            if let Some((id, owner, message, _)) = t.interrupted_task()
+                && d.task_target(owner, &t.meta.id).is_ok()
+                && delegation::check_target(t, owner).is_ok()
+                && d.check_capacity(owner, 1).is_ok()
+                && !t.busy()
+                && t.outbox.queue.is_empty()
+                && !t.chat.paused
+            {
+                chat["interruptedTask"] = json!({"taskId":id,"message":message});
+            }
+            if let Some(pending) = &t.github_approval {
+                chat["githubRequest"] = json!(pending.request);
+            }
+            if let Some(request) = t.secret.as_ref().and_then(|s| s.pending()) {
+                chat["secretRequest"] = json!(request);
+            }
+        } else {
+            chat.as_object_mut()
+                .expect("chat is an object")
+                .remove("workspaceTools");
+        }
+        chat["canHandoff"] =
+            json!(!phone && t.can_handoff() && !d.has_running_children(&t.meta.id));
+        if phone {
+            phones::filter_chat(&mut chat);
+        } else if let Some(account) = d
+            .accounts
+            .get(&(t.meta.provider.clone(), t.meta.workspace.clone()))
+        {
+            chat["accountState"] = account["state"].clone();
+            chat["quota"] = account["quota"].clone();
+        }
+        if self.outbox != Some(t.outbox_revision) {
+            let mut outbox = json!(t.outbox);
+            if let Some(queue) = outbox["queue"].as_array_mut() {
+                for item in queue {
+                    item.as_object_mut().unwrap().remove("queuedAt");
+                }
+            }
+            if t.outbox
+                .queue
+                .front()
+                .is_some_and(|item| t.owns_active_task(&item.id))
+            {
+                outbox["queue"][0]["delegated"] = json!(true);
+            }
+            view.outbox = Some(outbox);
+            self.outbox = Some(t.outbox_revision);
+        }
+        self.patch_rows(t, reset, phone, &mut view);
+        if selected && !phone && !self.links.is_empty() {
+            let mut tasks = self
+                .links
+                .iter_mut()
+                .rev()
+                .take(32)
+                .filter_map(|(&i, hint)| {
+                    let link = &t.entries[i].fields;
+                    let mut summary = tuki_protocol::DelegatedTaskSummary {
+                        task_id: link["taskId"].as_str()?.to_owned(),
+                        child_id: link["childId"].as_str()?.to_owned(),
+                        title: link["title"].as_str()?.to_owned(),
+                        group_id: link["groupId"].as_str().map(str::to_owned),
+                        status: tuki_protocol::DelegatedTaskStatus::Unavailable,
+                        model: None,
+                        preview: None,
+                    };
+                    if let Ok(child) = d.task_target(&t.meta.id, &summary.child_id) {
+                        child.describe_task(&t.meta.id, &mut summary, hint);
+                    }
+                    Some(summary)
+                })
+                .collect::<Vec<_>>();
+            tasks.reverse();
+            chat["delegatedTasks"] = json!(tasks);
+        }
+        if reset || self.chat != chat {
+            self.chat = chat.clone();
+            view.chat = Some(chat);
+        }
+        view
+    }
+
+    fn patch_rows(&mut self, t: &Thread, reset: bool, phone: bool, view: &mut ChatPatch<Value>) {
+        let rows = &t.entries[self.start..];
+        let old_len = self.entries.len();
+        if !reset
+            && old_len == rows.len()
+            && self.transcript_revision == t.transcript_revision
+            && self.entries.first() != Some(&None)
+        {
+            return;
+        }
+        self.transcript_revision = t.transcript_revision;
+        let mut changed = vec![];
+        for (i, e) in rows.iter().enumerate() {
+            let version = Some((e.position, e.revision));
+            if self.entries.get(i) == Some(&version) {
+                continue;
+            }
+            let mut row = json!(e);
+            if let Some(version) = e.plan_version() {
+                row["planVersion"] = Value::String(version);
+            }
+            if let Some(run) = row.get_mut("delegatedRun").and_then(Value::as_object_mut) {
+                run.remove("blockers");
+            }
+            changed.push((i, row));
+            if !phone {
+                if e.fields["type"] == "delegation" && e.fields["taskId"].is_string() {
+                    self.links.insert(i, None);
+                } else {
+                    self.links.remove(&i);
+                }
+            }
+            if i < old_len {
+                self.entries[i] = version;
+            } else {
+                self.entries.push(version);
+            }
+        }
+        self.entries.truncate(rows.len());
+        if old_len > rows.len() {
+            self.links.split_off(&rows.len());
+        }
+        if reset || old_len != rows.len() || !changed.is_empty() {
+            view.entries = Some(EntryPatch {
+                start: phone.then_some(self.start),
+                length: rows.len(),
+                changed,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receipt_hints_follow_moves_and_never_reveal_a_replacement() {
+        let mut state = Data::default();
+        state.projects.push("sample".into());
+        let thread = |id: &str, entries| {
+            Thread::new(
+                json!({"id":id,"provider":"example","workspace":"sample"}),
+                entries,
+                Value::Null,
+            )
+            .unwrap()
+        };
+        state.threads.insert("parent".into(), thread("parent", vec![json!({
+            "position":0,"type":"delegation","taskId":"child:1","childId":"child","title":"Review"
+        })]));
+        let receipt = |position: usize, id: &str, owner: &str, text: &str| {
+            json!({
+                "position":position,"type":"agent","text":text,
+                "delegatedRun":{"id":id,"owner":owner,"state":"completed"}
+            })
+        };
+        let mut rows = vec![receipt(0, "child:1", "parent", "First")];
+        rows.extend((1..10_000).map(|i| json!({"position":i,"type":"agent","text":"Later"})));
+        state.threads.insert("child".into(), thread("child", rows));
+        let mut viewer = Transcript::default();
+        let patch = |viewer: &mut Transcript, state: &Data| {
+            json!(viewer.patch(state, &state.threads["parent"], true, false))
+        };
+        assert_eq!(
+            patch(&mut viewer, &state)["chat"]["delegatedTasks"][0]["preview"],
+            "First"
+        );
+        assert_eq!(viewer.links[&0], Some(0));
+        assert_eq!(patch(&mut viewer, &state), json!({"selected":"parent"}));
+        state.threads.insert(
+            "child".into(),
+            thread(
+                "child",
+                vec![
+                    receipt(0, "child:2", "parent", "Different task"),
+                    receipt(1, "child:1", "parent", "Moved"),
+                ],
+            ),
+        );
+        assert_eq!(
+            patch(&mut viewer, &state)["chat"]["delegatedTasks"][0]["preview"],
+            "Moved"
+        );
+        assert_eq!(viewer.links[&0], Some(1));
+        state.threads.insert(
+            "child".into(),
+            thread(
+                "child",
+                vec![
+                    receipt(0, "child:2", "parent", "Different task"),
+                    receipt(1, "child:1", "other", "Different owner"),
+                ],
+            ),
+        );
+        let hidden = &patch(&mut viewer, &state)["chat"]["delegatedTasks"][0];
+        assert_eq!(hidden["status"], "unavailable");
+        assert!(hidden.get("preview").is_none());
+    }
+
+    #[test]
+    fn recent_task_links_clear_after_rewind_and_stay_out_of_paired_snapshots() {
+        let state = Data::default();
+        let mut parent = Thread::new(
+            json!({"id":"parent","provider":"example","workspace":"sample"}),
+            (0..35).map(|position| json!({
+                "position":position,"type":"delegation","taskId":format!("child:{position}"),
+                "childId":"child","title":"Review"
+            })).collect(),
+            Value::Null,
+        ).unwrap();
+        let mut viewer = Transcript::default();
+        let mut phone = Transcript::default();
+        let initial = json!(viewer.patch(&state, &parent, true, false));
+        let tasks = initial["chat"]["delegatedTasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 32);
+        assert_eq!(tasks[0]["taskId"], "child:3");
+        assert_eq!(tasks[31]["status"], "unavailable");
+        let paired = json!(phone.patch(&state, &parent, true, true));
+        assert!(paired["chat"].get("delegatedTasks").is_none());
+        assert_eq!(
+            json!(viewer.patch(&state, &parent, true, false)),
+            json!({"selected":"parent"})
+        );
+        parent.entries.clear();
+        parent.transcript_revision += 1;
+        let cleared = json!(viewer.patch(&state, &parent, true, false));
+        assert!(cleared["chat"].is_object());
+        assert!(cleared["chat"].get("delegatedTasks").is_none());
+    }
+
+    #[test]
+    fn rewinding_past_the_phone_window_replaces_rows_and_clears_hidden_history() {
+        let state = Data::default();
+        let mut thread = Thread::new(
+            json!({"id":"parent","provider":"example","workspace":"sample"}),
+            (0..260)
+                .map(|position| json!({"position":position, "type":if position == 0 {"user"} else {"agent"}}))
+                .collect(),
+            Value::Null,
+        ).unwrap();
+        let mut viewer = Previous::default();
+        let initial = json!(viewer.main.patch(&state, &thread, true, true));
+        assert_eq!(initial["entries"]["start"], 160);
+        viewer.load_history("parent", 160, false).unwrap();
+        thread.entries.truncate(2);
+        thread.transcript_revision += 1;
+        let patch = json!(viewer.main.patch(&state, &thread, true, true));
+        assert_eq!(patch["entries"]["start"], 0);
+        assert_eq!(patch["entries"]["length"], 2);
+        assert_eq!(patch["entries"]["changed"][0][1]["position"], 0);
+        assert_eq!(patch["entries"]["changed"][1][1]["position"], 1);
+        assert!(viewer.load_history("parent", 60, true).is_err());
+        let repeated = json!(viewer.main.patch(&state, &thread, true, true));
+        assert_eq!(repeated, json!({"selected":"parent"}));
+    }
+}

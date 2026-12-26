@@ -1,0 +1,564 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import {
+  ArrowDown,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CornerDownRight,
+  Folder,
+  Inbox,
+  LoaderCircle,
+} from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { preparing, startingFirstSend } from "../model/state";
+import { groupCommands } from "../model/transcript";
+import { TerminalPanel } from "../workspace";
+import type { ActionTab } from "../projects/ProjectActions";
+import { useThreadSearch } from "../chat/FindInThread";
+import type { TranscriptJump } from "../chat/Timeline";
+import { Composer } from "../chat/Composer";
+import { useReadingAttachments } from "../chat/PromptAttachments";
+import { SecretPrompt } from "../chat/SecretPrompt";
+import { Message } from "../chat/Message";
+import { usePlanReview } from "../chat/PlanReview";
+import type { Step } from "../chat/planComments";
+import type { Thread } from "../chat/history";
+import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
+import { progressText, useFolder } from "../chat/state";
+import { ParrotScene } from "../parrot/ParrotScene";
+import { useProjectIcon, useProjectLabel } from "../preferences/store";
+import { useHost } from "../host/host";
+import { focusPrompt } from "./focusPrompt";
+
+interface ChatProps {
+  visible?: boolean;
+  onAgents?: () => void;
+  thread: Thread;
+  chat: Conversation;
+  onFile?: (path?: string) => void;
+  closeSearch?: () => void;
+  jump?: TranscriptJump;
+  onJumped?: () => void;
+  secondary?: boolean;
+  onSideChat?: (draft: string, command?: string) => Promise<void>;
+}
+function StartupStatus({ chat }: { chat: Conversation }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const delay = Math.max(0, 10_000 - (Date.now() - (chat.startingAt ?? Date.now())));
+    const timer = window.setTimeout(() => setSlow(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [chat.startingAt]);
+  if (!slow) return <>Thinking…</>;
+  return chat.queue.length && !chat.paused ? (
+    <>Still connecting. Your message is queued. Stop keeps it in the queue.</>
+  ) : (
+    <>Still connecting…</>
+  );
+}
+
+function TurnProgress({ chat }: { chat: Conversation }) {
+  const { status, workState } = chat;
+  const request = chat.permissions[0];
+  const background = workState?.background ?? [];
+  // The permission panel announces its own status beside the decision.
+  const message =
+    request?.type === "permission"
+      ? null
+      : (progressText(chat) ??
+        (status === "starting" && !preparing(chat) ? <StartupStatus chat={chat} /> : null));
+  if (!message && !background.length) return null;
+  return (
+    <div className="progress-label" role="status">
+      {busy(chat) && !request && <LoaderCircle className="spin" />}
+      <div>
+        {message}
+        {!!background.length && <div>Background work / {background.join(", ")}</div>}
+      </div>
+    </div>
+  );
+}
+
+function SideOrigin({ parentId }: { parentId: string }) {
+  const parent = useChats((s) => s.threads[parentId]?.title);
+  return (
+    <div className="side-origin">
+      <CornerDownRight aria-hidden="true" />
+      Started from {parent || "the main conversation"}
+    </div>
+  );
+}
+
+const Transcript = memo(function Transcript({
+  id,
+  onComment,
+  sideParent,
+  chat,
+  onFile,
+  closeSearch,
+  jump,
+  onJumped,
+  reuse,
+}: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
+  id: string;
+  onComment?: (step: Step) => void;
+  sideParent?: string;
+  reuse: (text: string) => void;
+}) {
+  const host = useHost();
+  const { loadHistory } = useChatActions();
+  const { entries, historyStart, commandGroups: groups = groupCommands(entries) } = chat;
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
+  // Ungrouped rows already use entry indices. Text edits preserve this mapping.
+  const indices = useMemo(() => {
+    if (!groups.size && !groups.linked.size) return;
+    const rows: number[] = [];
+    for (let i = 0; i < entries.length;) {
+      if ((groups.linked.get(i) ?? i) >= i) rows.push(i);
+      const group = groups.get(i);
+      i += group && !expanded.has(group.position) ? group.count : 1;
+    }
+    rows.push(entries.length); // Turn progress
+    return rows;
+  }, [entries.length, expanded, groups]);
+  const scroll = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const { controls, match: active, needle } = useThreadSearch(entries, closeSearch);
+  const [highlight, setHighlight] = useState<{ position: number; index: number }>();
+  const [loading, setLoading] = useState(false);
+  const searching = active !== undefined;
+  // Virtual rows keep the same absolute offset across prepends and streaming
+  // edits. A replacement message at that offset gets its own component state.
+  const rowKey = useCallback(
+    (row: number) => (indices?.[row] ?? row) + (historyStart ?? 0),
+    [indices, historyStart],
+  );
+  const list = useVirtualizer({
+    count: indices?.length ?? entries.length + 1,
+    getItemKey: rowKey,
+    getScrollElement: () => scroll.current,
+    estimateSize: () => 96,
+    anchorTo: "end",
+    followOnAppend: !searching && !highlight,
+    paddingStart: 16,
+    paddingEnd: 12,
+    overscan: 6,
+  });
+  useLayoutEffect(() => {
+    list.scrollToEnd();
+    // The keyboard, composer or an approval can resize the viewport in the
+    // same frame as new output. Keep following only an already-pinned reader.
+    const element = scroll.current!;
+    const resize = new ResizeObserver(() => {
+      if (pinned.current && element.clientHeight > 0) list.scrollToEnd();
+    });
+    resize.observe(element);
+    return () => resize.disconnect();
+  }, [list]);
+  useLayoutEffect(() => {
+    if (!searching) return;
+    const latest = list.isAtEnd();
+    const offset = list.scrollOffset ?? 0;
+    return () => {
+      if (latest) list.scrollToEnd();
+      else list.scrollToOffset(offset);
+    };
+  }, [searching, list]);
+  const visibleIndex = useCallback(
+    (index: number) => Math.min(index, groups.linked.get(index) ?? index),
+    [groups],
+  );
+  const matchRow = active === undefined ? -1 : (indices?.indexOf(visibleIndex(active)) ?? active);
+  useLayoutEffect(() => {
+    if (matchRow >= 0) list.scrollToIndex(matchRow, { align: "center" });
+  }, [list, matchRow]);
+  // A tool's position may belong to a collapsed run. Expose that row before
+  // scrolling and keep the rest of the transcript virtualized.
+  useLayoutEffect(() => {
+    if (!jump) return;
+    onJumped?.();
+    if (jump.threadId !== id) return;
+    const index = entries.findIndex((entry) => entry.position === jump.position);
+    if (index < 0) return;
+    for (const [start, group] of groups) {
+      if (start <= index && index < start + group.count) {
+        setExpanded((old) => new Set(old).add(group.position));
+        break;
+      }
+    }
+    pinned.current = false;
+    setHighlight({ position: jump.position, index: index + (historyStart ?? 0) });
+  }, [jump, onJumped, id, entries, groups, historyStart]);
+  const highlightedRow = useMemo(() => {
+    if (!highlight) return;
+    const index = highlight.index - (historyStart ?? 0);
+    return indices?.indexOf(visibleIndex(index)) ?? index;
+  }, [highlight, historyStart, indices, visibleIndex]);
+  useLayoutEffect(() => {
+    if (highlightedRow === undefined || highlightedRow < 0) return;
+    list.scrollToIndex(highlightedRow, { align: "center" });
+  }, [list, highlightedRow, highlight]);
+  useEffect(() => {
+    if (!highlight) return;
+    const timeout = window.setTimeout(() => setHighlight(undefined), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [highlight]);
+  const focusRow = useCallback(
+    (node: HTMLDivElement | null) => {
+      list.measureElement(node);
+      node?.focus({ preventScroll: true });
+    },
+    [list],
+  );
+
+  return (
+    <div className="scrollbox">
+      {controls}
+      <div
+        className="transcript-scroll"
+        ref={scroll}
+        onScroll={({ currentTarget: el }) => {
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+        }}
+      >
+        <div className="transcript" style={{ height: list.getTotalSize() }}>
+          {list.getVirtualItems().map(({ index: row, key, start }) => {
+            const index = indices?.[row] ?? row;
+            const entry = entries[index];
+            const paired = groups.linked.get(index);
+            const linked = paired === undefined ? undefined : entries[paired];
+            const count = groups.get(index)?.count;
+            const open = entry && expanded.has(entry.position);
+            const highlighted =
+              highlight &&
+              (entry?.position === highlight.position || linked?.position === highlight.position);
+            return (
+              <div
+                key={key}
+                ref={highlighted ? focusRow : list.measureElement}
+                data-timeline-entry={highlighted ? highlight.position : undefined}
+                tabIndex={highlighted ? -1 : undefined}
+                data-index={row}
+                className="transcript-row"
+                style={{ transform: "translateY(" + start + "px)" }}
+              >
+                {index === 0 && !!historyStart && (
+                  <button
+                    className="soft-btn earlier"
+                    disabled={loading}
+                    onClick={() => {
+                      setLoading(true);
+                      void loadHistory(id, historyStart)
+                        .catch(host.report)
+                        .finally(() => setLoading(false));
+                    }}
+                  >
+                    Load earlier messages
+                  </button>
+                )}
+                {index === 0 && !historyStart && sideParent !== undefined && (
+                  <SideOrigin parentId={sideParent} />
+                )}
+                {entry && count && (
+                  <button
+                    className="command-group row"
+                    aria-expanded={open}
+                    onClick={() => {
+                      setExpanded((previous) => {
+                        const next = new Set(previous);
+                        if (open) next.delete(entry.position);
+                        else next.add(entry.position);
+                        return next;
+                      });
+                    }}
+                  >
+                    <CheckCircle2 aria-hidden="true" />
+                    Ran {count} commands
+                    <ChevronRight aria-hidden="true" />
+                  </button>
+                )}
+                {entry ? (
+                  (!count || open) && (
+                    <Message
+                      key={entry.position}
+                      onComment={onComment}
+                      entry={entry}
+                      linked={linked?.type === "work" ? linked : undefined}
+                      onFile={onFile}
+                      reuse={reuse}
+                      match={active === index ? needle : undefined}
+                      streaming={chat.status === "working" && index === entries.length - 1}
+                    />
+                  )
+                ) : (
+                  <TurnProgress chat={chat} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {!list.isAtEnd() && (
+        <button
+          className="jump"
+          title="Jump to latest"
+          aria-label="Jump to latest"
+          onClick={() => list.scrollToEnd()}
+        >
+          <ArrowDown />
+        </button>
+      )}
+    </div>
+  );
+});
+
+function ProjectChoices({ projects }: { projects: string[] }) {
+  const label = useProjectLabel();
+  const icon = useProjectIcon();
+  const choices = [
+    { root: "", name: "No Project" },
+    ...projects.map((root) => ({ root, name: label(root) })),
+  ];
+  const counts = new Map<string, number>();
+  for (const { name } of choices) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return choices.map(({ root, name }) => (
+    <Menu.RadioItem key={root} value={root} textValue={name} title={root || undefined}>
+      {!root ? <Inbox /> : icon(root) ? <b aria-hidden="true">{icon(root)}</b> : <Folder />}
+      <span className="project-choice-name" dir="auto">
+        {name}
+        {root && counts.get(name)! > 1 && <small dir="ltr">{root}</small>}
+      </span>
+      <Menu.ItemIndicator>
+        <Check />
+      </Menu.ItemIndicator>
+    </Menu.RadioItem>
+  ));
+}
+
+function ProjectHeading({
+  thread,
+  chat,
+  secondary,
+}: Pick<ChatProps, "thread" | "chat" | "secondary">) {
+  const { newScratch, newThread } = useChatActions();
+  const projects = useChats((s) => s.projects);
+  const offline = useChats((s) => s.disconnected);
+  const reading = useReadingAttachments(thread.id);
+  const scratch = useFolder(thread.workspace)?.kind === "scratch";
+  const projectLabel = useProjectLabel();
+  const label = scratch ? "What’s on your mind?" : projectLabel(thread.workspace);
+  const current = scratch ? "" : thread.workspace;
+  if (
+    secondary ||
+    thread.parentId ||
+    thread.archived ||
+    thread.worktreeProposal ||
+    chat.queue.length ||
+    chat.uncertainPrompt ||
+    !projects.length
+  )
+    return label;
+
+  const hasDraft = !!thread.draft || chat.images.length > 0;
+  // Leaving a private composer discards it. Wait for the first edit to be saved.
+  const disabled = offline || reading || (thread.transient && hasDraft);
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        className="project-trigger"
+        dir="auto"
+        aria-description="Choose a project for a new thread"
+        disabled={disabled}
+      >
+        {label}
+        <ChevronDown aria-hidden="true" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          className="popup project-choices"
+          aria-labelledby={undefined}
+          aria-label="New thread in project"
+          sideOffset={6}
+          collisionPadding={10}
+        >
+          <Menu.RadioGroup
+            value={current}
+            onValueChange={(root) => {
+              if (disabled || root === current) return;
+              if (root) newThread(root);
+              else newScratch();
+            }}
+          >
+            <ProjectChoices projects={projects} />
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+export function Chat({
+  visible = true,
+  thread,
+  chat,
+  onFile,
+  onAgents,
+  closeSearch,
+  jump,
+  onJumped,
+  secondary,
+  onSideChat,
+}: ChatProps) {
+  const host = useHost();
+  const { setDraft } = useChatActions();
+  const { id } = thread;
+  const reuse = useCallback(
+    (draft: string) => {
+      setDraft(id, draft);
+      focusPrompt(secondary);
+    },
+    [id, secondary],
+  );
+  const [quote, setQuote] = useState<{ text: string; x: number; y: number }>();
+  useLayoutEffect(() => {
+    if (!onSideChat) return;
+    function update() {
+      const selection = window.getSelection();
+      const text = selection?.toString().trim();
+      if (!selection || !text || !selection.rangeCount) return setQuote(undefined);
+      const range = selection.getRangeAt(0);
+      const node = range.commonAncestorContainer;
+      const element = node instanceof Element ? node : node.parentElement;
+      if (!element?.closest(".center .message.agent")) return setQuote(undefined);
+      const rect = range.getBoundingClientRect();
+      setQuote({
+        text,
+        x: Math.max(116, Math.min(window.innerWidth - 116, rect.left + rect.width / 2)),
+        y: Math.max(5, rect.top - 40),
+      });
+    }
+    const clear = () => setQuote(undefined);
+    document.addEventListener("selectionchange", update);
+    document.addEventListener("scroll", clear, true);
+    return () => {
+      document.removeEventListener("selectionchange", update);
+      document.removeEventListener("scroll", clear, true);
+    };
+  }, [onSideChat]);
+  const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
+  const review = usePlanReview(thread, chat.entries, secondary);
+  // A handoff resets provider-specific controls. Keep the open picker on
+  // this thread so the new agent can offer its effort and speed choices.
+  const modelPicker = useState(false);
+  const composer = (
+    <Composer
+      welcome={empty}
+      modelPicker={modelPicker}
+      visible={visible}
+      key={thread.handoffPosition}
+      secondary={secondary}
+      onSideChat={onSideChat}
+      thread={thread}
+      chat={chat}
+      onFiles={onFile}
+      onAgents={onAgents}
+    />
+  );
+  return (
+    <main className="chat">
+      {empty ? (
+        <div className="welcome">
+          <ParrotScene id={thread.id} />
+          <h1 dir="auto" title={thread.workspace}>
+            <ProjectHeading thread={thread} chat={chat} secondary={secondary} />
+          </h1>
+        </div>
+      ) : (
+        <Transcript
+          id={id}
+          onComment={review.comment}
+          sideParent={thread.sideChat ? (thread.parentId ?? "") : undefined}
+          chat={chat}
+          onFile={onFile}
+          reuse={reuse}
+          closeSearch={closeSearch}
+          jump={jump}
+          onJumped={onJumped}
+        />
+      )}
+      {empty && <TurnProgress chat={chat} />}
+      {quote && onSideChat && (
+        <div
+          className="row ask-selection"
+          style={{ left: quote.x, top: quote.y }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {["Quote", "Ask in side chat"].map((label) => (
+            <button
+              key={label}
+              className="soft-btn"
+              onClick={() => {
+                const text =
+                  quote.text
+                    .split("\n")
+                    .map((line) => "> " + line)
+                    .join("\n") + "\n\n";
+                if (label === "Quote") reuse((thread.draft ? thread.draft + "\n\n" : "") + text);
+                else void onSideChat(text);
+                window.getSelection()?.removeAllRanges();
+                setQuote(undefined);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {host.platform.capabilities.enterSecrets && !secondary && chat.secretRequest && (
+        <SecretPrompt
+          key={chat.secretRequest.requestId}
+          thread={thread}
+          request={chat.secretRequest}
+        />
+      )}
+      {review.controls}
+      {composer}
+    </main>
+  );
+}
+
+// Keep the PTYs mounted while the viewer switches tools or hides the panel.
+export function Terminals({
+  host,
+  workspace,
+  terminal,
+  action,
+  toggleTerminal,
+}: {
+  host: HTMLElement;
+  workspace: string;
+  terminal: boolean;
+  action?: ActionTab;
+  toggleTerminal: () => void;
+}) {
+  const [shells, setShells] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (terminal)
+      setShells((current) => (current.includes(workspace) ? current : [...current, workspace]));
+  }, [terminal, workspace]);
+  return createPortal(
+    shells.map((root) => (
+      <div className="terminal-wrap" key={root} hidden={!terminal || root !== workspace}>
+        <TerminalPanel
+          action={action?.root === root ? action : undefined}
+          root={root}
+          onClose={toggleTerminal}
+        />
+      </div>
+    )),
+    host,
+  );
+}

@@ -1,0 +1,284 @@
+import { expect, spyOn, within, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { App } from "../app/App";
+import { Composer } from "./Composer";
+import { ShareAttachments } from "./PromptQueue";
+import { PromptAttachments } from "./PromptAttachments";
+import { useChats } from "./store";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  thread,
+  chartAttachment,
+  chat,
+  noop,
+  request,
+  threadCommand,
+  CurrentConversation,
+  notesFile,
+  PhoneConversation,
+} from "../../.storybook/workspace";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+export const ShareFiles = meta.story({
+  render: () => (
+    <Composer
+      thread={thread}
+      chat={{
+        ...chat,
+        images: [{ id: "img", mimeType: "image/png", name: "chart.png", data: chartAttachment() }],
+      }}
+      onFiles={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("chart.png")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Share files" })).toBeNull();
+    const openShare = async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "Attach" }));
+      return within(document.body).findByRole("menuitem", { name: "Share files" });
+    };
+    const button = await openShare();
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    useChats.setState({
+      threads: {
+        demo: thread,
+        archived: { ...thread, id: "hidden", archived: true },
+        side: { ...thread, id: "side", sideChat: true },
+        foreign: { ...thread, id: "foreign", workspace: "D:/elsewhere" },
+        other: { ...thread, id: "other", title: "Review notes" },
+      },
+    });
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(button);
+    const select = canvas.getByLabelText("Destination thread");
+    await expect(canvas.getAllByRole("option")).toHaveLength(2);
+    await expect(canvas.getByRole("option", { name: "Review notes (Codex)" })).toBeVisible();
+    await expect(canvas.getByText("Send copy")).toBeDisabled();
+    await userEvent.selectOptions(select, "other");
+    useChats.setState({
+      threads: {
+        demo: { ...thread, handoffPosition: 4 },
+        other: { ...thread, id: "other", title: "Review notes", handoffPosition: 9 },
+      },
+    });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("destination changed");
+    await expect(canvas.getByText("Send copy")).toBeDisabled();
+    await expect(canvas.getByText("Copy to draft")).toBeDisabled();
+    await userEvent.selectOptions(select, "other");
+    await userEvent.click(canvas.getByText("Copy to draft"));
+    const action = {
+      type: "sendAttachments" as const,
+      targetId: "other",
+      targetProvider: "codex",
+      targetHandoffPosition: 9,
+      attachmentIds: ["img"],
+    };
+    await expect(request).toHaveBeenCalledWith({
+      ...threadCommand({ ...action, text: null }),
+      handoffPosition: 4,
+    });
+    await userEvent.click(await openShare());
+    await userEvent.selectOptions(canvas.getByLabelText("Destination thread"), "other");
+    await userEvent.type(canvas.getByLabelText("Message with files"), "Look");
+    await expect(canvas.getByText("Copy to draft")).toBeDisabled();
+    await userEvent.click(canvas.getByText("Send copy"));
+    await expect(request).toHaveBeenCalledWith({
+      ...threadCommand({ ...action, text: "Look" }),
+      handoffPosition: 4,
+    });
+    await userEvent.click(await openShare());
+    await expect(canvas.getByLabelText("Message with files")).toHaveValue("");
+  },
+});
+export const ChangedAttachments = meta.story({
+  render: () => {
+    const images = [{ id: "new", name: "outline.txt", mimeType: "text/plain", data: "b2s=" }];
+    return (
+      <div className="composer">
+        <PromptAttachments
+          id={thread.id}
+          images={images}
+          reading={[new File(["notes"], "notes.txt")]}
+        />
+        <ShareAttachments thread={thread} images={images} files={["old"]} reading close={noop} />
+      </div>
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("notes.txt");
+    await expect(
+      canvas.getByRole("button", { name: "Remove attachment, outline.txt" }),
+    ).toBeVisible();
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Attachments changed");
+    await expect(canvas.getByText("Send copy")).toBeDisabled();
+    await expect(canvas.getByText("Copy to draft")).toBeDisabled();
+  },
+});
+function draftWithNotes() {
+  useChats.setState({
+    threads: { demo: { ...thread, draft: "Review the notes" } },
+    chats: { demo: { ...chat, images: [notesFile] } },
+  });
+}
+export const ShareFilesFailed = meta.story({
+  beforeEach() {
+    draftWithNotes();
+    useChats.setState((state) => ({
+      threads: { ...state.threads, other: { ...thread, id: "other", title: "Planning" } },
+    }));
+  },
+  render: () => <CurrentConversation />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByLabelText("Attach"));
+    await userEvent.click(
+      await within(document.body).findByRole("menuitem", { name: "Share files" }),
+    );
+    const target = canvas.getByLabelText("Destination thread");
+    await userEvent.selectOptions(target, "other");
+    const message = canvas.getByLabelText("Message with files");
+    await userEvent.type(message, "Read this");
+    request.mockRejectedValueOnce(new Error("Could not copy files. Try again."));
+    await userEvent.click(canvas.getByText("Send copy"));
+    await expect(request).toHaveBeenCalledExactlyOnceWith(
+      threadCommand({
+        type: "sendAttachments",
+        targetId: "other",
+        targetProvider: "codex",
+        attachmentIds: ["notes"],
+        text: "Read this",
+      }),
+    );
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not copy files. Try again.",
+    );
+    await expect(canvas.getByText("Send copy")).toBeEnabled();
+    await expect(target).toHaveValue("other");
+    await expect(message).toHaveValue("Read this");
+    await expect(canvas.getByText("notes.txt")).toBeVisible();
+  },
+});
+async function checkRejectedFiles(canvas: ReturnType<typeof within>, message: string) {
+  await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
+  await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("Review the notes");
+  await expect(canvas.getByRole("button", { name: "Remove attachment, notes.txt" })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Send message" })).toBeEnabled();
+  await expect(request).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: expect.objectContaining({ type: "attachImages" }) }),
+  );
+}
+export const UnsupportedAttachment = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    window.tuki.capabilities = {};
+    draftWithNotes();
+  },
+  render: () => <PhoneConversation />,
+  play: async ({ canvas, userEvent }) => {
+    const paste = new DataTransfer();
+    paste.items.add(new File(["page"], "page.txt", { type: "text/plain" }));
+    paste.items.add(new File(["archive"], "files.zip", { type: "application/zip" }));
+    await userEvent.click(await canvas.findByRole("textbox", { name: "Message" }));
+    await userEvent.paste(paste);
+    await checkRejectedFiles(canvas, "Choose an image, audio clip, text document, JSON or PDF.");
+  },
+});
+export const AttachmentCountLimit = meta.story({
+  beforeEach: draftWithNotes,
+  render: () => <App />,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByText("notes.txt");
+    const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const files = Array.from(
+      { length: 8 },
+      (_, i) => new File(["page"], `page-${i}.txt`, { type: "text/plain" }),
+    );
+    await userEvent.upload(picker, files);
+    await checkRejectedFiles(canvas, "Attach up to eight files totaling 9 MiB.");
+  },
+});
+export const AttachmentSizeLimit = meta.story({
+  beforeEach: draftWithNotes,
+  render: () => <App />,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByText("notes.txt");
+    const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const pdf = new File([new Uint8Array(9 * 1024 * 1024)], "map.pdf", { type: "application/pdf" });
+    await userEvent.upload(picker, pdf);
+    await checkRejectedFiles(canvas, "Attach up to eight files totaling 9 MiB.");
+  },
+});
+export const AttachmentReadFailure = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: { demo: { ...thread, draft: "Review the notes" } },
+      chats: { demo: { ...chat, entries: [], images: [notesFile] } },
+    });
+  },
+  render: () => <App />,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByText("notes.txt");
+    const project = within(canvas.getByRole("heading", { level: 1 })).getByRole("button");
+    const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const read = spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(() => {});
+    try {
+      const file = new File(["map"], "map.txt", { type: "text/plain" });
+      await userEvent.upload(picker, file);
+      await expect(await canvas.findByText("map.txt")).toBeVisible();
+      await expect(read).toHaveBeenCalledExactlyOnceWith(file);
+      await expect(canvas.getByRole("button", { name: "Send message" })).toBeDisabled();
+      await expect(project).toBeDisabled();
+      await userEvent.type(canvas.getByRole("textbox", { name: "Message" }), "{Enter}");
+      await expect(request).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: expect.objectContaining({ type: "submit" }) }),
+      );
+    } finally {
+      const reader = read.mock.contexts[0] as FileReader | undefined;
+      reader?.dispatchEvent(new ProgressEvent("loadend"));
+      read.mockRestore();
+    }
+    await checkRejectedFiles(canvas, "Could not read the attachment. Choose the file again.");
+    await expect(canvas.queryByText("map.txt")).toBeNull();
+    await expect(project).toBeEnabled();
+  },
+});
+export const DraftAttachments = meta.story({
+  render: () => (
+    <Composer
+      thread={{ ...thread, draft: "Check this" }}
+      chat={{
+        ...chat,
+        images: [
+          { id: "first", mimeType: "text/plain", data: "b2s=" },
+          { id: "second", mimeType: "text/plain", data: "b2s=" },
+        ],
+      }}
+      onFiles={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Send message" }));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({
+        type: "submit",
+        expectedProvider: "codex",
+        text: "Check this",
+        links: [],
+        attachmentIds: ["first", "second"],
+      }),
+    );
+    await userEvent.click(
+      canvas.getAllByRole("button", { name: "Remove attachment, text/plain" })[1]!,
+    );
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "removeImage", id: "second" }),
+    );
+  },
+});

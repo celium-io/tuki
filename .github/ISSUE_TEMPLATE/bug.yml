@@ -1,0 +1,25 @@
+name: Bug report
+description: Describe a reproducible problem in Tuki.
+body:
+  - type: markdown
+    attributes:
+      value: Keep credentials, private paths, login output and server links out of this report. Use the Security tab for vulnerabilities.
+  - type: input
+    id: environment
+    attributes:
+      label: Tuki revision, operating system and client
+      placeholder: Commit, Windows version, desktop or web
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this in a disposable project?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+    validations:
+      required: true

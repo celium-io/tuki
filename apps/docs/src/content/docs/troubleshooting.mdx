@@ -1,0 +1,157 @@
+---
+title: "Troubleshooting"
+description: "If you lose the connection, copy any unsent text before reloading. Check what ran before trying again."
+---
+
+## Startup and connections
+
+<details>
+<summary>Tuki won't start</summary>
+
+New profiles start in **No Project**. If Tuki asks for a folder, check whether a saved or requested folder is missing. Canceling the picker closes Tuki. If Tuki reports an incomplete installation, [reinstall the app](/quickstart#install-the-desktop-app).
+
+If Tuki says no saved project folder is available, reconnect the drive or restore the folder. Reopen **Tuki** to use that folder or choose another project.
+
+If you see **Timed out waiting for the Rust server**, a slow or disconnected network drive may have delayed startup past the 10-second limit. Reconnect the drive and try again, or [set `TUKI_WORKSPACE`](/reference/configuration#launch-settings) to a local project folder before restarting Tuki.
+
+If the folder you picked is unavailable, reopen **Tuki** and choose an existing folder outside [Tuki's managed files](/reference/configuration#where-tuki-stores-files). Open an existing managed project or **No Project** chat from the sidebar.
+
+For a [Windows source build](/quickstart#run-from-source) with a missing linker or SDK, install **Desktop development with C++** and open a fresh PowerShell window.
+
+For a [Linux source build](/quickstart#run-from-source), match the message in the terminal.
+
+- **The SUID sandbox helper binary was found, but is not configured correctly** — Ubuntu 24.04 and later limit the sandbox that Electron uses. Run these commands from the Tuki folder, then start Tuki again. Repeat them if an update replaces Electron. Never start Tuki with `--no-sandbox`.
+
+  ```sh
+  sudo chown root:root apps/desktop/node_modules/electron/dist/chrome-sandbox
+  sudo chmod 4755 apps/desktop/node_modules/electron/dist/chrome-sandbox
+  ```
+
+- **error while loading shared libraries** — A minimal system can lack the libraries for desktop apps. On Ubuntu 24.04, Debian 13 or later, run `sudo apt install libnss3 libgtk-3-0t64 libgbm1 libasound2t64`. On older releases, use `libgtk-3-0` and `libasound2` for the second and last package.
+
+</details>
+<details>
+<summary>Tuki lost its local server</summary>
+
+Desktop tries to restart its server automatically. If the restart fails or the server stops again soon afterward, choose **Retry** to reconnect or **Quit Tuki** to close the app.
+
+Tuki won’t resend your messages. After reconnecting, check the latest reply, [queued messages](/guides/queue) and [file changes](/guides/files-and-git) before sending anything again.
+
+If the warning keeps appearing, check that the drive or network share containing your project is connected and that you can open the project and [profile folders](/reference/configuration). Then reopen Tuki.
+
+</details>
+<details>
+<summary>The web link says Access denied</summary>
+
+Run `moon run web:start` again with the same [profile](/reference/configuration) and open the full **Private Tuki link**. A bookmark may be missing the sign-in key or point to an old port. [Keep the host running](/desktop-and-web#keep-the-server-running).
+
+</details>
+<details>
+<summary>My headless host or paired workspace won’t connect</summary>
+
+Run `tuki doctor` and `tuki status` on the host. Check the [profile](/reference/configuration) and version. If you installed a service, check `tuki service status`. Only one server can run for each profile. Finish active work and stop that server before changing how it starts.
+
+If remote access is off, check [network settings](/guides/headless#choose-how-to-connect). Confirm the HTTPS address on the other device. Stop if you see a certificate warning. A private proxy must support WebSockets.
+
+If a laptop shows the phone layout, disconnect the device and [pair again](/guides/headless#pair-a-device) using `tuki pair --workspace`. Changing the window size doesn’t change access.
+
+</details>
+<details>
+<summary>My phone can’t connect</summary>
+
+Check that the computer is awake, [Tuki is running](/desktop-and-web#keep-the-server-running) and both devices are on your private network. Check the proxy address and ports against the [setup instructions](/guides/phone#set-up-the-connection).
+
+For a phone browser, open the HTTPS address shown in desktop **Settings → Phone access**. Stop if you see a certificate warning. If the native app connects but the page is missing on a source build, finish active work and stop Tuki. Run `moon run web:build` and restart desktop with the same phone settings.
+
+Choose **Try reconnecting**. If access expired or was revoked, [pair again](/guides/phone#pair-your-phone) with a fresh code. If Tuki asks for an update, use matching versions on both devices.
+
+</details>
+<details>
+<summary>My conversations are missing</summary>
+
+Check that both windows use the same [profile](/reference/configuration). Select the same thread in the sidebar, including under **No Project**. If its folder is missing, the installed Windows app opens another available folder or asks you to choose one. Earlier conversations keep their original paths.
+
+</details>
+<details>
+<summary>Tuki says the workspace is incompatible</summary>
+
+Save drafts and finish active work. Quit both clients and stop the server in the terminal that started it. Reopen Tuki. To [use both clients](/desktop-and-web), run matching versions.
+
+</details>
+
+## Agents and messages
+
+<details>
+<summary>No providers available</summary>
+
+In the desktop app, open **Settings → Agent Providers** and choose **Refresh**. If you recently changed your system path, quit and reopen Tuki first. [Choose and enable an agent](/agents/setup#choose-an-agent) before sending your message. In a browser, check that you’re using the [same profile](/desktop-and-web) as desktop.
+
+</details>
+<details>
+<summary>My message is stuck</summary>
+
+Check for a [sign-in request](/agents/setup), a question or an approval. If the queue is paused, review it before choosing **Resume queue**. If delivery is uncertain, [check before retrying](/guides/queue).
+
+</details>
+<details>
+<summary>Codex restarted before replying</summary>
+
+Look in the message box or at the front of the paused queue. Send the restored prompt once.
+
+</details>
+<details>
+<summary>I can't switch agents</summary>
+
+Restore the thread if archived. Finish pending work and check the queue. Check **Settings → Agent Providers**, or [continue in a new thread](/guides/handoffs).
+
+</details>
+<details>
+<summary>Workspace tools are unavailable</summary>
+
+Choose **Open in main view** and connect the agent. Open **Settings → Agent access**. Workspace tools require a compatible agent. [Browser control](/guides/browser) is separate.
+
+</details>
+<details>
+<summary>An attachment was rejected</summary>
+
+Check the [formats and size limits](/guides/attachments#attach-a-copy). Your agent may accept fewer formats. For a project file, try `@`.
+
+</details>
+
+## Project tools
+
+<details>
+<summary>A page won't load</summary>
+
+Check the server and port. [Offline HTML previews](/guides/previews) block network requests. Open the running site in **Browser** instead.
+
+</details>
+<details>
+<summary>My terminal disappeared</summary>
+
+Press **Ctrl+backtick** in the original window. If the shell exited, choose **Restart shell**.
+
+</details>
+<details>
+<summary>I can't commit</summary>
+
+Open the repository root. Resolve conflicts, [review staged files](/guides/files-and-git) and enter a commit message.
+
+</details>
+<details>
+<summary>I can’t find a Lab feature</summary>
+
+On desktop or web, open [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) and turn on the feature. Everyone on the same server shares this setting.
+
+- **Home**, **Workflows**, **Scheduled tasks** and **Contexts** appear in the left sidebar and under **Ctrl+K**.
+- On a paired phone, open [Home](/guides/threads#see-every-project-in-home) from **Threads → Home**.
+- For **Thread profiler**, open [Thread details → Activity → Open timeline](/guides/activity).
+- For **Pinned phrases**, look for **+** beside the message box or above it in a narrow window. [Pin your first phrase](/guides/messages#pin-phrases-you-use-often) on the host before looking for it on a paired phone.
+
+</details>
+<details>
+<summary>A scheduled task didn't start</summary>
+
+Check that Tuki is running and **Scheduled tasks** is on in **Settings → Lab**. Turning the feature off or restoring defaults pauses every [task](/guides/scheduled-tasks). Choose **Resume** on the task and check its time zone and any outstanding approvals.
+
+</details>

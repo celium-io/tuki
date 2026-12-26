@@ -1,0 +1,155 @@
+.composer-frame {
+  position: relative;
+}
+.pinned-phrases {
+  --phrase-size: 28px;
+  display: flex;
+  gap: 2px;
+  padding: 0 4px 4px;
+}
+.phrase-list {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* Fade whichever end has more. Without scroll timelines the edge stays sharp. */
+  mask-image: linear-gradient(
+    var(--fade-to, to right),
+    #0000,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    #0000
+  );
+  animation: phrase-fade linear;
+  animation-timeline: scroll(self inline);
+}
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes phrase-fade {
+  from {
+    --fade-start: 0px;
+    --fade-end: 18px;
+  }
+  10% {
+    --fade-start: 18px;
+  }
+  90% {
+    --fade-end: 18px;
+  }
+  to {
+    --fade-start: 18px;
+    --fade-end: 0px;
+  }
+}
+.pinned-phrases button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--phrase-size);
+  height: var(--phrase-size);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.pinned-phrases button:is(:hover, [data-state="open"]) {
+  color: var(--fg);
+  background: var(--hover);
+}
+/* The list clips anything drawn outside a button. */
+.pinned-phrases button:focus-visible {
+  outline-offset: -2px;
+}
+.pinned-phrases svg {
+  width: 16px;
+  height: 16px;
+}
+.phone .pinned-phrases {
+  --phrase-size: 40px;
+}
+/* Two margins of 44px hold the buttons without moving the message box. */
+@container chat (min-width: 888px) {
+  .pinned-phrases:not(.phone *) {
+    --tooltip-side: right;
+    position: absolute;
+    right: calc(100% + 6px);
+    bottom: var(--composer-bottom);
+    flex-direction: column;
+    padding: 0;
+    .phrase-list {
+      --fade-to: to bottom;
+      flex-direction: column;
+      animation-timeline: scroll(self block);
+      /* Half a button shows that the list scrolls. */
+      max-height: calc(5.5 * (var(--phrase-size) + 2px));
+      overflow: hidden auto;
+    }
+  }
+}
+.phrase-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.popup.phrase-manager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  width: min(360px, calc(100vw - 20px));
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: 11px 13px 13px;
+  font-size: 13px;
+}
+.popup.phrase-manager > .row {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  color: var(--fg);
+  font-size: inherit;
+}
+.phrase-manager .phrase-title {
+  flex: 1;
+}
+.phrase-manager :is(button, svg, kbd) {
+  flex: none;
+}
+.phrase-manager form,
+.phrase-manager form label,
+.phrase-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.phrase-manager form {
+  gap: 10px;
+}
+.phrase-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+}
+.phrase-manager :is(textarea, select) {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 8px;
+  color: var(--fg);
+  background: var(--surface);
+}
+.phrase-manager textarea {
+  min-height: 62px;
+  max-height: 160px;
+  field-sizing: content;
+  resize: vertical;
+}
+.phrase-manager p {
+  margin: 0;
+}

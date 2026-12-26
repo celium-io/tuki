@@ -1,0 +1,539 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { RepositoryAction, RepositoryInfo, GitOperation } from "@tuki/protocol";
+import {
+  useServer,
+  applyGitAction,
+  connect,
+  createRpcProfile,
+  primary,
+  readWorkspace,
+} from "@tuki/testing/workspace-rpc";
+import type { Change, WorkspacePage } from "@tuki/client/shared/workspace";
+
+useServer();
+
+test("the socket rejects invalid workspace variants and terminal dimensions", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = crypto.randomUUID();
+  for (const command of [
+    { type: "resize", id, cols: 80, rows: 0 },
+    { type: "resize", id, cols: 1001, rows: 24 },
+    { type: "resize", id: "invalid", cols: 80, rows: 24 },
+    { type: "resize", id, cols: Infinity, rows: 24 },
+    { type: "exec", id },
+  ]) {
+    await assert.rejects(primary.requestRaw({ type: "terminal", command }), /Invalid/);
+  }
+  await assert.rejects(
+    primary.requestRaw({ type: "query", root, query: { type: "delete", path: "file" } }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(
+    primary.requestRaw({ type: "git", root, action: { type: "push" } }),
+    /Invalid workspace command/,
+  );
+  await primary.request({ type: "terminal", command: { type: "resize", id, cols: 120, rows: 30 } });
+  await assert.rejects(
+    primary.requestRaw({ type: "query", root, query: { type: "document", path: "bad\0path" } }),
+  );
+  assert.equal((await primary.request({ type: "projects" })).root, root);
+});
+
+function fixture(t: TestContext) {
+  const temp = mkdtempDisposableSync(join(tmpdir(), "tuki-workspace-"));
+  t.after(() => temp.remove());
+  const root = join(temp.path, "project");
+  mkdirSync(root);
+  return root;
+}
+
+test("a viewer can be cleaned up after its socket has closed", { timeout: 15000 }, async () => {
+  const viewer = await connect();
+  await viewer.close();
+  await viewer.close();
+  assert.ok((await primary.request({ type: "projects" })).root);
+});
+
+test("the RPC profile uses the real temporary directory even through an alias", (t) => {
+  const root = fixture(t);
+  const target = join(root, "temp");
+  const alias = join(root, "alias");
+  mkdirSync(target);
+  symlinkSync(target, alias, "junction");
+  using profile = createRpcProfile(alias);
+  assert.equal(dirname(profile.path), realpathSync.native(target));
+});
+
+function createRepository(root: string) {
+  const hooks = join(root, ".git", "disabled-test-hooks");
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, "-c", "core.hooksPath=" + hooks, ...args], {
+      windowsHide: true,
+      encoding: "utf8",
+    });
+  git("init", "-q", "-b", "main", "--template=");
+  for (const [key, value] of Object.entries({
+    "core.hooksPath": hooks,
+    "core.autocrlf": "false",
+    "commit.gpgSign": "false",
+    "user.name": "Tuki",
+    "user.email": "test@example.invalid",
+  }))
+    git("config", "--local", key, value);
+  return git;
+}
+
+test("project paths respect Git ignores and exclude parents, junctions and deleted paths", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const project = join(root, "nested project");
+  const outside = join(root, "other project");
+  mkdirSync(join(project, "src"), { recursive: true });
+  mkdirSync(outside);
+  writeFileSync(join(root, ".gitignore"), "*.ignored\n");
+  writeFileSync(join(outside, "private"), "private");
+  writeFileSync(join(project, "src", "tracked.ts"), "code");
+  writeFileSync(join(project, "removed"), "gone");
+  git("add", "--", ".");
+  unlinkSync(join(project, "removed"));
+  writeFileSync(join(project, "src", "untracked file.ts"), "more code");
+  writeFileSync(join(project, "src", "hidden.ignored"), "ignored");
+  symlinkSync(outside, join(project, "external"), "junction");
+  const query = { type: "paths" } as const;
+  assert.deepEqual(await readWorkspace(project, query), {
+    type: "paths",
+    paths: ["src/tracked.ts", "src/untracked file.ts"],
+    truncated: false,
+  });
+  mkdirSync(join(project, "only ignored"));
+  writeFileSync(join(project, "only ignored", "private.ignored"), "ignored");
+  assert.deepEqual((await readWorkspace(join(project, "only ignored"), query)).paths, []);
+});
+
+test("a project outside Git skips links, metadata and dependency and build directories", async (t) => {
+  const root = fixture(t);
+  for (const folder of [".git", ".cache", "node_modules", "dist", "target", "src"]) {
+    mkdirSync(join(root, folder));
+    writeFileSync(join(root, folder, "data.json"), "{}");
+  }
+  writeFileSync(join(root, "README.md"), "Project");
+  symlinkSync(join(root, "src"), join(root, "link"), "junction");
+  assert.deepEqual(await readWorkspace(root, { type: "paths" }), {
+    type: "paths",
+    paths: ["README.md", "src/data.json"],
+    truncated: false,
+  });
+});
+
+test("project paths report truncated Git listings without scanning arbitrary files", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  writeFileSync(join(root, "seed"), "content");
+  const oid = git("hash-object", "-w", "seed").trim();
+  const records = Array.from(
+    { length: 10_001 },
+    (_, index) => "100644 " + oid + "\tfile-" + index + "\n",
+  );
+  execFileSync(
+    "git",
+    ["-C", root, "-c", "core.hooksPath=/dev/null", "update-index", "--index-info"],
+    {
+      windowsHide: true,
+      input: records.join(""),
+    },
+  );
+  assert.deepEqual(await readWorkspace(root, { type: "paths" }), {
+    type: "paths",
+    paths: ["seed"],
+    truncated: true,
+  });
+});
+
+test("file reads stay within the selected root including through directory junctions", async (t) => {
+  const root = fixture(t);
+  const read = (path: string) => readWorkspace(root, { type: "document", path });
+  const outside = join(root, "..", "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "hidden.txt"), "private");
+  symlinkSync(outside, join(root, "link"), "junction");
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git", "config"), "private");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "index.html"), "<h1>Hi</h1>");
+  for (const path of [
+    "../outside/hidden.txt",
+    join(outside, "hidden.txt"),
+    "link/hidden.txt",
+    ".git/config",
+  ]) {
+    await assert.rejects(read(path), /inside the project/);
+  }
+  const listing: Extract<WorkspacePage, { type: "files" }> = await readWorkspace(root, {
+    type: "files",
+    path: "",
+  });
+  assert.deepEqual(
+    listing.entries.map((entry) => entry.name),
+    ["src", "index.html"],
+  );
+  assert.deepEqual(await read(join(root, "index.html")), {
+    type: "document",
+    path: "index.html",
+    text: "<h1>Hi</h1>",
+  });
+  writeFileSync(join(root, "large"), Buffer.alloc(2 * 1024 * 1024 + 1));
+  writeFileSync(join(root, "bin"), Buffer.from([0, 1, 2]));
+  await assert.rejects(read("large"), /2 MiB/);
+  await assert.rejects(read("bin"), /Binary/);
+  await assert.rejects(read("src"), /regular file/);
+});
+
+test("Git handles unborn HEAD, staged and unstaged edits, deletions, and nested project roots", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const project = join(root, "sub project");
+  mkdirSync(project);
+  writeFileSync(join(root, "other.txt"), "out of scope\n");
+  const path = "file [1].txt";
+  const file = join(project, path);
+  const changes = () => readWorkspace(project, { type: "changes" });
+  const document = (revision: Change["revision"]) =>
+    readWorkspace(project, { type: "document", path, revision });
+  writeFileSync(file, "first\n");
+  assert.deepEqual((await changes()).changes, [{ path, revision: "untracked", status: "?" }]);
+  assert.equal((await document("untracked")).text, "first\n");
+  git("add", "--", "sub project");
+  writeFileSync(file, "second\n");
+  assert.deepEqual((await changes()).changes, [
+    { path, revision: "staged", status: "A" },
+    { path, revision: "working", status: "M" },
+  ]);
+  assert.match((await document("staged")).text, /\+first/);
+  assert.match((await document("working")).text, /-first\n\+second/);
+  const version = (revision: Change["revision"]) =>
+    readWorkspace(project, { type: "diffVersion", path, revision });
+  git("symbolic-ref", "HEAD", "refs/heads/initial");
+  const working = await document("working");
+  const staged = await document("staged");
+  git("symbolic-ref", "HEAD", "refs/heads/another-unborn");
+  assert.notEqual((await version("working")).version, working.version);
+  git("symbolic-ref", "HEAD", "refs/heads/initial");
+  assert.match(working.version ?? "", /^[0-9a-f]{64}$/, "open diff has a version");
+  assert.deepEqual(await version("working"), {
+    type: "diffVersion",
+    path,
+    version: working.version,
+  });
+  await assert.rejects(version("untracked"));
+  await assert.rejects(
+    readWorkspace(project, {
+      type: "diffVersion",
+      path: "../other.txt",
+      revision: "working",
+    }),
+    /inside the project/,
+  );
+  writeFileSync(file, "third!\n");
+  assert.notEqual((await version("working")).version, working.version);
+  assert.equal((await version("staged")).version, staged.version);
+  writeFileSync(file, "first\n");
+  assert.equal((await version("working")).version, "");
+  writeFileSync(file, "second\n");
+  git("commit", "-qm", "Fixture");
+  const original = await document("working");
+  git("switch", "-qc", "alternate");
+  const alternate = await document("working");
+  assert.equal(alternate.text, original.text);
+  assert.notEqual(alternate.version, original.version);
+  git("add", "other.txt");
+  git("commit", "-qm", "Add neighbor");
+  assert.equal((await version("working")).version, alternate.version);
+  git("switch", "-q", "--detach");
+  const detached = await document("working");
+  git("switch", "-q", "--detach", "HEAD^");
+  const previous = await document("working");
+  assert.equal(detached.text, previous.text);
+  assert.notEqual(detached.version, previous.version);
+  git("rm", "-qf", "--", "sub project/" + path);
+  // Removing the last tracked file also removes its empty parent directory.
+  mkdirSync(project, { recursive: true });
+  assert.deepEqual((await changes()).changes, [{ path, revision: "staged", status: "D" }]);
+  assert.match((await document("staged")).text, /-first/);
+  await assert.rejects(
+    readWorkspace(project, {
+      type: "document",
+      path: "../other.txt",
+      revision: "working",
+    }),
+    /inside the project/,
+  );
+});
+
+test("stage and unstage use one literal path, leaving the working tree intact on unborn and existing HEAD", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const path = "-file [1].txt";
+  const file = join(root, path);
+  const run = (type: "stage" | "unstage") => applyGitAction(root, { type, path });
+  const status = (): Promise<Extract<WorkspacePage, { type: "changes" }>> =>
+    readWorkspace(root, { type: "changes" });
+  writeFileSync(file, "first\n");
+  writeFileSync(join(root, "-file 1.txt"), "separate\n");
+  await run("stage");
+  assert.equal(git("diff", "--cached", "--name-only", "-z"), path + "\0");
+  writeFileSync(file, "second\n");
+  await run("unstage");
+  assert.equal(git("ls-files"), "");
+  assert.equal(readFileSync(file, "utf8"), "second\n");
+  await run("stage");
+  const { snapshot } = await status();
+  assert.ok(snapshot);
+  for (const action of [
+    { type: "stage", path: "" },
+    { type: "commit", message: "  ", snapshot },
+    { type: "commit", message: "x\0y", snapshot },
+    { type: "commit", message: "safe", snapshot: "" },
+  ]) {
+    await assert.rejects(primary.requestRaw({ type: "git", root, action }), /changed|refresh/i);
+    assert.equal((await status()).snapshot, snapshot);
+  }
+  writeFileSync(file, "third\n");
+  await applyGitAction(root, {
+    type: "commit",
+    snapshot,
+    message: "  -m literal\n\nNew project  ",
+  });
+  assert.equal(git("show", "HEAD:" + path), "second\n");
+  assert.equal(git("log", "-1", "--format=%B").trim(), "-m literal\n\nNew project");
+  assert.equal(git("ls-files", "-z"), path + "\0");
+  assert.equal(readFileSync(file, "utf8"), "third\n");
+  await run("stage");
+  await run("unstage");
+  assert.equal(git("diff", "--cached"), "");
+  assert.equal(readFileSync(file, "utf8"), "third\n");
+  unlinkSync(file);
+  await run("stage");
+  assert.equal((await status()).changes.find((c) => c.path === path)?.status, "D");
+  await run("unstage");
+  assert.equal(git("diff", "--cached"), "");
+  assert.equal((await status()).changes.find((c) => c.path === path)?.revision, "working");
+});
+
+test("commits reject hidden staged paths, changed staged blobs, and changed branches", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const project = join(root, "nested");
+  mkdirSync(project);
+  const path = "inside";
+  const status = () => readWorkspace(project, { type: "changes" });
+  const commit = (snapshot: string) =>
+    applyGitAction(project, { type: "commit", snapshot, message: "Reviewed" });
+  writeFileSync(join(project, path), "A");
+  await applyGitAction(project, { type: "stage", path });
+  const first = await status();
+  assert.ok(first.snapshot);
+  assert.match(first.snapshot, /^[a-f0-9]{64}$/);
+  writeFileSync(join(project, path), "B");
+  git("add", "--", "nested/inside");
+  await assert.rejects(commit(first.snapshot), /changed/);
+  const second = await status();
+  assert.ok(second.snapshot);
+  git("symbolic-ref", "HEAD", "refs/heads/new-branch");
+  await assert.rejects(commit(second.snapshot), /changed/);
+  writeFileSync(join(root, "outside"), "secret");
+  git("add", "--", "outside");
+  const hidden = await status();
+  assert.equal(hidden.snapshot, undefined);
+  assert.match(hidden.blocked ?? "", /hidden/);
+  await assert.rejects(commit(second.snapshot), /hidden/);
+  await assert.rejects(
+    applyGitAction(project, { type: "unstage", path: "../outside" }),
+    /inside the project/,
+  );
+  assert.equal(git("branch", "--list"), "");
+  assert.equal(git("ls-files", "-z"), "nested/inside\0outside\0");
+});
+
+test("staging refuses folders and stale rows, and Git lock failures are actionable", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/a.txt"), "a");
+  const stage = (path: string) => applyGitAction(root, { type: "stage", path });
+  await assert.rejects(stage("."), /Refresh/);
+  await assert.rejects(stage("src"), /contains changed files/);
+  await assert.rejects(stage("src/missing"), /Refresh/);
+  const lock = join(root, ".git", "index.lock");
+  writeFileSync(lock, "");
+  await assert.rejects(stage("src/a.txt"), /index is locked/);
+  unlinkSync(lock);
+  assert.equal(git("ls-files"), "");
+  await stage("src/a.txt");
+  await assert.rejects(stage("src/a.txt"), /Refresh/);
+});
+
+test("unresolved entries retain all index stages and cannot be committed from the panel", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const path = "conflict.txt";
+  const file = join(root, path);
+  writeFileSync(file, "ours\n");
+  const ours = git("hash-object", "-w", path).trim();
+  writeFileSync(file, "theirs\n");
+  const theirs = git("hash-object", "-w", path).trim();
+  execFileSync(
+    "git",
+    ["-C", root, "-c", "core.hooksPath=/dev/null", "update-index", "--index-info"],
+    {
+      windowsHide: true,
+      input: "100644 " + ours + " 2\t" + path + "\n100644 " + theirs + " 3\t" + path + "\n",
+    },
+  );
+  const before = git("ls-files", "-u");
+  const page = await readWorkspace(root, { type: "changes" });
+  assert.match(page.blocked ?? "", /merge conflicts/);
+  assert.equal(page.snapshot, undefined);
+  for (const type of ["stage", "unstage"] as const) {
+    await assert.rejects(applyGitAction(root, { type, path }), /merge conflict/);
+  }
+  assert.equal(git("ls-files", "-u"), before);
+});
+
+function repository(root: string, viewer = primary) {
+  const send = <A extends RepositoryAction>(
+    action: A,
+  ): Promise<
+    A extends { type: "inspect" } ? RepositoryInfo : A extends { type: "clone" } ? string : null
+  > => viewer.request({ type: "repository", root, action });
+  const inspect = (): Promise<RepositoryInfo> => send({ type: "inspect" });
+  return {
+    send,
+    inspect,
+    async update(operation: GitOperation, state?: RepositoryInfo) {
+      const { snapshot } = state ?? (await inspect());
+      return send({ type: "update", snapshot, operation });
+    },
+  };
+}
+
+test("Git publishes and fetches a reviewed branch, clones into a new folder and protects stale remotes", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const bare = join(root, "..", "local remote");
+  const parent = join(root, "..", "clones");
+  mkdirSync(parent);
+  git("init", "--bare", "-b", "main", bare);
+  writeFileSync(join(root, "a.txt"), "content");
+  git("add", "a.txt");
+  git("commit", "-qm", "Initial");
+  const repo = repository(root);
+  await assert.rejects(repo.inspect(), /Open this folder/);
+  await primary.request({ type: "addRoot", root });
+  await repo.update({ type: "addRemote", name: "origin", url: bare });
+  const before = await repo.inspect();
+  assert.equal(before.branch, "main");
+  assert.deepEqual(before.branches, ["main"]);
+  assert.equal(before.remotes[0]?.name, "origin");
+  await repo.update({ type: "push", remote: "origin" }, before);
+  assert.equal(git("--git-dir=" + bare, "rev-parse", "main"), git("rev-parse", "HEAD"));
+  assert.equal(git("rev-parse", "--abbrev-ref", "@{upstream}").trim(), "origin/main");
+  await primary.request({ type: "addRoot", root: parent });
+  const clone: RepositoryAction = { type: "clone", url: bare, folder: "new checkout" };
+  const checkout = await repository(parent).send(clone);
+  assert.equal(checkout, join(parent, clone.folder));
+  assert.equal(readFileSync(join(checkout, "a.txt"), "utf8"), "content");
+  await assert.rejects(repository(parent).send(clone), /new folder/);
+  await primary.request({ type: "addRoot", root: checkout });
+  const copy = repository(checkout);
+  git("commit", "--allow-empty", "-qm", "Advance remote");
+  await repo.update({ type: "push", remote: "origin" });
+  await assert.rejects(copy.update({ type: "push", remote: "origin" }), /Push failed/);
+  assert.equal(git("--git-dir=" + bare, "rev-parse", "main"), git("rev-parse", "HEAD"));
+  await repo.update({ type: "createBranch", name: "feature/start", from: "HEAD" });
+  await repo.update({ type: "push", remote: "origin" });
+  await copy.update({ type: "fetch", remote: "origin" });
+  assert.ok((await copy.inspect()).tracking.includes("origin/feature/start"));
+  await copy.update({ type: "createBranch", name: "example", from: "origin/feature/start" });
+  assert.equal((await copy.inspect()).branch, "example");
+  const second = repository(root, await connect());
+  const stale = await second.inspect();
+  await repo.update({ type: "setRemote", name: "origin", url: checkout });
+  await assert.rejects(second.update({ type: "push", remote: "origin" }, stale), /changed/);
+  await assert.rejects(second.update({ type: "removeRemote", name: "origin" }, stale), /changed/);
+  await repo.update({ type: "removeRemote", name: "origin" });
+  assert.deepEqual((await repo.inspect()).remotes, []);
+});
+
+test("branch operations reject stale checkouts, dirty files, unmerged deletions and option injection", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  git("commit", "--allow-empty", "-qm", "Initial");
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root);
+  const second = repository(root, await connect());
+  const stale = await second.inspect();
+  const create: GitOperation = { type: "createBranch", name: "topic", from: "HEAD" };
+  const races = await Promise.allSettled([
+    repo.update(create, stale),
+    second.update(create, stale),
+  ]);
+  assert.equal(races.filter((r) => r.status === "fulfilled").length, 1);
+  assert.match(races.find((r) => r.status === "rejected")!.reason.message, /changed/);
+  await repo.update({ type: "renameBranch", name: "renamed" });
+  writeFileSync(join(root, "keep"), "local");
+  await assert.rejects(repo.update({ type: "switchBranch", name: "main" }), /changes/);
+  assert.equal(readFileSync(join(root, "keep"), "utf8"), "local");
+  git("add", "keep");
+  git("commit", "-qm", "local change");
+  await repo.update({ type: "switchBranch", name: "main" });
+  await assert.rejects(repo.update({ type: "deleteBranch", name: "renamed" }), /merged/);
+  mkdirSync(join(root, ".git", "info"), { recursive: true });
+  writeFileSync(join(root, ".git", "info", "exclude"), "keep\n");
+  writeFileSync(join(root, "keep"), "ignored local data");
+  await assert.rejects(repo.update({ type: "switchBranch", name: "renamed" }), /Cannot switch/);
+  assert.equal(readFileSync(join(root, "keep"), "utf8"), "ignored local data");
+  unlinkSync(join(root, "keep"));
+  git("merge", "--ff-only", "renamed");
+  await repo.update({ type: "deleteBranch", name: "renamed" });
+  assert.deepEqual((await repo.inspect()).branches, ["main"]);
+  for (const name of ["-f", "HEAD", "@{-1}", "new\nname"]) {
+    await assert.rejects(repo.update({ ...create, name }), /branch name/);
+  }
+  for (const url of [
+    "ext::wrong",
+    "--help",
+    "https://me:secret@example.org/a",
+    "https://example.org/a?token=x",
+  ]) {
+    await assert.rejects(repo.update({ type: "addRemote", name: "bad", url }), /address/);
+  }
+  for (const folder of ["../outside", ".git", "a/b", "a\\b", "x:stream"]) {
+    await assert.rejects(repo.send({ type: "clone", url: root, folder }), /folder/);
+  }
+  git("remote", "add", "private", "https://user:secret@example.org/a");
+  assert.doesNotMatch(JSON.stringify(await repo.inspect()), /secret/);
+  await assert.rejects(repo.update({ type: "push", remote: "private" }), /address/);
+  git("config", "--add", "remote.private.pushurl", root);
+  git("config", "--add", "remote.private.pushurl", join(root, "other"));
+  assert.equal((await repo.inspect()).remotes[0]?.push, null);
+  await assert.rejects(repo.update({ type: "push", remote: "private" }), /address/);
+  assert.equal(git("branch", "--show-current").trim(), "main");
+  writeFileSync(join(root, "# branch.head other"), "filename");
+  git("add", "# branch.head other");
+  git("commit", "-qm", "A filename resembling a status header");
+  git("mv", "# branch.head other", "renamed");
+  assert.equal((await repo.inspect()).branch, "main");
+});

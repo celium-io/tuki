@@ -1,0 +1,300 @@
+//! A saved template is immutable. A new copy has its own project, revision, triggers and history.
+use crate::runtime::{
+    Arc, Data, DeleteWorkflow, Duration, HashMap, HeaderMap, Hub, LabFeature, Path, PathBuf,
+    Result, SaveWorkflow, State, StatusCode, Store, Thread, Value, WorkflowDelivery, agent_tools,
+    delegation, github, json, now, project_actions, schedules, uuid,
+};
+use std::collections::HashSet;
+use tuki_protocol::{
+    Workflow, WorkflowAction, WorkflowCheckpoint, WorkflowCondition, WorkflowDefinition,
+    WorkflowRun, WorkflowStatus::*, WorkflowTarget, WorkflowTask, WorkflowTrigger,
+};
+
+mod action;
+mod hooks;
+mod run;
+pub(in crate::runtime) use action::ActionRun;
+pub(in crate::runtime) use hooks::webhook;
+
+pub(in crate::runtime) enum Change {
+    Run,
+    Enable(bool),
+    Answer {
+        run_id: String,
+        step_id: String,
+        approve: bool,
+    },
+    Cancel(String),
+    Delete,
+}
+
+pub(in crate::runtime) fn active(flow: &Workflow) -> bool {
+    flow.runs
+        .first()
+        .is_some_and(|r| matches!(r.status, Running | Waiting))
+}
+
+pub(in crate::runtime) fn uses_agent(flow: &Workflow, provider: &str) -> bool {
+    flow.definition.steps.iter().any(|step| {
+        matches!(&step.run,
+        WorkflowAction::Agents { agents } if agents.iter().any(|a| crate::runtime::agents::installations::runs(&a.provider, provider)))
+    })
+}
+
+fn validate(data: &Data, root: &str, definition: &WorkflowDefinition) -> Result<()> {
+    data.require_lab(LabFeature::Workflows)?;
+    data.check_project(root)?;
+    if definition.name.trim().is_empty()
+        || definition.name.chars().count() > 120
+        || definition.name.chars().any(char::is_control)
+        || !(1..=16).contains(&definition.steps.len())
+        || serde_json::to_vec(definition)?.len() > 32_000
+    {
+        return Err("Use a name up to 120 characters and 1 to 16 steps within 32 KB.".into());
+    }
+    let original = json!(definition);
+    let mut filtered = original.clone();
+    agent_tools::secrets::redact(&mut filtered);
+    if filtered != original {
+        return Err("Remove credential references from the template.".into());
+    }
+    let mut ids = HashSet::new();
+    let mut sources = HashSet::new();
+    for step in &definition.steps {
+        if !(1..=48).contains(&step.id.len())
+            || !step
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            || !ids.insert(&step.id)
+        {
+            return Err(
+                "Use unique step IDs with up to 48 letters, digits, underscores or hyphens.".into(),
+            );
+        }
+        match &step.run {
+            WorkflowAction::ProjectAction { action_id } => {
+                if !project_actions::valid_id(action_id) {
+                    return Err("Choose a project action ID of up to 64 letters, digits, underscores or hyphens.".into());
+                }
+            }
+            WorkflowAction::Approval { question } => {
+                if question.trim().is_empty() || question.len() > 1000 {
+                    return Err("Supply an approval question up to 1000 bytes.".into());
+                }
+            }
+            WorkflowAction::Agents { agents } => {
+                if !(1..=8).contains(&agents.len()) {
+                    return Err("Choose 1 to 8 parallel agents.".into());
+                }
+                for agent in agents {
+                    agent_tools::validate_provider(data, &agent.provider)?;
+                    if agent.prompt.trim().is_empty() || agent.prompt.len() > 16_000 {
+                        return Err("Supply a prompt up to 16 KB.".into());
+                    }
+                    if let Some(inputs) = &agent.inputs
+                        && (inputs.len() > 16 || inputs.iter().any(|i| !sources.contains(i)))
+                    {
+                        return Err("Inputs must refer to earlier agent steps.".into());
+                    }
+                }
+                sources.insert(&step.id);
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Data {
+    pub(in crate::runtime) async fn recover_workflows(&mut self, store: &Store) -> Result<()> {
+        for flow in self.workflows.values_mut() {
+            // A committed group might already have acted. Its delegated prompts expire
+            // with the server. Never infer success, run a failure handler or resend it.
+            if let Some(run) = flow.runs.first_mut()
+                && run.status == Running
+                && let Some(step) = run.steps.last_mut()
+                && step.status == Running
+            {
+                step.status = Interrupted;
+                run.status = Interrupted;
+                flow.enabled = false;
+                flow.next_run_at = None;
+                for task in &mut step.tasks {
+                    if task.status == Running {
+                        task.status = Interrupted;
+                    }
+                }
+                flow.revision = uuid();
+                store
+                    .run(SaveWorkflow {
+                        workflow: json!(flow),
+                        delivery: None,
+                        children: vec![],
+                    })
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn workflow(&self, target: &WorkflowTarget) -> Result<Workflow> {
+        self.require_lab(LabFeature::Workflows)?;
+        let flow = self
+            .workflows
+            .get(&target.id)
+            .filter(|f| f.root == target.root)
+            .ok_or("Unknown workflow in this project.")?;
+        if flow.revision != target.revision {
+            return Err("This workflow changed. Review the current state.".into());
+        }
+        self.check(&target.root)?;
+        Ok(flow.clone())
+    }
+}
+
+impl Hub {
+    async fn checkpoint(
+        &self,
+        data: &mut Data,
+        mut flow: Workflow,
+        delivery: Option<String>,
+        children: &[Thread],
+    ) -> Result<Value> {
+        flow.revision = uuid();
+        let value = json!(flow);
+        self.store
+            .run(SaveWorkflow {
+                workflow: value.clone(),
+                delivery,
+                children: children
+                    .iter()
+                    .map(|t| {
+                        (
+                            json!(t.meta),
+                            t.saved_queue(),
+                            t.entries.iter().map(|e| json!(e)).collect(),
+                        )
+                    })
+                    .collect(),
+            })
+            .await?;
+        data.workflows.insert(flow.id.clone(), flow);
+        self.notify();
+        Ok(value)
+    }
+
+    pub(in crate::runtime) async fn create_workflow(
+        &self,
+        root: String,
+        definition: WorkflowDefinition,
+    ) -> Result<Value> {
+        {
+            let data = self.data.lock().await;
+            validate(&data, &root, &definition)?;
+        }
+        match &definition.trigger {
+            WorkflowTrigger::Schedule { timing } => {
+                schedules::next(timing, now())?;
+            }
+            WorkflowTrigger::Github { repo, .. } if github::origin(&root).await? != *repo => {
+                return Err("Review the GitHub origin for this project.".into());
+            }
+            _ => {}
+        }
+        let mut data = self.data.lock().await;
+        validate(&data, &root, &definition)?;
+        if data.workflows.len() >= 64 {
+            return Err("Remove an old workflow before adding another.".into());
+        }
+        let flow = Workflow {
+            id: uuid(),
+            revision: String::new(),
+            root,
+            definition,
+            enabled: false,
+            next_run_at: None,
+            runs: vec![],
+        };
+        self.checkpoint(&mut data, flow, None, &[]).await
+    }
+
+    pub(in crate::runtime) async fn workflow(
+        self: &Arc<Self>,
+        target: WorkflowTarget,
+        change: Change,
+    ) -> Result<Value> {
+        if matches!(change, Change::Enable(true)) {
+            let flow = self.data.lock().await.workflow(&target)?;
+            match &flow.definition.trigger {
+                WorkflowTrigger::Manual {} => {
+                    return Err("Manual workflows have no automatic trigger.".into());
+                }
+                WorkflowTrigger::Github { repo, .. } => {
+                    if github::origin(&flow.root).await? != *repo {
+                        return Err("The GitHub origin changed.".into());
+                    }
+                    hooks::key(&flow.id).await?;
+                }
+                WorkflowTrigger::Webhook {} => {
+                    hooks::key(&flow.id).await?;
+                }
+                WorkflowTrigger::Schedule { .. } => {}
+            }
+        }
+        let mut data = self.data.lock().await;
+        let mut flow = data.workflow(&target)?;
+        match change {
+            Change::Delete => {
+                if active(&flow) {
+                    return Err("Cancel the active run before deleting this workflow.".into());
+                }
+                self.store
+                    .run(DeleteWorkflow {
+                        id: flow.id.clone(),
+                    })
+                    .await?;
+                data.workflows.remove(&flow.id);
+                self.notify();
+                return Ok(Value::Null);
+            }
+            Change::Enable(enabled) => {
+                if enabled == flow.enabled {
+                    return Ok(json!(flow));
+                }
+                flow.enabled = enabled;
+                flow.next_run_at = None;
+                if enabled {
+                    validate(&data, &flow.root, &flow.definition)?;
+                    if let WorkflowTrigger::Schedule { timing } = &flow.definition.trigger {
+                        flow.next_run_at = Some(schedules::next(timing, now())?);
+                    }
+                }
+            }
+            Change::Run => {
+                run::begin(&data, &mut flow, "Manual".into())?;
+            }
+            Change::Answer {
+                run_id,
+                step_id,
+                approve,
+            } => {
+                let run = flow
+                    .runs
+                    .first_mut()
+                    .filter(|r| r.id == run_id && r.status == Waiting)
+                    .ok_or("This gate is no longer waiting.")?;
+                let step = run
+                    .steps
+                    .last_mut()
+                    .filter(|s| s.id == step_id && s.status == Waiting)
+                    .ok_or("This gate is no longer waiting.")?;
+                step.status = if approve { Succeeded } else { Rejected };
+                run.status = if approve { Running } else { Rejected };
+            }
+            Change::Cancel(run_id) => {
+                return self.cancel_workflow(&mut data, flow, &run_id).await;
+            }
+        }
+        self.checkpoint(&mut data, flow, None, &[]).await
+    }
+}

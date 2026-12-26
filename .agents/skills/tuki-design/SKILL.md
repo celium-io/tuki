@@ -1,0 +1,66 @@
+---
+name: tuki-design
+description: Design and review Tuki interfaces and branding. Use for workspace layouts, controls, responsive behavior, themes, typography, and product artwork.
+---
+
+# Tuki design
+
+Start with the nearest existing control and its [Storybook story](../../../DEVELOPMENT.md#storybook). Identify what the user needs to choose, what changes after the action and which state must stay visible.
+
+## Brand and typography
+
+- Use the [Tuki mark](../../../libs/client/src/marks/tuki.svg) inside the workspace, the [square icon](../../../libs/client/src/icons/tuki.svg) for app branding and the [native image](../../../apps/desktop/src/main/tuki.png) for desktop windows. Preserve their proportions and colors. Follow the [provider branding rules](../../../AGENTS.md#agent-accounts-and-provider-terms).
+- An empty chat shows a [pixel parrot](../../../libs/client/src/parrot/ParrotScene.tsx) facing right on a branch growing from the left. Keep the artwork independent of its placement in chat. Seed the perch, leaves and bird traits separately so scenery edits keep the same bird. A changing branch can hide a fixed sprite in whole-scene comparisons. Check the [bird alone](../../../libs/client/src/parrot/parrotArt.test.ts) and compare repeated seeds in the [gallery](../../../libs/client/src/parrot/ParrotScene.stories.tsx). Check that the feet stay planted and the tail clears the foliage at both ends of the perch range. Hide the art from assistive technology and stop all motion for reduced motion.
+- Keep the [grass](../../../libs/client/src/parrot/grass.ts) flush with the message box. Crop the right edge on narrow panes so the pixels stay square. A strip wider than the pixel grid's row stride overwrites neighboring rows. Check the full bottom row in [the artwork tests](../../../libs/client/src/parrot/parrotArt.test.ts) and the placement in the Empty Project and Empty Phone stories.
+- [The Tuki theme](../../../libs/client/src/themes/tuki.css) defines the brand palette. In components use the [shared styles](../../../libs/client/src/style.css) so light, dark and custom themes work. Use `--surface` for panels, `--raised` for popups, `--fg` for labels and `--muted` for secondary details. Reserve `--accent` for emphasis.
+- Inherit Inter for controls, use `--chat-size` for conversation text and `--mono` (JetBrains Mono) for code. Use the shared layout values in [style.css](../../../libs/client/src/style.css). Check a populated conversation before changing density.
+
+## Spacing and visibility
+
+- On desktop align the brand, chat header and panel tabs at the shared 40 px bar height. Use 28–32 px rows and 16 px gutters. Use 4, 6 or 8 px between related controls and 12, 16 or 24 px between groups. Prefer 6 px control corners and 12 px panels. Keep the composer at 14 px corners and let it grow with the draft.
+- Preserve 13 px controls and the user's chat size. Use 11–12 px for secondary details and 14–16 px icons. Prefer spacing to stacked dividers and nested surfaces. Reserve strong color for the active choice, attention or an action.
+- A hidden action row used to reserve 31 px under each message. Keep the action strip compact and stable during hover and keyboard focus. Reserve the full 24 px desktop hit area. Negative margins can make Copy or Reuse intercept the next command. Check the top edge of that command with a message action focused. On touch keep actions visible, allow 44 px targets and retain 16 px input text.
+- A narrow pane used to wrap tool buttons onto another row. Switch to **Tools** by available pane width. Keep every permitted action reachable, express the same restrictions in both entry points and test an open tool after a resize. Check the native title bar in [window controls](../../../apps/desktop/tests/window/controls.spec.ts) and the [composer journey](../../../e2e/conversations/composer.spec.ts).
+- Compare an empty chat, a populated thread, a narrow split and a touch phone with the same data before and after. Include an expanded menu, a long queue, a failed action and a pending approval. Stop tightening the layout when another reduction hurts recognition, reach or readability.
+
+Chromium can keep moving its native validation message after page animations stop. The [visual check](../../../apps/desktop/tests/visuals.ts) waits for matching frames in the invalid address story. Check the same story in the normal and coverage builds before updating its baseline.
+
+## Workspace and choices
+
+- Use a shared circle in the provider color alongside the agent name. Add a short `data-tooltip` action when the button label is ambiguous. Dismissing a tooltip can expose another button under a stationary pointer. Check Escape followed by Tab in `shared.spec.ts` so the keyboard hint stays visible.
+- Keep workspace navigation in the left sidebar and thread tools on the right. Keep turn progress in the conversation and the composer available for input.
+- Make the whole row selectable. Use a distinct background and higher text contrast for the current choice. Changing a thread title's font weight on selection changes how much of a long title fits. Keep its weight stable and compare selected and unselected rows in the Application story. Keep keyboard focus visible and separate from selection. Expose the current choice to assistive technology.
+- Check Usage with at least four accounts of the same agent. A fixed third shade once made every later account share a line color. Keep provider dots and chart colors consistent, show the account names with the values, and test both neutral and colored providers in [the account tests](../../../libs/client/src/agents/agents.test.ts).
+- Keep the [model picker](../../../libs/client/src/chat/ModelPicker.tsx) flat and searchable. Pin the selected model, use provider dots with accessible names for filters and distinguish duplicate names. Mark the default in the list only. Keep **Effort** beside the models at phone widths. Choosing a model must leave effort and speed reachable. Verify that **Done** and Escape return focus to the right composer.
+- The picker’s model and effort lists start level with each other. A sort control taller than its label row pushed one list down. Keep it inside the row, and on touch grow both label rows together. Compare **Session Controls** and **Narrow Coding Scores** before and after.
+- A button inside the picker’s `Command` list can’t use Enter by default. The list handles the key first and chooses the highlighted model. Stop Enter from reaching the list, and press it in the story as well as clicking. **Coding Scores** checks that no model is chosen.
+- Anchoring the picker to its toolbar button covered the draft. Anchor popups that need the draft visible to the whole composer. Check the gap above the message in [session options](../../../e2e/conversations/session-options.spec.ts) on desktop and narrow web.
+- Fuzzy matches across model and provider names put an unrelated provider first on Enter. Under **All**, match a full provider name before fuzzy search for both model rows and **Load models**. Check the chosen provider in both viewers with identical model names and IDs in [session options](../../../e2e/conversations/session-options.spec.ts).
+- A longer effort label pushed Send to a second row because the toolbar wrapped before the model name could shrink. Keep editable model controls on one line. Check **Narrow Model** in Storybook and repeat with touch enabled at 330 px. The model name can shorten while the effort and Send stay visible.
+- Show small sets of choices directly as labeled buttons, including **Standard** and **Fast** for speed. Name each outcome, expose the confirmed selection with `aria-pressed` and let choices wrap at narrow widths. Reserve menus for longer lists. Require explicit review before broadening permissions. Check cancellation and rejection in a second viewer.
+- Keep **Approvals**, **Speed** and other supported session settings in the footer. Show **Manage providers** when no provider is available. Distinguish loading from empty search results. Previewing models must keep **Start session** available for saved, pending and queued work.
+- Keep a tool call to a short summary with an accessible status icon. Put details behind an expandable control. Format structured JSON as indented, copyable code so nested values stay readable. Preserve plain text and invalid JSON. Test a running call as it finishes or fails, including long lines on a phone.
+- Keep the composer at the bottom in both empty and active threads. Separate sizing rules can move Send during a tap. Compare the [composer position](../../../e2e/conversations/composer.spec.ts) before and after the first message and check [startup on a phone](../../../e2e/pairing/phone.spec.ts). Keep attachment names and reading progress in the composer. Test sending while a file is still being read and while another viewer edits the draft.
+
+- Long installs must show progress at the action that started them. Use measured progress when a download has a reliable total and an indeterminate bar with a stage label otherwise. Hold the transfer in a test and check cancellation, failure, retry and completion.
+- Animate disclosures such as archived threads in both directions. Keep their controls out of the tab order while closed, respect reduced motion and check a rapid close and reopen. Let the content determine the expanded height. Check the computed duration of native `::details-content` transitions with reduced motion enabled.
+
+## Icon search
+
+While the catalog loaded, a query could leave a suggested icon selected. Enter picked that icon, and a grid cell reused by position could change meaning during a click. Keep suggestions out of pending searches and key cells by icon name. Check Find by meaning and the delayed catalog test in the pinned phrases journey. Enter must leave the picker open until a match is available.
+
+## Usage charts
+
+Treat a missing report and a reported zero separately. Joining both to the baseline made quiet intervals look like measured drops. Connect each provider's reports with a curve that stays within the reported values and stops at the first and last reports. Show a single report as a short horizontal mark. Keep interpolated values out of totals, tooltips and keyboard readouts. Check the Tokens, Missing reports and Hourly chart stories.
+
+## Verify the interaction
+
+Follow the [Storybook procedure](../../../DEVELOPMENT.md#storybook) for every shared control, including private controls inside a panel. Make each distinct state easy to find by name. A play assertion should leave the intended state visible. A test that opens and then cancels a dialog only captures the screen after cancellation. Give confirmation and pending states their own stories. Tag phone layouts with `phone` and inspect the 320-pixel result. Check disabled controls, focus, error recovery and content behind overlays in the captured image.
+
+Check the shared client in desktop and web layouts, including a 320 CSS pixel viewport. Try long names, keyboard navigation and touch. Check that focus stays in view, footer controls remain reachable and the page does not scroll horizontally.
+
+A closing menu can restore focus to its trigger after the user has moved to a tab. In the [right panel keyboard test](../../../e2e/conversations/side-tabs.spec.ts), press ArrowLeft before the menu finishes closing. Check that the selected tab still receives the next key and that Escape from the menu still returns focus to the trigger.
+
+Use `moon run desktop:test-storybook` to check interactions, accessibility and screenshots. Review visual diffs and inspect the control in light and dark themes. For shared settings, verify the confirmed value in a second viewer and check what happens on cancellation or rejection.
+
+Complete the [project context review](../../../AGENTS.md#project-context-review). When a layout or interaction fails on one device, record the conditions that exposed it and add a regression check at that viewport and input type.

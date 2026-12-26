@@ -1,0 +1,84 @@
+import { test } from "../../../../e2e/fixtures/desktop.ts";
+import { expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+test("GitHub in Changes reviews the patch, watches checks and confirms a single write", async ({
+  desktop: { page, root, button, git },
+}) => {
+  git("remote", "add", "origin", "git@github.com:example/project.git");
+  await button("Changes").click();
+  await button("GitHub").click();
+  const dialog = page.getByRole("dialog", { name: "GitHub" });
+  await dialog.getByRole("button", { name: /Fix search/ }).click();
+  await expect(dialog.getByText("desktop · failure")).toBeVisible();
+  await button("View diff").click();
+  await expect(dialog.getByLabel("Pull request diff")).toContainText("+new");
+  await button("Watch checks").click();
+  await expect(button("Stop watching")).toBeVisible();
+  await dialog.getByLabel("Message", { exact: true }).fill("Please rerun");
+  await button("Review message").click();
+  await expect(dialog.getByRole("definition").filter({ hasText: "Please rerun" })).toBeVisible();
+  await button("Back").click();
+  await expect(dialog.getByRole("textbox", { name: "Message" })).toHaveValue("Please rerun");
+  await button("Review message").click();
+  await button("Post comment").click();
+  await expect(dialog.getByText("GitHub accepted the action.")).toBeVisible();
+  expect(JSON.parse(await readFile(join(root, "writes"), "utf8"))).toEqual({
+    method: "POST",
+    endpoint: "issues/12/comments",
+    body: { body: "Please rerun" },
+  });
+  await button("Actions").click();
+  await dialog.getByRole("button", { name: /#100 Build/ }).click();
+  await button("Failed logs").click();
+  await expect(dialog.locator("pre")).toContainText("desktop: missing results");
+  await button("Linked").click();
+  await expect(dialog.getByRole("button", { name: /Fix search/ })).toContainText("Watching");
+  await button("Close GitHub").click();
+  await button("Close thread sidebar").click();
+  await button("Open thread sidebar").click();
+  const details = page.getByRole("region", { name: "Thread details" });
+  const linked = details.getByRole("button", { name: /Fix search/ });
+  await expect(linked).toContainText("example/project");
+  await expect(linked).toContainText("Watching");
+  await linked.click();
+  await expect(dialog.getByText("desktop · failure")).toBeVisible();
+  await expect(button("Stop watching")).toBeVisible();
+  await button("Close GitHub").click();
+  git("remote", "set-url", "origin", "git@github.com:example/moved.git");
+  await linked.click();
+  await expect(dialog.getByRole("button", { name: /Fix search/ })).toBeDisabled();
+  await expect(dialog.getByText("desktop · failure")).toHaveCount(0);
+});
+
+test("review and commit only staged changes in a new repository", async ({
+  desktop: { page, button, git },
+}) => {
+  await button("Changes").click();
+  await button("Stage index.html").click();
+  await button("Unstage index.html").click();
+  await button("Stage index.html").click();
+  const message = page.getByRole("textbox", { name: "Commit message" });
+  await message.fill("Add the welcome page");
+  await button("Commit staged").click();
+  await button("Cancel").click();
+  expect(git("diff", "--cached", "--name-only")).toBe("index.html");
+  await button("Commit staged").click();
+  await button("Confirm commit").click();
+  await expect(page.getByText("Created local commit.")).toBeVisible();
+  expect(git("log", "-1", "--format=%s")).toBe("Add the welcome page");
+  expect(git("status", "--porcelain")).toBe("");
+  const original = git("branch", "--show-current");
+  await button("Repository").click();
+  await button("Branches").click();
+  await page.getByLabel("New branch name").fill("review/topic");
+  await button("Create and switch").click();
+  await expect(button("Confirm create branch")).toBeVisible();
+  expect(git("branch", "--show-current")).toBe(original);
+  await button("Confirm create branch").click();
+  await expect(
+    page.getByLabel("Git changes").getByText("review/topic", { exact: true }),
+  ).toBeVisible();
+  expect(git("branch", "--show-current")).toBe("review/topic");
+});

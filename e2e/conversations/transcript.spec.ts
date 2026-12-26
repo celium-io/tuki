@@ -1,0 +1,336 @@
+import { expect, type Page } from "@playwright/test";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "../fixtures/scripted-workspace.ts";
+import { peer } from "@tuki/testing/paths";
+import { button, openPhone } from "../fixtures/phone-browser.ts";
+
+test.use({ hasTouch: true, viewport: { width: 390, height: 780 } });
+
+async function seed(desktop: Page, dir: string) {
+  const threadId = crypto.randomUUID();
+  await desktop.evaluate(
+    async ({ id, dir }) => {
+      const thread = {
+        id,
+        workspace: dir,
+        provider: "claude",
+        title: "Field logs",
+        updated: Date.now(),
+      };
+      const entries = Array.from({ length: 10000 }, (_, position) => ({
+        threadId: id,
+        position,
+        type: position % 2 ? "agent" : "user",
+        time: thread.updated,
+        text: (position === 10 || position === 5001 ? "Sample: " : "") + "Field log " + position,
+      }));
+      await window.tuki.remote.request({
+        type: "importThread",
+        data: { thread, entries, usage: [] },
+      });
+    },
+    { id: threadId, dir },
+  );
+  return threadId;
+}
+
+test("Find visits repeated words before advancing to another message", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await prompt.fill("river river river");
+  await prompt.press("Enter");
+  for (const page of [desktop, web]) {
+    await expect(page.getByText("Received: river river river")).toBeVisible();
+    await page.keyboard.press("Control+f");
+    const input = page.getByRole("searchbox", { name: "Find in thread" });
+    await input.fill("river");
+    await expect(page.locator(".thread-find output")).toHaveText("1 of 6");
+    await input.press("Enter");
+    await expect
+      .poll(() => page.evaluate(() => [...CSS.highlights.get("thread-match")!][0]?.startOffset))
+      .toBe(6);
+    await input.press("Shift+Enter");
+    await input.press("Shift+Enter");
+    await expect(page.locator(".thread-find output")).toHaveText("6 of 6");
+    await expect
+      .poll(() => page.evaluate(() => [...CSS.highlights.get("thread-match")!][0]?.startOffset))
+      .toBe(22);
+  }
+});
+
+test("Find can reveal a link destination hidden by Markdown", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const prompt = page.getByRole("textbox", { name: "Message", exact: true });
+  await prompt.fill("[river](https://example.invalid/river)");
+  await prompt.press("Enter");
+  await expect(page.locator(".prose").getByRole("link", { name: "river" })).toBeVisible();
+  await page.keyboard.press("Control+f");
+  const input = page.getByRole("searchbox", { name: "Find in thread" });
+  await input.fill("river");
+  await input.press("Shift+Enter");
+  await expect(page.locator(".thread-find output")).toHaveText("4 of 4");
+  await expect(page.locator(".prose")).toContainText("example.invalid/river");
+  await expect
+    .poll(() => page.evaluate(() => [...CSS.highlights.get("thread-match")!][0]?.startOffset))
+    .toBe(42);
+});
+
+test("10,000 messages stay navigable and searchable from desktop and touch", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const threadId = await seed(desktop, workspace.dir);
+  for (const page of [desktop, web]) {
+    const start = performance.now();
+    await page.evaluate(
+      (threadId) =>
+        window.tuki.remote.request({
+          type: "thread",
+          threadId,
+          action: { type: "selectThread" },
+        }),
+      threadId,
+    );
+    const latest = page.getByText("Field log 9999", { exact: true });
+    await expect(latest).toBeInViewport();
+    const rendered = await page.locator(".message").count();
+    console.log(
+      page === desktop ? "Desktop" : "Touch",
+      Math.round(performance.now() - start),
+      "ms until latest row visible,",
+      rendered,
+      "mounted messages",
+    );
+    expect(rendered).toBeLessThan(80);
+    await expect(page.locator('[data-position="10"]')).toHaveCount(0);
+    if (page === web) {
+      await expect(page.locator('[data-position="9999"] .message-meta')).toHaveCSS("opacity", "1");
+      expect(await page.locator(".chat").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+        true,
+      );
+      await page.getByRole("button", { name: "Thread menu" }).tap();
+      await page.getByRole("menuitem", { name: "Find in thread" }).tap();
+    } else await page.keyboard.press("Control+f");
+    const search = page.getByRole("searchbox", { name: "Find in thread" });
+    await search.fill("Sample:");
+    const match = page.locator('[data-search-match="true"]');
+    await expect(match).toHaveAttribute("data-position", "10");
+    await expect(match.locator(".bubble")).toHaveText("Sample: Field log 10");
+    await expect(match).toBeInViewport();
+    await page.getByRole("button", { name: "Next match" }).click();
+    await expect(match).toHaveAttribute("data-position", "5001");
+    await expect(match.locator(".prose")).toHaveText("Sample: Field log 5001");
+    await expect(match).toBeInViewport();
+    await page.getByRole("button", { name: "Close search" }).click();
+    await expect(latest).toBeInViewport();
+    await page.keyboard.press("Control+f");
+    await expect(search).toHaveValue("");
+    await expect(match).toHaveCount(0);
+    await search.press("Escape");
+    await expect(latest).toBeInViewport();
+    await page.locator(".transcript-scroll").evaluate((element) => element.scrollTo(0, 0));
+    await expect(page.getByText("Field log 0", { exact: true })).toBeInViewport();
+    await page.getByRole("button", { name: "Jump to latest" }).click();
+    await expect(latest).toBeInViewport();
+  }
+  const message = web.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("Check the latest entry");
+  await web.getByRole("button", { name: "Send message" }).tap();
+  for (const page of [desktop, web])
+    await expect(page.getByText("Received: Check the latest entry")).toBeInViewport();
+  // A second viewer reading earlier messages must stay put as output arrives.
+  await desktop.locator(".transcript-scroll").evaluate((element) => element.scrollTo(0, 0));
+  const first = desktop.getByText("Field log 0", { exact: true });
+  await expect(first).toBeInViewport();
+  await message.fill("Read again");
+  await web.getByRole("button", { name: "Send message" }).tap();
+  await expect(web.getByText("Received: Read again")).toBeInViewport();
+  await expect(first).toBeInViewport();
+  await desktop.getByRole("button", { name: "Jump to latest" }).click();
+  await expect(desktop.getByText("Received: Read again")).toBeInViewport();
+});
+
+test.describe("paired phone", () => {
+  test.use({ ignoreHTTPSErrors: true });
+  test("loads pages without losing the reader and finds messages outside the window", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await seed(desktop, workspace.dir);
+      await button(phone, "Threads").tap();
+      const logs = phone.getByRole("button", { name: /Field logs/ });
+      await expect(logs).toBeVisible();
+      const start = performance.now();
+      await logs.tap();
+      const latest = phone.getByText("Field log 9999", { exact: true });
+      await expect(latest).toBeInViewport();
+      const rendered = await phone.locator(".message").count();
+      console.log(
+        "Paired touch",
+        Math.round(performance.now() - start),
+        "ms until latest row visible,",
+        rendered,
+        "mounted messages",
+      );
+      expect(rendered).toBeLessThan(80);
+      const top = () =>
+        phone.locator(".transcript-scroll").evaluate((element) => element.scrollTo(0, 0));
+      await top();
+      const first = phone.getByText("Field log 9900", { exact: true });
+      await expect(first).toBeInViewport();
+      await button(phone, "Load earlier messages").tap();
+      await expect(button(phone, "Load earlier messages")).toHaveCount(0);
+      await expect(first).toBeInViewport();
+      // Touch scrolling can defer the offset adjustment after a prepend.
+      // Verify the reader stays on the same entry once the offset is committed.
+      await expect
+        .poll(() => phone.locator(".transcript-scroll").evaluate((element) => element.scrollTop))
+        .toBeGreaterThan(0);
+      await expect(first).toBeInViewport();
+      await top();
+      await expect(phone.getByText("Field log 9800", { exact: true })).toBeInViewport();
+      await button(phone, "Thread options").tap();
+      await button(phone, "Find in thread").tap();
+      const search = phone.getByRole("searchbox", { name: "Find in thread" });
+      await search.fill("Sample:");
+      await expect(phone.locator(".thread-find output")).toHaveText("1 of 2");
+      await expect(
+        phone.locator('[data-search-match="true"][data-position="10"]'),
+      ).toBeInViewport();
+      await button(phone, "Next match").tap();
+      await expect(
+        phone.locator('[data-search-match="true"][data-position="5001"]'),
+      ).toBeInViewport();
+      await button(phone, "Close search").tap();
+      await top();
+      const oldest = phone.getByText("Field log 0", { exact: true });
+      await expect(oldest).toBeInViewport();
+      const { gaps, peak } = await phone.locator(".transcript-scroll").evaluate(async (scroll) => {
+        const gaps: number[] = [];
+        let peak = 0;
+        let previous = await new Promise<number>(requestAnimationFrame);
+        for (let i = 0; i < 30; i++) {
+          scroll.scrollBy(0, 72);
+          const now = await new Promise<number>(requestAnimationFrame);
+          gaps.push(now - previous);
+          previous = now;
+          peak = Math.max(peak, scroll.querySelectorAll(".transcript-row").length);
+        }
+        return { gaps, peak };
+      });
+      await expect(oldest).not.toBeInViewport();
+      expect(peak).toBeGreaterThan(0);
+      expect(peak).toBeLessThan(80);
+      expect(gaps).toHaveLength(30);
+      expect(gaps.every((gap) => Number.isFinite(gap) && gap > 0)).toBe(true);
+      gaps.sort((a, b) => a - b);
+      const median = (gaps[14]! + gaps[15]!) / 2;
+      console.log(
+        "Paired touch scroll ms (median, p95, worst)",
+        median.toFixed(1),
+        gaps[28]!.toFixed(1),
+        gaps[29]!.toFixed(1),
+        "peak rows",
+        peak,
+      );
+      // Allow for the browser rounding 60 Hz timestamps to tenths of a millisecond.
+      expect(Number(median.toFixed(1))).toBeLessThanOrEqual(16.7);
+      await phone.reload();
+      await expect(latest).toBeInViewport();
+      await top();
+      await expect(first).toBeInViewport();
+      await expect(button(phone, "Load earlier messages")).toBeVisible();
+      // Measure streaming with the entire history resident after a search.
+      await button(phone, "Thread options").tap();
+      await button(phone, "Find in thread").tap();
+      await expect(search).toBeVisible();
+      await button(phone, "Close search").tap();
+      await top();
+      await expect(oldest).toBeInViewport();
+      await button(phone, "Jump to latest").tap();
+      await expect(latest).toBeInViewport();
+      const gate = join(workspace.dir, ".hold-code");
+      const body = join(workspace.dir, ".hold-body");
+      await writeFile(gate, "");
+      await writeFile(body, "");
+      const input = phone.getByRole("textbox", { name: "Message", exact: true });
+      const code = phone.locator(".message.agent pre code").last();
+      try {
+        await input.fill("Stream a sample function");
+        await button(phone, "Send message").tap();
+        await expect(code).toContainText("function example()");
+        await input.evaluate((field) => {
+          field.addEventListener("input", (event) => {
+            requestAnimationFrame(() => performance.measure("typing", { start: event.timeStamp }));
+          });
+        });
+        await input.pressSequentially("Keep ");
+        await expect(code).not.toContainText("const part0");
+        await rm(body);
+        await expect(code).toContainText("const part0 = 0;");
+        await expect(input).toHaveValue("Keep ");
+        await input.pressSequentially("this draft");
+        await expect(code).toContainText("const part31 = 31;");
+        expect(await phone.locator(".message").count()).toBeLessThan(80);
+        await expect(code.locator(".hljs-keyword")).toHaveCount(0);
+        await expect(input).toHaveValue("Keep this draft");
+        const samples = await phone.evaluate(async () => {
+          await new Promise(requestAnimationFrame);
+          return performance.getEntriesByName("typing").map(({ duration }) => duration);
+        });
+        expect(samples).toHaveLength("Keep this draft".length);
+        expect(samples.every((ms) => Number.isFinite(ms) && ms >= 0)).toBe(true);
+        const worst = Math.max(...samples);
+        console.log("Paired touch longest input to next frame", worst.toFixed(1), "ms");
+        expect(worst).toBeLessThanOrEqual(100);
+      } finally {
+        await rm(body, { force: true });
+        await rm(gate, { force: true });
+      }
+      await expect(code.locator(".hljs-keyword").first()).toHaveText("function");
+      await expect(phone.getByText("Finished streaming.")).toBeInViewport();
+      await expect(input).toHaveValue("Keep this draft");
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+});
+
+test("project messages open the precise result in another thread", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const target = await seed(desktop, workspace.dir);
+  // The destination may have a saved panel covering the entire compact window.
+  await web.evaluate((id) => {
+    sessionStorage.setItem(
+      "panelTabs",
+      JSON.stringify({ [id]: { tabs: ["details"], active: "details" } }),
+    );
+  }, target);
+  await web.reload();
+  await expect(web.getByRole("button", { name: "Open thread sidebar" })).toBeVisible();
+  for (const page of [desktop, web]) {
+    await page.keyboard.press("Control+k");
+    await page.getByRole("button", { name: "Messages", exact: true }).click();
+    const input = page.getByRole("combobox");
+    await input.fill("Sample: Field log 10");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    await input.press("Enter");
+    await expect(page.getByText("Sample: Field log 10", { exact: true })).toBeInViewport();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const rendered = await page.locator(".message").count();
+    expect(rendered).toBeGreaterThan(0);
+    expect(rendered).toBeLessThan(80);
+  }
+});

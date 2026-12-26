@@ -1,0 +1,32 @@
+[package]
+name = "tuki-cli"
+description = "Run and administer a private Tuki host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tuki"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+dirs.workspace = true
+dunce.workspace = true
+open = "5"
+qrcode = { version = "0.14", default-features = false }
+reqwest = { workspace = true, features = ["json"] }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tuki-protocol.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

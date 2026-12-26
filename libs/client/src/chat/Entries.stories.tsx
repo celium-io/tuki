@@ -1,0 +1,589 @@
+import { expect, spyOn, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { Chat } from "../app/WorkArea";
+import { BrowserPanel } from "../browser/BrowserPanel";
+import { Composer } from "./Composer";
+import { Message, ToolCall } from "./Message";
+import { threadMarkdown } from "./history";
+import { Approval } from "./Approval";
+import { Question } from "./Question";
+import { useChats } from "./store";
+import type { Thread, Entry } from "../model/model";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  thread,
+  chartAttachment,
+  entry,
+  tool,
+  child,
+  chat,
+  noop,
+  request,
+  threadCommand,
+  transcript,
+} from "../../.storybook/workspace";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+export const CommandGroup = meta.story({
+  render: () => (
+    <div style={{ height: 620 }}>
+      <Chat
+        thread={thread}
+        chat={{
+          ...chat,
+          entries: [
+            { ...tool, attachments: [] },
+            { ...tool, position: 2, id: "lint", title: "Check formatting", attachments: [] },
+            {
+              ...tool,
+              position: 3,
+              id: "compile",
+              title: "Compile failed",
+              status: "failed",
+              attachments: [],
+            },
+            {
+              ...tool,
+              position: 4,
+              id: "watch",
+              title: "Watch changes",
+              status: "running",
+              attachments: [],
+            },
+          ],
+        }}
+        onFile={noop}
+        onAgents={noop}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const group = await canvas.findByRole("button", { name: "Ran 2 commands" });
+    await expect(canvas.queryByText("Check formatting")).toBeNull();
+    await expect(canvas.getByText("Compile failed")).toBeVisible();
+    await expect(canvas.getByText("Watch changes")).toBeVisible();
+    await userEvent.click(group);
+    await expect(canvas.getByText("Check formatting")).toBeVisible();
+    await userEvent.click(canvas.getByText("Run tests"));
+    await expect(await canvas.findByText(/20 passed/)).toBeVisible();
+    await userEvent.click(group);
+    await expect(canvas.queryByText("Run tests")).toBeNull();
+  },
+});
+export const Output = meta.story({
+  decorators: [transcript],
+  render: () => <ToolCall entry={{ ...tool, attachments: [...tool.attachments] }} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Run tests"));
+    await expect(await canvas.findByText(/Download text/)).toBeVisible();
+  },
+});
+export const NestedAgent = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{
+        ...child,
+        background: ["Terminal build"],
+        options: [
+          {
+            id: "mode",
+            name: "Mode",
+            value: "default",
+            boolean: false,
+            choices: [{ id: "default", name: "Manual" }],
+          },
+        ],
+        commands: [{ name: "review", description: "Review changes", hint: "branch name" }],
+      }}
+      reuse={noop}
+      onFile={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText(/Subagent/));
+    await expect(canvas.getByText("Background work / Terminal build")).toBeVisible();
+    await expect(canvas.getByText("Mode / Manual")).toBeVisible();
+    await expect(canvas.getByText("Commands include /review (branch name)")).toBeVisible();
+    await expect(canvas.getByText("Download text/plain")).toBeVisible();
+    await userEvent.click(canvas.getByText("Stop subagent"));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "cancelChild", sessionId: "worker" }),
+    );
+  },
+});
+export const ChildApproval = meta.story({
+  render: () => (
+    <Composer
+      thread={thread}
+      chat={{
+        ...chat,
+        permissions: [
+          {
+            type: "permission",
+            requestId: "p",
+            owner: "worker",
+            title: "Write test file",
+            detail: "src/test.ts",
+            options: [{ id: "once", kind: "allow_once", name: "Allow once" }],
+          },
+        ],
+      }}
+      onFiles={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("worker")).toBeVisible();
+    await expect(canvas.getByText(/Subagent/)).toHaveTextContent("Subagent worker");
+    await userEvent.click(canvas.getByText("Allow once"));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "respond", requestId: "p", optionId: "once" }),
+    );
+  },
+});
+const review = {
+  type: "permission",
+  requestId: "review",
+  title: "Review proposed action",
+  options: [
+    { id: "once", kind: "allow_once", name: "Allow once" },
+    { id: "no", kind: "reject_once", name: "Deny" },
+  ],
+} as const;
+
+export const EditApproval = meta.story({
+  tags: ["phone"],
+  render: () => (
+    <Approval
+      request={{
+        ...review,
+        options: [...review.options],
+        presentation: "patch",
+        detail: "modify src/index.ts\n@@ -1 +1 @@\n-old\n+new\n",
+      }}
+      onAnswer={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("region", { name: "Proposed changes" })).toHaveTextContent(
+      "+new",
+    );
+    await expect(canvas.getByRole("button", { name: "Allow once" })).toBeVisible();
+  },
+});
+export const PlanApproval = meta.story({
+  render: () => (
+    <Approval
+      request={{
+        ...review,
+        options: [...review.options],
+        presentation: "markdown",
+        detail: "# Next steps\n1. Review changes\n2. Run tests",
+      }}
+      onAnswer={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("heading", { name: "Next steps" })).toBeVisible();
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+  },
+});
+export const IncompleteApproval = meta.story({
+  tags: ["phone"],
+  render: () => (
+    <Approval
+      request={{ ...review, options: [review.options[1]], detail: "echo example\n[Truncated]" }}
+      onAnswer={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("button", { name: "Allow once" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Deny" })).toBeEnabled();
+  },
+});
+export const OptionalChoices = meta.story({
+  tags: ["phone"],
+  render: () => (
+    <Question
+      id="demo"
+      request={{
+        type: "question",
+        requestId: "options",
+        message: "Report settings",
+        url: null,
+        schema: JSON.stringify({
+          type: "object",
+          properties: {
+            formats: {
+              type: "array",
+              title: "Format",
+              description: "Which formats should we export?",
+              items: { type: "string", enum: ["CSV", "PDF"] },
+            },
+            scope: { type: "string", description: "Which rows?", enum: ["All", "Recent"] },
+          },
+        }),
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Send answers"));
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Answer at least one question");
+    await expect(request).not.toHaveBeenCalled();
+    await expect(
+      canvas.getByRole("group", { name: /Which formats should we export/ }),
+    ).toBeVisible();
+    for (const name of ["CSV", "PDF"])
+      await userEvent.click(canvas.getByRole("checkbox", { name }));
+    await userEvent.click(canvas.getByRole("radio", { name: "Recent" }));
+    await userEvent.click(canvas.getByText("Send answers"));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({
+        type: "answer",
+        requestId: "options",
+        action: "accept",
+        content: '{"formats":["CSV","PDF"],"scope":"Recent"}',
+      }),
+    );
+  },
+});
+export const Form = meta.story({
+  render: () => (
+    <Question
+      id="demo"
+      request={{
+        type: "question",
+        message: "Test settings",
+        requestId: "form",
+        owner: "worker",
+        url: null,
+        schema: JSON.stringify({
+          type: "object",
+          properties: {
+            count: { type: "integer", minimum: 1, default: 2 },
+            enabled: { type: "boolean", default: false },
+            kind: { type: "string", enum: ["unit", "integration"], default: "unit" },
+            formats: { type: "array", items: { enum: ["json", "text"] }, default: ["text"] },
+            label: { type: "string", default: "Report" },
+          },
+          required: ["count", "enabled"],
+        }),
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Send answers"));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({
+        type: "answer",
+        requestId: "form",
+        action: "accept",
+        content: JSON.stringify({
+          count: 2,
+          enabled: false,
+          kind: "unit",
+          formats: ["text"],
+          label: "Report",
+        }),
+      }),
+    );
+  },
+});
+export const ValidatedForm = meta.story({
+  render: () => (
+    <Question
+      id="demo"
+      request={{
+        type: "question",
+        requestId: "reports",
+        message: "Choose reports",
+        url: null,
+        schema: `{
+          "type": "object",
+          "properties": {
+            "batch": { "type": "integer", "default": 9007199254740993, "maximum": 9007199254740995 },
+            "reports": { "type": "array", "items": { "type": "string", "enum": ["json", "text"] }, "minItems": 0, "maxItems": 1 }
+          },
+          "required": ["batch", "reports"]
+        }`,
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const send = canvas.getByText("Send answers");
+    const batch = canvas.getByLabelText(/^batch/);
+    const toggleReports = async () => {
+      for (const name of ["json", "text"])
+        await userEvent.click(canvas.getByRole("checkbox", { name }));
+    };
+    await expect(batch).toHaveDisplayValue("9007199254740993");
+    await toggleReports();
+    await userEvent.click(send);
+    await expect(canvas.getByRole("alert")).toHaveTextContent("reports");
+    await toggleReports();
+    await userEvent.clear(batch);
+    await userEvent.type(batch, "9007199254740996");
+    await userEvent.click(send);
+    await expect(canvas.getByRole("alert")).toHaveTextContent("batch");
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.clear(batch);
+    await userEvent.type(batch, "9007199254740995");
+    await expect(batch).toHaveDisplayValue("9007199254740995");
+    await userEvent.click(send);
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({
+        type: "answer",
+        requestId: "reports",
+        action: "accept",
+        content: '{"batch":9007199254740995,"reports":[]}',
+      }),
+    );
+    await userEvent.click(canvas.getByText("Cancel"));
+    await expect(request).toHaveBeenLastCalledWith(
+      threadCommand({ type: "answer", requestId: "reports", action: "cancel", content: null }),
+    );
+  },
+});
+export const AuthenticationLink = meta.story({
+  render: () => (
+    <Question
+      id="demo"
+      request={{
+        type: "question",
+        requestId: "sign-in",
+        message: "Connect your account",
+        url: "https://example.org/login",
+        schema: null,
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("example.org")).toBeVisible();
+    const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      copy.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+      await userEvent.click(canvas.getByText("Copy URL"));
+      await expect(canvas.getByRole("alert")).toHaveTextContent("Could not copy the URL");
+      await userEvent.click(canvas.getByText("Copy URL"));
+      await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+      await expect(copy).toHaveBeenCalledTimes(2);
+      await expect(copy).toHaveBeenCalledWith("https://example.org/login");
+      await expect(request).not.toHaveBeenCalled();
+    } finally {
+      copy.mockRestore();
+    }
+    await userEvent.click(canvas.getByText("Decline"));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "answer", requestId: "sign-in", action: "decline", content: null }),
+    );
+  },
+});
+
+export const Reasoning = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{ ...entry, type: "thought", text: "Checking changed files." }}
+      onFile={noop}
+      reuse={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const thought = canvas.getByText("Checking changed files.");
+    await expect(thought).not.toBeVisible();
+    await userEvent.click(canvas.getByText("Reasoning"));
+    await expect(thought).toBeVisible();
+  },
+});
+export const UnknownExtension = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{
+        ...entry,
+        type: "extension",
+        owner: "root",
+        name: "_example/status",
+        fields: {
+          type: "permission",
+          message: "<button>Run</button>",
+          nested: { _meta: { private: "hidden" } },
+        },
+      }}
+      onFile={noop}
+      reuse={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText(/Agent extension/));
+    await expect(canvas.getByText(/<button>Run/)).toBeVisible();
+    await expect(canvas.queryByText(/hidden/)).toBeNull();
+    await expect(canvas.queryByRole("button")).toBeNull();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const DirectedMessage = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{
+        ...entry,
+        type: "activity",
+        id: "message:note",
+        attachments: [{ mimeType: "image/png", data: chartAttachment() }],
+        title: "Reviewer → Author",
+        text: "Please verify the migration.",
+        append: false,
+      }}
+      onFile={noop}
+      reuse={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText(/Reviewer.*Author/));
+    await expect(canvas.getByRole("img", { name: "Agent attachment" })).toBeVisible();
+    await expect(canvas.getByText(/Please verify the migration/)).toBeVisible();
+  },
+});
+export const Warning = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{ ...entry, type: "notice", text: "[warning] Context nearly full" }}
+      onFile={noop}
+      reuse={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("[warning] Context nearly full")).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+});
+export const DelegatedThread = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <Message
+      entry={{ ...entry, type: "delegation", childId: thread.id, title: thread.title }}
+      onFile={noop}
+      reuse={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const show = (patch: Partial<Thread>) =>
+      useChats.setState({ threads: { demo: { ...thread, ...patch } } });
+    show({ sessionId: undefined, draft: "Check project files" });
+    await expect(
+      await canvas.findByRole("button", { name: /^Review subthread draft/ }),
+    ).toBeVisible();
+    show({ sessionId: undefined, busy: true });
+    await expect(await canvas.findByRole("button", { name: /^Running/ })).toBeVisible();
+    show({ busy: true, waiting: true });
+    await expect(await canvas.findByRole("button", { name: /^Needs attention/ })).toBeVisible();
+    show({});
+    await userEvent.click(await canvas.findByRole("button", { name: /^Open subthread/ }));
+    await expect(request).toHaveBeenCalledWith(threadCommand({ type: "selectThread" }));
+    useChats.setState({ threads: {} });
+    await expect(await canvas.findByText("Subthread deleted")).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+});
+export const Media = meta.story({
+  decorators: [transcript],
+  render: () => (
+    <>
+      <Message
+        entry={{
+          ...entry,
+          type: "media",
+          mimeType: "image/png",
+          data: chartAttachment(),
+        }}
+        onFile={noop}
+        reuse={noop}
+      />
+      <Message
+        entry={{
+          ...entry,
+          type: "media",
+          mimeType: "audio/wav",
+          // One second of silent, unsigned 8-bit PCM. An empty WAV races the
+          // browser's error controls against the duration display.
+          data: btoa(
+            atob("UklGRmQfAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAfAAA=") +
+              "\x80".repeat(8000),
+          ),
+        }}
+        onFile={noop}
+        reuse={noop}
+      />
+    </>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const image = canvas.getByRole("img", { name: "Agent attachment" });
+    await expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,iVBOR/);
+    const audio = canvasElement.querySelector("audio");
+    await expect(audio).toHaveAttribute("controls");
+    await expect(audio?.getAttribute("src")).toMatch(/^data:audio\/wav;base64,UklG/);
+    await waitFor(() => expect(audio?.duration).toBe(1));
+  },
+});
+const historicalChild: Entry = {
+  ...child,
+  sessionId: "former",
+  cancellable: false,
+  state: null,
+  messages: [
+    { role: "user", messageId: "shared", text: "Review the changes", attachments: [] },
+    { text: "Ran tests", attachments: [] },
+    { role: "agent", messageId: "shared", text: "Tests passed", attachments: [] },
+    { role: "thought", messageId: "removed", text: "", attachments: [] },
+    {
+      role: "agent",
+      messageId: "report",
+      text: "",
+      attachments: [{ mimeType: "application/pdf", data: "JVBERg==" }],
+    },
+  ],
+};
+export const HistoricalChild = meta.story({
+  decorators: [transcript],
+  render: () => <Message entry={historicalChild} onFile={noop} reuse={noop} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText(/Subagent/));
+    await expect(canvas.getByText("User")).toBeVisible();
+    await expect(canvas.getByText("Review the changes")).toBeVisible();
+    await expect(canvas.getByText("Ran tests")).toBeVisible();
+    await expect(canvas.getByText("Tests passed")).toBeVisible();
+    await expect(canvas.getAllByText("Agent")).toHaveLength(2);
+    await expect(canvas.queryByText("Reasoning")).toBeNull();
+    await expect(canvas.queryByText(/Background work/)).toBeNull();
+    await expect(canvas.queryByText(/Commands/)).toBeNull();
+    await expect(canvas.getByText("Download application/pdf")).toHaveAttribute(
+      "href",
+      "data:application/pdf;base64,JVBERg==",
+    );
+    await expect(canvas.getByText("Download text/plain")).toBeVisible();
+    await expect(canvas.queryByText("Stop subagent")).toBeNull();
+    const exported = threadMarkdown(thread, [historicalChild], []);
+    await expect(exported).toContain(
+      "**User**\n\nReview the changes\n\nRan tests\n\n**Agent**\n\nTests passed",
+    );
+    await expect(exported).toContain("[application/pdf]");
+    await expect(exported).not.toContain("Reasoning");
+  },
+});
+export const HtmlEditor = meta.story({
+  render: () => <BrowserPanel onCapture={noop} onClose={noop} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText("Paste HTML"));
+    await expect(await canvas.findByRole("textbox", { name: /HTML/i })).toBeVisible();
+  },
+});

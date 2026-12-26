@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { afterEach, beforeEach, mock, test } from "node:test";
+import type { Host } from "../host/host.ts";
+import type { Elements, Problem } from "./sketches.ts";
+
+// Resolve the shared client's extensionless imports as Vite does.
+registerHooks({
+  resolve: (spec, context, next) =>
+    next(
+      spec.startsWith(".") && !spec.endsWith(".ts") && context.parentURL?.includes("/libs/client/")
+        ? spec + ".ts"
+        : spec,
+      context,
+    ),
+});
+const { createHost } = await import("../host/host.ts");
+const { bindSketchPairing, deleteSketch, forgetSketches, hasSketch, openSketch, sweepSketches } =
+  await import("./sketches.ts");
+
+const day = 24 * 60 * 60 * 1000;
+const shapes = (...ids: string[]) => ids.map((id) => ({ id })) as unknown as Elements;
+let full = false;
+/** Object.keys lists only entries, as it does for the browser's own storage. */
+class MemoryStorage {
+  [name: string]: unknown;
+  static {
+    for (const [name, value] of Object.entries({
+      getItem(this: MemoryStorage, name: string) {
+        return Object.hasOwn(this, name) ? this[name] : null;
+      },
+      setItem(this: MemoryStorage, name: string, value: string) {
+        if (full) throw new DOMException("Full", "QuotaExceededError");
+        this[name] = value;
+      },
+      removeItem(this: MemoryStorage, name: string) {
+        delete this[name];
+      },
+    }))
+      Object.defineProperty(this.prototype, name, { value });
+  }
+}
+let storage: MemoryStorage;
+let here: Host;
+let orchard: Host;
+const saved = (name: string) => {
+  const text = storage["tuki.whiteboard." + name];
+  return text ? JSON.parse(text as string).elements.map(({ id }: { id: string }) => id) : null;
+};
+const put = (name: string, updated: number) =>
+  (storage["tuki.whiteboard." + name] = JSON.stringify({ updated, elements: shapes(name) }));
+
+beforeEach(() => {
+  full = false;
+  storage = new MemoryStorage();
+  Object.assign(globalThis, { localStorage: storage });
+  const host = (id: string) => {
+    const host = createHost(id, () => ({}) as never);
+    host.chats.setState({ threads: { map: {} as never, guide: {} as never } });
+    return host;
+  };
+  here = host("");
+  orchard = host("orchard");
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100 * day });
+});
+afterEach(() => mock.timers.reset());
+
+test("edits are saved after a pause and when the board closes, for one thread and host", () => {
+  const sketch = openSketch(here, "map", () => {});
+  sketch.change(shapes("box"));
+  sketch.change(shapes("box", "arrow"));
+  assert.equal(saved("map"), null);
+  mock.timers.tick(300);
+  assert.deepEqual(saved("map"), ["box", "arrow"]);
+  sketch.change(shapes("box"));
+  sketch.flush();
+  assert.deepEqual(saved("map"), ["box"]);
+  assert.equal(hasSketch(here, "guide"), false);
+  assert.equal(hasSketch(orchard, "map"), false);
+  openSketch(orchard, "map", () => {}).change(shapes("tree"));
+  mock.timers.tick(300);
+  assert.deepEqual([saved("map"), saved("orchard:map")], [["box"], ["tree"]]);
+  assert.deepEqual(openSketch(here, "map", () => {}).elements, shapes("box"));
+});
+
+test("looking at a sketch writes nothing and an emptied one leaves nothing behind", () => {
+  put("map", 1);
+  const before = storage["tuki.whiteboard.map"];
+  const sketch = openSketch(here, "map", () => {});
+  sketch.flush();
+  assert.equal(storage["tuki.whiteboard.map"], before);
+  sketch.change([]);
+  sketch.flush();
+  assert.deepEqual(Object.keys(storage), []);
+});
+
+test("another window's newer sketch survives until someone chooses", () => {
+  const problems: (Problem | undefined)[] = [];
+  const mine = openSketch(here, "map", (problem) => problems.push(problem));
+  const theirs = openSketch(here, "map", () => {});
+  theirs.change(shapes("theirs"));
+  theirs.flush();
+  mine.change(shapes("mine"));
+  mine.flush();
+  assert.deepEqual(saved("map"), ["theirs"], "an older window must not replace a newer sketch");
+  assert.deepEqual(problems, ["changed"]);
+  // Closing without a choice keeps the other version.
+  mine.flush();
+  assert.deepEqual(saved("map"), ["theirs"]);
+
+  mine.reload();
+  assert.deepEqual(mine.elements, shapes("theirs"));
+  assert.equal(problems.at(-1), undefined);
+  mine.change(shapes("theirs", "mine"));
+  mine.flush();
+  assert.deepEqual(saved("map"), ["theirs", "mine"]);
+
+  theirs.change(shapes("again"));
+  theirs.flush();
+  assert.deepEqual(saved("map"), ["theirs", "mine"]);
+  theirs.keep();
+  assert.deepEqual(saved("map"), ["again"]);
+});
+
+test("a full store reports the unsaved edit and the next save recovers", () => {
+  const problems: (Problem | undefined)[] = [];
+  const sketch = openSketch(here, "map", (problem) => problems.push(problem));
+  full = true;
+  sketch.change(shapes("box"));
+  mock.timers.tick(300);
+  assert.deepEqual(problems, ["failed"]);
+  assert.equal(sketch.flush(), "failed");
+  problems.pop();
+  full = false;
+  sketch.flush();
+  assert.deepEqual(problems, ["failed", undefined]);
+  assert.deepEqual(saved("map"), ["box"]);
+});
+
+test("a damaged sketch opens empty and someone can replace it", () => {
+  for (const damaged of ["{", "null", '{"updated":1}']) {
+    storage["tuki.whiteboard.map"] = damaged;
+    const problems: (Problem | undefined)[] = [];
+    const sketch = openSketch(here, "map", (problem) => problems.push(problem));
+    assert.deepEqual(sketch.elements, []);
+    sketch.flush();
+    assert.equal(storage["tuki.whiteboard.map"], damaged);
+    sketch.change(shapes("box"));
+    assert.equal(sketch.flush(), undefined);
+    assert.deepEqual(problems, [undefined]);
+    assert.deepEqual(saved("map"), ["box"]);
+  }
+});
+
+test("a late save cannot bring back the sketch of a deleted thread", () => {
+  const saved = openSketch(here, "map", () => {});
+  saved.change(shapes("box"));
+  saved.flush();
+  saved.change(shapes("box", "arrow"));
+  const unsaved = openSketch(here, "guide", () => {});
+  unsaved.change(shapes("box"));
+  here.chats.setState({ threads: {} });
+  deleteSketch(here, "map");
+  deleteSketch(here, "guide");
+  mock.timers.tick(300);
+  saved.flush();
+  unsaved.flush();
+  assert.deepEqual(Object.keys(storage), [], "a deleted thread must stay without a sketch");
+});
+
+test("the sweep removes only this host's sketches of long-gone threads", () => {
+  put("map", 1);
+  put("gone", 1);
+  put("recent", 80 * day);
+  put("orchard:gone", 1);
+  storage["tuki.whiteboard.damaged"] = "{";
+  storage["tuki.selectedThread"] = "gone";
+  sweepSketches(here, (id) => id === "map");
+  assert.deepEqual(Object.keys(storage).sort(), [
+    "tuki.selectedThread",
+    "tuki.whiteboard.map",
+    "tuki.whiteboard.orchard:gone",
+    "tuki.whiteboard.recent",
+  ]);
+  sweepSketches(orchard, () => false);
+  assert.equal(saved("orchard:gone"), null);
+  assert.deepEqual(saved("map"), ["map"]);
+});
+
+test("a local reconnect cannot sweep sketches on a paired host or another pairing", () => {
+  const paired = createHost("orchard", () => ({}) as never, "first");
+  const other = createHost("orchard", () => ({}) as never, "second");
+  for (const host of [paired, other]) {
+    host.chats.setState({ threads: here.chats.getState().threads });
+    for (const id of ["map", "guide"]) {
+      const sketch = openSketch(host, id, () => {});
+      sketch.change(shapes(host.pairing!));
+      sketch.flush();
+    }
+  }
+  mock.timers.tick(31 * day);
+  sweepSketches(here, () => false);
+  sweepSketches(orchard, () => false);
+  assert.ok(hasSketch(paired, "map"), "Local cleanup must preserve a live paired sketch");
+  sweepSketches(paired, (id) => id === "map");
+  assert.ok(hasSketch(paired, "map"));
+  assert.equal(hasSketch(paired, "guide"), false);
+  assert.ok(hasSketch(other, "guide"));
+  assert.deepEqual(openSketch(other, "map", () => {}).elements, shapes("second"));
+});
+
+test("revoking a pairing clears only its direct and linked sketches", () => {
+  const phone = createHost("", () => ({}) as never);
+  bindSketchPairing(phone, "first");
+  put('["first",""]:map', 1);
+  put('["first","orchard"]:map', 1);
+  put('["first-other",""]:map', 1);
+  put("map", 1);
+  assert.ok(hasSketch(phone, "map"));
+  forgetSketches(phone);
+  assert.equal(saved('["first",""]:map'), null);
+  assert.equal(saved('["first","orchard"]:map'), null);
+  assert.ok(saved('["first-other",""]:map'), "Revocation must preserve another pairing");
+  assert.ok(hasSketch(here, "map"));
+  assert.equal(hasSketch(phone, "map"), false);
+});
+
+test("forgetting a locked phone clears every sketch and nothing else", () => {
+  put("map", 1);
+  put("orchard:map", 1);
+  storage["tuki.recentIcons"] = "[]";
+  forgetSketches();
+  assert.deepEqual(Object.keys(storage), ["tuki.recentIcons"]);
+});
+
+test("blocked storage opens an empty board and never interrupts a thread update", () => {
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("Blocked", "SecurityError");
+    },
+  });
+  try {
+    const problems: (Problem | undefined)[] = [];
+    const sketch = openSketch(here, "map", (problem) => problems.push(problem));
+    assert.deepEqual(sketch.elements, []);
+    sketch.change(shapes("box"));
+    sketch.flush();
+    assert.deepEqual(problems, ["failed"]);
+    assert.doesNotThrow(() => {
+      deleteSketch(here, "map");
+      sweepSketches(here, () => false);
+      forgetSketches();
+    });
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      writable: true,
+      value: storage,
+    });
+  }
+});

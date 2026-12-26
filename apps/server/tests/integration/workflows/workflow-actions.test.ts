@@ -1,0 +1,454 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, join, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { beforeEach, test, type TestContext } from "node:test";
+import type {
+  ProjectAction,
+  ProjectActionCommand,
+  ProjectActions,
+  Workflow,
+  WorkflowStatus,
+  WorkflowStep,
+  WorkflowTarget,
+  WorkflowTrigger,
+  WorkspaceCommand,
+} from "@tuki/protocol";
+import type { Entry } from "@tuki/client/core/model";
+import {
+  useServer,
+  connect,
+  primary,
+  request,
+  requestRaw,
+  restartAfter,
+  setupTarget,
+  thread,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+beforeEach(async () => {
+  await request({ type: "preferences", changes: { labWorkflows: true } });
+});
+
+const key = ({ id, root, revision }: WorkflowTarget) => ({ id, root, revision });
+const step = (id: string, actionId = id): WorkflowStep => ({
+  id,
+  run: { type: "projectAction", actionId },
+});
+const create = (
+  root: string,
+  steps: WorkflowStep[],
+  trigger: WorkflowTrigger = { type: "manual" },
+): Promise<Workflow> =>
+  request({ type: "createWorkflow", root, definition: { name: "Check", trigger, steps } });
+const run = (flow: WorkflowTarget): Promise<Workflow> =>
+  request({ type: "runWorkflow", target: key(flow) });
+function current(id: string, viewer = primary) {
+  const flow = viewer.views.findLast((v) => v.workflows)?.workflows?.find((w) => w.id === id);
+  assert.ok(flow, "expected workflow in the latest snapshot");
+  return flow;
+}
+function latestRun(flow: Workflow) {
+  const run = flow.runs[0];
+  assert.ok(run, "expected a workflow run");
+  return run;
+}
+function wait(t: TestContext, flow: WorkflowTarget, status: WorkflowStatus, viewer = primary) {
+  return t.waitFor(
+    () => {
+      const value = current(flow.id, viewer);
+      assert.equal(latestRun(value).status, status);
+      return value;
+    },
+    { timeout: 20000 },
+  );
+}
+
+function receiptState(entry: Entry) {
+  if (!("delegatedRun" in entry)) return;
+  const run = entry.delegatedRun;
+  if (run && typeof run === "object" && "state" in run) return run.state;
+}
+
+// The socket fixture owns the disposable workspace and removes all its projects on exit.
+type Action = Pick<ProjectAction, "id" | "label" | "command"> &
+  Partial<Pick<ProjectAction, "hook" | "preview">>;
+async function project(t: TestContext, actions: Action[], useAlias = false) {
+  const workspace = await request({ type: "projects" });
+  const path = mkdtempSync(join(workspace.root, "action project "));
+  const root = useAlias ? alias(path) : path;
+  const configure = (actions: Action[]) =>
+    writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions }));
+  configure(actions);
+  await request({ type: "addRoot", root });
+  const threadId = await t.waitFor(() => {
+    const selected = primary.views.find((v) => v.threads?.[v.selected]?.workspace === root);
+    assert.ok(selected);
+    return selected.selected;
+  });
+  const web = await connect(threadId, true);
+  const catalog = <T extends ProjectActionCommand>(
+    operation: T,
+  ): Promise<T extends { type: "run" } ? null : ProjectActions> =>
+    web.request({ type: "projectActions", root, threadId, operation });
+  async function trust(...ids: string[]) {
+    let view = await catalog({ type: "inspect" });
+    for (const id of ids) {
+      view = await catalog({ type: "trust", revision: view.revision, id, trusted: true });
+      assert.ok(view.trusted.includes(id));
+    }
+  }
+  return { root, web, trust, configure, catalog };
+}
+
+const alias = (root: string) => [root, "..", basename(root)].join(sep);
+
+for (const route of ["same path", "setup alias", "action alias", "nested project"]) {
+  test("Session setup protects workflow and Project actions cleanup using " + route, async (t) => {
+    const id = primary.views[0].selected;
+    const editor = thread(await connect(id), id);
+    const { root, catalog, trust } = await project(
+      t,
+      [
+        { id: "check", label: "Check", command: "echo checked > checked" },
+        { id: "clean", label: "Clean", hook: "cleanup", command: "echo cleaned > cleaned" },
+      ],
+      route === "action alias",
+    );
+    let folder = root;
+    if (route === "nested project") folder = mkdtempSync(join(root, "nested "));
+    if (route === "action alias") folder = realpathSync.native(root);
+    if (route === "setup alias") folder = alias(root);
+    if (route.endsWith("alias")) {
+      assert.notEqual(folder, root);
+      assert.equal(realpathSync.native(folder), realpathSync.native(root));
+    }
+    if (folder !== root) await request({ type: "addRoot", root: folder });
+    await trust("check", "clean");
+    const flow = await create(root, [step("check"), step("clean")]);
+    const { revision } = await catalog({ type: "inspect" });
+    await editor.act({
+      type: "setSetup",
+      target: await setupTarget(id),
+      setup: { instructions: "", replace: false, directories: [folder] },
+    });
+    await run(flow);
+    await t.waitFor(
+      () =>
+        assert.ok(
+          ["succeeded", "failed", "interrupted"].includes(latestRun(current(flow.id)).status),
+        ),
+      { timeout: 20000 },
+    );
+    const stopped = current(flow.id);
+    assert.equal(latestRun(stopped).status, "interrupted");
+    assert.ok(existsSync(join(root, "checked")));
+    assert.equal(existsSync(join(root, "cleaned")), false);
+    await assert.rejects(
+      catalog({ type: "run", id: "clean", revision, terminalId: crypto.randomUUID() }),
+      /Session setup/,
+    );
+    const revoke = {
+      type: "trust",
+      id: "clean",
+      revision,
+      trusted: false,
+    } satisfies ProjectActionCommand;
+    const revoked = await catalog(revoke);
+    assert.ok(!revoked.trusted.includes("clean"));
+    await assert.rejects(
+      catalog({ ...revoke, revision: revoked.revision, trusted: true }),
+      /Session setup/,
+    );
+    await editor.act({ type: "clearSetup", target: await setupTarget(id) });
+    await trust("clean");
+    await run(stopped);
+    await wait(t, flow, "succeeded");
+    assert.ok(existsSync(join(root, "cleaned")));
+  });
+}
+
+test("reviewed actions drain output, preserve exit codes and run only the matching branch", async (t) => {
+  const { root, web, trust } = await project(t, [
+    { id: "check", label: "Check", command: "node check.cjs", preview: "http://localhost:31234" },
+    { id: "fail", label: "Fail", command: "exit 7" },
+    { id: "report", label: "Report", command: "echo reported > report" },
+  ]);
+  // More than the terminal's bounded output channel can hold without a reader.
+  writeFileSync(
+    join(root, "check.cjs"),
+    'require("node:fs").appendFileSync("calls", "once"); console.log("private-output".repeat(25000));',
+  );
+  await trust("check", "fail", "report");
+  const flow = await create(root, [
+    step("check"),
+    step("fail"),
+    step("skip", "check"),
+    { ...step("report"), when: "failure" },
+  ]);
+  await run(flow);
+  await assert.rejects(run(flow), /changed/i);
+  const done = await wait(t, flow, "failed", web);
+  assert.deepEqual(
+    latestRun(done).steps.map((s) => [s.id, s.status, s.exitCode, s.tasks]),
+    [
+      ["check", "succeeded", 0, []],
+      ["fail", "failed", 7, []],
+      ["skip", "skipped", undefined, []],
+      ["report", "succeeded", 0, []],
+    ],
+  );
+  assert.equal(readFileSync(join(root, "calls"), "utf8"), "once");
+  assert.ok(existsSync(join(root, "report")));
+  assert.deepEqual(web.terminals, []);
+  assert.deepEqual(primary.terminals, []);
+  assert.doesNotMatch(JSON.stringify(web.views), /private-output|node check\.cjs|localhost:31234/);
+  assert.deepEqual(current(flow.id, await connect()).runs, done.runs);
+});
+
+test("a reviewed action between agent groups preserves explicit inputs and keeps terminal output private", async (t) => {
+  const { root, trust } = await project(t, [
+    { id: "check", label: "Check", command: "echo private-terminal-text" },
+  ]);
+  await trust("check");
+  const flow = await create(root, [
+    {
+      id: "reviews",
+      run: {
+        type: "agents",
+        agents: ["first review", "second review"].map((prompt) => ({ provider: "claude", prompt })),
+      },
+    },
+    step("check"),
+    {
+      id: "summary",
+      run: {
+        type: "agents",
+        agents: [{ provider: "claude", prompt: "summarize", inputs: ["reviews"] }],
+      },
+    },
+  ]);
+  await run(flow);
+  const done = await wait(t, flow, "succeeded");
+  const [reviews, check, summary] = latestRun(done).steps;
+  assert.ok(reviews && check && summary);
+  assert.equal(reviews.tasks.length, 2);
+  assert.equal(check.exitCode, 0);
+  assert.equal(summary.tasks.length, 1);
+  assert.ok(summary.tasks[0]);
+  const view = (await connect(summary.tasks[0].threadId)).views[0];
+  const reply = view.entries.changed.find(([, entry]) => entry.type === "agent")?.[1];
+  assert.equal(reply?.type, "agent");
+  assert.match(reply.text, /Received: summarize.*Received: first review.*Received: second review/s);
+  assert.doesNotMatch(JSON.stringify(view), /private-terminal-text/);
+});
+
+test("an action waits for durable agent receipts and runs once when storage recovers", (t) =>
+  checkReceiptFailure(t, false));
+
+test("cancelling before the reply reaches storage cannot record an unconfirmed success", (t) =>
+  checkReceiptFailure(t, true));
+
+async function checkReceiptFailure(t: TestContext, cancelBeforeSave: boolean) {
+  const db = new DatabaseSync(join((await request({ type: "projects" })).root, "tuki.sqlite3"));
+  const { root, trust } = await project(t, [
+    { id: "check", label: "Check", command: "node check.cjs" },
+  ]);
+  writeFileSync(join(root, "check.cjs"), 'require("node:fs").appendFileSync("proof", "once");');
+  await trust("check");
+  const flow = await create(root, [
+    {
+      id: "prepare",
+      run: { type: "agents", agents: [{ provider: "claude", prompt: "prepare check" }] },
+    },
+    step("check"),
+  ]);
+  try {
+    db.exec(`CREATE TRIGGER block_receipt BEFORE INSERT ON entries
+      WHEN json_extract(NEW.data, '$.delegatedRun.state') = 'completed'
+      BEGIN SELECT RAISE(FAIL, 'simulated receipt save failure'); END`);
+    await run(flow);
+    const { threadId } = await t.waitFor(
+      () => {
+        const task = latestRun(current(flow.id)).steps[0]?.tasks[0];
+        assert.ok(task);
+        return task;
+      },
+      { timeout: 10000 },
+    );
+    await t.waitFor(
+      async () => {
+        const child = (await connect(threadId)).views[0];
+        assert.ok(child.entries.changed.some(([, e]) => receiptState(e) === "completed"));
+      },
+      { timeout: 10000, interval: 250 },
+    );
+    // Let another workflow advance through a full tick while the write is blocked.
+    const other = await create(root, [
+      { id: "wait", run: { type: "approval", question: "Continue?" } },
+    ]);
+    await run(other);
+    await wait(t, other, "waiting");
+    const saved = () =>
+      db
+        .prepare(
+          "SELECT data FROM entries WHERE thread=? AND json_extract(data, '$.delegatedRun.state')='completed'",
+        )
+        .get(threadId);
+    assert.equal(saved(), undefined);
+    assert.equal(latestRun(current(flow.id)).steps.length, 1);
+    assert.equal(existsSync(join(root, "proof")), false);
+    if (cancelBeforeSave) {
+      const before = current(flow.id);
+      const cancelled: Workflow = await request({
+        type: "cancelWorkflow",
+        target: key(before),
+        runId: latestRun(before).id,
+      });
+      assert.equal(latestRun(cancelled).status, "cancelled");
+      assert.equal(latestRun(cancelled).steps[0]?.tasks[0]?.status, "interrupted");
+      db.exec("DROP TRIGGER block_receipt");
+      await restartAfter(0);
+      assert.deepEqual(current(flow.id).runs, cancelled.runs);
+      assert.ok(
+        (await connect(threadId)).views[0].entries.changed.some(([, e]) => {
+          const state = receiptState(e);
+          return (
+            state &&
+            typeof state === "object" &&
+            "interrupted" in state &&
+            state.interrupted != null
+          );
+        }),
+      );
+      assert.equal(existsSync(join(root, "proof")), false);
+      return;
+    }
+    db.exec("DROP TRIGGER block_receipt");
+    const done = await wait(t, flow, "succeeded");
+    const data = saved()?.data;
+    assert.ok(typeof data === "string");
+    const task = latestRun(done).steps[0]?.tasks[0];
+    assert.ok(task);
+    assert.equal(JSON.parse(data).delegatedRun.id, task.taskId);
+    assert.equal(readFileSync(join(root, "proof"), "utf8"), "once");
+  } finally {
+    db.exec("DROP TRIGGER IF EXISTS block_receipt");
+    db.close();
+  }
+}
+
+test("action IDs cannot inject commands, borrow another project's trust or bypass a fresh review", async (t) => {
+  const original = { id: "check", label: "Check", command: "echo original > proof" };
+  const a = await project(t, [original]);
+  const b = await project(t, [original]);
+  await a.trust("check");
+  for (const extra of [{ command: "echo forged > proof" }, { root: a.root }, { trusted: true }]) {
+    await assert.rejects(
+      requestRaw({
+        type: "createWorkflow",
+        root: b.root,
+        definition: {
+          name: "Check",
+          trigger: { type: "manual" },
+          steps: [{ id: "bad", run: { ...step("check").run, ...extra } }],
+        },
+      }),
+      /unknown field/,
+    );
+  }
+  const schedule: WorkflowTrigger = { type: "schedule", timing: { type: "interval", minutes: 60 } };
+  const never: WorkflowStep = { ...step("never", "check"), when: "always" };
+  const gate: WorkflowStep = { id: "review", run: { type: "approval", question: "Proceed?" } };
+  const originalFlow = await create(a.root, [gate, step("check"), never], schedule);
+  const enabled: Workflow = await request({
+    type: "setWorkflowEnabled",
+    target: key(originalFlow),
+    enabled: true,
+  });
+  const untrusted = await create(b.root, [step("check"), never]);
+  const unknown = await create(a.root, [step("missing"), never]);
+  await Promise.all([run(untrusted), run(unknown), run(enabled)]);
+  for (const flow of [untrusted, unknown]) {
+    const stopped = await wait(t, flow, "interrupted");
+    assert.equal(latestRun(stopped).steps.length, 1);
+    assert.equal(latestRun(stopped).steps[0]?.status, "interrupted");
+  }
+  const waiting = await wait(t, enabled, "waiting", a.web);
+  a.configure([{ ...original, command: "echo replaced > proof" }]);
+  await a.web.request({
+    type: "answerWorkflow",
+    target: key(waiting),
+    runId: latestRun(waiting).id,
+    stepId: "review",
+    approve: true,
+  });
+  const stopped = await wait(t, enabled, "interrupted");
+  assert.deepEqual(
+    latestRun(stopped).steps.map((s) => s.status),
+    ["succeeded", "interrupted"],
+  );
+  assert.equal(stopped.enabled, false);
+  assert.equal(stopped.nextRunAt, null);
+  for (const { root } of [a, b]) assert.equal(existsSync(join(root, "proof")), false);
+});
+
+test("cancel and restart preserve the exact action claim without replaying or advancing it", async (t) => {
+  const hold =
+    process.platform === "win32"
+      ? "for ($i = 0; ($i -lt 600) -and !(Test-Path release); $i++) { Start-Sleep -Milliseconds 50 }"
+      : 'i=0; while ! test -f release && test "$i" -lt 300; do sleep 0.1; i=$((i+1)); done';
+  const { root, trust, web } = await project(t, [
+    { id: "hold", label: "Hold", command: `echo started >> claims; ${hold}` },
+    { id: "next", label: "Next", command: "echo unexpected > next" },
+  ]);
+  const claims = join(root, "claims");
+  await trust("hold", "next");
+  const flow = await create(root, [step("hold"), { ...step("next"), when: "always" }]);
+  try {
+    const waitForClaim = (runId: string, priorLength: number) =>
+      t.waitFor(
+        () => {
+          const active = latestRun(current(flow.id, web));
+          assert.equal(active.id, runId);
+          assert.equal(active.steps[0]?.id, "hold");
+          assert.equal(active.steps[0].status, "running");
+          assert.ok(existsSync(claims) && readFileSync(claims).length > priorLength);
+        },
+        { timeout: 15000 },
+      );
+    const started = await run(flow);
+    await waitForClaim(latestRun(started).id, 0);
+    const first = current(flow.id, web);
+    const before = readFileSync(claims);
+    const cancel = {
+      type: "cancelWorkflow",
+      target: key(first),
+      runId: latestRun(first).id,
+    } satisfies WorkspaceCommand;
+    const cancelled: Workflow = await web.request(cancel);
+    assert.equal(latestRun(cancelled).status, "cancelled");
+    assert.equal(latestRun(cancelled).steps[0]?.status, "cancelled");
+    const next = await run(cancelled);
+    await assert.rejects(web.request(cancel), /changed/i);
+    await waitForClaim(latestRun(next).id, before.length);
+    const recorded = readFileSync(claims);
+    await restartAfter(0);
+    const saved = current(flow.id);
+    assert.deepEqual(
+      saved.runs.map((r) => [r.id, r.status, r.steps.length, r.steps[0]?.status]),
+      [
+        [latestRun(next).id, "interrupted", 1, "interrupted"],
+        [cancel.runId, "cancelled", 1, "cancelled"],
+      ],
+    );
+    await restartAfter(0);
+    assert.deepEqual(current(flow.id).runs, saved.runs);
+    assert.deepEqual(readFileSync(claims), recorded);
+    assert.equal(existsSync(join(root, "next")), false);
+  } finally {
+    writeFileSync(join(root, "release"), "");
+  }
+});

@@ -1,0 +1,923 @@
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import type { BrowserShot, PromptImage } from "@tuki/protocol";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Columns2,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CodeXml,
+  Copy,
+  Eye,
+  Globe,
+  LoaderCircle,
+  Monitor,
+  PanelRightClose,
+  Plus,
+  RotateCw,
+  Search,
+  Smartphone,
+  Square,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  addressUrl,
+  browserShortcut,
+  type BrowserShortcut,
+  type BrowserState,
+  type BrowserTab,
+} from "../platform/browser";
+import { browser, type Frame } from "./client";
+import { AgentIcon } from "../agents/AgentIcon";
+import "./browser.css";
+import { localHost } from "../host/host";
+
+interface ToolProps {
+  label: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+}
+
+function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
+  return (
+    <button
+      type="button"
+      className="bp-tool"
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon size={15} />
+    </button>
+  );
+}
+
+function NativePage({
+  id,
+  phone,
+  onError,
+}: {
+  id: string;
+  phone: boolean;
+  onError: (error: unknown) => void;
+}) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = slot.current!;
+    function measure() {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      void localHost.platform.browser
+        .layout?.(id, width && height ? { x, y, width, height } : null)
+        .catch(onError);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(element.parentElement!);
+    window.addEventListener("resize", measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      void localHost.platform.browser.layout?.(id, null).catch(onError);
+    };
+  }, [id, phone, onError]);
+  return <div className="bp-frame" ref={slot} />;
+}
+
+/** Alt 1, Ctrl 2, Meta 4, Shift 8, as CDP expects. */
+function modifiers(event: {
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}) {
+  return (
+    (event.altKey ? 1 : 0) |
+    (event.ctrlKey ? 2 : 0) |
+    (event.metaKey ? 4 : 0) |
+    (event.shiftKey ? 8 : 0)
+  );
+}
+const BUTTONS = ["left", "middle", "right"] as const;
+
+/** Shows a tab running elsewhere as a stream of frames, and sends input back. */
+function StreamPage({
+  id,
+  phone,
+  onError,
+}: {
+  id: string;
+  phone: boolean;
+  onError: (error: unknown) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const viewport = useRef({ width: 0, height: 0 });
+  const [waiting, setWaiting] = useState(true);
+
+  useLayoutEffect(() => {
+    const element = canvas.current!;
+    let sized = "";
+    function measure() {
+      const { width, height } = element.getBoundingClientRect();
+      if (width < 1 || height < 1) return;
+      const scale = window.devicePixelRatio || 1;
+      const key = [Math.round(width), Math.round(height), scale, phone].join();
+      if (key === sized) return;
+      sized = key;
+      void browser
+        .request({
+          type: "viewport",
+          id,
+          width: Math.round(width),
+          height: Math.round(height),
+          scale,
+          mobile: phone,
+        })
+        .catch(onError);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [id, phone, onError]);
+
+  // Restarting a watch requests a first frame under the screenshot lock.
+  // A width change only needs the viewport command above.
+  useLayoutEffect(() => {
+    const element = canvas.current!;
+    const context = element.getContext("2d")!;
+    // Draw only the newest frame. Older ones are skipped while a decode runs.
+    let latest: Frame | undefined;
+    let drawing = false;
+    async function draw() {
+      drawing = true;
+      while (latest) {
+        const frame = latest;
+        latest = undefined;
+        const bitmap = await createImageBitmap(frame.image).catch(() => undefined);
+        if (!bitmap) continue;
+        viewport.current = frame.header;
+        if (element.width !== bitmap.width) element.width = bitmap.width;
+        if (element.height !== bitmap.height) element.height = bitmap.height;
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        setWaiting(false);
+      }
+      drawing = false;
+    }
+    const stop = browser.watch(id, (frame) => {
+      if (frame.header.id !== id) return;
+      latest = frame;
+      if (!drawing) void draw();
+    });
+
+    function point(event: MouseEvent) {
+      const rect = element.getBoundingClientRect();
+      const { width, height } = viewport.current;
+      if (!width || !height) return { x: 0, y: 0 };
+      // The canvas letterboxes the frame with object-fit: contain.
+      const scale = Math.min(rect.width / width, rect.height / height);
+      const left = rect.left + (rect.width - width * scale) / 2;
+      const top = rect.top + (rect.height - height * scale) / 2;
+      return { x: (event.clientX - left) / scale, y: (event.clientY - top) / scale };
+    }
+    function mouse(event: MouseEvent, action: "down" | "up" | "move", count = 0) {
+      browser.input({
+        type: "mouse",
+        id,
+        action,
+        ...point(event),
+        button: action === "move" ? "none" : (BUTTONS[event.button] ?? "none"),
+        buttons: event.buttons,
+        clickCount: count,
+        modifiers: modifiers(event),
+        deltaX: 0,
+        deltaY: 0,
+      });
+    }
+    let moved: PointerEvent | undefined;
+    const onDown = (event: PointerEvent) => {
+      element.focus();
+      element.setPointerCapture(event.pointerId);
+      mouse(event, "down", event.detail || 1);
+      event.preventDefault();
+    };
+    const onUp = (event: PointerEvent) => mouse(event, "up", event.detail || 1);
+    const onMove = (event: PointerEvent) => {
+      if (!moved) requestAnimationFrame(() => moved && (mouse(moved, "move"), (moved = undefined)));
+      moved = event;
+    };
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+      browser.input({
+        type: "mouse",
+        id,
+        action: "wheel",
+        ...point(event),
+        button: "none",
+        buttons: event.buttons,
+        clickCount: 0,
+        modifiers: modifiers(event),
+        deltaX: event.deltaX * unit,
+        deltaY: event.deltaY * unit,
+      });
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const shortcut = browserShortcut(
+        event.code,
+        event.ctrlKey || event.metaKey,
+        event.altKey,
+        event.shiftKey,
+      );
+      // Panel shortcuts bubble up. Paste arrives as its own event.
+      if (shortcut || ((event.ctrlKey || event.metaKey) && event.code === "KeyV")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const printable = event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+      browser.input({
+        type: "key",
+        id,
+        action: event.type === "keydown" ? "down" : "up",
+        key: event.key,
+        code: event.code,
+        keyCode: event.keyCode,
+        modifiers: modifiers(event),
+        text:
+          event.type === "keydown"
+            ? printable
+              ? event.key
+              : event.key === "Enter"
+                ? "\r"
+                : undefined
+            : undefined,
+      });
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData("text/plain");
+      event.preventDefault();
+      if (text) browser.input({ type: "insertText", id, text });
+    };
+    const onCompose = (event: CompositionEvent) => {
+      if (event.data) browser.input({ type: "insertText", id, text: event.data });
+    };
+    const block = (event: Event) => event.preventDefault();
+    const listeners: [string, EventListener][] = [
+      ["pointerdown", onDown as EventListener],
+      ["pointerup", onUp as EventListener],
+      ["pointermove", onMove as EventListener],
+      ["wheel", onWheel as EventListener],
+      ["keydown", onKey as EventListener],
+      ["keyup", onKey as EventListener],
+      ["paste", onPaste as EventListener],
+      ["compositionend", onCompose as EventListener],
+      ["contextmenu", block],
+    ];
+    for (const [type, listener] of listeners)
+      element.addEventListener(type, listener, { passive: false });
+    return () => {
+      stop();
+      for (const [type, listener] of listeners) element.removeEventListener(type, listener);
+    };
+  }, [id]);
+
+  return (
+    <div className="bp-frame bp-stream">
+      <canvas ref={canvas} tabIndex={0} aria-label="Page" />
+      {waiting && <LoaderCircle className="bp-spin bp-stream-wait" size={20} />}
+    </div>
+  );
+}
+
+function Page({
+  native,
+  ...props
+}: {
+  id: string;
+  phone: boolean;
+  native: boolean;
+  onError: (error: unknown) => void;
+}) {
+  return native ? <NativePage {...props} /> : <StreamPage key={props.id} {...props} />;
+}
+
+function Address({ tab, onError }: { tab?: BrowserTab; onError: (error: unknown) => void }) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <form
+      className="bp-address"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const input = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
+        const url = addressUrl(input.value);
+        if (!url) {
+          input.setCustomValidity("Enter an HTTP or HTTPS address, for example localhost:3000.");
+          input.reportValidity();
+          return;
+        }
+        input.blur();
+        void (tab ? browser.navigate(tab.id, url) : browser.open(url))
+          .then(() => setDraft(undefined))
+          .catch(onError);
+      }}
+    >
+      <input
+        name="address"
+        aria-label="Browser address"
+        placeholder="Enter a URL or localhost port"
+        spellCheck={false}
+        autoFocus={!tab?.url}
+        autoComplete="off"
+        value={draft ?? tab?.url ?? ""}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => {
+          event.currentTarget.setCustomValidity("");
+          setDraft(event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.currentTarget.setCustomValidity("");
+            setDraft(undefined);
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </form>
+  );
+}
+
+function Source({ html, onError }: { html: string; onError: (error: unknown) => void }) {
+  const [text, setText] = useState(html);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1700);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <div className="bp-source">
+      <textarea
+        aria-label="HTML source"
+        value={text}
+        placeholder="Paste HTML here"
+        spellCheck={false}
+        autoFocus
+        onChange={(event) => setText(event.currentTarget.value)}
+      />
+      <div className="bp-source-actions">
+        <Tool
+          label={copied ? "Copied" : "Copy HTML"}
+          icon={copied ? Check : Copy}
+          disabled={!text}
+          onClick={() =>
+            void navigator.clipboard
+              .writeText(text)
+              .then(() => setCopied(true))
+              .catch(onError)
+          }
+        />
+        <button
+          className="bp-render"
+          disabled={!text.trim()}
+          onClick={() => void browser.render(text).catch(onError)}
+        >
+          <Eye size={14} /> Render in new tab
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FindBar({
+  tab,
+  onClose,
+  onError,
+}: {
+  tab: BrowserTab;
+  onClose: () => void;
+  onError: (reason: unknown) => void;
+}) {
+  const [text, setText] = useState("");
+  const { id, matches } = tab;
+  useEffect(
+    () => () => {
+      void browser.find(id, "").catch(onError);
+    },
+    [id, onError],
+  );
+  function next(forward: boolean) {
+    if (text) void browser.find(id, text, forward).catch(onError);
+  }
+  return (
+    <div className="bp-toolbar">
+      <div className="bp-address">
+        <input
+          dir="auto"
+          type="search"
+          aria-label="Find in page"
+          placeholder="Find in page"
+          autoFocus
+          maxLength={4096}
+          value={text}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            void browser.find(id, event.currentTarget.value).catch(onError);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") next(!event.shiftKey);
+            if (event.key === "Escape") onClose();
+          }}
+        />
+      </div>
+      {text && matches && (
+        <span aria-live="polite">
+          {matches.current} / {matches.count}
+        </span>
+      )}
+      <Tool label="Previous match" icon={ChevronUp} disabled={!text} onClick={() => next(false)} />
+      <Tool label="Next match" icon={ChevronDown} disabled={!text} onClick={() => next(true)} />
+      <Tool label="Close search" icon={X} onClick={onClose} />
+    </div>
+  );
+}
+
+type Shot = BrowserShot & {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  phone: boolean;
+};
+
+async function takeShot(id: string, url: string, phone: boolean): Promise<Shot> {
+  const shot = await browser.comparison(id);
+  const image = new Image();
+  image.src = "data:image/png;base64," + shot.data;
+  await image.decode();
+  return { ...shot, id, url, phone, width: image.naturalWidth, height: image.naturalHeight };
+}
+
+function Comparison({
+  before,
+  after,
+  close,
+  attach,
+  pending,
+}: {
+  before: Shot;
+  after: Shot;
+  close: () => void;
+  attach: () => void;
+  pending: boolean;
+}) {
+  const [showAfter, setShowAfter] = useState(false);
+  return (
+    <section
+      className="bp-comparison"
+      aria-label="Screenshot comparison"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !pending) {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <div className="bp-review-actions">
+        <button autoFocus disabled={pending} onClick={close}>
+          <ArrowLeft size={15} /> Back to page
+        </button>
+        <button className="bp-render" disabled={pending} onClick={attach}>
+          {pending ? "Attaching…" : "Attach both"}
+        </button>
+      </div>
+      <div className="bp-toggle" role="group" aria-label="Show screenshot">
+        <button aria-pressed={!showAfter} onClick={() => setShowAfter(false)}>
+          Before
+        </button>
+        <button aria-pressed={showAfter} onClick={() => setShowAfter(true)}>
+          After
+        </button>
+      </div>
+      <div className="bp-pair">
+        {[before, after].map((shot, index) => {
+          const label = index === 0 ? "Before" : "After";
+          return (
+            <figure key={label} data-selected={showAfter === (index === 1)}>
+              <figcaption>{label}</figcaption>
+              <img alt={label + " screenshot"} src={"data:image/png;base64," + shot.data} />
+            </figure>
+          );
+        })}
+      </div>
+      <p>
+        {before.width} × {before.height} px · Check the theme, data and page state before adding
+        both images to the draft.
+      </p>
+    </section>
+  );
+}
+
+export function BrowserPanel({
+  onClose,
+  onCapture,
+  attachments = [],
+}: {
+  onClose: () => void;
+  onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
+  attachments?: readonly PromptImage[];
+}) {
+  const [state, setState] = useState<BrowserState>();
+  const [source, setSource] = useState<{ id: string | null; html: string }>();
+  const [phone, setPhone] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [before, setBefore] = useState<Shot>();
+  const [after, setAfter] = useState<Shot>();
+  const [captureError, setCaptureError] = useState("");
+  const [working, setWorking] = useState(false);
+  const generation = useRef(0);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const [error, setError] = useState("");
+  const panel = useRef<HTMLElement>(null);
+  const { tabs, activeId } = state ?? { tabs: [] as BrowserTab[], activeId: null };
+  const tab = tabs.find((t) => t.id === activeId);
+  const preview = tab?.kind === "html";
+  const blank = !tab?.url && !preview;
+  const editing = source?.id === activeId && (preview || blank);
+
+  const report = useCallback((reason: unknown) => {
+    setError(reason instanceof Error ? reason.message : String(reason));
+  }, []);
+
+  const baseline = before?.id === activeId ? before : undefined;
+  const reviewing = !!baseline && !!after;
+  const native = state?.host === "desktop" && !!localHost.platform?.browser.layout;
+  const comparisonLabel = working
+    ? "Capturing…"
+    : baseline
+      ? "Compare with current"
+      : "Save before";
+  useLayoutEffect(() => {
+    setAfter(undefined);
+    setWorking(false);
+    setCapturing(false);
+    setCaptureError("");
+    return () => {
+      generation.current++;
+    };
+  }, [activeId, state?.host, tab?.url, tab?.loading, tab?.error, editing, phone]);
+
+  useEffect(() => {
+    if (before && !tabs.some((item) => item.id === before.id)) setBefore(undefined);
+  }, [tabs, before]);
+
+  function backToPage() {
+    setAfter(undefined);
+    setError("");
+    requestAnimationFrame(() => compareButton.current?.focus());
+  }
+
+  async function compare({ id, url }: BrowserTab) {
+    const mismatch = "Restore page, size, zoom and scroll position.";
+    if (baseline && (baseline.url !== url || baseline.phone !== phone)) {
+      setCaptureError(mismatch);
+      return;
+    }
+    const current = generation.current;
+    setWorking(true);
+    setCaptureError("");
+    setError("");
+    try {
+      const shot = await takeShot(id, url, phone);
+      if (current !== generation.current) return;
+      if (!baseline) setBefore(shot);
+      else if (
+        baseline.view !== shot.view ||
+        baseline.width !== shot.width ||
+        baseline.height !== shot.height
+      )
+        setCaptureError(mismatch);
+      else setAfter(shot);
+    } catch {
+      if (current === generation.current) setCaptureError("Could not capture. Retry when ready.");
+    } finally {
+      if (current === generation.current) setWorking(false);
+    }
+  }
+
+  async function attachBoth(first: Shot, second: Shot) {
+    const images = [first, second].map(({ data }, index) => ({
+      mimeType: "image/png",
+      data,
+      name: index ? "After.png" : "Before.png",
+    }));
+    const files = [...attachments, ...images];
+    if (
+      files.length > 8 ||
+      files.reduce((sum, file) => sum + file.data.length, 0) > 12 * 1024 * 1024
+    ) {
+      setError(
+        "Attach up to eight files totaling 9 MiB. Remove files or take smaller screenshots.",
+      );
+      return;
+    }
+    const current = generation.current;
+    setWorking(true);
+    setError("");
+    try {
+      const attached = await onCapture(...images);
+      if (current !== generation.current) return;
+      if (attached === false) setError("Check the draft before trying again.");
+      else backToPage();
+    } catch {
+      if (current === generation.current) setError("Check the draft before trying again.");
+    } finally {
+      if (current === generation.current) setWorking(false);
+    }
+  }
+
+  async function attachScreenshot(id: string) {
+    const current = generation.current;
+    setCapturing(true);
+    setError("");
+    try {
+      const data = await browser.capture(id);
+      if (current !== generation.current) return;
+      await onCapture({ mimeType: "image/png", data });
+    } catch {
+      if (current !== generation.current) return;
+      setError(
+        "Could not attach the screenshot. Keep the tab visible and try again after it finishes loading.",
+      );
+    } finally {
+      if (current === generation.current) setCapturing(false);
+    }
+  }
+
+  function perform(action: BrowserShortcut) {
+    if (action === "find") {
+      if (blank || editing || tab?.error) return;
+      setFinding(true);
+      const field = panel.current?.querySelector<HTMLInputElement>('input[type="search"]');
+      field?.focus();
+      field?.select();
+    } else if (action === "location" && !preview) {
+      const input = panel.current?.querySelector("input");
+      input?.focus();
+      input?.select();
+    } else if (action === "new" || action === "location") {
+      void browser.open().catch(report);
+    } else if (action === "close" && !tab) {
+      onClose();
+    } else if (tab && (action === "previous" || action === "next")) {
+      const index = tabs.indexOf(tab);
+      const next = tabs[(index + (action === "next" ? 1 : -1) + tabs.length) % tabs.length]!;
+      void browser.action("activate", next.id).catch(report);
+    } else if (tab && action !== "next" && action !== "previous") {
+      void browser.action(action, tab.id).catch(report);
+    }
+  }
+
+  const onShortcut = useEffectEvent(perform);
+  useEffect(() => {
+    let changed = false;
+    const unsubscribe = browser.onChange((next) => {
+      changed = true;
+      setState(next);
+    });
+    const removeShortcut = browser.onShortcut((action) => onShortcut(action));
+    void browser
+      .list()
+      .then((next) => {
+        if (!changed) setState(next);
+      })
+      .catch(report);
+    return () => {
+      changed = true;
+      unsubscribe();
+      removeShortcut();
+    };
+  }, [report]);
+
+  useEffect(() => {
+    panel.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    setError("");
+    setSource(undefined);
+    setFinding(false);
+  }, [activeId]);
+
+  if (!state) return <p className="empty-hint">{error || "Opening browser…"}</p>;
+  return (
+    <section
+      className="tuki-browser"
+      ref={panel}
+      aria-label="Browser"
+      onKeyDown={(event) => {
+        const action = browserShortcut(
+          event.code,
+          event.ctrlKey || event.metaKey,
+          event.altKey,
+          event.shiftKey,
+        );
+        if (!action || event.repeat || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        perform(action);
+      }}
+    >
+      <div className="bp-strip">
+        {captureError && (
+          <div className="bp-error bp-capture-error" data-native={native} role="alert">
+            <span>{captureError}</span>
+            <Tool label="Dismiss" icon={X} onClick={() => setCaptureError("")} />
+          </div>
+        )}
+        <nav className="bp-tabs" aria-label="Browser tabs">
+          {!tabs.length && <span className="bp-title">Browser</span>}
+          {tabs.map((t) => {
+            const Icon = t.loading ? LoaderCircle : t.kind === "html" ? CodeXml : Globe;
+            return (
+              <div className="bp-tab" key={t.id} data-active={t.id === activeId}>
+                <button
+                  className="bp-select"
+                  aria-current={t.id === activeId ? "page" : undefined}
+                  title={t.title}
+                  onClick={() => void browser.action("activate", t.id).catch(report)}
+                >
+                  <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
+                  <span dir="auto">{t.title || t.url}</span>
+                </button>
+                <Tool
+                  label={`Close ${t.title}`}
+                  icon={X}
+                  onClick={() => void browser.action("close", t.id).catch(report)}
+                />
+              </div>
+            );
+          })}
+        </nav>
+        {tab && !blank && !editing && !tab.error && !reviewing && (
+          <>
+            <button
+              className="bp-compare"
+              aria-label={comparisonLabel}
+              title={comparisonLabel}
+              ref={compareButton}
+              disabled={tab.loading || working || capturing}
+              onClick={() => void compare(tab)}
+            >
+              {working ? <LoaderCircle className="bp-spin" size={15} /> : <Columns2 size={15} />}
+              <span>{comparisonLabel}</span>
+            </button>
+            {baseline && (
+              <Tool
+                label="Discard before"
+                icon={X}
+                disabled={working}
+                onClick={() => {
+                  setBefore(undefined);
+                  setCaptureError("");
+                  setError("");
+                }}
+              />
+            )}
+          </>
+        )}
+        <Tool label="New browser tab (Ctrl+T)" icon={Plus} onClick={() => perform("new")} />
+        <Tool label="Hide browser" icon={PanelRightClose} onClick={onClose} />
+      </div>
+      {!reviewing && (
+        <div className="bp-toolbar">
+          {!preview && (
+            <>
+              <Tool
+                label="Go back"
+                icon={ArrowLeft}
+                disabled={!tab?.canGoBack}
+                onClick={() => perform("back")}
+              />
+              <Tool
+                label="Go forward"
+                icon={ArrowRight}
+                disabled={!tab?.canGoForward}
+                onClick={() => perform("forward")}
+              />
+            </>
+          )}
+          <Tool
+            label={tab?.loading ? "Stop loading" : "Reload"}
+            icon={tab?.loading ? Square : RotateCw}
+            disabled={blank}
+            onClick={() =>
+              tab && void browser.action(tab.loading ? "stop" : "reload", tab.id).catch(report)
+            }
+          />
+          {tab?.agentOwned && (
+            <span
+              className="bp-agent"
+              role="note"
+              aria-label="The agent can read and interact with this tab."
+              title="Agent tab. The agent can read and interact with this page."
+            >
+              <AgentIcon />
+              Agent
+            </span>
+          )}
+          {preview ? (
+            <span className="bp-offline">Offline preview</span>
+          ) : (
+            <Address key={activeId} tab={tab} onError={report} />
+          )}
+          {(preview || blank) && (
+            <Tool
+              label={editing ? "Show preview" : "HTML source"}
+              icon={editing ? Eye : CodeXml}
+              pressed={editing}
+              onClick={() => {
+                if (editing) return setSource(undefined);
+                if (!preview) return setSource({ id: activeId, html: "" });
+                void browser
+                  .source(tab.id)
+                  .then((html) => setSource({ id: tab.id, html }))
+                  .catch(report);
+              }}
+            />
+          )}
+          {tab && !blank && !editing && !tab.error && (
+            <Tool
+              label={capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
+              icon={capturing ? LoaderCircle : Camera}
+              disabled={tab.loading || capturing || working}
+              onClick={() => void attachScreenshot(tab.id)}
+            />
+          )}
+          {!blank && !editing && !tab?.error && (
+            <Tool
+              label="Find in page (Ctrl+F)"
+              icon={Search}
+              pressed={finding}
+              onClick={() => setFinding(!finding)}
+            />
+          )}
+          <Tool
+            label={phone ? "Use full width" : "Use phone width"}
+            icon={phone ? Monitor : Smartphone}
+            pressed={phone}
+            onClick={() => setPhone(!phone)}
+          />
+        </div>
+      )}
+      {!reviewing && finding && tab && !editing && !tab.error && (
+        <FindBar key={tab.id} tab={tab} onClose={() => setFinding(false)} onError={report} />
+      )}
+      {error && (
+        <div className="bp-error" role="alert">
+          <span>{error}</span>
+          <Tool label="Dismiss" icon={X} onClick={() => setError("")} />
+        </div>
+      )}
+      <div className="bp-stage" data-phone={phone}>
+        {baseline && after ? (
+          <Comparison
+            before={baseline}
+            after={after}
+            close={backToPage}
+            pending={working}
+            attach={() => void attachBoth(baseline, after)}
+          />
+        ) : editing ? (
+          <Source key={activeId} html={source.html} onError={report} />
+        ) : tab?.error ? (
+          <div className="bp-empty">
+            <strong>Page unavailable</strong>
+            <span>{tab.error}</span>
+            <button className="bp-render" onClick={() => perform("reload")}>
+              Try again
+            </button>
+          </div>
+        ) : blank ? (
+          <div className="bp-empty">
+            <Globe size={29} strokeWidth={1.35} />
+            <strong>Open a website or a local app</strong>
+            <span>Enter an address above, or preview a self-contained HTML document.</span>
+            <button className="bp-render" onClick={() => setSource({ id: activeId, html: "" })}>
+              <CodeXml size={15} /> Paste HTML
+            </button>
+          </div>
+        ) : (
+          <Page id={tab!.id} phone={phone} native={native} onError={report} />
+        )}
+      </div>
+    </section>
+  );
+}

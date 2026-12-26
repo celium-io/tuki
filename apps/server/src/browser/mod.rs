@@ -1,0 +1,794 @@
+//! The environment's browser. One engine drives every tab over CDP.
+//!
+//! Tabs run either as native views in the desktop app that launched this server,
+//! which relays CDP for them, or in a headless Chromium the server starts itself.
+//! Clients that can't show a native view watch a JPEG screencast and send input back.
+
+mod automation;
+pub(crate) use automation::{Action, action_schema};
+pub mod cdp;
+mod chromium;
+mod events;
+mod input;
+mod interaction;
+mod recording;
+pub mod socket;
+mod stream;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::prelude::{BASE64_STANDARD, Engine as _};
+use serde_json::{Value, json};
+use tokio::sync::{broadcast, watch};
+use tuki_protocol::{
+    BrowserHost, BrowserState, BrowserTab, FindMatches, FrameHeader, KeyAction, MouseAction,
+    TabKind,
+};
+
+use self::cdp::{Cdp, Event};
+
+/// Most tabs open at once across all clients and agents.
+const MAX_TABS: usize = 24;
+/// Largest HTML document a preview tab accepts.
+pub const MAX_HTML: usize = 2 * 1024 * 1024;
+/// Longest wait for a page to finish loading before inspecting it.
+const READY_TIMEOUT: Duration = Duration::from_secs(15);
+/// Viewport of a headless tab before any viewer sizes it.
+const DEFAULT_VIEWPORT: (u32, u32) = (1280, 800);
+/// Preview documents are served under this host in headless Chromium. `.invalid`
+/// never resolves, and every request is intercepted before it could.
+const PREVIEW_HOST: &str = "preview.tuki.invalid";
+const PREVIEW_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; \
+style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; \
+base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const PAGE_SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/page.js"));
+
+/// Rejects credentials and any scheme that could reach the OS or local files.
+pub fn web_url(input: &str) -> Option<String> {
+    let lower = input.get(..8)?.to_ascii_lowercase();
+    if input.len() > 16_384
+        || !(lower.starts_with("http://") || lower.starts_with("https://"))
+        || input.chars().any(|c| c.is_control() || c == '\\')
+    {
+        return None;
+    }
+    let rest = &input[input.find("//")? + 2..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(input.to_owned())
+}
+
+/// One encoded frame message, shared by every viewer of the tab.
+#[derive(Clone)]
+pub struct Frame {
+    pub id: Arc<str>,
+    pub message: Arc<Vec<u8>>,
+}
+
+struct Tab {
+    id: String,
+    /// CDP session: the tab ID for desktop tabs, an attach session for headless ones.
+    session: String,
+    target: Option<String>,
+    context: Option<String>,
+    kind: TabKind,
+    html: Option<String>,
+    owner: Option<String>,
+    title: String,
+    url: String,
+    loading: bool,
+    error: Option<String>,
+    can_go_back: bool,
+    can_go_forward: bool,
+    matches: Option<FindMatches>,
+    frame: Option<String>,
+    world: Option<i64>,
+    dialog: Option<automation::DialogReply>,
+    recording: Option<recording::Recording>,
+    mobile: bool,
+    viewport_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Screencast frames received, to tell whether a snapshot is still current.
+    frames: u64,
+}
+
+impl Tab {
+    fn view(&self) -> BrowserTab {
+        BrowserTab {
+            id: self.id.clone(),
+            kind: self.kind,
+            title: self.title.clone(),
+            url: self.url.clone(),
+            loading: self.loading,
+            error: self.error.clone(),
+            can_go_back: self.can_go_back,
+            can_go_forward: self.can_go_forward,
+            agent_owned: self.owner.is_some(),
+            matches: self.matches,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Tabs {
+    order: Vec<String>,
+    tabs: HashMap<String, Tab>,
+    active: Option<String>,
+    watchers: HashMap<String, usize>,
+}
+
+impl Tabs {
+    fn by_session(&mut self, session: &str) -> Option<&mut Tab> {
+        self.tabs.values_mut().find(|tab| tab.session == session)
+    }
+}
+
+struct Host {
+    cdp: Cdp,
+    contexts: HashMap<String, String>,
+    process: Option<chromium::Process>,
+}
+
+#[derive(Default)]
+struct HostState {
+    active: Option<Host>,
+    generation: u64,
+    stopped: bool,
+}
+
+struct Inner {
+    kind: BrowserHost,
+    tabs: Mutex<Tabs>,
+    changes: watch::Sender<BrowserState>,
+    frames: broadcast::Sender<Frame>,
+    host: tokio::sync::Mutex<HostState>,
+    /// The host's connection, readable without waiting for a launch in progress.
+    live: Mutex<Option<Cdp>>,
+}
+
+/// The browser shared by every client and agent of this server.
+#[derive(Clone)]
+pub struct Browser(Arc<Inner>);
+
+/// Result of reading a page for an agent.
+pub struct Snapshot {
+    pub title: String,
+    pub url: String,
+    pub page: Value,
+}
+
+impl Browser {
+    /// Creates a browser whose tabs live in the desktop app or in headless Chromium.
+    pub fn new(kind: BrowserHost) -> Self {
+        let state = BrowserState {
+            host: kind,
+            active_id: None,
+            tabs: Vec::new(),
+        };
+        Self(Arc::new(Inner {
+            kind,
+            tabs: Mutex::default(),
+            changes: watch::Sender::new(state),
+            frames: broadcast::channel(4).0,
+            host: tokio::sync::Mutex::default(),
+            live: Mutex::new(None),
+        }))
+    }
+
+    pub fn kind(&self) -> BrowserHost {
+        self.0.kind
+    }
+
+    pub fn changes(&self) -> watch::Receiver<BrowserState> {
+        self.0.changes.subscribe()
+    }
+
+    pub fn frames(&self) -> broadcast::Receiver<Frame> {
+        self.0.frames.subscribe()
+    }
+
+    pub fn list(&self) -> BrowserState {
+        self.0.changes.borrow().clone()
+    }
+
+    fn tabs(&self) -> std::sync::MutexGuard<'_, Tabs> {
+        self.0.tabs.lock().expect("lock poisoned")
+    }
+
+    fn publish(&self, tabs: &Tabs) {
+        let state = BrowserState {
+            host: self.0.kind,
+            active_id: tabs.active.clone(),
+            tabs: tabs
+                .order
+                .iter()
+                .filter_map(|id| tabs.tabs.get(id))
+                .map(Tab::view)
+                .collect(),
+        };
+        self.0.changes.send_if_modified(|current| {
+            let changed = *current != state;
+            *current = state;
+            changed
+        });
+    }
+
+    fn update(&self, id: &str, change: impl FnOnce(&mut Tab)) {
+        let mut tabs = self.tabs();
+        if let Some(tab) = tabs.tabs.get_mut(id) {
+            change(tab);
+            self.publish(&tabs);
+        }
+    }
+
+    /// Returns the tab's CDP session and connection.
+    async fn session(&self, id: &str) -> Result<(Cdp, String), String> {
+        let host = self.0.host.lock().await;
+        let host = host.active.as_ref().ok_or("The browser is not running.")?;
+        let session = self
+            .tabs()
+            .tabs
+            .get(id)
+            .map(|tab| tab.session.clone())
+            .ok_or("This tab has been closed.")?;
+        Ok((host.cdp.clone(), session))
+    }
+
+    /// Connects to the tab host, starting headless Chromium on first use.
+    async fn connect(&self) -> Result<(Cdp, u64), String> {
+        let mut state = self.0.host.lock().await;
+        if state.stopped {
+            return Err("The browser has shut down.".into());
+        }
+        if let Some(host) = &state.active {
+            if !host.cdp.is_closed() {
+                return Ok((host.cdp.clone(), state.generation));
+            }
+            // The transport can close before its event task gets to detach.
+            // Its tabs must not survive a replacement or a failed launch.
+            self.take_host(&mut state);
+        }
+        if self.0.kind == BrowserHost::Desktop {
+            return Err("The desktop app's browser is not connected.".into());
+        }
+        let (cdp, process) = chromium::launch().await?;
+        state.generation += 1;
+        let generation = state.generation;
+        self.spawn_events(&cdp, generation);
+        cdp.call(
+            None,
+            "Browser.setDownloadBehavior",
+            json!({ "behavior": "deny" }),
+        )
+        .await?;
+        cdp.call(
+            None,
+            "Target.setDiscoverTargets",
+            json!({ "discover": true }),
+        )
+        .await?;
+        state.active = Some(Host {
+            cdp: cdp.clone(),
+            contexts: HashMap::new(),
+            process: Some(process),
+        });
+        *self.0.live.lock().expect("lock poisoned") = Some(cdp.clone());
+        Ok((cdp, generation))
+    }
+
+    /// Makes a desktop relay the tab host. Returns the relay's connection and the
+    /// messages to forward to it, and drops tabs from any previous relay.
+    pub async fn attach_desktop(
+        &self,
+    ) -> Option<(Cdp, u64, tokio::sync::mpsc::UnboundedReceiver<String>)> {
+        let mut state = self.0.host.lock().await;
+        if state.stopped {
+            return None;
+        }
+        let (cdp, outgoing) = Cdp::new();
+        state.generation += 1;
+        let generation = state.generation;
+        self.spawn_events(&cdp, generation);
+        if let Some(previous) = self.take_host(&mut state) {
+            previous.cdp.close();
+        }
+        state.active = Some(Host {
+            cdp: cdp.clone(),
+            contexts: HashMap::new(),
+            process: None,
+        });
+        *self.0.live.lock().expect("lock poisoned") = Some(cdp.clone());
+        Some((cdp, generation, outgoing))
+    }
+
+    /// Mark shutdown under the launch lock before waiting for Chromium to exit.
+    /// Viewer disconnects and late commands can still arrive during that wait.
+    pub async fn shutdown(&self) {
+        let host = {
+            let mut state = self.0.host.lock().await;
+            state.stopped = true;
+            self.take_host(&mut state)
+        };
+        if let Some(host) = host {
+            if let Some(process) = host.process {
+                process.stop(&host.cdp).await;
+            }
+            host.cdp.close();
+        }
+    }
+
+    /// Forgets a host that disconnected, unless a newer one replaced it.
+    pub async fn detach(&self, generation: u64) {
+        let mut state = self.0.host.lock().await;
+        if state.generation == generation {
+            self.take_host(&mut state);
+        }
+    }
+
+    fn take_host(&self, state: &mut HostState) -> Option<Host> {
+        let host = state.active.take()?;
+        *self.0.live.lock().expect("lock poisoned") = None;
+        let mut tabs = self.tabs();
+        *tabs = Tabs::default();
+        self.publish(&tabs);
+        Some(host)
+    }
+
+    async fn context(&self, generation: u64, key: &str) -> Result<String, String> {
+        let mut host = self.0.host.lock().await;
+        if host.generation != generation {
+            return Err("The browser was replaced.".into());
+        }
+        let host = host.active.as_mut().ok_or("The browser is not running.")?;
+        if let Some(context) = host.contexts.get(key) {
+            return Ok(context.clone());
+        }
+        let result = host
+            .cdp
+            .call(
+                None,
+                "Target.createBrowserContext",
+                json!({ "disposeOnDetach": false }),
+            )
+            .await?;
+        let context = result["browserContextId"]
+            .as_str()
+            .ok_or("No browser context")?
+            .to_owned();
+        host.contexts.insert(key.to_owned(), context.clone());
+        Ok(context)
+    }
+
+    async fn create(
+        &self,
+        kind: TabKind,
+        title: String,
+        html: Option<String>,
+        owner: Option<String>,
+    ) -> Result<String, String> {
+        if self.tabs().tabs.len() >= MAX_TABS {
+            return Err("Close a tab before opening another one.".into());
+        }
+        let (cdp, generation) = self.connect().await?;
+        let id = uuid::Uuid::new_v4().to_string();
+        // Each preview gets fresh storage. Web tabs share the user's or the agent's.
+        let context_key = match (kind, &owner) {
+            (TabKind::Html, _) => format!("preview:{id}"),
+            (TabKind::Web, Some(owner)) => format!("agent:{owner}"),
+            (TabKind::Web, None) => "personal".to_owned(),
+        };
+        let (session, target, context) = match self.0.kind {
+            BrowserHost::Desktop => {
+                cdp.call(
+                    None,
+                    "Tuki.createTab",
+                    json!({ "tabId": id, "kind": kind, "context": context_key, "html": html }),
+                )
+                .await?;
+                (id.clone(), None, None)
+            }
+            BrowserHost::Headless => {
+                let context = self.context(generation, &context_key).await?;
+                let target = cdp
+                    .call(
+                        None,
+                        "Target.createTarget",
+                        json!({ "url": "about:blank", "browserContextId": context }),
+                    )
+                    .await?["targetId"]
+                    .as_str()
+                    .ok_or("No target")?
+                    .to_owned();
+                let session = cdp
+                    .call(
+                        None,
+                        "Target.attachToTarget",
+                        json!({ "targetId": target, "flatten": true }),
+                    )
+                    .await?["sessionId"]
+                    .as_str()
+                    .ok_or("No session")?
+                    .to_owned();
+                // Set the tab up before viewers see it, so their viewport wins.
+                if let Err(error) = prepare(&cdp, &session, kind).await {
+                    cdp.send(None, "Target.closeTarget", json!({ "targetId": target }));
+                    return Err(error);
+                }
+                (session, Some(target), Some(context_key))
+            }
+        };
+        {
+            let state = self.0.host.lock().await;
+            if state.generation != generation || state.active.is_none() {
+                return Err("The browser disconnected while opening the tab.".into());
+            }
+            let mut tabs = self.tabs();
+            tabs.tabs.insert(
+                id.clone(),
+                Tab {
+                    id: id.clone(),
+                    session: session.clone(),
+                    target,
+                    context,
+                    kind,
+                    html,
+                    owner,
+                    title,
+                    url: String::new(),
+                    loading: false,
+                    error: None,
+                    can_go_back: false,
+                    can_go_forward: false,
+                    matches: None,
+                    frame: None,
+                    world: None,
+                    dialog: None,
+                    recording: None,
+                    mobile: false,
+                    viewport_lock: Arc::default(),
+                    frames: 0,
+                },
+            );
+            tabs.order.push(id.clone());
+            tabs.active = Some(id.clone());
+            self.publish(&tabs);
+        }
+        let prepared = async {
+            match self.0.kind {
+                // Electron holds CDP calls for a view that hasn't loaded anything until
+                // its first navigation, so a new web tab can't wait for this reply.
+                BrowserHost::Desktop if kind == TabKind::Web => {
+                    cdp.send(Some(&session), "Page.enable", json!({}));
+                }
+                // The desktop app loads its previews itself while creating the view.
+                BrowserHost::Desktop => {
+                    cdp.call(Some(&session), "Page.enable", json!({})).await?;
+                }
+                BrowserHost::Headless if kind == TabKind::Html => {
+                    cdp.call(
+                        Some(&session),
+                        "Page.navigate",
+                        json!({ "url": preview_url(&id) }),
+                    )
+                    .await?;
+                }
+                BrowserHost::Headless => {}
+            }
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(error) = prepared {
+            self.close(&id).await;
+            return Err(error);
+        }
+        Ok(id)
+    }
+
+    /// Opens a web tab, optionally at an address. Agent tabs pass their owner.
+    pub async fn open(&self, url: Option<&str>, owner: Option<String>) -> Result<String, String> {
+        let url = url
+            .map(|url| {
+                web_url(url).ok_or("Use an HTTP or HTTPS address without embedded credentials.")
+            })
+            .transpose()?;
+        let title = url
+            .as_deref()
+            .and_then(|u| u.split("//").nth(1)?.split('/').next())
+            .unwrap_or("New tab")
+            .to_owned();
+        let id = self.create(TabKind::Web, title, None, owner).await?;
+        if let Some(url) = url {
+            self.navigate(&id, &url).await?;
+        }
+        Ok(id)
+    }
+
+    /// Renders self-contained HTML in an offline tab.
+    pub async fn render(
+        &self,
+        html: String,
+        title: Option<&str>,
+        owner: Option<String>,
+    ) -> Result<String, String> {
+        if html.len() > MAX_HTML {
+            return Err("Use an HTML document under 2 MiB.".into());
+        }
+        let title = title
+            .map(|t| t.trim().chars().take(256).collect::<String>())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "HTML preview".into());
+        self.create(TabKind::Html, title, Some(html), owner).await
+    }
+
+    pub fn owns(&self, id: &str, owner: &str) -> bool {
+        self.tabs()
+            .tabs
+            .get(id)
+            .is_some_and(|tab| tab.owner.as_deref() == Some(owner))
+    }
+
+    pub fn source(&self, id: &str) -> Result<String, String> {
+        let tabs = self.tabs();
+        let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
+        Ok(tab.html.clone().unwrap_or_default())
+    }
+
+    pub async fn navigate(&self, id: &str, url: &str) -> Result<(), String> {
+        let url =
+            web_url(url).ok_or("Use an HTTP or HTTPS address without embedded credentials.")?;
+        {
+            let mut tabs = self.tabs();
+            let tab = tabs.tabs.get_mut(id).ok_or("This tab has been closed.")?;
+            if tab.kind != TabKind::Web {
+                return Err("Open a web tab to navigate.".into());
+            }
+            if tab.url.is_empty() {
+                tab.url.clone_from(&url);
+            }
+            tab.error = None;
+            // Readers wait for this until Chromium reports the load has stopped.
+            tab.loading = true;
+            self.publish(&tabs);
+        }
+        let (cdp, session) = self.session(id).await?;
+        // Page.navigate answers only once the response commits, which a slow server can
+        // hold off indefinitely. Report failures from the background like a browser does.
+        let browser = self.clone();
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            let result = cdp
+                .call(Some(&session), "Page.navigate", json!({ "url": url }))
+                .await;
+            let error = match result {
+                Ok(result) => result["errorText"].as_str().map(str::to_owned),
+                Err(error) => Some(error),
+            };
+            if let Some(error) = error.filter(|e| !e.is_empty() && e != "net::ERR_ABORTED") {
+                let message = format!("This page could not be loaded ({error}).");
+                browser.update(&id, |tab| {
+                    tab.loading = false;
+                    tab.url = url;
+                    tab.error = Some(message);
+                });
+            }
+        });
+        Ok(())
+    }
+
+    async fn history_step(&self, id: &str, step: i64) -> Result<(), String> {
+        let (cdp, session) = self.session(id).await?;
+        let history = cdp
+            .call(Some(&session), "Page.getNavigationHistory", json!({}))
+            .await?;
+        let index = history["currentIndex"].as_i64().unwrap_or(0) + step;
+        let entry = usize::try_from(index)
+            .ok()
+            .and_then(|i| history["entries"].get(i))
+            .ok_or("There is no page to go to.")?;
+        cdp.call(
+            Some(&session),
+            "Page.navigateToHistoryEntry",
+            json!({ "entryId": entry["id"] }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn back(&self, id: &str) -> Result<(), String> {
+        self.history_step(id, -1).await
+    }
+
+    pub async fn forward(&self, id: &str) -> Result<(), String> {
+        self.history_step(id, 1).await
+    }
+
+    pub async fn reload(&self, id: &str) -> Result<(), String> {
+        let retry = {
+            let tabs = self.tabs();
+            let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
+            (tab.error.is_some() && tab.kind == TabKind::Web && !tab.url.is_empty())
+                .then(|| tab.url.clone())
+        };
+        if let Some(url) = retry {
+            return self.navigate(id, &url).await;
+        }
+        let (cdp, session) = self.session(id).await?;
+        cdp.call(Some(&session), "Page.reload", json!({}))
+            .await
+            .map(drop)
+    }
+
+    pub async fn stop(&self, id: &str) -> Result<(), String> {
+        let (cdp, session) = self.session(id).await?;
+        cdp.call(Some(&session), "Page.stopLoading", json!({}))
+            .await
+            .map(drop)
+    }
+
+    pub fn activate(&self, id: &str) -> Result<(), String> {
+        let mut tabs = self.tabs();
+        if !tabs.tabs.contains_key(id) {
+            return Err("This tab has been closed.".into());
+        }
+        tabs.active = Some(id.to_owned());
+        self.publish(&tabs);
+        Ok(())
+    }
+
+    pub async fn close(&self, id: &str) {
+        let tab = {
+            let tabs = self.tabs();
+            tabs.tabs
+                .get(id)
+                .map(|tab| (tab.target.clone(), tab.context.clone()))
+        };
+        let Some((target, context)) = tab else { return };
+        self.forget(id);
+        let Some(cdp) = self.cdp_now() else { return };
+        match target {
+            Some(target) => {
+                cdp.send(None, "Target.closeTarget", json!({ "targetId": target }));
+                let shared = context.as_deref().is_some_and(|key| {
+                    key == "personal"
+                        || self
+                            .tabs()
+                            .tabs
+                            .values()
+                            .any(|t| t.context.as_deref() == Some(key))
+                });
+                if let (Some(key), false) = (context, shared) {
+                    let removed = self
+                        .0
+                        .host
+                        .lock()
+                        .await
+                        .active
+                        .as_mut()
+                        .and_then(|h| h.contexts.remove(&key));
+                    if let Some(context) = removed {
+                        cdp.send(
+                            None,
+                            "Target.disposeBrowserContext",
+                            json!({ "browserContextId": context }),
+                        );
+                    }
+                }
+            }
+            None => cdp.send(None, "Tuki.closeTab", json!({ "tabId": id })),
+        }
+    }
+}
+
+/// Pointer input for [`Browser::mouse`].
+pub struct MouseInput {
+    pub action: MouseAction,
+    pub x: f64,
+    pub y: f64,
+    pub button: String,
+    pub buttons: u32,
+    pub click_count: u32,
+    pub modifiers: u32,
+    pub delta_x: f64,
+    pub delta_y: f64,
+}
+
+/// Key input for [`Browser::key`].
+pub struct KeyInput {
+    pub action: KeyAction,
+    pub key: String,
+    pub code: String,
+    pub key_code: u32,
+    pub modifiers: u32,
+    pub text: Option<String>,
+}
+
+fn preview_url(id: &str) -> String {
+    format!("https://{id}.{PREVIEW_HOST}/")
+}
+
+fn encode_frame(id: &str, params: &Value) -> Option<Frame> {
+    let jpeg = BASE64_STANDARD.decode(params["data"].as_str()?).ok()?;
+    let metadata = &params["metadata"];
+    frame(
+        id,
+        &metadata["deviceWidth"],
+        &metadata["deviceHeight"],
+        &jpeg,
+    )
+}
+
+/// Packs a JPEG of a tab's viewport, `width` by `height` CSS pixels, for viewers.
+fn frame(id: &str, width: &Value, height: &Value, jpeg: &[u8]) -> Option<Frame> {
+    let header = FrameHeader {
+        id: id.to_owned(),
+        width: width.as_f64().unwrap_or(0.0).round() as u32,
+        height: height.as_f64().unwrap_or(0.0).round() as u32,
+    };
+    let header = serde_json::to_vec(&header).ok()?;
+    let length = u16::try_from(header.len()).ok()?;
+    let mut message = Vec::with_capacity(2 + header.len() + jpeg.len());
+    message.extend_from_slice(&length.to_be_bytes());
+    message.extend_from_slice(&header);
+    message.extend_from_slice(jpeg);
+    Some(Frame {
+        id: id.into(),
+        message: Arc::new(message),
+    })
+}
+
+/// Enables what a headless tab needs: page events, crash reports, its default
+/// viewport, and for previews the interception that serves them offline.
+async fn prepare(cdp: &Cdp, session: &str, kind: TabKind) -> Result<(), String> {
+    let session = Some(session);
+    cdp.call(session, "Page.enable", json!({})).await?;
+    cdp.call(session, "Inspector.enable", json!({})).await?;
+    let (width, height) = DEFAULT_VIEWPORT;
+    cdp.call(
+        session,
+        "Emulation.setDeviceMetricsOverride",
+        json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false }),
+    )
+    .await?;
+    if kind == TabKind::Html {
+        cdp.call(
+            session,
+            "Fetch.enable",
+            json!({ "patterns": [{ "urlPattern": "*" }] }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+/// Starts streaming a tab's frames. Restarting an active screencast is harmless.
+fn start_screencast(cdp: &Cdp, session: &str) {
+    cdp.send(
+        Some(session),
+        "Page.startScreencast",
+        json!({ "format": "jpeg", "quality": 70, "maxWidth": 3840, "maxHeight": 2160, "everyNthFrame": 1 }),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_web_addresses_are_allowed() {
+        assert!(web_url("https://example.com/a?b#c").is_some());
+        assert!(web_url("HTTP://localhost:3000").is_some());
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://user:pw@example.com/",
+            "https://",
+            "http://a\\b",
+            "https://example.com/\n",
+            "chrome://settings",
+        ] {
+            assert!(web_url(bad).is_none(), "{bad} should be rejected");
+        }
+    }
+}

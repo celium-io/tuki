@@ -1,0 +1,117 @@
+import type { ServerMessage, ConfigOption, SlashCommand, Usage, PromptImage } from "@tuki/protocol";
+import type { Entry, Prompt, Thread } from "./model";
+import { localAgent } from "../platform/agentRegistry.ts";
+type Permission = Extract<ServerMessage, { type: "permission" | "question" }>;
+type Cursor = Extract<ServerMessage, { type: "cursor" }>;
+export function anchorFor(entry: Entry, sessionId: string | undefined) {
+  if (
+    entry.type === "tool" ||
+    (entry.type === "work" && entry.kind === "tool" && entry.owner === sessionId)
+  )
+    return "tool:" + entry.id;
+  if (entry.type === "activity" && entry.owner == null) return entry.id;
+  if (
+    (entry.type === "user" || entry.type === "agent" || entry.type === "thought") &&
+    entry.messageId != null
+  )
+    return entry.type + ":" + entry.messageId;
+  return undefined;
+}
+export interface Conversation {
+  delegatedTasks?: import("@tuki/protocol").DelegatedTaskSummary[];
+  githubRequest?: import("@tuki/protocol").GithubRequest;
+  workspaceTools?: import("@tuki/protocol").WorkspaceTools;
+  pendingWorkspaceTools?: import("@tuki/protocol").WorkspaceTools;
+  secretRequest?: import("@tuki/protocol").SecretRequest;
+  steeringTurn?: string;
+  canHandoff?: boolean;
+  preparing?: boolean;
+  startingAt?: number | null;
+  cursors?: Cursor[];
+  entries: Entry[];
+  commandGroups?: import("./transcript").CommandGroups;
+  /** Number of earlier entries still on the host for this viewer. */
+  historyStart?: number;
+  permissions: Permission[];
+  options: ConfigOption[];
+  approvalRevision?: string;
+  applyingModel?: boolean;
+  pendingModel?: string;
+  modelError?: string;
+  pendingMode?: string;
+  commands: SlashCommand[];
+  contextRevision?: string;
+  nextModel?: import("@tuki/protocol").NextModel;
+  queue: (Prompt & {
+    id: string;
+    revision?: string;
+    delegated?: boolean;
+    nextModel?: import("@tuki/protocol").NextModel;
+  })[];
+  stash?: import("@tuki/protocol").StashedPrompt[];
+  paused: boolean;
+  uncertainPrompt?: string | null;
+  interruptedTask?: { taskId: string; message: string };
+  images: (PromptImage & { id: string })[];
+  status: import("@tuki/protocol").ThreadStatus;
+  browserAccess: boolean;
+  turnUsage?: Usage;
+  suggestedDraftId?: string;
+  suggestions?: { id: string; text: string; attachments: number }[];
+  suggestionFailed?: boolean | null;
+  providers?: string;
+  providersRevision?: string | null;
+  liveChildren?: string[];
+  liveWork?: [string, string, string][];
+  workState?: Extract<ServerMessage, { type: "workState" }>;
+  accountState?: string;
+  quota?: string[];
+  details?: Extract<ServerMessage, { type: "sessionDetails" }>;
+  listing?: Extract<ServerMessage, { type: "sessions" }> & { requestId: string };
+}
+export interface State {
+  hosts?: import("./linkedHosts").HostDirectory;
+  disconnected?: boolean;
+  workflows: import("@tuki/protocol").Workflow[];
+  schedules: import("@tuki/protocol").ScheduledTask[];
+  projects: string[];
+  resourceRevision?: string;
+  taskGraphRevision?: string;
+  projectFolders?: import("@tuki/protocol").ProjectFolder[];
+  threads: Record<string, Thread>;
+  chats: Record<string, Conversation>;
+  selected: string;
+  error?: string;
+  folderError?: symbol;
+}
+
+export const isCodex = (t: Thread) => localAgent(t.provider) === "codex";
+
+export const busy = (c: Conversation) => !!c.applyingModel || !["idle", "ready"].includes(c.status);
+export const preparing = (c: Conversation) =>
+  !!c.preparing && !c.queue.length && !c.permissions.length;
+export function startingFirstSend(chat: Conversation) {
+  return (
+    chat.status === "starting" &&
+    !chat.entries.length &&
+    !chat.paused &&
+    !chat.uncertainPrompt &&
+    chat.queue.length === 1 &&
+    !chat.queue[0]?.delegated
+  );
+}
+
+export function progressText(chat: Conversation) {
+  const { status, workState } = chat;
+  const request = chat.permissions[0];
+  if (request?.type === "permission") return "Waiting for approval";
+  if (request?.type === "question") return "Waiting for your answer";
+  if (chat.githubRequest) return "Waiting for approval";
+  if (chat.secretRequest) return "Waiting for your answer";
+  if (chat.applyingModel) return "Applying model…";
+  if (workState?.state === "requires_action") return "Agent needs your attention";
+  if (workState?.state === "unknown") return "Waiting for the agent to report its status";
+  if (status === "working") return "Thinking…";
+  if (status === "stopping") return "Stopping…";
+  if (status === "rewinding") return "Rewinding…";
+}

@@ -1,0 +1,399 @@
+import { useEffect, useEffectEvent, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Play, RefreshCw, X } from "lucide-react";
+import type {
+  ProjectAction,
+  ProjectActions as Catalog,
+  ProjectActionCommand,
+  WorktreeTarget,
+  WorktreeHook,
+  WorkspaceCommand,
+} from "@tuki/protocol";
+import type { TerminalEvent } from "../platform/workspace";
+import { useChats } from "../chat/state";
+import { usePreferences } from "../preferences/store";
+import "./worktrees.css";
+import "./project-actions.css";
+import { useHost } from "../host/host";
+
+export type ActionTab = { id: string; root: string; label: string; pending: TerminalEvent[] };
+export type ActionContext = {
+  root: string;
+  threadId: string;
+  checkout?: WorktreeTarget;
+  trackedId?: string;
+  hook?: WorktreeHook;
+};
+
+export function ProjectActions({
+  context,
+  close,
+  started,
+}: {
+  context: ActionContext;
+  close: () => void;
+  started: (tab: ActionTab) => void;
+}) {
+  const host = useHost();
+  const { root, threadId, checkout, trackedId, hook } = context;
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [edit, setEdit] = useState<ProjectAction>();
+  const projects = useChats((s) => s.projects);
+  const tracked = usePreferences((s) => s.trackedRepositories[root]) ?? [];
+  const scope = { type: "projectActions", root, threadId, checkout, trackedId } as const;
+  const dismiss = useEffectEvent(close);
+  useEffect(() => {
+    let active = true;
+    setCatalog(undefined);
+    setError("");
+    setEdit(undefined);
+    void host.platform.remote
+      .request<Catalog>({
+        type: "projectActions",
+        root,
+        threadId,
+        checkout,
+        trackedId,
+        operation: { type: "inspect" },
+      })
+      .then((data) => {
+        if (!active) return;
+        if (hook === "setup" && ![...data.shared, ...data.local].some((a) => a.hook === hook))
+          dismiss();
+        else setCatalog(data);
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [root, threadId, checkout, trackedId, refresh, hook]);
+
+  async function submit(command: WorkspaceCommand) {
+    setBusy(true);
+    setError("");
+    try {
+      if (command.type === "projectActions") {
+        setCatalog(await host.platform.remote.request<Catalog>(command));
+        setEdit(undefined);
+      } else await host.platform.remote.request(command);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function change(operation: ProjectActionCommand) {
+    void submit({ ...scope, operation });
+  }
+  async function run(action: ProjectAction, revision: string) {
+    const id = crypto.randomUUID();
+    const pending: TerminalEvent[] = [];
+    // Register before sending. A short command can finish while xterm loads.
+    const unsubscribe = host.platform.workspace.onTerminal(id, (event) => {
+      if (pending.length >= 256) pending.shift();
+      pending.push(event);
+    });
+    setBusy(true);
+    setError("");
+    try {
+      await host.platform.remote.request({
+        ...scope,
+        operation: { type: "run", id: action.id, revision, terminalId: id },
+      });
+      started({
+        id,
+        root: host.chats.getState().threads[threadId]?.workspace ?? root,
+        label: action.label,
+        pending,
+      });
+      close();
+    } catch (err) {
+      unsubscribe();
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const revision = catalog?.revision ?? "";
+  const blocked = busy || !!catalog?.conflict;
+  const actions =
+    catalog && [...catalog.shared, ...catalog.local].filter((a) => !hook || a.hook === hook);
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content
+          className="dialog worktrees project-actions"
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <div className="row">
+            <Play />
+            <Dialog.Title>{hook ? "Worktree " + hook : "Project actions"}</Dialog.Title>
+            <span className="spacer" />
+            <button
+              className="icon"
+              aria-label="Refresh project actions"
+              disabled={busy}
+              onClick={() => setRefresh((n) => n + 1)}
+            >
+              <RefreshCw />
+            </button>
+            <Dialog.Close className="icon" aria-label="Close project actions" disabled={busy}>
+              <X />
+            </Dialog.Close>
+          </div>
+          <Dialog.Description>{checkout?.path ?? root}</Dialog.Description>
+          {error && (
+            <div className="error-strip" role="alert">
+              {error}
+            </div>
+          )}
+          {!catalog && !error && <p role="status">Reading project actions…</p>}
+          {catalog && (
+            <>
+              {catalog.conflict && (
+                <div className="error-strip" role="alert">
+                  {catalog.conflict}
+                  {hook && " Open Project actions in this checkout to edit local actions."}
+                </div>
+              )}
+              {!catalog.conflict && !!actions?.length && (
+                <p>
+                  Review each command and the scripts it calls. It runs as your OS user. Trust lasts
+                  until the server restarts or the configuration or checkout changes.
+                </p>
+              )}
+              {actions?.length === 0 && (
+                <p>
+                  {hook
+                    ? "No " + hook + " hooks configured."
+                    : "Add a local action or share an actions list in tuki.json at the project root."}
+                </p>
+              )}
+              <ul>
+                {actions?.map((action) => {
+                  const local = catalog.local.includes(action);
+                  const trusted = catalog.trusted.includes(action.id);
+                  return (
+                    <li key={`${local ? "local" : "shared"}:${action.id}`}>
+                      <div>
+                        <strong dir="auto">{action.label}</strong>
+                        <span>
+                          {local ? "Local" : "tuki.json"}
+                          {action.hook && " · " + action.hook}
+                        </span>
+                        <small>ID · {action.id}</small>
+                        <code dir="ltr">{action.command}</code>
+                        {action.preview && <small>Open {action.preview} when ready</small>}
+                        <div className="row">
+                          <button
+                            className="soft-btn"
+                            disabled={blocked}
+                            onClick={() =>
+                              change({ type: "trust", revision, id: action.id, trusted: !trusted })
+                            }
+                          >
+                            {trusted ? "Revoke trust" : "Trust command"}
+                          </button>
+                          {local && !hook && (
+                            <>
+                              <button
+                                className="soft-btn"
+                                disabled={blocked}
+                                onClick={() => setEdit(action)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="soft-btn danger"
+                                disabled={busy}
+                                onClick={() => change({ type: "delete", revision, id: action.id })}
+                              >
+                                Delete
+                              </button>
+                            </>
+                          )}
+                          <span className="spacer" />
+                          <button
+                            className="primary-btn"
+                            disabled={blocked || !trusted}
+                            onClick={() => void run(action, revision)}
+                          >
+                            Run <bdi>{action.label}</bdi>
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {!hook &&
+                (edit ? (
+                  <form
+                    key={edit.id}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const data = new FormData(e.currentTarget);
+                      const value = (name: string) => String(data.get(name) ?? "").trim();
+                      if (!edit.id && catalog.local.some((item) => item.id === value("id"))) {
+                        setError("Choose a unique action ID or edit the existing action.");
+                        return;
+                      }
+                      change({
+                        type: "save",
+                        revision,
+                        action: {
+                          id: value("id"),
+                          label: value("label"),
+                          command: value("command"),
+                          preview: value("preview") || null,
+                          hook: (value("hook") || null) as WorktreeHook | null,
+                        },
+                      });
+                    }}
+                  >
+                    <fieldset disabled={busy}>
+                      <label>
+                        Action ID
+                        <input
+                          name="id"
+                          required
+                          readOnly={!!edit.id}
+                          pattern="[a-zA-Z0-9_\-]+"
+                          defaultValue={edit.id}
+                          placeholder="test"
+                        />
+                      </label>
+                      <label>
+                        Button label
+                        <input
+                          dir="auto"
+                          name="label"
+                          required
+                          defaultValue={edit.label}
+                          placeholder="Tests"
+                        />
+                      </label>
+                      <label>
+                        Command
+                        <input
+                          name="command"
+                          required
+                          defaultValue={edit.command}
+                          placeholder="moon run root:verify --force"
+                        />
+                      </label>
+                      <label>
+                        Worktree hook
+                        <select name="hook" defaultValue={edit.hook ?? ""}>
+                          <option value="">None</option>
+                          <option value="setup">Setup</option>
+                          <option value="cleanup">Cleanup</option>
+                        </select>
+                      </label>
+                      <label>
+                        Optional preview
+                        <input
+                          name="preview"
+                          defaultValue={edit.preview ?? ""}
+                          placeholder="http://localhost:3000"
+                        />
+                      </label>
+                      <p>Keep secrets out of actions. Saving clears trust for this project.</p>
+                      <div className="row">
+                        <button
+                          className="soft-btn"
+                          type="button"
+                          onClick={() => setEdit(undefined)}
+                        >
+                          Cancel
+                        </button>
+                        <span className="spacer" />
+                        <button className="primary-btn">Save action</button>
+                      </div>
+                    </fieldset>
+                  </form>
+                ) : (
+                  <button
+                    className="soft-btn"
+                    disabled={blocked}
+                    onClick={() =>
+                      setEdit({ id: "", label: "", command: "", hook: null, preview: null })
+                    }
+                  >
+                    Add local action
+                  </button>
+                ))}
+            </>
+          )}
+          {!hook && (
+            <>
+              <h3>Tracked repositories</h3>
+              <p>
+                Choose an open Git folder. Switch repositories in Changes or Git worktrees. Agent
+                access is separate in Session setup.
+              </p>
+              <ul>
+                {tracked.map((repo) => (
+                  <li key={repo.id}>
+                    <div>{repo.path}</div>
+                    <button
+                      className="soft-btn"
+                      disabled={busy}
+                      onClick={() =>
+                        void submit({ type: "untrackRepository", root, threadId, id: repo.id })
+                      }
+                    >
+                      Untrack
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <form
+                className="row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const path = String(new FormData(e.currentTarget).get("path") ?? "");
+                  void submit({ type: "trackRepository", root, threadId, path });
+                }}
+              >
+                <select
+                  required
+                  name="path"
+                  disabled={busy}
+                  aria-label="Repository to track"
+                  defaultValue=""
+                >
+                  <option value="">Choose an open folder</option>
+                  {projects
+                    .filter((p) => p !== root && !tracked.some((repo) => repo.path === p))
+                    .map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                </select>
+                <button className="soft-btn" disabled={busy}>
+                  Track
+                </button>
+              </form>
+            </>
+          )}
+          {hook && (
+            <button className="soft-btn" disabled={busy} onClick={close}>
+              Skip {hook}
+            </button>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

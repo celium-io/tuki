@@ -1,0 +1,588 @@
+import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { Timeline, type TranscriptJump } from "../chat/Timeline";
+import {
+  ArrowLeft,
+  Check,
+  Ellipsis,
+  FileDiff,
+  House,
+  List,
+  Pin,
+  Plus,
+  ScanLine,
+  X,
+  Watch,
+  Volume2,
+  Square,
+  Activity,
+} from "lucide-react";
+import { AttentionList, waitingThreads } from "../app/AttentionList";
+import { ThreadAccount } from "../agents/ThreadAccount";
+import { WorkspacePanel } from "../workspace";
+import { activity, activityTitle } from "../model/activity";
+import { useChats, useChatActions } from "../chat/store";
+import { basename, threadMarkdown } from "../chat/history";
+import { useAppearance } from "../preferences/appearance";
+import { usePreferences, useProjectIcon, useProjectLabel } from "../preferences/store";
+import { useButtonTooltips } from "../app/useButtonTooltips";
+import { pairingLink } from "./phoneLink";
+import mark from "../marks/tuki.svg";
+import { useHost } from "../host/host";
+import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
+import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
+import { useProviderName } from "../agents/agents";
+
+const Home = lazy(async () => ({ default: (await import("../app/Home")).Home }));
+const Chat = lazy(async () => ({ default: (await import("../app/WorkArea")).Chat }));
+
+type PairProps = {
+  value: string;
+  error: string;
+  browser: boolean;
+  connect: (value: string, name: string) => Promise<void>;
+  scan?: () => Promise<string>;
+};
+
+export function PairPhone(props: PairProps) {
+  useButtonTooltips();
+  const [value, setValue] = useState(props.value);
+  const [name, setName] = useState(props.browser ? "Web browser" : "My phone");
+  const [error, setError] = useState(props.error);
+  const [pending, setPending] = useState<"scan" | "connect">();
+  const busy = !!pending;
+  const link = pairingLink(value, props.browser);
+  async function run(scan?: () => Promise<string>) {
+    if (busy || (!scan && (!link || !name.trim()))) return;
+    setPending(scan ? "scan" : "connect");
+    setError("");
+    try {
+      if (scan) {
+        const code = await scan();
+        if (code) setValue(code);
+      } else await props.connect(value, name.trim());
+    } catch (e) {
+      setError(
+        scan
+          ? "Could not scan. Check camera access or paste the link."
+          : String(e).replace(/^Error: /, ""),
+      );
+    } finally {
+      setPending(undefined);
+    }
+  }
+  return (
+    <main className="pair-phone">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run();
+        }}
+      >
+        <img width="56" height="56" src={mark} alt="Tuki" />
+        <h1>Pair with your computer</h1>
+        <p>
+          On your computer, choose <strong>Settings → Phone access → Pair a phone</strong> or run{" "}
+          <code>tuki pair</code> in a terminal.
+        </p>
+        {props.scan && (
+          <button
+            type="button"
+            className="soft-btn"
+            disabled={busy}
+            onClick={() => void run(props.scan)}
+          >
+            <ScanLine />
+            {pending === "scan" ? "Scanning…" : "Scan QR code"}
+          </button>
+        )}
+        <label>
+          Private pairing link
+          <input
+            type="password"
+            readOnly={busy}
+            autoComplete="off"
+            placeholder="Paste link"
+            value={value}
+            onChange={(e) => setValue(e.target.value.trim())}
+          />
+        </label>
+        {value && !link && (
+          <p role="alert">
+            Use the complete link from your computer{props.browser ? " for this site" : ""}.
+          </p>
+        )}
+        <label>
+          Device name
+          <input
+            readOnly={busy}
+            autoComplete="off"
+            dir="auto"
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        {link && (
+          <p>
+            Only connect if you recognize <strong>{link.origin}</strong>. This device can read chats
+            and direct agents to run commands on your computer.
+            {props.browser &&
+              " A workspace link also allows file edits, Git changes and, if enabled, terminal access."}
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button className="soft-btn pair-action" disabled={!link || !name.trim() || busy}>
+          {pending === "connect" ? "Connecting…" : "Pair device"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className="text-action"
+          onClick={() => location.reload()}
+        >
+          Try reconnecting
+        </button>
+      </form>
+    </main>
+  );
+}
+
+export interface PhoneCompanion {
+  enabled(): boolean;
+  share(enabled: boolean): Promise<void>;
+  speak(text: string): Promise<void>;
+  interrupt(): Promise<void>;
+}
+
+function PhoneTools({ companion }: { companion: PhoneCompanion }) {
+  const host = useHost();
+  const [sharing, setSharing] = useState(companion.enabled);
+  const [pending, setPending] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
+  const disconnected = useChats((s) => s.disconnected);
+  const last = useChats((s) =>
+    s.chats[s.selected]?.entries.findLast((entry) => entry.type === "agent" && entry.text.trim()),
+  );
+  useEffect(() => {
+    function suspend() {
+      ++generation.current;
+      setReading(false);
+    }
+    window.addEventListener("tuki-suspend", suspend);
+    return () => {
+      window.removeEventListener("tuki-suspend", suspend);
+      ++generation.current;
+      void companion.interrupt();
+    };
+  }, [companion]);
+
+  async function read(text?: string) {
+    const current = ++generation.current;
+    setReading(true);
+    setError("");
+    try {
+      if (text === undefined) {
+        const { running, waiting, completed, recent } = activity(host.chats.getState().threads);
+        text = [
+          `${running} running. ${waiting} awaiting input. ${completed} finished.`,
+          ...recent
+            .filter((t) => t.busy || t.waiting)
+            .slice(0, 5)
+            .map((t) => `${activityTitle(t)}. ${t.waiting ? "Needs attention" : "Running"}.`),
+        ].join(" ");
+      }
+      await companion.speak(text);
+    } catch {
+      if (current === generation.current)
+        setError("Could not read aloud. Check your speech settings.");
+    } finally {
+      if (current === generation.current) setReading(false);
+    }
+  }
+  async function toggle() {
+    setPending(true);
+    setError("");
+    try {
+      await companion.share(!sharing);
+    } catch {
+      setError("Could not update watch access. Try again.");
+    } finally {
+      setSharing(companion.enabled());
+      setPending(false);
+    }
+  }
+  return (
+    <>
+      {reading ? (
+        <button
+          onClick={() => {
+            ++generation.current;
+            void companion.interrupt();
+            setReading(false);
+          }}
+        >
+          <Square />
+          Stop reading
+        </button>
+      ) : (
+        <>
+          <button
+            disabled={!last || disconnected}
+            onClick={() => {
+              if (last?.type === "agent") void read(last.text);
+            }}
+          >
+            <Volume2 />
+            Read latest reply
+          </button>
+          <button disabled={disconnected} onClick={() => void read()}>
+            <Activity />
+            Read activity summary
+          </button>
+        </>
+      )}
+      <button
+        aria-pressed={sharing}
+        disabled={pending || (!sharing && disconnected)}
+        aria-describedby="watch-access"
+        onClick={() => void toggle()}
+      >
+        <Watch />
+        <span>Watch and widgets</span>
+        {pending ? "Updating…" : sharing ? "On" : "Off"}
+      </button>
+      <p className="phone-access" id="watch-access">
+        Your paired watch can read conversations, send messages and answer requests, even while this
+        phone is locked. Tuki keeps a copy of this pairing that needs no unlock until you turn this
+        off. Widgets and Live Activities show counts only.
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+type Screen = "home" | "threads" | "changes" | "menu" | "forget" | "chat" | "timeline";
+type PhoneProps = { origin: string; forget: () => Promise<void>; companion?: PhoneCompanion };
+export function Phone(props: PhoneProps) {
+  return (
+    <HostSwitcher>
+      <PhoneWorkspace {...props} />
+    </HostSwitcher>
+  );
+}
+function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
+  const host = useHost();
+  const { dismissError, newScratch, newThread, onNavigate, revealThread, withHistory } =
+    useChatActions();
+  const providerName = useProviderName();
+  useAppearance();
+  useButtonTooltips();
+  const profiler = usePreferences((s) => s.labThreadProfiler);
+  const [screen, setScreen] = useState<Screen>("chat");
+  const home = usePreferences((s) => s.labHome);
+  if ((!profiler && screen === "timeline") || (!home && screen === "home")) setScreen("chat");
+  const [search, setSearch] = useState("");
+  const [inbox, setInbox] = useState(false);
+  const [finding, find] = useState(false);
+  const [jump, setJump] = useState<TranscriptJump>();
+  const clearJump = useCallback(() => setJump(undefined), []);
+  const jumpToEntry = useCallback((target: TranscriptJump) => {
+    find(false);
+    setJump(target);
+    setScreen("chat");
+  }, []);
+  const [leaving, setLeaving] = useState(false);
+  const closeSearch = useCallback(() => find(false), []);
+  const selected = useChats((s) => s.selected);
+  const thread = useChats((s) => s.threads[selected]);
+  const chat = useChats((s) => s.chats[selected]);
+  const threads = useChats((s) => (screen === "threads" ? s.threads : undefined));
+  const projects = useChats((s) => s.projects);
+  const projectFolders = useChats((s) => s.projectFolders);
+  const error = useChats((s) => s.error);
+  const disconnected = useChats((s) => s.disconnected);
+  const folder = projectFolders?.find((f) => f.root === thread?.workspace);
+  const label = useProjectLabel();
+  const icon = useProjectIcon();
+  const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
+  useEffect(() => {
+    setScreen((current) => (current === "home" ? current : "chat"));
+    find(false);
+  }, [selected]);
+  useEffect(() => {
+    if (disconnected || chat?.historyStart) find(false);
+  }, [disconnected, chat?.historyStart]);
+  useEffect(() => {
+    function back(e: Event) {
+      if (screen !== "chat") setScreen("chat");
+      else if (finding) find(false);
+      else return;
+      e.preventDefault();
+    }
+    function reveal() {
+      setScreen("chat");
+      find(false);
+    }
+    const stop = onNavigate((id) => {
+      if (id && id === selected) reveal();
+    });
+    window.addEventListener("tuki-back", back);
+    window.addEventListener("tuki-show-chat", reveal);
+    return () => {
+      stop();
+      window.removeEventListener("tuki-back", back);
+      window.removeEventListener("tuki-show-chat", reveal);
+    };
+  }, [screen, finding, selected, onNavigate]);
+  if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
+  const action = (next: Screen) => () => setScreen(next);
+  const inChat = screen === "chat";
+  const waiting = threads ? waitingThreads(threads) : [];
+  const visible =
+    threads && !inbox
+      ? Object.values(threads)
+          .filter(
+            (t) =>
+              !t.archived &&
+              (!t.transient || t.id === selected) &&
+              (t.title + " " + label(t.workspace) + " " + basename(t.workspace))
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+          )
+          .sort(
+            (a, b) =>
+              Number(!!b.waiting) - Number(!!a.waiting) ||
+              Number(!!b.pinned) - Number(!!a.pinned) ||
+              b.updated - a.updated,
+          )
+      : [];
+  const labels = {
+    chat: thread.title,
+    home: "Home",
+    threads: "Threads",
+    changes: "Changes",
+    timeline: "Timeline",
+    menu: "Thread options",
+    forget: "Disconnect this device?",
+  };
+  return (
+    <div className="center phone">
+      <header className="topbar">
+        {inChat ? (
+          <button className="icon" aria-label="Threads" onClick={action("threads")}>
+            <List />
+          </button>
+        ) : (
+          <button className="icon" aria-label="Back to chat" onClick={action("chat")}>
+            <ArrowLeft />
+          </button>
+        )}
+        <HostPicker />
+        <div className="phone-title">
+          {inChat && (
+            <div className="phone-project">
+              <small dir="auto">{project(thread.workspace)}</small>
+              <ThreadAccount provider={thread.provider} />
+            </div>
+          )}
+          <strong dir="auto">{labels[screen]}</strong>
+        </div>
+        {inChat && (
+          <>
+            {folder?.kind !== "scratch" && (
+              <button className="icon" aria-label="Changes" onClick={action("changes")}>
+                <FileDiff />
+              </button>
+            )}
+            <button className="icon" aria-label="Thread options" onClick={action("menu")}>
+              <Ellipsis />
+            </button>
+          </>
+        )}
+      </header>
+      {(error || disconnected) && (
+        <div className="error-strip" role="alert">
+          {error ?? "Reconnecting…"}
+          {!disconnected && (
+            <button aria-label="Dismiss" className="icon" onClick={dismissError}>
+              <X />
+            </button>
+          )}
+        </div>
+      )}
+      {threads && (
+        <nav className="phone-list" aria-label="Threads">
+          <div className="phone-actions">
+            <button onClick={() => newScratch()}>
+              <Plus />
+              New thread
+            </button>
+            {home && (
+              <button onClick={action("home")}>
+                <House />
+                Home
+              </button>
+            )}
+            <button className="inbox-toggle" aria-pressed={inbox} onClick={() => setInbox(!inbox)}>
+              Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
+            </button>
+          </div>
+          {inbox ? (
+            <AttentionList
+              items={waiting}
+              onOpen={(id) => {
+                if (id === selected) setScreen("chat");
+              }}
+            />
+          ) : (
+            <>
+              <input
+                dir="auto"
+                type="search"
+                aria-label="Search threads"
+                placeholder="Search threads"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {projects.length > 0 && (
+                <label>
+                  New thread in project
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) newThread(e.target.value);
+                    }}
+                  >
+                    <option value="">Choose a project</option>
+                    {projects.map((p) => (
+                      <option dir="auto" key={p} value={p}>
+                        {project(p)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <LocalHostLabel />
+              {(["active", "snoozed", "settled"] as const).map((group) => {
+                const rows = visible.filter(
+                  (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
+                );
+                if (!rows.length) return null;
+                return (
+                  <div className="phone-threads" key={group}>
+                    {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
+                    {rows.map((t) => (
+                      <button
+                        key={t.id}
+                        aria-current={t.id === selected}
+                        onClick={() => {
+                          if (t.id === selected) setScreen("chat");
+                          revealThread(t.id);
+                        }}
+                      >
+                        <span>
+                          <strong dir="auto">{t.title}</strong>
+                          <small className="thread-info">
+                            <bdi>{project(t.workspace)}</bdi> ·{" "}
+                            <bdi>{providerName(t.provider)}</bdi>
+                            {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
+                          </small>
+                        </span>
+                        {t.pinned && <Pin aria-label="Pinned" />}
+                        {t.id === selected && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+              <LinkedProjects search={search} />
+            </>
+          )}
+        </nav>
+      )}
+      {screen === "home" && (
+        <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
+          <Home onChat={action("chat")} />
+        </Suspense>
+      )}
+      {screen === "menu" && (
+        <div className="phone-list">
+          <button
+            disabled={!chat.entries.length}
+            onClick={() =>
+              withHistory(selected, () => {
+                find(true);
+                setScreen("chat");
+              })
+            }
+          >
+            Find in thread
+          </button>
+          {profiler && <button onClick={action("timeline")}>Timeline</button>}
+          <button
+            disabled={!chat.entries.length}
+            onClick={() =>
+              withHistory(
+                selected,
+                (c) =>
+                  void host.platform
+                    .exportThread(threadMarkdown(thread, c.entries, host.agents.getState().all))
+                    .catch(host.report),
+              )
+            }
+          >
+            Share conversation
+          </button>
+          {!host.id && companion && <PhoneTools companion={companion} />}
+          <small>{origin}</small>
+          <button onClick={action("forget")}>Disconnect this device</button>
+        </div>
+      )}
+      {screen === "forget" && (
+        <div className="phone-list">
+          <p>You’ll need a new pairing link to reconnect to {origin}.</p>
+          <button
+            disabled={leaving}
+            onClick={() => {
+              setLeaving(true);
+              void forget().catch((e) => {
+                setLeaving(false);
+                host.report(e);
+              });
+            }}
+          >
+            Disconnect
+          </button>
+          <button disabled={leaving} onClick={action("chat")}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {screen === "timeline" && (
+        <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
+      )}
+      {screen === "changes" && <WorkspacePanel root={thread.workspace} tab="changes" />}
+      <div hidden={!inChat} className="phone-chat">
+        <Suspense
+          fallback={
+            <p className="empty-hint" role="status">
+              Opening chat…
+            </p>
+          }
+        >
+          <Chat
+            key={selected}
+            visible={inChat}
+            jump={jump}
+            onJumped={clearJump}
+            thread={thread}
+            chat={chat}
+            closeSearch={finding ? closeSearch : undefined}
+          />
+        </Suspense>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,34 @@
+---
+title: "Agent activity"
+description: "Expand an action in the conversation to see what the agent did."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+- **Plan** shows the steps the agent intends to take. If the agent sends a checklist, you can [comment on individual steps](/guides/messages#comment-on-plan-steps). Plans written as ordinary text have no step controls.
+- **Tool** entries can include commands, output and links to files. If a test result is missing, [run it yourself](/guides/terminal).
+- **Reasoning** shows what the agent chose to share.
+- **Context compaction** means the agent is summarizing earlier messages to [make room](/guides/usage#check-the-context-window).
+- **Agent extension** shows extra information from the agent.
+
+<GuideShot src="/images/commands.png" width={1008} height={260} alt="Two completed commands are grouped together. Compile failed and Watch changes remain visible separately." />
+
+## Why a control is missing
+
+Open the [model picker](/agents/setup#choose-a-model-or-mode) between turns to check the available settings. While a reply is running, you can choose a model and effort for the [next message](/guides/queue#choose-a-model-for-the-next-message). Speed, approvals and provider changes wait until the turn finishes.
+
+The agent tells Tuki which commands, tools and checkpoints it supports. An agent can [list saved sessions](/agents/sessions#reopen-a-provider-session) without being able to reopen them or load earlier messages. If you can't fork a conversation, [start a new one with a summary](/guides/handoffs).
+
+Past approvals and stop buttons stay inactive when you reopen a conversation. A [provider subagent](/agents/delegation#recognize-a-provider-subagent) shares the parent connection. You can review its history, but you can't reconnect to it separately.
+
+<details>
+<summary>How Tuki connects to agents</summary>
+
+Tuki requests Agent Client Protocol (ACP) v2 preview. If the agent selects v1, Tuki reconnects with v1 before starting the session.
+
+- **v1** — Tuki asks before each file read, write or terminal launch it performs for the agent. Tuki reads UTF-8 files up to 2 MiB, keeps up to 2 MiB of output per terminal and allows 16 terminals per session. Approved commands run with your operating system permissions and can access files outside the project.
+- **v2 preview** — The agent runs its own terminals. You can view their output in Tuki and stop a running command if the agent offers cancellation. If the connection drops before the agent confirms a message, [check before retrying](/guides/queue#resolve-uncertain-delivery).
+
+For [external MCP tools](/agents/sessions#configure-external-tools), both versions support HTTP and stdio when available. Only v1 supports SSE. If the agent rejects your setup, remove unsupported servers and reconnect.
+
+</details>

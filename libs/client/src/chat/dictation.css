@@ -1,0 +1,77 @@
+.popup.dictation {
+  display: flex;
+  align-items: center;
+  padding: 5px 6px 5px 13px;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(320px, calc(100vw - 20px));
+  font-size: 13px;
+}
+.dictation section {
+  padding: 7px 7px 7px 0;
+}
+.dictation p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.dictation .speech-choice {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: start;
+}
+.dictation .speech-choice:hover {
+  background: var(--hover);
+}
+.dictation .speech-choice small {
+  padding: 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.dictation progress {
+  display: block;
+  height: 6px;
+  margin-top: 6px;
+  accent-color: var(--accent);
+}
+.dictation:has(.speech-preview) {
+  flex-wrap: wrap;
+}
+/* Show the newest three lines. Older words scroll out at the top. */
+.dictation .speech-preview {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: end;
+  max-height: calc(4.5em + 7px);
+  margin: 0;
+  padding: 0 7px 7px 0;
+  overflow: hidden;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.speech-levels {
+  display: flex;
+  gap: 2px;
+  color: var(--accent);
+}
+.speech-levels i {
+  width: 3px;
+  height: 24px;
+  border-radius: 3px;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .speech-levels i {
+    transition: transform 80ms linear;
+  }
+}
+.dictation .end-speech svg {
+  color: light-dark(#c72135, #ff6977);
+  width: 14px;
+  height: 14px;
+}

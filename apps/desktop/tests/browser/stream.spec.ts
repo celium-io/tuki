@@ -1,0 +1,134 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { existsSync } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
+import { peer } from "@tuki/testing/paths";
+import {
+  type ElectronApplication,
+  type Page,
+  test,
+  expect,
+  _electron as electron,
+} from "@playwright/test";
+
+// The desktop app normally shows tabs natively. With a headless server it shows the
+// same streamed viewer that web and phone clients use, so this covers that path.
+let app: ElectronApplication;
+let page: Page;
+let root: string;
+
+const hasServerDescriptor = () => existsSync(join(root, ".profile", "running.json"));
+const browserProfiles = async () =>
+  (await readdir(root)).filter((name: string) => name.startsWith("tuki-browser-"));
+
+test.beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "tuki-stream-"));
+  const env: Record<string, string> = {
+    ...process.env,
+    // Keep the server's temporary Chromium profiles private to this test.
+    TMPDIR: root,
+    TMP: root,
+    TEMP: root,
+    TUKI_WORKSPACE: root,
+    TUKI_DATA_DIR: join(root, ".profile"),
+    TUKI_CLAUDE_ADAPTER: peer,
+    TUKI_CODEX_ADAPTER: peer,
+    TUKI_BROWSER_HOST: "headless",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.ELECTRON_RENDERER_URL;
+  app = await electron.launch(desktopOptions(env));
+  app.process().stderr!.on("data", (data) => {
+    if (process.env.TUKI_E2E_LOG)
+      console.error(data.toString().replace(/token=[^&\s]+/g, "token=…"));
+  });
+  page = await app.firstWindow();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+});
+
+test.afterEach(async () => {
+  try {
+    if (app) {
+      // A Windows process using this directory keeps it locked during shutdown.
+      // Hold it past the old 2.5s kill timer to exercise the server's cleanup retries.
+      const [profile] = await browserProfiles();
+      if (profile && process.platform === "win32") {
+        const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 3000)"], {
+          cwd: join(root, profile),
+          windowsHide: true,
+          stdio: "ignore",
+        });
+        await once(holder, "spawn");
+      }
+      await test.step("Close Electron with the viewer connected", () => app.close(), {
+        timeout: 15_000,
+      });
+      expect(hasServerDescriptor(), "Electron quit before its server finished cleanup").toBe(false);
+      expect(await browserProfiles(), "Chromium left a temporary profile").toEqual([]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+/** Reads the canvas pixel at a fraction of its size as [r, g, b]. */
+function pixel(x: number, y: number) {
+  return page.locator(".bp-stream canvas").evaluate(
+    (canvas: HTMLCanvasElement, [x, y]) => {
+      const data = canvas
+        .getContext("2d")!
+        .getImageData(Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1).data;
+      return Array.from(data.slice(0, 3));
+    },
+    [x, y] as const,
+  );
+}
+/** Polls until the middle of the streamed page shows roughly this color. */
+const shows = (color: [number, number, number], timeout = 10_000) =>
+  expect
+    .poll(async () => (await pixel(0.5, 0.6)).every((v, i) => Math.abs(v - color[i]!) < 40), {
+      timeout,
+    })
+    .toBe(true);
+
+test("streamed tabs draw frames and take pointer and keyboard input", async () => {
+  // Click anywhere turns the page red; typing "ok" in the field turns it green.
+  const fixture = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<title>Stream</title><style>html,body{margin:0;height:100%;background:#0000ff}
+      input{position:fixed;top:10px;left:10px;width:200px}</style>
+      <input aria-label="field" oninput="if(this.value==='ok')document.body.style.background='#00ff00'">
+      <script>addEventListener('mousedown',e=>{if(e.target===document.documentElement||e.target===document.body)document.body.style.background='#ff0000'})</script>`);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  try {
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill(
+      "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port + "/",
+    );
+    await address.press("Enter");
+    const canvas = page.locator(".bp-stream canvas");
+    await expect(canvas).toBeVisible();
+    await shows([0, 0, 255], 20_000);
+
+    await canvas.click({ position: { x: 300, y: 300 } });
+    await shows([255, 0, 0]);
+
+    // The viewport matches the canvas, so canvas positions are page positions.
+    await canvas.click({ position: { x: 60, y: 18 } });
+    await page.keyboard.type("ok");
+    await shows([0, 255, 0]);
+    expect(hasServerDescriptor()).toBe(true);
+    expect(await browserProfiles()).toHaveLength(1);
+    await page.screenshot({ path: test.info().outputPath("stream.png") });
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+});

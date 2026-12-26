@@ -1,0 +1,194 @@
+.gh-panel fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.gh-panel nav button:last-child {
+  margin-left: auto;
+}
+.gh-panel .gh-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+}
+.gh-panel textarea,
+.gh-panel pre {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px;
+  min-width: 0;
+  font: inherit;
+}
+.gh-panel textarea {
+  resize: vertical;
+  min-height: 85px;
+}
+.gh-panel pre {
+  font: 12px/1.6 var(--mono);
+  max-height: 40vh;
+  overflow: auto;
+}
+.gh-panel .gh-body,
+.gh-panel dd {
+  unicode-bidi: plaintext;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gh-panel .gh-body,
+.gh-panel section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  line-height: 1.55;
+}
+.gh-item {
+  display: grid;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  width: 100%;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.gh-item:hover {
+  background: var(--hover);
+}
+.gh-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gh-panel dt,
+.gh-item span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-panel dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 0;
+}
+.gh-panel section .row {
+  flex-wrap: wrap;
+}
+.gh-panel dd {
+  margin: 0;
+}
+.gh-discussion {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+.gh-discussion summary {
+  cursor: pointer;
+}
+.gh-discussion summary span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gh-discussion[open] summary span {
+  display: none;
+}
+.gh-comment {
+  margin-block: 10px;
+  white-space: pre-wrap;
+}
+.gh-comment time,
+.gh-discussion summary span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-panel .gh-filters label {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin: 0;
+}
+.gh-panel [aria-label="New line discussion"] :is(select, code) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.gh-summary {
+  display: grid;
+  gap: 2px;
+  margin-block: 16px 8px;
+}
+.gh-summary small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-run {
+  border-bottom: 1px solid var(--line);
+}
+.gh-run .gh-item {
+  min-width: 0;
+  border: none;
+}
+.gh-run [data-state="success"] {
+  color: var(--lime);
+}
+.gh-run :is([data-state="failure"], [data-state="timed_out"]) {
+  color: var(--orange);
+}
+.gh-run a {
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  flex-shrink: 0;
+  border-radius: var(--control-radius);
+}
+.gh-run a:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.gh-hint,
+.gh-trends small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-periods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 16px;
+  margin-block: 12px;
+}
+.gh-period {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gh-period strong {
+  font-size: 18px;
+}
+.gh-rate {
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-block: 3px;
+}
+.gh-rate div {
+  height: 5px;
+  background: var(--orange);
+}
+.gh-period summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+.gh-period a {
+  display: block;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+}

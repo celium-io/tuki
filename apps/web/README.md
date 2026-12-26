@@ -1,0 +1,56 @@
+# Tuki web
+
+Tuki web serves the shared React client and connects browsers to a running Tuki server.
+
+Moon builds the page and the server independently. `start.ts` launches `tuki-server --standalone --exit-on-stdin-eof`, waits for the profile and API port, then starts or finds a browser host. Only the web launcher prints the private link.
+
+## Where it fits
+
+- The page builds with [`libs/client`](../../libs/client/README.md) and [`libs/protocol`](../../libs/protocol/README.md). Startup also needs the [server binary](../server/README.md).
+- [Desktop](../desktop/README.md) packages the web host and assets for local browsers and paired phones. The [native apps](../mobile/README.md) carry their own screens.
+
+## Common tasks
+
+Run these from the repository root.
+
+| Command | What it does |
+| --- | --- |
+| `moon run web:start` | Starts or reuses the API and web host and prints the private link |
+| `moon run web:build` | Builds the page into `dist/` without building the server |
+| `moon run web:test` | Tests the local and paired listeners with temporary assets |
+| `moon run web:typecheck` | Type-checks the browser entry, web host and startup code |
+| `moon run web:integration` | Builds web and server and checks [phone permissions through the paired listener](tests/integration/pairing.test.ts) |
+| `moon run web:test-startup` | Checks [standalone startup](tests/launcher.test.ts), profile reuse and shutdown with the Rust server and a temporary profile |
+| `moon run web:lint` | Runs oxlint with warnings denied |
+| `moon run web:format` | Checks Prettier formatting |
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `start.ts` | Starts or attaches to the API, manages the processes it starts and prints the link |
+| `host.ts` | Serves assets, forwards selected requests and records the active listener in `web.json` |
+| `index.html`, `main.tsx` | Mount the full workspace or the paired companion or workspace view |
+| `public/` | Install manifest, phone icons and the offline navigation fallback |
+| `vite.config.ts` | Page build |
+| `moon.yml` | Independent build and startup prerequisites |
+
+## Rules and pitfalls
+
+- A fresh profile starts with no agents. [Connect an agent](../docs/src/content/docs/agents/setup.mdx) on desktop using the same profile or supply a trusted Node.js adapter through `TUKI_CLAUDE_ADAPTER` or `TUKI_CODEX_ADAPTER` before starting the web host. Attaching to a running server leaves its configuration unchanged.
+- The local page forwards the workspace socket, browser stream and visuals to the main API. The paired listener marks its page with `data-paired` and forwards only `/pair`, the `/client` socket and the `/host` socket for linked hosts to Rust’s restricted listener. `/host` accepts no `Origin`, and every other socket requires one. Keep health, browser control and MCP routes off the web host.
+- [Enable phone access](../docs/src/content/docs/guides/phone.mdx) before starting the server. Forward only `TUKI_REMOTE_PORT` through the private HTTPS proxy at `TUKI_REMOTE_ORIGIN`. When web starts the server, Rust chooses an internal phone port. A server already listening on the configured phone port can accept native apps directly. Restart with web first for phone browser access.
+- A workspace invitation opens the shared workspace with the capabilities in the server grant. Existing invitations retain the companion role. Browser pairing exchanges a one-use link for a secure HttpOnly cookie. The service worker only explains how to reconnect when navigation fails. It never saves credentials, conversations or app bundles.
+- The printed link grants access to your files, terminal and agents. Keep it private.
+- Web and desktop share a profile by default. For tests set `TUKI_DATA_DIR` and `TUKI_WORKSPACE` to absolute paths for a disposable profile and project. Put both in [the worktree’s temporary folder](../../DEVELOPMENT.md#clean-up-a-worktree). The launcher uses the debug server in the same worktree’s `target/` unless `TUKI_SERVER_BIN` names another one.
+- Keep the host's exclusive lock on the empty `web.lock` file until `web.json` is removed. The operating system releases the lock on exit. Checking and deleting a stale address in separate steps let concurrent launchers replace each other. The [host tests](host.test.ts) race eight callers against one stale address.
+- Keep the preferred loopback port in `web.port` under that lock. Changing ports on every restart put browser sketches out of reach because local storage belongs to one origin. Only the active address goes in `web.json`. If the preferred port is busy, warn the local browser and leave the saved port intact. Bind the configured phone listener first and never move it. The [host tests](host.test.ts) cover a busy port, recovery and a collision with the phone listener.
+- Start web twice on the same profile. The second command should print the same link and exit. With an API already running and no browser host, the web command stays open. Stopping it leaves that API running. Check both orders in the [startup tests](tests/launcher.test.ts).
+- Each browser window keeps its own selection. Desktop remembers its selection across launches.
+
+## Related docs
+
+- [Run from source](../../DEVELOPMENT.md#set-up)
+- [Desktop and web](../docs/src/content/docs/desktop-and-web.mdx)
+
+The host tests use [shared Node helpers](../../libs/testing/README.md) to launch the server in isolation.

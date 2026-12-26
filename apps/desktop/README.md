@@ -1,0 +1,125 @@
+# Tuki desktop
+
+The Electron app starts or joins a local Tuki server, displays the shared React client and adds native desktop features.
+
+Those native features are file dialogs, ACP registry installs with a trust prompt, sandboxed visuals, native browser tabs, system notifications, dictation and local backups. This package owns Electron-specific tests, including checks for the shared client's built stories. The [shared test workspace](../../e2e/README.md) runs cross-client scenarios.
+
+## Where it fits
+
+- The app builds with [`libs/client`](../../libs/client/README.md) and [`libs/protocol`](../../libs/protocol/README.md). Starting it also needs the [server binary](../server/README.md).
+- Packaging uses the [shared release steps](../../libs/packaging/README.md) and includes the [web host](../web/README.md) and its assets for browser access. A local Electron build can run without them.
+- **Used by:** people who use the Tuki desktop app. The shared Playwright runner launches this shell for tests that need a desktop viewer.
+
+## Common tasks
+
+Run these from the repository root.
+
+| Command | What it does |
+| --- | --- |
+| `moon run desktop:start` | Builds the app and the server, then opens the app |
+| `moon run desktop:build` | Builds Electron independently of the server and web app |
+| `moon run desktop:dev` | Opens the app with renderer hot reload |
+| `moon run desktop:test` | Tests Electron logic and story checks without building other apps |
+| `moon run desktop:test-startup` | Exercises the actual launch and backup processes with a disposable profile |
+| `moon run e2e:run -- --project=desktop` | Runs the Electron-only Playwright specs |
+| `moon run desktop:test-storybook` | Runs every built story's interactions, accessibility and visual checks |
+| `moon run desktop:coverage-ui` | Measures client coverage from instrumented stories |
+| `moon run desktop:typecheck` | Type-checks the Electron app, tests and packaging |
+| `moon run desktop:lint` | Runs oxlint with warnings denied |
+| `moon run desktop:format` | Checks Prettier formatting |
+| `moon run desktop:package` | Builds the installer for the current platform into `release/`: NSIS on Windows, ad-hoc signed DMG and ZIP on macOS, AppImage and deb on Linux |
+| `moon run desktop:test-package` | Builds and launches the packaged app with a disposable profile. It sends a prompt only to a local scripted agent. |
+| `moon run desktop:test-providers` | Starts [explicitly configured adapters](../../DEVELOPMENT.md#run-the-checks) with your local logins. It's optional and stays out of `root:verify`. |
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/main/server.ts`, `src/main/launcher.ts` | Profile selection, server discovery, optional web host, process ownership and shutdown |
+| `src/main/` | Local agent detection, registry installs, native tabs, visuals, dictation and backups |
+| `src/main/recognizer.ts` | Separate speech process that loads Parakeet or, on a separate graphics card, Whisper. [`speech-engine.ts`](src/main/speech-engine.ts) starts it, shares it between recordings and stops it after five quiet minutes |
+| `src/main/recorder.ts`, `src/preload/recorder.ts` | Hidden page that holds the microphone in a session of its own and sends 16 kHz audio to `dictation.ts`. Closing the page releases the microphone |
+| `src/main/live-preview.ts` | Reads the words since the last pause again while the recording is open. The final text still comes from the whole recording |
+| `src/preload/` | Typed application bridge, a separate preload for provider reviews and the microphone page |
+| `src/renderer/` | Mounts the shared client, imports legacy IndexedDB data and schedules agent update checks after the first snapshot |
+| `packaging/` | Per-platform installer build (`build.ts`), NSIS script and the packaged smoke test |
+| `tests/stories.ts`, `tests/story-window.ts` | Run the [client's built stories](../../DEVELOPMENT.md#storybook) in isolated hidden Electron windows |
+| [`tests/story-states.ts`](tests/story-states.ts) | Protect critical outcomes for shared and private controls with completed play assertions and rendered state checks |
+| `src/**/*.test.ts` | Unit tests beside the main process and renderer modules |
+| `tests/*.test.ts` | Startup, backup IPC and Storybook tooling checks |
+| `tests/<area>/*.spec.ts` | Electron-only scenarios run by the [shared Playwright config](../../e2e/playwright.config.ts) |
+| `tests/visuals/` | Windows references at the top level and other renderers in platform directories. See [baseline review](../../DEVELOPMENT.md#coverage-and-regression-checks). |
+
+## Rules and pitfalls
+
+- The native title bar captures pointer events in draggable areas. Give header controls and labels with hover text `app-region: no-drag` in [titlebar.css](src/renderer/titlebar.css). Check the computed style in Electron, as the [account test](../../e2e/agents/accounts.spec.ts) does. A browser story can show a title even when the desktop window captures the pointer.
+
+- On Unix, `writeFile` only applies its mode when creating a file. Use `chmod` when turning a fixture into an executable. In `agent-detection.test.ts`, verify the rescan finds the CLI and the stale choice still fails before review.
+- A mounted iframe can still have an empty document. The built [HTML visual check](tests/story-states.ts) waits for its heading, slider value and progress value before capture. Its blank-frame control must fail. Keep the reviewed screenshot and pixel budget unchanged when fixing readiness.
+- A label search for Message can also find Send message. In built stories, check the draft with an exact textbox role and name. The exact pull request story verifies the original draft and selected result before insertion.
+- Load both UI and monospace fonts in the shared [fixture setup](../../libs/client/.storybook/preview.ts) before mounting stories. xterm caches row metrics at initialization; waiting for fonts only during capture leaves fallback-font dimensions in place. The setup rejects an unavailable terminal font, and the runner holds font delivery to check that xterm waits. Run `moon run desktop:test-storybook` and compare both stories with their existing baselines.
+
+- Use explicit `.ts` extensions for local imports in scripts run by Node. Node strips types at runtime. Run `moon run desktop:typecheck e2e:typecheck` after moving tests.
+- The test and packaging directories use ES modules. The Storybook harness writes its Electron entry to a temporary CommonJS file. The packaging smoke test also strips types before installing its test agent into `node_modules`.
+- On Windows and macOS the header holds the native window controls. Keep buttons outside draggable regions. When changing the shared header height, align the Windows overlay and macOS traffic lights in the main process and check the narrow **Tools** menu. Check Settings and both sidebar states at the minimum window width in [window controls](tests/window/controls.spec.ts), then check dragging on each OS.
+- Never open a real microphone in a test. Unit tests pass a fake recorder to `installDictation`. The [dictation journey](../../e2e/conversations/dictation.spec.ts) runs the real recorder on Chromium’s stand-in microphone (`--use-fake-device-for-media-stream`).
+- Keep a reference to a `WebContentsView` that is not attached to a window. Electron destroys its page when the view is collected, which once ended every recording after a second or two. The journey records long enough to catch it.
+- Whisper runs in the speech process only on a separate graphics card. The addon opens the first Vulkan device, so `speech-models.ts` tries a second process with `GGML_VK_VISIBLE_DEVICES=1` when built-in graphics come first. Without a card, the process exits with the `unsupported` code and `speech-models.ts` uses the downloaded command-line program. Preparing a card for the first time takes up to 40 seconds, so until the process reports ready both run and the first result wins. Measure before changing this: integrated graphics were no faster than the program and the addon’s processor path was several times slower.
+- Windows locks a loaded speech model. Wait for `unload()` before replacing or removing its files. The packaged engine lives in `resources/speech` outside the app archive. When updating `sherpa-onnx-node` or `@fugood/node-whisper-win32-x64-vulkan`, review its linked libraries, refresh [the notices](packaging/speech-notices/NOTICES.txt) and run `moon run desktop:package desktop:test-package`.
+- Validate the sender and web address before opening an external browser. The [link tests](../../e2e/browser/links.spec.ts) replace the OS launch and check both destinations.
+- Keep agent discovery separate from activation. Detecting a CLI does not authorize installing an adapter or starting a session. Check a fresh profile and an existing profile in both clients. See [agent setup](../docs/src/content/docs/agents/setup.mdx) and [source overrides](../../DEVELOPMENT.md#set-up).
+- The main process resolves the program and opens a [sandboxed review window](src/main/agent-review.ts) without the application bridge. Accept one decision from that window only. Exercise both cancel and confirm in [the install tests](tests/agents/agent-install.spec.ts) and check the separate preload in the packaged smoke test.
+- Run `moon run root:test-repository` after changing installer dependencies.
+- `TUKI_VERSION` sets the packaged app and server version. On macOS, `@electron/osx-sign` v2 uses `sign()` to apply an ad-hoc signature to the app. The signer pins the app and helper entitlements so a dependency update cannot silently add permissions. The macOS smoke test reads each signed bundle with `codesign` and checks its full set of entitlements against the expected permissions for that app or helper. The package build checks that the Node runtime is unchanged. Both the DMG and ZIP contain this same app.
+- Never test against the installed app or your real profile. Tests create temporary profiles. For manual runs, set a task-local `TUKI_DATA_DIR` and `TUKI_WORKSPACE` in [the worktree’s temporary folder](../../DEVELOPMENT.md#clean-up-a-worktree). The app starts the server from the same worktree’s `target/`.
+- On hosted Windows jobs, Quality sets `TEMP` and `TMP` to the runner's temporary directory. Keep the workspace and profile under the same resolved path. A Windows short name can change file URLs and make a profile look like a linked directory.
+- Use the [shared fixtures](../../e2e/README.md#share-fixtures) for isolated profiles, server environments and paths.
+- Run installer, upgrade and uninstall checks only in a disposable Windows account or VM. A custom install folder still shares per-user shortcuts and registration.
+- Electron stops only processes it starts. If `web:start` or `server:start` already owns the profile, quitting Electron leaves that server running. When Electron starts the server, it also launches `host.ts` if `web/dist/index.html` is available. From source, run `moon run web:build` first for phone browser access.
+- Look up the browser origin for the current server in `web.json` whenever the renderer requests an endpoint. The API socket and browser use different ports. The [startup tests](tests/packaged-startup.test.ts) cover prompt link availability when the web host starts late or stops.
+- When Electron starts the server with both `TUKI_REMOTE_ORIGIN` and `TUKI_REMOTE_PORT` set, closing the window hides it in the system tray and keeps phone sessions running. Choose **Open** to return to the same window or **Quit** to stop the host. If Electron can't create the tray menu, the window closes normally. Check window closure separately from process exit in [phone-background.spec.ts](../../e2e/pairing/phone-background.spec.ts). On macOS the app runs until you quit it.
+- Use the test file listed in [Regression cases](../../AGENTS.md#regression-cases) for each kind of change. Use two real viewers for shared state.
+- Check warning text in the built story and inspect the new screenshot. A short change to the account warning once passed the pixel comparison against an outdated image because it affected too little of the screen. Run the [account checks](tests/story-states.ts) through `moon run desktop:test-storybook` and compare the words with the reviewed image.
+- macOS can fade the activity timeline’s native scrollbar while accessibility checks run. Exercise scrolling and restore the exact position before capture. Check the same reference after pausing between the interaction and screenshot.
+- Never update visual baselines in CI. To accept a deliberate change, follow [Coverage and regression checks](../../DEVELOPMENT.md#coverage-and-regression-checks).
+
+## Installers and nightly builds
+
+Windows uses NSIS. The [workspace overrides](../../pnpm-workspace.yaml) omit the unused Squirrel installer and upgrade ASAR and Universal together. Squirrel and ASAR 3 pull in the callback version of `glob`, and Universal 2 expects ASAR's old default export. When updating Electron Builder, recheck these overrides, run the repository tests and run `moon run desktop:test-package --force` on each build platform.
+
+Run `moon run desktop:package` from the repository root on the target platform. You can build locally or on a CI runner.
+
+| Platform | Files in `apps/desktop/release/` |
+| --- | --- |
+| Windows x64 | per-user NSIS installer `Tuki-Setup-<version>-x64.exe` |
+| macOS arm64 | `Tuki-<version>-mac-arm64.dmg` and `.zip`, ad-hoc signed |
+| Linux x64 | `.AppImage` and `.deb` |
+
+Each includes Electron, the Rust server, `web/host.ts`, `web/dist/`, Node.js and npm. The bundled Node runtime runs the web host. Agents and adapters are installed separately. The build checks the Node binary against the official pinned release for that platform. It never signs with a Developer ID or Windows certificate and never publishes. Set `TUKI_VERSION` to stamp the app and server with the same version, for example `0.1.0-nightly.20260101.1`. App upgrades are manual. Registry agent updates are separate.
+
+For the packaged smoke test, install Playwright's test browser once with `pnpm --dir apps/desktop exec playwright install chromium --only-shell`. Run `moon run desktop:test-package` to build and launch the packaged app with a disposable profile. The test checks that adapters are absent, then installs a local scripted agent and sends it a prompt. Windows also checks the installer's Context Unifier opt-in. On Linux, run it under a display such as `xvfb-run -a`. Check installation, upgrades and removal separately in a disposable account or VM.
+
+The [Nightly workflow](../../.github/workflows/nightly.yml) runs only in a private repository with the Actions variable `ENABLE_NIGHTLY_PACKAGES` set to `true`. Otherwise all triggers skip packaging, installer uploads and publication, including pull requests and manual runs.
+
+When a scheduled or manual Quality run succeeds on main, Nightly compares that commit with the last published nightly. Failed builds and drafts never advance the comparison.
+
+Nightly skips packaging if the changes cancel out or only affect guides, the website, the mobile shell, the standalone notification relay or tests outside the app. Changes to the shared client or phone host still require installers. It checks Moon's `desktop:package` inputs so a guide bundled in the app would still trigger a build. It builds all three platforms on the first run, for unrecognized changes or if the comparison fails.
+
+When a build is needed, all three platforms package and smoke-test the same commit. The workflow publishes a pre-release tagged `v<version>-nightly.<YYYYMMDD>.<run>` with every installer, the three [CLI archives](../cli/README.md) and a `SHA256SUMS` file. It skips commits that already have a nightly and keeps the newest 14.
+
+- To check for a new nightly now, run Quality manually on main. The same comparison applies.
+- To pause automatic publication only, set `PAUSE_NIGHTLY` to `true`. To disable this version of Nightly, remove `ENABLE_NIGHTLY_PACKAGES`.
+- With packaging enabled, pull requests that change packaging and manual runs of Nightly build and smoke-test only. Download the results from the run's artifacts.
+- GitHub CLI uploads all files to a draft before publishing. If an upload fails, re-run all jobs to get a new tag with the attempt number appended. A partial draft is never counted as published.
+- With repository-wide immutable releases enabled, published assets and tags are locked. Publish a new build to replace a download. A deleted immutable release's tag can never be reused.
+
+Not done yet: Developer ID signing and notarization for macOS, Windows code signing, ARM builds for Windows and Linux, Intel Mac builds, automatic updates and build provenance attestations.
+
+## Related docs
+
+- [Set up a development build](../../DEVELOPMENT.md#set-up)
+- [Run the checks](../../DEVELOPMENT.md#run-the-checks)
+- [Install a preview package](../docs/src/content/docs/nightly.mdx) for people using Tuki
+- [Test the effect of an action](../../AGENTS.md#test-the-effect-of-an-action)
+
+Use [testing](../../libs/testing/README.md) for Node helpers and [Playwright fixtures](../../e2e/fixtures) for Electron journeys.

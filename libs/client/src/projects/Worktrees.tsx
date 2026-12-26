@@ -1,0 +1,335 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { GitBranch, RefreshCw, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { WorkspaceCommand, WorktreeInfo, WorktreeList, WorktreeMode } from "@tuki/protocol";
+import type { Thread } from "../model/model";
+import { usePreferences } from "../preferences/store";
+import type { ActionContext } from "./ProjectActions";
+import "./worktrees.css";
+import { useHost } from "../host/host";
+
+function branchLabel(name: string) {
+  return name.replace(/^refs\/heads\//, "").replace(/^refs\/remotes\//, "Remote · ");
+}
+
+type Props = {
+  thread: Thread;
+  close: () => void;
+  created?: (id: string) => void;
+  cleanup?: (context: ActionContext) => void;
+};
+export function Worktrees(props: Props) {
+  const { thread } = props;
+  const tracked = usePreferences((s) => s.trackedRepositories[thread.workspace]);
+  const [id, setId] = useState("");
+  const selected = thread.worktreeProposal ? undefined : tracked?.find((r) => r.id === id);
+  const picker = !thread.worktreeProposal && !!tracked?.length && (
+    <select
+      aria-label="Worktree repository"
+      value={selected?.id ?? ""}
+      onChange={(e) => setId(e.target.value)}
+    >
+      <option value="">{thread.workspace}</option>
+      {tracked.map((r) => (
+        <option key={r.id} value={r.id}>
+          {r.path}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <CheckoutDialog
+      key={selected?.id ?? ""}
+      {...props}
+      picker={picker}
+      root={selected?.path ?? thread.workspace}
+      trackedId={selected?.id}
+    />
+  );
+}
+function CheckoutDialog({
+  thread,
+  close,
+  created,
+  cleanup,
+  root,
+  trackedId,
+  picker,
+}: Props & { root: string; trackedId?: string; picker: React.ReactNode }) {
+  const host = useHost();
+  const { id: threadId, worktreeProposal: proposal } = thread;
+  const [list, setList] = useState<WorktreeList>();
+  const [refresh, setRefresh] = useState(0);
+  const [branch, setBranch] = useState(proposal?.branch ?? "");
+  const [ref, setRef] = useState("");
+  const [mode, setMode] = useState<WorktreeMode>(proposal ? "moveDraft" : "child");
+  const [remove, setRemove] = useState<WorktreeInfo>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const base = list?.bases.find((entry) => entry.name === ref);
+  const proposed = !!proposal;
+
+  useEffect(() => {
+    let active = true;
+    setError("");
+    setRemove(undefined);
+    setList(undefined);
+    void host.platform.remote
+      .request<WorktreeList>({ type: "worktrees", root, threadId, trackedId })
+      .then((data) => {
+        if (!active) return;
+        const hint = proposal?.base;
+        const match = data.bases.find(({ name }) =>
+          [hint, "refs/heads/" + hint, "refs/remotes/" + hint].includes(name),
+        );
+        setList(data);
+        setRef(hint ? (match?.name ?? "") : (data.bases[0]?.name ?? ""));
+        if (!proposed && !data.canMoveDraft) setMode((m) => (m === "moveDraft" ? "child" : m));
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [root, threadId, proposal?.base, proposed, refresh, trackedId]);
+
+  async function perform(command: WorkspaceCommand) {
+    setPending(true);
+    setError("");
+    try {
+      const id = await host.platform.remote.request<string>(command);
+      if (command.type === "createWorktree") created?.(id);
+      if (command.type === "removeWorktree") setRefresh((n) => n + 1);
+      else close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !pending) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog worktrees">
+          <div className="row">
+            <GitBranch />
+            <Dialog.Title>Git worktrees</Dialog.Title>
+            <span className="spacer" />
+            <button
+              className="icon"
+              aria-label="Refresh worktrees"
+              disabled={pending}
+              onClick={() => setRefresh((n) => n + 1)}
+            >
+              <RefreshCw />
+            </button>
+            <Dialog.Close className="icon" aria-label="Close worktrees" disabled={pending}>
+              <X />
+            </Dialog.Close>
+          </div>
+          <Dialog.Description>{root}</Dialog.Description>
+          {picker}
+          {error && (
+            <div className="error-strip" role="alert">
+              {error}
+            </div>
+          )}
+          {!list && !error && <p role="status">Reading branches…</p>}
+          {list && !remove && (
+            <>
+              {list.bases.length ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (base && branch.trim() && !pending)
+                      void perform({
+                        type: "createWorktree",
+                        trackedId,
+                        root,
+                        threadId,
+                        mode,
+                        branch: branch.trim(),
+                        base,
+                      });
+                  }}
+                >
+                  <fieldset disabled={pending}>
+                    <label>
+                      New branch
+                      <input
+                        value={branch}
+                        maxLength={240}
+                        required
+                        placeholder="feature/my-task"
+                        onChange={(e) => setBranch(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Start from
+                      <select value={ref} onChange={(e) => setRef(e.target.value)}>
+                        {!ref && (
+                          <option value="">Requested branch unavailable. Choose another</option>
+                        )}
+                        {list.bases.map((b) => (
+                          <option value={b.name} key={b.name}>
+                            {branchLabel(b.name)} · {b.commit.slice(0, 8)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {proposal ? (
+                      <p>
+                        The agent requested a separate checkout. Review the branch and base before
+                        moving this draft.
+                      </p>
+                    ) : (
+                      <label>
+                        Conversation
+                        <select
+                          value={mode}
+                          onChange={(e) => setMode(e.target.value as WorktreeMode)}
+                        >
+                          <option value="child">New subthread</option>
+                          <option value="continue">New subthread with recent conversation</option>
+                          <option value="moveDraft" disabled={!list.canMoveDraft}>
+                            Move this unsent draft
+                          </option>
+                        </select>
+                      </label>
+                    )}
+                    {mode === "moveDraft" && !list.canMoveDraft && (
+                      <p role="alert">
+                        Clear the session setup and disconnect before moving an unsent draft.
+                      </p>
+                    )}
+                    <p>
+                      Only committed files are copied. The new session starts when you connect or
+                      send.
+                      {mode === "continue" &&
+                        " Review the copied text in the draft before sending."}
+                    </p>
+                    <button
+                      className="primary-btn"
+                      disabled={
+                        !base || !branch.trim() || (mode === "moveDraft" && !list.canMoveDraft)
+                      }
+                    >
+                      {pending ? "Working…" : "Create worktree"}
+                    </button>
+                  </fieldset>
+                </form>
+              ) : (
+                <p>Make an initial commit before creating a worktree.</p>
+              )}
+              <h3>Checkouts</h3>
+              <ul>
+                {list.checkouts.map((row) => (
+                  <li key={row.path}>
+                    <div>
+                      <strong>{row.branch ?? "Detached HEAD"}</strong>{" "}
+                      <code>{row.head.slice(0, 8)}</code>
+                      {row.current && <span>Current</span>}
+                      {row.locked && <span>Locked</span>}
+                      {row.missing && <span>Missing</span>}
+                      <small>{row.path}</small>
+                      {row.managed && row.inUse && (
+                        <small>
+                          Wait for running actions to finish. Move or delete linked threads,
+                          schedules and workflows. Remove the folder from Session setup in other
+                          threads.
+                        </small>
+                      )}
+                    </div>
+                    {!row.current && !row.missing && !proposal && (
+                      <>
+                        <button
+                          className="soft-btn"
+                          disabled={pending}
+                          aria-label={"New thread in " + row.path}
+                          onClick={() =>
+                            void perform({
+                              type: "openWorktree",
+                              threadId,
+                              root,
+                              trackedId,
+                              target: row,
+                            })
+                          }
+                        >
+                          New thread
+                        </button>
+                        {row.managed && (
+                          <button
+                            className="icon"
+                            disabled={pending || row.inUse || row.locked || !row.branch}
+                            aria-label={"Remove worktree " + row.path}
+                            onClick={() => setRemove(row)}
+                          >
+                            <Trash2 />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {remove && (
+            <>
+              <h3>Remove this checkout?</h3>
+              {cleanup && (
+                <button
+                  className="soft-btn"
+                  disabled={pending}
+                  onClick={() =>
+                    cleanup({ root, threadId, trackedId, checkout: remove, hook: "cleanup" })
+                  }
+                >
+                  Review cleanup hooks
+                </button>
+              )}
+              <p>{remove.path}</p>
+              <p>
+                Git will remove this folder and keep the branch <strong>{remove.branch}</strong>.
+                Save all local files and close its terminals first.
+              </p>
+              <div className="row">
+                <button
+                  className="soft-btn"
+                  disabled={pending}
+                  onClick={() => setRemove(undefined)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="soft-btn danger"
+                  disabled={pending}
+                  onClick={() =>
+                    void perform({
+                      type: "removeWorktree",
+                      threadId,
+                      root,
+                      trackedId,
+                      target: remove,
+                    })
+                  }
+                >
+                  Remove checkout
+                </button>
+              </div>
+            </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

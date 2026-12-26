@@ -1,0 +1,368 @@
+//! Shared state and coordination for long-lived sessions and independent viewers.
+mod agents;
+mod automation;
+mod backup;
+mod boards;
+mod contexts;
+mod conversations;
+mod legacy_import;
+mod phrases;
+pub(crate) mod preferences;
+mod projects;
+mod startup;
+mod tracked;
+mod unifier;
+mod viewers;
+mod workspace;
+
+use crate::{
+    AppState,
+    storage::{Operation::*, Result, Store},
+};
+pub(crate) use agents::accounts;
+pub(crate) use agents::agent_tools;
+use agents::session_options;
+use automation::{schedules, workflows};
+use axum::{
+    Router,
+    extract::{
+        Path, State, WebSocketUpgrade,
+        ws::{CloseFrame, Message, WebSocket},
+    },
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use conversations::Thread;
+use conversations::{delegation, history, predictions};
+use preferences::LabFeature;
+pub(crate) use projects::worktrees;
+use projects::{project_actions, project_context};
+use serde_json::{Value, json};
+use startup::available;
+pub use startup::{Startup, routes, startup_project};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::{Mutex, mpsc, watch};
+use tuki_protocol::{PHONE_PROTOCOL_VERSION, ViewerHandshake, WorkspaceUpdate};
+pub use viewers::phones::PhoneEndpoint;
+use viewers::{Viewer, ViewerRole, hosts, phones};
+pub(crate) use workspace::checkpoints::Checkpoints;
+use workspace::{github, terminal};
+
+enum Composer {
+    Owned(std::sync::Weak<()>),
+    Closing,
+}
+
+impl Composer {
+    fn owned_by(&self, connection: &std::sync::Weak<()>) -> bool {
+        matches!(self, Self::Owned(owner) if owner.ptr_eq(connection))
+    }
+}
+
+fn uuid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+fn string(v: &Value) -> Result<String> {
+    Ok(v.as_str().ok_or("Expected text")?.to_owned())
+}
+fn merge(target: &mut Value, src: &Value) {
+    if !target.is_object() {
+        *target = json!({})
+    }
+    if let Some(map) = src.as_object() {
+        target.as_object_mut().unwrap().extend(map.clone())
+    }
+}
+enum StartupThread {
+    Open(String),
+    Fallback(String),
+}
+
+// The last strong reference releases the reservation, including on a failed
+// start or unlink. Notify after weak references stop resolving to this task.
+struct RemoteTask {
+    owner: String,
+    hub: std::sync::Weak<Hub>,
+}
+
+impl Drop for RemoteTask {
+    fn drop(&mut self) {
+        if let Some(hub) = self.hub.upgrade() {
+            hub.notify();
+        }
+    }
+}
+
+#[cfg_attr(test, derive(Default))]
+struct Data {
+    resource_revision: String,
+    startup_thread: Option<StartupThread>,
+    action_reviews: HashMap<String, project_actions::Review>,
+    // Held from launch reservation until the worker reports a terminal state.
+    remote_tasks: Vec<std::sync::Weak<RemoteTask>>,
+    // The process waiter owns each path until the command exits.
+    active_actions: Vec<std::sync::Weak<std::path::Path>>,
+    managed_worktrees: std::collections::HashSet<String>,
+    removing_worktree: Option<String>,
+    workflows: std::collections::BTreeMap<String, tuki_protocol::Workflow>,
+    schedules: std::collections::BTreeMap<String, tuki_protocol::ScheduledTask>,
+    threads: HashMap<String, Thread>,
+    projects: Vec<String>,
+    folders: Vec<tuki_protocol::ProjectFolder>,
+    preferences: Value,
+    configured: Vec<&'static str>,
+    agents: Value,
+    models: session_options::ModelCatalog,
+    predictions: predictions::Pace,
+    // The last sign-in and limits each agent reported, by provider and project.
+    accounts: HashMap<(String, String), Value>,
+    agent_accounts: std::collections::BTreeMap<String, accounts::AgentAccount>,
+}
+impl Data {
+    async fn update_account(
+        &mut self,
+        store: &Store,
+        provider: String,
+        root: String,
+        patch: Value,
+    ) -> Result<()> {
+        if self.provider_revision(&provider) == "removed" {
+            return Ok(());
+        }
+        let key = (provider, root);
+        let mut account = self.accounts.get(&key).cloned().unwrap_or_default();
+        merge(&mut account, &patch);
+        account["checked"] = json!(now());
+        store
+            .run(SaveAccount {
+                provider: key.0.clone(),
+                root: key.1.clone(),
+                account: account.clone(),
+            })
+            .await?;
+        self.accounts.insert(key, account);
+        Ok(())
+    }
+    fn discard_composer(&mut self, id: &str) {
+        // Keep the adapter and its reservation until the last change is resolved.
+        if let Some(t) = self.threads.get_mut(id)
+            && !t.chat.pending_session_changes.is_empty()
+        {
+            t.composer = Some(Composer::Closing);
+            return;
+        }
+        if let Some(folder) = self.threads.remove(id).and_then(|t| t.pending_folder) {
+            self.projects.retain(|root| root != &folder.root);
+            self.folders.retain(|f| f.root != folder.root);
+            // A terminal may have written files before the first message.
+            tokio::spawn(async move {
+                let _ = tokio::fs::remove_dir(folder.root).await;
+            });
+        }
+    }
+    fn visible_threads(&self) -> impl Iterator<Item = &Thread> {
+        self.threads.values().filter(|t| {
+            t.composer.is_none()
+                && t.meta.fields["archived"] != true
+                && t.meta.fields["sideChat"] != true
+        })
+    }
+    fn latest(&self, project: Option<&str>) -> Option<String> {
+        self.visible_threads()
+            .filter(|t| project.is_none_or(|root| t.meta.workspace == root))
+            .max_by_key(|t| t.meta.fields["updated"].as_u64())
+            .map(Thread::id)
+    }
+    async fn latest_available(&self) -> Option<String> {
+        let mut recent: Vec<_> = self.visible_threads().collect();
+        recent.sort_unstable_by_key(|t| std::cmp::Reverse(t.meta.fields["updated"].as_u64()));
+        let mut checked = std::collections::HashSet::new();
+        for thread in recent {
+            let root = &thread.meta.workspace;
+            if checked.insert(root) && available(root).await {
+                return Some(thread.id());
+            }
+        }
+        None
+    }
+    fn thread(&mut self, id: &str) -> Result<&mut Thread> {
+        self.threads
+            .get_mut(id)
+            .ok_or_else(|| "Unknown thread".into())
+    }
+    fn check(&self, root: &str) -> Result<()> {
+        self.check_removal(root)?;
+        if !self.projects.iter().any(|s| s == root) {
+            return Err("Open this folder in Tuki first.".into());
+        }
+        Ok(())
+    }
+    fn new_thread(&self, root: String, provider: Option<String>, extra: Value) -> Result<Thread> {
+        self.check(&root)?;
+        self.compose_thread(root, provider, extra)
+    }
+    fn compose_thread(
+        &self,
+        root: String,
+        provider: Option<String>,
+        extra: Value,
+    ) -> Result<Thread> {
+        let provider = provider
+            .as_deref()
+            .unwrap_or_else(|| self.default_provider(&root, &self.preferences));
+        let mut meta = json!({
+            "id": uuid(),
+            "workspace": root,
+            "provider": provider,
+            "updated": now(),
+            "draft": "",
+            "title": "New thread"
+        });
+        merge(&mut meta, &extra);
+        Thread::new(meta, vec![], Value::Null)
+    }
+    async fn create(
+        &mut self,
+        store: &Store,
+        root: String,
+        provider: Option<String>,
+        extra: Value,
+    ) -> Result<String> {
+        let t = self.new_thread(root, provider, extra)?;
+        self.save_new_thread(store, t).await
+    }
+    async fn save_new_thread(&mut self, store: &Store, mut t: Thread) -> Result<String> {
+        let id = t.id();
+        t.save(store).await?;
+        self.threads.insert(id.clone(), t);
+        Ok(id)
+    }
+}
+pub struct Hub {
+    app: Arc<AppState>,
+    store: Store,
+    data: Mutex<Data>,
+    context_writes: Mutex<()>,
+    model_reads: tokio::sync::Semaphore,
+    predictions: tokio::sync::Semaphore,
+    changed: watch::Sender<u64>,
+    origin: String,
+    visuals: Mutex<HashMap<String, String>>,
+    phones: Option<phones::Registry>,
+    // Off unless the server starts with TUKI_LINKED_HOSTS=1.
+    hosts: Option<hosts::Hosts>,
+    token: String,
+}
+impl Hub {
+    fn notify(&self) {
+        self.changed.send_modify(|seq| *seq += 1)
+    }
+    async fn receive(
+        &self,
+        id: &str,
+        generation: u64,
+        event: tuki_protocol::ServerMessage,
+    ) -> Result<()> {
+        use tuki_protocol::ServerMessage as Event;
+        let mut d = self.data.lock().await;
+        let Some(t) = d.threads.get(id) else {
+            return Ok(());
+        };
+        if t.generation != generation {
+            return Ok(());
+        }
+        let automated = t.chat.automated_turn;
+        if matches!(&event, Event::Suggestions { .. }) && (automated || !d.agent_suggestions()) {
+            return Ok(());
+        }
+        if !t.chat.pending_session_changes.is_empty() && d.session_event(id, &event)? {
+            self.notify();
+            return Ok(());
+        }
+        let t = d.thread(id)?;
+        let applied = matches!(&event, Event::Rewound { .. });
+        let notification = match &event {
+            Event::Question { .. } | Event::Permission { .. } => Some(true),
+            Event::TurnEnded { stop_reason }
+                if t.chat.status == tuki_protocol::ThreadStatus::Working
+                    && stop_reason == "end_turn"
+                    && t.meta.fields["pendingSession"]["type"] != "import" =>
+            {
+                Some(false)
+            }
+            _ => None,
+        };
+        let rewind = applied
+            || matches!(&event, Event::RewindComplete)
+            || (t.chat.status == tuki_protocol::ThreadStatus::Rewinding
+                && matches!(&event, Event::Error { .. }));
+        let account = match &event {
+            Event::AccountState { state } => Some(json!({"state":state})),
+            Event::Quota { lines } => Some(json!({"quota":lines})),
+            _ => None,
+        };
+        if let Some(mut patch) = account {
+            agent_tools::secrets::redact(&mut patch);
+            let provider = t.meta.provider.clone();
+            let root = t.meta.workspace.clone();
+            d.update_account(&self.store, provider, root, patch).await?;
+        } else if let Some(child) = t.receive(&self.store, event).await? {
+            let root = t.meta.workspace.clone();
+            let provider = child["provider"]
+                .as_str()
+                .unwrap_or(&t.meta.provider)
+                .to_owned();
+            let mut metadata = json!({
+                "draft": child["task"],
+                "title": child["title"],
+                "unread": true,
+                "parentId": id
+            });
+            if child["worktree"].is_object() {
+                metadata["worktreeProposal"] = child["worktree"].clone();
+            }
+            let child_id = d
+                .create(&self.store, root, Some(provider), metadata)
+                .await?;
+            d.thread(id)?
+                .add(json!({"type":"delegation","childId":child_id,"title":child["title"]}));
+        }
+        let thread = d.thread(id)?;
+        let saved = if applied && thread.chat.status == tuki_protocol::ThreadStatus::Rewinding {
+            // The truncation already committed. Wait for the separate response before dispatch.
+            Ok(())
+        } else if rewind && thread.chat.status == tuki_protocol::ThreadStatus::Ready {
+            thread.drain_after_rewind(&self.store).await
+        } else {
+            thread.save(&self.store).await
+        };
+        if saved.is_ok() && notification == Some(false) {
+            thread.completed_turn = Some(uuid());
+        }
+        drop(d);
+        if rewind && saved.is_err() {
+            // The recovery notice may also fail to persist. The live viewers
+            // still need to see the disconnect and the intact transcript.
+            self.notify();
+            return Err("Could not save the rewind state.".into());
+        }
+        saved?;
+        self.notify();
+        if let (Some(phones), Some(approval)) = (&self.phones, notification) {
+            phones.notify(id, approval);
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,90 @@
+---
+title: "Install a preview package"
+description: "Check, install and update a Tuki package on Windows, macOS or Linux."
+---
+
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+
+**There are no public downloads yet.** [Run Tuki from source](/quickstart#run-from-source) on Windows, macOS or Linux. To run without a desktop, [build the command-line host](/guides/headless#set-up-the-host).
+
+Follow this page if someone you trust gave you a package. Previews can break, and Tuki has no verified publisher signature yet.
+
+## Check and install
+
+Put the file for your computer and the `SHA256SUMS` that came with it in an empty folder. Open a terminal in that folder. Compare the checksum below with the line for your file in `SHA256SUMS`. **Stop if the checksums differ.**
+
+<Tabs>
+  <TabItem label="Windows">
+    For Windows x64, use `Tuki-Setup-<version>-x64.exe`. Check it in PowerShell.
+
+    ```powershell
+    Get-FileHash .\Tuki-Setup-*.exe
+    ```
+
+    Run the installer. If SmartScreen warns about an unknown publisher, confirm where the file came from before choosing **More info** and **Run anyway**. Follow the [Windows setup steps](/quickstart#install-the-desktop-app).
+  </TabItem>
+  <TabItem label="macOS">
+    For a Mac with Apple silicon, use `Tuki-<version>-mac-arm64.dmg`.
+
+    ```sh
+    shasum -a 256 Tuki-*.dmg
+    ```
+
+    Open the disk image, drag **Tuki** to **Applications**, then open it from there. The desktop ZIP contains the same app.
+
+    Tuki has an ad-hoc signature and hasn't been notarized by Apple. If macOS can't verify the developer, review [Apple's guidance](https://support.apple.com/guide/mac-help/mh40616/mac). If you trust this build, open **System Settings** and choose **Privacy & Security**, then **Open Anyway** for Tuki.
+  </TabItem>
+  <TabItem label="Linux">
+    For Ubuntu or Debian x64, use the `.deb`. For other x64 distributions, use the `.AppImage`.
+
+    ```sh
+    sha256sum --check --ignore-missing SHA256SUMS
+    ```
+
+    Check that your file shows **OK**. On Ubuntu or Debian, install the package and open Tuki from your apps.
+
+    ```sh
+    sudo apt install ./Tuki-*.deb
+    ```
+
+    For the AppImage, make it executable and run it.
+
+    ```sh
+    chmod +x Tuki-*.AppImage
+    ./Tuki-*.AppImage
+    ```
+  </TabItem>
+</Tabs>
+
+The first launch opens **No Project**. [Choose an agent and sign in](/agents/setup), then [start a chat](/quickstart#your-first-chat). An existing profile keeps its projects and chats.
+
+## Update
+
+Packages update manually. Finish active work, quit Tuki and stop any separate Tuki server using the same profile. On macOS, choose **Quit** from the Dock. Install the newer package the same way, replacing the previous app. Your profile, conversations and projects stay in place.
+
+Packages aren't available for Windows and Linux on ARM or Intel Macs yet.
+
+## Check a CLI ZIP
+
+Put the ZIP for your computer and the `SHA256SUMS` that came with it in an empty folder. Open a terminal in that folder.
+
+<Tabs>
+  <TabItem label="Windows">
+    For Windows x64, choose `Tuki-CLI-<version>-win32-x64.zip`. Check it in PowerShell.
+
+    ```powershell
+    Get-FileHash .\Tuki-CLI-*.zip
+    ```
+  </TabItem>
+  <TabItem label="macOS and Linux">
+    For a Mac with Apple silicon, choose `Tuki-CLI-<version>-darwin-arm64.zip`. For Linux x64, choose `Tuki-CLI-<version>-linux-x64.zip`. Check it in a Unix shell.
+
+    ```sh
+    shasum -a 256 Tuki-CLI-*.zip
+    ```
+
+    On Linux you can also use `sha256sum Tuki-CLI-*.zip`.
+  </TabItem>
+</Tabs>
+
+Compare the result with the line for that ZIP in `SHA256SUMS`. **Stop if they differ.** Then [set up a host](/guides/headless#set-up-the-host) or [update an existing CLI](/guides/headless#update-the-cli).

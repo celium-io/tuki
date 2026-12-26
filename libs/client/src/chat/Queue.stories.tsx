@@ -1,0 +1,214 @@
+import { expect } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { Composer } from "./Composer";
+import { PromptQueue } from "./PromptQueue";
+import { useChats } from "./store";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  thread,
+  chat,
+  noop,
+  setDraft,
+  request,
+  threadCommand,
+  CurrentConversation,
+} from "../../.storybook/workspace";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+export const Commands = meta.story({
+  render: () => (
+    <Composer thread={{ ...thread, draft: "/re" }} chat={chat} onFiles={noop} onAgents={noop} />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    useChats.setState({ threads: { demo: { ...thread, draft: "/re" } } });
+    await userEvent.click(canvas.getByRole("textbox", { name: "Message" }));
+    const option = canvas.getByRole("option", { name: /\/review.*Review changes/ });
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(option);
+    await expect(setDraft).toHaveBeenCalledWith("demo", "/review ");
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  },
+});
+export const LongQueue = meta.story({
+  render: () => (
+    <PromptQueue
+      id={thread.id}
+      chat={{
+        ...chat,
+        status: "working",
+        queue: ["Read notes", "Write tests", "Fix search", "Check results"].map((text, i) => ({
+          id: String(i),
+          text,
+        })),
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const toggle = canvas.getByRole("button", { name: "Show all 4 queued messages" });
+    await expect(canvas.getByText("Read notes")).toBeVisible();
+    await expect(canvas.queryByText("Check results")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Edit queued prompt" }));
+    const editor = canvas.getByRole("textbox", { name: "Queued message" });
+    await expect(editor).toHaveFocus();
+    await expect(editor).toHaveValue("Read notes");
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel edit" }));
+    await userEvent.click(toggle);
+    await expect(canvas.getByText("Check results")).toBeVisible();
+    await userEvent.click(toggle);
+    await expect(canvas.queryByText("Check results")).toBeNull();
+  },
+});
+export const Queue = meta.story({
+  render: () => (
+    <Composer
+      thread={thread}
+      chat={{ ...chat, status: "working", queue: [{ id: "pending", text: "Run tests" }] }}
+      onFiles={noop}
+      onAgents={noop}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Remove queued prompt" }));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "removeQueued", id: "pending" }),
+    );
+  },
+});
+export const EditQueue = meta.story({
+  render: () => (
+    <PromptQueue
+      id={thread.id}
+      chat={{
+        ...chat,
+        status: "working",
+        queue: [
+          {
+            id: "a",
+            text: "Reproduce the search bug.",
+            nextModel: { model: "fern", effort: "high" },
+          },
+          { id: "b", text: "Run the search tests.", revision: "v2" },
+          { id: "c", text: "Summarize the diff." },
+        ],
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const order = ["a", "b", "c"];
+    await expect(canvas.getByText("Fern 2.1 · high")).toBeVisible();
+    await expect(canvas.getAllByLabelText("Move up")[0]).toBeDisabled();
+    await expect(canvas.getAllByLabelText("Move down")[2]).toBeDisabled();
+    await userEvent.click(canvas.getAllByLabelText("Move down")[0]!);
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "moveQueued", id: "a", order, beforeId: "c" }),
+    );
+    await userEvent.click(canvas.getAllByLabelText("Run next")[2]!);
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "moveQueued", id: "c", order, beforeId: "a" }),
+    );
+    await userEvent.click(canvas.getAllByLabelText("Edit queued prompt")[1]!);
+    const input = canvas.getByLabelText("Queued message");
+    await userEvent.clear(input);
+    await expect(canvas.getByText("Save edit")).toBeDisabled();
+    await userEvent.type(input, "Revised");
+    await userEvent.keyboard("{Escape}");
+    await expect(input).toHaveValue("Revised");
+    await expect(input).toHaveFocus();
+    request.mockRejectedValueOnce(new Error("Disconnected"));
+    await userEvent.click(canvas.getByText("Save edit"));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Disconnected");
+    await expect(input).toHaveValue("Revised");
+    await userEvent.click(canvas.getByText("Save edit"));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "editQueued", id: "b", revision: "v2", text: "Revised", links: [] }),
+    );
+    await expect(canvas.queryByLabelText("Queued message")).toBeNull();
+    await expect(canvas.queryByText("Resume queue")).toBeNull();
+  },
+});
+export const DelegatedQueue = meta.story({
+  render: () => (
+    <PromptQueue
+      id={thread.id}
+      chat={{
+        ...chat,
+        status: "starting",
+        queue: [
+          { id: "task", text: "Agent task", delegated: true },
+          { id: "next", text: "Follow up" },
+        ],
+      }}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByLabelText("Edit queued prompt")[0]).toBeDisabled();
+    await expect(canvas.getAllByLabelText("Move down")[0]).toBeDisabled();
+    await expect(canvas.getAllByLabelText("Run next")[1]).toBeDisabled();
+    await expect(canvas.getAllByLabelText("Move up")[1]).toBeDisabled();
+    await expect(canvas.getAllByLabelText("Remove queued prompt")[0]).toBeEnabled();
+  },
+});
+const queued = { id: "next", text: "Check the trail", revision: "first" };
+function pausedQueue() {
+  useChats.setState({ chats: { demo: { ...chat, paused: true, queue: [queued] } } });
+}
+export const PausedQueue = meta.story({
+  beforeEach: pausedQueue,
+  render: () => <CurrentConversation />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText(queued.text)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Queue message" })).toBeDisabled();
+    await userEvent.click(canvas.getByText("Resume queue"));
+    await expect(request).toHaveBeenCalledExactlyOnceWith(threadCommand({ type: "resumeQueue" }));
+  },
+});
+export const StaleQueueEdit = meta.story({
+  beforeEach: pausedQueue,
+  render: () => <CurrentConversation />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByLabelText("Edit queued prompt"));
+    const input = canvas.getByLabelText("Queued message");
+    await userEvent.type(input, " today");
+    const changed = { ...queued, text: "Review the map", revision: "replacement" };
+    useChats.setState({ chats: { demo: { ...chat, paused: true, queue: [changed] } } });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Copy your edit before closing.",
+    );
+    await expect(canvas.getByText(changed.text)).toBeVisible();
+    await expect(input).toHaveValue("Check the trail today");
+    await expect(canvas.getByText("Save edit")).toBeDisabled();
+    await expect(canvas.getByText("Cancel edit")).toBeEnabled();
+    await expect(canvas.getByText("Resume queue")).toBeDisabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const SavingQueueEdit = meta.story({
+  beforeEach: pausedQueue,
+  render: () => <CurrentConversation />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByLabelText("Edit queued prompt"));
+    const input = canvas.getByLabelText("Queued message");
+    await userEvent.type(input, " today");
+    request.mockReturnValueOnce(new Promise<void>(() => {}));
+    await userEvent.click(canvas.getByText("Save edit"));
+    await expect(request).toHaveBeenCalledExactlyOnceWith(
+      threadCommand({
+        type: "editQueued",
+        id: queued.id,
+        revision: queued.revision,
+        text: "Check the trail today",
+        links: [],
+      }),
+    );
+    await expect(input).toBeDisabled();
+    await expect(canvas.getByText("Save edit")).toBeDisabled();
+    await expect(canvas.getByText("Cancel edit")).toBeDisabled();
+  },
+});

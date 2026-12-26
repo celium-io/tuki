@@ -1,0 +1,163 @@
+import { useHost } from "../host/host";
+import * as Dialog from "@radix-ui/react-dialog";
+import { History, X } from "lucide-react";
+import { PatchExcerpt } from "./PatchExcerpt";
+import { useState } from "react";
+import type { CheckpointAction, CheckpointPreview, CodeCheckpoint } from "@tuki/protocol";
+
+type Selection = CodeCheckpoint & { preview: string; patch: string };
+
+export function CodeCheckpoints({
+  threadId,
+  root,
+  disabled,
+  restored,
+}: {
+  threadId: string;
+  root: string;
+  disabled: boolean;
+  restored: (path: string) => void;
+}) {
+  const host = useHost();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [items, setItems] = useState<CodeCheckpoint[]>([]);
+  const [selected, setSelected] = useState<Selection>();
+  const request = <T,>(action: CheckpointAction) =>
+    host.platform.remote.request<T>({ type: "codeCheckpoints", threadId, root, action });
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setSelected(undefined);
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function load() {
+    setSelected(undefined);
+    setItems([]);
+    void run(async () => setItems(await request<CodeCheckpoint[]>({ type: "list" })));
+  }
+
+  async function preview(item: CodeCheckpoint) {
+    const [{ createTwoFilesPatch }, result] = await Promise.all([
+      import("diff"),
+      request<CheckpointPreview>({ type: "preview", id: item.id }),
+    ]);
+    const patch = createTwoFilesPatch(
+      "Current",
+      "Restored",
+      result.current,
+      result.restored,
+      undefined,
+      undefined,
+      {
+        maxEditLength: 600,
+        timeout: 60,
+        headerOptions: { includeIndex: false, includeUnderline: false, includeFileHeaders: true },
+      },
+    );
+    if (!patch) throw new Error("This edit is too large to preview. Review the file manually.");
+    setSelected({ ...item, patch, preview: result.preview });
+  }
+
+  async function restore(item: Selection) {
+    await request({ type: "restore", id: item.id, preview: item.preview });
+    setSelected(undefined);
+    setOpen(false);
+    restored(item.path);
+  }
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setOpen(next);
+        if (next) load();
+        else setSelected(undefined);
+      }}
+    >
+      <Dialog.Trigger
+        className="ws-action"
+        title="Code checkpoints"
+        aria-label="Code checkpoints"
+        disabled={disabled || !threadId}
+      >
+        <History size={15} />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content
+          className="dialog ws-confirm ws-repo ws-checkpoints"
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <Dialog.Title>Code checkpoints</Dialog.Title>
+          <Dialog.Close
+            className="ws-action ws-repo-close"
+            aria-label="Close checkpoints"
+            disabled={busy}
+          >
+            <X size={16} />
+          </Dialog.Close>
+          <Dialog.Description>
+            {selected
+              ? "Review the changes below. Restoring replaces only this file and keeps the conversation."
+              : "The latest edit per file made through Tuki in this thread. Up to eight tracked text files are kept until the server stops."}
+          </Dialog.Description>
+          {error && <p role="alert">{error}</p>}
+          {busy && <p role="status">{selected ? "Restoring file…" : "Checking files…"}</p>}
+          {selected ? (
+            <>
+              <strong>
+                <bdi>{selected.path}</bdi>
+              </strong>
+              <PatchExcerpt text={selected.patch} label="Restore preview" />
+              <div className="row">
+                <button className="soft-btn" disabled={busy} onClick={() => setSelected(undefined)}>
+                  Cancel
+                </button>
+                <button
+                  className="primary-btn"
+                  disabled={busy}
+                  onClick={() => void run(() => restore(selected))}
+                >
+                  Restore file
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {!items.length && !busy && !error && (
+                <p>No eligible edits yet. Shell commands and untracked files are excluded.</p>
+              )}
+              {items.map((item) => (
+                <button
+                  key={item.id}
+                  className="ws-checkpoint"
+                  disabled={busy}
+                  onClick={() => void run(() => preview(item))}
+                >
+                  <bdi>{item.path}</bdi> <span>Preview</span>
+                </button>
+              ))}
+              {error && (
+                <button className="soft-btn" disabled={busy} onClick={load}>
+                  Refresh checkpoints
+                </button>
+              )}
+            </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

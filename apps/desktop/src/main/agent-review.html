@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Tuki · Review provider</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: light-dark(#dcdbe6, #272d40);
+        --accent: light-dark(#bf1046, #ff4274);
+        color: light-dark(#181b26, #fff8ec);
+        background: light-dark(white, #101421);
+        font:
+          13px/1.5 system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        padding: 22px;
+        gap: 14px;
+        border: 1px solid var(--line);
+      }
+      h1,
+      p,
+      dl,
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      header {
+        -webkit-app-region: drag;
+        flex-shrink: 0;
+        line-height: 20px;
+        max-height: 30%;
+        overflow: auto;
+      }
+      strong {
+        color: var(--accent);
+      }
+      h1 {
+        margin-top: 4px;
+        font-size: 19px;
+        line-height: 25px;
+      }
+      dl {
+        border: 1px solid var(--line);
+        background: light-dark(#f3f2f6, #080b16);
+        padding: 12px;
+        border-radius: 10px;
+        overflow: auto;
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 8px 12px;
+        align-content: start;
+        font-size: 12px;
+      }
+      dt {
+        color: light-dark(#626579, #a0a7bc);
+      }
+      dd {
+        white-space: pre-wrap;
+        unicode-bidi: isolate;
+        font-family: ui-monospace, Consolas, monospace;
+      }
+      aside {
+        margin-top: auto;
+      }
+      #warning {
+        color: light-dark(#ab420e, #ff8755);
+        font-weight: 600;
+      }
+      footer {
+        display: flex;
+        gap: 8px;
+        justify-content: end;
+      }
+      button {
+        border-radius: 8px;
+        padding: 8px 14px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-weight: 600;
+        border: 1px solid var(--line);
+        cursor: pointer;
+      }
+      #approve {
+        background: var(--accent);
+        color: light-dark(white, #080b16);
+        border-color: transparent;
+      }
+      button:hover {
+        border-color: currentColor;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body role="dialog" aria-labelledby="title" aria-describedby="warning access">
+    <header>
+      <strong>Tuki · Agent Providers</strong>
+      <h1 id="title"></h1>
+    </header>
+    <dl aria-label="Programs and sources"></dl>
+    <aside>
+      <p id="warning"></p>
+      <p id="access"></p>
+    </aside>
+    <footer>
+      <button disabled id="cancel" title="Cancel without making changes (Esc)">Cancel</button>
+      <button disabled id="approve"></button>
+    </footer>
+  </body>
+</html>

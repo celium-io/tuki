@@ -1,0 +1,655 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { peer } from "@tuki/testing/paths";
+import type { ThreadAction, ThreadStatus } from "@tuki/protocol";
+import {
+  useServer,
+  connect,
+  latestChat,
+  profileDir,
+  thread,
+  type RpcClient,
+  type Snapshot,
+  type View,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+async function conversation(t: TestContext, draft = "") {
+  const c = await connect();
+  t.after(() => c.close());
+  const { root } = await c.request({ type: "projects" });
+  const start = c.views.length;
+  await c.request({ type: "newThread", root, provider: "claude", parentId: null, draft });
+  const selected = () => c.views.at(-1)!.selected;
+  await t.waitFor(
+    () => {
+      assert.notEqual(selected(), c.views[0].selected, "new thread was not selected");
+      const chat = latestChat({ views: c.views.slice(start) }, selected());
+      assert.ok(chat?.workspaceTools, "new thread has no workspace tools");
+      // Writes are refused until the connection reports its settings.
+      assert.ok(chat.options.length, "new thread has not reported its settings");
+    },
+    { timeout: 15000 },
+  );
+  const shared = thread(c, selected());
+  if (!draft) {
+    await shared.act({ type: "setDraft", draft: "Shared conversation" });
+    await shared.act({ type: "setDraft", draft: "" });
+  }
+  return { ...shared, root };
+}
+
+async function snapshot(id: string) {
+  // A snapshot must not keep receiving every later test's workspace updates.
+  const viewer = await connect(id);
+  const view = viewer.views[0];
+  await viewer.close();
+  return view;
+}
+
+async function toolsRevision(threadId: string) {
+  const { workspaceTools } = (await snapshot(threadId)).chat;
+  assert.ok(workspaceTools);
+  return workspaceTools.revision;
+}
+
+const image = { mimeType: "image/png", data: "QUJD" };
+const waitForAnswer = (t: TestContext, client: RpcClient, answer: string) =>
+  t.waitFor(
+    () =>
+      assert.ok(
+        client.views.some((v) =>
+          v.entries?.changed.some(([, e]) => e.type === "agent" && e.text === answer),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+
+test("two viewers edit and move queued prompts without losing files, approval or draft", async (t) => {
+  const { act, client, threadId } = await conversation(t);
+  const other = thread(await connect(threadId), threadId);
+  t.after(() => other.client.close());
+  await act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(client.views.some((v) => v.chat?.permissions.length)));
+  const gate = (await snapshot(threadId)).chat.permissions[0];
+  assert.ok(gate);
+  await act({ type: "submit", text: "later" });
+  await act({ type: "attachImages", images: [image] });
+  const attachment = (await snapshot(threadId)).outbox.images[0];
+  assert.ok(attachment);
+  await act({ type: "submit", text: "original", attachmentIds: [attachment.id] });
+  await act({ type: "setDraft", draft: "unsent" });
+  const [a, b] = (await snapshot(threadId)).outbox.queue;
+  assert.ok(a && b);
+  const edit: ThreadAction = { type: "editQueued", id: b.id, text: "check payload", links: [] };
+  await assert.rejects(act({ ...edit, id: a.id, text: " " }), /Enter a message/);
+  await assert.rejects(
+    act({ type: "moveQueued", id: b.id, order: [a.id, b.id], beforeId: "gone" }),
+    /this queue/,
+  );
+  await act(edit);
+  await assert.rejects(other.act({ ...edit, text: "stale" }), /changed/);
+  await assert.rejects(other.act({ type: "removeQueued", id: b.id }), /changed/);
+  const updated = (await snapshot(threadId)).outbox.queue[1];
+  assert.ok(updated?.revision);
+  const move: ThreadAction = {
+    type: "moveQueued",
+    id: b.id,
+    revision: updated.revision,
+    order: [a.id, b.id],
+    beforeId: a.id,
+  };
+  await other.act(move);
+  await assert.rejects(act(move), /changed/);
+  const state = await snapshot(threadId);
+  assert.deepEqual(state.outbox.queue, [
+    { ...b, text: "check payload", revision: updated.revision },
+    a,
+  ]);
+  assert.deepEqual(state.outbox.queue[0]?.images, [image]);
+  assert.equal(state.chat.permissions[0]?.requestId, gate.requestId);
+  assert.equal(state.threads[threadId]?.draft, "unsent");
+  await act({ type: "respond", requestId: gate.requestId, optionId: "once" });
+  await waitForAnswer(t, client, "Received: later");
+  const saved = (await snapshot(threadId)).entries.changed
+    .map(([, e]) => e)
+    .filter((e) => e.type === "agent");
+  assert.deepEqual(
+    saved.slice(-2).map((e) => e.text),
+    ["image/png:QUJD", "Received: later"],
+  );
+  await assert.rejects(act(edit), /no longer queued/);
+});
+
+test("a delayed paste and submit cannot follow a first-turn provider change", async (t) => {
+  const draft = "Keep this draft";
+  const { act, threadId } = await conversation(t, draft);
+  const other = thread(await connect(threadId), threadId);
+  t.after(() => other.client.close());
+  await other.act({ type: "changeProvider", provider: "codex" });
+  await assert.rejects(
+    act({
+      type: "attachImages",
+      expectedProvider: "claude",
+      images: [image],
+      insertion: { draft, at: 4 },
+    }),
+    /agent changed/,
+  );
+  await assert.rejects(
+    act({ type: "submit", expectedProvider: "claude", text: draft }),
+    /agent changed/,
+  );
+  const saved = await snapshot(threadId);
+  assert.equal(saved.threads[threadId]?.draft, draft);
+  assert.deepEqual(saved.outbox.images, []);
+  assert.deepEqual(saved.outbox.queue, []);
+});
+
+test("inline attachments keep their place across queue edits and reject stale or split offsets", async (t) => {
+  const { act, client, threadId } = await conversation(t);
+  const other = thread(await connect(threadId), threadId);
+  t.after(() => other.client.close());
+  await act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(client.views.some((v) => v.chat?.permissions.length)));
+  const gate = (await snapshot(threadId)).chat.permissions[0]!;
+  const draft = "context test 💡 here";
+  const at = draft.indexOf(" here");
+  await act({ type: "setDraft", draft });
+  const attach: ThreadAction = { type: "attachImages", images: [image], insertion: { draft, at } };
+  await assert.rejects(other.act({ ...attach, insertion: { draft, at: at - 1 } }), /draft changed/);
+  await act(attach);
+  const saved = await snapshot(threadId);
+  const id = saved.outbox.images[0]!.id;
+  assert.deepEqual(saved.threads[threadId]?.draftFiles, [{ id, at }]);
+  await assert.rejects(
+    other.act({ type: "setDraft", draft, draftFiles: [{ id, at: at - 1 }] }),
+    /Invalid attachment position/,
+  );
+  const send = { type: "submit" as const, text: draft, attachmentIds: [id] };
+  await assert.rejects(other.act(send), /positions changed/);
+  await assert.rejects(other.act({ ...send, draftFiles: [{ id, at: 0 }] }), /positions changed/);
+  await act({ ...send, draftFiles: [{ id, at }] });
+  const queued = (await snapshot(threadId)).outbox.queue[0]!;
+  assert.deepEqual(queued.images, [image]);
+  assert.deepEqual(queued.fileOffsets, [at], "Queued file must stay at the paste position");
+  await other.act({
+    type: "editQueued",
+    id: queued.id,
+    text: "context test one 💡 here",
+    links: [],
+  });
+  const updated = await snapshot(threadId);
+  assert.deepEqual(updated.outbox.queue[0]?.fileOffsets, [at + 4]);
+  assert.equal(updated.threads[threadId]?.draftFiles, undefined);
+  await act({ type: "respond", requestId: gate.requestId, optionId: "once" });
+  await waitForAnswer(t, client, "Blocks text,image,text");
+});
+
+test("sharing ordered files across threads preserves both drafts and rejects outdated IDs", async (t) => {
+  const from = await conversation(t, "source draft");
+  const to = await conversation(t, "destination draft");
+  await from.act({ type: "attachImages", images: [image, { ...image, data: "REVG" }] });
+  await to.act({ type: "attachImages", images: [image] });
+  const original = (await snapshot(from.threadId)).outbox.images;
+  const ids = original.map((a) => a.id);
+  assert.equal(ids.length, 2);
+  const send: ThreadAction = {
+    type: "sendAttachments",
+    targetId: to.threadId,
+    targetProvider: "claude",
+    attachmentIds: ids,
+    text: "check payload",
+  };
+  await assert.rejects(
+    from.act({ ...send, attachmentIds: ids.toReversed() }),
+    /Attachments changed/,
+  );
+  await assert.rejects(from.act({ ...send, targetId: from.threadId }), /another/);
+  await assert.rejects(from.act({ ...send, targetId: "gone" }), /thread/i);
+  await from.act(send);
+  await waitForAnswer(t, to.client, "image/png:QUJD,image/png:REVG");
+  const source = await snapshot(from.threadId);
+  const destination = await snapshot(to.threadId);
+  assert.equal(destination.threads[to.threadId]?.draft, "destination draft");
+  assert.equal(source.threads[from.threadId]?.draft, "source draft");
+  assert.deepEqual(source.outbox.images, original);
+  assert.equal(destination.outbox.images.length, 1);
+  await from.act({ ...send, text: null });
+  const copied = (await snapshot(to.threadId)).outbox.images;
+  assert.deepEqual(
+    copied.map((a) => a.data),
+    ["QUJD", "QUJD", "REVG"],
+  );
+  assert.equal(new Set([...ids, ...copied.map((a) => a.id)]).size, 5);
+  await to.act({ type: "attachImages", images: Array(5).fill(image) });
+  const full = (await snapshot(to.threadId)).outbox;
+  await assert.rejects(from.act({ ...send, text: null }), /eight files/);
+  assert.deepEqual((await snapshot(to.threadId)).outbox, full);
+  assert.deepEqual((await snapshot(from.threadId)).outbox.images, original);
+  await from.act({ type: "removeImage", id: ids[0]! });
+  await assert.rejects(from.act(send), /Attachments changed/);
+});
+
+test("a rejected attachment write cannot append a queued send or change a draft", async (t) => {
+  const from = await conversation(t, "source");
+  const to = await conversation(t);
+  await from.act({ type: "attachImages", images: [{ ...image, name: "drawing.png" }] });
+  const source = (await snapshot(from.threadId)).outbox;
+  const copy = {
+    type: "sendAttachments" as const,
+    targetId: to.threadId,
+    targetProvider: "claude",
+    attachmentIds: [source.images[0]!.id],
+  };
+  await to.act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(latestChat(to.client, to.threadId)?.permissions.length));
+  await to.act({ type: "submit", text: "neighbor" });
+  await to.act({ type: "setDraft", draft: "destination" });
+  const paste: ThreadAction = {
+    type: "attachImages",
+    images: [image],
+    insertion: { draft: "destination", at: 4 },
+  };
+  await to.act(paste);
+  const before = await snapshot(to.threadId);
+  const draftFiles = before.threads[to.threadId]!.draftFiles!;
+  assert.equal(draftFiles.length, 1);
+  const gate = before.chat.permissions[0]!;
+  const db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
+  t.after(() => db.close());
+  async function rejectWrites(run: () => Promise<void>) {
+    try {
+      db.exec(
+        "CREATE TRIGGER reject_copy BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'copy rejected'); END;",
+      );
+      await run();
+    } finally {
+      db.exec("DROP TRIGGER IF EXISTS reject_copy");
+    }
+  }
+  const rejectedSend = () =>
+    assert.rejects(from.act({ ...copy, text: "check payload" }), /copy rejected/);
+  await rejectWrites(async () => {
+    await rejectedSend();
+    assert.deepEqual(
+      (await snapshot(to.threadId)).outbox.queue,
+      before.outbox.queue,
+      "Rejected copy must leave the original queue intact",
+    );
+    await assert.rejects(from.act({ ...copy, text: null }), /copy rejected/);
+    await assert.rejects(to.act({ type: "attachImages", images: [image] }), /copy rejected/);
+    await assert.rejects(to.act(paste), /copy rejected/);
+    const id = before.outbox.images[0]!.id;
+    await assert.rejects(
+      to.act({ type: "submit", text: "destination", attachmentIds: [id], draftFiles }),
+      /copy rejected/,
+    );
+    await assert.rejects(to.act({ type: "removeImage", id }), /copy rejected/);
+  });
+  const after = await snapshot(to.threadId);
+  assert.deepEqual(after.threads[to.threadId]?.draftFiles, draftFiles);
+  assert.deepEqual(after.outbox, before.outbox);
+  assert.deepEqual((await snapshot(from.threadId)).outbox, source);
+  assert.equal(after.threads[to.threadId]?.draft, "destination");
+  await to.act({ type: "respond", requestId: gate.requestId, optionId: "once" });
+  await waitForAnswer(t, to.client, "Received: neighbor");
+  await t.waitFor(() => assert.equal(latestChat(to.client, to.threadId)?.status, "ready"));
+  const saved = await snapshot(to.threadId);
+  assert.deepEqual(
+    saved.entries.changed.flatMap(([, e]) => (e.type === "user" ? [e.text] : [])),
+    ["approval", "neighbor"],
+  );
+  assert.deepEqual(saved.outbox.queue, []);
+
+  // Also reject an immediate send. The live agent must not see a copy before storage does.
+  await rejectWrites(rejectedSend);
+  assert.deepEqual((await snapshot(to.threadId)).entries.changed, saved.entries.changed);
+  await from.act({ ...copy, text: "check payload" });
+  await waitForAnswer(t, to.client, "image/png:QUJD");
+  const delivered = await snapshot(to.threadId);
+  assert.equal(
+    delivered.entries.changed.filter(([, e]) => e.type === "user" && e.text === "check payload")
+      .length,
+    1,
+  );
+});
+
+test("viewer and agent reject stale attachment destinations after a round-trip handoff", async (t) => {
+  const from = await conversation(t);
+  const to = await conversation(t);
+  const agent = await conversation(t);
+  await agent.access(true, await toolsRevision(agent.threadId));
+  writeFileSync(join(agent.root, "handoff.png"), "ABC");
+  const upload = await agent.call(t, "tuki_attachment_prepare_upload", { path: "handoff.png" });
+  assert.ok(upload.id);
+  const sendTool = (targetHandoffPosition?: number) =>
+    agent.call(t, "tuki_thread_send_attachments", {
+      threadId: to.threadId,
+      targetProvider: "claude",
+      targetHandoffPosition,
+      attachmentIds: [upload.id],
+      message: "check payload",
+    });
+  await from.act({ type: "attachImages", images: [image] });
+  const original = (await snapshot(from.threadId)).outbox.images;
+  const send: ThreadAction = {
+    type: "sendAttachments",
+    targetId: to.threadId,
+    targetProvider: "claude",
+    attachmentIds: [original[0]!.id],
+    text: "share after review",
+  };
+  await to.act({ type: "submit", text: "initial" });
+  await waitForAnswer(t, to.client, "Received: initial");
+  const waitReady = (provider: string, handoffPosition?: number) =>
+    t.waitFor(
+      () => {
+        // A fresh snapshot can see the switch before this viewer receives its patch.
+        const view = to.client.views.findLast((v) => v.threads?.[to.threadId]);
+        const current = view?.threads?.[to.threadId];
+        assert.ok(current);
+        assert.equal(current.provider, provider);
+        assert.equal(current.handoffPosition, handoffPosition);
+        assert.ok(latestChat(to.client, to.threadId)?.canHandoff);
+      },
+      { timeout: 15000 },
+    );
+  await waitReady("claude");
+  await to.act({ type: "handoff", from: "claude", provider: "codex" });
+  const switched = (await snapshot(to.threadId)).threads[to.threadId];
+  assert.equal(switched?.provider, "codex");
+  assert.ok(switched.handoffPosition != null);
+  await assert.rejects(
+    from.act({ ...send, targetHandoffPosition: switched.handoffPosition }),
+    /destination agent changed/,
+  );
+  await waitReady("codex", switched.handoffPosition);
+  await to.client.request({
+    type: "thread",
+    threadId: to.threadId,
+    handoffPosition: switched.handoffPosition,
+    action: { type: "handoff", from: "codex", provider: "claude" },
+  });
+  await assert.rejects(from.act(send), /destination agent changed/);
+  await assert.rejects(from.act({ ...send, text: null }), /destination agent changed/);
+  // The same provider is back, but a reply written before either handoff is stale.
+  await assert.rejects(
+    to.client.request({
+      type: "thread",
+      threadId: to.threadId,
+      action: { type: "sendIndependent", expectedProvider: "claude", text: "Earlier reply" },
+    }),
+    /agent changed/,
+  );
+  assert.match((await sendTool()).error, /destination agent changed/);
+  assert.deepEqual((await snapshot(from.threadId)).outbox.images, original);
+  const after = await snapshot(to.threadId);
+  assert.equal(after.threads[to.threadId]?.provider, "claude");
+  assert.ok(
+    !after.entries.changed.some(([, e]) => e.type === "user" && e.text === "Earlier reply"),
+  );
+  assert.deepEqual(after.outbox.images, []);
+  assert.deepEqual(after.outbox.queue, []);
+  const info = await agent.call(t, "tuki_thread_read", { threadId: to.threadId });
+  assert.ok(info.handoffPosition > switched.handoffPosition);
+  assert.equal(info.handoffPosition, after.threads[to.threadId]?.handoffPosition);
+  await from.act({ ...send, targetHandoffPosition: info.handoffPosition });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        to.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text.includes("share after review"),
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  await waitReady("claude", info.handoffPosition);
+  assert.ok((await sendTool(info.handoffPosition)).taskId);
+  await waitForAnswer(t, to.client, "image/png:QUJD");
+});
+
+test("an unsupported cross-thread attachment leaves the source files and both drafts intact", async (t) => {
+  const from = await conversation(t, "source draft");
+  const viewer = await connect();
+  t.after(() => viewer.close());
+  const provider = "registry-no-audio";
+  await viewer.request({
+    type: "saveAgent",
+    revision: null,
+    id: provider,
+    agent: {
+      name: "Images only",
+      version: "1",
+      enabled: true,
+      command: [process.execPath, peer, "--no-audio"],
+    },
+  });
+  await viewer.request({
+    type: "newThread",
+    provider,
+    root: from.root,
+    draft: "target draft",
+    parentId: null,
+  });
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)!.selected, viewer.views[0].selected));
+  const to = thread(viewer, viewer.views.at(-1)!.selected);
+  await from.act({ type: "attachImages", images: [{ mimeType: "audio/wav", data: "QUJD" }] });
+  const source = (await snapshot(from.threadId)).outbox;
+  await from.act({
+    type: "sendAttachments",
+    targetId: to.threadId,
+    targetProvider: provider,
+    attachmentIds: [source.images[0]!.id],
+    text: "unsupported",
+  });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        to.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "notice" && e.text.includes("does not support this audio"),
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  const destination = await snapshot(to.threadId);
+  assert.equal(destination.threads[to.threadId]?.draft, "target draft");
+  assert.ok(
+    destination.entries.changed.some(
+      ([, entry]) => entry.type === "notice" && entry.text.includes("does not support this audio"),
+    ),
+  );
+  assert.ok(!destination.entries.changed.some(([, e]) => e.type === "agent"));
+  const original = await snapshot(from.threadId);
+  assert.deepEqual(original.outbox, source);
+  assert.equal(original.threads[from.threadId]?.draft, "source draft");
+});
+
+test("a granted adapter can only manage its own queue and cannot overwrite a newer version", async (t) => {
+  const agent = await conversation(t);
+  const { act, threadId, client } = agent;
+  await agent.access(false, await toolsRevision(threadId));
+  assert.match((await agent.call(t, "tuki_queue", { action: "list" })).error, /Workspace tools/);
+  await agent.access(true, await toolsRevision(threadId));
+  assert.ok((await agent.call(t, "tuki_queue", { action: "list", threadId: "foreign" })).error);
+  await act({ type: "submit", text: "manage queue" });
+  await t.waitFor(() => assert.ok(client.views.some((v) => v.chat?.permissions.length)));
+  const gate = (await snapshot(threadId)).chat.permissions[0];
+  assert.ok(gate);
+  for (const text of ["first", "second", "last"]) await act({ type: "submit", text });
+  await act({ type: "setDraft", draft: "private" });
+  const ids = (await snapshot(threadId)).outbox.queue.map((item) => item.id);
+  await act({ type: "respond", requestId: gate.requestId, optionId: "once" });
+  await waitForAnswer(t, client, "Received: first");
+  const state = await snapshot(threadId);
+  const answers = state.entries.changed
+    .map(([, e]) => e)
+    .filter((e) => e.type === "agent")
+    .slice(-3)
+    .map((e) => e.text);
+  assert.ok(answers[0]);
+  const result = JSON.parse(answers[0]);
+  assert.deepEqual(result.initial.order, ids);
+  assert.deepEqual(
+    result.initial.queue.map((item: { text: string }) => item.text),
+    ["first", "second", "last"],
+  );
+  assert.ok(!answers[0].includes("private"));
+  assert.match(result.stale.error, /changed/);
+  assert.match(result.staleOrder.error, /changed/);
+  assert.deepEqual(result.promoted.order, [ids[2], ids[0], ids[1]]);
+  assert.deepEqual(result.moved.order, [ids[2], ids[1], ids[0]]);
+  assert.deepEqual(result.cancelled.order, [ids[2], ids[0]]);
+  assert.deepEqual(answers.slice(1), ["Received: updated", "Received: first"]);
+  assert.equal(state.threads[threadId]?.draft, "private");
+});
+
+function chatState(status: ThreadStatus): Snapshot["chat"] {
+  return {
+    status,
+    permissions: [],
+    options: [],
+    commands: [],
+    paused: false,
+    browserAccess: false,
+  };
+}
+
+test("only a replacement chat can clear a workspace grant or change the thread status", () => {
+  const chat = { ...chatState("ready"), workspaceTools: { enabled: true, revision: "1" } };
+  const views: View[] = [{ selected: "a", chat }, { selected: "a" }];
+  assert.deepEqual(latestChat({ views }, "a"), chat);
+  views.push({ selected: "a", chat: chatState("idle") }, { selected: "b", chat });
+  assert.deepEqual(latestChat({ views }, "a"), chatState("idle"));
+});
+
+test("a coalesced tool reply keeps the thread's ready state but cannot reuse an old answer", async (t) => {
+  const answer = (position: number, id: string) => ({
+    type: "agent" as const,
+    time: 0,
+    threadId: "a",
+    position,
+    text: JSON.stringify({ id }),
+  });
+  const views: View[] = [
+    {
+      selected: "a",
+      chat: chatState("ready"),
+      entries: { length: 2, changed: [[1, answer(1, "old")]] },
+    },
+  ];
+  const agent = thread(
+    {
+      views,
+      async requestRaw() {
+        assert.fail("Expected a typed thread action");
+      },
+      async request(command) {
+        assert.equal(command.type, "thread");
+        assert.equal(command.threadId, "a");
+        const { action } = command;
+        assert.equal(action.type, "submit");
+        views.push({
+          selected: "a",
+          entries: {
+            length: 5,
+            changed: [
+              [2, answer(2, "unrelated wake")],
+              [3, { type: "user", time: 0, threadId: "a", position: 3, text: action.text }],
+              [4, answer(4, "new")],
+            ],
+          },
+        });
+        views.push({ selected: "b", chat: chatState("working") });
+      },
+    },
+    "a",
+  );
+  assert.deepEqual(await agent.call(t, "tuki_attachment_prepare_upload"), { id: "new" });
+});
+
+test("staged agent uploads are grant-scoped, single-use and delivered through task ownership checks", async (t) => {
+  const first = await conversation(t);
+  const second = await conversation(t, "unsent");
+  const allow = async (agent: Awaited<ReturnType<typeof conversation>>, enabled: boolean) =>
+    agent.access(enabled, await toolsRevision(agent.threadId));
+  const prepare = () => first.call(t, "tuki_attachment_prepare_upload", { path: "a.png" });
+  writeFileSync(join(first.root, "a.png"), "ABC");
+  await allow(first, false);
+  assert.match((await prepare()).error, /Workspace tools/);
+  await allow(first, true);
+  writeFileSync(join(first.root, "secret.png"), "blocked");
+  writeFileSync(join(first.root, "Phones.sqlite3-wal.png"), "blocked");
+  writeFileSync(join(first.root, "bad.bin"), "unsupported");
+  writeFileSync(join(first.root, "large.png"), Buffer.alloc(2 * 1024 * 1024 + 1));
+  for (const path of [
+    "../a.png",
+    "secret.png",
+    "Phones.sqlite3-wal.png",
+    "large.png",
+    "bad.bin",
+    "running.json",
+    "tuki.sqlite3",
+  ]) {
+    assert.ok((await first.call(t, "tuki_attachment_prepare_upload", { path })).error);
+  }
+  const staged = await prepare();
+  assert.ok(staged.id);
+  assert.equal(staged.data, undefined);
+  assert.equal(staged.mimeType, "image/png");
+  writeFileSync(join(first.root, "a.png"), "DEF");
+  const another = await prepare();
+  assert.notEqual(another.id, staged.id);
+  await allow(second, true);
+  const discard = { id: staged.id };
+  assert.ok((await second.call(t, "tuki_attachment_discard", discard)).error);
+  assert.match(
+    (
+      await second.call(t, "tuki_thread_send_attachments", {
+        threadId: first.threadId,
+        targetProvider: "claude",
+        message: "stolen",
+        attachmentIds: [staged.id],
+      })
+    ).error,
+    /expired upload/,
+  );
+  await second.act({ type: "setDraft", draft: "unsent" });
+  const send = (attachmentIds = [another.id, staged.id]) =>
+    first.call(t, "tuki_thread_send_attachments", {
+      threadId: second.threadId,
+      targetProvider: "claude",
+      attachmentIds,
+      message: "check payload",
+    });
+  assert.match((await send()).error, /permissions/);
+  assert.equal((await snapshot(second.threadId)).outbox.queue.length, 0);
+  await allow(second, false);
+  assert.match((await send()).error, /permissions/);
+  await second.act({ type: "setBrowserAccess", enabled: false });
+  assert.match((await send([staged.id, staged.id])).error, /Invalid arguments/);
+  assert.match((await send([staged.id, "missing"])).error, /expired upload/);
+  const result = await send();
+  assert.ok(result.taskId);
+  await waitForAnswer(t, second.client, "image/png:REVG,image/png:QUJD");
+  assert.equal((await snapshot(second.threadId)).threads[second.threadId]?.draft, "unsent");
+  assert.ok((await send()).error);
+  const next = await prepare();
+  await allow(first, false);
+  await allow(first, true);
+  assert.ok((await first.call(t, "tuki_attachment_discard", { id: next.id })).error);
+  const more = await prepare();
+  assert.equal(
+    (await first.call(t, "tuki_attachment_discard", { id: more.id })).discarded,
+    more.id,
+  );
+  assert.ok((await first.call(t, "tuki_attachment_discard", { id: more.id })).error);
+});

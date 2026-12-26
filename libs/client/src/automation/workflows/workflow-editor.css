@@ -1,0 +1,264 @@
+.workflow-editor fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  container-type: inline-size;
+}
+.workflow-editor
+  :is(
+    .workflow-editor-bar,
+    .workflow-step-title,
+    .workflow-node,
+    .workflow-toggle,
+    .workflow-order,
+    .workflow-agent-head,
+    .workflow-modes,
+    .workflow-inputs,
+    .workflow-add
+  ),
+.workflow-editor button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.workflow-editor :is(.workflow-editor-bar, .workflow-step-title) {
+  justify-content: space-between;
+}
+.prefs .workflow-editor h2 {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.workflow-editor :is(.workflow-editor-bar, .workflow-add, .workflow-inputs) {
+  flex-wrap: wrap;
+}
+.workflow-editor .workflow-step-title {
+  margin: 8px 0 -10px;
+}
+.workflow-editor .workflow-step-title small {
+  font-variant-numeric: tabular-nums;
+}
+.workflow-editor :is(.workflow-modes, .workflow-inputs) button,
+.workflow-editor .workflow-add button,
+.workflow-editor .workflow-add-agent,
+.workflow-editor .workflow-revert {
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: var(--muted);
+  max-width: 100%;
+}
+.workflow-editor .workflow-modes {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  gap: 0;
+  padding: 2px;
+  background: var(--surface);
+}
+.workflow-editor .workflow-modes button {
+  padding: 6px 10px;
+}
+.workflow-editor button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.workflow-path {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-path li {
+  position: relative;
+  padding-block: 6px;
+}
+.workflow-path li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 33px;
+  bottom: -33px;
+  left: 16px;
+  width: 1px;
+  background: var(--line);
+}
+.workflow-toggle {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 6px 0;
+  color: var(--fg);
+}
+.workflow-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 33px;
+  height: 33px;
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--muted);
+}
+.workflow-path .is-open .workflow-symbol {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.workflow-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  margin-inline: 6px;
+}
+.workflow-title :is(strong, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workflow-title strong {
+  font-size: 14px;
+}
+.workflow-title small,
+.workflow-when {
+  font-size: 12px;
+}
+.workflow-when,
+.workflow-expand {
+  color: var(--muted);
+}
+.workflow-when[data-when="failure"] {
+  color: var(--accent);
+}
+.workflow-toggle[aria-expanded="true"] .workflow-expand {
+  transform: rotate(180deg);
+}
+.workflow-editor .workflow-order {
+  gap: 0;
+}
+.workflow-editor .workflow-icon {
+  justify-content: center;
+  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+.workflow-editor .workflow-icon:disabled {
+  opacity: 0.35;
+}
+.workflow-editor .workflow-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px 0 12px 45px;
+}
+.workflow-fields .workflow-agent {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.workflow-editor .workflow-agent-head {
+  justify-content: space-between;
+}
+.workflow-editor .workflow-agent-head label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.workflow-agent-head select {
+  flex: 1;
+  min-width: 0;
+}
+.workflow-editor .workflow-fields textarea {
+  min-height: 66px;
+}
+.workflow-editor .workflow-inputs button,
+.workflow-editor .workflow-add button {
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  color: var(--fg);
+}
+.workflow-editor .workflow-inputs button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.workflow-inputs button svg {
+  width: 14px;
+  height: 14px;
+}
+.workflow-reply-order {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.workflow-editor .workflow-add-agent,
+.workflow-editor .workflow-revert {
+  justify-self: start;
+  color: var(--fg);
+}
+.workflow-editor
+  :is(
+    .workflow-icon,
+    .workflow-add button,
+    .workflow-modes button,
+    .workflow-add-agent,
+    .workflow-revert,
+    .workflow-inputs button
+  ):hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+.workflow-editor input[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+.workflow-editor .workflow-add {
+  margin-top: -6px;
+}
+@container (max-width: 490px) {
+  .workflow-editor .schedule-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workflow-editor .workflow-fields {
+    padding-left: 28px;
+  }
+  .workflow-editor .workflow-toggle {
+    display: grid;
+    grid-template-columns: 25px minmax(0, 1fr) 16px;
+    row-gap: 3px;
+  }
+  .workflow-title {
+    margin-inline: 2px;
+  }
+  .workflow-symbol {
+    grid-row: span 2;
+  }
+  .workflow-expand {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .workflow-when {
+    grid-column: 2;
+    margin-left: 2px;
+  }
+  .workflow-editor .workflow-icon {
+    width: 26px;
+  }
+  .workflow-editor .schedule-days {
+    flex-wrap: wrap;
+  }
+  .workflow-editor .schedule-days button {
+    flex: 1 0 36px;
+  }
+  .workflow-path li:not(:last-child)::before {
+    left: 12px;
+  }
+  .workflow-symbol {
+    width: 25px;
+    height: 25px;
+  }
+}

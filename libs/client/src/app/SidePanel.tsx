@@ -1,0 +1,633 @@
+import { AgentIcon } from "../agents/AgentIcon";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { z } from "zod";
+import {
+  ChartGantt,
+  FileDown,
+  FolderOpen,
+  Globe,
+  GitCompareArrows,
+  Info,
+  PanelLeft,
+  SquareTerminal,
+  ArrowUpLeft,
+  CheckCircle2,
+  CircleAlert,
+  CornerUpLeft,
+  GitBranch,
+  LoaderCircle,
+  MessagesSquare,
+  PanelRightClose,
+  Play,
+  Plus,
+  ShieldQuestion,
+  X,
+} from "lucide-react";
+import { IconButton } from "./IconButton";
+import { TaskDependencies, taskLabels } from "./TaskDependencies";
+import { Activity } from "../chat/Timeline";
+import { useAgents } from "../agents/agents";
+import { inCurrentSession, type Entry, type Thread } from "../chat/history";
+import { useFolder } from "../chat/state";
+import { usePreferences, useProjectLabel } from "../preferences/store";
+import { Github } from "../workspace/Github";
+import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
+import "./side-panel.css";
+import { hostKey, useHost, type Host } from "../host/host";
+
+const tools = {
+  details: "Thread details",
+  timeline: "Timeline",
+  files: "Files",
+  changes: "Changes",
+  browser: "Browser",
+  terminal: "Terminal",
+};
+const shortcuts: Partial<Record<Side, string>> = {
+  files: "Ctrl Shift E",
+  changes: "Ctrl Shift G",
+  browser: "Ctrl Shift B",
+  terminal: "Ctrl `",
+};
+function isTool(id: string): id is Side {
+  return Object.hasOwn(tools, id);
+}
+function canOpenTool({ platform: { capabilities } }: Host, id: Side) {
+  if (id === "terminal") return !!capabilities.terminal;
+  if (id === "browser") return !!capabilities.manageHost;
+  return true;
+}
+const layoutSchema = z.object({
+  tabs: z.array(z.string()).transform((tabs) => [...new Set(tabs)]),
+  active: z.string().optional(),
+});
+type Layout = z.infer<typeof layoutSchema>;
+const empty: Layout = { tabs: [] };
+
+function restoreLayouts(storageKey: string): Record<string, Layout> {
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    return raw ? z.record(z.string(), layoutSchema.catch(empty)).parse(JSON.parse(raw)) : {};
+  } catch {
+    // The window can still open if its saved tabs are unreadable or storage is blocked.
+    return {};
+  }
+}
+
+function withoutTimelines(layouts: Record<string, Layout>) {
+  let next = layouts;
+  for (const [id, { tabs, active }] of Object.entries(layouts)) {
+    if (active !== "timeline" && !tabs.includes("timeline")) continue;
+    if (next === layouts) next = { ...layouts };
+    next[id] = {
+      tabs: tabs.filter((tab) => tab !== "timeline"),
+      active: active === "timeline" ? undefined : active,
+    };
+  }
+  return next;
+}
+
+export function useSidePanel(selected: string, startInChat = false) {
+  const host = useHost();
+  const { closeSideChat, newSideChat, watchThread } = useChatActions();
+  const threads = useChats((s) => s.threads);
+  const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
+  const profiler = usePreferences((s) => s.labThreadProfiler);
+  const storageKey = hostKey(host, "panelTabs");
+  const [savedLayouts, setLayouts] = useState(() => {
+    const restored = restoreLayouts(storageKey);
+    // A linked alert can mount a compact workspace with tabs saved at full
+    // width. Keep its tabs but do not cover the destination conversation.
+    if (startInChat && Object.hasOwn(restored, selected)) restored[selected]!.active = undefined;
+    return restored;
+  });
+  // Forget the tab in every thread so turning the profiler back on never reopens it.
+  const layouts = useMemo(
+    () => (profiler ? savedLayouts : withoutTimelines(savedLayouts)),
+    [profiler, savedLayouts],
+  );
+  if (layouts !== savedLayouts) setLayouts(layouts);
+  const layout = layouts[selected] ?? empty;
+  const visible = (id: string) =>
+    (isTool(id) && canOpenTool(host, id) && !(scratch && id === "changes")) ||
+    (id !== selected &&
+      Object.hasOwn(threads, id) &&
+      !threads[id]?.archived &&
+      threads[id]?.workspace === threads[selected]?.workspace);
+  const tabs = layout.tabs.filter(visible);
+  const active = layout.active && tabs.includes(layout.active) ? layout.active : undefined;
+  const watching = active && !isTool(active) ? active : null;
+  const previous = useRef<string | null>(null);
+  useEffect(() => {
+    if (watching !== previous.current) {
+      previous.current = watching;
+      void watchThread(watching);
+    }
+  }, [watching, watchThread]);
+  // A host switch unmounts the panel but keeps its viewer connected.
+  useEffect(() => {
+    return () => {
+      if (previous.current) {
+        previous.current = null;
+        void watchThread(null);
+      }
+    };
+  }, [watchThread]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(layouts));
+    } catch {
+      // A full or disabled session store only prevents restoring the layout on reload.
+    }
+  }, [layouts, storageKey]);
+  const open = useCallback(
+    (id?: string, threadId = selected) => {
+      setLayouts((all) => {
+        const current = all[threadId] ?? empty;
+        const tabs = id && !current.tabs.includes(id) ? [...current.tabs, id] : current.tabs;
+        return { ...all, [threadId]: { tabs, active: id } };
+      });
+    },
+    [selected],
+  );
+  const handoffPosition = threads[selected]?.handoffPosition;
+  const create = useCallback(
+    async (draft = "", command: string | null = null) => {
+      try {
+        open(await newSideChat(selected, handoffPosition, draft, command));
+      } catch (e) {
+        host.report(e);
+      }
+    },
+    [host, selected, handoffPosition, newSideChat, open],
+  );
+  function close(id: string) {
+    const next = tabs.filter((tab) => tab !== id);
+    const neighbor = next[Math.min(tabs.indexOf(id), next.length - 1)];
+    setLayouts((all) => ({
+      ...all,
+      [selected]: { tabs: next, active: active === id ? neighbor : active },
+    }));
+    if (threads[id]?.sideChat) void closeSideChat(id);
+  }
+  const saved = Object.values(threads)
+    .filter((t) => t.sideChat && t.parentId === selected && !t.archived)
+    .sort((a, b) => b.updated - a.updated);
+  return {
+    tabs,
+    active,
+    watching,
+    open,
+    close,
+    create,
+    saved,
+    threads,
+    selected,
+    scratch,
+    profiler,
+  };
+}
+
+type Panel = ReturnType<typeof useSidePanel>;
+function title(t: Thread) {
+  return t.sideChat && t.title === "New thread" ? "Side chat" : t.title;
+}
+
+function ChatIcon({ thread }: { thread: Thread }) {
+  if (thread.waiting)
+    return <ShieldQuestion className="needs-review" aria-label="Needs attention" />;
+  if (thread.busy) return <LoaderCircle className="spin" aria-label="Working" />;
+  return <AgentIcon provider={thread.provider} />;
+}
+
+const subagentHistoryLimit = 32;
+
+function recentSubagents(thread: Thread, chat: Conversation | undefined) {
+  type Subagent = Extract<Entry, { type: "subagent" }>;
+  const live: Subagent[] = [];
+  const history: Subagent[] = [];
+  const pending = new Set(chat?.liveChildren);
+  const entries = chat?.entries ?? [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!;
+    if (entry.type !== "subagent") continue;
+    if (inCurrentSession(thread, entry) && pending.delete(entry.sessionId)) live.push(entry);
+    else if (history.length < subagentHistoryLimit) history.push(entry);
+    if (!pending.size && history.length === subagentHistoryLimit) break;
+  }
+  return { live, history };
+}
+
+export function ThreadDetails({ panel }: { panel: Panel }) {
+  const host = useHost();
+  const { selectThread } = useChatActions();
+  const { threads, selected, saved, scratch, create, open } = panel;
+  const thread = threads[selected]!;
+  const chat = useChats((s) => s.chats[selected]);
+  const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider));
+  const project = useProjectLabel();
+  const model = chat?.options.find((option) => option.id === "model");
+  const modelName =
+    model?.choices.find((choice) => choice.id === model.value)?.name ?? model?.value;
+  const parent = thread.parentId && threads[thread.parentId];
+  const tasks = chat?.delegatedTasks ?? [];
+  const groups = new Map<string, typeof tasks>();
+  for (const task of tasks) {
+    const id = task.groupId ?? task.taskId;
+    const batch = groups.get(id);
+    if (batch) batch.push(task);
+    else groups.set(id, [task]);
+  }
+  const linked = new Set(tasks.map((task) => task.childId));
+  const { live, history } = recentSubagents(thread, chat);
+  const children = Object.values(threads)
+    .filter(
+      (other) =>
+        other.parentId === selected && !other.sideChat && !other.archived && !linked.has(other.id),
+    )
+    .sort((a, b) => b.updated - a.updated);
+  const links = thread.githubLinks ?? [];
+  const canCreate = !thread.archived && !thread.sideChat;
+  const canLinkTasks = !scratch && canCreate && host.platform.capabilities.manageHost;
+  const status = thread.archived
+    ? "Archived"
+    : thread.waiting
+      ? "Needs attention"
+      : thread.busy
+        ? "Working"
+        : chat?.status === "ready"
+          ? "Ready"
+          : "Idle";
+  return (
+    <section className="thread-details" aria-label="Thread details">
+      <h2 dir="auto">{title(thread)}</h2>
+      <dl>
+        <dt>Project</dt>
+        <dd dir="auto" title={thread.workspace}>
+          {project(thread.workspace)}
+        </dd>
+        <dt>Status</dt>
+        <dd>{status}</dd>
+        {agent && (
+          <>
+            <dt>Agent</dt>
+            <dd>
+              <AgentIcon provider={agent.id} /> {agent.name}
+            </dd>
+            {modelName && (
+              <>
+                <dt>Model</dt>
+                <dd>{modelName}</dd>
+              </>
+            )}
+          </>
+        )}
+      </dl>
+      {panel.profiler && <Activity key={selected} threadId={selected} open={open} />}
+      {(tasks.length > 0 || canLinkTasks) && (
+        <section aria-label="Delegated tasks">
+          <div className="row">
+            <h3>Delegated tasks</h3>
+            {canLinkTasks && (
+              <TaskDependencies
+                key={JSON.stringify([selected, thread.workspace])}
+                threadId={selected}
+                root={thread.workspace}
+              />
+            )}
+          </div>
+          {Array.from(groups, ([id, batch], index) => (
+            <div className="task-launch" key={id}>
+              {(groups.size > 1 || batch.length > 1) && (
+                <p>
+                  Launch {index + 1} · {batch.length} {batch.length === 1 ? "task" : "tasks"}
+                </p>
+              )}
+              {batch.map(({ taskId, childId, title, status, model, preview }) => {
+                const child = threads[childId];
+                const Icon =
+                  status === "waiting"
+                    ? ShieldQuestion
+                    : status === "completed"
+                      ? CheckCircle2
+                      : status === "failed" || status === "interrupted"
+                        ? CircleAlert
+                        : GitBranch;
+                return (
+                  <button
+                    key={taskId}
+                    className="detail-link task-link"
+                    data-state={status}
+                    disabled={!child || !!child.archived || status === "unavailable"}
+                    onClick={() => void selectThread(childId)}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>
+                      <bdi>{title}</bdi>
+                      <small>
+                        {taskLabels[status]}
+                        {model && (
+                          <>
+                            {" "}
+                            · <bdi>{model}</bdi>
+                          </>
+                        )}
+                      </small>
+                      {preview && <small dir="auto">{preview}</small>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </section>
+      )}
+      {(live.length > 0 || history.length > 0) && (
+        <section aria-label="Provider subagents">
+          <h3>Provider subagents</h3>
+          {live.map((entry) => (
+            <p key={entry.position}>
+              <bdi>{entry.title ?? entry.sessionId}</bdi> · {entry.state || "Active"}
+            </p>
+          ))}
+          {history.map((entry) => (
+            <p key={entry.position}>
+              <bdi>{entry.title ?? entry.sessionId}</bdi> · History
+            </p>
+          ))}
+        </section>
+      )}
+      {!scratch && host.platform.capabilities.manageHost && (
+        <section>
+          <div className="row">
+            <h3>Linked resources</h3>
+            <Github threadId={selected} disabled={!!thread.archived} />
+          </div>
+          {links.length === 0 && <p>No linked pull requests or issues.</p>}
+          {links.map((link) => (
+            <Github
+              key={JSON.stringify([link.trackedId, link.repo, link.kind, link.id])}
+              threadId={selected}
+              disabled={!!thread.archived}
+              link={link}
+              trackedId={link.trackedId}
+            />
+          ))}
+        </section>
+      )}
+      {(canCreate || saved.length > 0) && (
+        <section>
+          <div className="row">
+            <h3>Side chats</h3>
+            {canCreate && (
+              <IconButton icon={Plus} title="New side chat" run={() => void create()} />
+            )}
+          </div>
+          {saved.length === 0 && <p>No side chats yet.</p>}
+          {saved.map((side) => (
+            <button key={side.id} className="detail-link" onClick={() => open(side.id)}>
+              <ChatIcon thread={side} />
+              <span dir="auto">{title(side)}</span>
+            </button>
+          ))}
+        </section>
+      )}
+      {(parent || children.length > 0) && (
+        <section>
+          <h3>Related threads</h3>
+          {parent && (
+            <button className="detail-link" onClick={() => void selectThread(parent.id)}>
+              <CornerUpLeft />
+              <span>
+                <bdi>{title(parent)}</bdi>
+                <small>Parent thread</small>
+              </span>
+            </button>
+          )}
+          {children.map((child) => (
+            <button
+              key={child.id}
+              className="detail-link"
+              onClick={() => void selectThread(child.id)}
+            >
+              <GitBranch />
+              <span>
+                <bdi>{title(child)}</bdi>
+                <small>Subthread</small>
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
+    </section>
+  );
+}
+
+export function SideMenu({
+  panel,
+  mode = "chats",
+  onActions,
+}: {
+  panel: Panel;
+  mode?: "chats" | "add" | "tools";
+  onActions?: () => void;
+}) {
+  const host = useHost();
+  const { selectThread } = useChatActions();
+  const { threads, selected, saved, create, open } = panel;
+  const parent = threads[selected]!;
+  const label = mode === "tools" ? "Tools" : mode === "add" ? "Add tab" : "Side chats";
+  const attention = saved.some((t) => t.waiting || t.unread);
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        className={mode === "tools" ? "text-action tools-menu side-trigger" : "icon side-trigger"}
+        aria-label={label}
+        title={label}
+        data-attention={attention}
+      >
+        {mode === "tools" ? label : mode === "add" ? <Plus /> : <MessagesSquare />}
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          className="popup side-menu"
+          sideOffset={6}
+          align="end"
+          onCloseAutoFocus={(event) => {
+            // The menu can finish closing after an arrow key already moved focus.
+            if (document.activeElement?.matches(".panel-tab")) event.preventDefault();
+          }}
+        >
+          <Menu.Item
+            aria-keyshortcuts="Control+Shift+N"
+            disabled={!!parent.archived || !!parent.sideChat}
+            onSelect={() => void create()}
+          >
+            <MessagesSquare />
+            New side chat<kbd>Ctrl Shift N</kbd>
+          </Menu.Item>
+          {onActions && (
+            <Menu.Item onSelect={onActions}>
+              <Play />
+              Project actions
+            </Menu.Item>
+          )}
+          {mode !== "chats" &&
+            (Object.keys(tools) as Side[]).map((id) => {
+              if (!canOpenTool(host, id)) return null;
+              if (panel.scratch && id === "changes") return null;
+              if (!panel.profiler && id === "timeline") return null;
+              const Icon = toolIcons[id];
+              return (
+                <Menu.Item
+                  key={id}
+                  aria-keyshortcuts={shortcuts[id]?.replace("Ctrl", "Control").replaceAll(" ", "+")}
+                  onSelect={() => open(id)}
+                >
+                  <Icon />
+                  {tools[id]}
+                  {shortcuts[id] && <kbd>{shortcuts[id]}</kbd>}
+                </Menu.Item>
+              );
+            })}
+          {saved.length > 0 && (
+            <>
+              <Menu.Separator />
+              <Menu.Label>Side chats</Menu.Label>
+              {saved.map((t) => (
+                <Menu.Item
+                  key={t.id}
+                  title={title(t)}
+                  onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey) void selectThread(t.id);
+                    else open(t.id);
+                  }}
+                >
+                  <ChatIcon thread={t} />
+                  <span dir="auto">{title(t)}</span>
+                </Menu.Item>
+              ))}
+            </>
+          )}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+export function PanelTabs({ panel }: { panel: Panel }) {
+  const { tabs, active, threads, close, open } = panel;
+  const strip = useRef<HTMLDivElement>(null);
+  const labelFor = (id: string) => (isTool(id) ? tools[id] : title(threads[id]!));
+  useLayoutEffect(() => {
+    if (active === "details" || active === "timeline")
+      strip.current
+        ?.querySelector<HTMLElement>('[aria-selected="true"]')
+        ?.focus({ preventScroll: true });
+  }, [active]);
+  // Two conversations can select the same tool at different positions.
+  const tabOrder = JSON.stringify(tabs);
+  useLayoutEffect(() => {
+    const container = strip.current;
+    const tab = container?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!tab || !container) return;
+    const reveal = () => {
+      const bounds = container.getBoundingClientRect();
+      const rect = tab.getBoundingClientRect();
+      if (rect.left < bounds.left) container.scrollLeft += rect.left - bounds.left;
+      else if (rect.right > bounds.right) container.scrollLeft += rect.right - bounds.right;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(container);
+    for (const button of container.querySelectorAll(".panel-tab")) resize.observe(button);
+    return () => resize.disconnect();
+  }, [active, tabOrder]);
+  return (
+    <div className="panel-head row">
+      <div className="panel-tabs" ref={strip}>
+        <div role="tablist" aria-label="Right panel">
+          {tabs.map((id, index) => {
+            const label = labelFor(id);
+            const Icon = isTool(id) ? toolIcons[id] : null;
+            return (
+              <button
+                key={id}
+                className="panel-tab"
+                style={{ gridColumn: index + 1 }}
+                role="tab"
+                title={label}
+                aria-selected={id === active}
+                tabIndex={id === active ? 0 : -1}
+                onClick={() => open(id)}
+                onKeyDown={(e) => {
+                  const buttons = strip.current?.querySelectorAll<HTMLElement>('[role="tab"]');
+                  if (e.key === "Delete") {
+                    e.preventDefault();
+                    (buttons?.[index + 1] ?? buttons?.[index - 1])?.focus();
+                    close(id);
+                    return;
+                  }
+                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                  e.preventDefault();
+                  const next =
+                    (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+                  buttons?.[next]?.focus();
+                  open(tabs[next]);
+                }}
+              >
+                {Icon ? <Icon /> : <ChatIcon thread={threads[id]!} />}
+                <span dir="auto">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {tabs.map((id, index) => (
+          <div key={id} className="panel-tab-close" style={{ gridColumn: index + 1 }}>
+            <IconButton icon={X} title={"Close " + labelFor(id) + " tab"} run={() => close(id)} />
+          </div>
+        ))}
+      </div>
+      <SideMenu panel={panel} mode="add" />
+      <IconButton icon={PanelRightClose} title="Close panel" run={() => open()} />
+    </div>
+  );
+}
+
+export function SideChatActions({ thread, selected }: { thread: Thread; selected: string }) {
+  const { returnToParent, selectThread } = useChatActions();
+  const chat = useChats((s) => s.chats[thread.id]);
+  return (
+    <div className="side-actions row">
+      {thread.parentId === selected && (
+        <button
+          className="text-action"
+          title="Append the last answer to the main draft"
+          disabled={!chat || busy(chat) || !chat.entries.some((e) => e.type === "agent")}
+          onClick={() => void returnToParent(selected, thread.id)}
+        >
+          <CornerUpLeft />
+          Add to chat
+        </button>
+      )}
+      <div className="spacer" />
+      <button className="text-action" onClick={() => void selectThread(thread.id)}>
+        <ArrowUpLeft />
+        Open in main view
+      </button>
+    </div>
+  );
+}
+
+export type Side = "details" | "timeline" | "files" | "changes" | "browser" | "terminal";
+export const toolIcons = {
+  details: Info,
+  timeline: ChartGantt,
+  files: FolderOpen,
+  changes: GitCompareArrows,
+  browser: Globe,
+  terminal: SquareTerminal,
+  sidebar: PanelLeft,
+  export: FileDown,
+};

@@ -1,0 +1,35 @@
+.palette .message-filter {
+  flex: none;
+  min-height: 28px;
+  font-size: 12px;
+}
+.palette .message-filter[aria-pressed="true"] {
+  background: var(--soft-pink);
+  color: var(--fg);
+}
+.palette .message-search-status {
+  padding: 8px 10px;
+  color: var(--muted);
+}
+.palette [cmdk-item].message-hit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 8px 10px;
+  height: auto;
+}
+.palette .message-hit small {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette [cmdk-item].message-hit span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+@media (pointer: coarse) {
+  .palette .message-filter {
+    min-height: 44px;
+  }
+}

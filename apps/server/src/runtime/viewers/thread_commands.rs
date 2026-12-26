@@ -1,0 +1,568 @@
+use crate::runtime::{
+    Arc, Hub, Result, Thread, Value, Viewer, agent_tools, history, json, projects,
+};
+use tuki_protocol::{ClientMessage as Msg, ThreadAction};
+impl Thread {
+    fn require_listing(&self, viewer: &Viewer, listing_id: &str) -> Result<()> {
+        if viewer.selected != self.meta.id {
+            return Err("Select this thread first.".into());
+        }
+        if self.chat.fields["listing"]["requestId"] != listing_id {
+            return Err("Refresh the session list before using this page.".into());
+        }
+        Ok(())
+    }
+
+    fn require_listed_session(
+        &self,
+        viewer: &Viewer,
+        listing_id: &str,
+        session_id: &str,
+    ) -> Result<&Value> {
+        self.require_listing(viewer, listing_id)?;
+        self.listed_session(session_id)
+            .ok_or_else(|| "Refresh the session list before using this session.".into())
+    }
+
+    fn references_session(&self, provider: &str, session_id: &str) -> bool {
+        self.meta.provider == provider
+            && (self.meta.fields["sessionId"] == session_id
+                || self.meta.fields["pendingSession"]["sessionId"] == session_id)
+    }
+
+    // A pending fork protects its source from deletion but opens a different conversation.
+    fn local_session_id(&self) -> Option<&str> {
+        let pending = &self.meta.fields["pendingSession"];
+        if pending["type"] == "import" {
+            pending["sessionId"].as_str()
+        } else {
+            self.meta.fields["sessionId"].as_str()
+        }
+    }
+}
+
+impl Hub {
+    pub(super) async fn thread_command(
+        self: &Arc<Self>,
+        v: &mut Viewer,
+        id: String,
+        handoff_position: Option<i64>,
+        action: ThreadAction,
+    ) -> Result<()> {
+        use ThreadAction::*;
+        let store = &self.store;
+        let mut d = self.data.lock().await;
+        v.check_connected()?;
+        let scratch = if matches!(action, SetArchived { archived: true } | DeleteThread)
+            && d.needs_replacement(&id)
+            && d.threads.contains_key(&id)
+        {
+            drop(d);
+            let folder = projects::scratch_folder().await?;
+            d = self.data.lock().await;
+            v.check_connected()?;
+            Some(folder)
+        } else {
+            None
+        };
+        if let ChangeProvider { provider } = &action {
+            agent_tools::validate_provider(&d, provider)?;
+            d.check_provider_change(&id)?;
+        }
+        if matches!(
+            action,
+            Connect | Submit { .. } | Steer { .. } | SendIndependent { .. }
+        ) && let Some(thread) = d.threads.get(&id)
+        {
+            agent_tools::validate_provider(&d, &thread.meta.provider)?;
+        }
+        if let Handoff { provider, .. } | SelectModel { provider, .. } = &action {
+            if !self.available_provider(&d, provider) {
+                return Err("Enable the target agent in Settings before handing off.".into());
+            }
+            if !matches!(action, SelectModel { ref from, .. } if from == provider) {
+                d.check_provider_change(&id)?;
+            }
+        }
+        if let DeleteSession { session_id, .. }
+        | ArchiveSession { session_id, .. }
+        | ImportSession { session_id, .. } = &action
+        {
+            let source = d.threads.get(&id).ok_or("Unknown thread")?;
+            if d.threads.values().any(|t| {
+                t.meta.provider == source.meta.provider
+                    && t.chat.pending_session_changes.contains(session_id)
+            }) {
+                return Err("A session change is in progress.".into());
+            }
+        }
+        if let DeleteSession {
+            listing_id,
+            session_id,
+        }
+        | ArchiveSession {
+            listing_id,
+            session_id,
+            ..
+        } = &action
+        {
+            let source = d.threads.get(&id).ok_or("Unknown thread")?;
+            source.require_listed_session(v, listing_id, session_id)?;
+            let required = if matches!(action, DeleteSession { .. }) {
+                "canDelete"
+            } else {
+                "canArchive"
+            };
+            if source.chat.fields["listing"][required] != true {
+                return Err("This agent cannot make that session change.".into());
+            }
+            // Another viewer can import the target after the agent returned its page.
+            if d.threads
+                .values()
+                .any(|t| t.references_session(&source.meta.provider, session_id))
+            {
+                return Err("This agent session belongs to a local thread.".into());
+            }
+        }
+        if let SetSetup { target, .. } | ClearSetup { target } = &action {
+            let t = d.threads.get(&id).ok_or("Unknown thread")?;
+            t.check_setup(target)?;
+            if v.selected != id {
+                return Err("The thread or agent changed. Review setup and try again.".into());
+            }
+            if let SetSetup { setup, .. } = &action {
+                d.check_directories(&t.meta.workspace, &setup.directories)?;
+                crate::agent::initial_settings(setup.initial.as_deref()).map_err(
+                    |_| "Check initial session options. Use unique IDs and a review mode.",
+                )?;
+            }
+        }
+        if matches!(
+            action,
+            ResumeInterrupted { .. } | ScheduleQuotaResume { .. } | ResumeQuota { .. }
+        ) && !d
+            .threads
+            .get(&id)
+            .is_some_and(|t| self.available_provider(&d, &t.meta.provider))
+        {
+            return Err("Enable this agent before resuming.".into());
+        }
+        let t = d.thread(&id)?;
+        t.require_owner(&v.connection)?;
+        if matches!(
+            action,
+            Handoff { .. }
+                | SelectModel { .. }
+                | SetNextModel { .. }
+                | ConfirmApproval { .. }
+                | ScheduleQuotaResume { .. }
+                | CancelQuotaResume { .. }
+                | ResumeQuota { .. }
+                | DismissQuota { .. }
+                | ResumeInterrupted { .. }
+                | RetryPrompt { .. }
+                | DismissPrompt { .. }
+                | Steer { .. }
+                | RewindThread { .. }
+                | UseSuggestion { .. }
+                | StashPrompt { .. }
+                | RestoreStashedPrompt { .. }
+                | DeleteStashedPrompt { .. }
+                | SendIndependent { .. }
+                | SendAttachments { .. }
+                | EditQueued { .. }
+                | MoveQueued { .. }
+                | RemoveQueued { .. }
+        ) && v.selected != id
+            && v.watching.as_deref() != Some(id.as_str())
+        {
+            return Err("Select this thread first.".into());
+        }
+        // A delayed send or approval must never reach another provider's session.
+        if !matches!(
+            action,
+            SetDraft { .. } | SelectThread | Pin { .. } | ReturnToParent { .. }
+        ) && handoff_position != t.handoff_position()
+        {
+            return Err("The agent changed. Review this thread and try again.".into());
+        }
+        match action {
+            ContinueTask {
+                provider,
+                task_id,
+                message,
+            } => {
+                if v.selected != id {
+                    return Err("Select this thread first.".into());
+                }
+                // Before the first dispatch an agent can change without a handoff entry.
+                if provider != t.meta.provider {
+                    return Err("The agent changed. Review this thread and try again.".into());
+                }
+                return self.continue_task(&mut d, &id, &task_id, message).await;
+            }
+            SetNextModel {
+                provider,
+                session_id,
+                selection,
+            } => {
+                t.stage_model(&provider, &session_id, selection)?;
+            }
+            SelectModel {
+                from,
+                provider,
+                model,
+                handoff,
+            } => {
+                if from != t.meta.provider || model.as_deref() == Some("") {
+                    return Err("Review the current provider and model.".into());
+                }
+                if from != provider {
+                    if handoff {
+                        t.handoff(store, from, provider).await?;
+                    } else {
+                        t.change_provider(self, provider).await?;
+                    }
+                }
+                if let Some(model) = model {
+                    t.select_model(self, model)?;
+                } else {
+                    t.connect(self)?;
+                }
+            }
+            Handoff { from, provider } => {
+                t.handoff(store, from, provider).await?;
+                return t.connect(self);
+            }
+            SelectThread => {
+                v.selected = id;
+                if t.meta.fields["unread"] != true {
+                    return Ok(());
+                }
+                return t.set_flag(store, "unread", false).await;
+            }
+            SetArchived { archived } => {
+                return d
+                    .change_history(
+                        store,
+                        Some(v),
+                        &id,
+                        history::Change::Archive(archived),
+                        scratch,
+                    )
+                    .await;
+            }
+            DeleteThread => {
+                return d
+                    .change_history(store, Some(v), &id, history::Change::Delete, scratch)
+                    .await;
+            }
+            ReturnToParent { child_id } => {
+                d.append_answer(&id, &child_id)?;
+                d.thread(&id)?.save(store).await?;
+                v.selected = id;
+                return Ok(());
+            }
+            ForkThread { cursor_id } => {
+                v.selected = d.fork_thread(store, &id, cursor_id).await?;
+                return d.thread(&v.selected)?.connect(self);
+            }
+            ImportSession {
+                listing_id,
+                session_id,
+            } => {
+                let row = t.require_listed_session(v, &listing_id, &session_id)?;
+                let title = row["title"].as_str().unwrap_or(&session_id);
+                let root = t.meta.workspace.clone();
+                let provider = t.meta.provider.clone();
+                let mut extra = json!({"setup": t.meta.fields["setup"], "title": title});
+                if t.chat.fields["listing"]["canLoad"] == true {
+                    extra["pendingSession"] = json!({"type":"import","sessionId":session_id})
+                } else if t.chat.fields["listing"]["canResume"] == true {
+                    extra["sessionId"] = json!(session_id)
+                } else {
+                    return Err("This agent cannot open saved sessions.".into());
+                }
+                if let Some(existing) = d.threads.values().find(|t| {
+                    t.meta.workspace == root
+                        && t.meta.provider == provider
+                        && t.local_session_id() == Some(session_id.as_str())
+                }) {
+                    existing.require_owner(&v.connection)?;
+                    v.selected = existing.id();
+                } else {
+                    // Transfer the private folder with the import. A failed write
+                    // must leave the original composer and its folder untouched.
+                    let mut imported = d.new_thread(root, Some(provider), extra)?;
+                    imported.pending_folder = d.thread(&id)?.pending_folder.clone();
+                    v.selected = d.save_new_thread(store, imported).await?;
+                    d.thread(&id)?.pending_folder = None;
+                    d.thread(&v.selected)?.connect(self)?;
+                }
+                d.thread(&id)?.close_listing();
+                return Ok(());
+            }
+            StashPrompt { draft } => {
+                t.stash_prompt(draft)?;
+                v.previous.invalidate_draft(&id);
+            }
+            AppendPlanComments { draft, comments } => {
+                if v.selected != id {
+                    return Err("Select this thread first.".into());
+                }
+                t.append_plan_comments(store, &draft, comments).await?;
+                v.previous.invalidate_draft(&id);
+                return Ok(());
+            }
+            AppendDiffComments { draft, feedback } => {
+                if v.selected != id {
+                    return Err("Select this thread first.".into());
+                }
+                return t.append_comments(store, &draft, &feedback).await;
+            }
+            RestoreStashedPrompt { id, draft } => t.restore_prompt(&id, &draft)?,
+            DeleteStashedPrompt { id } => t.delete_stashed_prompt(&id)?,
+            UseSuggestion { id: choice } => {
+                t.use_suggestion(store, &choice).await?;
+                d.suggestion_used(&id);
+                return Ok(());
+            }
+            SetDraft { draft, draft_files } => {
+                // SetDraft records an edit, even if debouncing coalesced an undo
+                // back to the suggestion's original text.
+                t.edit_draft(draft, draft_files)?;
+                v.previous.invalidate_draft(&id);
+            }
+            Pin { pinned } => return t.set_flag(store, "pinned", pinned).await,
+            SetOrganization { state, revision } => {
+                if revision != t.organization_revision {
+                    return Err("Thread changed. Review it again.".into());
+                }
+                return t.organize(store, state).await;
+            }
+            SetSetup { setup, .. } => return t.set_setup(store, Some(setup)).await,
+            ClearSetup { .. } => return t.set_setup(store, None).await,
+            RenameThread { title } => t.rename(title)?,
+            ChangeProvider { provider } => return t.change_provider(self, provider).await,
+            Connect => t.connect(self)?,
+            Disconnect => t.disconnect_idle()?,
+            Stop => t.stop()?,
+            SendIndependent {
+                expected_provider,
+                text,
+            } => {
+                if expected_provider != t.meta.provider {
+                    return Err("The agent changed. Review this thread before sending.".into());
+                }
+                if text.trim().is_empty() {
+                    return Err("Write a message first.".into());
+                }
+                let ignored = t.chat.prediction.offered();
+                t.receive_files(self, vec![], Some(text), None).await?;
+                if ignored {
+                    d.predictions.unused();
+                }
+                return Ok(());
+            }
+            SetBrowserAccess { enabled } => return t.set_browser_access(enabled),
+            RemoveImage { id } => return t.remove_image(store, &id).await,
+            AttachImages {
+                expected_provider,
+                images,
+                insertion,
+            } => {
+                if expected_provider.is_some_and(|p| p != t.meta.provider) {
+                    return Err(
+                        "The agent changed. Review this thread and attach the file again.".into(),
+                    );
+                }
+                return t.receive_files(self, images, None, insertion).await;
+            }
+            SendAttachments {
+                target_id,
+                target_provider,
+                target_handoff_position,
+                attachment_ids,
+                text,
+            } => {
+                if target_id == id || attachment_ids.is_empty() || t.meta.fields["archived"] == true
+                {
+                    return Err("Choose files and another active thread.".into());
+                }
+                let images = t.draft_files(&attachment_ids)?;
+                let root = t.meta.workspace.clone();
+                let target = d.thread(&target_id)?;
+                if target.meta.workspace != root
+                    || target.meta.fields["archived"] == true
+                    || target.meta.fields["sideChat"] == true
+                    || !target.meta.fields["worktreeProposal"].is_null()
+                {
+                    return Err("Choose another active thread in this project.".into());
+                }
+                target.check_attachment_target(&target_provider, target_handoff_position)?;
+                return target.receive_files(self, images, text, None).await;
+            }
+            Submit {
+                expected_provider,
+                text,
+                draft_files,
+                next_model,
+                links,
+                attachment_ids,
+                suggested_draft_id,
+                starter_provider,
+                empty_draft,
+            } => {
+                if expected_provider.is_some_and(|p| p != t.meta.provider) {
+                    return Err("The agent changed. Review this thread before sending.".into());
+                }
+                if draft_files.as_deref().unwrap_or_default() != t.meta.draft_files
+                    || (!t.meta.draft_files.is_empty() && text != t.meta.draft)
+                {
+                    return Err(
+                        "Attachment positions changed. Review the draft before sending.".into(),
+                    );
+                }
+                if next_model != t.chat.next_model {
+                    return Err("The next model changed. Review it before sending.".into());
+                }
+                if let Some(provider) = starter_provider
+                    && (provider != t.meta.provider
+                        || v.selected != id
+                        || !t.meta.draft.is_empty()
+                        || !t.entries.is_empty()
+                        || !t.outbox.images.is_empty()
+                        || !t.outbox.queue.is_empty()
+                        || t.busy())
+                {
+                    return Err("This thread changed. Review it before sending a starter.".into());
+                }
+                if empty_draft == Some(true)
+                    && (!t.meta.draft.trim().is_empty() || !t.outbox.images.is_empty())
+                {
+                    return Err("The draft changed. Review it before sending a phrase.".into());
+                }
+                let ignored = t.chat.prediction.offered();
+                t.submit(self, text, links, attachment_ids, suggested_draft_id)
+                    .await?;
+                if ignored {
+                    d.predictions.unused();
+                }
+                return Ok(());
+            }
+            ScheduleQuotaResume { ticket } => return t.schedule_quota(store, &ticket, true).await,
+            CancelQuotaResume { ticket } => return t.schedule_quota(store, &ticket, false).await,
+            DismissQuota { ticket } => return t.dismiss_quota(store, &ticket).await,
+            ResumeQuota { ticket } => t.resume_quota(self, &ticket).await?,
+            ResumeInterrupted { resume_id } => t.resume_interrupted(self, &resume_id).await?,
+            RetryPrompt { ticket } => t.resolve_prompt(self, &ticket, true)?,
+            DismissPrompt { ticket } => t.resolve_prompt(self, &ticket, false)?,
+            ResumeQueue => t.resume_queue(self)?,
+            EditQueued {
+                id,
+                revision,
+                text,
+                links,
+                file_offsets,
+            } => t.edit_queued(&id, revision.as_deref(), text, Some(links), file_offsets)?,
+            MoveQueued {
+                id,
+                revision,
+                order,
+                before_id,
+            } => t.move_queued(&id, revision.as_deref(), &order, before_id.as_deref())?,
+            RemoveQueued { id, revision } => t.remove_queued(&id, revision.as_deref())?,
+            CloseListing { listing_id } => {
+                t.require_listing(v, &listing_id)?;
+                t.close_listing();
+                return Ok(());
+            }
+            Respond {
+                request_id,
+                option_id,
+            } => t.respond_permission(request_id, option_id)?,
+            Answer {
+                request_id,
+                action,
+                content,
+            } => t.answer_question(request_id, action, content)?,
+            Steer { turn_id, text } => {
+                if v.steering.is_some() {
+                    return Err("Wait for the agent to confirm the last direction.".into());
+                }
+                v.steering = Some(t.steer(&turn_id, text)?);
+                return Ok(());
+            }
+            RewindThread { cursor_id } => t.rewind(cursor_id)?,
+            ListSessions { listing_id, cursor } => {
+                if v.selected != id {
+                    return Err("Select this thread first.".into());
+                }
+                if let Some(cursor) = &cursor {
+                    t.require_listing(v, listing_id.as_deref().unwrap_or_default())?;
+                    if t.chat.fields["listing"]["cursor"] != *cursor {
+                        return Err("Refresh the session list before changing pages.".into());
+                    }
+                }
+                return t.list_sessions(cursor).inspect_err(|_| self.notify());
+            }
+            CancelWork { owner, kind, id } => return t.send(Msg::CancelWork { owner, kind, id }),
+            CancelChild { session_id } => return t.send(Msg::CancelChild { session_id }),
+            DeleteSession { session_id, .. } => return t.delete_session(session_id),
+            InspectSession {
+                listing_id,
+                session_id,
+            } => {
+                t.require_listed_session(v, &listing_id, &session_id)?;
+                if t.chat.fields["listing"]["canInspect"] != true {
+                    return Err("This agent cannot inspect saved sessions.".into());
+                }
+                return t.send(Msg::InspectSession { session_id });
+            }
+            ArchiveSession {
+                session_id,
+                archived,
+                ..
+            } => return t.archive_session(session_id, archived),
+            ManageProviders {
+                provider,
+                session_id,
+                revision,
+                action,
+                data,
+            } => {
+                if v.selected != id
+                    || t.meta.provider != provider
+                    || t.meta.fields["sessionId"] != session_id
+                    || t.live.is_none()
+                {
+                    return Err(
+                        "Select the connected agent again before managing providers.".into(),
+                    );
+                }
+                if action != "list"
+                    && (revision.is_none()
+                        || t.chat.fields["providersRevision"].as_str() != revision.as_deref())
+                {
+                    return Err("Refresh Model providers and review the settings again.".into());
+                }
+                return t
+                    .manage_providers(action, data)
+                    .inspect_err(|_| self.notify());
+            }
+            ConfirmApproval { revision, value } => {
+                if t.chat.approval_revision.as_ref() != Some(&revision) || t.live.is_none() {
+                    return Err("Settings changed. Review approvals again.".into());
+                }
+                t.set_option("mode".into(), value)?;
+            }
+            SetOption { config_id, value } => {
+                if config_id == "mode" && crate::updates::full_access(&value) {
+                    return Err("Confirm full access in the thread's approval settings.".into());
+                }
+                t.set_option(config_id, value)?;
+            }
+        }
+        t.save(store).await
+    }
+}

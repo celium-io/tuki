@@ -1,0 +1,125 @@
+import type { PromptImage, Prompt } from "@tuki/protocol";
+import type { Thread, Entry } from "../model/model";
+export * from "../model/model";
+import { providerName } from "../agents/agents";
+import type { InstalledAgent } from "../platform/session";
+
+export function commandText(name: string) {
+  return /^[/$]/.test(name) ? name : "/" + name;
+}
+
+const childRoles = { user: "User", agent: "Agent", thought: "Reasoning" };
+
+export function inCurrentSession(thread: Thread | undefined, entry: Entry) {
+  return entry.position > (thread?.handoffPosition ?? thread?.restoredThrough ?? -1);
+}
+
+export function childMessages(entry: Extract<Entry, { type: "subagent" }>) {
+  return (entry.messages ?? []).flatMap(({ role, messageId, text, attachments }, index) =>
+    text || attachments.length
+      ? [
+          {
+            key: role ? role + ":" + messageId : index,
+            label: role ? childRoles[role] : undefined,
+            text,
+            attachments,
+          },
+        ]
+      : [],
+  );
+}
+
+// A saved paste shares the editor's UTF-16 offsets. Older conversations
+// have no placement information, so preserve each viewer's original layout.
+export function promptParts({ text, images, fileOffsets }: Prompt, fallback: number) {
+  if (!images?.length) return [text];
+  const positioned =
+    fileOffsets?.length === images.length &&
+    fileOffsets.every(
+      (at, i) => Number.isInteger(at) && at >= (fileOffsets[i - 1] ?? 0) && at <= text.length,
+    );
+  const parts: (string | PromptImage)[] = [];
+  let start = 0;
+  for (const [i, image] of images.entries()) {
+    const end = positioned ? fileOffsets[i]! : fallback;
+    if (end > start) parts.push(text.slice(start, end));
+    parts.push(image);
+    start = end;
+  }
+  if (start < text.length) parts.push(text.slice(start));
+  return parts;
+}
+
+export function threadMarkdown(thread: Thread, entries: Entry[], agents: InstalledAgent[]) {
+  let provider = entries.find((e) => e.type === "handoff")?.from ?? thread.provider;
+  const lines = entries.map((entry) => {
+    switch (entry.type) {
+      case "delegation":
+        return "Subthread: " + entry.title;
+      case "thought":
+        return "### Reasoning\n\n" + entry.text;
+      case "extension":
+        return "Agent extension / " + entry.name + " / " + entry.owner;
+      case "work":
+      case "activity":
+        return [
+          "### " + [entry.owner, entry.title].filter(Boolean).join(" / "),
+          entry.text,
+          ...(entry.attachments ?? []).map((file) => "[" + file.mimeType + "]"),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      case "subagent":
+        return [
+          "### " + (entry.title ?? "Subagent"),
+          entry.description,
+          entry.transcript,
+          ...childMessages(entry).map(({ label, text, attachments }) =>
+            [
+              label && "**" + label + "**",
+              text,
+              ...attachments.map((file) => "[" + file.mimeType + "]"),
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          ),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      case "media":
+        return "[" + entry.mimeType + "]";
+      case "handoff":
+        provider = entry.to;
+        return "> " + providerName(entry.from, agents) + " → " + providerName(entry.to, agents);
+      case "agent":
+        return "## " + providerName(provider, agents) + "\n\n" + entry.text;
+      case "user":
+        return (
+          "## You\n\n" +
+          promptParts(entry, entry.text.length)
+            .map((part) => {
+              if (typeof part === "string") return part;
+              const attachment = part.mimeType.startsWith("image/")
+                ? "![Attachment](data:" + part.mimeType + ";base64," + part.data + ")"
+                : "[" + part.mimeType + "]";
+              return entry.fileOffsets ? attachment : "\n\n" + attachment;
+            })
+            .join("")
+        );
+      case "visual":
+        return "### " + entry.title + "\n\n~~~~html\n" + entry.html + "\n~~~~";
+      case "plan":
+        return entry.entries
+          .map((e) => "- [" + (e.status === "completed" ? "x" : " ") + "] " + e.content)
+          .join("\n");
+      case "tool":
+        return "**" + entry.title + "** (" + entry.status + ")\n\n~~~~\n" + entry.detail + "\n~~~~";
+      case "notice":
+        return "> " + entry.text;
+    }
+  });
+  return ["# " + thread.title, ...lines].join("\n\n");
+}
+
+export { basename } from "../model/projects";
+export const imageUrl = (image: PromptImage) => "data:" + image.mimeType + ";base64," + image.data;

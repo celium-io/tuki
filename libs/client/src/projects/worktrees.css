@@ -1,0 +1,87 @@
+.dialog.worktrees {
+  width: min(540px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.worktrees fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+  margin: 18px 0;
+  padding: 0;
+  border: 0;
+}
+
+.worktrees fieldset > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.worktrees fieldset p,
+.worktrees ul {
+  padding: 0;
+  margin: 0;
+}
+
+.worktrees label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.worktrees select,
+.dialog.worktrees input {
+  width: 100%;
+  min-width: 0;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  background: var(--bg);
+  padding: 8px;
+  font: inherit;
+}
+
+.worktrees .primary-btn {
+  justify-self: end;
+  padding: 8px 12px;
+}
+
+.worktrees h3 {
+  margin: 20px 0 6px;
+  font-size: 13px;
+}
+
+.worktrees li {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+}
+
+.worktrees li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.worktrees li span {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.worktrees small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.worktrees code {
+  color: var(--muted);
+  font-size: 11px;
+}

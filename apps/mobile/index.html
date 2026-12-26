@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' data:; img-src 'self' data: blob:; frame-src 'none'; connect-src 'self' https://models.dev/models.json https://livebench.ai/data/20261216/table.csv wss:; form-action 'none'"
+    />
+    <title>Tuki</title>
+    <link rel="stylesheet" href="./mobile.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <dialog id="lock" aria-labelledby="lock-title">
+      <h1 id="lock-title">Tuki is locked</h1>
+      <p id="status" role="status">Unlock to continue.</p>
+      <button id="unlock" type="button">Unlock</button>
+      <button id="forget" type="button">Forget this host</button>
+    </dialog>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

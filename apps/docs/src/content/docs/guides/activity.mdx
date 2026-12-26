@@ -1,0 +1,42 @@
+---
+title: "See where a thread's time went"
+description: "Find long waits, inspect tool activity and jump back to the conversation."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+On desktop or web, open [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) and turn on **Thread profiler**. This shows activity for everyone on the server, including paired phones.
+
+Open a thread and choose **Open thread sidebar**. In **Thread details**, find **Activity** and choose **Open timeline**. You can also choose **Add tab → Timeline**. On a paired phone, choose **Thread options → Timeline**.
+
+The switch starts off. Tuki records timing while the profiler is off, including activity during a running turn. Turning it off closes open timelines. Turn it back on to see the recorded time.
+
+## Read the totals
+
+The two colors in the **Activity** bar match **Agent worked** and **Waited on you**. Open **Timeline** for the time spent on each activity.
+
+<GuideShot src="/images/activity-summary.png" width={676} height={352} alt="Activity shows ten seconds of agent work and ten seconds waiting for you, with Open timeline beside the heading." />
+
+- **Agent worked** includes time waiting for the model, thinking, writing a response, using tools and other activity during a turn.
+- **Waited on you** counts time blocked on an approval or a question. Leaving a finished thread open overnight adds nothing to this total.
+- **Between turns** shows the gap from the previous turn ending to the next message being submitted. **Queued** shows how long a message waited before it was sent. Both stay separate from the two totals above.
+
+**Combined tool time** adds up each tool’s duration, even when tools run together. The activity table counts each moment once, with approvals and questions taking priority.
+
+## Follow a turn
+
+Expand a turn to read its timeline from left to right. Each bar starts at the time shown in the list below it. Longer bars mean more elapsed time. Tools that run together appear on separate rows.
+
+<GuideShot src="/images/turn-timeline.png" width={600} height={694} alt="The approval took ten seconds. Route tests ran from second 14 to 19 and map tests from second 15 to 18." caption="The two green bars overlap. The tests used eight seconds of combined tool time, but you waited only five seconds for both to finish." />
+
+Look for the tool name from the conversation. If a command pauses for approval, its name appears before and after the wait. When a name is unavailable, you’ll see the activity type, such as **Execute**.
+
+Select a linked activity to jump to the message or tool in the conversation. Use **Older turns** to look further back.
+
+## Investigate a delay
+
+**No output** means Tuki received no model output for at least 30 seconds while waiting for the model, thinking or responding. **Stalled** marks a gap of at least two minutes. The agent may still be working.
+
+**Interrupted** means the agent connection ended unexpectedly, delivery was uncertain or Tuki restarted during a turn. Check the conversation before [resuming work](/guides/threads#resume-interrupted-work).
+
+**No timing data** can appear for older conversations, imported history and backups made before activity timing was available. New turns start recording when Tuki sends a message. A fork starts its own timeline. Timing stays with the thread and is included in [backups](/guides/backups).

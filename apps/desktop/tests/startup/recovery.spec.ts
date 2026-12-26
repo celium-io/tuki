@@ -1,0 +1,130 @@
+import { test } from "../../../../e2e/fixtures/desktop.ts";
+import { expect } from "@playwright/test";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+test("the window survives repeated server exits and Retry reconnects without losing the draft", async ({
+  desktop: { page, app, root, prompt, send },
+}) => {
+  const profile = join(root, ".profile");
+  expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(profile);
+  const pid = async () => JSON.parse(await readFile(join(profile, "running.json"), "utf8")).pid;
+  const first = await pid();
+  await prompt().fill("Keep this draft");
+  const retry = join(root, "retry");
+  await app.evaluate(({ dialog }, retry) => {
+    const fs = process.getBuiltinModule("fs");
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const options = args.at(-1) as Electron.MessageBoxOptions;
+      fs.writeFileSync(retry, JSON.stringify(options.buttons));
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  }, retry);
+  process.kill(first, "SIGKILL");
+  await expect.poll(async () => await pid().catch(() => first)).not.toBe(first);
+  const second = await pid();
+  process.kill(second, "SIGKILL");
+  await expect.poll(() => existsSync(retry)).toBe(true);
+  expect(JSON.parse(await readFile(retry, "utf8"))).toEqual(["Retry", "Quit Tuki"]);
+  await expect.poll(async () => await pid().catch(() => second)).not.toBe(second);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.tuki.projects().then(
+          () => true,
+          () => false,
+        ),
+      ),
+    )
+    .toBe(true);
+  await expect(prompt()).toHaveValue("Keep this draft");
+  await send("Once after reconnect");
+  await expect(page.getByText("Received: Once after reconnect", { exact: true })).toBeVisible();
+  await expect(page.locator(".message.user .bubble")).toHaveText(["Once after reconnect"]);
+});
+
+for (const fails of [false, true]) {
+  test(`quit during a server restart that ${fails ? "fails" : "succeeds"}`, async ({
+    desktop: { app, root, closeApp },
+  }) => {
+    const descriptor = join(root, ".profile", "running.json");
+    const { pid } = JSON.parse(await readFile(descriptor, "utf8"));
+    const dialogShown = join(root, "startup-error");
+    const replacement = join(root, "restart-result");
+    expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(join(root, ".profile"));
+    await app.evaluate(
+      async ({ app, dialog }, { pid, fails, dialogShown, replacement }) => {
+        const fs = process.getBuiltinModule("fs");
+        dialog.showErrorBox = () => fs.writeFileSync(dialogShown, "shown");
+        if (fails) process.env.TUKI_SERVER_BIN = dialogShown + ".missing";
+        // Check the actual replacement process. A cached source path would
+        // otherwise make both tests exercise a successful restart.
+        const cp = process.getBuiltinModule("child_process");
+        cp.spawn = new Proxy(cp.spawn, {
+          apply(spawn, self, args: Parameters<typeof cp.spawn>) {
+            const child = Reflect.apply(spawn, self, args);
+            if (Array.isArray(args[1]) && args[1].includes("--exit-on-stdin-eof")) {
+              child.once("spawn", () => fs.writeFileSync(replacement, "started"));
+              child.once("error", (error: NodeJS.ErrnoException) =>
+                fs.writeFileSync(replacement, error.code ?? error.message),
+              );
+            }
+            return child;
+          },
+        });
+        // Hold the replacement's profile lookup until the first quit request.
+        const read = fs.promises.readFile;
+        await new Promise<void>((restarting) => {
+          fs.promises.readFile = new Proxy(read, {
+            async apply(target, self, args: Parameters<typeof read>) {
+              if (String(args[0]).endsWith("running.json")) {
+                fs.promises.readFile = read;
+                restarting();
+                await new Promise((resume) => app.once("will-quit", resume));
+              }
+              return Reflect.apply(target, self, args);
+            },
+          });
+          process.kill(pid, "SIGKILL");
+        });
+      },
+      { pid, fails, dialogShown, replacement },
+    );
+    await closeApp();
+    expect(await readFile(replacement, "utf8")).toBe(fails ? "ENOENT" : "started");
+    expect(existsSync(dialogShown), "Unexpected startup dialog during quit").toBe(false);
+    if (!fails) expect(existsSync(descriptor), "Replacement server still running").toBe(false);
+  });
+}
+
+for (const automatic of [true, false]) {
+  test(
+    "relaunch after closing a running turn " +
+      (automatic ? "continues automatically" : "offers manual resume"),
+    async ({ desktop: { page, button, send, relaunch } }) => {
+      if (!automatic) {
+        await page.keyboard.press("Control+Comma");
+        await page.locator("#auto-resume").click();
+        await expect(page.locator("#auto-resume")).not.toBeChecked();
+        await page.keyboard.press("Escape");
+      }
+      await send("approval");
+      await expect(button("Allow once")).toBeVisible();
+      page = await relaunch();
+      const resume = button("Resume interrupted turn");
+      if (!automatic) {
+        await expect(resume).toBeEnabled();
+        await expect(page.locator(".message.user")).toHaveCount(1);
+        await resume.click();
+      }
+      await expect(page.locator(".message.agent").last()).toContainText(
+        "Received: The previous turn was interrupted.",
+      );
+      await expect(page.getByText("Tuki requested a continuation")).toBeVisible();
+      await expect(resume).toHaveCount(0);
+      await expect(button("Allow once")).toHaveCount(0);
+      await expect(page.locator(".message.user")).toHaveCount(2);
+    },
+  );
+}

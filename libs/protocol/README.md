@@ -1,0 +1,54 @@
+# Tuki protocol
+
+The Rust crate `tuki-protocol` defines the messages shared by the Tuki server and its clients. It exports TypeScript types through `@tuki/protocol` and shared profile names and versions through `@tuki/protocol/constants`.
+
+## Where it fits
+
+- **Depends on:** nothing inside Tuki.
+- **Used by:** [Server](../../apps/server/README.md) and [CLI](../../apps/cli/README.md) as a Rust crate, and [client](../client/README.md), [desktop](../../apps/desktop/README.md), [web](../../apps/web/README.md) and [mobile](../../apps/mobile/README.md) through the generated bindings.
+
+## Common tasks
+
+Run these from the repository root.
+
+| Command | What it does |
+| --- | --- |
+| `moon run protocol:gen` | Regenerates the TypeScript types and constants from Rust |
+| `moon run protocol:check-bindings` | Regenerates and fails if the committed bindings differ |
+| `moon run protocol:test` | Runs the crate's tests, excluding the export |
+| `moon run protocol:lint` | Runs Clippy with warnings denied |
+| `moon run protocol:format` | Checks `rustfmt` |
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/lib.rs` | Client and server messages, the private launcher descriptor, profile directory names, protocol versions and the agent and browser types |
+| `src/workspace/boards.rs` | On-demand drawing reads and revision-checked saves. Viewer actions manage grants. Peer actions only request, read, save or leave a board on the original server. |
+| `src/workspace.rs`, `src/workspace/` | Named workspace commands for thread organization, projects, GitHub, workflows, phone access, push registration, transcript paging and on-demand activity timelines controlled by the shared Thread profiler setting |
+| `src/workspace/viewer.rs` | Viewer credentials, selection, phone pairing and workspace patches |
+| `bindings/` | Generated TypeScript. Never edit it by hand. |
+
+## Rules and pitfalls
+
+- Define file queries, Git actions and terminal commands in [commands.rs](src/workspace/commands.rs). Use the generated types in viewers and exercise malformed payloads through the server socket.
+
+- The server derives each viewer's role from its credentials. Paired devices negotiate `PHONE_PROTOCOL_VERSION` on a separate listener. Only the owner can issue a `pairWorkspace` invitation. A regular `pair` invitation always grants companion access. Test both [companion](../../apps/server/tests/integration/pairing/phones.test.ts) and [workspace](../../apps/server/tests/integration/pairing/phones-workspace.test.ts) connections.
+- Linked hosts negotiate `HOST_PROTOCOL_VERSION` and can run different releases. Raise it when a change to `HostRequest`, `HostReply` or a list would confuse the other side. A new optional field needs no change. `HostThread` names every field that another host may see.
+- A browser cookie can change in another tab. Compare the device ID and capabilities in the first `remoteAccess` snapshot on reconnect before resending a draft. Never accept grants from a handshake or infer them from screen size.
+- A missing section keeps the previous value. A null thread removes it. Changed row indices refer to the new history window. Check the [server patches](../../apps/server/src/runtime/viewers/snapshots.rs) against [reconnect](../client/src/transport/transport.test.ts) and [phone history](../../apps/server/tests/integration/pairing/phone-history.test.ts) when changing the envelope.
+- Keep `PROFILE_VENDOR` and `PROFILE_NAME` stable across launchers. Changing either can open a second, empty profile.
+- Change a message by adding to it. Renaming or retyping a field breaks clients that have not updated. Bump `PROTOCOL_VERSION` for a breaking change.
+- [Project tasks](src/workspace/viewer.rs) use two revisions. A viewer update invalidates an open graph, while each edit must carry the revision from the last project read. Keep task titles, links and host measurements out of sidebar updates. Verify stale writes and caller scope in the [delegation tests](../../apps/server/tests/integration/agents/delegation.test.ts).
+- Only a single-turn `ThreadProfile` reply may include `toolTitles`, keyed by decimal transcript position. Clients can fall back to the activity category when a title is missing. Keep this display data out of the `ProfileTurn` and `ProfileSpan` records used for storage and backup.
+- After any change here, run `moon run protocol:gen` and commit the regenerated bindings with the Rust source. CI fails on stale bindings.
+- Use named, generated commands. Distinguish omitted, cleared and replaced fields, request an explicit target state for shared flags, and give deletion its own command. See [Shared state](../../AGENTS.md#shared-state).
+- [Workspace replies and terminal events](src/workspace/commands.rs) use the same generated contract as their requests. A handwritten client union could silently diverge from a JSON response. Preserve the flat page tag, omitted optional fields and untagged terminal events. Run `moon run protocol:test server:integration-workspace` and inspect the generated types.
+- After changing a command, search for old senders in both clients, fixtures, stories and tests.
+- Permission details can include tool output and locations even when input is missing. Preserve `hasInput` from the merged tool call. An absent flag means the host cannot confirm the input. The [watch integration tests](../../apps/mobile/tests/integration/watch.test.ts) cover both an actual request and output that looks like one.
+- A quota failure can arrive before the ACP v2 receipt or in an idle update after it. Only the first confirms rejection. Keep the optional reset time in Unix milliseconds and exclude provider error payloads.
+
+## Related docs
+
+- [Architecture and storage](../../DEVELOPMENT.md#architecture-and-storage)
+- [Before merging](../../AGENTS.md#before-merging)

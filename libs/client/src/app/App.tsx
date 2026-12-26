@@ -1,0 +1,913 @@
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { preparing } from "../model/state";
+import {
+  ArrowLeft,
+  Ellipsis,
+  Files,
+  FolderPlus,
+  GitBranch,
+  GitFork,
+  Globe,
+  MessagesSquare,
+  Monitor,
+  PanelRightClose,
+  PanelRightOpen,
+  Play,
+  Pencil,
+  Plus,
+  Search,
+  Settings2,
+  X,
+} from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { FilePicker } from "../FilePicker";
+import { browser } from "../browser/client";
+import { WorkspacePanel } from "../workspace";
+import { GithubApproval } from "../workspace/GithubApproval";
+import { PreferencesPage, usePreferences } from "../preferences";
+import { useAppearance } from "../preferences/appearance";
+import { phraseSlot, pressPhrase } from "../chat/phraseKeys";
+import { Breadcrumbs, useNavigation } from "./Navigation";
+import { useProjectDialogs, useSessionDialog } from "./dialogs";
+import { useWorkspaceShortcuts } from "./shortcuts";
+import { useButtonTooltips } from "./useButtonTooltips";
+import { usePreloadModels } from "../chat/modelPreviews";
+import { useAgents } from "../agents/agents";
+import { ThreadAccount } from "../agents/ThreadAccount";
+import { preview } from "../chat/MessageActions";
+import { basename, threadMarkdown } from "../chat/history";
+import { primaryRoot, useFolder } from "../chat/state";
+import { FolderDialog } from "../projects/FolderDialog";
+import { ProjectDialog } from "../projects/ProjectDialog";
+import { busy, useChats, useChatActions } from "../chat/store";
+import { Sidebar } from "./Sidebar";
+import { workspaceCommands } from "./commands";
+import { Palette } from "./Palette";
+import { SessionDialogs } from "./SessionDialogs";
+import { ThreadDialog, type Selection } from "./ThreadDialog";
+import { IconButton } from "./IconButton";
+import {
+  type Side,
+  toolIcons,
+  PanelTabs,
+  SideMenu,
+  SideChatActions,
+  ThreadDetails,
+  useSidePanel,
+} from "./SidePanel";
+import { Timeline, type TranscriptJump } from "../chat/Timeline";
+import { Chat, Terminals } from "./WorkArea";
+import { focusPrompt } from "./focusPrompt";
+import { pressDictation } from "../chat/dictationKey";
+import { Worktrees } from "../projects/Worktrees";
+import { ProjectActions, type ActionTab } from "../projects/ProjectActions";
+import { ContextsPanel } from "../contexts/ContextsPanel";
+import { RemoteThread } from "../host/RemoteThread";
+import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
+import { useHost } from "../host/host";
+
+const Home = lazy(async () => ({ default: (await import("./Home")).Home }));
+const ProjectActivity = lazy(async () => ({
+  default: (await import("./ProjectActivity")).ProjectActivity,
+}));
+const BrowserPanel = lazy(async () => ({
+  default: (await import("../browser/BrowserPanel")).BrowserPanel,
+}));
+const Workflows = lazy(async () => ({
+  default: (await import("../automation/workflows/Workflows")).Workflows,
+}));
+const Schedules = lazy(async () => ({
+  default: (await import("../automation/schedules/Schedules")).Schedules,
+}));
+
+function subscribeLayout(update: () => void) {
+  window.addEventListener("resize", update);
+  return () => window.removeEventListener("resize", update);
+}
+
+function layoutSize() {
+  return window.innerWidth <= 680 ? "compact" : window.innerWidth < 1100 ? "narrow" : "wide";
+}
+
+export function App() {
+  // The portal stays mounted on the signed-in host even when its pane is detached.
+  const [terminalHost] = useState(() => document.createElement("div"));
+  const [panel, setPanel] = useState<ShellPanel>();
+  return (
+    <>
+      <HostSwitcher>
+        <Workspace terminalHost={terminalHost} showTerminal={setPanel} />
+      </HostSwitcher>
+      <Terminals
+        host={terminalHost}
+        workspace={panel?.workspace ?? ""}
+        terminal={!!panel}
+        action={panel?.action}
+        toggleTerminal={() => panel?.close()}
+      />
+    </>
+  );
+}
+
+type ShellPanel = { workspace: string; action?: ActionTab; close: () => void };
+
+function Workspace({
+  terminalHost,
+  showTerminal,
+}: {
+  terminalHost: HTMLElement;
+  showTerminal: (panel?: ShellPanel) => void;
+}) {
+  const host = useHost();
+  const {
+    addProject,
+    chooseProject,
+    attachImages,
+    continueThread,
+    disconnect,
+    dismissError,
+    forkThread,
+    listSessions,
+    newScratch,
+    onNavigate,
+    returnToParent,
+    selectMessage,
+    setDraft,
+    stop,
+    subthread,
+    withHistory,
+  } = useChatActions();
+  const { manageHost, terminal: canOpenTerminal } = host.platform.capabilities;
+  const selected = useChats((s) => s.selected);
+  const error = useChats((s) => s.error);
+  const disconnected = useChats((s) => s.disconnected);
+  const thread = useChats((s) => s.threads[selected]);
+  const chat = useChats((s) => s.chats[selected]);
+  const parent = useChats((s) => s.threads[thread?.parentId ?? ""]);
+  useAppearance();
+  useButtonTooltips();
+  usePreloadModels(thread?.id, thread?.workspace);
+  const folder = useFolder(thread?.workspace);
+  const scratch = folder?.kind === "scratch";
+  const primary = useChats((s) => primaryRoot(s.projectFolders, thread?.workspace ?? ""));
+  const projectTitle = usePreferences((s) => s.projectTitles[primary]) ?? folder?.name;
+  const agents = useAgents((state) => state.all).filter((a) => a.enabled);
+  const navigation = useNavigation(selected, !!manageHost);
+  const { page, setPage, view, heading, showProjects, setShowProjects, showChat, navigate } =
+    navigation;
+  const size = useSyncExternalStore(subscribeLayout, layoutSize);
+  const compact = size === "compact";
+  const panel = useSidePanel(selected, compact && !!host.id);
+  const { open: setSide, watching } = panel;
+  const side = view ? undefined : panel.active;
+  function returnToChat() {
+    // A panel saved at full width can cover the conversation when Home closes.
+    if (view?.id === "home" && compact && panel.active) setSide(undefined);
+    showChat();
+  }
+  const sidebarButton = useRef<HTMLButtonElement>(null);
+  const sidebarLabel = side ? "Close thread sidebar" : "Open thread sidebar";
+  const wasDetails = useRef(false);
+  useLayoutEffect(() => {
+    if (!side && wasDetails.current) sidebarButton.current?.focus();
+    wasDetails.current = side === "details" || side === "timeline";
+  }, [side]);
+  const sideThread = watching ? panel.threads[watching] : undefined;
+  const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
+  const [attachTo, setAttachTo] = useState<string>();
+  const [fileRequest, setFileRequest] = useState<{ root: string; path: string; key: number }>();
+  // A link is only an initial selection. Reopening Files must restore the last active tab.
+  if (fileRequest && (side !== "files" || fileRequest.root !== thread?.workspace))
+    setFileRequest(undefined);
+  const [jump, setJump] = useState<TranscriptJump>();
+  const clearJump = useCallback(() => setJump(undefined), []);
+  const session = useSessionDialog(thread);
+  const { setDialog } = session;
+  const {
+    projectDialog,
+    setProjectDialog,
+    worktrees,
+    setWorktrees,
+    projectActions,
+    setProjectActions,
+    setSetupFor,
+  } = useProjectDialogs(thread);
+  const [actionTab, setActionTab] = useState<ActionTab>();
+
+  const [finding, setFinding] = useState<string>();
+  const [sidebar, setSidebar] = useState(true);
+  const openBeside = useCallback(
+    (id: string) => {
+      showChat();
+      setSide(id);
+    },
+    [showChat, setSide],
+  );
+  const terminal = side === "terminal";
+  useLayoutEffect(() => {
+    if (host.id || !canOpenTerminal || !terminal || !thread) return;
+    showTerminal({
+      workspace: thread.workspace,
+      action: actionTab,
+      close: () => {
+        focusPrompt();
+        setSide(undefined);
+      },
+    });
+    return () => showTerminal();
+  }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, setSide, showTerminal]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [palette, setPalette] = useState<"commands" | "open" | "attach">();
+  const showCommands = useCallback(() => setPalette("commands"), []);
+  const [selection, setSelection] = useState<Selection>();
+  const [remoteThread, setRemoteThread] = useState<string>();
+  const execution = useChats(
+    (s) => s.hosts?.execution && [...s.hosts.linked.values()].some((row) => row.control),
+  );
+  const canCreate = !!thread && !thread.archived && !thread.sideChat;
+  const canDispatch = manageHost && canCreate && !host.id && !scratch && folder?.id && execution;
+  const jumpToEntry = useCallback(
+    (target: TranscriptJump) => {
+      setFinding(undefined);
+      setJump(target);
+      if (compact) setSide(undefined, target.threadId);
+    },
+    [compact, setSide],
+  );
+  // A linked alert can point to the current thread. No selection change
+  // will arrive to uncover the conversation behind a compact panel.
+  useEffect(() => {
+    if (!host.id || !compact) return;
+    return onNavigate((id) => {
+      if (!id) return;
+      showChat();
+      setSide(undefined, id);
+    });
+  }, [host, compact, onNavigate, showChat, setSide]);
+  const narrow = size !== "wide";
+  const showSidebar = compact ? showProjects && !side : sidebar && !(side && narrow);
+  const layout = useDefaultLayout({
+    id: "desk",
+    panelIds: [...(showSidebar ? ["navigation"] : []), "center", ...(side ? ["tools"] : [])],
+    onlySaveAfterUserInteractions: true,
+  });
+  useEffect(
+    () => (manageHost ? browser.onShow(() => setSide("browser")) : undefined),
+    [manageHost, setSide],
+  );
+  useEffect(() => {
+    setFinding(undefined);
+  }, [selected, watching, disconnected]);
+  useEffect(() => setRemoteThread(undefined), [selected, disconnected, canDispatch]);
+  useEffect(() => {
+    setShowProjects(false);
+  }, [selected, thread?.workspace, setShowProjects]);
+  function find(id = selected) {
+    withHistory(id, () => {
+      setFinding(id);
+      document.querySelector<HTMLInputElement>(".thread-find input")?.select();
+    });
+  }
+  const closeSearch = useCallback(() => {
+    setFinding(undefined);
+    focusPrompt(finding === watching);
+  }, [finding, watching]);
+  const onFile = useCallback(
+    (file?: string, owner?: string) => {
+      if (!file) {
+        setAttachTo(owner);
+        setPalette("attach");
+        return;
+      }
+      const root = thread?.workspace;
+      if (!root) return;
+      setSide("files");
+      setFileRequest((prev) => ({ root, path: file, key: (prev?.key ?? 0) + 1 }));
+    },
+    [setSide, thread?.workspace],
+  );
+  const onSideFile = useCallback((file?: string) => onFile(file, side), [onFile, side]);
+  const openProject = useCallback(() => {
+    const choose = host.platform.chooseFolder;
+    if (!choose) return setProjectDialog("open");
+    void chooseProject(choose);
+  }, [host, chooseProject, setProjectDialog]);
+  const createProject = useCallback(() => setProjectDialog({}), []);
+  const closeProjects = useCallback(() => setShowProjects(false), []);
+  const toggleTerminal = () => {
+    if (terminal) focusPrompt();
+    toggle("terminal");
+  };
+  const toggleSidebar = () => {
+    if (compact) {
+      setSide(undefined);
+      setShowProjects(!showProjects);
+    } else if (side && narrow) {
+      setSide(undefined);
+      setSidebar(true);
+    } else setSidebar(!sidebar);
+  };
+  const toggle = (which: Side) => {
+    setSide(side === which ? undefined : which);
+  };
+  const openTab = () => void browser.open().catch(host.report);
+  const start = () => newScratch();
+  const { markMain, markSide } = useWorkspaceShortcuts(
+    !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
+    (event, lastChat) => {
+      const mod = event.ctrlKey || event.metaKey;
+      const phrase = phraseSlot(event);
+      const inSide = !!(event.target as HTMLElement).closest(".side-view");
+      const focused = inSide ? sideChat : chat;
+      const owner = inSide ? watching : selected;
+      if (
+        terminal &&
+        (event.target as HTMLElement).closest(".ws-terminal") &&
+        event.code !== "Backquote"
+      )
+        return;
+      if (manageHost && mod && event.code === "Comma") navigate("settings");
+      else if (manageHost && mod && event.code === "KeyU") navigate("usage");
+      else if (page) return;
+      else if (event.key === "Escape" && compact && showProjects) setShowProjects(false);
+      else if (mod && event.code === "KeyK") showCommands();
+      else if (mod && !event.shiftKey && event.code === "KeyB") toggleSidebar();
+      else if (mod && !event.shiftKey && event.code === "KeyN") start();
+      else if (view && event.key === "Escape") returnToChat();
+      else if (view) return;
+      else if (
+        mod &&
+        event.code === "KeyF" &&
+        focused?.entries.length &&
+        owner &&
+        !(event.target as HTMLElement).closest(".tuki-browser,.ws-panel")
+      )
+        find(owner);
+      else if (event.key === "Escape" && finding) closeSearch();
+      else if (event.key === "Escape" && (side === "details" || side === "timeline") && inSide)
+        setSide(undefined);
+      else if (mod && event.code === "KeyP") setPalette("open");
+      else if (mod && event.shiftKey && event.code === "KeyN") {
+        if (canCreate) void panel.create();
+      } else if (manageHost && mod && event.code === "KeyT") openTab();
+      else if (manageHost && mod && event.code === "KeyO") openProject();
+      else if (canOpenTerminal && mod && event.code === "Backquote") toggleTerminal();
+      else if (mod && event.shiftKey && event.code === "KeyE") toggle("files");
+      else if (!scratch && mod && event.shiftKey && event.code === "KeyG") toggle("changes");
+      else if (manageHost && mod && event.shiftKey && event.code === "KeyB") toggle("browser");
+      else if (phrase) {
+        if (!pressPhrase(lastChat, phrase)) return;
+      } else if (mod && event.code === "KeyJ") focusPrompt(inSide && !!watching);
+      else if (mod && event.shiftKey && event.code === "KeyD") {
+        if (!pressDictation(lastChat)) return;
+      } else if (
+        event.key === "Escape" &&
+        owner &&
+        focused &&
+        !focused.applyingModel &&
+        busy(focused) &&
+        !(event.target as HTMLElement).closest(".tuki-browser,.ws-panel")
+      )
+        stop(owner);
+      else return;
+      event.preventDefault();
+    },
+  );
+  if (!thread || !chat) return <p className="empty-hint">{error || "Opening Tuki…"}</p>;
+  function referenceFile(path: string, id = selected) {
+    const target = panel.threads[id];
+    if (!target) return;
+    const draft = target.draft.replace(/(^|\s)@$/, "$1");
+    const space = draft && !/\s$/.test(draft) ? " " : "";
+    setDraft(id, draft + space + "@" + JSON.stringify(path) + " ");
+    focusPrompt(id === watching);
+  }
+  function exportChat() {
+    if (thread)
+      withHistory(thread.id, (history) => {
+        void host.platform
+          .exportThread(threadMarkdown(thread, history.entries, host.agents.getState().all))
+          .catch(host.report);
+      });
+  }
+  const providerEnabled = agents.some((a) => a.id === thread.provider);
+  const targets = chat.entries.some((e) => e.type === "user")
+    ? agents.filter((a) => a.id !== thread.provider)
+    : [];
+  const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
+  const errorStrip = error && (
+    <div className="error-strip" role="alert">
+      {error}
+      <IconButton title="Dismiss" icon={X} run={dismissError} />
+    </div>
+  );
+  const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
+  return (
+    <>
+      {page && (
+        <PreferencesPage
+          page={page}
+          onPage={setPage}
+          onClose={() => setPage(undefined)}
+          returnTo={view?.title}
+          onChat={showChat}
+        />
+      )}
+      <div className="desk" data-compact={compact} hidden={!!page && page !== "usage"}>
+        <Group id="desk" {...layout}>
+          {showSidebar && (
+            <Panel
+              id="navigation"
+              minSize="190px"
+              maxSize="355px"
+              defaultSize="249px"
+              groupResizeBehavior="preserve-pixel-size"
+            >
+              <Sidebar
+                view={view?.id === "activity" ? undefined : view?.id}
+                onActivity={manageHost ? navigation.openActivity : undefined}
+                onChat={showChat}
+                onClose={compact ? closeProjects : undefined}
+                onOpenProject={openProject}
+                onNewProject={manageHost ? createProject : undefined}
+                onOpenBeside={openBeside}
+                onSearch={showCommands}
+                onPage={navigate}
+                onEdit={setSelection}
+              />
+            </Panel>
+          )}
+          {showSidebar && <Separator className="split" />}
+          <Panel id="center" minSize="340px">
+            {view && (
+              <main className="workspace-view" key={view.id}>
+                <header className="topbar">
+                  <IconButton icon={toolIcons.sidebar} title="Toggle sidebar" run={toggleSidebar} />
+                  <h1 tabIndex={-1} ref={heading}>
+                    {view.title}
+                  </h1>
+                  {view.id === "home" && <HostPicker />}
+                  <button className="text-action" onClick={returnToChat}>
+                    <ArrowLeft /> Back to chat
+                  </button>
+                </header>
+                {view.id === "home" ? (
+                  <>
+                    {errorStrip}
+                    <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
+                      <Home onChat={returnToChat} />
+                    </Suspense>
+                  </>
+                ) : view.id === "activity" ? (
+                  <Suspense fallback={<p>Opening project activity…</p>}>
+                    <ProjectActivity
+                      key={JSON.stringify([selected, thread.workspace])}
+                      threadId={selected}
+                      root={thread.workspace}
+                      onChat={showChat}
+                    />
+                  </Suspense>
+                ) : view.id === "contexts" ? (
+                  <ContextsPanel
+                    key={JSON.stringify([
+                      selected,
+                      thread.provider,
+                      thread.workspace,
+                      thread.handoffPosition,
+                    ])}
+                    thread={thread}
+                    onDraft={() => {
+                      showChat();
+                      focusPrompt();
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="prefs prefs-scroll"
+                    role="region"
+                    aria-label={view.title}
+                    tabIndex={0}
+                  >
+                    <div className="prefs-body">
+                      <Suspense fallback={<p>Opening {view.title}…</p>}>
+                        {view.id === "workflows" ? (
+                          <Workflows onClose={showChat} />
+                        ) : (
+                          <Schedules onClose={showChat} />
+                        )}
+                      </Suspense>
+                    </div>
+                  </div>
+                )}
+              </main>
+            )}
+            <div
+              className="center"
+              data-host={host.id}
+              hidden={!!view}
+              onFocusCapture={markMain}
+              onPointerDownCapture={markMain}
+            >
+              <header className="topbar">
+                <IconButton icon={toolIcons.sidebar} title="Toggle sidebar" run={toggleSidebar} />
+                {view?.id !== "home" && <HostPicker />}
+                <Breadcrumbs thread={thread} project={projectTitle ?? basename(thread.workspace)} />
+                <ThreadAccount provider={thread.provider} />
+                <Menu.Root modal={false}>
+                  <Menu.Trigger className="icon" aria-label="Thread menu">
+                    <Ellipsis />
+                  </Menu.Trigger>
+                  <Menu.Portal>
+                    <Menu.Content className="popup" sideOffset={6} align="start">
+                      {compact && !!chat.entries.length && (
+                        <Menu.Item onSelect={() => find()}>
+                          <Search />
+                          Find in thread
+                        </Menu.Item>
+                      )}
+                      <Menu.Item onSelect={() => setSelection({ type: "rename", thread })}>
+                        <Pencil />
+                        Rename thread
+                      </Menu.Item>
+                      {canCreate && (
+                        <Menu.Item onSelect={() => void panel.create()}>
+                          <MessagesSquare />
+                          New side chat
+                        </Menu.Item>
+                      )}
+                      <Menu.Item onSelect={() => subthread(thread)}>
+                        <Plus />
+                        New subthread
+                      </Menu.Item>
+                      {canDispatch && (
+                        <Menu.Item onSelect={() => setRemoteThread(selected)}>
+                          <Monitor />
+                          New remote thread
+                        </Menu.Item>
+                      )}
+                      {manageHost && scratch && canCreate && (
+                        <Menu.Item
+                          disabled={busy(chat)}
+                          onSelect={() => setProjectDialog({ threadId: selected })}
+                        >
+                          <FolderPlus />
+                          Turn into project
+                        </Menu.Item>
+                      )}
+                      <Menu.Separator />
+                      {manageHost && canCreate && !scratch && (
+                        <Menu.Item onSelect={() => setWorktrees(true)}>
+                          <GitBranch />
+                          Git worktrees
+                        </Menu.Item>
+                      )}
+                      {parent && (
+                        <Menu.Item
+                          disabled={busy(chat) || !chat.entries.some((e) => e.type === "agent")}
+                          onSelect={() => void returnToParent(parent.id, thread.id)}
+                        >
+                          <GitFork />
+                          Copy last answer to parent draft
+                        </Menu.Item>
+                      )}
+                      {manageHost && chat.cursors?.some((c) => c.fork || c.rewind) && (
+                        <Menu.Item
+                          disabled={busy(chat)}
+                          onSelect={() => setDialog({ kind: "checkpoints", thread })}
+                        >
+                          <GitFork />
+                          Conversation checkpoints
+                        </Menu.Item>
+                      )}
+                      {manageHost && thread.canFork && (
+                        <Menu.Item disabled={busy(chat)} onSelect={() => forkThread(thread)}>
+                          <GitFork />
+                          Fork agent session
+                        </Menu.Item>
+                      )}
+                      {manageHost && thread.canList && (
+                        <Menu.Item
+                          disabled={chat.status !== "ready"}
+                          onSelect={() => listSessions(selected)}
+                        >
+                          <Files />
+                          Browse agent sessions
+                        </Menu.Item>
+                      )}
+                      {canCreate && (
+                        <>
+                          <Menu.Separator />
+                          {targets.map((a) => (
+                            <Menu.Item key={a.id} onSelect={() => continueThread(thread, a.id)}>
+                              <GitFork />
+                              Continue with {a.name}
+                            </Menu.Item>
+                          ))}
+                          <Menu.Item onSelect={() => continueThread(thread)}>
+                            <GitFork />
+                            Continue in new thread
+                          </Menu.Item>
+                        </>
+                      )}
+                      {manageHost &&
+                        (!thread.pendingSession || (thread.setup && chat.status === "idle")) && (
+                          <Menu.Item
+                            disabled={
+                              (!providerEnabled && !thread.setup) ||
+                              (chat.status !== "idle" && !preparing(chat))
+                            }
+                            onSelect={() => setDialog({ kind: "setup", thread })}
+                          >
+                            <Settings2 />
+                            Session setup
+                          </Menu.Item>
+                        )}
+                      {manageHost && (
+                        <Menu.Item
+                          disabled={!providerEnabled}
+                          onSelect={() => setDialog({ kind: "account", thread })}
+                        >
+                          <Settings2 />
+                          Agent account
+                        </Menu.Item>
+                      )}
+                      <Menu.Separator />
+                      <Menu.Item onSelect={exportChat}>
+                        <toolIcons.export />
+                        Export Markdown
+                      </Menu.Item>
+                      {manageHost && (
+                        <Menu.Item
+                          disabled={busy(chat) || !thread.sessionId}
+                          onSelect={() => disconnect(selected)}
+                        >
+                          Disconnect agent
+                        </Menu.Item>
+                      )}
+                    </Menu.Content>
+                  </Menu.Portal>
+                </Menu.Root>
+                <div className="spacer" />
+                <SideMenu
+                  panel={panel}
+                  mode="tools"
+                  onActions={canRunActions ? showActions : undefined}
+                />
+                <div className="quick-tools">
+                  {canCreate && <SideMenu panel={panel} />}
+                  {canRunActions && (
+                    <IconButton title="Project actions" icon={Play} run={showActions} />
+                  )}
+
+                  <IconButton
+                    title="Files"
+                    icon={toolIcons.files}
+                    active={side === "files"}
+                    run={() => toggle("files")}
+                  />
+                  {!scratch && (
+                    <IconButton
+                      title="Changes"
+                      icon={toolIcons.changes}
+                      active={side === "changes"}
+                      run={() => toggle("changes")}
+                    />
+                  )}
+                  {canOpenTerminal && (
+                    <IconButton
+                      title="Terminal"
+                      icon={toolIcons.terminal}
+                      active={terminal}
+                      run={toggleTerminal}
+                    />
+                  )}
+                  {manageHost && (
+                    <IconButton
+                      title="Browser"
+                      icon={Globe}
+                      active={side === "browser"}
+                      run={() => toggle("browser")}
+                    />
+                  )}
+                </div>
+                <button
+                  className="icon thread-sidebar-toggle"
+                  ref={sidebarButton}
+                  aria-controls={side ? "tools" : undefined}
+                  aria-expanded={!!side}
+                  aria-label={sidebarLabel}
+                  title={sidebarLabel}
+                  onClick={() => setSide(side ? undefined : "details")}
+                >
+                  {side ? <PanelRightClose /> : <PanelRightOpen />}
+                </button>
+              </header>
+              {errorStrip}
+              {manageHost && chat?.githubRequest && (
+                <GithubApproval
+                  key={chat.githubRequest.requestId}
+                  threadId={selected}
+                  request={chat.githubRequest}
+                />
+              )}
+              {manageHost && thread.worktreeProposal && canCreate && !scratch && (
+                <div className="error-strip">
+                  Review the isolated checkout before sending this draft.
+                  <button className="soft-btn" onClick={() => setWorktrees(true)}>
+                    Choose worktree
+                  </button>
+                </div>
+              )}
+              <Chat
+                visible={!page && !view && !(compact && (showSidebar || side))}
+                key={selected}
+                onAgents={() => setPage("agents")}
+                onSideChat={canCreate ? panel.create : undefined}
+                jump={jump}
+                onJumped={clearJump}
+                closeSearch={finding === selected ? closeSearch : undefined}
+                thread={thread}
+                chat={chat}
+                onFile={onFile}
+              />
+            </div>
+          </Panel>
+          {side && <Separator className="split" />}
+          {side && (
+            <Panel id="tools" minSize="310px" defaultSize="42%">
+              <div className="side-view" onFocusCapture={markSide} onPointerDownCapture={markSide}>
+                <PanelTabs panel={panel} />
+                {side === "details" ? (
+                  <ThreadDetails key={selected} panel={panel} />
+                ) : side === "timeline" ? (
+                  <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
+                ) : side === "browser" ? (
+                  !page &&
+                  !palette &&
+                  !worktrees &&
+                  !projectActions &&
+                  !projectDialog &&
+                  !selection && (
+                    <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
+                      <BrowserPanel
+                        key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
+                        attachments={chat.images}
+                        onCapture={(...images) => attachImages(thread, images)}
+                        onClose={() => setSide(undefined)}
+                      />
+                    </Suspense>
+                  )
+                ) : terminal ? (
+                  <div
+                    className="terminal-host"
+                    ref={(node) => {
+                      if (node && terminalHost.parentNode !== node) node.append(terminalHost);
+                    }}
+                  />
+                ) : side === "files" || side === "changes" ? (
+                  <WorkspacePanel
+                    key={fileRequest?.key}
+                    root={thread.workspace}
+                    tab={side}
+                    initialPath={fileRequest?.path}
+                    onPreview={(html, title) => preview(host, html, title)}
+                    onAttach={referenceFile}
+                  />
+                ) : sideThread && sideChat ? (
+                  <>
+                    <SideChatActions thread={sideThread} selected={selected} />
+                    <Chat
+                      visible={!page}
+                      key={side}
+                      secondary
+                      thread={sideThread}
+                      chat={sideChat}
+                      onAgents={() => setPage("agents")}
+                      closeSearch={finding === side ? closeSearch : undefined}
+                      onFile={onSideFile}
+                    />
+                  </>
+                ) : (
+                  <p className="empty-hint">Opening chat...</p>
+                )}
+              </div>
+            </Panel>
+          )}
+        </Group>
+      </div>
+      {worktrees && canCreate && !scratch && (
+        <Worktrees
+          key={thread.id}
+          thread={thread}
+          created={(id) => setSetupFor({ id, previous: thread.workspace })}
+          cleanup={setProjectActions}
+          close={() => setWorktrees(false)}
+        />
+      )}
+      {projectActions && projectActions.threadId === selected && canRunActions && (
+        <ProjectActions
+          context={projectActions}
+          close={() => setProjectActions(undefined)}
+          started={(tab) => {
+            setWorktrees(false);
+            setActionTab(tab);
+            setSide("terminal");
+          }}
+        />
+      )}
+      <SessionDialogs
+        session={session}
+        thread={thread}
+        chat={chat}
+        providerEnabled={providerEnabled}
+      />
+      {remoteThread && remoteThread === selected && canDispatch && (
+        <RemoteThread thread={thread} close={() => setRemoteThread(undefined)} />
+      )}
+      {selection && <ThreadDialog selection={selection} close={() => setSelection(undefined)} />}
+      {projectDialog === "open" ? (
+        <FolderDialog
+          title="Open project"
+          submit={addProject}
+          close={() => setProjectDialog(undefined)}
+        />
+      ) : (
+        projectDialog && (
+          <ProjectDialog
+            threadId={projectDialog.threadId}
+            close={() => setProjectDialog(undefined)}
+          />
+        )
+      )}
+      {palette === "commands" && (
+        <Palette
+          key={selected}
+          onMessage={(match) => void selectMessage(match, jumpToEntry)}
+          actions={workspaceCommands(
+            {
+              host,
+              thread,
+              agents,
+              targets,
+              navigation,
+              panel,
+              scratch,
+              canCreate,
+              showActions: canRunActions ? showActions : undefined,
+              openWorktrees: () => setWorktrees(true),
+              createProject,
+              openProject,
+              openTab,
+              openFile: () => setPalette("open"),
+              toggle,
+              toggleTerminal,
+              toggleSidebar,
+              find: chat.entries.length ? find : undefined,
+              exportChat,
+            },
+            recent,
+          )}
+          onNavigate={showChat}
+          onAction={(title) =>
+            setRecent((previous) => [...previous.filter((item) => item !== title).slice(-4), title])
+          }
+          close={() => setPalette(undefined)}
+        />
+      )}
+      {palette && palette !== "commands" && (
+        <FilePicker
+          key={thread.workspace}
+          workspace={thread.workspace}
+          action={palette}
+          sideChats={palette === "attach" && !attachTo ? panel.saved : []}
+          referenceChat={(childId) => {
+            setPalette(undefined);
+            const draft = thread.draft.replace(/(^|\s)@$/, "$1");
+            if (draft !== thread.draft) setDraft(selected, draft);
+            void returnToParent(selected, childId);
+            focusPrompt();
+          }}
+          close={() => {
+            setPalette(undefined);
+            focusPrompt(attachTo === watching && palette === "attach");
+          }}
+          choose={(path) => {
+            setPalette(undefined);
+            if (palette === "open") onFile(path);
+            else referenceFile(path, attachTo);
+          }}
+        />
+      )}
+    </>
+  );
+}

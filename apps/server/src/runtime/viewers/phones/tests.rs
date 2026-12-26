@@ -1,0 +1,137 @@
+use super::*;
+
+#[test]
+fn only_one_canonical_https_origin_can_use_browser_credentials() {
+    for site in [
+        "https://phone.example.org",
+        "https://phone.example.org:9443",
+    ] {
+        assert!(valid_origin(site));
+        for suffix in ["/", "/path", "\\", "#pair", "?query", " ", "/..", "\n"] {
+            assert!(!valid_origin(&format!("{site}{suffix}")));
+        }
+    }
+    for site in [
+        "http://phone.example.org",
+        "capacitor://localhost",
+        "https://localhost",
+        "null",
+        "",
+        "https://user@phone.example.org",
+        "https://phone.example.org:443",
+    ] {
+        assert!(!valid_origin(site));
+    }
+    let mut headers = HeaderMap::new();
+    assert_eq!(origin(&headers), None);
+    headers.append(header::ORIGIN, "https://phone.example.org".parse().unwrap());
+    assert_eq!(origin(&headers), Some("https://phone.example.org"));
+    headers.append(header::ORIGIN, "https://other.example.org".parse().unwrap());
+    assert_eq!(origin(&headers), None);
+}
+
+#[test]
+fn the_cookie_is_private_secure_and_unambiguous() {
+    let response = set_cookie("value", LIFETIME);
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        response.headers()[header::SET_COOKIE],
+        "__Host-tuki=value; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000"
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        "session=other; tuki=ignored".parse().unwrap(),
+    );
+    assert_eq!(cookie(&headers), None);
+    headers.append(header::COOKIE, "other=; __Host-tuki=one".parse().unwrap());
+    assert_eq!(cookie(&headers).as_deref(), Some("one"));
+    headers.append(header::COOKIE, "__Host-tuki=two".parse().unwrap());
+    assert_eq!(cookie(&headers), None);
+}
+
+#[test]
+fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
+    let check = |command| {
+        let cmd: Cmd = serde_json::from_value(command).unwrap();
+        allowed("current", Some("watch"), &cmd)
+    };
+    for id in ["current", "watch", "other"] {
+        for action in [
+            json!({"type":"respond","requestId":"request","optionId":"allow"}),
+            json!({"type":"submit","text":"reply"}),
+            json!({"type":"stop"}),
+            json!({"type":"resumeQueue"}),
+            json!({"type":"scheduleQuotaResume","ticket":"current"}),
+            json!({"type":"cancelQuotaResume","ticket":"current"}),
+            json!({"type":"resumeQuota","ticket":"current"}),
+            json!({"type":"dismissQuota","ticket":"current"}),
+        ] {
+            assert_eq!(
+                check(json!({"type":"thread","threadId":id,"action":action})),
+                id != "other"
+            );
+        }
+        // Typing can overlap a switch. Any of these threads can be opened anyway.
+        assert!(check(
+            json!({"type":"thread","threadId":id,"action":{"type":"setDraft","draft":"reply"}})
+        ));
+        for action in [
+            json!({"type":"deleteThread"}),
+            json!({"type":"setBrowserAccess","enabled":true}),
+            json!({"type":"setArchived","archived":true}),
+            json!({"type":"changeProvider","provider":"other"}),
+        ] {
+            assert!(!check(
+                json!({"type":"thread","threadId":id,"action":action})
+            ));
+        }
+    }
+    for command in [
+        json!({"type":"phones","action":"pair"}),
+        json!({"type":"phones","action":"list"}),
+        json!({"type":"phones","action":"revoke","id":"other"}),
+        json!({"type":"browser"}),
+        json!({"type":"terminal","command":{"type":"open","id":uuid(),"root":"project","cols":80,"rows":24}}),
+        json!({"type":"git","root":"project","action":{"type":"stage","path":"example.txt"}}),
+        json!({"type":"draftIssue","draft":{"threadId":"current","root":"project","repo":"example/project","id":"7","revision":"reviewed","title":"Search","description":""}}),
+        json!({"type":"newThread","root":"project","draft":"","parentId":"parent"}),
+        json!({"type":"setWorkspaceTools","threadId":"current","revision":"rev","enabled":true}),
+        json!({"type":"answerSecret","threadId":"current","requestId":"request","value":"example"}),
+    ] {
+        assert!(!check(command));
+    }
+    for revision in [
+        json!("working"),
+        json!("staged"),
+        json!("untracked"),
+        Value::Null,
+    ] {
+        let allowed = revision == "working" || revision == "staged";
+        assert_eq!(
+            check(
+                json!({"type":"query","root":"project","query":{"type":"document","path":"example.txt","revision":revision}})
+            ),
+            allowed
+        );
+    }
+}
+
+#[test]
+fn phone_views_exclude_private_setup_and_local_controls() {
+    let mut chat = json!({"secretRequest":{},"workspaceTools":{},"accountState":{},"githubRequest":{},
+        "pendingWorkspaceTools":{},"listing":{},"quota":[],"permissions":[{"requestId":"ask"}]});
+    filter_chat(&mut chat);
+    assert_eq!(chat, json!({"permissions":[{"requestId":"ask"}]}));
+    let mut thread = json!({"title":"Review","restoredThrough":6,"setup":{"servers":"private"},"futureField":{},
+        "organization":{"type":"settled"},"pinned":true,"organizationRevision":"owner"});
+    filter_thread(&mut thread);
+    assert_eq!(
+        thread,
+        json!({"title":"Review","restoredThrough":6,"organization":{"type":"settled"},"pinned":true})
+    );
+    let mut prefs = json!({"theme":"light","projectActions":{},"futureField":{}});
+    filter_preferences(&mut prefs);
+    assert_eq!(prefs, json!({"theme":"light"}));
+}

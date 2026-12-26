@@ -1,0 +1,638 @@
+import type { StoryContext } from "@storybook/react-vite";
+import { useState } from "react";
+import { expect, fn, spyOn, waitFor, within } from "storybook/test";
+import preview from "../../.storybook/preview";
+import {
+  chat,
+  CurrentConversation,
+  noop,
+  PhoneConversation,
+  request,
+  setupWorkspace,
+  thread,
+  workspaceFrame,
+} from "../../.storybook/workspace";
+import { setInstalled } from "../agents/agents";
+import { useChats } from "../chat/store";
+import { createHost, HostContext, localHost } from "../host/host";
+import { Sharing } from "./Sharing";
+import { useSharedBoard } from "./shared";
+import { Whiteboard } from "./Whiteboard";
+import type { BoardView } from "@tuki/protocol";
+
+const saved = "tuki.whiteboard.demo";
+const box = (id: string, x: number, y: number, text: string, color: string) => [
+  {
+    id,
+    type: "rectangle",
+    x,
+    y,
+    width: 170,
+    height: 76,
+    roughness: 0,
+    roundness: { type: 3 },
+    fillStyle: "solid",
+    backgroundColor: color,
+    boundElements: [{ type: "text", id: id + "-label" }],
+  },
+  {
+    id: id + "-label",
+    type: "text",
+    x: x + 40,
+    y: y + 25,
+    width: 90,
+    height: 25,
+    text,
+    originalText: text,
+    fontSize: 20,
+    fontFamily: 6,
+    lineHeight: 1.25,
+    textAlign: "center",
+    verticalAlign: "middle",
+    containerId: id,
+  },
+];
+const arrow = (id: string, x: number, y: number, points: [number, number][]) => ({
+  id,
+  type: "arrow",
+  x,
+  y,
+  width: Math.abs(points[1]![0]),
+  height: Math.abs(points[1]![1]),
+  points,
+  roughness: 0,
+  endArrowhead: "arrow",
+});
+const sketch = (label = "Trail map") => ({
+  updated: 1,
+  elements: [
+    ...box("map", 0, 0, label, "#d0ebff"),
+    ...box("route", 290, 0, "Route list", "#d3f9d8"),
+    ...box("weather", 290, 160, "Weather", "#fff3bf"),
+    arrow("to-route", 178, 38, [
+      [0, 0],
+      [104, 0],
+    ]),
+    arrow("to-weather", 178, 60, [
+      [0, 0],
+      [104, 130],
+    ]),
+  ],
+});
+const save = (value: object = sketch()) => localStorage.setItem(saved, JSON.stringify(value));
+
+const meta = preview.meta({
+  title: "Workspace/Whiteboard",
+  component: Whiteboard,
+  args: { thread, attach: async () => true, close: noop, returnFocus: noop },
+  decorators: [workspaceFrame],
+  beforeEach() {
+    const restore = setupWorkspace();
+    fixture("private");
+    useChats.setState({
+      threads: { demo: { ...thread, draft: "Move the weather panel" } },
+      chats: { demo: chat },
+    });
+    return () => {
+      restore();
+      delete document.documentElement.dataset.theme;
+    };
+  },
+  render: () => <CurrentConversation />,
+});
+
+type Play = Pick<StoryContext, "canvas" | "userEvent">;
+const page = () => within(document.body);
+async function openBoard({ canvas, userEvent }: Play, label = "Whiteboard") {
+  await userEvent.click(await canvas.findByRole("button", { name: "Attach" }));
+  await userEvent.click(await page().findByRole("menuitem", { name: label }));
+  const board = within(await page().findByRole("dialog", { name: "Whiteboard" }));
+  await waitFor(() => expect(document.querySelector(".excalidraw canvas")).toBeVisible(), {
+    timeout: 10_000,
+  });
+  return board;
+}
+const attached = () =>
+  request.mock.calls
+    .map(([command]) => command as { action?: { type: string; images?: { data: string }[] } })
+    .filter((command) => command.action?.type === "attachImages");
+
+function fixture(state: BoardView["state"]) {
+  const view: BoardView = {
+    state,
+    agent: "off",
+    revision: "one",
+    access: state === "shared" ? "view" : state === "owner" ? "edit" : "off",
+    requests: [],
+    ...(state === "shared" || state === "owner" ? { elements: sketch().elements } : {}),
+  };
+  window.tuki.manageHosts = async () => ({ links: [], grants: [] });
+  window.tuki.board = fn(async (_, action) => {
+    if (action.type === "agent") return { ...view, agent: action.access, revision: "two" };
+    if (action.type === "grant")
+      return {
+        ...view,
+        requests: [{ ...view.requests[0]!, access: action.access }],
+        revision: "two",
+      };
+    if (action.type === "save")
+      throw new Error("Whiteboard changed. Read it again before editing.");
+    return { ...view };
+  });
+  return view;
+}
+export const BoardAccess = meta.story({
+  beforeEach() {
+    fixture("owner").requests = [
+      { id: "request", host: "Studio", thread: "north", title: "Route planner", access: "off" },
+    ];
+  },
+  play: async ({ canvas, userEvent }) => {
+    const board = await openBoard({ canvas, userEvent });
+    await userEvent.click(board.getByRole("button", { name: "Share" }));
+    const access = await page().findByLabelText("Access for Route planner");
+    await expect(access).toHaveValue("off");
+    await userEvent.selectOptions(access, "edit");
+    await waitFor(() => expect(access).toHaveValue("edit"));
+    await expect(window.tuki.board).toHaveBeenCalledWith("demo", {
+      type: "grant",
+      id: "request",
+      revision: "one",
+      access: "edit",
+    });
+    await expect(page().getByLabelText("Agent in this thread")).toHaveValue("off");
+  },
+});
+export const RequestBoard = meta.story({
+  beforeEach() {
+    fixture("private");
+    useChats.setState({
+      hosts: {
+        linked: new Map([
+          [
+            "studio",
+            {
+              name: "Studio",
+              status: "connected",
+              control: "link",
+              origin: "https://studio.example.org",
+              projects: [],
+              threads: new Map([
+                [
+                  "north",
+                  {
+                    workspace: "trails",
+                    provider: "local",
+                    title: "Route planner",
+                    updated: 1,
+                    archived: false,
+                    sideChat: false,
+                    pinned: false,
+                    waiting: false,
+                    busy: false,
+                    unread: false,
+                  },
+                ],
+              ]),
+            },
+          ],
+        ]),
+      },
+    });
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Share" }));
+    const select = await page().findByRole("combobox");
+    const request = page().getByRole("button", { name: "Request access" });
+    await expect(request).toBeDisabled();
+    await context.userEvent.selectOptions(
+      select,
+      page().getByRole("option", { name: "Studio / Route planner" }),
+    );
+    await expect(request).toBeEnabled();
+  },
+});
+export const WaitingForAccess = meta.story({
+  beforeEach() {
+    fixture("pending");
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Share" }));
+    await expect(await page().findByText(/Waiting for the board owner/)).toBeVisible();
+    await expect(page().getByRole("button", { name: "Leave board" })).toBeEnabled();
+    await expect(page().queryByLabelText("Agent in this thread")).toBeNull();
+  },
+});
+function OfflinePanel() {
+  const board = useSharedBoard("demo");
+  return (
+    <>
+      <button type="button" onClick={() => void board.run({ type: "read" })}>
+        Check access
+      </button>
+      {board.view && <Sharing board={board} local={[]} done={board.reset} />}
+    </>
+  );
+}
+export const OwnerOffline = meta.story({
+  render: () => <OfflinePanel />,
+  beforeEach() {
+    fixture("unavailable").agent = "edit";
+  },
+  play: async (context) => {
+    await context.userEvent.click(context.canvas.getByRole("button", { name: "Check access" }));
+    await expect(
+      await page().findByRole("button", { name: "Turn off agent access" }),
+    ).toBeEnabled();
+    await expect(page().getByRole("button", { name: "Leave board" })).toBeEnabled();
+  },
+});
+export const ReadOnlyBoard = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    fixture("shared");
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Share" }));
+    await context.userEvent.click(await page().findByRole("button", { name: "Done" }));
+    await expect(await board.findByText(/View only/)).toBeVisible();
+    await expect(board.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await expect(board.queryByRole("button", { name: "Rectangle" })).toBeNull();
+  },
+});
+export const SaveConflict = meta.story({
+  beforeEach() {
+    fixture("owner");
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Share" }));
+    await context.userEvent.click(await page().findByRole("button", { name: "Done" }));
+    await context.userEvent.click(await board.findByRole("button", { name: "Clear" }));
+    await context.userEvent.click(await board.findByRole("button", { name: "Save changes" }));
+    await expect(await board.findByRole("alert")).toHaveTextContent("Whiteboard changed");
+    await expect(board.getByRole("button", { name: "Discard edits and reload" })).toBeEnabled();
+  },
+});
+
+export const Blank = meta.story({
+  play: async (context) => {
+    const board = await openBoard(context);
+    await expect(board.getByText("Private on this device.")).toBeVisible();
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeDisabled();
+    await expect(board.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await expect(board.getByRole("button", { name: "Close" })).toBeEnabled();
+    await context.userEvent.click(board.getByRole("button", { name: "Zoom in" }));
+    await context.userEvent.click(await board.findByRole("button", { name: "Reset zoom, 110%" }));
+    await expect(await board.findByRole("button", { name: "Reset zoom, 100%" })).toBeVisible();
+  },
+});
+
+export const SavedSketch = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await waitFor(() =>
+      expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled(),
+    );
+    // Opening and looking around must not write the sketch again.
+    await expect(JSON.parse(localStorage.getItem(saved)!).updated).toBe(1);
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const Light = meta.story({
+  beforeEach() {
+    save();
+    document.documentElement.dataset.theme = "light";
+  },
+  play: async (context) => {
+    await openBoard(context, "Whiteboard, sketch saved");
+    await expect(document.querySelector(".excalidraw")).not.toHaveClass("theme--dark");
+  },
+});
+export const OnPhone = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    window.tuki.capabilities = {};
+    save();
+  },
+  render: () => <PhoneConversation />,
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await expect(board.getByRole("button", { name: "Undo" })).toBeVisible();
+    for (const name of ["Clear", "Close", "Attach to message"]) {
+      const { left, right, height } = board.getByRole("button", { name }).getBoundingClientRect();
+      await expect(left).toBeGreaterThanOrEqual(0);
+      await expect(right).toBeLessThanOrEqual(window.innerWidth);
+      await expect(height).toBeGreaterThanOrEqual(44);
+    }
+  },
+});
+
+export const AttachSnapshot = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const { userEvent, canvas } = context;
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+    await waitFor(() => expect(attached()).toHaveLength(1));
+    const [picture] = attached()[0]!.action!.images!;
+    await expect(picture).toMatchObject({ mimeType: "image/png", name: "Whiteboard.png" });
+    // A picture with the editable sketch inside would share more than it shows.
+    await expect(atob(picture!.data)).not.toContain("excalidraw");
+    // The request is recorded before the acknowledgement and dialog focus restoration.
+    await waitFor(() => expect(page().queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Attach" })).toHaveFocus());
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(
+      "Move the weather panel",
+    );
+    await expect(JSON.parse(localStorage.getItem(saved)!).elements).toHaveLength(8);
+  },
+});
+
+function holdPicture() {
+  const pending: (() => void)[] = [];
+  const draw = HTMLCanvasElement.prototype.toBlob;
+  const held = spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
+    this: HTMLCanvasElement,
+    ...args
+  ) {
+    pending.push(() => draw.apply(this, args));
+  });
+  return { held, release: () => pending.splice(0).forEach((finish) => finish()) };
+}
+export const Attaching = meta.story({
+  beforeEach() {
+    save();
+    const { held } = holdPicture();
+    return () => held.mockRestore();
+  },
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await context.userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+    await expect(await board.findByRole("button", { name: "Attaching…" })).toBeDisabled();
+    await expect(board.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await expect(board.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  },
+});
+export const CancelAttaching = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    const { held, release } = holdPicture();
+    try {
+      await context.userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      await context.userEvent.click(board.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(page().queryByRole("dialog")).toBeNull());
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    } finally {
+      held.mockRestore();
+    }
+    await expect(attached()).toHaveLength(0);
+    await expect(localStorage.getItem(saved)).not.toBeNull();
+  },
+});
+let orchard: ReturnType<typeof createHost>;
+const orchardRequest = fn(async () => {});
+let showOrchard: () => void;
+function TwoHosts() {
+  const [host, setHost] = useState(localHost);
+  showOrchard = () => setHost(orchard);
+  return (
+    <HostContext key={host.id} value={host}>
+      <CurrentConversation />
+    </HostContext>
+  );
+}
+export const SwitchHostWhileAttaching = meta.story({
+  beforeEach() {
+    save();
+    orchardRequest.mockClear();
+    const { remote } = window.tuki;
+    const platform = { ...window.tuki, remote: { ...remote, request: orchardRequest as never } };
+    orchard = createHost("orchard", () => platform);
+    setInstalled(orchard, [], ["codex"]);
+    // Both computers have a thread with this ID.
+    orchard.chats.setState({
+      ...useChats.getState(),
+      threads: { demo: { ...thread, draft: "Pick the ripe apples" } },
+    });
+  },
+  render: () => <TwoHosts />,
+  play: async (context) => {
+    const { canvas, userEvent } = context;
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    const { held, release } = holdPicture();
+    try {
+      await userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      showOrchard();
+      await waitFor(() =>
+        expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(
+          "Pick the ripe apples",
+        ),
+      );
+      await expect(page().queryByRole("dialog")).toBeNull();
+      release();
+      await waitFor(() => expect(attached()).toHaveLength(1));
+    } finally {
+      held.mockRestore();
+    }
+    await expect(orchardRequest).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Attach" }));
+    await expect(await page().findByRole("menuitem", { name: "Whiteboard" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Attach" })).toHaveFocus());
+  },
+});
+export const AttachmentRejected = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    request.mockRejectedValueOnce(new Error("The message is full."));
+    await context.userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+    await expect(await board.findByRole("alert")).toHaveTextContent(
+      "Check the draft before retrying",
+    );
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+    await expect(attached()).toHaveLength(1);
+    await expect(localStorage.getItem(saved)).toContain("Weather");
+  },
+});
+export const PictureFailed = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    const draw = spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) =>
+      done(null),
+    );
+    await context.userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+    await expect(await board.findByRole("alert")).toHaveTextContent("Your sketch is unchanged.");
+    draw.mockRestore();
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+    await expect(attached()).toHaveLength(0);
+  },
+});
+
+export const ClearAndUndo = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const { userEvent } = context;
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await userEvent.click(board.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(localStorage.getItem(saved)).toBeNull());
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeDisabled();
+    await userEvent.click(board.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(saved) ?? "{}").elements).toHaveLength(8),
+    );
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+  },
+});
+
+export const PictureRefused = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(["png"], "photo.png", { type: "image/png" }));
+    const canvas = document.querySelector<HTMLElement>(".excalidraw")!;
+    canvas.focus();
+    canvas.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
+    );
+    await expect(await board.findByRole("alert")).toHaveTextContent("holds shapes and text");
+    // The editor's own error would cover the board and ignore every click.
+    await expect(document.querySelector(".excalidraw-modal-container")).toBeNull();
+    await expect(attached()).toHaveLength(0);
+  },
+});
+export const MessageFull = meta.story({
+  beforeEach() {
+    save();
+    const data = btoa("x");
+    const images = Array.from({ length: 8 }, (_, i) => ({
+      id: "note-" + i,
+      name: `route-${i}.txt`,
+      mimeType: "text/plain",
+      data,
+    }));
+    useChats.setState({ chats: { demo: { ...chat, images } } });
+  },
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await context.userEvent.click(board.getByRole("button", { name: "Attach to message" }));
+    await expect(await board.findByRole("alert")).toHaveTextContent("no room for the picture");
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+    await expect(attached()).toHaveLength(0);
+  },
+});
+
+async function editBehind(context: Play) {
+  const board = await openBoard(context, "Whiteboard, sketch saved");
+  const newer = { ...sketch("Trail plan"), updated: 2 };
+  save(newer);
+  await context.userEvent.click(board.getByRole("button", { name: "Clear" }));
+  await expect(await board.findByRole("alert")).toHaveTextContent("changed in another window");
+  await expect(JSON.parse(localStorage.getItem(saved)!)).toEqual(newer);
+  return board;
+}
+export const ChangedElsewhere = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await editBehind(context);
+    await expect(board.getByRole("button", { name: "Open that version" })).toBeEnabled();
+    await expect(board.getByRole("button", { name: "Keep this one" })).toBeEnabled();
+  },
+});
+export const OpenOtherVersion = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await editBehind(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Open that version" }));
+    await expect(board.queryByRole("alert")).toBeNull();
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+    await expect(localStorage.getItem(saved)).toContain("Trail plan");
+    await waitFor(() => expect(document.querySelector(".excalidraw canvas")).toBeVisible());
+  },
+});
+export const KeepThisVersion = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await editBehind(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Keep this one" }));
+    await expect(board.queryByRole("alert")).toBeNull();
+    // This window cleared its sketch.
+    await expect(localStorage.getItem(saved)).toBeNull();
+  },
+});
+export const StorageFull = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    const full = () => {
+      throw new DOMException("Full", "QuotaExceededError");
+    };
+    const remove = spyOn(Storage.prototype, "removeItem").mockImplementation(full);
+    const write = spyOn(Storage.prototype, "setItem").mockImplementation(full);
+    try {
+      await context.userEvent.click(board.getByRole("button", { name: "Clear" }));
+      const alert = await board.findByRole("alert");
+      await expect(alert).toHaveTextContent("not saved");
+      // An empty board has nothing to attach.
+      await expect(alert).not.toHaveTextContent("Attach the sketch");
+      await context.userEvent.click(board.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(write).toHaveBeenCalledWith(saved, expect.any(String)));
+      await expect(alert).toHaveTextContent("Attach the sketch to keep a copy.");
+      await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+    } finally {
+      remove.mockRestore();
+      write.mockRestore();
+    }
+    await expect(JSON.parse(localStorage.getItem(saved)!).elements).toHaveLength(8);
+  },
+});
+export const CloseWithoutRoom = meta.story({
+  beforeEach: () => save(),
+  play: async (context) => {
+    const { userEvent } = context;
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    const blocked = spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+    try {
+      // Close before the pause that normally saves the change.
+      board.getByRole("button", { name: "Clear" }).click();
+      await Promise.resolve();
+      board.getByRole("button", { name: "Close" }).click();
+      await expect(await board.findByRole("alert")).toHaveTextContent("not saved");
+      await userEvent.click(board.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(page().queryByRole("dialog")).toBeNull());
+    } finally {
+      blocked.mockRestore();
+    }
+    await expect(JSON.parse(localStorage.getItem(saved)!).elements).toHaveLength(8);
+    await expect(context.canvas.getByRole("button", { name: "Attach" })).toHaveFocus();
+  },
+});
+export const UnsavedThread = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: { demo: { ...thread, transient: true } },
+      chats: { demo: { ...chat, entries: [] } },
+    });
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await expect(
+      board.getByText(
+        "Only on this device. Attach it or type a message to keep it with this thread.",
+      ),
+    ).toBeVisible();
+  },
+});

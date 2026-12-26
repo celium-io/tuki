@@ -1,0 +1,579 @@
+//! Drives the headless browser end to end through the MCP tools and a viewer socket.
+//!
+//! Needs a real Chromium: the first run downloads Chrome for Testing (about 120 MB),
+//! or set `TUKI_BROWSER`. Run with `cargo test -p tuki-server --test browser -- --ignored`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::response::Html;
+use base64::prelude::{BASE64_STANDARD, Engine as _};
+use futures_util::{SinkExt as _, StreamExt as _};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tokio_tungstenite::tungstenite::Message;
+use tuki_protocol::{BrowserEvent, BrowserHost, FrameHeader};
+use tuki_server::browser::Browser;
+use tuki_server::mcp::Tools;
+use tuki_server::{AppState, router};
+
+const TOKEN: &str = "browser-test-token";
+
+const PAGE: &str = r#"<!doctype html><title>Fixture</title>
+<h1 id="status">waiting</h1>
+<button onclick="document.getElementById('status').textContent='clicked'">Press me</button>
+<input aria-label="Name" oninput="document.getElementById('status').textContent='hello '+this.value">
+<p>needle one, needle two, needle three</p>
+<button onmouseenter="this.dataset.hover='yes'" onpointerdown="this.dataset.down='yes'">From</button>
+<button onpointerup="this.dataset.up='yes'">To</button>
+<button onclick="this.dataset.answer=prompt('Continue?')">Question</button>
+<input type=file aria-label="Upload" onchange="this.files[0].text().then(s=>document.querySelector('h1').textContent=s)">
+"#;
+
+struct Fixture {
+    addr: std::net::SocketAddr,
+    page: String,
+    tools: Arc<Tools>,
+    browser: Browser,
+    client: reqwest::Client,
+}
+
+async fn start() -> Fixture {
+    let site = TcpListener::bind("127.0.0.1:0").await.expect("bind site");
+    let page = format!("http://{}/", site.local_addr().expect("site addr"));
+    tokio::spawn(async move {
+        let app = axum::Router::new().route("/", axum::routing::get(|| async { Html(PAGE) }));
+        axum::serve(site, app).await.expect("serve site");
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let tools = Arc::new(Tools::default());
+    let browser = Browser::new(BrowserHost::Headless);
+    let (shutdown_tx, shutdown) = watch::channel(false);
+    let state = AppState {
+        storage: None,
+        client: None,
+        token: Some(TOKEN.into()),
+        workspace: std::env::current_dir().expect("workspace"),
+        claude: None,
+        codex: None,
+        agents_file: None,
+        proxy_chains: Default::default(),
+        mcp_url: Some(format!("http://{addr}/mcp")),
+        tools: tools.clone(),
+        browser: browser.clone(),
+        renderer_origin: None,
+        shutdown,
+    };
+    tokio::spawn(async move {
+        let _keep_open = shutdown_tx;
+        axum::serve(listener, router(state)).await.expect("serve");
+    });
+    Fixture {
+        addr,
+        page,
+        tools,
+        browser,
+        client: reqwest::Client::new(),
+    }
+}
+
+impl Fixture {
+    async fn action(&self, token: &str, tab: &str, mut args: Value) -> Value {
+        args["tabId"] = json!(tab);
+        parse(&self.call(token, "preview_action", args).await)["result"].take()
+    }
+
+    /// Calls an MCP tool and returns its content blocks, failing on tool errors.
+    async fn call(&self, token: &str, name: &str, arguments: Value) -> Vec<Value> {
+        let result = self.try_call(token, name, arguments).await;
+        assert!(result["isError"].is_null(), "{name} failed: {result}");
+        result["content"].as_array().expect("content").clone()
+    }
+
+    async fn try_call(&self, token: &str, name: &str, arguments: Value) -> Value {
+        let body = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": name, "arguments": arguments },
+        });
+        let reply: Value = self
+            .client
+            .post(format!("http://{}/mcp", self.addr))
+            .bearer_auth(token)
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .expect("mcp request")
+            .text()
+            .await
+            .map(|text| serde_json::from_str(&text).expect("mcp json"))
+            .expect("mcp body");
+        reply["result"].clone()
+    }
+}
+
+fn parse(content: &[Value]) -> Value {
+    serde_json::from_str(content[0]["text"].as_str().expect("text")).expect("json text")
+}
+
+fn control<'a>(snapshot: &'a Value, name: &str) -> &'a str {
+    snapshot["controls"]
+        .as_array()
+        .expect("controls")
+        .iter()
+        .find(|c| c["name"] == name)
+        .and_then(|c| c["ref"].as_str())
+        .unwrap_or_else(|| panic!("no control {name} in {snapshot}"))
+}
+
+async fn eventually(mut check: impl AsyncFnMut() -> bool) {
+    for _ in 0..50 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("condition never became true");
+}
+
+#[tokio::test]
+#[ignore = "needs a real Chromium"]
+async fn agents_preview_and_drive_their_own_tabs() {
+    let profiles_before = browser_profiles();
+    let fixture = start().await;
+    let (agent, _events) = fixture
+        .tools
+        .grant(std::env::current_dir().expect("cwd"), true);
+    let (other, _other_events) = fixture
+        .tools
+        .grant(std::env::current_dir().expect("cwd"), false);
+    let token = agent.token();
+
+    // Offline preview: rendered, screenshotted, and readable.
+    let preview = fixture
+        .call(
+            token,
+            "html_preview",
+            json!({ "html": PAGE, "title": "Offline" }),
+        )
+        .await;
+    let preview_id = parse(&preview)["previewId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    assert_eq!(preview[1]["type"], "image", "preview returns a screenshot");
+    let snapshot = parse(
+        &fixture
+            .call(token, "preview_snapshot", json!({ "tabId": preview_id }))
+            .await,
+    );
+    assert!(
+        snapshot["text"]
+            .as_str()
+            .expect("text")
+            .contains("needle one")
+    );
+
+    // A web tab: click and fill change the page.
+    let opened = parse(
+        &fixture
+            .call(token, "preview_open", json!({ "url": fixture.page }))
+            .await,
+    );
+    let tab = opened["id"].as_str().expect("tab").to_owned();
+    let snapshot = parse(
+        &fixture
+            .call(token, "preview_snapshot", json!({ "tabId": tab }))
+            .await,
+    );
+    assert_eq!(snapshot["title"], "Fixture");
+    let press = control(&snapshot, "Press me").to_owned();
+    fixture
+        .call(
+            token,
+            "preview_action",
+            json!({ "tabId": tab, "action": "click", "ref": press }),
+        )
+        .await;
+    let after = parse(
+        &fixture
+            .call(token, "preview_snapshot", json!({ "tabId": tab }))
+            .await,
+    );
+    assert!(
+        after["text"].as_str().expect("text").starts_with("clicked"),
+        "{after}"
+    );
+    let name = control(&after, "Name").to_owned();
+    fixture
+        .call(
+            token,
+            "preview_action",
+            json!({ "tabId": tab, "action": "fill", "ref": name, "value": "tuki" }),
+        )
+        .await;
+    let filled = parse(
+        &fixture
+            .call(token, "preview_snapshot", json!({ "tabId": tab }))
+            .await,
+    );
+    assert!(
+        filled["text"]
+            .as_str()
+            .expect("text")
+            .starts_with("hello tuki"),
+        "{filled}"
+    );
+
+    // Another thread can't see or touch this tab, and file URLs never open.
+    let denied = fixture
+        .try_call(other.token(), "preview_snapshot", json!({ "tabId": tab }))
+        .await;
+    assert_eq!(denied["isError"], true);
+    let status = parse(
+        &fixture
+            .call(other.token(), "preview_status", json!({}))
+            .await,
+    );
+    assert_eq!(status["tabs"], json!([]));
+    let file = fixture
+        .try_call(
+            token,
+            "preview_open",
+            json!({ "url": "file:///C:/Windows/win.ini" }),
+        )
+        .await;
+    assert_eq!(file["isError"], true);
+
+    // A viewer gets state, finds text and receives streamed frames of the tab.
+    let url = format!("ws://{}/browser?token={TOKEN}", fixture.addr);
+    let (mut viewer, _) = tokio_tungstenite::connect_async(url).await.expect("viewer");
+    for (id, command) in [
+        json!({ "type": "viewport", "id": tab, "width": 800, "height": 600, "scale": 1.0, "mobile": false }),
+        json!({ "type": "watch", "id": tab }),
+        json!({ "type": "find", "id": tab, "text": "needle" }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let message = json!({ "id": id, "command": command }).to_string();
+        viewer.send(Message::text(message)).await.expect("send");
+    }
+    let (mut frame, mut matches) = (None, None);
+    let mut replies = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while (frame.is_none() || matches.is_none() || replies.len() < 3)
+        && tokio::time::Instant::now() < deadline
+    {
+        let next = tokio::time::timeout(Duration::from_secs(15), viewer.next()).await;
+        match next
+            .expect("viewer timed out")
+            .expect("viewer closed")
+            .expect("viewer error")
+        {
+            Message::Binary(bytes) => {
+                let length = usize::from(u16::from_be_bytes([bytes[0], bytes[1]]));
+                let header: FrameHeader =
+                    serde_json::from_slice(&bytes[2..2 + length]).expect("header");
+                assert_eq!(
+                    &bytes[2 + length..2 + length + 2],
+                    &[0xFF, 0xD8],
+                    "JPEG payload"
+                );
+                frame = Some(header);
+            }
+            Message::Text(text) => match serde_json::from_str(&text).expect("event") {
+                BrowserEvent::Reply { id, error, .. } => {
+                    assert_eq!(error, None, "viewer command {id}");
+                    replies.push(id);
+                }
+                BrowserEvent::Comparison { .. } => panic!("unsolicited comparison"),
+                BrowserEvent::State { state } => {
+                    if let Some(found) = state
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == tab)
+                        .and_then(|t| t.matches)
+                    {
+                        matches = Some(found);
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+    assert_eq!(replies, [0, 1, 2], "size the tab before watching it");
+    let frame = frame.expect("a streamed frame");
+    assert_eq!(
+        (frame.id.as_str(), frame.width, frame.height),
+        (tab.as_str(), 800, 600)
+    );
+    let matches = matches.expect("find results");
+    assert_eq!((matches.current, matches.count), (1, 3));
+
+    let mut original = Value::Null;
+    for (id, scale) in [
+        (10, 1.0),
+        (11, 1.0),
+        (12, 2.0),
+        (13, 1.0),
+        (14, 1.0),
+        (15, 1.0),
+    ] {
+        let width = if id == 14 { 700 } else { 800 };
+        if id == 13 || id == 15 {
+            let y = if id == 13 { 50 } else { 0 };
+            let expression =
+                format!("(document.body.style.minHeight={y}?'1300px':'',scrollTo(0,{y}),scrollY)");
+            let result = fixture
+                .action(
+                    token,
+                    &tab,
+                    json!({"action":"evaluate","expression":expression}),
+                )
+                .await;
+            assert_eq!(result, y);
+        }
+        for request in [
+            json!({"id":id+10, "command":{"type":"viewport", "id":tab, "width":width, "height":600, "scale":scale, "mobile":false}}),
+            json!({"id":id, "command":{"type":"captureComparison","id":tab}}),
+        ] {
+            viewer
+                .send(Message::text(request.to_string()))
+                .await
+                .unwrap();
+        }
+        let shot = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                if let Message::Text(text) = viewer.next().await.unwrap().unwrap() {
+                    let event: Value = serde_json::from_str(&text).unwrap();
+                    if event["id"] == id {
+                        assert_eq!(
+                            event["type"], "comparison",
+                            "capture {id}: {}",
+                            event["error"]
+                        );
+                        break event["shot"].clone();
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let png = BASE64_STANDARD
+            .decode(shot["data"].as_str().unwrap())
+            .unwrap();
+        let pixels = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        assert_eq!(pixels, if id == 12 { 1600 } else { width });
+        assert!(shot["view"].as_str().is_some_and(|key| !key.is_empty()));
+        match id {
+            10 => original = shot["view"].clone(),
+            11 | 15 => assert_eq!(original, shot["view"], "same page and viewport"),
+            13 | 14 => assert_ne!(original, shot["view"], "different scroll or size"),
+            _ => {}
+        }
+    }
+
+    check_automation(&fixture, &agent, &other, &tab, &preview_id).await;
+
+    // Closing through the tools removes the tab for every client.
+    fixture
+        .call(
+            token,
+            "preview_action",
+            json!({ "tabId": tab, "action": "close" }),
+        )
+        .await;
+    let browser_url = format!("ws://{}/browser?token={TOKEN}", fixture.addr);
+    eventually(async || {
+        let (mut probe, _) = tokio_tungstenite::connect_async(browser_url.as_str())
+            .await
+            .expect("probe");
+        let Some(Ok(Message::Text(text))) = probe.next().await else {
+            return false;
+        };
+        let Ok(BrowserEvent::State { state }) = serde_json::from_str(&text) else {
+            return false;
+        };
+        state.tabs.iter().all(|t| t.id != tab)
+    })
+    .await;
+
+    // Closing Electron can deliver stdin EOF just before its viewer disconnects.
+    // Dropping the last watch must not launch a replacement Chromium.
+    assert_eq!(
+        browser_profiles().difference(&profiles_before).count(),
+        1,
+        "the live browser must have exactly one profile"
+    );
+    fixture.browser.watch(&preview_id, 1);
+    tokio::join!(
+        biased;
+        fixture.browser.shutdown(),
+        async { fixture.browser.watch(&preview_id, -1) },
+    );
+    let relaunched = browser_profiles().difference(&profiles_before).count();
+    let closed = fixture.browser.list().tabs.is_empty();
+    let late_open = fixture.browser.open(None, None).await;
+    fixture.browser.shutdown().await;
+    assert_eq!(relaunched, 0, "viewer teardown restarted Chromium");
+    assert!(closed, "shutdown left tabs in the viewer");
+    assert!(late_open.is_err(), "a late command restarted Chromium");
+    let leftovers: Vec<_> = browser_profiles()
+        .difference(&profiles_before)
+        .cloned()
+        .collect();
+    assert!(leftovers.is_empty(), "browser profiles left: {leftovers:?}");
+}
+
+async fn check_automation(
+    f: &Fixture,
+    agent: &tuki_server::mcp::Access,
+    other: &tuki_server::mcp::Access,
+    tab: &str,
+    preview_id: &str,
+) {
+    let token = agent.token();
+    let act = |args| f.action(token, tab, args);
+    let eval = |expression: &str| act(json!({"action":"evaluate", "expression":expression}));
+    let reject = async |mut args: Value| {
+        args["tabId"] = json!(tab);
+        let reply = f.try_call(token, "preview_action", args).await;
+        assert_eq!(reply["isError"], true, "{reply}");
+    };
+    let first = parse(
+        &f.call(token, "preview_snapshot", json!({"tabId":tab}))
+            .await,
+    );
+    // A viewer can capture the previous viewport while the agent resizes it.
+    let (image, _) = tokio::join!(
+        biased;
+        f.browser.screenshot(tab),
+        act(json!({"action":"resize", "width":640, "height":480})),
+    );
+    let png = BASE64_STANDARD
+        .decode(image.expect("viewer screenshot"))
+        .unwrap();
+    assert_eq!(&png[12..16], b"IHDR");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 800);
+    assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 600);
+    act(json!({"action":"appearance", "scheme":"dark"})).await;
+    assert_eq!(
+        eval("[innerWidth, innerHeight, matchMedia('(prefers-color-scheme: dark)').matches]").await,
+        json!([640, 480, true])
+    );
+    reject(json!({"action":"resize","width":0,"height":600})).await;
+    reject(json!({"action":"wait","text":"not-present","timeoutMs":100})).await;
+    act(json!({"action":"wait", "text":"hello tuki"})).await;
+    act(json!({"action":"hover","ref":control(&first,"From")})).await;
+    assert_eq!(
+        eval("document.querySelector('[data-hover]').innerText").await,
+        "From"
+    );
+    act(json!({"action":"drag","ref":control(&first,"From"), "toRef":control(&first,"To")})).await;
+    assert_eq!(eval("[document.querySelector('[data-down]').innerText,document.querySelector('[data-up]').innerText]").await,json!(["From","To"]));
+    act(json!({"action":"press","ref":control(&first,"Name"), "key":"!"})).await;
+    assert_eq!(eval("document.querySelector('input').value").await, "tuki!");
+    act(json!({"action":"dialog","accept":true, "message":"Continue?", "promptText":"done"})).await;
+    act(json!({"action":"click","ref":control(&first,"Question")})).await;
+    assert_eq!(
+        eval("document.querySelector('[data-answer]').dataset.answer").await,
+        "done"
+    );
+    act(json!({"action":"click","ref":control(&first,"Question")})).await;
+    assert_eq!(
+        eval("document.querySelector('[data-answer]').dataset.answer").await,
+        "null"
+    );
+    let upload =
+        |path: &str| json!({"action":"upload", "ref":control(&first,"Upload"),"path":path});
+    reject(upload("../Cargo.toml")).await;
+    reject(upload(".env")).await;
+    act(upload("Cargo.toml")).await;
+    act(json!({"action":"wait","text":"tuki-server"})).await;
+    let id = act(json!({"action":"recordingStart"})).await["recordingId"].clone();
+    assert!(id.is_string());
+    reject(json!({"action":"recordingStop","recordingId":"stale"})).await;
+    eval("void(document.body.style.minHeight = '1500px')").await;
+    act(json!({"action":"scroll","deltaY":350})).await;
+    eventually(async || eval("scrollY > 0").await == true).await;
+    let video = act(json!({"action":"recordingStop","recordingId":id})).await;
+    let path = std::path::Path::new(video["path"].as_str().expect("recording path"));
+    let bytes = std::fs::read(path).expect("recording data");
+    std::fs::remove_file(path).expect("remove recording");
+    assert_eq!(&bytes[8..12], b"WEBP");
+    // Decode the actual artifact in Chromium, including its last frame.
+    for chunk in BASE64_STANDARD.encode(bytes).as_bytes().chunks(24000) {
+        let data = std::str::from_utf8(chunk).unwrap();
+        eval(&format!(
+            "void(window.video = (window.video || '') + '{data}')"
+        ))
+        .await;
+    }
+    let decoded = eval(
+        "(async () => {
+            const decoder = new ImageDecoder({type:'image/webp',data:Uint8Array.fromBase64(window.video)});
+            await decoder.tracks.ready;
+            const count = decoder.tracks.selectedTrack.frameCount;
+            await decoder.decode({frameIndex: count-1});
+            return count;
+        })()"
+    ).await;
+    assert_eq!(decoded, video["frames"]);
+    assert!(video["frames"].as_u64().unwrap() >= 2, "{video}");
+    reject(json!({"action":"recordingStop","recordingId":id})).await;
+    let _ = f
+        .call(token, "preview_snapshot", json!({"tabId":tab}))
+        .await;
+    reject(json!({"action":"hover","ref":control(&first,"From")})).await;
+    other.set_browser(true);
+    let evaluate = json!({"tabId":tab,"action":"evaluate","expression":"document.title"});
+    assert_eq!(
+        f.try_call(other.token(), "preview_action", evaluate.clone())
+            .await["isError"],
+        true
+    );
+    let started = act(json!({"action":"recordingStart"})).await;
+    let pending = f.try_call(
+        token,
+        "preview_action",
+        json!({"tabId":tab,"action":"wait","text":"never","timeoutMs":10000}),
+    );
+    let revoke = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        agent.set_browser(false);
+    };
+    let (reply, ()) = tokio::join!(pending, revoke);
+    assert!(
+        reply["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("turned off"),
+        "{reply}"
+    );
+    reject(evaluate).await;
+    assert_eq!(
+        f.action(
+            token,
+            preview_id,
+            json!({"action":"evaluate","expression":"document.title"})
+        )
+        .await,
+        "Fixture"
+    );
+    agent.set_browser(true);
+    reject(json!({"action":"recordingStop","recordingId":started["recordingId"]})).await;
+}
+
+/// Other servers and worktrees can launch Chromium in the same temp folder.
+fn browser_profiles() -> std::collections::HashSet<std::ffi::OsString> {
+    let prefix = format!("tuki-browser-{}-", std::process::id());
+    std::fs::read_dir(std::env::temp_dir())
+        .expect("temp")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name())
+        .filter(|name| name.to_string_lossy().starts_with(&prefix))
+        .collect()
+}

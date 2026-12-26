@@ -1,0 +1,80 @@
+.dialog.task-graph {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(540px, 94vw);
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.task-graph svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.task-graph p {
+  font-size: 12px;
+  margin: 6px 0 10px;
+}
+.task-graph [role="alert"],
+.task-graph .task-blocked {
+  color: var(--accent);
+}
+.task-graph ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+.task-graph li {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.task-graph li:last-child {
+  padding-bottom: 0;
+}
+.task-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.task-info strong {
+  font-weight: 600;
+}
+.task-graph small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.task-graph .task-clear {
+  color: var(--lime);
+}
+.task-edge {
+  margin-inline-start: 8px;
+  padding: 8px 0 0 12px;
+  border-inline-start: 1px solid var(--muted);
+  font-size: 12px;
+}
+.task-edge svg {
+  color: var(--muted);
+}
+.task-picker {
+  margin-top: 10px;
+}
+.task-picker select {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  padding: 6px;
+  border-radius: var(--control-radius);
+  min-width: 0;
+  flex: 1;
+}
+@media (pointer: coarse), (max-width: 500px) {
+  .task-graph :is(button, select) {
+    min-height: var(--touch);
+  }
+  .task-graph .icon {
+    width: var(--touch);
+  }
+}

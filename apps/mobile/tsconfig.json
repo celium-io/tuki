@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    "erasableSyntaxOnly": true,
+    "lib": ["ES2023", "ES2024.Promise", "ESNext.TypedArrays", "DOM", "DOM.Iterable"],
+    "resolveJsonModule": true
+  },
+  "include": ["*.ts", "tests"]
+}

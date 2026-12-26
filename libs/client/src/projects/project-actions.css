@@ -1,0 +1,39 @@
+.dialog.project-actions {
+  width: min(620px, 94vw);
+}
+.project-actions li code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  padding: 10px;
+  border-radius: 6px;
+  margin: 8px 0;
+  color: var(--fg);
+  background: var(--bg);
+  font-size: 13px;
+  font-family: var(--mono);
+}
+.project-actions li .row {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.project-actions form.row {
+  gap: 8px;
+}
+.project-actions .soft-btn {
+  white-space: nowrap;
+}
+.project-actions p {
+  line-height: 1.5;
+}
+.ws-repository-picker {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  background: var(--surface);
+  color: var(--fg);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  font: inherit;
+}

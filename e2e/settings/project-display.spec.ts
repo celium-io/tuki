@@ -1,0 +1,138 @@
+import { expect, type Page } from "@playwright/test";
+import { basename } from "node:path";
+import { peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+const project = (page: Page) => page.locator(".center .crumb span");
+const heading = (page: Page) => page.locator(".welcome h1").getByRole("button");
+
+test("reverted display edits follow the other viewer's next save", async ({ workspace, page }) => {
+  const desktop = await workspace.open(peer);
+  const form = (viewer: Page) => viewer.getByRole("region", { name: "Projects" });
+  const name = (viewer: Page) => form(viewer).getByRole("textbox", { name: "Display name" });
+  const icon = (viewer: Page, name: string) => form(viewer).getByRole("radio", { name });
+  const save = (viewer: Page) => form(viewer).getByRole("button", { name: "Save changes" });
+  for (const viewer of [desktop, page]) await viewer.keyboard.press("Control+Comma");
+  await name(page).fill("Notes");
+  await name(page).clear();
+  await icon(page, "Default folder").press("ArrowRight");
+  await expect(icon(page, "Rocket")).toBeChecked();
+  await icon(page, "Default folder").check();
+  await expect(save(page)).toBeDisabled();
+
+  await name(desktop).fill("Field notes");
+  await icon(desktop, "Books").check();
+  await save(desktop).click();
+  await expect(name(page)).toHaveValue("Field notes");
+  await expect(icon(page, "Books")).toBeChecked();
+  await expect(save(page)).toBeDisabled();
+  await name(page).fill("Notebook");
+  await save(page).click();
+  await expect(name(desktop)).toHaveValue("Notebook");
+  await expect(icon(desktop, "Books")).toBeChecked();
+});
+
+for (const client of ["Electron", "web"]) {
+  test(`${client} saves and clears a project's display name and icon across viewers`, async ({
+    workspace,
+    page: web,
+  }) => {
+    const desktop = await workspace.open(peer);
+    const [editor, observer] = client === "Electron" ? [desktop, web] : [web, desktop];
+    const original = "Field notes";
+    const alias = "יומן טיסה 42!";
+    const neighbor = "Base camp";
+    const settings = editor.getByRole("region", { name: "Projects" });
+    const select = settings.getByRole("combobox", { name: "Project", exact: true });
+    const name = settings.getByRole("textbox", { name: "Display name" });
+    const rocket = settings.getByRole("radio", { name: "Rocket" });
+    const folder = settings.getByRole("radio", { name: "Default folder" });
+    const save = settings.getByRole("button", { name: "Save changes" });
+    const sidebar = observer.getByRole("navigation", { name: "Projects" });
+    const row = (name: string) => sidebar.getByRole("button", { name, exact: true });
+    const menu = observer.getByRole("menu", { name: "New thread in project" });
+    const item = (name: string) => menu.getByRole("menuitemradio", { name, exact: true });
+
+    // Give the neighboring project its own overrides so replacing the entire map fails.
+    await editor.keyboard.press("Control+Comma");
+    await expect(select.locator("option:checked")).toContainText(basename(workspace.dir));
+    await name.fill(neighbor);
+    await rocket.check();
+    await save.click();
+    await expect(heading(observer)).toHaveAccessibleName(neighbor);
+    await expect(row(neighbor)).toContainText("🚀");
+
+    await observer.getByRole("button", { name: "New project", exact: true }).click();
+    await observer.getByRole("textbox", { name: "Project name" }).fill(original);
+    await observer.getByRole("button", { name: "Create project" }).click();
+    await expect(project(observer)).toHaveText(original);
+    const root = await project(observer).getAttribute("title");
+    if (!root) throw new Error("Missing working folder");
+    const id = await select.locator("option").filter({ hasText: original }).getAttribute("value");
+    if (!id) throw new Error("Missing project ID");
+    await select.selectOption(id);
+    await expect(name).toHaveValue("");
+    await expect(folder).toBeChecked();
+    await expect(save).toBeDisabled();
+    await name.fill(alias);
+    await expect(name).toHaveCSS("direction", "rtl");
+    await rocket.check();
+    await expect(select).toBeDisabled();
+    await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(name).toHaveValue("");
+    await expect(folder).toBeChecked();
+    await expect(select).toBeEnabled();
+    await expect(heading(observer)).toHaveAccessibleName(original);
+    await expect(row(original)).not.toContainText("🚀");
+    await name.fill(alias);
+    await rocket.check();
+    await save.click();
+
+    const checkDisplay = async (title: string) => {
+      const direction = title === alias ? "rtl" : "ltr";
+      await expect(heading(observer)).toHaveAccessibleName(title);
+      await expect(heading(observer)).toHaveCSS("direction", direction);
+      await expect(project(observer)).toHaveText(title);
+      await expect(project(observer)).toHaveAttribute("title", root);
+      await expect(row(title)).toHaveAttribute("title", root);
+      await expect(row(neighbor)).toHaveAttribute("title", workspace.dir);
+      await expect(row(neighbor)).toContainText("🚀");
+      await heading(observer).click();
+      await expect(item(title)).toHaveAttribute("aria-checked", "true");
+      await expect(item(title).locator(".project-choice-name")).toHaveCSS("direction", direction);
+      await expect(item(title)).toHaveAttribute("title", root);
+      await expect(item(neighbor)).toHaveAttribute("aria-checked", "false");
+      await expect(item(neighbor)).toContainText("🚀");
+      for (const label of [row(title), item(title)]) {
+        if (title === alias) await expect(label.getByText("🚀", { exact: true })).toBeVisible();
+        else await expect(label).not.toContainText("🚀");
+      }
+      await observer.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await observer.getByRole("button", { name: "Open thread sidebar" }).click();
+      const details = observer.getByRole("region", { name: "Thread details" });
+      await expect(details.getByText(title, { exact: true })).toHaveCSS("direction", direction);
+      await observer.getByRole("button", { name: "Close thread sidebar" }).click();
+    };
+
+    await checkDisplay(alias);
+    await observer.reload();
+    await checkDisplay(alias);
+    await editor.reload();
+    await expect(heading(editor)).toHaveAccessibleName(neighbor);
+    await expect(project(editor)).toHaveAttribute("title", workspace.dir);
+    await editor.keyboard.press("Control+Comma");
+    await select.selectOption(id);
+    await expect(name).toHaveValue(alias);
+    await expect(rocket).toBeChecked();
+    await expect(save).toBeDisabled();
+    await name.clear();
+    await folder.check();
+    await save.click();
+    await checkDisplay(original);
+    await expect(select).toHaveValue(id);
+    await expect(select.locator("option:checked")).toContainText(original);
+    await observer.reload();
+    await checkDisplay(original);
+  });
+}

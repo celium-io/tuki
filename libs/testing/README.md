@@ -1,0 +1,20 @@
+# Shared test helpers
+
+This private package uses the `library` layer because it exports helpers to Node tests across workspaces. Install it as a development dependency only. Import the public subpath @tuki/testing/workspace-rpc to drive a real server. Keep Playwright setup and cross-client scenarios in [e2e](../../e2e/README.md).
+
+Call `useServer()` once at the top of a test file that needs the server. Imports alone register no hooks. [Server setup](server.ts) owns the disposable profile and restart. [Viewer connections](viewer.ts) own their requests. A shared pending map once let the wrong socket complete a request and left disconnected callers waiting. [Viewer tests](viewer.test.ts) exercise both failures without a server. When a viewer fails to connect, distinguish a socket that never opened from one waiting for its first snapshot. Keep handshake data out of errors.
+
+- [Thread helpers](threads.ts) read chat updates and dispatch actions. [Workspace helpers](workspace.ts) drive file, Git and backup commands.
+- [Paths](paths.ts) finds executables and scripted peers relative to this package. Resolve paths here so coverage, mutations and package tests launch the same files.
+- [Server environment](server-environment.ts) removes inherited phone host settings. Supply isolated overrides for paired tests.
+- [Phone host](phone-host.ts) starts a paired session, opens sockets the way the native app does, reads the thread list a phone receives and creates conversations. [Linked hosts](linked-hosts.ts) starts several servers with separate profiles. The [agent](peers/agent.ts) and [GitHub](peers/github.ts) peers are scripts for tests.
+
+Run `moon run testing:test testing:typecheck testing:lint testing:format` and the consuming integration suite. The output-free unit suite can [resume](../../DEVELOPMENT.md#resuming-checks). Add each new helper to the consuming Moon tasks and check [CI selection](../../.github/quality/plan.test.ts) before moving or renaming it.
+
+## Managed projects
+
+`useServer()` creates its disposable profile under Node’s temporary directory. If that directory is inside a Git checkout, the server refuses to create managed projects, even when the test requests `git: false`. This includes ignored build folders and linked worktrees.
+
+Run `node -p "require('node:fs').realpathSync.native(require('node:os').tmpdir())"` in the test environment. Check that neither the printed directory nor any parent contains a `.git` file or directory. If needed, point `TEMP` and `TMP` on Windows or `TMPDIR` on Unix at [the worktree’s temporary folder](../../DEVELOPMENT.md#clean-up-a-worktree), which sits outside all checkouts. Rerun the whole affected file so later tests start with a fresh profile.
+
+On Windows, keep the temporary directory short. The [scoped library guidance test](../../apps/server/tests/integration/agents/context-unifier.test.ts) includes the project path again in the memory folder name. A long path can block the memory file during review and make sync report that contexts changed. Check both imported rows before syncing and rerun both protocol versions with a shorter temporary path.

@@ -1,0 +1,110 @@
+---
+title: "Settings"
+description: "Select Settings at the bottom left of the sidebar or press Ctrl+, to change how Tuki looks and works. Usage is on the right."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Find a setting
+
+Type a setting or topic in **Search settings** to narrow the list. Try “font size” or “pinned phrases”. Clear the search to see all sections again. **Agent Providers** and **Agent access** have separate pages.
+
+<GuideShot src="/images/settings-search.png" width={1088} height={538} alt="Searching for font size leaves the Appearance section and its Chat font size slider visible." />
+
+## Get notified about other threads
+
+In **Notifications → On this device**, choose **Needs attention** for questions, approvals and [usage limits that need a decision](/guides/usage#resume-after-a-usage-limit) or **Attention and finished turns** to include completed turns. Choose **Off** to stop alerts. Notifications start off. Allow them in the browser when prompted.
+
+Keep Tuki open. Side chats do not send separate alerts. Alerts skip the thread you are viewing in the focused window and don't repeat when you reconnect. Click an alert to open the thread. Alerts omit titles and message text. Desktop and browser settings are separate. Browser alerts require a supported browser on localhost or HTTPS. System settings can block delivery.
+
+## Choose where links open
+
+Under **Links → Open web links in**, choose **Sidebar browser** or **External browser**. Desktop and web share this setting. The external option opens your default browser on desktop or a new tab on web.
+
+On the host, right-click a web link in a chat or terminal to choose either destination once or copy the address. File links still open in Tuki. Restoring defaults sends web links back to the sidebar.
+
+## Choose a default provider
+
+In **New threads**, choose **Apply to → Server default** and pick a **Default provider**. **Ctrl+N** uses that agent for a new [No Project](/guides/projects) chat.
+
+If the saved default is unavailable and only one agent is enabled, new threads use that agent. With several enabled agents, Tuki checks the folder’s unarchived main threads, newest update first. It uses the first still-enabled agent it finds, or the first enabled agent on the host if none match.
+
+Tuki keeps your saved preference. To choose another, [enable it in Agent Providers](/agents/setup) and set it as the default.
+
+If an agent has [several accounts](/agents/setup#use-more-than-one-account), choose the one to use by default.
+
+To change the default for one project, select its main folder under **Apply to**. Linked folders and worktrees inherit that choice unless you set a separate default for a folder. Choose **Inherit** to clear an override.
+
+Existing conversations keep their original agent. To resume one, enable that agent again or [hand off the conversation](/guides/handoffs).
+
+<GuideShot src="/images/settings.png" width={1528} height={392} alt="The project selector and default provider in Settings" />
+
+## Change a project’s display name and icon
+
+1. On desktop or in the local web app, open **Settings → Projects**. Under **Project**, choose a named project. If the list is empty, [create or open a project](/guides/projects#create-or-open-a-project) first.
+2. Enter a **Display name** of up to 100 characters, choose an emoji under **Project icon**, or change both.
+3. Choose **Save changes**. The sidebar and [new thread menu](/guides/projects#switch-projects-before-sending) show the change. Paired phones and browsers can see the new name and icon. Only the host can edit them. The folder name and files stay the same.
+
+Choose **Cancel** to discard unsaved edits. To bring back the original name, clear **Display name**. To restore the folder icon, choose **Default folder**. Save your changes.
+
+## Change the way you type
+
+In **Composer → Send message**, choose **Enter** or **Ctrl+Enter** (**⌘+Enter** on macOS). **Shift+Enter** always starts a new line.
+
+Use **Suggest next prompt** to turn off suggested follow-ups or [pick the model that writes them](/guides/messages#choose-where-suggestions-come-from). A picked model receives the end of the conversation.
+
+## Change the theme and font size
+
+Under **Appearance**, choose **Tuki** for the default dark theme, **Light** for a light theme or **System** to follow your device. You can also select a saved theme and preview the chat font size.
+
+If you already had a custom theme named `tuki`, look for `tuki-custom`. If that name was taken, Tuki uses the first available number starting with `tuki-custom-2`. Your colors and selection stay the same.
+
+## Resume interrupted threads
+
+Under **Threads**, turn off **Automatically resume interrupted threads** if you want to [resume each turn yourself](/guides/threads#resume-interrupted-work). This setting applies to all projects on the server. Restoring defaults turns automatic recovery back on.
+
+## Try experimental features in Lab
+
+Open **Settings → Lab** on desktop or web. All switches start off in a new profile. They apply to everyone on the server. Home, Workflows, Scheduled tasks and Contexts appear in the left sidebar and **Ctrl+K** command palette when enabled. Agents and paired phones can’t change these switches.
+
+**Lab features are experimental.** They may change or stop working. Workflows and scheduled tasks can change files and use agent credits while you’re away.
+
+<GuideShot src="/images/lab.png" width={1372} height={1300} alt="Lab lists Home, Workflows, Scheduled tasks, Contexts, Thread profiler and Pinned phrases. Only Workflows is on in this example." />
+
+- Use [**Home**](/guides/threads#see-every-project-in-home) to see requests, running threads and recent work from every project in one place. Turning it off keeps your arrangement.
+- Use [**Workflows**](/guides/workflows) to run agents and project actions in steps. Finish or cancel active runs, including any waiting for approval, before turning this off.
+- Use [**Scheduled tasks**](/guides/scheduled-tasks) to run a prompt once or repeatedly. Turning this off lets current runs continue. Open a running thread and choose **Stop** to end it.
+- Use [**Contexts**](/agents/sessions#explore-contexts) to inspect skills, edit project instructions and link folders. Turning this off leaves saved instructions in effect and [Context Unifier](/agents/context-unifier) sync unchanged.
+- Turn on [**Thread profiler**](/guides/activity) to see **Activity** in thread details and **Timeline** on desktop, web and paired phones. Turning it off closes the timeline. Tuki keeps recording timing either way.
+- Turn on [**Pinned phrases**](/guides/messages#pin-phrases-you-use-often) to keep reusable prompts beside the message box with their own shortcuts. Turning it off hides your phrases and keeps them saved.
+
+Save edits in all windows before turning off a feature. Tuki closes its page, keeps saved items and history, and pauses any tasks or triggers it controls. After turning it back on, choose **Enable trigger** for each workflow or **Resume** for each task you want to run automatically.
+
+<details>
+<summary>Why is a switch already on after an update?</summary>
+
+When you upgrade from a version without Lab, Tuki keeps **Scheduled tasks** on if a task is enabled or still running. It keeps **Workflows** on if a trigger is enabled or a run is active or waiting for approval.
+
+</details>
+
+## Share context across agents
+
+Under **Context Unifier**, choose **Review contexts** to [share selected skills, instructions and memories](/agents/context-unifier) on this computer. You can also change what syncs or stop sharing there.
+
+## Agent access and speech
+
+Under **Agent access**, check [workspace tools and browser control](/agents/permissions#allow-workspace-tools) for this session or change the defaults for new threads.
+
+Turn **Dictation on this device** off to hide the microphone. This applies only to the browser or computer you’re using. In the Windows desktop app, [choose **System**, **English only** or **Multilingual**](/guides/messages#dictate-a-message). Point to **ⓘ** beside **Recognizer** to see when the model loads and how much memory it uses. Below it, [turn off tidying or add your own words](/guides/messages#fix-names-and-tidy-up).
+
+<GuideShot src="/images/recognizer.png" width={1180} height={1244} alt="Windows dictation settings show System, English only with an Install button and Multilingual selected with Hebrew as the spoken language and a hint to use automatic for mixed languages, followed by Tidy up speech and Your words." />
+
+## Manage phone access
+
+On desktop, open **Phone access** to [pair a phone](/guides/phone) or [revoke a device](/guides/phone#disconnect-a-device). Resetting settings leaves pairings in place.
+
+## Restore defaults
+
+Finish or cancel active workflows first. **Restore defaults → Reset settings** turns off all Lab features, pauses scheduled tasks and workflow triggers, clears project provider overrides, puts Home back in its original order and turns both agent access defaults back on for new threads. You keep your conversations, project display names and icons, custom themes, pinned phrases and Context Unifier choices.
+
+To save your workspace, open [Backup and restore](/guides/backups) in desktop Settings.

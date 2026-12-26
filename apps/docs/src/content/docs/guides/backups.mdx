@@ -1,0 +1,74 @@
+---
+title: "Backup and restore"
+description: "Save your workspace or recover it in a separate profile. Your original stays open."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+import GuideFlow from "../../../components/GuideFlow.astro";
+
+On desktop, open **Settings → Backup and restore**.
+
+## Save a copy
+
+**Backups are unencrypted.** Keep them private and outside your project. Back up project files separately.
+
+1. Wait for drafts to sync across windows.
+2. Choose **Export backup** and save a new `.tuki` file on a local drive.
+3. Check for **Backup saved**. Keep a copy on another device in case the drive fails.
+
+<details>
+<summary>What’s included?</summary>
+
+Tuki saves history, [activity timing](/guides/activity), usage, drafts, stashed and queued messages, attachments, project names, folder paths and grouping, settings, pinned phrases, your Home arrangement and schedules.
+
+Backups include recorded timing even when **Thread profiler** is off. After restoring a backup, turn on **Settings → Lab → Thread profiler** to see it. Earlier backups restore without timing. Use a version of Tuki with the timeline to open new backups.
+
+A [suggested follow-up](/guides/messages#review-a-suggested-follow-up) saved in a draft or queue comes back as an ordinary message with the visible text and attachments. Review its links before sending.
+
+Back up [working files and project context](/reference/configuration#where-tuki-stores-files) separately. Text you added to a draft or sent in a message can still appear in the backup. Backups exclude private sketches, [shared boards](/guides/attachments#share-a-board) and board permissions. Attached pictures and any drawing details quoted in messages can still appear.
+
+[Project activity](/agents/delegation#track-task-dependencies) tasks and blocker links stay in the original profile. Plans and messages in the conversation history can still mention them.
+
+[Linked resources](/guides/projects#find-linked-resources) and dismissals stay in the original profile. The backup excludes the [Context Unifier](/agents/context-unifier) library and sync choices. Save shared notes and original skill folders separately. Restoring a profile leaves existing agent links and instructions on this computer in place.
+
+Running sessions, pending delivery receipts, agent installations, sign-ins, approvals and browser data stay behind. Saved HTML previews become text. Conversations from [accounts you added](/agents/setup#use-more-than-one-account) return under the agent’s first account. If you chose an extra account for prompt suggestions, suggestions stay off in the restored profile until you choose a model again.
+
+Backups exclude phone pairings and notification registrations. **Open restored profile** starts with phone access off. [Set up and pair your phone](/guides/phone) separately for the restored profile.
+
+Local [project actions](/guides/project-actions), tracked groups and worktree removal rights stay behind. Review shared commands again after restoring.
+
+Files can be up to 256 MiB. Use a drive that supports hard links, such as NTFS.
+
+</details>
+
+## Restore into a new profile
+
+<GuideFlow label="What happens during a restore" steps={[
+  ["Backup file", "Review the saved chats and paths."],
+  ["New profile", "Tuki restores a separate copy of the history."],
+  ["Original folders", "Both profiles can still edit the same files."],
+]} />
+
+Only open a backup you trust. Tuki checks for damage but can't verify who made it.
+
+1. Choose **Review backup**. Check the date and **Project paths**. Tuki uses those same paths on this computer.
+2. Select **Restore to new profile**, choose a parent folder and confirm.
+3. Save the [new profile path](/reference/configuration#use-a-separate-profile). Select **Open restored profile** and check your history.
+
+<GuideShot src="/images/backups.png" width={1108} height={624} alt="Reviewing the thread count, scheduled tasks and original project path before restoring." />
+
+If none of the saved folders are available, the installed Windows app asks you to choose a project. This starts a new thread. Restored conversations keep their original paths.
+
+If Tuki reports that it couldn't open the profile, try **Open restored profile** again. The copy is already saved.
+
+Restored projects get new IDs and start with empty [project context](/guides/projects#save-project-context). Edits to files at the original paths still affect both profiles.
+
+Agents start fresh sessions. [Sign in](/agents/setup) if needed. Review [queued messages](/guides/queue) before resuming them.
+
+The restored profile starts with all [Lab features](/guides/settings#try-experimental-features-in-lab) off and every schedule paused. Turn on **Scheduled tasks** to review [restored tasks](/guides/scheduled-tasks). Check that the original profile won’t run the same task before choosing **Resume**.
+
+[Workflow](/guides/workflows) conversations are included as history. Templates, triggers, run checkpoints and webhook keys stay behind.
+
+## Keep daily local copies
+
+Turn on **Daily local backup**. While desktop runs, Tuki saves one copy per UTC day in the profile's `backups` folder. Remove old copies manually.

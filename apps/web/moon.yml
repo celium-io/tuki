@@ -1,0 +1,80 @@
+language: typescript
+layer: application
+dependsOn: [client, protocol]
+fileGroups:
+  sources:
+    - "**/*.{ts,tsx,js,jsx,mjs,cjs,css,svg,html}"
+    - "public/**/*"
+    - "package.json"
+    - "tsconfig.json"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+    - "/tsconfig.base.json"
+  shared:
+    - "/libs/client/src/**/*"
+    - "!/libs/client/**/*.test.ts"
+    - "/libs/client/package.json"
+    - "/libs/client/tsconfig.json"
+    - "/libs/protocol/package.json"
+    - "/libs/protocol/bindings/**/*"
+tasks:
+  build:
+    command: vite build
+    inputs: ["@group(sources)", "!tests/**/*", "!*.test.ts", "@group(shared)", "$NODE_ENV"]
+    deps: [protocol:gen]
+    outputs: [dist]
+  start:
+    command: node start.ts
+    deps: ["~:build", "server:build"]
+    preset: server
+  test:
+    command: node --test host.test.ts
+    inputs: ["host.ts", "host.test.ts", "package.json"]
+    options:
+      cache: false
+  integration:
+    command: node --test tests/integration/*.test.ts
+    deps: ["~:build", "server:build"]
+    inputs:
+      - "tests/integration/*.test.ts"
+      - "host.ts"
+      - "/apps/server/src/runtime/viewers/phones/devices.rs"
+      - "/apps/server/tests/*.ts"
+      - "/libs/testing/package.json"
+      - "/libs/testing/phone-host.ts"
+      - "/libs/testing/paths.ts"
+      - "/libs/testing/peers/agent.ts"
+      - "/libs/testing/peers/github.ts"
+      - "/libs/testing/server-environment.ts"
+      - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+    options:
+      cache: false
+  test-startup:
+    command: node --test tests/launcher.test.ts
+    deps: ["~:build", "server:build"]
+    inputs:
+      - "tests/launcher.test.ts"
+      - "host.ts"
+      - "start.ts"
+      - "/libs/testing/paths.ts"
+      - "/libs/testing/server-environment.ts"
+    options:
+      cache: false
+  typecheck:
+    command: tsc --noEmit
+    deps: [protocol:gen]
+    inputs:
+      - "@group(sources)"
+      - "@group(shared)"
+      - "/libs/testing/package.json"
+      - "/libs/testing/phone-host.ts"
+      - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+      - "/libs/testing/paths.ts"
+      - "/libs/testing/server-environment.ts"
+  lint:
+    command: oxlint --deny-warnings .
+    inputs: ["@group(sources)", "/.gitignore"]
+  format:
+    command: prettier --check *.ts *.tsx tsconfig.json public tests
+    inputs: ["@group(sources)", ".prettierrc.json", "/.gitignore"]

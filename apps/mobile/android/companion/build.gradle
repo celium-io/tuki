@@ -1,0 +1,15 @@
+apply plugin: 'com.android.library'
+
+android {
+    namespace = 'run.tuki.companion'
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        minSdk = rootProject.ext.minSdkVersion
+    }
+}
+
+dependencies {
+    api 'com.google.android.gms:play-services-wearable:20.0.1'
+    testImplementation "junit:junit:${rootProject.ext.junitVersion}"
+    testImplementation 'org.json:json:20250517'
+}

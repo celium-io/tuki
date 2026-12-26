@@ -1,0 +1,50 @@
+language: typescript
+layer: library
+dependsOn: [protocol]
+fileGroups:
+  sources:
+    - ".storybook/**/*"
+    - "src/**/*"
+    - "scripts/**/*"
+    - "tsconfig.json"
+    - "package.json"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+    - "/tsconfig.base.json"
+    - "/libs/protocol/package.json"
+    - "/libs/protocol/bindings/**/*"
+tasks:
+  test:
+    command: node --test --test-concurrency=4 src/**/*.test.ts
+    inputs: ["@group(sources)", "!.storybook/**/*"]
+    options:
+      cache: false
+      shell: false
+  typecheck:
+    command: tsc --noEmit
+    deps: [protocol:gen]
+    inputs: ["@group(sources)"]
+  storybook:
+    command: pnpm run storybook
+    deps: [protocol:gen]
+    preset: server
+  build-storybook:
+    command: pnpm run build-storybook
+    deps: [protocol:gen]
+    inputs: ["@group(sources)", "!**/*.test.ts", "$NODE_ENV", "$TUKI_COVERAGE"]
+    outputs: ["storybook-static"]
+  build-storybook-coverage:
+    command: pnpm run build-storybook --output-dir storybook-coverage
+    deps: [protocol:gen]
+    inputs: ["@group(sources)", "!**/*.test.ts", "$NODE_ENV"]
+    env:
+      TUKI_COVERAGE: "1"
+    options:
+      cache: false
+  lint:
+    command: oxlint --deny-warnings src scripts .storybook
+    inputs: ["@group(sources)", "/.gitignore"]
+  format:
+    command: prettier --check src scripts .storybook
+    inputs: ["@group(sources)", ".prettierrc.json", ".prettierignore", "/.gitignore"]

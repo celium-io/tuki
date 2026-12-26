@@ -1,0 +1,32 @@
+import { htmlResponse } from "./browser-host";
+import { randomUUID } from "node:crypto";
+import { protocol, type BrowserWindow } from "electron";
+import { z } from "zod";
+
+// Each iframe has a fresh opaque origin and no access to the preload or external resources.
+export function installVisuals(win: BrowserWindow) {
+  const documents = new Map<string, string>();
+  const host = win.webContents;
+  host.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+  protocol.handle("tuki-visual", (request) => {
+    const html = documents.get(request.url);
+    if (!html) return new Response(null, { status: 404 });
+    return htmlResponse(html, true);
+  });
+  host.ipc.handle("visual:create", (event, html) => {
+    if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
+    const url = "tuki-visual://" + randomUUID() + "/";
+    documents.set(url, z.string().max(2_097_152).parse(html));
+    return url;
+  });
+  host.ipc.handle("visual:release", (event, url) => {
+    if (event.senderFrame === host.mainFrame) documents.delete(url);
+  });
+  host.on("will-frame-navigate", (event) => {
+    if (event.isMainFrame || !documents.has(event.url)) event.preventDefault();
+  });
+  host.on("did-start-navigation", (event) => {
+    if (event.isMainFrame && !event.isSameDocument) documents.clear();
+  });
+  win.once("closed", () => protocol.unhandle("tuki-visual"));
+}

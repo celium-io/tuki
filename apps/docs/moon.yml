@@ -1,0 +1,59 @@
+$schema: "../../.moon/cache/schemas/project.json"
+
+language: typescript
+layer: application
+stack: frontend
+
+fileGroups:
+  sources:
+    - "src/**/*"
+    - "public/**/*"
+    - "astro.config.ts"
+    - "sidebar.ts"
+    - "csp.ts"
+    - "package.json"
+    - "tsconfig.json"
+    - "wrangler.jsonc"
+    - "/package.json"
+    - "/pnpm-lock.yaml"
+    - "/pnpm-workspace.yaml"
+    - "/tsconfig.base.json"
+
+taskOptions:
+  cache: false
+
+env:
+  ASTRO_TELEMETRY_DISABLED: "1"
+  WRANGLER_SEND_METRICS: "false"
+
+tasks:
+  dev:
+    command: astro dev
+    preset: server
+  check:
+    command: pnpm run check
+    inputs: ["@group(sources)"]
+  # The build fails on a broken page link or heading anchor.
+  build:
+    command: astro build
+    inputs: ["@group(sources)"]
+    outputs: [dist]
+  # Quality runs this one name for the guides.
+  validate:
+    deps: ["~:check", "~:build"]
+    inputs: ["@group(sources)"]
+  performance:
+    command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built docs --lighthouse
+    deps: ["~:validate", "root:install-site-browser"]
+    inputs:
+      - "@group(sources)"
+      - "/.agents/skills/tuki-docs/scripts/check-preview.ts"
+      - "/.github/quality/site-performance.ts"
+    options:
+      runFromWorkspaceRoot: true
+  # Publishes dist to docs.tuki.run. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+  deploy:
+    command: wrangler deploy
+    deps: ["~:build"]
+    options:
+      runInCI: true

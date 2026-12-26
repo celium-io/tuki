@@ -1,0 +1,189 @@
+.agent-list .prefs-field {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block: 14px;
+}
+.agent-list .prefs-field > div {
+  flex: 1 1 165px;
+  overflow-wrap: anywhere;
+}
+.agent-list small {
+  font-size: 12px;
+}
+.agent-list button {
+  white-space: nowrap;
+}
+.agent-list :is([role="status"], [role="alert"]) {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.agent-list .prefs-field :is([role="status"], [role="alert"]),
+.agent-head :is([role="status"], [role="alert"]) {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.agent-search,
+.agent-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block: 12px 6px;
+}
+.agent-search input {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.agent-footer .text-action {
+  margin-left: auto;
+}
+.agent-card {
+  margin-top: 12px;
+  padding-block: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+  container-type: inline-size;
+}
+.agent-head,
+.agent-card li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+}
+.agent-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-card li,
+.agent-card > .text-action {
+  border-top: 1px solid var(--line);
+}
+.agent-card :is(.agent-head, li) > div:first-child {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-card li > div:first-child,
+.agent-head :is(small, [role="status"], [role="alert"], .install-progress) {
+  padding-left: 20px;
+}
+.agent-head .install-progress [role="status"] {
+  padding: 0;
+}
+.agent-card div > small {
+  display: block;
+}
+.agent-card .agent-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.popup [role="menuitemcheckbox"] {
+  justify-content: space-between;
+}
+.popup [role="menuitemcheckbox"] span {
+  display: flex;
+}
+.agent-card strong {
+  font-weight: 600;
+}
+.agent-card .agent-warning {
+  color: var(--orange);
+}
+.account-default {
+  color: var(--muted);
+  font-size: 12px;
+}
+.agent-card > .text-action {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 8px 14px 8px 31px;
+  border-radius: 0 0 12px 12px;
+}
+.agent-card > .text-action svg {
+  width: 14px;
+  height: 14px;
+}
+.dialog.account-dialog {
+  top: 50%;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+}
+.account-dialog fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+.account-dialog fieldset p {
+  margin: 0;
+}
+.account-dialog fieldset > label:not(.account-check) {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+}
+.account-dialog input:is([type="radio"], [type="checkbox"]) {
+  flex: none;
+  width: auto;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.account-folder label,
+.account-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+}
+.account-folder label:has(:checked) {
+  background: var(--hover);
+}
+.account-dialog small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.account-dialog code {
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.account-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.account-path code {
+  flex: 1 1 180px;
+}
+@container (max-width: 520px) {
+  .agent-card :is(li, .agent-head:has(.agent-actions > :nth-child(2))) > div:first-child {
+    flex-basis: 100%;
+  }
+  .agent-card :is(li .agent-actions, .agent-actions:has(> :nth-child(2))) {
+    padding-left: 20px;
+  }
+}
+@media (pointer: coarse) {
+  .agent-list button,
+  .account-dialog button,
+  .account-folder label,
+  .account-check {
+    min-height: var(--touch);
+  }
+}

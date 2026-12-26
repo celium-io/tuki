@@ -1,0 +1,327 @@
+//! The host owns timers. A saved occurrence is never submitted again after a restart.
+use crate::runtime::{
+    Arc, Data, DeleteSchedule, Duration, Hub, LabFeature, Result, SaveSchedule, Thread, Value,
+    agent_tools, json, now, uuid,
+};
+use jiff::{Timestamp, civil::Time, tz::TimeZone};
+use tuki_protocol::{Prompt, ScheduleSpec, ScheduledTask, Timing};
+
+pub(in crate::runtime) enum Change {
+    Create(ScheduleSpec),
+    Update(String, String, ScheduleSpec),
+    Enable(String, String, bool),
+    Run(String, String),
+    Delete(String, String),
+}
+
+pub(in crate::runtime) fn next(timing: &Timing, after: u64) -> Result<u64> {
+    match timing {
+        Timing::Once { at } if *at > after && *at < 253402300800000 => Ok(*at),
+        Timing::Once { .. } => Err("Choose a time in the future.".into()),
+        Timing::Interval { minutes } if (1..=525600).contains(minutes) => {
+            Ok(after + u64::from(*minutes) * 60_000)
+        }
+        Timing::Interval { .. } => Err("Choose an interval from one minute to one year.".into()),
+        Timing::Weekly { time, days, zone } => {
+            if days.is_empty()
+                || days.len() > 7
+                || days.iter().any(|d| *d > 6)
+                || time.len() != 5
+                || time.as_bytes()[2] != b':'
+                || zone.len() > 80
+            {
+                return Err("Choose weekdays, a time and a time zone.".into());
+            }
+            let zone = TimeZone::get(zone)?;
+            let time = time.parse::<Time>()?;
+            let now =
+                Timestamp::from_millisecond(after.try_into()?)?.to_zoned_datetime(zone.clone());
+            let mut date = now.date();
+            for _ in 0..=7 {
+                if days.contains(&(date.weekday().to_sunday_zero_offset() as u8)) {
+                    let due = zone.to_zoned_datetime(date.to_datetime(time))?;
+                    if due > now {
+                        return Ok(due.timestamp().as_millisecond().try_into()?);
+                    }
+                }
+                date = date.tomorrow()?;
+            }
+            Err("Could not determine the next run.".into())
+        }
+    }
+}
+
+pub(in crate::runtime) fn after_due(timing: &Timing, due: u64, now: u64) -> Result<Option<u64>> {
+    // Coalesce missed occurrences into one run and retain interval alignment.
+    Ok(match timing {
+        Timing::Once { .. } => None,
+        Timing::Interval { minutes } => {
+            let step = u64::from(*minutes) * 60_000;
+            Some(due + ((now - due) / step + 1) * step)
+        }
+        _ => Some(next(timing, now)?),
+    })
+}
+
+impl Thread {
+    pub(in crate::runtime) fn busy_including_scheduled_work(&self) -> bool {
+        self.busy() || (self.release_after_run && self.schedule_active())
+    }
+
+    pub(in crate::runtime) fn schedule_active(&self) -> bool {
+        let chat = &self.chat.fields;
+        self.busy()
+            || !self.chat.permissions.is_empty()
+            || chat["workState"]["state"] == "requires_action"
+            // Cancellation grants are only a subset of ongoing work. A scheduled
+            // session starts fresh, so these entries cannot be replayed history.
+            || (self.release_after_run && self.entries.iter().any(|entry| {
+                let item = &entry.fields;
+                match item["type"].as_str() {
+                    Some("subagent") => matches!(item["state"].as_str(), None | Some("Running" | "Needs attention")),
+                    Some("work") => matches!(item["status"].as_str(), Some("pending" | "in_progress" | "running")),
+                    _ => false,
+                }
+            }))
+            || self.background_work()
+    }
+}
+
+impl Data {
+    fn previous_run_active(&self, task: &ScheduledTask) -> bool {
+        task.last_thread_id
+            .as_ref()
+            .and_then(|id| self.threads.get(id))
+            .is_some_and(Thread::schedule_active)
+    }
+
+    fn validate_schedule(&self, spec: &ScheduleSpec, scope: Option<&str>) -> Result<()> {
+        self.check_project(&spec.root)?;
+        if scope.is_some_and(|root| root != spec.root) {
+            return Err("Choose the current project.".into());
+        }
+        if spec.name.trim().is_empty()
+            || spec.name.chars().count() > 120
+            || spec.prompt.trim().is_empty()
+            || spec.prompt.len() > 32_000
+        {
+            return Err("Enter a task name up to 120 characters and a prompt up to 32 KB.".into());
+        }
+        agent_tools::validate_provider(self, &spec.provider)
+    }
+
+    fn current_task(&self, id: &str, revision: &str, scope: Option<&str>) -> Result<ScheduledTask> {
+        let task = self
+            .schedules
+            .get(id)
+            .filter(|task| scope.is_none_or(|root| task.spec.root == root))
+            .ok_or("This schedule no longer exists.")?;
+        if task.revision != revision {
+            return Err(
+                "This schedule has changed. Review the current version and try again.".into(),
+            );
+        }
+        Ok(task.clone())
+    }
+}
+
+impl Hub {
+    pub(in crate::runtime) async fn schedule(
+        self: &Arc<Self>,
+        session: Option<&agent_tools::Caller>,
+        change: Change,
+    ) -> Result<Value> {
+        let mut data = self.data.lock().await;
+        if let Some(caller) = session {
+            caller.check_launch(&data)?;
+        }
+        let root = session.map(|s| s.schedule_root(&data)).transpose()?;
+        data.require_lab(LabFeature::ScheduledTasks)?;
+        let scope = root.as_deref();
+        let now = now();
+        let mut run = None;
+        let mut task = match change {
+            Change::Create(spec) => {
+                data.validate_schedule(&spec, scope)?;
+                if data.schedules.len() >= 200 {
+                    return Err("Remove an old schedule before adding another.".into());
+                }
+                ScheduledTask {
+                    id: uuid(),
+                    revision: String::new(),
+                    next_run_at: Some(next(&spec.timing, now)?),
+                    spec,
+                    enabled: true,
+                    last_run_at: None,
+                    last_thread_id: None,
+                }
+            }
+            Change::Update(id, revision, mut spec) => {
+                let mut task = data.current_task(&id, &revision, scope)?;
+                if session.is_some() {
+                    spec.provider.clone_from(&task.spec.provider);
+                }
+                data.validate_schedule(&spec, scope)?;
+                if task.spec.root != spec.root {
+                    return Err("Create a new task to change projects.".into());
+                }
+                if task.spec.timing != spec.timing {
+                    let due = next(&spec.timing, now)?;
+                    task.next_run_at = task.enabled.then_some(due);
+                }
+                task.spec = spec;
+                task
+            }
+            Change::Enable(id, revision, enabled) => {
+                let mut task = data.current_task(&id, &revision, scope)?;
+                if task.enabled == enabled {
+                    return Ok(json!(task));
+                }
+                task.enabled = enabled;
+                task.next_run_at = if enabled {
+                    data.validate_schedule(&task.spec, scope)?;
+                    Some(next(&task.spec.timing, now)?)
+                } else {
+                    None
+                };
+                task
+            }
+            Change::Delete(id, revision) => {
+                data.current_task(&id, &revision, scope)?;
+                self.store.run(DeleteSchedule { id: id.clone() }).await?;
+                data.schedules.remove(&id);
+                self.notify();
+                return Ok(Value::Null);
+            }
+            Change::Run(id, revision) => {
+                let mut task = data.current_task(&id, &revision, scope)?;
+                data.validate_schedule(&task.spec, scope)?;
+                if data.previous_run_active(&task) {
+                    return Err("The previous run is still active.".into());
+                }
+                let spec = &task.spec;
+                let mut thread = data.new_thread(
+                    spec.root.clone(),
+                    Some(spec.provider.clone()),
+                    json!({
+                        "title": spec.name, "customTitle": true, "unread": true,
+                        "scheduleId": task.id, "scheduleStatus": "running", "scheduleStartedAt": now
+                    }),
+                )?;
+                thread
+                    .outbox_mut()
+                    .queue
+                    .push_back(crate::runtime::conversations::QueuedPrompt {
+                        queued_at: Some(crate::runtime::now()),
+                        next_model: None,
+                        revision: None,
+                        id: uuid(),
+                        prompt: Prompt {
+                            text: spec.prompt.clone(),
+                            images: vec![],
+                            ..Default::default()
+                        },
+                    });
+                task.last_run_at = Some(now);
+                task.last_thread_id = Some(thread.id());
+                if let Some(due) = task.next_run_at
+                    && due <= now
+                {
+                    task.next_run_at = after_due(&spec.timing, due, now)?;
+                    task.enabled = task.next_run_at.is_some();
+                }
+                run = Some(thread);
+                task
+            }
+        };
+        task.revision = uuid();
+        self.store
+            .run(SaveSchedule {
+                task: json!(task),
+                run: run.as_ref().map(|t| (json!(t.meta), t.saved_queue())),
+            })
+            .await?;
+        data.schedules.insert(task.id.clone(), task.clone());
+        if let Some(mut thread) = run {
+            if let Err(error) = thread.connect(self) {
+                thread.disconnect();
+                thread.notice(&error.to_string());
+                thread.save(&self.store).await?;
+            }
+            data.threads.insert(thread.id(), thread);
+        }
+        self.notify();
+        Ok(json!(task))
+    }
+
+    pub(in crate::runtime) fn start_scheduler(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let mut shutdown = self.app.shutdown.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = shutdown.wait_for(|stop| *stop) => break,
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
+                let Some(hub) = weak.upgrade() else { break };
+                hub.advance_workflows().await;
+                let due: Vec<_> = {
+                    let mut data = hub.data.lock().await;
+                    let now = now();
+                    hub.resume_due_quotas(&mut data, now).await;
+                    for thread in data.threads.values_mut() {
+                        let state = &thread.meta.fields["organization"];
+                        if !state.is_null()
+                            && thread.meta.fields["archived"] != true
+                            && (state["until"].as_u64().is_some_and(|at| at <= now)
+                                || thread.needs_attention(false))
+                            && thread
+                                .organize(&hub.store, tuki_protocol::ThreadOrganization::Active)
+                                .await
+                                .is_ok()
+                        {
+                            hub.notify();
+                        }
+                    }
+                    if !data.lab_enabled(LabFeature::ScheduledTasks) {
+                        continue;
+                    }
+                    data.schedules
+                        .values()
+                        .filter(|s| s.enabled && s.next_run_at.is_some_and(|at| at <= now))
+                        .filter(|s| agent_tools::validate_provider(&data, &s.spec.provider).is_ok())
+                        .filter(|s| !data.previous_run_active(s))
+                        .map(|s| (s.id.clone(), s.revision.clone()))
+                        .collect()
+                };
+                for (id, revision) in due {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    if let Err(error) = hub.schedule(None, Change::Run(id, revision)).await {
+                        tracing::warn!(%error,"could not start scheduled task");
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn weekdays_stay_at_local_time_across_clock_changes() -> Result<()> {
+        let stamp = |s: &str| s.parse::<Timestamp>().unwrap().as_millisecond() as u64;
+        let timing = Timing::Weekly {
+            time: "09:00".into(),
+            zone: "America/New_York".into(),
+            days: vec![1, 5],
+        };
+        let friday = stamp("2026-03-06T14:00:00Z");
+        assert_eq!(next(&timing, friday - 1)?, friday);
+        assert_eq!(next(&timing, friday)?, stamp("2026-03-09T13:00:00Z"));
+        assert!(next(&Timing::Once { at: friday }, friday).is_err());
+        Ok(())
+    }
+}

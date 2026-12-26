@@ -1,0 +1,492 @@
+use super::{
+    Entry, Result, Store, Thread, ThreadStatus, Truncate, Value, agent_tools, anchor, array, json,
+    now, session_plan, uuid,
+};
+use agent_tools::secrets::{redact, redact_event, redact_text};
+use tuki_protocol::ServerMessage as Event;
+
+// Transcript entries and viewer fields are JSON. Keep all other routing typed.
+fn project(event: Event) -> Value {
+    let mut value = json!(event);
+    redact_event(&mut value);
+    value
+}
+fn mask(text: &mut String) {
+    redact_text(text, 0, &mut 0);
+}
+
+impl Thread {
+    pub(super) fn running_workflow(&self) -> bool {
+        self.meta.fields["workflowRunId"]
+            .as_str()
+            .is_some_and(|id| self.running_for(id))
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) async fn receive_json(
+        &mut self,
+        store: &Store,
+        value: Value,
+    ) -> Result<Option<Value>> {
+        self.receive(store, serde_json::from_value(value)?).await
+    }
+    pub async fn receive(&mut self, store: &Store, event: Event) -> Result<Option<Value>> {
+        let importing = self.meta.fields["pendingSession"]["type"] == "import";
+        if matches!(&event, Event::Usage(_)) {
+            self.update_usage(project(event), importing);
+            return Ok(None);
+        }
+        if importing
+            && !matches!(
+                &event,
+                Event::Session { .. }
+                    | Event::Error { .. }
+                    | Event::Question { .. }
+                    | Event::Permission { .. }
+                    | Event::Withdraw { .. }
+            )
+        {
+            let m = project(event);
+            self.replay_size += m.to_string().len();
+            if self.replay_size > 64 * 1024 * 1024 {
+                self.disconnect();
+                self.notice("This transcript is too large to import safely.")
+            } else {
+                self.replay.push(m)
+            }
+            return Ok(None);
+        }
+        let mut quota = None;
+        let event = match event {
+            Event::QuotaExceeded { reset_at, rejected } => {
+                if rejected {
+                    self.outbox.pending = None;
+                    self.saved_outbox = None;
+                    self.profile.reject();
+                    self.chat.fields["uncertainPrompt"] = Value::Null;
+                }
+                if self.chat.status == ThreadStatus::Working {
+                    quota = Some((reset_at, rejected));
+                }
+                Event::TurnEnded {
+                    stop_reason: if self.chat.status == ThreadStatus::Stopping {
+                        "cancelled"
+                    } else {
+                        "quota_exceeded"
+                    }
+                    .into(),
+                }
+            }
+            other => other,
+        };
+        let failed = matches!(&event, Event::Error { .. });
+        match event {
+            Event::Session {
+                mut session_id,
+                resumed,
+                can_list,
+                can_title,
+                can_fork,
+            } => {
+                mask(&mut session_id);
+                for e in std::mem::take(&mut self.replay) {
+                    self.content(e, true);
+                }
+                self.replay_size = 0;
+                self.chat.status = ThreadStatus::Ready;
+                self.chat.fields["startingAt"] = Value::Null;
+                // Empty Codex sessions cannot be resumed after process exit.
+                if self.is_codex()
+                    && self.meta.fields["sessionId"].is_null()
+                    && self.meta.fields["pendingSession"].is_null()
+                    && !resumed
+                {
+                    self.chat.fields["preparing"] = json!(true);
+                }
+                if self.resuming && (!resumed || self.meta.fields["resumeSession"] != session_id) {
+                    self.disconnect();
+                    self.notice("Could not reconnect to the interrupted session.");
+                    return Ok(None);
+                }
+                if self.meta.fields["quotaPause"]["handoff"] == true
+                    && self.meta.fields["resumeSession"].is_null()
+                {
+                    self.meta.fields["resumeSession"] = json!(session_id);
+                }
+                self.meta.fields["sessionId"] = json!(session_id);
+                self.meta.fields["canList"] = json!(can_list);
+                self.meta.fields["canTitle"] = json!(can_title);
+                self.meta.fields["canFork"] = json!(can_fork);
+                self.meta.fields["pendingSession"] = Value::Null;
+                if std::mem::take(&mut self.resuming) {
+                    if self.continue_turn(store).await.is_err() {
+                        self.disconnect();
+                        self.notice("Could not save the continuation. Resume to try again.");
+                    }
+                } else if !self.front_needs_model() {
+                    self.drain()?;
+                }
+            }
+            Event::Delegation { .. } => return Ok(Some(project(event))),
+            Event::RewindComplete if self.chat.status == ThreadStatus::Rewinding => {
+                self.chat.status = ThreadStatus::Ready;
+            }
+            Event::Rewound { mut cursor_id } => {
+                mask(&mut cursor_id);
+                // Another client can rewind this session too. Never discard an
+                // active turn or a prompt whose delivery is still uncertain.
+                if !matches!(
+                    self.chat.status,
+                    ThreadStatus::Ready | ThreadStatus::Rewinding
+                ) || self.recovering_prompt()
+                    || self.outbox.pending.is_some()
+                {
+                    self.disconnect();
+                    self.notice("Unexpected rewind. Check the agent history before continuing.");
+                    return Ok(None);
+                }
+                let start = self.session_start();
+                // The capability gates requests. An agent can move to any known checkpoint.
+                if let Some((point, position)) = self.checkpoint(&cursor_id) {
+                    let before = point["before"] == true;
+                    let remove = |e: &Entry| {
+                        (e.position > position || (before && e.position == position))
+                            && !session_plan(&e.fields)
+                    };
+                    let positions: Vec<_> = self
+                        .entries
+                        .iter()
+                        .skip(start)
+                        .filter(|e| remove(e))
+                        .map(|e| e.position)
+                        .collect();
+                    // The agent has already changed its history. An earlier
+                    // interruption is no longer safe to resume, even on failure.
+                    self.clear_interruption();
+                    if store
+                        .run(Truncate {
+                            thread: json!(self.meta),
+                            positions: positions.clone(),
+                        })
+                        .await
+                        .is_err()
+                    {
+                        self.disconnect();
+                        self.notice("The agent rewound, but Tuki could not save the change. Check the agent history before continuing.");
+                        return Ok(None);
+                    }
+                    self.profile.detach(&positions);
+                    self.entries.retain(|e| !remove(e));
+                    if self.task_revision.is_some() {
+                        self.task_revision = Some(uuid());
+                    }
+                    array(&mut self.chat.fields["cursors"]).retain(|c| {
+                        c["cursorId"] != cursor_id
+                            && self.entries.iter().skip(start).any(|e| {
+                                anchor(&e.fields, &self.meta.fields["sessionId"]) == c["anchor"]
+                            })
+                    });
+                    self.clear_suggestions();
+                } else {
+                    self.disconnect();
+                    self.notice(
+                        "Unknown checkpoint. Reopen the provider session to check its history.",
+                    );
+                }
+            }
+            Event::Suggestions {
+                prompts,
+                attachments,
+                layouts,
+            } => {
+                self.offer_suggestions(prompts.into_iter().zip(attachments).zip(layouts).map(
+                    |((mut text, mut images), mut layout)| {
+                        mask(&mut text);
+                        for image in &mut images {
+                            mask(&mut image.mime_type);
+                            mask(&mut image.data);
+                            image.name.iter_mut().for_each(mask);
+                        }
+                        layout.iter_mut().for_each(redact);
+                        (text, images, layout)
+                    },
+                ));
+            }
+            Event::ProviderList {
+                request_id: Some(request_id),
+                mut providers,
+            } => {
+                if self.chat.pending_providers.as_ref() == Some(&request_id) {
+                    mask(&mut providers);
+                    self.chat.fields["providers"] = json!(providers);
+                    self.chat.fields["providersRevision"] =
+                        json!(self.chat.pending_providers.take());
+                }
+            }
+            Event::SessionDetails { ref session_id, .. } => {
+                if self.listed_session(session_id).is_some() {
+                    self.chat.fields["details"] = project(event);
+                }
+            }
+            Event::Sessions { ref request_id, .. } => {
+                // Closing or refreshing the dialog invalidates any older in-flight page.
+                if request_id.is_some() && request_id == &self.chat.pending_listing {
+                    self.chat.pending_listing = None;
+                    self.chat.fields["listing"] = project(event);
+                }
+            }
+            Event::Commands {
+                commands,
+                mut skills,
+            } => {
+                for skill in skills.iter_mut().flatten() {
+                    mask(&mut skill.name);
+                    mask(&mut skill.description);
+                    skill.path.iter_mut().for_each(mask);
+                }
+                let mut commands = json!(commands);
+                redact(&mut commands);
+                self.chat.fields["commands"] = commands;
+                if self.chat.skills != skills {
+                    self.chat.skills = skills;
+                    self.chat.fields["contextRevision"] = json!(uuid());
+                }
+            }
+            Event::ModelRejected => {
+                let queued = self.applying_model();
+                self.chat.pending_settings = self.chat.pending_settings.saturating_sub(1);
+                self.chat.pending_model = None;
+                if queued {
+                    self.pause_model_change();
+                } else {
+                    self.chat.model_error =
+                        Some("Could not apply this model. Choose another model or try again.");
+                }
+            }
+            Event::Config {
+                mut options,
+                confirmed_config,
+                confirmed_mode,
+            } => {
+                for option in &mut options {
+                    mask(&mut option.id);
+                    mask(&mut option.name);
+                    mask(&mut option.value);
+                    for choice in &mut option.choices {
+                        mask(&mut choice.id);
+                        mask(&mut choice.name);
+                        choice.group.iter_mut().for_each(mask);
+                        choice.resolved_model.iter_mut().for_each(mask);
+                    }
+                }
+                if let Some(model) = self.chat.options.iter().find(|o| o.id == "model")
+                    && !options
+                        .iter()
+                        .any(|o| o.id == "model" && o.value == model.value)
+                {
+                    self.invalidate_quota_choice();
+                }
+                // Keep only the confirmed display label. Restoring options would
+                // imply that old session controls still work after a restart.
+                let label = options.iter().find(|o| o.id == "model").map(|model| {
+                    let choice = model.choices.iter().find(|c| c.id == model.value);
+                    let resolved = choice
+                        .and_then(|c| c.resolved_model.as_deref())
+                        .filter(|name| !name.is_empty());
+                    let label = resolved
+                        .and_then(|id| model.choices.iter().find(|c| c.id == id))
+                        .map(|c| c.name.as_str())
+                        .filter(|name| !name.is_empty())
+                        .or(resolved)
+                        .or_else(|| {
+                            choice
+                                .map(|c| c.name.as_str())
+                                .filter(|name| !name.is_empty())
+                        })
+                        .unwrap_or(&model.value);
+                    &label[..label.floor_char_boundary(256)]
+                });
+                self.meta.fields["lastModel"] = json!(label);
+                self.chat.options = options;
+                self.chat.configured = true;
+                if confirmed_config.as_deref() == Some("model")
+                    && let Some(requested) = self.chat.pending_model.take()
+                    && self.chat.applying.is_none()
+                    && !self
+                        .chat
+                        .options
+                        .iter()
+                        .any(|o| o.id == "model" && o.value == requested)
+                {
+                    self.chat.model_error = Some(
+                        "The agent did not confirm the requested model. Choose another model before sending.",
+                    );
+                }
+                self.confirm_queued_model(confirmed_config.as_deref())?;
+                self.chat.approval_revision =
+                    self.chat.options.iter().any(|o| o.id == "mode").then(uuid);
+                // The adapter publishes its initial configuration immediately after Session.
+                if self.chat.status == ThreadStatus::Ready
+                    && let Some(model) = self.requested_model.take()
+                    && !self
+                        .chat
+                        .options
+                        .iter()
+                        .any(|o| o.id == "model" && o.value == model)
+                    && self.set_option("model".into(), model).is_err()
+                {
+                    self.chat.model_error = Some(
+                        "Could not select that model. Choose an available model before sending.",
+                    );
+                }
+                if self.chat.pending_mode.is_some()
+                    && self.chat.pending_mode.as_deref() == confirmed_mode.as_deref()
+                {
+                    self.chat.pending_mode = None;
+                }
+            }
+            Event::Question { .. } | Event::Permission { .. } => {
+                let mut m = project(event);
+                self.profile.observe(&m, 0);
+                m.as_object_mut().unwrap().remove("toolId");
+                self.chat.permissions.push(serde_json::from_value(m)?);
+            }
+            Event::Withdraw { mut request_id } => {
+                mask(&mut request_id);
+                self.profile.answer(&request_id);
+                self.chat.permissions.retain(|p| p.request_id != request_id);
+            }
+            Event::WorkState { ref state, .. } => {
+                if state != "idle" && self.chat.status == ThreadStatus::Ready {
+                    self.chat.status = ThreadStatus::Working;
+                    self.meta.fields["running"] = json!(true);
+                    self.withdraw_prediction();
+                }
+                let m = project(event);
+                self.profile.observe(&m, 0);
+                self.chat.fields["workState"] = m;
+            }
+            Event::Notice { mut message, .. } => {
+                mask(&mut message);
+                self.notice(&message);
+            }
+            Event::TurnEnded {
+                stop_reason: mut outcome,
+            }
+            | Event::Error {
+                message: mut outcome,
+            } => {
+                mask(&mut outcome);
+                self.reconcile_work(failed || outcome != "end_turn");
+                self.profile.finish(failed || self.outbox.pending.is_some());
+                self.github_approval = None;
+                self.secret = None;
+                self.turn += 1;
+                self.steering = None;
+                let workflow = self.running_workflow();
+                if workflow {
+                    self.release_after_run = true;
+                }
+                if failed {
+                    let error = outcome.as_str();
+                    // After dispatch a transport error cannot establish that the operation failed.
+                    if self.chat.status == ThreadStatus::Working
+                        || self.outbox.pending.is_some()
+                        || self.workflow_turn_end.is_some()
+                    {
+                        self.interrupt_task(error);
+                    } else {
+                        self.finish_task(Err(error));
+                    }
+                } else {
+                    let reason = outcome.as_str();
+                    if workflow && self.chat.status != ThreadStatus::Stopping {
+                        // Keep the exact task cancellable until the background
+                        // worker is idle. A disconnect still interrupts it.
+                        self.workflow_turn_end = Some(reason.to_owned());
+                    } else {
+                        self.finish_turn_task(reason);
+                    }
+                }
+                let usage = self.chat.fields["turnUsage"].take();
+                if usage.is_object() {
+                    self.record_usage(store, usage).await?
+                }
+                let normal = !failed && outcome == "end_turn";
+                if failed {
+                    self.clear_organization();
+                    self.organization_revision = uuid();
+                }
+                if !normal {
+                    self.wake_epoch += 1;
+                }
+                let working = self.chat.status == ThreadStatus::Working;
+                self.chat.prediction.finish_turn(normal);
+                self.retrying = false;
+                if !normal
+                    && self.outbox.pending.is_none()
+                    && self.handoff_position().is_some()
+                    && matches!(
+                        self.chat.status,
+                        ThreadStatus::Working | ThreadStatus::Stopping
+                    )
+                {
+                    self.retain_unanswered_handoff();
+                }
+                self.chat.permissions.retain(|p| p.owner.is_some());
+                if working || self.chat.status == ThreadStatus::Stopping {
+                    self.meta.fields["hasLocalTurn"] = json!(true);
+                }
+                self.chat.status = ThreadStatus::Ready;
+                self.meta.fields["running"] = json!(false);
+                self.meta.fields["updated"] = json!(now());
+                if self.meta.fields["scheduleStatus"] == "running" {
+                    self.release_after_run = true;
+                    self.meta.fields["scheduleStatus"] = json!(if failed {
+                        "failed"
+                    } else if normal {
+                        "completed"
+                    } else {
+                        "stopped"
+                    });
+                }
+                if failed {
+                    self.disconnect();
+                    self.recover_or_notice(store, &outcome).await?;
+                } else if !normal {
+                    self.recover_delivery();
+                    if let Some((at, rejected)) = quota {
+                        self.pause_for_quota(at, rejected);
+                    } else if outcome == "cancelled" {
+                        self.notice("Stopped");
+                    } else {
+                        self.notice(&format!("Turn ended · {}", outcome.replace('_', " ")));
+                    }
+                    self.chat.paused = !self.outbox.queue.is_empty();
+                } else if working {
+                    self.drain()?
+                }
+            }
+            Event::ProviderList {
+                request_id: None, ..
+            } => {}
+            _ => self.content(project(event), false),
+        }
+        if self.release_after_run
+            && !self.schedule_active()
+            && let Some(reason) = self.workflow_turn_end.take()
+        {
+            self.finish_turn_task(&reason);
+            self.drain()?;
+        }
+        if self.release_after_run
+            && !self.schedule_active()
+            && self.outbox.queue.is_empty()
+            && self.meta.draft.is_empty()
+            && self.outbox.images.is_empty()
+        {
+            self.disconnect();
+        }
+        Ok(None)
+    }
+}

@@ -1,0 +1,44 @@
+---
+title: "Usage and costs"
+sidebar:
+  label: "Usage"
+description: "Choose the Usage chart icon at the bottom of the left sidebar or press Ctrl+U to see token use, reported costs and conversation limits."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Find a busy thread
+
+Filter by date, project or provider. Choose **No Project** to see all conversations started outside a project. Under **Breakdown**, use **Hour** or **Day** to find a spike. Switch to **Thread** and select a conversation to open it.
+
+Each line connects one provider’s reports. A short horizontal mark means the provider reported only once. Point at the chart or focus it and use the arrow keys to check a day or hour. **No report** means there’s no measured value for that period, even if a line passes through it. Only reported values count toward totals.
+
+<GuideShot src="/images/usage.png" width={1588} height={1528} alt="Usage by thread for the past seven days" />
+
+## Check costs
+
+Choose **Cost** and a currency. Some agents leave costs out. Check your provider's bill for the full amount. Usage leaves out [suggestions from a model you picked](/guides/messages#choose-where-suggestions-come-from).
+
+Missing data? Clear the filters, widen the date range and select **Refresh usage**. Deleting a thread removes its local reports.
+
+## Resume after a usage limit
+
+When **Usage limit reached** appears above the message box, choose how to continue. Tuki waits for your choice. You can keep editing your draft.
+
+<GuideShot src="/images/usage-limit.png" width={988} height={202} alt="Usage limit reached with a local reset time and choices to resume at reset, switch models, resume now or dismiss" />
+
+- Choose **Resume at reset** to try once at the displayed time. Choose **Cancel automatic resume** to stop waiting. If the server is off at reset, it tries when it next starts. Archiving the thread cancels recovery.
+- Choose **Switch model** on your computer. **Similar** marks an estimated match. Models may share a limit. Check the model and effort, then choose **Done** and **Retry now** or **Resume now**. To [switch providers](/guides/handoffs), empty the queue first. Review access before choosing **Share and continue**. This sends conversation history to the new provider.
+- Choose **Dismiss** to close the prompt without sending anything. Queued messages stay paused until you [resume the queue](/guides/queue).
+
+If you send a new message instead, it replaces the retry or scheduled resume. While older messages are queued, your new one joins the queue and the limit stays.
+
+**Retry now** resends a request the agent explicitly rejected. **Resume now** asks the agent to check progress before continuing. Review any changes already made. An interrupted operation may have completed.
+
+On a paired phone, you can resume, cancel or dismiss. Change models on your computer. If the agent reports a usage limit without a reset time, resume manually. Agents that only display a text error may leave you without these controls.
+
+## Check the context window
+
+**Limits** shows how much of the conversation the agent can still keep in view. If you're near the limit, [start a fresh thread with a summary](/guides/handoffs).
+
+For subscription credits and reset times, check **Thread menu → Agent account**. If you use [several accounts](/agents/setup#use-more-than-one-account), each one appears as its own provider.

@@ -1,0 +1,107 @@
+import type { PromptImage, ServerMessage, Usage, SessionSetup, Prompt } from "@tuki/protocol";
+import type { Provider, Visual } from "../platform/session";
+
+// Saved rows contain resolved fields, never the incoming wire patch.
+type SavedMetadata = { metadata?: Record<string, unknown> };
+type Saved<T> = T extends unknown ? Omit<T, "metadata"> & SavedMetadata : never;
+type UsageSnapshot = Saved<Omit<Usage, "cleared" | "clearCumulative" | "cumulative">>;
+
+export interface Thread extends SavedMetadata {
+  transient?: boolean;
+  resumeId?: string | null;
+  quotaPause?: {
+    id: string;
+    resetAt?: number | null;
+    scheduled: boolean;
+    blocked?: boolean;
+    limited?: [string, string][];
+    source?: import("@tuki/protocol").ConfigChoice | null;
+    handoff?: boolean;
+    rejectedPosition?: number | null;
+  };
+  githubLinks?: import("@tuki/protocol").GithubLink[];
+  id: string;
+  workspace: string;
+  provider: Provider;
+  handoffPosition?: number;
+  restoredThrough?: number;
+  sessionId?: string;
+  lastModel?: string | null;
+  agentUpdatedAt?: string;
+  setup?: SessionSetup;
+  setupRevision?: string;
+  busy?: boolean;
+  waiting?: boolean;
+  organizationRevision?: string;
+  completedTurn?: string;
+  organization?: import("@tuki/protocol").ThreadOrganization;
+  parentId?: string;
+  worktreeProposal?: import("@tuki/protocol").WorktreeProposal;
+  sideChat?: boolean;
+  hasAnswer?: boolean;
+  pendingSession?: Extract<
+    import("@tuki/protocol").ClientMessage,
+    { type: "fork" | "forkAt" | "import" }
+  >;
+  canFork?: boolean;
+  canList?: boolean;
+  canTitle?: boolean;
+  customTitle?: boolean;
+  title: string;
+  updated: number;
+  archived?: boolean;
+  pinned?: boolean;
+  unread?: boolean;
+  draft: string;
+  planRevision?: number;
+  draftFiles?: import("@tuki/protocol").DraftFile[];
+  running?: boolean;
+  hasLocalTurn?: boolean;
+  scheduleId?: string;
+  scheduleStartedAt?: number;
+  scheduleStatus?: "running" | "completed" | "failed" | "interrupted" | "stopped";
+  usage?: UsageSnapshot & { models?: { model: string; usage: UsageSnapshot }[] };
+}
+
+export interface UsageRecord extends UsageSnapshot {
+  id: string;
+  threadId: string;
+  provider: Provider;
+  workspace: string;
+  time: number;
+}
+export type { Prompt };
+type ChildMessage = Extract<ServerMessage, { type: "childMessage" }>;
+type ChildTranscriptItem = SavedMetadata &
+  Pick<ChildMessage, "text" | "attachments"> &
+  (Pick<ChildMessage, "messageId" | "role"> | { messageId?: never; role?: never });
+type Content =
+  | ({ type: "user"; continuation?: boolean } & Prompt)
+  | ({ type: "agent" } & Prompt)
+  | { type: "delegation"; childId: string; title: string }
+  | ({ type: "thought" } & Prompt)
+  | Extract<ServerMessage, { type: "activity" | "media" | "work" | "extension" }>
+  | (Extract<ServerMessage, { type: "subagent" }> & {
+      messages?: ChildTranscriptItem[];
+      // Transcripts saved before child messages had individual identities.
+      transcript?: string;
+      attachments?: PromptImage[];
+    })
+  | { type: "notice"; text: string; resumeId?: string; steered?: boolean }
+  | { type: "handoff"; from: Provider; to: Provider }
+  | ({ type: "visual" } & Visual)
+  | Extract<ServerMessage, { type: "tool" | "plan" }>;
+export type Entry = Saved<Content> & {
+  messageId?: string;
+  planVersion?: string;
+  threadId: string;
+  position: number;
+  time: number;
+};
+
+export function threadUpdated(thread: Thread) {
+  const time = Date.parse(thread.agentUpdatedAt ?? "");
+  if (!Number.isFinite(time)) return thread.updated;
+  // Imports have a local creation date before any turn has run here.
+  return thread.running || thread.hasLocalTurn ? Math.max(time, thread.updated) : time;
+}

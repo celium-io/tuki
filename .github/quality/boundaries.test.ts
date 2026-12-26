@@ -1,0 +1,521 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isBuiltin } from "node:module";
+import { join, posix } from "node:path";
+import { test } from "node:test";
+
+const root = new URL("../../", import.meta.url);
+const read = (file: string) => readFileSync(new URL(file, root), "utf8");
+const files = execFileSync(
+  "git",
+  ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "apps", "libs", "e2e"],
+  { cwd: root, encoding: "utf8" },
+)
+  .split("\0")
+  .filter((path) => path && existsSync(new URL(path, root)));
+const project = (path: string) => path.split("/").slice(0, 2).join("/");
+const packages = files.filter((file) => /^(apps|libs)\/[^/]+\/moon\.yml$/.test(file)).map(project);
+const apps = new Set(packages.filter((dir) => dir.startsWith("apps/")));
+
+function resolveImport(owner: string, name: string) {
+  return name.startsWith(".")
+    ? posix.normalize(posix.join(posix.dirname(owner), name))
+    : name.replace(/^@tuki\/([^/]+)/, (_, id: string) =>
+        apps.has("apps/" + id) ? "apps/" + id : "libs/" + id,
+      );
+}
+
+function checkDependency(owner: string, name: string) {
+  assert.doesNotMatch(name, /^@tuki\/e2e(?:\/|$)/, owner + " imports Playwright automation");
+  const target = resolveImport(owner, name);
+  if (/^libs\/client\/src\/(?:model|platform)\//.test(owner)) {
+    assert.doesNotMatch(name, /^react(?:-dom)?(?:\/|$)/, owner + " imports React");
+    if (project(target) === "libs/client")
+      assert.match(
+        target,
+        /^libs\/client\/src\/(?:model|platform)\//,
+        owner + " imports a UI module",
+      );
+  }
+  if (project(target) === project(owner)) return;
+  assert.notEqual(project(target), "libs/testing", owner + " depends on a test helper");
+  assert.ok(!target.startsWith("e2e/"), owner + " imports a Playwright fixture");
+  assert.ok(!target.startsWith("apps/"), owner + " depends on another application via " + name);
+  if (owner.startsWith("libs/protocol/"))
+    assert.ok(!target.startsWith("libs/"), "Protocol depends on " + name);
+  if (owner.startsWith("libs/client/")) {
+    assert.ok(
+      !isBuiltin(name) && !/^(?:electron(?:$|\/)|@(?:capacitor|capgo)\/)/.test(name),
+      owner + " imports a platform API via " + name,
+    );
+  }
+  if (project(target) === "libs/protocol")
+    assert.match(name, /^@tuki\/protocol(?:\/constants)?$/, "Use a protocol export in " + owner);
+  if (project(target) === "libs/client") {
+    assert.ok(!owner.startsWith("apps/server/"), "Server imports the UI");
+    if (owner.endsWith("/package.json") && name === "@tuki/client") return;
+    // Runs while bundling an app. It must never reach the app itself.
+    if (name === "@tuki/client/build" && /\/(?:electron\.)?vite\.config\.ts$/.test(owner)) return;
+    assert.match(
+      name,
+      /^@tuki\/client\/(?:workspace|phone|phone-link|(?:shared|core)\/[^/]+)$/,
+      "Use a client export in " + owner,
+    );
+  }
+}
+
+const imports = /\b(?:from\s*|(?:import|require)\s*(?:\(\s*)?)["'`]([^"'`\r\n]+)["'`]/g;
+
+test("Playwright specs are independent entry points, never shared fixtures", () => {
+  function check(file: string, source: string) {
+    for (const [, name] of source.matchAll(imports))
+      assert.doesNotMatch(name!, /\.spec(?:\.[cm]?[jt]s)?$/, file + " imports a spec");
+  }
+  assert.throws(() => check("fixture.ts", 'import "./other.spec.ts"'), /imports a spec/);
+  for (const file of files)
+    if (/^(?:e2e|apps\/desktop\/tests|libs\/testing)\/.+\.ts$/.test(file)) check(file, read(file));
+});
+
+test("Playwright uses the platform shortcut for Select All", () => {
+  const fixedModifier = /\.press\(\s*["'`](?:Control|Meta)\+a["'`]/i;
+  assert.match('await page.keyboard.press("Control+a")', fixedModifier);
+  assert.doesNotMatch('await page.keyboard.press("ControlOrMeta+a")', fixedModifier);
+  for (const file of files)
+    if (/^(?:e2e|apps\/desktop\/tests)\/.+\.spec\.ts$/.test(file))
+      assert.ok(!fixedModifier.test(read(file)), file + " needs ControlOrMeta+a");
+});
+
+// Integration tests may start another application but never import its source.
+function checkApplication(file: string, source: string) {
+  for (const [, name] of source.matchAll(imports)) {
+    const target = resolveImport(file, name!);
+    assert.ok(
+      !target.startsWith("apps/") || project(target) === project(file),
+      file + " depends on another application via " + name,
+    );
+  }
+}
+
+// Shells, plus features of this device or of the server this client signed in to.
+const localHostOwners = new Set([
+  "host/host.ts",
+  "main.tsx",
+  "workspaceClient.ts",
+  "phone/phone.ts",
+  "transport/transport.ts",
+  "WebLink.tsx",
+  "browser/BrowserPanel.tsx",
+  "browser/client.ts",
+  "chat/DictationButton.tsx",
+  "preferences/DictationSettings.tsx",
+  "preferences/store.ts",
+]);
+
+function checkSource(file: string, source: string) {
+  if (file.startsWith("libs/client/src/automation/workflows/"))
+    assert.doesNotMatch(
+      source,
+      /from ["'][^"']*schedules\/Schedules["']/,
+      "Use shared timing controls",
+    );
+  if (file.startsWith("libs/client/src/")) {
+    // Both would silently act on this computer when the thread belongs to another host.
+    assert.doesNotMatch(
+      source,
+      /\buse(?:Chats|Preferences|Agents|ModelPreviews)\s*\.\s*\w/,
+      "Read a store through its host in " + file,
+    );
+    if (!/\/(?:host\/host|phone\/phone)\.ts$/.test(file))
+      assert.doesNotMatch(source, /\bwindow\.tuki\b/, "Use the host's platform in " + file);
+    if (!localHostOwners.has(file.slice("libs/client/src/".length)))
+      assert.doesNotMatch(source, /\blocalHost\b/, "Use the surrounding host in " + file);
+    if (!/\/(?:main\.tsx|phone\/phone\.ts|workspaceClient\.ts)$/.test(file))
+      assert.doesNotMatch(
+        source,
+        /\bimport\s*\{[^}]*\breport\b[^}]*\}\s*from\s*["'][^"']*\/host\/host(?:\.ts)?["']/,
+        "Report errors to the initiating host in " + file,
+      );
+  }
+  if (file.startsWith("libs/client/src/transport/"))
+    assert.doesNotMatch(source, /\bnative\.install\(/, "Install providers in agents/installation");
+  if (file.startsWith("apps/server/src/runtime/")) {
+    assert.doesNotMatch(
+      source,
+      /^use (?:super|crate::runtime)::\*;/m,
+      "Name runtime dependencies explicitly",
+    );
+    assert.doesNotMatch(
+      source,
+      /\.receive\([^;]*json!\(event\)/,
+      "Route agent events as ServerMessage",
+    );
+    assert.doesNotMatch(
+      source,
+      /(?:ServerMessage|Event)::\w+\s*\{[^}]*\}\s*=\s*serde_json::from_value/,
+      "Match the original event",
+    );
+  }
+  if (file.startsWith("apps/server/src/runtime/agents/")) {
+    assert.doesNotMatch(source, /\bviewers::thread_commands\b/, "Share actions on Thread");
+  }
+  if (file.endsWith("/viewers/thread_commands.rs")) {
+    assert.doesNotMatch(
+      source,
+      /\bt\.(?:outbox_mut\(\)|chat\.permissions|chat\.pending_session_changes\.insert|chat\.paused\s*=)/,
+      "Dispatch conversation edits to Thread",
+    );
+  }
+  if (file.startsWith("apps/server/src/storage/")) {
+    assert.doesNotMatch(
+      source,
+      /\bcrate::(?:runtime|viewers|backups)\b|\b(?:println!|std::env::args)\(/,
+      "Storage must not dispatch viewer or backup commands",
+    );
+  }
+  if (file === "libs/protocol/src/workspace.rs") {
+    assert.doesNotMatch(
+      source,
+      /\b(?:query|action|command):\s*(?:serde_json::)?Value\b/,
+      "Generate typed payloads for workspace commands",
+    );
+  }
+  for (const [, specifier] of source.matchAll(imports)) checkDependency(file, specifier!);
+  if (file.endsWith(".rs")) {
+    for (const [, path] of source.matchAll(
+      /(?:include(?:_str|_bytes)?!\s*\(|#\[\s*path\s*=)\s*(?:r#*)?"([^"]+)"/g,
+    ))
+      checkDependency(file, "./" + path!.replaceAll("\\", "/"));
+  }
+  if (file.startsWith("apps/server/src/runtime/") || file.startsWith("libs/protocol/src/")) {
+    // The live thread summaries and the selected conversation cover every display.
+    for (const [, name] of source.matchAll(
+      /(?:(?:^|[{,])\s*(?:pub\s+)?|\b(?:enum|struct|fn|mod)\s+|::)(\w+)(?=\s*[{(,;:])/gm,
+    ))
+      assert.doesNotMatch(
+        name!,
+        /companion|widget|(?:watch|wear)_?os|watch_?(?:send|stop)|(?:for|from)_?watch/i,
+        file + " defines a device-specific operation or view: " + name,
+      );
+    assert.doesNotMatch(
+      source,
+      /\b(?:PreviewThreads|preview_threads)\b/,
+      file + " duplicates live thread summaries",
+    );
+  }
+  if (file.startsWith("apps/server/")) {
+    assert.doesNotMatch(
+      source,
+      /(?:--web\b|TUKI_WEB_DIST|(?:apps|\.\.)\/web\/|web_(?:routes|dist|root)\b|index\.html|manifest\.webmanifest|\bServe(?:Dir|File)\b)/,
+      file + " owns browser assets",
+    );
+  }
+  if (file.startsWith("libs/client/")) {
+    assert.doesNotMatch(
+      source,
+      /(?:window\.tuki\??\.phone\b|\b(?:ELECTRON_RUN_AS_NODE|TUKI_SERVER_BIN)\b|importDesktop\()/,
+      file + " contains shell policy",
+    );
+  }
+}
+
+test("applications consume libraries through their public entry points and own their runtimes", () => {
+  const sources = files.filter(
+    (f) =>
+      /^(?:apps\/(?:cli\/src|desktop\/src|docs|website|web|mobile|server\/(?:src|notifications))|libs\/(?:client\/src|packaging|testing|protocol\/src))\/.+\.(?:[mc][jt]s|[jt]sx?|rs|astro)$/.test(
+        f,
+      ) && !/\.(?:test|stories)\.[jt]sx?$|\/tests(?:\/|\.rs$)/.test(f),
+  );
+  for (const dir of packages)
+    assert.ok(
+      sources.some((f) => project(f) === dir),
+      "Must check " + dir,
+    );
+  for (const f of [...sources, "apps/server/build.rs"]) checkSource(f, read(f));
+  const integration = files.filter((f) => /^apps\/[^/]+\/tests\/integration\/.+\.ts$/.test(f));
+  assert.ok(integration.length);
+  for (const f of integration) checkApplication(f, read(f));
+  for (const f of files.filter((f) => /^(apps|libs)\/[^/]+\/package\.json$/.test(f))) {
+    const pkg = JSON.parse(read(f));
+    for (const dep of Object.keys({
+      ...pkg.dependencies,
+      ...pkg.devDependencies,
+      ...pkg.optionalDependencies,
+      ...pkg.peerDependencies,
+    }))
+      if (
+        dep !== "@tuki/testing" ||
+        pkg.dependencies?.[dep] ||
+        pkg.optionalDependencies?.[dep] ||
+        pkg.peerDependencies?.[dep]
+      )
+        checkDependency(f, dep);
+  }
+});
+
+type MoonProject = {
+  id: string;
+  source: string;
+  layer: string;
+  dependencies?: { id: string; source: string; scope: string }[];
+  tasks?: Record<string, { deps?: { target: string }[] }>;
+};
+
+function moonProjects(cwd: string | URL): MoonProject[] {
+  // A nested Moon command must discover its own workspace, including in CI.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("MOON_")),
+  );
+  return JSON.parse(
+    execFileSync("moon", ["query", "projects"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: "pipe",
+      maxBuffer: 16 * 1024 * 1024,
+    }),
+  ).projects;
+}
+
+test("every client may download exactly the public files the model picker reads", () => {
+  const url = /^ +(?:url|table): "(https:[^"]+)"/m;
+  const expected = ["modelReleases", "codingScores"].map((name) => {
+    const found = url.exec(read("libs/client/src/chat/" + name + ".ts"))?.[1];
+    assert.ok(found, "Expected a literal address in " + name);
+    return found;
+  });
+  for (const page of [
+    "apps/desktop/src/renderer/index.html",
+    "apps/web/index.html",
+    "apps/mobile/index.html",
+  ]) {
+    const allowed = /connect-src ([^;"]+)/.exec(read(page))?.[1]?.split(" ") ?? [];
+    // A blocked download looks like being offline, so the scores would quietly stop updating.
+    assert.deepEqual(
+      allowed.filter((source) => source.startsWith("https:")),
+      expected,
+      page,
+    );
+  }
+});
+
+test("Moon classifies every project by its role", () => {
+  const expected = new Map([
+    [".", "tool"],
+    ["e2e", "automation"],
+  ]);
+  for (const dir of packages) expected.set(dir, apps.has(dir) ? "application" : "library");
+  const projects = moonProjects(root);
+  assert.deepEqual(new Map(projects.map(({ source, layer }) => [source, layer])), expected);
+  checkPrerequisites(projects);
+});
+
+// Moon checks layer relationships in the same stack. Cross-stack dependencies
+// and task prerequisites still need Tuki's independent build rules.
+const integratedTasks = new Set([
+  "cli:package",
+  "cli:test-package",
+  "cli:start",
+  "cli:test-startup",
+  "desktop:dev",
+  "desktop:package",
+  "desktop:test-package",
+  "desktop:start",
+  "desktop:test-startup",
+  "desktop:test-providers",
+  "mobile:integration",
+  "web:start",
+  "web:integration",
+  "web:test-startup",
+]);
+function checkPrerequisites(projects: MoonProject[]) {
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  for (const { id: owner, layer, dependencies, tasks } of projects) {
+    if (owner === "root" || owner === "e2e") continue;
+    const backend = owner === "server" || owner === "protocol";
+    function check(id: string) {
+      const target = byId.get(id);
+      assert.ok(target, "Unknown project " + id);
+      assert.ok(
+        target.layer !== "application" &&
+          target.layer !== "automation" &&
+          !(backend && id === "client"),
+        owner + " depends on " + id,
+      );
+    }
+    // Task edges are checked from each entry point so startup can combine builds.
+    for (const dep of dependencies ?? [])
+      if (dep.source !== "implicit" || dep.scope !== "build") check(dep.id);
+    const seen = new Set<string>();
+    function visit(target: string) {
+      if (seen.has(target)) return;
+      seen.add(target);
+      const [id, name] = target.split(":");
+      assert.ok(id && name, "Expected a resolved task in " + target);
+      if (id !== owner) check(id);
+      const task = byId.get(id)?.tasks?.[name];
+      assert.ok(task, "Unknown prerequisite " + target);
+      for (const dep of task.deps ?? []) visit(dep.target);
+    }
+    for (const task of Object.keys(tasks ?? {})) {
+      if (!backend && layer === "application" && integratedTasks.has(owner + ":" + task)) continue;
+      visit(owner + ":" + task);
+    }
+  }
+}
+
+test("Moon rejects same-stack app dependencies and Tuki catches cross-stack and task edges", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-boundaries-"));
+  const write = (file: string, text: string) => writeFileSync(join(dir.path, file), text);
+  execFileSync("git", ["init", "-q"], { cwd: dir.path });
+  for (const folder of [".moon", "apps/web", "apps/server", "libs/client", "e2e"])
+    mkdirSync(join(dir.path, folder), { recursive: true });
+  write(".moon/workspace.yml", read(".moon/workspace.yml"));
+  write("moon.yml", "layer: tool");
+  write("e2e/moon.yml", "layer: automation");
+  write("libs/client/moon.yml", "layer: library");
+  const server = "layer: application\nstack: backend\ntasks:\n  build:\n    command: echo server\n";
+  write("apps/server/moon.yml", server);
+  write("apps/web/moon.yml", "layer: application\nstack: backend\ndependsOn: [server]");
+  assert.throws(() => moonProjects(dir.path), /invalid_layer_relationship/);
+  const web = "layer: application\nstack: frontend\n";
+  write("apps/web/moon.yml", web + "dependsOn: [server]");
+  assert.throws(() => checkPrerequisites(moonProjects(dir.path)), /web depends on server/);
+  for (const task of ["lint", "format", "new-check"]) {
+    write(
+      "apps/web/moon.yml",
+      web + "tasks:\n  " + task + ":\n    command: echo check\n    deps: [server:build]",
+    );
+    assert.throws(() => checkPrerequisites(moonProjects(dir.path)), /web depends on server/);
+  }
+  const tasks = "tasks:\n  integration:\n    command: echo integration\n    deps: [server:build]\n";
+  write(
+    "apps/web/moon.yml",
+    web + tasks + "  build:\n    command: echo web\n    deps: ['~:integration']",
+  );
+  assert.throws(() => checkPrerequisites(moonProjects(dir.path)), /web depends on server/);
+  write("apps/web/moon.yml", web + tasks);
+  checkPrerequisites(moonProjects(dir.path));
+  write("apps/server/moon.yml", server + "dependsOn: [client]");
+  assert.throws(() => checkPrerequisites(moonProjects(dir.path)), /server depends on client/);
+});
+
+test("Rust packages and contributor guidance preserve application boundaries", () => {
+  for (const f of ["libs/protocol/Cargo.toml", "apps/server/Cargo.toml", "apps/cli/Cargo.toml"])
+    assert.doesNotMatch(
+      read(f),
+      /(?:path\s*=\s*"[^"]*(?:apps\/|\.\.\/(?:web|mobile|desktop|client|cli|server))|tuki-(?:desktop|web|mobile|client|cli|server)\s*[.=])/,
+      f,
+    );
+  for (const f of [
+    "AGENTS.md",
+    ".agents/skills/tuki-moon/SKILL.md",
+    ".agents/skills/tuki-client/SKILL.md",
+  ])
+    assert.ok(
+      read(f).includes(".github/quality/boundaries.test.ts"),
+      f + " must name the boundary check",
+    );
+});
+
+test("thread operations stay independent of the display that requested them", () => {
+  const protocol = "libs/protocol/src/workspace.rs";
+  const server = "apps/server/src/runtime/viewers/thread_commands.rs";
+  // A moved folder must not take these files out of the check.
+  for (const file of [protocol, server]) assert.ok(files.includes(file), file);
+  for (const [file, code] of [
+    [protocol, "enum WorkspaceCommand { CompanionSend { thread_id: String, text: String } }"],
+    [protocol, "pub struct WidgetSnapshot { pub count: usize }"],
+    [server, "Cmd::WatchStop { thread_id } => thread.stop()?,"],
+    [server, "fn companion_snapshot(&self) {}"],
+    [server, "struct Viewer { companion: Option<Review> }"],
+  ] as const)
+    assert.throws(() => checkSource(file, code), /device-specific/, code);
+  assert.throws(
+    () => checkSource(protocol, "enum WorkspaceCommand { PreviewThreads { limit: u16 } }"),
+    /duplicates live thread summaries/,
+  );
+  checkSource(server, "Cmd::Phones { action } => self.phones(action),");
+  checkSource("apps/mobile/watch.ts", "export function watchStop() {}");
+});
+
+test("the boundary check rejects platform code, private imports and client-aware server code", () => {
+  const failures = [
+    ["libs/client/src/model/state.ts", 'import { useChats } from "../chat/store"'],
+    ["libs/client/src/platform/view.ts", 'import type { ReactNode } from "react"'],
+    ["libs/client/src/example.ts", 'import { spawn } from "node:child_process"'],
+    ["libs/client/src/example.ts", 'void import("@capacitor/app")'],
+    ["apps/web/main.tsx", 'import { whiteboardAssets } from "@tuki/client/build"'],
+    ["libs/client/src/example.ts", 'export * from "../../../apps/desktop/src/main/server"'],
+    ["apps/mobile/main.ts", 'import { report } from "@tuki/client/src/chat/store"'],
+    ["apps/mobile/main.ts", 'export { mount } from "../../libs/client/src/main"'],
+    ["apps/desktop/src/main.ts", "void import(`@tuki/mobile/pairing`)"],
+    ["apps/web/main.tsx", 'import "@tuki/testing/paths"'],
+    ["libs/client/src/main.ts", 'import "../../testing/paths.ts"'],
+    ["apps/web/main.tsx", 'import "../../e2e/fixtures/desktop.ts"'],
+    ["apps/web/main.tsx", 'import "@tuki/e2e/fixtures/desktop"'],
+    ["apps/docs/src/components/Example.astro", 'import "../../../website/src/layouts/Base.astro"'],
+    ["libs/testing/example.ts", 'import "../../apps/web/host.ts"'],
+    ["libs/packaging/index.ts", 'import "../../apps/desktop/packaging/build.ts"'],
+    ["libs/client/src/example.ts", 'export * from "../../protocol/bindings/constants"'],
+    ["apps/web/main.tsx", 'const app = require("../mobile/main")'],
+    ["apps/server/src/main.rs", 'let root = "../web/dist";'],
+    ["libs/protocol/src/example.rs", 'include_str!("../../../apps/web/package.json")'],
+    ["apps/server/src/example.rs", 'include_bytes!("../../../libs/client/src/main.ts")'],
+    ["libs/protocol/src/example.rs", '#[path = "../../../apps/server/src/lib.rs"]'],
+    ["apps/cli/src/main.rs", 'include_str!("../../web/host.ts");'],
+    ["apps/server/src/runtime/viewers/commands.rs", "use super::*;"],
+    [
+      "apps/server/src/runtime/agents/agent_tools/threads.rs",
+      "viewers::thread_commands::answer(t);",
+    ],
+    ["apps/server/src/runtime/viewers/thread_commands.rs", "t.chat.paused = false;"],
+    [
+      "apps/server/src/runtime/conversations/lifecycle.rs",
+      "hub.receive(&id, generation, json!(event)).await?;",
+    ],
+    [
+      "apps/server/src/runtime/conversations/events.rs",
+      "let ServerMessage::Suggestions { .. } = serde_json::from_value(m)?;",
+    ],
+    ["apps/server/src/storage/sqlite/backup.rs", "use crate::runtime::preferences;"],
+    ["apps/server/src/storage/sqlite/backup.rs", 'println!("done");'],
+    [
+      "libs/client/src/automation/workflows/editor.ts",
+      'import { TimingFields } from "../schedules/Schedules"',
+    ],
+    ["libs/client/src/transport/socket.ts", "await native.install(agent)"],
+    ["libs/client/src/chat/Composer.tsx", "const { threads } = useChats.getState();"],
+    ["libs/client/src/transport/transport.ts", "usePreferences.setState(preferences)"],
+    ["libs/client/src/workspace/DiffReview.tsx", "const all = usePreferences\n  .getState();"],
+    ["libs/client/src/chat/Composer.tsx", "void chatActions(localHost).stop(id)"],
+    ["libs/client/src/app/SidePanel.tsx", 'import { report } from "../host/host"'],
+    ["libs/client/src/chat/Composer.tsx", "void window.tuki.remote.request(command)"],
+    ["libs/protocol/src/workspace.rs", "Terminal { command: Value }"],
+    ["apps/server/build.rs", 'let page = include_str!("index.html");'],
+    ["apps/server/src/main.rs", "router.fallback_service(ServeDir::new(path));"],
+  ] as const;
+  for (const [file, code] of failures)
+    assert.throws(() => checkSource(file, code), assert.AssertionError);
+  assert.throws(
+    () =>
+      checkApplication(
+        "apps/server/tests/integration/pairing/example.test.ts",
+        'import { watchSession } from "../../../../mobile/watch.ts"',
+      ),
+    /another application/,
+  );
+  checkSource("apps/web/main.tsx", 'import { platform } from "@tuki/client/workspace"');
+  checkSource("apps/web/vite.config.ts", 'import { whiteboardAssets } from "@tuki/client/build"');
+  checkSource("libs/client/src/chat/Composer.tsx", "host.platform.remote.request(command)");
+  checkDependency("apps/mobile/package.json", "@tuki/client");
+  assert.throws(
+    () => checkDependency("apps/mobile/package.json", "@tuki/web"),
+    assert.AssertionError,
+  );
+  assert.throws(
+    () => checkDependency("apps/server/package.json", "@tuki/client"),
+    assert.AssertionError,
+  );
+});

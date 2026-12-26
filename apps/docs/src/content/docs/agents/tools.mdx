@@ -1,0 +1,69 @@
+---
+title: "Agent tools"
+description: "Check what each permission allows under Settings → Agent access."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Without workspace access
+
+An agent can prepare a [task for review](/agents/delegation), create and inspect [offline previews](/guides/previews), and read earlier messages in the same thread after a [handoff](/guides/handoffs).
+
+An agent running a delegated task can use `tuki_tasks` during its own turn to list and maintain the items it reports for that run. It cannot inspect sibling tasks or change project settings with this permission. Planning and read-only sessions can list tasks but cannot update them.
+
+## With browser control
+
+**Browser control** lets the agent use [its own web tabs](/guides/browser#let-an-agent-use-a-site). It can fill forms, upload files, run page scripts, take screenshots, and record the page. Your personal tabs stay separate.
+
+## With workspace access
+
+In **Settings → Agent access**, **Workspace tools** [enables these tools for the session](/agents/permissions#allow-workspace-tools). This is on by default for new main chats you create. Only you can change the access defaults. The agent can use the tools during a turn. Reloading a window keeps the grant. Disconnecting the agent or restarting Tuki's server ends it.
+
+<GuideShot src="/images/workspace-tools.png" width={1360} height={792} alt="Agent access has separate controls for Browser control and Workspace tools." caption="This session changes the current conversation. New threads sets the default for future ones." />
+
+- **Across projects**, the agent can see registered folders, add or remove project listings, and change shared settings and themes.
+- **In this working folder**, it can search, read, rename and message other threads. It can also pin or unpin them, mark them read or unread, and archive idle threads with their side chats. It can restore a thread using the revision returned by archiving it. It can't read side chats, archives, or drafts through these tools. [Linking a folder](/guides/projects#work-in-another-folder) doesn’t extend that access.
+- **In a thread**, it can change model settings, send non-hidden project files up to 2 MiB each, delegate tasks and edit its own [queue](/guides/queue).
+- **In a named project**, the agent can search [linked resources](/guides/projects#find-linked-resources), save useful references and retire outdated ones. These local edits need workspace access and a writable mode. They don’t open links or change anything on GitHub.
+- **In Project activity**, agents can list tasks in their working folder, create their own items, update their status and link visible blockers. See [Track task dependencies](/agents/delegation#track-task-dependencies).
+- **In Git**, it can inspect worktrees and read GitHub issues, pull requests, and checks. GitHub changes, links, and watches require [your approval](/guides/github#review-an-agent-request).
+
+Only people using desktop or web can change [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) or manage [workflows](/guides/workflows). When **Scheduled tasks** is on, the agent can also view and manage [schedules](/guides/scheduled-tasks) in its working folder.
+
+When you [delegate work](/agents/delegation), the agent can check available agents and models seen in this working folder, start a group, wait for results, and answer ordinary forms in its own tasks.
+
+With [remote execution](/agents/delegation#delegate-to-another-computer) enabled, `tuki_remote_hosts` lists connected computers with control access. The agent can run `tuki_run_remote` to start an isolated task and `tuki_remote_result` to read its status and answer. These tools require a writable session. The other computer uses its own agent installation and accounts.
+
+For a [single immediate launch](/agents/delegation#choose-a-model-for-one-task), `delegate_task` with `start: true` and `tuki_thread_launch` accept an optional `model` ID. Check `task_status` for the confirmed choice or a failure. Drafts and `delegate_tasks` groups do not accept model overrides.
+
+In [No Project](/guides/projects), tasks share the conversation’s folder. Turn the chat into a project to use worktrees or schedules.
+
+You can always decline a [credential request](/agents/permissions#handle-a-credential-request).
+
+**Read-only and plan modes** block task launches, answers to child forms, queue edits, upload preparation, and schedule changes. The agent can still change shared settings, themes, and project listings. A new session blocks the same actions until Tuki knows its mode. If an agent reports that the session is still starting, ask it to try again.
+
+<details>
+<summary>What can the agent read or change in another thread?</summary>
+
+- **History** includes up to 100 messages and 32,000 bytes of user and agent text per request. The agent can ask for older messages. Attachments, tool output and approvals stay out of these reads.
+- **Settings** let the agent request a model or reasoning option offered by an idle, connected thread. Switching the thread's agent requires an empty thread. These tools can't change its approval mode.
+- **Follow-ups** require an idle thread with no queued messages, extra permissions or custom setup. A follow-up preserves your draft. The agent can send up to eight project files totaling 9 MiB, with a 2 MiB limit per file. Revoking access discards unused uploads.
+- **Delegation** allows up to eight concurrent tasks per parent thread. To start a task in a separate [worktree](/guides/worktrees), open the repository root as the project. Only the parent can use these tools to stop its tasks or collect their results. Each result is limited to 32,000 bytes.
+
+</details>
+
+<details>
+<summary>Look up a tool by name</summary>
+
+- **Previews and browser**  `html_preview`, `html_render`, `preview_status`, `preview_open`, `preview_snapshot`, `preview_screenshot`, `preview_action`
+- **Tasks**  `orchestrator_capabilities`, `delegate_task`, `delegate_tasks`, `tuki_thread_launch`, `task_status`, `task_wait`, `task_group_wait`, `task_answer`, `task_cancel`, `tuki_thread_interrupt`
+- **Conversations**  `read_handoff_message`, `tuki_thread_list`, `tuki_thread_search`, `tuki_thread_read`, `tuki_thread_update`, `tuki_thread_organize`, `tuki_thread_configure`, `tuki_thread_send`, `tuki_queue`
+- **Files**  `tuki_attachment_prepare_upload`, `tuki_attachment_discard`, `tuki_thread_send_attachments`
+- **Whiteboard**  `tuki_whiteboard` reads or exports the [shared board](/guides/attachments#share-a-board) in this thread only. With **Can edit**, the agent can also add, change and remove shapes. Workspace tools and whiteboard access must both be on. Read-only and plan modes block edits. The tool cannot change permissions, open your private sketch or attach a picture.
+- **Settings**  `tuki_settings_read`, `tuki_settings_update`, `tuki_theme_read`, `tuki_theme_set`
+- **Projects**  `tuki_project_list`, `tuki_project_read`, `tuki_project_resources`, `tuki_project_create`, `tuki_project_update`, `tuki_project_delete`
+- **Git and GitHub**  `worktree_list`, `worktree_status`, `github`
+- **Schedules**  `list_scheduled_tasks`, `schedule_task`, `set_scheduled_task_enabled`, `run_scheduled_task_now`, `delete_scheduled_task`
+- **Credentials**  `request_secret`
+
+</details>

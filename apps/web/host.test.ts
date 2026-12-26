@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { createServer, request, type OutgoingHttpHeaders } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { serve } from "./host.ts";
+
+test("a competing command cannot claim an address while the launcher is starting", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "site-launch-"));
+  const { path } = dir;
+  const previous = JSON.stringify({ pid: 1, serverPid: 1, port: 1, apiPort: 1 });
+  const address = join(path, "web.json");
+  await writeFile(address, previous);
+  await writeFile(join(path, "index.html"), "<title>Example</title>");
+  await writeFile(
+    join(path, "running.json"),
+    JSON.stringify({
+      pid: process.pid,
+      launcherPid: process.ppid,
+      port: 4321,
+      clientToken: crypto.randomUUID(),
+    }),
+  );
+  await assert.rejects(async () => {
+    const site = await serve(path, path, 4321);
+    await site.close?.();
+  }, /launcher has not finished starting/);
+  assert.equal(await readFile(address, "utf8"), previous);
+});
+
+test("concurrent callers attaching to an independent API replace a stale address only once", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "site-attach-"));
+  const { path } = dir;
+  const api = { pid: process.pid, port: 4321, clientToken: crypto.randomUUID() };
+  const address = join(path, "web.json");
+  await writeFile(join(path, "running.json"), JSON.stringify(api));
+  await writeFile(join(path, "index.html"), "<title>Example</title>");
+  await writeFile(address, JSON.stringify({ serverPid: 1, pid: 1, port: 1, apiPort: 1 }));
+  const start = () => serve(path, path, api.port);
+  const sites = await Promise.all(Array.from({ length: 8 }, start));
+  try {
+    assert.equal(sites.filter((site) => site.close).length, 1, "only one caller may own the site");
+    const descriptor = JSON.parse(await readFile(address, "utf8"));
+    assert.ok(sites.every((site) => site.port === descriptor.port));
+    assert.ok((await fetch("http://127.0.0.1:" + descriptor.port)).ok);
+  } finally {
+    await Promise.all(sites.map((site) => site.close?.()));
+  }
+  const replacement = await start();
+  assert.ok(replacement.close);
+  try {
+    // Late cleanup by the first owner must leave the replacement published.
+    await Promise.all(sites.map((site) => site.close?.()));
+    assert.equal(JSON.parse(await readFile(address, "utf8")).port, replacement.port);
+  } finally {
+    await replacement.close();
+  }
+});
+
+test("the local web port survives restarts and a temporary conflict", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "site-restart-"));
+  const { path } = dir;
+  const api = { pid: process.pid, port: 4321, clientToken: crypto.randomUUID() };
+  await writeFile(join(path, "running.json"), JSON.stringify(api));
+  await writeFile(join(path, "index.html"), '<html lang="en"><title>Example</title></html>');
+  const start = () => serve(path, path, api.port);
+  const first = await start();
+  await first.close!();
+  const second = await start();
+  try {
+    assert.equal(second.port, first.port, "reopen the same browser origin");
+  } finally {
+    await second.close!();
+  }
+  const busy = createServer();
+  busy.listen(first.port, "127.0.0.1");
+  await once(busy, "listening");
+  try {
+    const fallback = await start();
+    try {
+      assert.notEqual(fallback.port, first.port);
+      const page = await fetch("http://127.0.0.1:" + fallback.port);
+      assert.match(await page.text(), /data-temporary-port="true"/);
+      assert.equal((await start()).port, fallback.port);
+      assert.equal(
+        await readFile(join(path, "web.port"), "utf8"),
+        String(first.port),
+        "keep the original port for recovery",
+      );
+    } finally {
+      await fallback.close!();
+    }
+  } finally {
+    busy.close();
+    await once(busy, "close");
+  }
+  const recovered = await start();
+  try {
+    assert.equal(recovered.port, first.port, "a temporary port must not replace the saved port");
+    const page = await fetch("http://127.0.0.1:" + recovered.port);
+    assert.doesNotMatch(await page.text(), /data-temporary-port/);
+  } finally {
+    await recovered.close!();
+  }
+});
+
+test("a paired listener keeps its configured port when it matches the saved local port", async (t) => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "site-paired-"));
+  const { path } = dir;
+  const reserve = createServer();
+  reserve.listen(0, "127.0.0.1");
+  await once(reserve, "listening");
+  const address = reserve.address();
+  assert.ok(address && typeof address !== "string");
+  const port = address.port;
+  t.mock.property(process, "env", { ...process.env, TUKI_REMOTE_PORT: String(port) });
+  await writeFile(join(path, "web.port"), String(port));
+  await writeFile(join(path, "index.html"), '<html lang="en"></html>');
+  await writeFile(
+    join(path, "running.json"),
+    JSON.stringify({
+      pid: process.pid,
+      port: 4321,
+      remotePort: 4322,
+      clientToken: crypto.randomUUID(),
+    }),
+  );
+  try {
+    await assert.rejects(serve(path, path, 4321), { code: "EADDRINUSE" });
+  } finally {
+    reserve.close();
+    await once(reserve, "close");
+  }
+  const site = await serve(path, path, 4321);
+  try {
+    const html = async (p: number) => (await fetch("http://127.0.0.1:" + p)).text();
+    const paired = await html(port);
+    assert.match(paired, /data-paired="true"/);
+    assert.doesNotMatch(paired, /data-temporary-port/);
+    const local = await html(site.port);
+    assert.match(local, /data-temporary-port="true"/);
+    assert.doesNotMatch(local, /data-paired/);
+  } finally {
+    await site.close!();
+  }
+});
+
+/** A web host in front of two stand-ins for the backend's listeners. */
+async function site(t: TestContext) {
+  const dir = await mkdtempDisposable(join(tmpdir(), "site-"));
+  const { path } = dir;
+  t.after(() => dir.remove());
+  await writeFile(join(path, "index.html"), '<html lang="en"><title>Example</title></html>');
+  const calls: string[] = [];
+  const upgrades: { to: string; origin?: string; cookie?: string }[] = [];
+  const listener = async (name: string) => {
+    const api = createServer((req, res) => {
+      calls.push(name + req.url);
+      res.writeHead(204).end();
+    });
+    api.on("upgrade", ({ url, headers: { origin, cookie } }, socket) => {
+      upgrades.push({ to: name + url, origin, cookie });
+      socket.end("HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\n\r\n");
+    });
+    api.listen(0, "127.0.0.1");
+    await once(api, "listening");
+    const bound = api.address();
+    assert.ok(bound && typeof bound !== "string");
+    return { port: bound.port, close: () => api.close() };
+  };
+  const api = await listener("local");
+  const phone = await listener("paired");
+  t.after(() => {
+    api.close();
+    phone.close();
+  });
+  const front = await listener("fixture");
+  front.close();
+  t.mock.property(process, "env", { ...process.env, TUKI_REMOTE_PORT: String(front.port) });
+  await writeFile(
+    join(path, "running.json"),
+    JSON.stringify({
+      pid: process.pid,
+      port: api.port,
+      remotePort: phone.port,
+      clientToken: crypto.randomUUID(),
+    }),
+  );
+  const { port, close } = await serve(path, path, api.port);
+  assert.ok(close);
+  return {
+    path,
+    calls,
+    upgrades,
+    close,
+    local: "http://127.0.0.1:" + port,
+    paired: "http://127.0.0.1:" + front.port,
+  };
+}
+
+test("only the paired listener serves the phone entry", async (t) => {
+  const { path, calls, close, local, paired } = await site(t);
+  try {
+    assert.doesNotMatch(await (await fetch(local)).text(), /data-paired/);
+    assert.match(
+      await (await fetch(paired)).text(),
+      /data-paired="true"/,
+      "paired page missing marker",
+    );
+    await writeFile(join(path, "index.html"), '<html lang="en"><title>Updated</title></html>');
+    assert.match(await (await fetch(local + "/?after=build")).text(), /Updated/);
+    assert.equal((await fetch(paired + "/visual/abc")).status, 404);
+    assert.equal((await fetch(local + "/pair", { method: "POST" })).status, 404);
+    assert.equal((await fetch(local + "/visual/abc")).status, 204);
+    assert.equal(
+      (
+        await fetch(paired + "/pair", {
+          method: "POST",
+          headers: { origin: "https://phone.example" },
+          body: "{}",
+        })
+      ).status,
+      204,
+    );
+    assert.deepEqual(calls, ["local/visual/abc", "paired/pair"]);
+  } finally {
+    await close();
+  }
+});
+
+test("a linked host reaches only its own address and a web page never does", async (t) => {
+  const { upgrades, close, local, paired } = await site(t);
+  async function upgrade(address: string, path: string, headers: OutgoingHttpHeaders = {}) {
+    const req = request(address + path, {
+      headers: { connection: "Upgrade", upgrade: "websocket", ...headers },
+    }).end();
+    const [response] = await Promise.race([once(req, "upgrade"), once(req, "response")]);
+    response.destroy();
+    return response.statusCode;
+  }
+  const origin = "https://phone.example";
+  try {
+    const cookie = "__Host-tuki=private";
+    assert.equal(await upgrade(paired, "/host", { cookie }), 101);
+    assert.equal(await upgrade(paired, "/client", { origin, cookie }), 101);
+    assert.deepEqual(upgrades, [
+      { to: "paired/host", origin: undefined, cookie: undefined },
+      { to: "paired/client", origin, cookie },
+    ]);
+    for (const [address, path, headers] of [
+      [paired, "/host", { origin }],
+      [paired, "/host", { origin: "null" }],
+      [paired, "/host", { origin: "" }],
+      [paired, "/host", { upgrade: "other" }],
+      [paired, "/host/", {}],
+      [paired, "/host?query", {}],
+      [paired, "/client", {}],
+      [paired, "/browser?token=abc", { origin }],
+      [local, "/host", {}],
+      [local, "/host", { origin: local }],
+      [local, "/client", {}],
+      [local, "/client", { origin }],
+    ] as const)
+      assert.equal(await upgrade(address, path, headers), 403, path + JSON.stringify(headers));
+    assert.equal((await fetch(paired + "/host")).status, 404);
+    assert.equal(upgrades.length, 2);
+  } finally {
+    await close();
+  }
+});

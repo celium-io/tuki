@@ -1,0 +1,126 @@
+.context-sections.row {
+  padding: 8px 10px 0;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.context-sections button {
+  flex: 1;
+  padding-inline: 5px;
+  gap: 5px;
+}
+.context-sections [aria-pressed="true"] {
+  background: var(--soft-pink);
+  color: var(--accent);
+}
+.context-sections span {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.context-search {
+  padding: 8px 10px 0;
+}
+.context-search .ws-filter {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.context-hint {
+  margin: 6px 7px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.context-entry button {
+  padding-block: 8px;
+}
+.context-entry strong {
+  font-weight: 550;
+}
+.context-entry small,
+.context-entry span span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.context-entry span span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.context-entry .context-match {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--accent);
+}
+.context-entry [aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.context-entry [aria-expanded="true"] span,
+.context-details {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.context-details {
+  margin: 0 8px 10px 14px;
+  border-left: 1px solid var(--line);
+  padding-left: 15px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.context-details p {
+  margin: 0 0 7px;
+}
+.context-details code,
+.context-details pre {
+  color: var(--fg);
+  font: 12px/1.6 var(--mono);
+}
+.context-details pre {
+  white-space: pre-wrap;
+  background: var(--surface);
+  padding: 10px;
+  border-radius: 6px;
+  max-height: 55vh;
+  overflow: auto;
+}
+.project-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  min-height: 0;
+  padding: 12px 16px 24px;
+  overflow-wrap: anywhere;
+}
+.project-editor p,
+.project-editor code {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+}
+.project-editor code {
+  display: block;
+  font-family: var(--mono);
+  user-select: all;
+}
+.project-editor textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  resize: vertical;
+  min-height: 56px;
+}
+.project-editor label,
+.project-editor strong {
+  font-weight: 550;
+}
+.project-editor [role="alert"] {
+  color: var(--orange);
+}
+.project-links {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}

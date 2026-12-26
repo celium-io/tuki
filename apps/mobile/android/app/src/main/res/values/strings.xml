@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tuki</string>
+    <string name="title_activity_main">Tuki</string>
+    <string name="package_name">run.tuki.mobile</string>
+    <string name="custom_url_scheme">tuki</string>
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>tuki_phone</item>
+    </string-array>
+    <string name="status_widget">Tuki activity</string>
+    <string name="status_description">See recent thread counts and open Tuki.</string>
+</resources>

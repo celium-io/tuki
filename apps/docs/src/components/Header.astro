@@ -1,0 +1,19 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+import SiteTitle from "@astrojs/starlight/components/SiteTitle.astro";
+import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
+
+// One notice across the top of every page until Tuki is released.
+---
+
+<div class="tuki-header">
+  <div class="tuki-banner" data-pagefind-ignore>Source preview</div>
+  <div class="tuki-nav">
+    <div class="tuki-title"><SiteTitle /></div>
+    <div class="tuki-search print:hidden"><Search /></div>
+    <div class="tuki-links sl-hidden md:sl-flex print:hidden">
+      <a href="/reference/features">Find a feature</a>
+      <ThemeSelect />
+    </div>
+  </div>
+</div>

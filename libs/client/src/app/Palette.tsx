@@ -1,0 +1,174 @@
+import { useRef, useState } from "react";
+import type { MessageMatch } from "@tuki/protocol";
+import { MessageSearch } from "./MessageSearch";
+import { threadUpdated } from "../model/model";
+import { AgentIcon } from "../agents/AgentIcon";
+import { Archive, Search, X, type LucideIcon } from "lucide-react";
+import { Command, defaultFilter, useCommandState } from "cmdk";
+import { basename } from "../chat/history";
+import { primaryRoot } from "../chat/state";
+import { usePreferences } from "../preferences/store";
+import { useChats, useChatActions } from "../chat/store";
+import { IconButton } from "./IconButton";
+import { useHost } from "../host/host";
+
+export interface Action {
+  title: string;
+  key?: string;
+  icon: LucideIcon;
+  run: () => void;
+}
+function MatchedText({ text }: { text: string }) {
+  const query = useCommandState((state) => state.search.trim());
+  const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  return index < 0 ? (
+    text
+  ) : (
+    <>
+      {text.slice(0, index)}
+      <mark>{text.slice(index, index + query.length)}</mark>
+      {text.slice(index + query.length)}
+    </>
+  );
+}
+
+export function Palette({
+  actions,
+  close,
+  onNavigate,
+  onAction,
+  onMessage,
+}: {
+  onAction?: (title: string) => void;
+  onMessage?: (match: MessageMatch) => void;
+  actions: Action[];
+  close: () => void;
+  onNavigate?: () => void;
+}) {
+  const host = useHost();
+  const { selectThread } = useChatActions();
+  const threads = useChats((s) => s.threads);
+  const folders = useChats((s) => s.projectFolders);
+  const titles = usePreferences((s) => s.projectTitles);
+  const selected = useChats((s) => s.selected);
+  const current = threads[selected];
+  const [messages, setMessages] = useState(false);
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const canSearch = onMessage && current && host.platform.capabilities.manageHost;
+  return (
+    <Command.Dialog
+      shouldFilter={!messages}
+      filter={(value, search, keywords) =>
+        defaultFilter(keywords?.length ? keywords.join(" ") : value, search)
+      }
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      label="Commands and threads"
+      overlayClassName="shade"
+      contentClassName="dialog palette"
+    >
+      <div className="row">
+        <Search />
+        <Command.Input
+          ref={input}
+          dir="auto"
+          autoFocus
+          value={query}
+          onValueChange={setQuery}
+          placeholder={messages ? "Search project messages…" : "Search threads or run a command…"}
+        />
+        {canSearch && (
+          <button
+            className="soft-btn message-filter"
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.stopPropagation();
+            }}
+            aria-pressed={messages}
+            onClick={() => {
+              setMessages(!messages);
+              input.current?.focus();
+            }}
+          >
+            Messages
+          </button>
+        )}
+        <IconButton icon={X} title="Close" run={close} />
+      </div>
+      {messages && canSearch ? (
+        <MessageSearch
+          key={JSON.stringify([selected, current.workspace])}
+          threadId={selected}
+          root={current.workspace}
+          query={query}
+          choose={(match) => {
+            close();
+            onNavigate?.();
+            onMessage(match);
+          }}
+        />
+      ) : (
+        <>
+          <Command.Empty>
+            <span role="status">No matches</span>
+          </Command.Empty>
+          <Command.List>
+            <Command.Group heading="Actions">
+              {actions.map(({ title, key, icon: Icon, run }) => (
+                <Command.Item
+                  value={title}
+                  key={title}
+                  onSelect={() => {
+                    close();
+                    onNavigate?.();
+                    onAction?.(title);
+                    run();
+                  }}
+                >
+                  <Icon />
+                  <span>
+                    <MatchedText text={title} />
+                  </span>
+                  {key && <kbd>{key}</kbd>}
+                </Command.Item>
+              ))}
+            </Command.Group>
+            <Command.Group heading="Threads">
+              {Object.values(threads)
+                .filter((t) => !t.transient)
+                .sort((a, b) => threadUpdated(b) - threadUpdated(a))
+                .map((t) => {
+                  const project =
+                    titles[primaryRoot(folders, t.workspace)] ??
+                    folders?.find((f) => f.root === t.workspace)?.name ??
+                    basename(t.workspace);
+                  return (
+                    <Command.Item
+                      key={t.id}
+                      value={t.id}
+                      keywords={[t.title, project]}
+                      onSelect={() => {
+                        close();
+                        onNavigate?.();
+                        void selectThread(t.id);
+                      }}
+                    >
+                      {t.archived ? <Archive /> : <AgentIcon provider={t.provider} />}
+                      <span dir="auto">
+                        <MatchedText text={t.title} />
+                      </span>
+                      <small dir="auto">
+                        <MatchedText text={project} />
+                      </small>
+                    </Command.Item>
+                  );
+                })}
+            </Command.Group>
+          </Command.List>
+        </>
+      )}
+    </Command.Dialog>
+  );
+}

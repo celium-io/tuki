@@ -1,0 +1,15 @@
+$schema: "https://moonrepo.dev/schemas/workspace.json"
+
+# Project ids come from folder names: apps/server -> "server", libs/protocol -> "protocol".
+projects:
+  globs: ["apps/*", "libs/*"]
+  sources:
+    root: "."
+    e2e: "e2e"
+
+constraints:
+  enforceLayerRelationships: true
+
+vcs:
+  client: "git"
+  defaultBranch: "main"

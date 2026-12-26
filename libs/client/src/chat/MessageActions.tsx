@@ -1,0 +1,31 @@
+import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { useHost, type Host } from "../host/host";
+import { browser } from "../browser/client";
+
+export function CopyButton({ getText }: { getText: () => string }) {
+  const host = useHost();
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      className="icon"
+      aria-label={copied ? "Copied" : "Copy"}
+      title="Copy"
+      onClick={() => {
+        void navigator.clipboard
+          .writeText(getText())
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1400);
+          })
+          .catch(host.report);
+      }}
+    >
+      {copied ? <Check /> : <Copy />}
+    </button>
+  );
+}
+
+export function preview(host: Host, html: string, title: string) {
+  void browser.render(html, title).catch(host.report);
+}

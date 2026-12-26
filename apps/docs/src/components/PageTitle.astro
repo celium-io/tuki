@@ -1,0 +1,33 @@
+---
+import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+
+type Entry = StarlightRouteData["sidebar"][number];
+const route = Astro.locals.starlightRoute;
+
+// The innermost sidebar group that holds this page, shown above the title.
+function section(entries: Entry[], parent?: string): string | undefined {
+  for (const entry of entries) {
+    if (entry.type === "link" && entry.isCurrent) return parent;
+    if (entry.type === "group") {
+      const found = section(entry.entries, entry.label);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+// The home page lays out its own heading beside the setup links.
+const home = route.id === "";
+const eyebrow = section(route.sidebar);
+const { title, description } = route.entry.data;
+---
+
+{
+  !home && (
+    <div class="tuki-page-title">
+      {eyebrow && <p class="tuki-eyebrow">{eyebrow}</p>}
+      <h1 id="_top">{title}</h1>
+      {description && <p class="tuki-description">{description}</p>}
+    </div>
+  )
+}

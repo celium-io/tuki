@@ -1,0 +1,50 @@
+$schema: "https://moonrepo.dev/schemas/project.json"
+
+language: "rust"
+layer: "library"
+
+taskOptions:
+  cache: false
+
+fileGroups:
+  sources:
+    - "src/**/*"
+    - "Cargo.toml"
+    - "/Cargo.toml"
+    - "/Cargo.lock"
+    - "/rust-toolchain.toml"
+
+tasks:
+  # Regenerates bindings/protocol.ts (ts-rs writes it from its generated tests).
+  gen:
+    command: "cargo test -p tuki-protocol export_bindings"
+    inputs:
+      - "@group(sources)"
+    outputs:
+      - "bindings/**/*"
+
+  # Only gen may write the shared TypeScript file, even under a parallel :test run.
+  test:
+    command: "cargo test -p tuki-protocol -- --skip export_bindings"
+    deps:
+      - "~:gen"
+    inputs:
+      - "@group(sources)"
+
+  lint:
+    command: "cargo clippy -p tuki-protocol --all-targets -- -D warnings"
+    inputs:
+      - "@group(sources)"
+
+  format:
+    command: "cargo fmt -p tuki-protocol --check"
+    inputs:
+      - "@group(sources)"
+
+  # CI guard: fails when committed bindings are stale.
+  check-bindings:
+    command: "git diff --exit-code -- bindings"
+    toolchains: ["system"]
+    deps:
+      - "~:gen"
+    inputs: ["bindings/**/*"]

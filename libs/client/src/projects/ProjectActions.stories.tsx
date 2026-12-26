@@ -1,0 +1,254 @@
+import { expect, fn, waitFor, within } from "storybook/test";
+import type { ProjectActions as Catalog, WorkspaceCommand } from "@tuki/protocol";
+import preview from "../../.storybook/preview";
+import { localCapabilities } from "../platform/platform";
+import { ProjectActions, type ActionTab } from "./ProjectActions";
+import { useChats } from "../chat/state";
+import { usePreferences } from "../preferences/store";
+import { WorkspacePanel, TerminalPanel } from "../workspace";
+
+const root = "D:/projects/trails";
+const path = "D:/projects/trail-api";
+const context = { threadId: "map", root };
+const action = {
+  id: "check",
+  label: "Check",
+  command: "echo trail-ready",
+  hook: null,
+  preview: null,
+};
+const catalog: Catalog = { revision: "first", shared: [action], local: [], trusted: [] };
+const request = fn(async (command: WorkspaceCommand) => {
+  if (command.type !== "projectActions") return;
+  const op = command.operation;
+  switch (op.type) {
+    case "inspect":
+      return catalog;
+    case "save":
+      return { ...catalog, local: [op.action], revision: "saved" };
+    case "delete":
+      return catalog;
+    case "trust":
+      return { ...catalog, revision: "second", trusted: op.trusted ? [op.id] : [] };
+    case "run":
+      return;
+  }
+});
+const query = fn(async (folder: string) => ({
+  type: "changes",
+  changes: [],
+  branch: folder === root ? "main" : "fix/trails",
+}));
+const started = fn<(tab: ActionTab) => void>();
+const meta = preview.meta({
+  title: "Workspace/Project actions",
+  component: ProjectActions,
+  args: { context, close: fn(), started },
+  decorators: [
+    (Story) => (
+      <div style={{ height: "100vh" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  beforeEach() {
+    const previous = window.tuki;
+    const state = useChats.getState();
+    const prefs = usePreferences.getState();
+    useChats.setState({ projects: [root, path], selected: context.threadId });
+    usePreferences.setState({ trackedRepositories: { [root]: [{ path, id: "api" }] } });
+    request.mockReset();
+    query.mockClear();
+    started.mockClear();
+    Object.assign(window, {
+      tuki: {
+        capabilities: localCapabilities,
+        remote: { request },
+        workspace: { query, onTerminal: () => () => {}, terminal: fn() },
+      },
+    });
+    return () => {
+      Object.assign(window, { tuki: previous });
+      useChats.setState(state);
+      usePreferences.setState(prefs);
+    };
+  },
+});
+export const Loading = meta.story({
+  beforeEach() {
+    request.mockReturnValueOnce(new Promise(() => {}));
+  },
+  play: async () => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByRole("status")).toHaveTextContent("Reading project actions…");
+    await expect(dialog.queryByRole("button", { name: "Trust command" })).toBeNull();
+    await expect(dialog.getByRole("button", { name: "Close project actions" })).toBeEnabled();
+  },
+});
+export const Empty = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...catalog, shared: [] });
+  },
+  play: async () => {
+    const dialog = within(document.body);
+    await expect(
+      await dialog.findByText(/Add a local action or share an actions list/),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add local action" })).toBeEnabled();
+    await expect(dialog.queryByRole("button", { name: "Trust command" })).toBeNull();
+  },
+});
+export const CleanupHook = meta.story({
+  args: { context: { ...context, hook: "cleanup" } },
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...catalog,
+      shared: [{ ...action, hook: "cleanup" }],
+    });
+  },
+  play: async ({ args, userEvent }) => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByText("Worktree cleanup")).toBeVisible();
+    await expect(await dialog.findByRole("button", { name: "Run Check" })).toBeDisabled();
+    await expect(dialog.queryByRole("button", { name: "Add local action" })).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Skip cleanup" }));
+    await expect(args.close).toHaveBeenCalledOnce();
+    await expect(started).not.toHaveBeenCalled();
+    await expect(request).toHaveBeenCalledTimes(1);
+  },
+});
+export const RunFailed = meta.story({
+  play: async ({ args, userEvent }) => {
+    const dialog = within(document.body);
+    await userEvent.click(await dialog.findByRole("button", { name: "Trust command" }));
+    await expect(await dialog.findByRole("button", { name: "Revoke trust" })).toBeEnabled();
+    request.mockRejectedValueOnce(new Error("The command changed. Refresh and review it again."));
+    await userEvent.click(dialog.getByRole("button", { name: "Run Check" }));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("The command changed.");
+    await expect(dialog.getByRole("button", { name: "Refresh project actions" })).toBeEnabled();
+    await expect(args.close).not.toHaveBeenCalled();
+    await expect(started).not.toHaveBeenCalled();
+  },
+});
+export const Review = meta.story({
+  play: async () => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByRole("button", { name: "Run Check" })).toBeDisabled();
+    await expect(dialog.getByText("echo trail-ready")).toBeVisible();
+    await expect(request).toHaveBeenCalledTimes(1);
+  },
+});
+export const ConflictingLocalAction = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...catalog,
+      revision: "conflict",
+      conflict:
+        "The action ID ‘check’ must be unique. Delete the local action or change its ID in tuki.json.",
+      local: [{ ...action, label: "Local check", command: "echo local" }],
+    });
+  },
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("must be unique");
+    await expect(dialog.getByRole("button", { name: "Run Check" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Run Local check" })).toBeDisabled();
+    for (const button of dialog.getAllByRole("button", { name: "Trust command" })) {
+      await expect(button).toBeDisabled();
+    }
+    await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: { type: "delete", revision: "conflict", id: "check" },
+    });
+    await expect(dialog.queryByRole("alert")).toBeNull();
+    await expect(dialog.queryByText("echo local")).toBeNull();
+    await expect(dialog.getByText("echo trail-ready")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Trust command" })).toBeEnabled();
+    await expect(started).not.toHaveBeenCalled();
+  },
+});
+export const RunReviewed = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await userEvent.click(await dialog.findByRole("button", { name: "Trust command" }));
+    await expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        operation: { type: "trust", id: "check", revision: "first", trusted: true },
+      }),
+    );
+    await expect(started).not.toHaveBeenCalled();
+    await expect(await dialog.findByRole("button", { name: "Revoke trust" })).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Run Check" }));
+    await waitFor(() => expect(started).toHaveBeenCalledOnce());
+    const [tab] = started.mock.calls[0]!;
+    await expect(tab.id).toMatch(/^[a-f0-9-]{36}$/);
+    await expect(tab.label).toBe("Check");
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: { type: "run", id: "check", revision: "second", terminalId: tab.id },
+    });
+  },
+});
+export const EditAndUntrack = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await userEvent.click(await dialog.findByRole("button", { name: "Add local action" }));
+    await userEvent.type(dialog.getByLabelText("Action ID"), "start");
+    await userEvent.type(dialog.getByLabelText("Button label"), "Start");
+    await userEvent.type(dialog.getByLabelText("Command"), "npm run dev");
+    await userEvent.type(dialog.getByLabelText("Optional preview"), "http://localhost:3000");
+    await userEvent.click(dialog.getByRole("button", { name: "Save action" }));
+    await expect(await dialog.findByRole("button", { name: "Run Start" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+    await expect(dialog.queryByRole("button", { name: "Run Start" })).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Untrack" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "untrackRepository",
+      ...context,
+      id: "api",
+    });
+  },
+});
+export const RepositoryPicker = meta.story({
+  render: () => <WorkspacePanel root={root} tab="changes" onAttach={fn()} onPreview={fn()} />,
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByText("main");
+    await userEvent.selectOptions(canvas.getByLabelText("Git repository folder"), "api");
+    await expect(await canvas.findByText("fix/trails")).toBeVisible();
+    await expect(query).toHaveBeenLastCalledWith(
+      path,
+      { type: "changes" },
+      { threadId: "map", id: "api" },
+    );
+    useChats.setState({ selected: "another-thread" });
+    await expect(await canvas.findByText("main")).toBeVisible();
+    await expect(canvas.getByLabelText("Git repository folder")).toHaveValue("");
+    await expect(query).toHaveBeenLastCalledWith(root, { type: "changes" }, undefined);
+  },
+});
+export const ActionTerminal = meta.story({
+  render: () => (
+    <TerminalPanel
+      root={root}
+      action={{
+        root,
+        id: "sample",
+        label: "Check",
+        pending: [{ data: "trail-ready" }, { exitCode: 0 }],
+      }}
+      onClose={fn()}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Terminal Check" })).toBeVisible();
+    await waitFor(() =>
+      expect(document.querySelector(".xterm-rows")).toHaveTextContent(
+        /trail-ready.*Shell exited with code 0/,
+      ),
+    );
+    await expect(canvas.queryByRole("button", { name: "Restart shell" })).toBeNull();
+  },
+});

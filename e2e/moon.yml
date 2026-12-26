@@ -1,0 +1,92 @@
+language: typescript
+layer: automation
+dependsOn:
+  - id: client
+    scope: development
+  - id: protocol
+    scope: development
+
+  - id: testing
+    scope: development
+
+fileGroups:
+  checks:
+    - "**/*.ts"
+    - "tsconfig.json"
+    - "package.json"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+  harness:
+    - "package.json"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+    - "playwright.config.ts"
+    - "run.ts"
+    - "/libs/testing/package.json"
+    - "/libs/testing/paths.ts"
+    - "/libs/testing/linked-hosts.ts"
+    - "/libs/testing/phone-host.ts"
+    - "/libs/testing/server.ts"
+    - "/libs/testing/viewer.ts"
+    - "/apps/web/host.ts"
+    - "/apps/web/start.ts"
+    - "/libs/testing/server-environment.ts"
+    - "/libs/testing/peers/agent.ts"
+    - "/libs/testing/peers/github.ts"
+    - "/apps/server/tests/*.ts"
+
+tasks:
+  test:
+    command: node --test fixtures/*.test.ts
+    inputs:
+      - "fixtures/*.test.ts"
+      - "/libs/testing/server-environment.ts"
+      - "/libs/testing/package.json"
+      - "playwright.config.ts"
+      - "run.ts"
+      - "@group(unit-runtime)"
+    options:
+      cache: false
+  test-resume:
+    extends: test
+    options:
+      cache: true
+  run:
+    command: node run.ts
+    deps: [desktop:install-chromium, desktop:build, web:build, server:build]
+    inputs:
+      - "@group(harness)"
+      - "**/*.spec.ts"
+      - "/apps/desktop/tests/**/*.spec.ts"
+      - "fixtures/browser-flow.ts"
+      - "fixtures/desktop.ts"
+      - "fixtures/phone-browser.ts"
+      - "fixtures/scripted-workspace.ts"
+    options:
+      outputStyle: stream
+      cache: false
+  typecheck:
+    command: tsc --noEmit
+    deps: [protocol:gen]
+    inputs:
+      - "@group(checks)"
+      - "/tsconfig.base.json"
+      - "/libs/protocol/package.json"
+      - "/libs/protocol/bindings/**/*"
+      - "/libs/client/package.json"
+      - "/libs/client/src/**/*"
+      - "!/libs/client/**/*.test.ts"
+      - "/apps/web/host.ts"
+      - "/apps/desktop/package.json"
+      - "/libs/testing/package.json"
+      - "/libs/testing/*.ts"
+      - "!/libs/testing/*.test.ts"
+      - "/apps/desktop/node_modules/electron/electron.d.ts"
+  lint:
+    command: oxlint --deny-warnings .
+    inputs: ["@group(checks)", "/.gitignore"]
+  format:
+    command: prettier --check --print-width 100 "**/*.ts" "*.json"
+    inputs: ["@group(checks)", ".prettierrc.json", "/.gitignore"]

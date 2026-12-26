@@ -1,0 +1,697 @@
+import { expect, fn, within, type userEvent } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { localCapabilities, workspaceCapabilities } from "../platform/platform";
+import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
+import { FilePicker } from "../FilePicker";
+import { useChats } from "../chat/store";
+import { fileSessions } from "./fileTabs";
+import { WorkspacePanel } from "./index";
+import { CodeCheckpoints } from "./CodeCheckpoints";
+import { PatchExcerpt } from "./PatchExcerpt";
+
+import { localHost } from "../host/host";
+import { reviewKey } from "./diffProgress";
+
+const root = "D:/projects/garden";
+const snapshot = "b".repeat(64);
+const working = { path: "routes.txt", revision: "working", status: "M" } as const;
+const extra = { path: "plan.txt", revision: "untracked", status: "?" } as const;
+const changes: Extract<WorkspacePage, { type: "changes" }> = {
+  type: "changes",
+  branch: "main",
+  changes: [working, extra],
+  snapshot,
+};
+let page = changes;
+const html = "<h1>Garden plan</h1>";
+let contents = html;
+const initialPatch = "@@ -8,2 +8,2 @@\n park\n-lake\n+garden\n";
+let patch = initialPatch;
+const writeDraft = fn();
+const request = fn(async (command: { text?: string; type?: string; action?: { type: string } }) => {
+  if (command.type === "codeCheckpoints") {
+    if (command.action?.type === "list") return [{ id: "edit", path: "routes.txt" }];
+    if (command.action?.type === "preview")
+      return { preview: "proof", current: "Home\nGarden\n", restored: "Home\nLake\n" };
+  }
+  if (command.text !== undefined) contents = command.text;
+});
+const query = fn(async (_root: string, q: WorkspaceQuery): Promise<WorkspacePage> => {
+  switch (q.type) {
+    case "files":
+      return {
+        ...q,
+        entries: q.path
+          ? []
+          : [
+              { name: "notes", directory: true },
+              { name: "index.html", directory: false },
+            ],
+      };
+    case "document":
+      return {
+        ...q,
+        text: q.revision ? patch : contents,
+        version: q.revision ? snapshot : undefined,
+      };
+    case "diffVersion":
+      return { ...q, version: snapshot };
+    case "paths":
+      return { ...q, paths: ["index.html"], truncated: true };
+    case "changes":
+      return page;
+  }
+});
+const git = fn(async (_root: string, action: GitAction) => {
+  page = {
+    ...page,
+    changes:
+      action.type === "commit"
+        ? page.changes.filter((file) => file.revision !== "staged")
+        : page.changes.map((file) =>
+            file.path === action.path
+              ? { ...file, revision: action.type === "stage" ? "staged" : "working" }
+              : file,
+          ),
+  };
+});
+const meta = preview.meta({
+  title: "Workspace/Files and changes",
+  component: WorkspacePanel,
+  args: { root, tab: "changes", onPreview: fn(), onAttach: fn() },
+  decorators: [
+    (Story) => (
+      <div style={{ width: "min(100%, 420px)", height: 450 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  beforeEach({ id }) {
+    for (const file of [working, { ...working, revision: "staged" as const }]) {
+      localStorage.removeItem(reviewKey(JSON.stringify([root, null]), file));
+    }
+    const state = useChats.getState();
+    useChats.setState({
+      selected: id,
+      threads: {
+        [id]: {
+          id,
+          title: "Review",
+          provider: "claude",
+          workspace: root,
+          draft: "Review this",
+          updated: 1,
+        },
+      },
+    });
+    patch = "-Park\n+Garden";
+    writeDraft.mockReset();
+    const previous = window.tuki;
+    const session = fileSessions(localHost).get(root);
+    fileSessions(localHost).delete(root);
+    page = changes;
+    contents = html;
+    request.mockReset();
+    query.mockReset();
+    git.mockReset();
+    Object.assign(window, {
+      tuki: {
+        capabilities: localCapabilities,
+        remote: { request, setDraft: writeDraft },
+        workspace: { query, git },
+      },
+    });
+    return () => {
+      useChats.setState(state);
+      Object.assign(window, { tuki: previous });
+      if (session) fileSessions(localHost).set(root, session);
+      else fileSessions(localHost).delete(root);
+    };
+  },
+});
+
+const body = () => within(document.body);
+type Interaction = Pick<typeof userEvent, "click" | "type">;
+async function commentOnGarden(user: Interaction) {
+  patch = initialPatch;
+  await user.click(await body().findByText("routes.txt"));
+  const add = await body().findByRole("button", { name: "Comment on added line 9" });
+  await expect(document.querySelector(".cm-lineNumbers")).toHaveTextContent(/899$/);
+  await expect(add.closest(".cm-line")).toHaveClass("tok-inserted");
+  await user.click(add);
+  await user.type(await body().findByLabelText("Comment"), "Keep the old route as an alias.");
+}
+async function reviewGarden(user: Interaction) {
+  await commentOnGarden(user);
+  await user.click(body().getByRole("button", { name: "Add comment" }));
+  await user.click(await body().findByRole("button", { name: "Review comments (1)" }));
+  await expect(await body().findByText("+garden", { selector: "code" })).toBeVisible();
+}
+
+async function previewCheckpoint(user: Interaction) {
+  await user.click(await body().findByRole("button", { name: "Code checkpoints" }));
+  await user.click(await body().findByRole("button", { name: "routes.txt Preview" }));
+  await expect(await body().findByLabelText("Restore preview")).toHaveTextContent("-Garden");
+  await expect(body().getByLabelText("Restore preview")).toHaveTextContent("+Lake");
+  await expect(
+    getComputedStyle(body().getByLabelText("Restore preview")).fontVariantLigatures,
+  ).toBe("none");
+}
+
+export const EmptyCheckpoints = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce([]);
+  },
+  render: () => <CodeCheckpoints threadId="thread" root={root} disabled={false} restored={fn()} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Code checkpoints" }));
+    await expect(await body().findByText(/No eligible edits yet/)).toBeVisible();
+    await expect(body().queryByRole("button", { name: "Restore file" })).toBeNull();
+  },
+});
+
+export const PatchLines = meta.story({
+  tags: ["phone"],
+  render: () => <PatchExcerpt label="Reviewed lines" text={initialPatch} />,
+  play: async ({ canvas }) => {
+    const lines = canvas.getByRole("region", { name: "Reviewed lines" });
+    await expect(lines).toHaveAttribute("tabindex", "0");
+    await expect(getComputedStyle(lines).fontVariantLigatures).toBe("none");
+    await expect(within(lines).getByText("-lake")).toHaveAttribute("data-sign", "-");
+    await expect(within(lines).getByText("+garden")).toHaveAttribute("data-sign", "+");
+  },
+});
+
+export const RestorePreview = meta.story({
+  play: async ({ userEvent }) => {
+    await previewCheckpoint(userEvent);
+    await expect(body().getByRole("button", { name: "Restore file" })).toBeEnabled();
+    await expect(request.mock.calls.some(([cmd]) => cmd.action?.type === "restore")).toBe(false);
+  },
+});
+export const ChangedCheckpoint = meta.story({
+  play: async ({ userEvent }) => {
+    await previewCheckpoint(userEvent);
+    request.mockRejectedValueOnce(new Error("The file or checkout changed."));
+    await userEvent.click(body().getByRole("button", { name: "Restore file" }));
+    await expect(await body().findByRole("alert")).toHaveTextContent("checkout changed");
+    await expect(body().queryByRole("button", { name: "Restore file" })).toBeNull();
+  },
+});
+
+export const AddDiffComment = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    window.tuki.capabilities = {};
+  },
+  play: async ({ userEvent }) => {
+    await commentOnGarden(userEvent);
+    await expect(body().getByRole("dialog")).toHaveTextContent(
+      "routes.txt · working · added line 9",
+    );
+    await expect(body().getByLabelText("Comment")).toHaveValue("Keep the old route as an alias.");
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const ReviewDiffComments = meta.story({
+  play: async ({ userEvent }) => {
+    await reviewGarden(userEvent);
+    await expect(body().getByText("Keep the old route as an alias.")).toBeVisible();
+    await expect(body().getByRole("button", { name: "Add to draft" })).toBeEnabled();
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const StaleDiffComment = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    window.tuki.capabilities = {};
+  },
+  play: async ({ userEvent }) => {
+    await reviewGarden(userEvent);
+    patch = initialPatch.replace("lake", "pond");
+    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
+    await expect(await body().findByRole("alert")).toHaveTextContent("This change is out of date");
+    await expect(writeDraft).not.toHaveBeenCalled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
+export const CheckingDiff = meta.story({
+  play: async ({ userEvent }) => {
+    await reviewGarden(userEvent);
+    query.mockReturnValueOnce(new Promise(() => {}));
+    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
+    await expect(await body().findByRole("button", { name: "Checking…" })).toBeDisabled();
+    await expect(body().getByRole("button", { name: /Remove comment/ })).toBeDisabled();
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const CheckDiffFailed = meta.story({
+  play: async ({ userEvent }) => {
+    await reviewGarden(userEvent);
+    query.mockRejectedValueOnce(new Error("Offline"));
+    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
+    await expect(await body().findByRole("alert")).toHaveTextContent("Could not check these files");
+    await expect(body().getByText("Keep the old route as an alias.")).toBeVisible();
+    await expect(body().getByRole("button", { name: "Add to draft" })).toBeEnabled();
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const DiffMessageTooLong = meta.story({
+  play: async ({ userEvent, id }) => {
+    await reviewGarden(userEvent);
+    const thread = useChats.getState().threads[id]!;
+    useChats.setState({ threads: { [id]: { ...thread, draft: "🌿".repeat(8000) } } });
+    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
+    await expect(await body().findByRole("alert")).toHaveTextContent("Shorten the draft");
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const RejectedDiffComments = meta.story({
+  play: async ({ id, userEvent }) => {
+    await reviewGarden(userEvent);
+    query.mockImplementationOnce(async () => {
+      const thread = useChats.getState().threads[id]!;
+      useChats.setState({ threads: { [id]: { ...thread, draft: "Newer draft" } } });
+      return { type: "document", path: "routes.txt", text: initialPatch };
+    });
+    request.mockRejectedValueOnce(new Error("Draft changed"));
+    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
+    await expect(await body().findByRole("alert")).toHaveTextContent("Check your draft");
+    await expect(body().getByText("Keep the old route as an alias.")).toBeVisible();
+    await expect(body().getByRole("button", { name: "Add to draft" })).toBeEnabled();
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "thread",
+      threadId: id,
+      handoffPosition: undefined,
+      action: {
+        type: "appendDiffComments",
+        draft: "Review this",
+        feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+      },
+    });
+    await expect(useChats.getState().threads[id]?.draft).toBe("Newer draft");
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const AppendDiffComments = meta.story({
+  play: async ({ id, canvas, userEvent }) => {
+    await reviewGarden(userEvent);
+    await userEvent.click(body().getByRole("button", { name: "Add to draft" }));
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Added comments to your draft",
+    );
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "thread",
+      threadId: id,
+      handoffPosition: undefined,
+      action: {
+        type: "appendDiffComments",
+        draft: "Review this",
+        feedback: "routes.txt:9 (working, added)\n> +garden\nKeep the old route as an alias.",
+      },
+    });
+    await expect(git).not.toHaveBeenCalled();
+    await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const Loading = meta.story({
+  beforeEach() {
+    query.mockReturnValueOnce(new Promise(() => {}));
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("status")).toHaveTextContent("Loading…");
+    await expect(canvas.getByRole("button", { name: "Repository" })).toBeDisabled();
+    await expect(canvas.queryByText("No local changes.")).toBeNull();
+  },
+});
+
+export const NotRepository = meta.story({
+  beforeEach() {
+    query.mockRejectedValueOnce(new Error("This folder is not a Git repository."));
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("not a Git repository");
+    await expect(canvas.getByRole("button", { name: "Clone" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "GitHub" })).toBeDisabled();
+  },
+});
+
+export const EmptyFolder = meta.story({
+  args: { tab: "files" },
+  play: async ({ canvas, userEvent }) => {
+    const filter = await canvas.findByRole("searchbox", { name: "Filter files" });
+    await userEvent.type(filter, "missing");
+    await expect(canvas.getByText("No matching files.")).toBeVisible();
+    await userEvent.clear(filter);
+    await userEvent.click(canvas.getByRole("button", { name: "notes" }));
+    await expect(await canvas.findByText("This folder is empty.")).toBeVisible();
+    await expect(query).toHaveBeenLastCalledWith(root, { type: "files", path: "notes" }, undefined);
+    await expect(canvas.getByRole("button", { name: "Go back" })).toBeEnabled();
+  },
+});
+
+export const PreviewFile = meta.story({
+  args: { tab: "files" },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "index.html" }));
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
+    await expect(canvas.getByRole("button", { name: "File tab index.html" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Attach file" }));
+    await expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html");
+    await userEvent.click(canvas.getByRole("button", { name: "Preview HTML" }));
+    await expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html");
+  },
+});
+
+const documentArgs = { tab: "files", initialPath: "index.html" } as const;
+const savedText = "Updated " + html;
+async function insertText() {
+  const dialog = within(await within(document.body).findByRole("dialog"));
+  const editor = await dialog.findByLabelText("Edit file contents");
+  editor.focus();
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", "Updated ");
+  editor.dispatchEvent(
+    new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+  );
+  await expect(editor).toHaveTextContent(savedText);
+  return dialog;
+}
+export const EditFile = meta.story({
+  args: documentArgs,
+  tags: ["phone"],
+  beforeEach() {
+    window.tuki.capabilities = workspaceCapabilities;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit file" }));
+    const dialog = await insertText();
+    await expect(dialog.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const SaveFile = meta.story({
+  args: documentArgs,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit file" }));
+    const dialog = await insertText();
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "saveDocument",
+      root,
+      path: "index.html",
+      expected: html,
+      text: savedText,
+    });
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(savedText);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Saved index.html");
+  },
+});
+export const StaleFile = meta.story({
+  args: documentArgs,
+  beforeEach() {
+    request.mockRejectedValueOnce(new Error("File changed. Refresh and try again."));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit file" }));
+    const dialog = await insertText();
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("File changed.");
+    await expect(dialog.getByLabelText("Edit file contents")).toHaveTextContent(savedText);
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  },
+});
+export const SavingFile = meta.story({
+  args: documentArgs,
+  beforeEach() {
+    request.mockReturnValueOnce(new Promise(() => {}));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit file" }));
+    const dialog = await insertText();
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    await expect(await dialog.findByRole("button", { name: "Saving…" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  },
+});
+export const FilePickerFailed = meta.story({
+  render: () => <FilePicker workspace={root} action="open" choose={fn()} close={fn()} />,
+  beforeEach() {
+    query.mockRejectedValueOnce(new Error("The project folder is unavailable."));
+  },
+  play: async () => {
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "project folder is unavailable",
+    );
+    await expect(dialog.queryByRole("listbox")).toBeNull();
+    await expect(dialog.queryByRole("option")).toBeNull();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeEnabled();
+  },
+});
+
+export const FilePickerPartial = meta.story({
+  render: () => <FilePicker workspace={root} action="open" choose={fn()} close={fn()} />,
+  play: async () => {
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(
+      await dialog.findByText("Partial list · Use Files to browse all folders"),
+    ).toBeVisible();
+    await expect(dialog.getByRole("option", { name: "index.html" })).toBeVisible();
+  },
+});
+
+export const Staging = meta.story({
+  beforeEach() {
+    git.mockReturnValueOnce(new Promise(() => {}));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Stage routes.txt" }));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Updating the index…");
+    await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    await expect(git).toHaveBeenCalledExactlyOnceWith(
+      root,
+      { type: "stage", path: working.path },
+      undefined,
+    );
+  },
+});
+
+export const CommitBlocked = meta.story({
+  beforeEach() {
+    query.mockResolvedValueOnce({
+      ...changes,
+      blocked: "Resolve the merge conflicts before committing.",
+      changes: [{ ...working, status: "U" }, extra],
+    });
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("routes.txt")).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Resolve the merge conflicts");
+    await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Commit staged" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeEnabled();
+  },
+});
+
+export const CommitConfirmation = meta.story({
+  beforeEach() {
+    page = { ...changes, changes: [{ ...working, revision: "staged" }, extra] };
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(await canvas.findByLabelText("Commit message"), "Update paths");
+    await userEvent.click(canvas.getByRole("button", { name: "Commit staged" }));
+    const review = within(await within(document.body).findByRole("dialog"));
+    await expect(review.getByText("Update paths")).toBeVisible();
+    await expect(review.getByText(working.path)).toBeVisible();
+    await expect(review.queryByText(extra.path)).toBeNull();
+    await expect(review.getByRole("button", { name: "Confirm commit" })).toBeEnabled();
+    await expect(review.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    await expect(git).not.toHaveBeenCalled();
+  },
+});
+
+export const CommitFailed = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Stage routes.txt" }));
+    await expect(await canvas.findByText("Staged routes.txt")).toBeVisible();
+    const commit = await canvas.findByRole("button", { name: "Commit staged" });
+    await expect(commit).toBeDisabled();
+    await expect(getComputedStyle(commit).opacity).toBe("1");
+    const message = canvas.getByLabelText("Commit message");
+    await userEvent.type(message, "Update paths");
+    await userEvent.click(commit);
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByText("routes.txt")).toBeVisible();
+    await expect(dialog.queryByText("plan.txt")).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect(git).toHaveBeenCalledTimes(1);
+    await userEvent.click(commit);
+    git.mockRejectedValueOnce(new Error("The staged files changed. Refresh and review them."));
+    await userEvent.click(
+      await within(document.body).findByRole("button", { name: "Confirm commit" }),
+    );
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
+    await expect(git).toHaveBeenLastCalledWith(
+      root,
+      { type: "commit", message: "Update paths", snapshot },
+      undefined,
+    );
+    await expect(message).toHaveValue("Update paths");
+    await expect(canvas.getByRole("button", { name: "Unstage routes.txt" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Stage plan.txt" })).toBeEnabled();
+  },
+});
+
+export const Clean = meta.story({
+  beforeEach() {
+    page = { ...changes, changes: [{ ...working, revision: "staged" }] };
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(await canvas.findByLabelText("Commit message"), "Update paths");
+    await userEvent.click(canvas.getByRole("button", { name: "Commit staged" }));
+    await userEvent.click(
+      await within(document.body).findByRole("button", { name: "Confirm commit" }),
+    );
+    await expect(git).toHaveBeenCalledExactlyOnceWith(
+      root,
+      { type: "commit", message: "Update paths", snapshot },
+      undefined,
+    );
+    await expect(await canvas.findByText("No local changes.")).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Created local commit.");
+    await expect(canvas.queryByLabelText("Commit message")).toBeNull();
+  },
+});
+
+export const ReviewProgress = meta.story({
+  beforeEach() {
+    page = { ...changes, changes: [{ ...working, revision: "staged" }, working, extra] };
+    patch = initialPatch;
+  },
+  play: async ({ canvas, userEvent }) => {
+    const next = await canvas.findByRole("button", { name: "Next unread" });
+    await expect(query).toHaveBeenCalledTimes(1);
+    await userEvent.click(next);
+    const viewed = await canvas.findByRole("checkbox", { name: "Viewed" });
+    let finish!: () => void;
+    query.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ type: "diffVersion", path: working.path, version: snapshot });
+      }),
+    );
+    await userEvent.click(viewed);
+    await expect(viewed).toBeDisabled();
+    await expect(query).toHaveBeenLastCalledWith(
+      root,
+      { type: "diffVersion", path: working.path, revision: "working" },
+      undefined,
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Go back" }));
+    await expect(await canvas.findByText("0/2 reviewed")).toBeVisible();
+    finish();
+    await expect(await canvas.findByText("1/2 reviewed")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: /M routes.txt Viewed/ }));
+    await expect(await canvas.findByRole("checkbox", { name: "Viewed" })).toBeChecked();
+    await userEvent.click(canvas.getByRole("button", { name: "Next unread" }));
+    await expect(await canvas.findByText("Staged / routes.txt")).toBeVisible();
+    await expect(canvas.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
+    await expect(canvas.getByText("1/2 reviewed")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Next unread" })).toBeDisabled();
+    await expect(git).not.toHaveBeenCalled();
+  },
+});
+
+export const StaleReview = meta.story({
+  tags: ["phone"],
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText(working.path));
+    const viewed = await canvas.findByRole("checkbox", { name: "Viewed" });
+    let fail!: () => void;
+    query.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("Offline"));
+      }),
+    );
+    await userEvent.click(viewed);
+    await expect(viewed).toBeDisabled();
+    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
+    fail();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not save");
+    query.mockResolvedValueOnce({
+      type: "diffVersion",
+      path: working.path,
+      version: "c".repeat(64),
+    });
+    await userEvent.click(viewed);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("This diff changed");
+    await expect(canvas.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
+    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
+  },
+});
+
+export const PhoneDiff = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    window.tuki.capabilities = {};
+    patch = "@@ -1 +1 @@\n-Park\n+Garden\n";
+  },
+  play: async ({ canvas, userEvent, id }) => {
+    await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeDisabled();
+    await expect(canvas.queryByRole("button", { name: "Repository" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Code checkpoints" })).toBeNull();
+    // File access and repository mutations must stay independent at the same width.
+    const refresh = canvas.getByRole("button", { name: "Refresh" });
+    window.tuki.capabilities = { browseProject: true };
+    await userEvent.click(refresh);
+    await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
+    window.tuki.capabilities = {};
+    await userEvent.click(refresh);
+    await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeDisabled();
+    await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /routes.txt/ }));
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent("+Garden");
+    await expect(canvas.getByRole("button", { name: "Comment on removed line 1" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Comment on added line 1" }));
+    await userEvent.type(await body().findByLabelText("Comment"), "Keep both routes.");
+    await userEvent.click(body().getByRole("button", { name: "Add comment" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Review comments (1)" }));
+    await userEvent.click(await body().findByRole("button", { name: "Add to draft" }));
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Added comments to your draft",
+    );
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "thread",
+      threadId: id,
+      handoffPosition: undefined,
+      action: {
+        type: "appendDiffComments",
+        draft: "Review this",
+        feedback: "routes.txt:1 (working, added)\n> +Garden\nKeep both routes.",
+      },
+    });
+    await expect(query).toHaveBeenLastCalledWith(
+      root,
+      { type: "document", path: "routes.txt", revision: "working" },
+      undefined,
+    );
+    await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Attach file" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Edit file" })).toBeNull();
+    await expect(git).not.toHaveBeenCalled();
+  },
+});

@@ -1,0 +1,70 @@
+.parrot-scene {
+  display: block;
+  width: 168px;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+  shape-rendering: crispEdges;
+  mask-image: linear-gradient(90deg, transparent, #000 11%);
+}
+.parrot-eye,
+.parrot-head[data-sleepy="true"] .parrot-lid {
+  --rest: 1;
+  --change: 0;
+}
+.parrot-lid,
+.parrot-head[data-sleepy="true"] .parrot-eye {
+  --rest: 0;
+  --change: 1;
+}
+.parrot-eye,
+.parrot-lid {
+  opacity: var(--rest);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .parrot-head {
+    animation: parrot-bob var(--bob) steps(1) infinite;
+  }
+  .parrot-eye,
+  .parrot-lid {
+    animation: parrot-blink var(--blink) steps(1) infinite;
+  }
+  .parrot-head[data-sleepy="true"] :is(.parrot-eye, .parrot-lid) {
+    animation-name: parrot-peek;
+  }
+  .parrot-tail {
+    animation: parrot-sway 5.2s steps(1) infinite;
+  }
+}
+@keyframes parrot-bob {
+  49% {
+    transform: translateY(1px);
+  }
+  61% {
+    transform: none;
+  }
+}
+@keyframes parrot-blink {
+  71% {
+    opacity: var(--change);
+  }
+  74% {
+    opacity: var(--rest);
+  }
+}
+@keyframes parrot-peek {
+  17% {
+    opacity: var(--change);
+  }
+  42% {
+    opacity: var(--rest);
+  }
+}
+@keyframes parrot-sway {
+  31% {
+    transform: translateX(1px);
+  }
+  44% {
+    transform: none;
+  }
+}

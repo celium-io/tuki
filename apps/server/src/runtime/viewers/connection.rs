@@ -1,0 +1,325 @@
+//! Authenticate one viewer, route requests and publish changes.
+use crate::runtime::{
+    Arc, CloseFrame, Duration, HeaderMap, Hub, IntoResponse, Message, PHONE_PROTOCOL_VERSION, Path,
+    Response, StartupThread, State, StatusCode, Value, Viewer, ViewerHandshake, ViewerRole,
+    WebSocket, WebSocketUpgrade, WorkspaceUpdate, available, json, mpsc, phones,
+};
+pub(in crate::runtime) async fn visual(
+    State(h): State<Arc<Hub>>,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(html) = h.visuals.lock().await.get(&id).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    ([("content-type","text/html; charset=utf-8"),("cache-control","no-store"),("content-security-policy","sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")],html).into_response()
+}
+pub(in crate::runtime) async fn upgrade(
+    State(h): State<Arc<Hub>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if headers.get("origin").and_then(|v| v.to_str().ok()) != Some(&h.origin)
+        && !crate::trusted_origin(&h.app, &headers)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.max_message_size(64 * 1024 * 1024)
+        .on_upgrade(move |socket| viewer(socket, h, None))
+}
+pub(in crate::runtime) async fn send(ws: &mut WebSocket, value: impl serde::Serialize) -> bool {
+    let Ok(text) = serde_json::to_string(&value) else {
+        return false;
+    };
+    matches!(
+        tokio::time::timeout(Duration::from_secs(10), ws.send(Message::Text(text.into()))).await,
+        Ok(Ok(()))
+    )
+}
+pub(in crate::runtime) async fn close(ws: &mut WebSocket, code: u16, reason: &'static str) {
+    let _ = ws
+        .send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        })))
+        .await;
+}
+pub(in crate::runtime) async fn viewer(
+    mut ws: WebSocket,
+    h: Arc<Hub>,
+    remote: Option<phones::Client>,
+) {
+    let Ok(Some(Ok(Message::Text(text)))) =
+        tokio::time::timeout(Duration::from_secs(5), ws.recv()).await
+    else {
+        return;
+    };
+    if text.len() > 8192 {
+        return;
+    }
+    let Ok(auth) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    if remote.is_some() && auth["version"] != PHONE_PROTOCOL_VERSION {
+        close(&mut ws, 4406, "Incompatible Tuki version").await;
+        return;
+    }
+    let Ok(auth) = serde_json::from_value::<ViewerHandshake>(auth) else {
+        close(&mut ws, 4401, "Unauthorized").await;
+        return;
+    };
+    let (role, selection) = if let Some(client) = remote {
+        let Some(phones) = &h.phones else { return };
+        match phones.authenticate(client, auth).await {
+            Ok(phones::Login::Paired(token)) => {
+                send(&mut ws, json!({"paired":token})).await;
+                close(&mut ws, 1000, "Paired").await;
+                return;
+            }
+            Ok(phones::Login::Device(grant, selection)) => (ViewerRole::Phone(grant), *selection),
+            Err(_) => {
+                close(&mut ws, 4401, "Unauthorized").await;
+                return;
+            }
+        }
+    } else {
+        let ViewerHandshake::Local { token, selection } = auth else {
+            close(&mut ws, 4401, "Unauthorized").await;
+            return;
+        };
+        let role = if h.app.token.as_ref() == Some(&token) {
+            ViewerRole::Owner
+        } else if token == h.token {
+            ViewerRole::Local
+        } else {
+            close(&mut ws, 4401, "Unauthorized").await;
+            return;
+        };
+        (role, selection)
+    };
+    drop(text);
+    let mut selection = selection;
+    if let Some(target) = selection.target.take() {
+        return super::hosts::relay(ws, h, role, target, selection).await;
+    }
+    session(ws, h, role, selection).await;
+}
+
+/// Local, paired and linked viewers share selection, authorization and delivery.
+pub(super) async fn session(
+    mut ws: WebSocket,
+    h: Arc<Hub>,
+    role: ViewerRole,
+    selection: tuki_protocol::ViewerSelection,
+) {
+    let (output, mut frames) = mpsc::channel(32);
+    let mut selected = selection.selected.unwrap_or_default();
+    if matches!(role, ViewerRole::Owner) {
+        let initial = {
+            let mut data = h.data.lock().await;
+            // Reclaim a live composer or a first edit saved just before disconnect.
+            // After a restart or expiry, return to the last saved conversation.
+            if !data.threads.contains_key(&selected)
+                && let Some(saved) = selection.last_saved
+                && data
+                    .threads
+                    .get(&saved)
+                    .is_some_and(|t| t.composer.is_none())
+            {
+                selected = saved;
+            }
+            data.startup_thread.take().map(|startup| {
+                let workspace = data
+                    .visible_threads()
+                    .find(|t| t.meta.id == selected)
+                    .map(|t| t.meta.workspace.clone())
+                    .unwrap_or_default();
+                (startup, workspace)
+            })
+        };
+        if let Some((startup, workspace)) = initial {
+            match startup {
+                StartupThread::Open(id) => {
+                    // The override chooses a folder. Keep the viewer's chat within it.
+                    if workspace != h.app.workspace.to_string_lossy() {
+                        selected = id;
+                    }
+                }
+                StartupThread::Fallback(id) => {
+                    if !available(&workspace).await {
+                        selected = id;
+                    }
+                }
+            }
+        }
+    }
+    let mut viewer = Viewer::new(role, output, selected, selection.watching);
+    let mut revoked = viewer.role.phone().cloned();
+    let mut updates = h.changed.subscribe();
+    let mut shutdown = h.app.shutdown.clone();
+    let mut refresh = true;
+    let mut reply_after_view: Option<Value> = None;
+    let mut steering_id = None;
+    let mut remote_id = None;
+    let mut comparison: Option<(Value, String, super::PendingReply)> = None;
+    while !*shutdown.borrow() {
+        if viewer.role.phone().is_some_and(phones::Grant::invalid) {
+            close(&mut ws, 4401, "Device access ended").await;
+            break;
+        }
+        if refresh {
+            updates.borrow_and_update();
+            let view = h.view(&mut viewer).await;
+            if viewer.role.phone().is_some_and(phones::Grant::invalid) {
+                continue;
+            }
+            if !send(&mut ws, WorkspaceUpdate { view }).await {
+                break;
+            }
+            if let Some(reply) = reply_after_view.take()
+                && !send(&mut ws, reply).await
+            {
+                break;
+            }
+            refresh = false;
+        }
+        tokio::select! {
+            _ = shutdown.changed() => break,
+            _ = phones::revoked(&mut revoked) => {
+                close(&mut ws, 4401, "Device access ended").await;
+                break;
+            },
+            _ = updates.changed() => refresh = true,
+            // Continue streaming updates and handling Stop while awaiting the
+            // adapter. Never acknowledge a direction just for sending it.
+            confirmation = async { viewer.steering.as_mut().expect("pending direction").await }, if steering_id.is_some() => {
+                let id = steering_id.take();
+                viewer.steering = None;
+                if viewer.check_connected().is_err() { continue; }
+                let reply = match confirmation {
+                    Ok(Ok(())) => json!({"id":id,"value":null}),
+                    Ok(Err(message)) => json!({"id":id,"error":message}),
+                    Err(_) => json!({"id":id,"error":"Delivery could not be confirmed. Check the conversation before sending again."}),
+                };
+                if !send(&mut ws, reply).await { break }
+            }
+            // Keep the socket interactive during probes, fetch and checkout.
+            result = async { viewer.remote.as_mut().expect("pending remote request").as_mut().await }, if remote_id.is_some() => {
+                viewer.remote=None;
+                let id=remote_id.take();
+                if viewer.check_connected().is_err() { continue; }
+                let reply=match result {
+                    Ok(value)=>json!({"id":id,"value":value}),
+                    Err(e)=>json!({"id":id,"error":e.to_string()}),
+                };
+                if !send(&mut ws,reply).await {break}
+            }
+            // A paged GitHub read must not stall the viewer. Dropping the
+            // future also stops the CLI on disconnect or replacement.
+            result = async { comparison.as_mut().expect("pending comparison").2.as_mut().await }, if comparison.is_some() => {
+                let (id, thread, _) = comparison.take().expect("pending comparison");
+                if viewer.check_connected().is_err() { continue; }
+                let reply = match result {
+                    _ if thread != viewer.selected => json!({"id":id,"error":"Select this conversation first."}),
+                    Ok(value) => json!({"id":id,"value":value}),
+                    Err(error) => json!({"id":id,"error":error.to_string()}),
+                };
+                if !send(&mut ws, reply).await { break }
+            }
+            Some(packet) = frames.recv() => {
+                if viewer.check_connected().is_err() { continue; }
+                let Some(terminal) = viewer.terminals.get(&packet.terminal) else {continue};
+                if packet.generation != terminal.generation {continue;}
+                if matches!(packet.event,tuki_protocol::TerminalEvent::Exit {..}) {
+                    viewer.terminals.remove(&packet.terminal);
+                }
+                if !send(&mut ws, packet).await { break }
+            },
+            incoming = ws.recv() => {
+                let text = match incoming {
+                    Some(Ok(Message::Text(text))) => text,
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                    _ => break,
+                };
+                let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "registerPush" | "hosts"));
+                let private_edit = req["command"]["type"] == "saveProjectContext";
+                let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
+                let command = serde_json::from_value(req["command"].take());
+                let plan_append = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
+                    action: tuki_protocol::ThreadAction::AppendPlanComments { .. }, ..
+                }));
+                let result = match command {
+                    Ok(command) => tokio::select! {
+                        _ = shutdown.wait_for(|stop| *stop) => break,
+                        result = h.command(&mut viewer, command) => result,
+                    },
+                    Err(_) if sensitive => Err("Invalid credential response.".into()),
+                    Err(_) if viewer.role.phone().is_some() => Err("Invalid phone command.".into()),
+                    Err(_) if private_edit => Err("Invalid project context edit.".into()),
+                    Err(error) => Err(format!(
+                        "Invalid workspace command. Update both clients and restart the server. {error}"
+                    ).into()),
+                };
+                if !forget && viewer.role.phone().is_some_and(phones::Grant::invalid) {
+                    continue;
+                }
+                if viewer.remote.is_some() && remote_id.is_none() && result.is_ok() {
+                    remote_id=Some(req["id"].take());
+                    continue;
+                }
+                if let Some(read) = viewer.comparison.take() {
+                    if let Some((id, _, _)) = comparison.replace((req["id"].take(), viewer.selected.clone(), read))
+                        && !send(&mut ws, json!({"id":id,"error":"Comparison replaced."})).await { break }
+                    continue;
+                }
+                if viewer.steering.is_some() && steering_id.is_none() && result.is_ok() {
+                    steering_id = Some(req["id"].take());
+                    continue;
+                }
+                let reply = match result {
+                    // Closing review enables typing. Publish the saved draft first
+                    // so an immediate edit cannot overwrite the appended notes.
+                    Ok(value) if plan_append => {
+                        reply_after_view = Some(json!({"id":req["id"],"value":value}));
+                        refresh = true;
+                        continue;
+                    }
+                    Ok(value) => json!({"id":req["id"],"value":value}),
+                    Err(e) => json!({"id":req["id"],"error":e.to_string()}),
+                };
+                if !send(&mut ws, reply).await { break }
+            }
+        }
+    }
+    // Leave time for the first draft replacement to arrive after a reconnect.
+    let id = viewer.selected;
+    let owner = Arc::downgrade(&viewer.connection);
+    if h.data
+        .lock()
+        .await
+        .threads
+        .get(&id)
+        .is_some_and(|t| t.composer.is_some())
+    {
+        let hub = Arc::downgrade(&h);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(180)).await;
+            let Some(hub) = hub.upgrade() else { return };
+            let mut d = hub.data.lock().await;
+            if d.threads
+                .get(&id)
+                .and_then(|t| t.composer.as_ref())
+                .is_some_and(|c| c.owned_by(&owner))
+            {
+                d.discard_composer(&id);
+            }
+        });
+    }
+    if let Some(pending) = viewer.account.take() {
+        pending.session.close().await;
+    }
+    let mut visuals = h.visuals.lock().await;
+    for id in viewer.visuals {
+        visuals.remove(&id);
+    }
+}

@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  appendFileSync,
+  copyFileSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { packageAffected } from "./plan.ts";
+
+const nightly = /^v\d+\.\d+\.\d+-nightly\.\d{8}\.\d+(?:\.\d+)?$/;
+
+type Gh = (...args: string[]) => string;
+interface Release {
+  draft: boolean;
+  prerelease: boolean;
+  tag_name: string;
+  published_at: string;
+  target_commitish: string;
+}
+
+export function plan(base: string, run: string, attempt: string, date: string) {
+  const version = base + "-nightly." + date + "." + run + (attempt === "1" ? "" : "." + attempt);
+  assert.match("v" + version, nightly);
+  return version;
+}
+
+function published(gh: Gh) {
+  const pages: Release[][] = JSON.parse(
+    gh("api", "repos/{owner}/{repo}/releases?per_page=100", "--paginate", "--slurp"),
+  );
+  return pages
+    .flat()
+    .filter((r) => !r.draft && r.prerelease && nightly.test(r.tag_name))
+    .sort((a, b) => b.published_at.localeCompare(a.published_at));
+}
+
+export function shouldPublish(event: string, sha: string, gh: Gh, cwd = process.cwd()) {
+  if (event !== "workflow_run") return false;
+  const releases = published(gh);
+  if (releases.some((r) => r.target_commitish === sha)) return false;
+  const latest = releases[0];
+  if (!latest) return true;
+  const affected = packageAffected(latest.target_commitish, sha, cwd);
+  if (import.meta.main) console.log("Package changes since", latest.tag_name, affected);
+  return affected;
+}
+
+export function installers(dir: string, version: string, platform?: NodeJS.Platform, cliDir = dir) {
+  assert.match("v" + version, nightly);
+  const prefix = "Tuki-" + version;
+  const cli = "Tuki-CLI-" + version + "-";
+  const targets = {
+    win32: ["Tuki-Setup-" + version + "-x64.exe", cli + "win32-x64.zip"],
+    darwin: [prefix + "-mac-arm64.dmg", prefix + "-mac-arm64.zip", cli + "darwin-arm64.zip"],
+    linux: [prefix + "-linux-amd64.deb", prefix + "-linux-x86_64.AppImage", cli + "linux-x64.zip"],
+  };
+  assert.ok(
+    !platform || platform === "win32" || platform === "darwin" || platform === "linux",
+    "Unsupported nightly platform",
+  );
+  const files = platform ? targets[platform] : Object.values(targets).flat().sort();
+  if (!platform)
+    assert.deepEqual(readdirSync(dir).sort(), files, "Expected all eight nightly downloads");
+  for (const file of files) {
+    const info = lstatSync(join(file.startsWith(cli) ? cliDir : dir, file));
+    assert.ok(info.isFile() && info.size > 0, "Invalid download: " + file);
+  }
+  return files;
+}
+
+export function assets(dir: string, cliDir: string, version: string, platform: NodeJS.Platform) {
+  // Keep a single upload root so download-artifact merges the three jobs into a flat directory.
+  return installers(dir, version, platform, cliDir).map((file) => {
+    if (file.startsWith("Tuki-CLI-")) copyFileSync(join(cliDir, file), join(dir, file));
+    return dir + "/" + file;
+  });
+}
+
+export function publish(
+  dir: string,
+  version: string,
+  sha: string,
+  gh: Gh,
+  checksum: (files: string[]) => string | Buffer,
+) {
+  assert.match(sha, /^[a-f0-9]{40}$/);
+  const files = installers(dir, version);
+  // An existing tag would make gh ignore --target.
+  const tags: { ref: string }[] = JSON.parse(
+    gh("api", "repos/{owner}/{repo}/git/matching-refs/tags/v" + version),
+  );
+  assert.ok(!tags.some(({ ref }) => ref === "refs/tags/v" + version), "Nightly tag already exists");
+  writeFileSync(join(dir, "SHA256SUMS"), checksum(files), { flag: "wx" });
+  // With assets, gh creates a draft, uploads all files, then publishes it.
+  console.log(
+    gh(
+      "release",
+      "create",
+      "v" + version,
+      "--prerelease",
+      "--latest=false",
+      "--target",
+      sha,
+      "--title",
+      "Nightly " + version + " (" + sha.slice(0, 7) + ")",
+      "--notes",
+      "Preview of " + sha + ". Check downloads against SHA256SUMS.",
+      ...files,
+      "SHA256SUMS",
+    ),
+  );
+  for (const { tag_name } of published(gh).slice(14)) {
+    gh("release", "delete", tag_name, "--yes", "--cleanup-tag");
+  }
+}
+
+if (import.meta.main) {
+  const { SHA, VERSION, GITHUB_OUTPUT, GITHUB_EVENT_NAME, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } =
+    process.env;
+  const action = process.argv[2];
+  const dir = action === "publish" ? "dist" : ".";
+  const gh: Gh = (...args) =>
+    execFileSync("gh", args, {
+      cwd: dir,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  if (action === "plan") {
+    assert.ok(
+      GITHUB_OUTPUT && SHA && GITHUB_RUN_NUMBER && GITHUB_RUN_ATTEMPT && GITHUB_EVENT_NAME,
+      "Missing nightly run metadata",
+    );
+    const manifest = readFileSync("apps/desktop/package.json", "utf8");
+    const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const version = plan(JSON.parse(manifest).version, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT, date);
+    const release = shouldPublish(GITHUB_EVENT_NAME, SHA, gh);
+    console.log("Nightly", version, SHA, { publish: release });
+    appendFileSync(
+      GITHUB_OUTPUT,
+      "sha=" + SHA + "\nversion=" + version + "\npublish=" + release + "\n",
+    );
+  } else if (action === "assets") {
+    assert.ok(GITHUB_OUTPUT && VERSION, "Missing nightly output or version");
+    const paths = assets("apps/desktop/release", "apps/cli/out", VERSION, process.platform);
+    appendFileSync(GITHUB_OUTPUT, "paths<<EOF\n" + paths.join("\n") + "\nEOF\n");
+  } else {
+    assert.equal(action, "publish");
+    assert.ok(VERSION && SHA, "Missing nightly version or revision");
+    publish(dir, VERSION, SHA, gh, (files) => execFileSync("sha256sum", files, { cwd: dir }));
+  }
+}

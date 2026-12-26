@@ -1,0 +1,41 @@
+/* SystemBars uses light icons even when the workspace has a light theme. */
+#root,
+#lock,
+#lock::backdrop {
+  background: #080b16;
+}
+
+#root > :is(.phone, .pair-phone) {
+  background: var(--bg) content-box;
+}
+
+#lock {
+  color: #fff8ec;
+  text-align: center;
+  border: 0;
+  font:
+    16px system-ui,
+    sans-serif;
+}
+
+#lock button {
+  margin: 4px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font: inherit;
+  color: inherit;
+  background: #272d40;
+}
+
+#lock #unlock {
+  background: #a4f542;
+  color: #080b16;
+}
+
+#lock button:disabled {
+  opacity: 0.6;
+}
+
+body:has(#lock[open]) > :not(#lock) {
+  visibility: hidden;
+}

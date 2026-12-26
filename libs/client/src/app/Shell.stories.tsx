@@ -1,0 +1,512 @@
+import { Command } from "cmdk";
+import { expect, fn, within, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import type { Thread } from "../model/model";
+import { localCapabilities } from "../platform/platform";
+import { useChats } from "../chat/store";
+import { FilePicker } from "../FilePicker";
+import { FolderDialog } from "../projects/FolderDialog";
+import { ProjectDialog } from "../projects/ProjectDialog";
+import { Breadcrumbs } from "./Navigation";
+import { ThreadAccount } from "../agents/ThreadAccount";
+import { Palette } from "./Palette";
+import { AttentionList } from "./AttentionList";
+import { MessageSearch } from "./MessageSearch";
+import { Sidebar } from "./Sidebar";
+import { sampleHosts } from "../../.storybook/hosts";
+import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
+
+const thread: Thread = {
+  id: "map",
+  title: "Check crossings",
+  provider: "codex",
+  workspace: "D:/projects/trails",
+  updated: Date.now(),
+  draft: "",
+};
+const request = fn(async (_command: unknown): Promise<unknown> => undefined);
+const query = fn(async () => ({ type: "paths", paths: ["map.txt"] }));
+const close = fn();
+const choose = fn();
+const meta = preview.meta({
+  title: "Workspace/Navigation",
+  component: Sidebar,
+  args: { onOpenProject: fn(), onPage: fn(), onSearch: fn(), onEdit: fn(), onOpenBeside: fn() },
+  beforeEach() {
+    const previous = window.tuki;
+    const state = useChats.getState();
+    request.mockReset();
+    query.mockReset();
+    close.mockClear();
+    choose.mockClear();
+    Object.assign(window, {
+      tuki: { capabilities: localCapabilities, remote: { request }, workspace: { query } },
+    });
+    useChats.setState({
+      projects: [thread.workspace],
+      selected: thread.id,
+      threads: { map: thread },
+    });
+    return () => {
+      useChats.setState(state, true);
+      Object.assign(window, { tuki: previous });
+    };
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ width: 300, height: "100vh" }}>
+        <Story />
+      </div>
+    ),
+  ],
+});
+
+export const LinkedComputers = meta.story({
+  beforeEach() {
+    useChats.setState({ hosts: sampleHosts(thread.id, thread.workspace) });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const studio = canvas.getByRole("region", { name: "Studio · View only" });
+    const cabin = canvas.getByRole("region", { name: "Cabin · View only" });
+    await expect(studio).toHaveTextContent("Needs attention");
+    await expect(cabin).toHaveTextContent("Offline");
+    await expect(cabin).not.toHaveTextContent("Needs attention");
+    await userEvent.click(within(studio).getByText("Survey the east trail"));
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.getByText("Check crossings")).toBeVisible();
+    await userEvent.click(within(cabin).getByText("Trails"));
+    await expect(within(cabin).getByText("Winter route")).not.toBeVisible();
+    await expect(within(studio).getByText("Survey the east trail")).toBeVisible();
+  },
+});
+
+export const NoLinkedComputers = meta.story({
+  render: () => (
+    <nav aria-label="Projects">
+      <LocalHostLabel />
+      <span>Trails</span>
+      <LinkedProjects />
+    </nav>
+  ),
+  beforeEach() {
+    useChats.setState({ hosts: undefined });
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Trails")).toBeVisible();
+    await expect(canvas.queryByText("Current host")).toBeNull();
+    await expect(canvas.queryByRole("region")).toBeNull();
+  },
+});
+
+export const DeepThreadPath = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: {
+        map: thread,
+        survey: { ...thread, id: "survey", parentId: "map", title: "Survey" },
+        bridge: { ...thread, id: "bridge", parentId: "survey", title: "Bridge" },
+        plan: { ...thread, id: "plan", parentId: "bridge", title: "Plan" },
+      },
+    });
+  },
+  render: () => (
+    <header className="topbar" style={{ width: 720 }}>
+      <Breadcrumbs
+        project="Trails"
+        thread={{ ...thread, id: "route", title: "Route", parentId: "plan" }}
+      />
+      <ThreadAccount provider={thread.provider} />
+    </header>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const path = within(canvas.getByRole("navigation", { name: "Thread path" }));
+    await expect(canvas.queryByRole("group", { name: "Thread account" })).toBeNull();
+    await expect(path.getByRole("button", { name: "Open parent thread, Plan" })).toBeVisible();
+    await expect(path.queryByText(thread.title)).toBeNull();
+    await userEvent.click(path.getByRole("button", { name: "Earlier threads" }));
+    await expect(
+      await within(document.body).findByRole("menuitem", { name: thread.title }),
+    ).toBeVisible();
+  },
+});
+
+export const AttentionInbox = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: {
+        map: { ...thread, unread: true },
+        bridge: { ...thread, id: "bridge", title: "Review the crossing", waiting: true },
+        coast: {
+          ...thread,
+          id: "coast",
+          title: "Approve route updates",
+          workspace: "D:/projects/coast",
+          sideChat: true,
+          waiting: true,
+        },
+        old: { ...thread, id: "old", title: "Old routes", archived: true, waiting: true },
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const inbox = canvas.getByRole("button", { name: "Inbox 2" });
+    await userEvent.click(inbox);
+    await expect(inbox).toHaveAttribute("aria-pressed", "true");
+    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
+    await expect(list.getAllByRole("button")).toHaveLength(2);
+    await expect(list.queryByText(thread.title)).toBeNull();
+    const side = list.getByRole("button", { name: /Approve route updates/ });
+    await expect(side).toHaveTextContent("coast");
+    await userEvent.click(side);
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "thread",
+      threadId: "coast",
+      action: { type: "selectThread" },
+      handoffPosition: undefined,
+    });
+  },
+});
+
+export const EmptyInbox = meta.story({
+  render: () => <AttentionList items={[]} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("No threads need attention.");
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+});
+
+export const EmptyArchive = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.queryByRole("button", { name: "Settled" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Archived" }));
+    await expect(canvas.getByRole("navigation", { name: "Archived" })).toHaveTextContent(
+      "No archived threads",
+    );
+    await expect(canvas.getByRole("navigation", { name: "Projects" })).toHaveTextContent(
+      thread.title,
+    );
+  },
+});
+
+export const ApprovalActions = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: {
+        map: thread,
+        bridge: {
+          ...thread,
+          id: "bridge",
+          title: "Survey bridge",
+          busy: true,
+          waiting: true,
+          organization: { type: "snoozed", until: Date.now() + 3600000 },
+        },
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const projects = canvas.getByRole("navigation", { name: "Projects" });
+    await expect(projects).toHaveTextContent("Survey bridge");
+    await expect(canvas.queryByRole("button", { name: "Snoozed" })).toBeNull();
+    canvas.getByRole("button", { name: /^Survey bridge/ }).focus();
+    await userEvent.click(canvas.getByRole("button", { name: "Actions for Survey bridge" }));
+    const menu = within(await within(document.body).findByRole("menu"));
+    for (const name of [
+      "Settle",
+      "Snooze for 1 hour",
+      "Snooze for 24 hours",
+      "Archive",
+      "Delete",
+    ]) {
+      await expect(menu.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+    }
+    await expect(menu.getByRole("menuitem", { name: "Open in right panel" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
+export const SnoozedAndSettled = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: {
+        map: thread,
+        bridge: {
+          ...thread,
+          id: "bridge",
+          title: "Survey bridge",
+          organizationRevision: "1",
+          organization: { type: "snoozed", until: Date.now() + 3600000 },
+        },
+        guide: {
+          ...thread,
+          id: "guide",
+          title: "Route guide",
+          organizationRevision: "2",
+          organization: { type: "settled" },
+        },
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const ui = within(document.body);
+    const active = canvas.getByRole("navigation", { name: "Projects" });
+    for (const [section, title, name, id, revision] of [
+      ["Snoozed", "Survey bridge", "Wake now", "bridge", "1"],
+      ["Settled", "Route guide", "Reopen", "guide", "2"],
+    ] as const) {
+      await expect(active).not.toHaveTextContent(title);
+      await userEvent.click(canvas.getByRole("button", { name: section }));
+      const group = canvas.getByRole("navigation", { name: section });
+      await expect(group).toHaveTextContent(title);
+      within(group).getByText(title).closest("button")!.focus();
+      await userEvent.click(within(group).getByRole("button", { name: "Actions for " + title }));
+      await userEvent.click(await ui.findByRole("menuitem", { name }));
+      await expect(request).toHaveBeenLastCalledWith({
+        type: "thread",
+        threadId: id,
+        handoffPosition: undefined,
+        action: { type: "setOrganization", state: { type: "active" }, revision },
+      });
+    }
+    await expect(request).toHaveBeenCalledTimes(2);
+    await expect(active).toHaveTextContent(thread.title);
+  },
+});
+
+export const NoCommands = meta.story({
+  render: () => <Palette actions={[]} close={close} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await expect(await ui.findByText(thread.title)).toBeVisible();
+    await userEvent.type(ui.getByRole("combobox"), "missing{Enter}");
+    await expect(await ui.findByRole("status")).toHaveTextContent("No matches");
+    await expect(ui.queryByRole("listbox")).toBeNull();
+    await expect(ui.queryByRole("option")).toBeNull();
+    await expect(close).not.toHaveBeenCalled();
+  },
+});
+
+export const ReadingFiles = meta.story({
+  beforeEach() {
+    query.mockReturnValueOnce(new Promise(() => {}));
+  },
+  render: () => (
+    <FilePicker workspace={thread.workspace} action="open" choose={choose} close={close} />
+  ),
+  play: async () => {
+    const ui = within(document.body);
+    await expect(await ui.findByRole("status")).toHaveTextContent("Reading project");
+    await expect(ui.queryByRole("listbox")).toBeNull();
+    await expect(query).toHaveBeenCalledExactlyOnceWith(thread.workspace, { type: "paths" });
+    await expect(ui.queryByText("No matching files")).toBeNull();
+    await expect(choose).not.toHaveBeenCalled();
+  },
+});
+
+export const NoFiles = meta.story({
+  render: () => (
+    <FilePicker workspace={thread.workspace} action="open" choose={choose} close={close} />
+  ),
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await expect(await ui.findByRole("option", { name: "map.txt" })).toBeVisible();
+    const input = ui.getByRole("combobox");
+    await userEvent.type(input, "missing{Enter}");
+    await expect(await ui.findByRole("status")).toHaveTextContent("No matching files");
+    await expect(ui.queryByRole("listbox")).toBeNull();
+    await expect(choose).not.toHaveBeenCalled();
+    await userEvent.clear(input);
+    await expect(await ui.findByRole("option", { name: "map.txt" })).toBeVisible();
+    await expect(ui.queryByRole("status")).toBeNull();
+    await userEvent.type(input, "unknown");
+    await expect(await ui.findByText("No matching files")).toBeVisible();
+  },
+});
+
+export const ReferenceSideChat = meta.story({
+  render: () => (
+    <FilePicker
+      workspace={thread.workspace}
+      action="attach"
+      choose={choose}
+      close={close}
+      sideChats={[
+        { ...thread, id: "finished", title: "Trail guide", hasAnswer: true },
+        { ...thread, id: "working", title: "Bridge survey", hasAnswer: true, busy: true },
+        { ...thread, id: "empty", title: "No answer yet" },
+      ]}
+      referenceChat={choose}
+    />
+  ),
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await expect(await ui.findByRole("option", { name: "map.txt" })).toBeVisible();
+    await expect(ui.queryByText("No answer yet")).toBeNull();
+    await expect(ui.getByRole("option", { name: "Bridge survey" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.click(ui.getByRole("option", { name: "Trail guide" }));
+    await expect(choose).toHaveBeenCalledExactlyOnceWith("finished");
+  },
+});
+
+export const OpenProjectRetry = meta.story({
+  render: () => (
+    <FolderDialog
+      title="Open project"
+      close={close}
+      submit={async (root) => {
+        await request(root);
+      }}
+    />
+  ),
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    const path = await ui.findByLabelText("Folder path");
+    const submit = ui.getByRole("button", { name: "Open project" });
+    await expect(submit).toBeDisabled();
+    request.mockRejectedValueOnce(new Error("Choose an existing absolute directory."));
+    await userEvent.type(path, '"C:/Projects/Trail maps"{Enter}');
+    await expect(request).toHaveBeenCalledExactlyOnceWith("C:/Projects/Trail maps");
+    await expect(await ui.findByRole("alert")).toHaveTextContent("existing absolute directory");
+    await expect(path).toHaveValue('"C:/Projects/Trail maps"');
+    await expect(submit).toBeEnabled();
+    await expect(close).not.toHaveBeenCalled();
+  },
+});
+
+export const LinkingFolder = meta.story({
+  render: () => (
+    <FolderDialog title="Link folder" close={close} submit={() => new Promise(() => {})} />
+  ),
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    const path = await ui.findByLabelText("Folder path");
+    await userEvent.type(path, "/projects/trails{Enter}");
+    await expect(path).toBeDisabled();
+    await expect(ui.getByRole("button", { name: "Checking folder…" })).toBeDisabled();
+    await expect(ui.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  },
+});
+
+export const CreatingProject = meta.story({
+  render: () => <ProjectDialog close={close} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    request.mockReturnValueOnce(new Promise(() => {}));
+    const name = await ui.findByLabelText("Project name");
+    await userEvent.type(name, "Guidebook");
+    await userEvent.click(ui.getByRole("button", { name: "Create project" }));
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "createProject",
+      name: "Guidebook",
+      git: false,
+    });
+    await expect(name).toBeDisabled();
+    await expect(ui.getByLabelText("Initialize Git")).toBeDisabled();
+    await expect(ui.getByRole("button", { name: /Creating/ })).toBeDisabled();
+    await expect(ui.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await expect(close).not.toHaveBeenCalled();
+  },
+});
+
+export const ProjectMessages = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce([
+      { threadId: thread.id, position: 9, excerpt: "İzmir · Take the north ridge before sunrise." },
+    ]);
+  },
+  render: () => <Palette actions={[]} onMessage={choose} close={close} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await userEvent.click(ui.getByRole("button", { name: "Messages" }));
+    const input = ui.getByRole("combobox");
+    await expect(input).toHaveFocus();
+    await userEvent.type(input, "north ridge");
+    const row = await ui.findByRole("option");
+    await expect(row).toHaveTextContent("İzmir · Take the north ridge before sunrise.");
+    await expect(row.querySelector("mark")).toHaveTextContent(/^north ridge$/);
+    await expect(request).toHaveBeenCalledWith({
+      type: "searchMessages",
+      threadId: thread.id,
+      root: thread.workspace,
+      query: "north ridge",
+    });
+    await userEvent.keyboard("{Enter}");
+    await expect(choose).toHaveBeenCalledExactlyOnceWith({
+      threadId: thread.id,
+      position: 9,
+      excerpt: "İzmir · Take the north ridge before sunrise.",
+    });
+  },
+});
+export const MessageSearchFailed = meta.story({
+  beforeEach() {
+    request.mockRejectedValueOnce(new Error("Disconnected"));
+  },
+  render: () => <Palette actions={[]} onMessage={choose} close={close} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await userEvent.click(ui.getByRole("button", { name: "Messages" }));
+    await userEvent.type(ui.getByRole("combobox"), "bridge");
+    await expect(await ui.findByText(/Couldn’t search messages/)).toBeVisible();
+    await expect(ui.queryByRole("option")).toBeNull();
+  },
+});
+
+export const EmptyProjectSearch = meta.story({
+  render: () => (
+    <Command shouldFilter={false}>
+      <MessageSearch root={thread.workspace} threadId={thread.id} query="" choose={choose} />
+    </Command>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Search messages in this working folder",
+    );
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
+export const SwitchSearchByKeyboard = meta.story({
+  render: () => <Palette actions={[]} onMessage={choose} close={close} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await expect(await ui.findByRole("option")).toBeVisible();
+    await userEvent.tab();
+    const button = ui.getByRole("button", { name: "Messages" });
+    await expect(button).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(ui.getByRole("combobox")).toHaveFocus();
+    await expect(close).not.toHaveBeenCalled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const PreviousFolderResult = meta.story({
+  render: () => <Palette actions={[]} onMessage={choose} close={close} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    let resolve!: (result: unknown) => void;
+    request.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    await userEvent.click(ui.getByRole("button", { name: "Messages" }));
+    const input = ui.getByRole("combobox");
+    await userEvent.type(input, "valley");
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    request.mockResolvedValueOnce([]);
+    useChats.setState({ threads: { map: { ...thread, workspace: "/samples/parks" } } });
+    await expect(await ui.findByText(/No matching messages/)).toBeVisible();
+    resolve([{ threadId: thread.id, position: 2, excerpt: "A hidden valley" }]);
+    await userEvent.keyboard("{Enter}");
+    await expect(ui.queryByRole("option")).toBeNull();
+    await expect(choose).not.toHaveBeenCalled();
+  },
+});

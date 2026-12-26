@@ -1,0 +1,107 @@
+---
+title: "Threads"
+description: "A thread is a conversation with its own draft and history."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+In the sidebar, the highlighted row marks the open thread. Select another thread to switch conversations. Each thread keeps its own draft.
+
+Choose **+** beside a project to start a thread in its main folder. Press **Ctrl+N** to open a blank composer in [No Project](/guides/projects). [Choose a model](/agents/setup#choose-a-model-or-mode) beside the microphone. The blank chat stays private to this window until you type, attach a file or save [Session setup](/agents/sessions). Press **Ctrl+Shift+N** for a side chat.
+
+Before your first message, select the project name or **What’s on your mind?** in the center to [start in another project](/guides/projects#switch-projects-before-sending). Any draft and attachments stay in the original thread.
+
+If you open a saved session from a blank No Project chat, the session keeps that folder. If you fork instead, both the original thread and the fork keep the folder.
+
+Write in Hebrew, Arabic or another right-to-left language without changing a setting. Each new paragraph follows its first strongly directional character. If an English word starts a paragraph, the paragraph reads left to right. Code blocks and the workspace controls stay left to right.
+
+<GuideShot src="/images/languages.png" width={1016} height={694} alt="A reply alternates between Hebrew, English and Arabic. The code block still reads left to right." />
+
+## Open tools in a narrow pane
+
+When the chat pane is narrow, open **Tools** beside the thread title. Choose a tool or side chat from the list. The available tools depend on your device and access. Widen the pane to bring back the individual buttons.
+
+<GuideShot src="/images/narrow-tools.png" width={796} height={542} alt="The Tools menu offers a new side chat, project actions, thread details, files, changes, browser and terminal." />
+
+## Thread details
+
+Choose **Open thread sidebar** at the top right. If the sidebar already shows another tool, choose **Add tab → Thread details**. Check the project, status and, when available, the agent and model for this conversation.
+
+- Turn on **Settings → Lab → Thread profiler** to see [where the thread's time went](/guides/activity) under **Activity**. Choose **Open timeline** to inspect a turn.
+- **Linked resources** lists [GitHub pull requests and issues](/guides/github#follow-checks-from-a-thread) linked to this thread. This section is available in a project on desktop and web.
+- **Side chats** lets you [ask a separate question](/guides/side-chats) or reopen a saved chat beside the main conversation.
+- **Related threads** takes you to the parent conversation or one of its subthreads.
+
+Choose **Close thread sidebar** or press **Esc** while focused in **Thread details**. On a narrow screen, choose **Close panel** to return to chat. Each thread keeps its own tabs in this window.
+
+## Resume interrupted work
+
+When the server restarts, Tuki asks the agent in the original session to check the workspace and continue unfinished work. This can use tokens and run tools. Queued prompts stay paused.
+
+To choose when to continue, turn off **Settings → Threads → Automatically resume interrupted threads**. To resume manually, open the thread and choose **Resume interrupted turn** (the play icon on the warning).
+
+If the working folder is missing, Tuki skips automatic recovery for that thread. Reconnect the drive or restore the folder at its original path before you resume manually.
+
+If the session is unavailable, check the workspace before starting again. Unconfirmed messages, delegated tasks and scheduled runs have separate recovery steps.
+
+## Review requests across projects
+
+Choose **Inbox** beside **Projects**. The count shows how many conversations need your attention. Select a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Unread messages alone stay out of the inbox.
+
+<GuideShot src="/images/attention-inbox.png" width={300} height={300} alt="The inbox lists a thread in trails and a side chat in coast." />
+
+Scheduling a retry or dismissing a usage limit clears that alert. When nothing else needs an answer, the row disappears on every connected device. Choose **Inbox** again to return to the project list. With focus in the sidebar, press **Esc** to leave Inbox without stopping a reply. In the message box, **Esc** still stops the reply.
+
+## See every project in Home
+
+Turn on **Settings → Lab → Home**, then choose **Home** in the left sidebar or from **Ctrl+K**. Tuki still opens your last conversation when it starts.
+
+<GuideShot src="/images/home.png" width={1512} height={1270} alt="Home shows a prompt box for the trails project, two conversations that need attention, one running in coast and two recent ones." />
+
+- **New prompt** starts a conversation in the project you choose, or in **No Project**. If someone closes that project while you type, Home keeps your text and asks you to choose another destination. Choose **Open thread** to check the agent and model first. Nothing is sent until you press **Send**.
+- **Needs attention** lists the same conversations as **Inbox**. Select one to answer it in its own conversation.
+- **Running** shows threads with an agent at work.
+- **Recent work** shows the last eight threads that aren’t running or waiting. Archived threads stay out of Home. Side chats, settled threads and snoozed threads appear only when they need you.
+
+### Move or hide sections
+
+Choose **Customize Home** at the bottom. Use the arrows to move a section and the eye to hide or show it, then choose **Done**. **Cancel** or **Esc** leaves Home as it was. Everyone connected to this computer sees the same arrangement, and it survives a restart.
+
+If you have linked computers, check the computer name at the top of Home before opening a prompt. Home shows that computer’s projects and layout. To change the layout, open Tuki directly on that computer or use a phone paired with it.
+
+<GuideShot src="/images/home-customize.png" width={1120} height={576} alt="Customize Home lists Needs attention, Running, Recent work and New prompt with arrows and an eye button. Running is hidden." />
+
+## Search project messages
+
+On the host, select a thread in the working folder you want to search. Press **Ctrl+K**, choose **Messages** and type a phrase. Choose a result or press **Enter** to jump to the matching message.
+
+<GuideShot src="/images/project-messages.png" width={580} height={200} alt="The Messages filter finds north ridge in a conversation titled Check crossings." />
+
+Results include up to 40 messages from you and your agents in the current folder, starting with recently updated threads. Refine the phrase to narrow the list. Drafts, side chats, archived threads, tool output and other working folders are excluded. On a paired device, use Find in the open thread.
+
+## Find the right thread
+
+- **Ctrl+K** finds projects, threads and commands. Recently used commands move to the top in this window. Type part of a name to highlight a match. Search for **Light theme**, **Dark theme** or **System theme** to switch appearance.
+- **Ctrl+F** searches the open thread. Each occurrence counts, including repeated words in a single reply or code block. Press **Enter** for the next match, **Shift+Enter** for the previous one or **Esc** to close.
+
+<GuideShot src="/images/find-command.png" width={940} height={342} alt="Typing “find” highlights the match in Find in thread." />
+
+In the sidebar, a spinner means the agent is working. A shield with a question mark means it needs your attention. Use **…** beside a thread to rename, pin or unpin it.
+
+## Set a thread aside
+
+On desktop or web, open **…** beside a saved thread. Choose **Settle** when work is done. Choose **Snooze for 1 hour** or **Snooze for 24 hours** to set it aside temporarily. Snoozing lets work continue. Finish a running turn before settling, and answer pending requests before doing either.
+
+Expand **Settled** or **Snoozed** in the sidebar to find the thread. Select **… → Reopen** or **Wake now** to bring it back. A new message or request for attention brings it back too. These choices are shared across windows and survive a restart.
+
+<GuideShot src="/images/thread-groups.png" width={636} height={1130} alt="Snoozed and Settled appear above Archived. Expanding Settled reveals Route guide in the trails project." />
+
+## Save a copy
+
+Choose **Thread menu → Export Markdown**. Check for private text, images and tool output before sharing. Some attachments appear only as labels.
+
+## Archive or delete
+
+When work stops, choose **… → Archive** to hide the thread and its side chats. Expand **Archived** near the bottom of the sidebar. Find the thread under its project and choose **… → Restore** to bring it and its side chats back.
+
+**Delete** permanently removes the thread, side chats and drafts from Tuki. Files stay on disk, including those created in **No Project**. The agent’s own history remains.

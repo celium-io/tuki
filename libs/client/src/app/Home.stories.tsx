@@ -1,0 +1,503 @@
+import { expect, fn, waitFor, within } from "storybook/test";
+import type { HomePlacement } from "@tuki/protocol";
+import preview from "../../.storybook/preview";
+import { chat, request, root, setupWorkspace, thread } from "../../.storybook/workspace";
+import { useChats } from "../chat/store";
+import { createHost, HostContext } from "../host/host";
+import { arrangeHome } from "../model/home";
+import type { Thread } from "../model/model";
+import { Phone } from "../phone/PhoneView";
+import { usePreferences } from "../preferences/store";
+import { App } from "./App";
+import { ThreadList } from "./AttentionList";
+import { Home } from "./Home";
+
+const coast = "D:/projects/coast";
+const minutes = (count: number) => Date.now() - count * 60_000;
+const threads: Record<string, Thread> = {
+  demo: { ...thread, updated: minutes(4) },
+  crossing: {
+    ...thread,
+    id: "crossing",
+    title: "Approve the river crossing",
+    updated: minutes(2),
+    waiting: true,
+  },
+  tides: {
+    ...thread,
+    id: "tides",
+    title: "Compare tide tables",
+    workspace: coast,
+    provider: "claude",
+    updated: minutes(1),
+    waiting: true,
+    sideChat: true,
+  },
+  markers: {
+    ...thread,
+    id: "markers",
+    title: "Update trail markers",
+    workspace: coast,
+    updated: minutes(12),
+    busy: true,
+  },
+  map: {
+    ...thread,
+    id: "map",
+    title: "Redraw the map legend so every symbol stays readable on a small screen",
+    provider: "claude",
+    updated: minutes(95),
+    unread: true,
+  },
+  old: { ...thread, id: "old", title: "Archived survey", archived: true, waiting: true },
+};
+const back = fn();
+const openThread = (threadId: string) => ({
+  type: "thread",
+  threadId,
+  action: { type: "selectThread" },
+  handoffPosition: undefined,
+});
+const requests = () => request.mock.calls.map(([command]) => command);
+
+const meta = preview.meta({
+  title: "Workspace/Home",
+  component: Home,
+  args: { onChat: back },
+  decorators: [
+    (Story) => (
+      <div className="workspace-view" style={{ height: "100vh" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  beforeEach() {
+    const preferences = usePreferences.getState();
+    const cleanup = setupWorkspace();
+    back.mockClear();
+    request.mockReset();
+    usePreferences.setState({ labHome: true, homeLayout: arrangeHome() });
+    useChats.setState({ projects: [root, coast], threads, error: undefined, disconnected: false });
+    return () => {
+      cleanup();
+      usePreferences.setState(preferences, true);
+    };
+  },
+});
+
+export const Projects = meta.story({
+  render: () => <App />,
+  decorators: [(Story) => <Story />],
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /^Update trail markers/ }));
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    const prompt = await canvas.findByRole("textbox", { name: "New prompt" });
+    await userEvent.type(prompt, "Plan a walk");
+    // The earlier sidebar selection arrives after Home opened.
+    useChats.setState({ selected: "markers", chats: { demo: chat, markers: chat } });
+    await expect(
+      await canvas.findByRole("button", { name: /^Update trail markers/, current: "page" }),
+    ).toBeVisible();
+    await expect(prompt).toBeVisible();
+    await expect(canvas.getByRole("combobox", { name: "Project" })).toHaveDisplayValue("trails");
+    await userEvent.clear(prompt);
+    const first = within(canvas.getByRole("region", { name: "Recent work" }));
+    await userEvent.click(first.getByRole("button", { name: /Review changes/ }));
+    await expect(request).toHaveBeenLastCalledWith(openThread("demo"));
+    useChats.setState({ selected: "demo" });
+    await waitFor(() => expect(prompt).not.toBeInTheDocument());
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    await expect(await canvas.findByRole("textbox", { name: "New prompt" })).toBeVisible();
+    const attention = within(canvas.getByRole("region", { name: "Needs attention" }));
+    const names = attention.getAllByRole("button").map((row) => row.textContent);
+    await expect(names).toEqual([
+      expect.stringContaining("Compare tide tables"),
+      expect.stringContaining("Approve the river crossing"),
+    ]);
+    await expect(attention.getAllByRole("button")[0]).toHaveTextContent("coast · Side chat");
+    const running = canvas.getByRole("region", { name: "Running" });
+    await expect(running).toHaveTextContent("Update trail markers");
+    const recent = canvas.getByRole("region", { name: "Recent work" });
+    await expect(recent).toHaveTextContent(/Review changes.*4m.*Redraw the map legend/);
+    await expect(canvas.queryByText("Archived survey")).toBeNull();
+    await userEvent.click(attention.getAllByRole("button")[0]!);
+    await expect(request).toHaveBeenLastCalledWith(openThread("tides"));
+  },
+});
+
+export const TurnedOff = meta.story({
+  render: () => <App />,
+  decorators: [(Story) => <Story />],
+  beforeEach: () => usePreferences.setState({ labHome: false }),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.queryByRole("button", { name: "Home" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /^Inbox/ }));
+    const inbox = within(canvas.getByRole("region", { name: "Needs attention" }));
+    await expect(inbox.getAllByRole("button")).toHaveLength(2);
+    await expect(inbox.getByRole("button", { name: /Approve the river crossing/ })).toBeVisible();
+  },
+});
+
+export const NoProjects = meta.story({
+  beforeEach: () => useChats.setState({ projects: [], threads: {}, selected: "" }),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("No threads need attention.")).toBeVisible();
+    await expect(canvas.getByText("No threads are running.")).toBeVisible();
+    await expect(canvas.getByText(/Threads you finish/)).toBeVisible();
+    await expect(canvas.getByRole("combobox", { name: "Project" })).toHaveDisplayValue(
+      "No Project",
+    );
+    const open = canvas.getByRole("button", { name: "Open thread" });
+    await expect(open).toBeDisabled();
+    await userEvent.type(canvas.getByRole("textbox", { name: "New prompt" }), "Plan a walk");
+    await userEvent.click(open);
+    await expect(requests()).toEqual([
+      { type: "newScratch", provider: null, draft: "Plan a walk" },
+    ]);
+  },
+});
+
+export const PromptInProject = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const prompt = canvas.getByRole("textbox", { name: "New prompt" });
+    const project = canvas.getByRole("combobox", { name: "Project" });
+    await expect(project).toHaveDisplayValue("trails");
+    await userEvent.selectOptions(project, "coast");
+    await userEvent.type(prompt, "Check tides{Shift>}{Enter}{/Shift}and wind");
+    useChats.setState({ projects: [root] });
+    await userEvent.type(prompt, "{Enter}");
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("button", { name: "Open thread" })).toBeDisabled();
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Choose another project");
+    await expect(prompt).toHaveValue("Check tides\nand wind");
+    await userEvent.selectOptions(project, "trails");
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    useChats.setState({ projects: [root, coast] });
+    await userEvent.selectOptions(project, await canvas.findByRole("option", { name: "coast" }));
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.type(prompt, "{Enter}");
+    await expect(requests()).toEqual([
+      {
+        type: "newThread",
+        root: coast,
+        provider: null,
+        draft: "Check tides\nand wind",
+        parentId: null,
+      },
+    ]);
+    await waitFor(() => expect(prompt).toHaveValue(""));
+  },
+});
+
+export const OpeningPrompt = meta.story({
+  beforeEach() {
+    let answer = () => {};
+    request.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+    return answer;
+  },
+  play: async ({ canvas, userEvent }) => {
+    const prompt = canvas.getByRole("textbox", { name: "New prompt" });
+    await userEvent.type(prompt, "Check tides{Enter}{Enter}");
+    await expect(canvas.getByRole("button", { name: "Opening…" })).toBeDisabled();
+    await expect(prompt).toHaveValue("Check tides");
+    await expect(request).toHaveBeenCalledOnce();
+  },
+});
+
+export const ReopenedPrompt = meta.story({
+  render: () => <App />,
+  decorators: [(Story) => <Story />],
+  play: async ({ canvas, userEvent }) => {
+    let refuse = (_reason: Error) => {};
+    request.mockReturnValue(new Promise<void>((_resolve, reject) => (refuse = reject)));
+    const home = canvas.getByRole("button", { name: "Home" });
+    await userEvent.click(home);
+    const name = { name: "New prompt" };
+    await userEvent.type(await canvas.findByRole("textbox", name), "Check tides{Enter}");
+    await userEvent.click(canvas.getByRole("button", { name: "Back to chat" }));
+    await userEvent.click(home);
+    await expect(await canvas.findByRole("button", { name: "Opening…" })).toBeDisabled();
+    await userEvent.type(canvas.getByRole("textbox", name), " and wind{Enter}");
+    const opened = expect.objectContaining({ type: "newThread" });
+    await expect(requests().filter((command) => opened.asymmetricMatch(command))).toHaveLength(1);
+    await userEvent.click(canvas.getByRole("button", { name: "Back to chat" }));
+    refuse(new Error("This project is closed."));
+    await userEvent.click(home);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("This project is closed.");
+    await expect(canvas.getByRole("textbox", name)).toHaveValue("Check tides");
+    await expect(canvas.getByRole("button", { name: "Open thread" })).toBeEnabled();
+  },
+});
+
+export const PromptRejected = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    request.mockRejectedValueOnce(new Error("This project is closed."));
+    const prompt = canvas.getByRole("textbox", { name: "New prompt" });
+    await userEvent.type(prompt, "Check tides{Enter}");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("This project is closed.");
+    await expect(prompt).toHaveValue("Check tides");
+    await expect(canvas.getByRole("button", { name: "Open thread" })).toBeEnabled();
+  },
+});
+
+export const AnsweredElsewhere = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const row = canvas.getByRole("button", { name: /Approve the river crossing/ });
+    // The other viewer's answer reaches this one before React removes the row.
+    row.addEventListener(
+      "click",
+      () =>
+        useChats.setState({
+          threads: { ...threads, crossing: { ...threads.crossing!, waiting: false } },
+        }),
+      { capture: true, once: true },
+    );
+    await userEvent.click(row);
+    await expect(request).not.toHaveBeenCalled();
+    const attention = within(canvas.getByRole("region", { name: "Needs attention" }));
+    await waitFor(() => expect(attention.getAllByRole("button")).toHaveLength(1));
+    await expect(canvas.getByRole("region", { name: "Recent work" })).toHaveTextContent(
+      "Approve the river crossing",
+    );
+  },
+});
+
+export const Customize = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Customize Home" }));
+    await expect(canvas.getByRole("group", { name: "Customize Home" })).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Move New prompt up" })).toBeDisabled();
+    await userEvent.tab();
+    const down = canvas.getByRole("button", { name: "Move New prompt down" });
+    await expect(down).toHaveFocus();
+    await userEvent.keyboard("{Enter}{Enter}");
+    await expect(down).toHaveFocus();
+    await expect(canvas.getByRole("status")).toHaveTextContent("New prompt, position 3 of 4");
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("button", { name: "Move New prompt up" })).toHaveFocus();
+    await userEvent.click(canvas.getByRole("button", { name: "Hide Running" }));
+    await expect(canvas.getByRole("button", { name: "Show Running" })).toHaveFocus();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
+const moved: HomePlacement[] = [
+  { section: "attention", hidden: false },
+  { section: "prompt", hidden: true },
+  { section: "running", hidden: false },
+  { section: "recent", hidden: false },
+];
+
+export const SavedLayout = meta.story({
+  beforeEach: () =>
+    void request.mockImplementation(async () => usePreferences.setState({ homeLayout: moved })),
+  play: async ({ canvas, userEvent }) => {
+    const customize = () => canvas.getByRole("button", { name: "Customize Home" });
+    await userEvent.click(customize());
+    await userEvent.click(canvas.getByRole("button", { name: "Move Recent work up" }));
+    await userEvent.keyboard("{Escape}");
+    await expect(customize()).toHaveFocus();
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.click(customize());
+    await userEvent.click(canvas.getByRole("button", { name: "Move Needs attention up" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide New prompt" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Done" }));
+    await expect(requests()).toEqual([{ type: "preferences", changes: { homeLayout: moved } }]);
+    await waitFor(() => expect(customize()).toHaveFocus());
+    await expect(canvas.queryByRole("textbox", { name: "New prompt" })).toBeNull();
+    // A layout from another device replaces the one saved here.
+    usePreferences.setState({
+      homeLayout: arrangeHome([{ section: "recent", hidden: false }, ...moved]),
+    });
+    await waitFor(() =>
+      expect(canvas.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+        "Recent work",
+        "Needs attention2",
+        "Running1",
+      ]),
+    );
+  },
+});
+
+export const LayoutRejected = meta.story({
+  render: () => <App />,
+  decorators: [(Story) => <Story />],
+  play: async ({ canvas, userEvent }) => {
+    let refuse = (_reason: Error) => {};
+    request.mockReturnValue(new Promise<void>((_resolve, reject) => (refuse = reject)));
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Customize Home" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide Running" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Done" }));
+    await expect(canvas.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    const home = canvas.getByRole("button", { name: "Home" });
+    await userEvent.click(canvas.getByRole("button", { name: "Back to chat" }));
+    await userEvent.click(home);
+    await expect(await canvas.findByRole("button", { name: "Saving…" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Back to chat" }));
+    refuse(new Error("Turn on Home in Settings → Lab."));
+    await userEvent.click(home);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Turn on Home");
+    await expect(canvas.getByRole("button", { name: "Show Running" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Done" })).toBeEnabled();
+  },
+});
+
+export const EverythingHidden = meta.story({
+  beforeEach: () =>
+    usePreferences.setState({
+      homeLayout: arrangeHome().map((placed) => ({ ...placed, hidden: true })),
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Every section is hidden.")).toBeVisible();
+    await expect(canvas.queryByRole("region")).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Customize Home" })).toBeEnabled();
+  },
+});
+
+export const Offline = meta.story({
+  beforeEach: () => useChats.setState({ disconnected: true }),
+  play: async ({ canvas, userEvent }) => {
+    const prompt = canvas.getByRole("textbox", { name: "New prompt" });
+    await userEvent.type(prompt, "Check tides{Enter}");
+    await expect(prompt).toHaveValue("Check tides");
+    await expect(canvas.getByRole("button", { name: "Open thread" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Customize Home" }));
+    await expect(canvas.getByRole("button", { name: "Done" })).toBeDisabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
+let linked: ReturnType<typeof createHost>;
+const linkedRequest = fn(async (_command: unknown) => {});
+
+export const AnotherHost = meta.story({
+  beforeEach() {
+    linkedRequest.mockClear();
+    const platform = {
+      ...window.tuki,
+      remote: { ...window.tuki.remote, request: linkedRequest },
+    } as typeof window.tuki;
+    linked = createHost("orchard", () => platform);
+    linked.chats.setState({
+      ...useChats.getState(),
+      threads: { ...threads, crossing: { ...threads.crossing!, title: "Prune the pear trees" } },
+    });
+    linked.preferences.setState({
+      homeLayout: arrangeHome([{ section: "attention", hidden: false }]),
+    });
+  },
+  render: (args) => (
+    <HostContext value={linked}>
+      <Home {...args} />
+    </HostContext>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.queryByText("Approve the river crossing")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /Prune the pear trees/ }));
+    // The previous request has been acknowledged, but its snapshot has not arrived.
+    await userEvent.click(canvas.getByRole("button", { name: /Review changes/ }));
+    await userEvent.type(canvas.getByRole("textbox", { name: "New prompt" }), "Water{Enter}");
+    await expect(canvas.queryByRole("button", { name: "Customize Home" })).toBeNull();
+    await expect(linkedRequest.mock.calls.map(([command]) => command)).toEqual([
+      openThread("crossing"),
+      openThread("demo"),
+      { type: "newThread", root, provider: null, draft: "Water", parentId: null },
+    ]);
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
+export const RunningThreads = meta.story({
+  render: () => (
+    <ThreadList
+      label="Running"
+      empty="No threads are running."
+      items={[threads.markers!]}
+      onOpen={back}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const row = canvas.getByRole("button", { name: /Update trail markers/ });
+    await expect(row).toHaveTextContent("coast");
+    await expect(row).toHaveTextContent("12m");
+    await userEvent.click(row);
+    await expect(back).toHaveBeenCalledExactlyOnceWith("markers");
+    await expect(requests()).toEqual([openThread("markers")]);
+  },
+});
+
+export const PhoneHome = meta.story({
+  tags: ["phone"],
+  decorators: [(Story) => <Story />],
+  render: () => (
+    <div style={{ width: "min(100%, 320px)", margin: "auto" }}>
+      <Phone origin="https://workshop.example" forget={async () => {}} />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
+    await userEvent.click(canvas.getByRole("button", { name: /Update trail markers/ }));
+    await expect(request).toHaveBeenLastCalledWith(openThread("markers"));
+    request.mockClear();
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    const prompt = await canvas.findByRole("textbox", { name: "New prompt" });
+    await userEvent.type(prompt, "Check tides");
+    useChats.setState({ selected: "markers", chats: { demo: chat, markers: chat } });
+    await expect(
+      await canvas.findByRole("button", { name: /Update trail markers/, current: true }),
+    ).toBeVisible();
+    await expect(prompt).toHaveValue("Check tides");
+    await expect(canvas.getByRole("combobox", { name: "Project" })).toHaveDisplayValue("trails");
+    await userEvent.click(canvas.getByRole("button", { name: /Review changes/ }));
+    await expect(request).toHaveBeenLastCalledWith(openThread("demo"));
+    useChats.setState({ selected: "demo" });
+    await waitFor(() => expect(prompt).not.toBeInTheDocument());
+    await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    const reopened = await canvas.findByRole("textbox", { name: "New prompt" });
+    await expect(reopened).toHaveValue("Check tides");
+    await expect(
+      await canvas.findByRole("button", { name: /Review changes/, current: true }),
+    ).toBeVisible();
+    const home = reopened.closest<HTMLElement>(".home")!;
+    await expect(home.scrollWidth).toBeLessThanOrEqual(home.clientWidth);
+    // Reassert the current row in case another selection is in flight.
+    request.mockClear();
+    await userEvent.click(canvas.getByRole("button", { name: /Review changes/ }));
+    await expect(requests()).toEqual([openThread("demo")]);
+    await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    await expect(await canvas.findByRole("textbox", { name: "New prompt" })).toHaveValue(
+      "Check tides",
+    );
+  },
+});
+
+export const PhoneCustomize = meta.story({
+  tags: ["phone"],
+  decorators: [(Story) => <Story />],
+  render: PhoneHome.input.render,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Home" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Customize Home" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide Recent work" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Done" }));
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "preferences",
+      changes: {
+        homeLayout: arrangeHome().map((placed) => ({
+          ...placed,
+          hidden: placed.section === "recent",
+        })),
+      },
+    });
+    await userEvent.click(await canvas.findByRole("button", { name: "Customize Home" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Hide New prompt" }));
+    const group = canvas.getByRole("group", { name: "Customize Home" });
+    await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
+  },
+});

@@ -1,0 +1,656 @@
+import type { WorkspacePage } from "@tuki/client/shared/workspace";
+import type {
+  RepositoryInfo,
+  GithubAction,
+  GithubLink,
+  GithubDetail,
+  ProjectActionCommand,
+  ProjectActions,
+  WorktreeList,
+  WorktreeTarget,
+} from "@tuki/protocol";
+import type { RpcClient } from "@tuki/testing/workspace-rpc";
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  utimesSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  useServer,
+  connect,
+  request,
+  restartAfter,
+  rejectUnauthenticated,
+  setupTarget,
+  thread,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+function project(t: TestContext) {
+  const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-actions-"));
+  t.after(() => dir.remove());
+  // Tracked repositories require a canonical path, including on Windows 8.3 TEMP.
+  const root = join(realpathSync.native(dir.path), "my project");
+  mkdirSync(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { windowsHide: true, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("config", "core.hooksPath", join(dir.path, "disabled"));
+  git("config", "commit.gpgSign", "false");
+  git("config", "core.autocrlf", "false");
+  git("commit", "--allow-empty", "-qm", "base");
+  return { root, git };
+}
+type ActionReply<T extends ProjectActionCommand> = Promise<
+  T extends { type: "run" } ? null : ProjectActions
+>;
+async function open(root: string) {
+  await request({ type: "addRoot", root });
+  const threadId = (await connect()).views[0].selected;
+  const viewer = await connect(threadId);
+  const scope = { threadId, root };
+  const actions = <T extends ProjectActionCommand>(operation: T, client = viewer): ActionReply<T> =>
+    client.request({ type: "projectActions", ...scope, operation });
+  return { scope, viewer, actions };
+}
+const inspect = { type: "inspect" } as const;
+const trust = (revision: string, id = "test", trusted = true) => ({
+  type: "trust" as const,
+  revision,
+  id,
+  trusted,
+});
+const run = (revision: string, id = "test") => ({
+  type: "run" as const,
+  revision,
+  id,
+  terminalId: crypto.randomUUID(),
+});
+const action = {
+  id: "test",
+  label: "Test",
+  command: "echo reviewed > proof",
+  hook: null,
+  preview: null,
+};
+async function outcome(t: TestContext, viewer: RpcClient, id: string) {
+  const events = () =>
+    viewer.terminals.filter((item) => item.terminal === id).map(({ event }) => event);
+  const code = await t.waitFor(
+    () => {
+      const last = events().at(-1);
+      assert.ok(last && "exitCode" in last && Number.isInteger(last.exitCode));
+      return last.exitCode;
+    },
+    { timeout: 15000 },
+  );
+  return {
+    code,
+    text: events()
+      .map((e) => ("data" in e ? e.data : ""))
+      .join(""),
+  };
+}
+test("only the selected project can review exact commands, observe output and authorize a new revision", async (t) => {
+  const { root, git } = project(t);
+  const file = join(root, "tuki.json");
+  const proof = join(root, "proof");
+  const shared = (command: string) =>
+    writeFileSync(file, JSON.stringify({ actions: [{ ...action, command }] }));
+  writeFileSync(
+    join(root, "probe.cjs"),
+    [
+      "if (Object.keys(process.env).some(key => /^(TUKI|ELECTRON)_/i.test(key))) process.exit(47);",
+      'console.log("ran-test"); process.exitCode=7;',
+    ].join("\n"),
+  );
+  shared("node probe.cjs");
+  const { scope, viewer, actions } = await open(root);
+  const web = await connect(scope.threadId, true);
+  const initial = await actions(inspect);
+  assert.equal(initial.shared[0]?.id, "test");
+  assert.deepEqual(initial.trusted, []);
+  assert.equal(existsSync(proof), false);
+  await assert.rejects(actions(run(initial.revision)), /review/i);
+  await assert.rejects(
+    web.request({
+      type: "projectActions",
+      ...scope,
+      root: join(root, "else"),
+      operation: trust(initial.revision),
+    }),
+  );
+  const reviewed = await actions(trust(initial.revision));
+  await assert.rejects(actions(trust(initial.revision), web), /changed/i);
+  const start = run(reviewed.revision);
+  await rejectUnauthenticated({ type: "projectActions", ...scope, operation: start });
+  await actions(start, web);
+  // Distinguish a slow shell launch from a missing terminal exit after the probe ran.
+  await t.waitFor(
+    () => {
+      const output = web.terminals
+        .filter((item) => item.terminal === start.terminalId)
+        .map(({ event }) => ("data" in event ? event.data : ""))
+        .join("");
+      assert.match(output, /ran-test/);
+    },
+    { timeout: 15000 },
+  );
+  const result = await outcome(t, web, start.terminalId);
+  assert.equal(result.code, 7);
+  assert.match(result.text, /ran-test/);
+  assert.deepEqual(viewer.terminals, []);
+  shared(action.command);
+  await assert.rejects(actions(run(reviewed.revision)), /changed|review/i);
+  assert.equal(existsSync(proof), false);
+  const changed = await actions(inspect);
+  assert.deepEqual(changed.trusted, []);
+  const ready = await actions(trust(changed.revision));
+  git("switch", "-q", "-c", "same-config");
+  await assert.rejects(actions(run(ready.revision)), /changed|review/i);
+  assert.equal(existsSync(proof), false);
+  assert.deepEqual((await actions(inspect)).trusted, []);
+});
+
+test("a shared ID collision allows local deletion without trusting either command", async (t) => {
+  const { root } = project(t);
+  const { scope, actions } = await open(root);
+  const peer = await connect(scope.threadId, true);
+  const saved = await actions({
+    type: "save",
+    revision: (await actions(inspect)).revision,
+    action,
+  });
+  const trusted = await actions(trust(saved.revision));
+  const shared = { ...action, command: "echo shared > proof" };
+  writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: [shared] }));
+  const conflict = await actions(inspect, peer);
+  assert.match(conflict.conflict ?? "", /test/);
+  assert.deepEqual(conflict.trusted, []);
+  assert.deepEqual(conflict.local, [action]);
+  assert.deepEqual(conflict.shared, [shared]);
+  await assert.rejects(actions(run(trusted.revision)), /changed/i);
+  await assert.rejects(actions(run(conflict.revision)), /must be unique/i);
+  await assert.rejects(actions(trust(conflict.revision)), /test/);
+  const remove = { type: "delete" as const, revision: conflict.revision, id: action.id };
+  const fixed = await actions(remove, peer);
+  assert.equal(fixed.conflict, undefined);
+  assert.deepEqual(fixed.local, []);
+  assert.deepEqual(fixed.shared, [shared]);
+  assert.deepEqual(fixed.trusted, []);
+  await assert.rejects(actions(remove), /changed/i);
+  await assert.rejects(actions(run(fixed.revision)), /review/i);
+  assert.equal(existsSync(join(root, "proof")), false);
+});
+
+test("shared actions over the combined limit can be resolved one deletion at a time", async (t) => {
+  const { root } = project(t);
+  const { actions } = await open(root);
+  let catalog = await actions(inspect);
+  for (const id of ["first", "second"]) {
+    catalog = await actions({
+      type: "save",
+      revision: catalog.revision,
+      action: { ...action, id },
+    });
+  }
+  const shared = Array.from({ length: 32 }, (_, i) => ({ ...action, id: "shared" + i }));
+  writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: shared }));
+  catalog = await actions(inspect);
+  assert.match(catalog.conflict ?? "", /32/);
+  catalog = await actions({ type: "delete", revision: catalog.revision, id: "first" });
+  assert.match(catalog.conflict ?? "", /32/);
+  await assert.rejects(actions(trust(catalog.revision, "shared0")), /32/);
+  catalog = await actions({ type: "delete", revision: catalog.revision, id: "second" });
+  assert.equal(catalog.conflict, undefined);
+  assert.deepEqual(catalog.local, []);
+  assert.deepEqual(catalog.shared, shared);
+});
+
+test("a branch switch above a nested project invalidates its review", async (t) => {
+  const { root, git } = project(t);
+  const nested = join(root, "packages", "api");
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(join(nested, "tuki.json"), JSON.stringify({ actions: [action] }));
+  const { actions } = await open(nested);
+  const reviewed = await actions(trust((await actions(inspect)).revision));
+  git("switch", "-q", "-c", "next");
+  await assert.rejects(actions(run(reviewed.revision)), /changed|review/i);
+  assert.equal(existsSync(join(nested, "proof")), false);
+  assert.deepEqual((await actions(inspect)).trusted, []);
+});
+
+test("local actions survive restart without grants, reject stale edits and never accept extra executable input", async (t) => {
+  const { root } = project(t);
+  const { scope, actions, viewer } = await open(root);
+  const initial = await actions(inspect);
+  const save = { type: "save" as const, revision: initial.revision, action };
+  const peer = await connect(scope.threadId);
+  const wrong = await open(project(t).root);
+  await assert.rejects(actions(save, wrong.viewer), /select|changed/i);
+  const saved = await actions(save);
+  await assert.rejects(
+    actions({ ...save, action: { ...action, command: "exit 2" } }, peer),
+    /changed/i,
+  );
+  assert.deepEqual(saved.local, [action]);
+  assert.deepEqual(saved.trusted, []);
+  await assert.rejects(actions(run(saved.revision)), /review/i);
+  const allowed = await actions(trust(saved.revision));
+  await assert.rejects(
+    viewer.requestRaw({
+      type: "projectActions",
+      ...scope,
+      operation: { ...run(allowed.revision), command: "exit 2" },
+    }),
+    /invalid/i,
+  );
+  await assert.rejects(actions(run(allowed.revision, "different")), /changed/i);
+  const revoked = await actions(trust(allowed.revision, action.id, false), peer);
+  await assert.rejects(actions(run(allowed.revision)), /changed/i);
+  const trusted = await actions(trust(revoked.revision));
+  const start = run(trusted.revision);
+  await actions(start);
+  assert.equal((await outcome(t, viewer, start.terminalId)).code, 0);
+  assert.match(readFileSync(join(root, "proof")).toString().replaceAll("\0", ""), /reviewed/);
+  rmSync(join(root, "proof"));
+  await restartAfter(0);
+  const reopened = await connect(scope.threadId);
+  const restored = await actions(inspect, reopened);
+  assert.deepEqual(restored.local, [action]);
+  assert.deepEqual(restored.trusted, []);
+  assert.ok(!JSON.stringify(reopened.views[0]).includes(action.command));
+  await assert.rejects(actions(run(trusted.revision), reopened), /changed/i);
+  await assert.rejects(actions(run(restored.revision), reopened), /review/i);
+  assert.equal(existsSync(join(root, "proof")), false);
+  const deleted = await actions(
+    { type: "delete", id: action.id, revision: restored.revision },
+    reopened,
+  );
+  assert.deepEqual(deleted.local, []);
+  await assert.rejects(
+    actions({ type: "delete", id: action.id, revision: restored.revision }, reopened),
+    /changed/i,
+  );
+});
+test("bad config, misleading labels, unsafe previews and missing folders fail closed", async (t) => {
+  const { root } = project(t);
+  const file = join(root, "tuki.json");
+  const { actions } = await open(root);
+  for (const invalid of [
+    { actions: [action, action] },
+    { actions: [{ ...action, id: "../test" }] },
+    { actions: [{ ...action, command: " \t" }] },
+    { actions: [{ ...action, command: "echo fine\nexit" }] },
+    { actions: [{ ...action, command: "echo \u202eunsafe" }] },
+    { actions: [{ ...action, command: "a".repeat(4097) }] },
+    { actions: [{ ...action, hook: "onOpen" }] },
+    { actions: [{ ...action, trust: true }] },
+    ...[
+      "https://example.com:8080",
+      "file:///etc/passwd",
+      "http://me:pwd@localhost:3000",
+      "http://127.0.0.1:80/?key=abc",
+    ].map((preview) => ({ actions: [{ ...action, preview }] })),
+  ]) {
+    writeFileSync(file, JSON.stringify(invalid));
+    await assert.rejects(actions(inspect));
+  }
+  writeFileSync(file, " ".repeat(65537));
+  await assert.rejects(actions(inspect), /64 KiB/);
+  rmSync(file);
+  mkdirSync(file);
+  await assert.rejects(actions(inspect), /regular/);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, JSON.stringify({ actions: [action] }));
+  const catalog = await actions(inspect);
+  await assert.rejects(actions({ type: "save", revision: catalog.revision, action }), /unique/i);
+  const approved = await actions(trust(catalog.revision));
+  rmSync(root, { recursive: true, force: true });
+  await assert.rejects(actions(run(approved.revision)), /missing/i);
+});
+test("tracked Git changes, commits, local push, GitHub and isolated checkout all use the selected repository", async (t) => {
+  const main = project(t),
+    other = project(t),
+    foreign = project(t);
+  const { scope, viewer } = await open(main.root);
+  const peer = await connect(scope.threadId, true);
+  const track = { type: "trackRepository" as const, ...scope, path: other.root };
+  await assert.rejects(viewer.request(track), /open/i);
+  await open(other.root);
+  const unrelated = await open(foreign.root);
+  await assert.rejects(unrelated.viewer.request(track));
+  await assert.rejects(viewer.request({ ...track, path: main.root }), /already/);
+  const [repo] = await viewer.request(track);
+  assert.ok(repo);
+  await assert.rejects(viewer.request(track), /different/);
+  const target = { threadId: scope.threadId, id: repo.id };
+  const targetRepo = { root: repo.path, target };
+  await t.waitFor(() =>
+    assert.deepEqual(
+      peer.views.findLast((v) => v.preferences)?.preferences?.trackedRepositories[main.root],
+      [repo],
+    ),
+  );
+  const query = { type: "query" as const, ...targetRepo, query: { type: "changes" } } as const;
+  await assert.rejects(peer.request({ ...query, root: foreign.root }), /changed/i);
+  await assert.rejects(unrelated.viewer.request(query), /changed/i);
+  writeFileSync(join(other.root, "one"), "content");
+  const changes: WorkspacePage = await peer.request(query);
+  assert.equal(changes.type, "changes");
+  assert.equal(changes.changes[0]?.path, "one");
+  await peer.request({ type: "git", ...targetRepo, action: { type: "stage", path: "one" } });
+  const document: WorkspacePage = await peer.request({
+    type: "query",
+    ...targetRepo,
+    query: { type: "document", path: "one", revision: "staged" },
+  });
+  assert.equal(document.type, "document");
+  assert.match(document.text, /\+content/);
+  const staged: WorkspacePage = await peer.request(query);
+  assert.equal(staged.type, "changes");
+  const { snapshot } = staged;
+  assert.ok(snapshot);
+  await peer.request({
+    type: "git",
+    ...targetRepo,
+    action: { type: "commit", message: "tracked folder", snapshot },
+  });
+  assert.equal(other.git("log", "-1", "--format=%s"), "tracked folder");
+  assert.equal(main.git("log", "-1", "--format=%s"), "base");
+  assert.equal(main.git("status", "--porcelain"), "");
+  const remote = join(other.root, "..", "remote.git");
+  other.git("init", "-q", "--bare", remote);
+  other.git("remote", "add", "local", remote);
+  const info: RepositoryInfo = await peer.request({
+    type: "repository",
+    ...targetRepo,
+    action: inspect,
+  });
+  await peer.request({
+    type: "repository",
+    ...targetRepo,
+    action: {
+      type: "update",
+      snapshot: info.snapshot,
+      operation: { type: "push", remote: "local" },
+    },
+  });
+  assert.equal(
+    other.git("--git-dir=" + remote, "rev-parse", "refs/heads/main"),
+    other.git("rev-parse", "HEAD"),
+  );
+  other.git("remote", "add", "origin", "git@github.com:example/project.git");
+  other.git("switch", "-q", "-c", "topic");
+  const github = {
+    type: "github" as const,
+    trackedId: repo.id,
+    threadId: scope.threadId,
+    repo: "example/project",
+    action: { type: "project" as const },
+  };
+  const { head, branch }: { head: string; branch: string } = await peer.request(github);
+  assert.equal(head, other.git("rev-parse", "HEAD"));
+  assert.equal(branch, "topic");
+  const profile = (await peer.request({ type: "projects" })).root;
+  writeFileSync(join(profile, "head"), head);
+  const change = {
+    type: "createPull" as const,
+    title: "Service change",
+    body: "Scripted test",
+    branch,
+    base: "main",
+    head,
+    draft: true,
+  };
+  const create = { ...github, action: { type: "write" as const, change } };
+  const created: { number: number | null } = await peer.request(create);
+  assert.equal(created.number, 12);
+  const detail: GithubDetail = await peer.request({
+    ...github,
+    action: { type: "read", id: "12", kind: "pull" },
+  });
+  assert.equal(detail.item.title, "Fix search");
+  await assert.rejects(
+    peer.request({
+      ...github,
+      repo: "example/else",
+      action: { type: "read", id: "12", kind: "pull" },
+    }),
+    /origin/i,
+  );
+  const link: GithubAction = {
+    type: "link",
+    mode: "linked",
+    kind: "pull",
+    id: "12",
+    revision: null,
+  };
+  const [saved]: GithubLink[] = await peer.request({ ...github, action: link });
+  assert.ok(saved);
+  assert.equal(saved.trackedId, repo.id);
+  main.git("remote", "add", "origin", "git@github.com:example/project.git");
+  const original = { ...github, trackedId: undefined };
+  const origin: { links: GithubLink[] } = await peer.request(original);
+  assert.deepEqual(origin.links, []);
+  const [originalLink]: GithubLink[] = await peer.request({ ...original, action: link });
+  assert.ok(originalLink);
+  assert.equal(originalLink.trackedId, undefined);
+  const unlink = { ...link, mode: "remove" as const, revision: saved.revision };
+  await assert.rejects(peer.request({ ...original, action: unlink }), /changed/i);
+  const trackedProject: { links: GithubLink[] } = await peer.request(github);
+  assert.deepEqual(trackedProject.links, [saved]);
+  const source = { threadId: scope.threadId, root: repo.path, trackedId: repo.id };
+  const bases = await peer.request({ type: "worktrees", ...source });
+  assert.ok(bases.bases[0]);
+  const child = await peer.request({
+    type: "createWorktree",
+    ...source,
+    branch: "feature/isolated",
+    mode: "child",
+    base: bases.bases[0],
+  });
+  const childView = (await connect(child)).views[0];
+  const checkout = childView.threads[child]!.workspace;
+  const owner = childView.projectFolders.find((f) => f.root === main.root);
+  const tracked = childView.projectFolders.find((f) => f.root === repo.path);
+  assert.ok(owner && tracked);
+  assert.notEqual(owner.id, tracked.id);
+  assert.deepEqual(
+    childView.projectFolders.find((f) => f.root === checkout),
+    {
+      ...owner,
+      root: checkout,
+      primary: false,
+      kind: "worktree",
+    },
+  );
+  assert.equal(readFileSync(join(checkout, "one"), "utf8"), "content");
+  assert.equal(main.git("worktree", "list", "--porcelain").match(/worktree /g)?.length, 1);
+  const untrack = { type: "untrackRepository" as const, ...scope, id: repo.id };
+  await viewer.request(untrack);
+  assert.deepEqual(await viewer.request({ ...original, action: unlink }), [originalLink]);
+  const [again] = await viewer.request(track);
+  assert.ok(again);
+  assert.notEqual(again.id, repo.id);
+  await assert.rejects(viewer.request(untrack), /changed/i);
+  await assert.rejects(viewer.request(query), /changed/i);
+  await assert.rejects(viewer.request(github), /changed/i);
+  await assert.rejects(viewer.request(create), /changed/i);
+  assert.deepEqual(JSON.parse(readFileSync(join(profile, "writes"), "utf8")), {
+    method: "POST",
+    endpoint: "pulls",
+    body: { title: change.title, body: change.body, base: "main", head: "topic", draft: true },
+  });
+  await assert.rejects(viewer.request({ type: "worktrees", ...source }), /changed/i);
+  await restartAfter(0);
+  const restored = await connect(scope.threadId);
+  assert.deepEqual(restored.views[0].preferences.trackedRepositories[main.root], [again]);
+  assert.deepEqual(restored.views[0].projectFolders, childView.projectFolders);
+  rmSync(other.root, { recursive: true, force: true });
+  await assert.rejects(
+    restored.request({ ...query, target: { ...target, id: again.id } }),
+    /changed/i,
+  );
+});
+
+test("untracking during Git status prevents a stale viewer from staging a file", async (t) => {
+  const main = project(t);
+  const { root, git } = project(t);
+  const { scope, viewer } = await open(main.root);
+  await open(root);
+  const peer = await connect(scope.threadId, true);
+  const track = { type: "trackRepository" as const, ...scope, path: root };
+  const [repo] = await viewer.request(track);
+  assert.ok(repo);
+
+  const file = join(root, "file");
+  writeFileSync(file, "original");
+  writeFileSync(join(root, ".gitattributes"), "file filter=gate\n");
+  git("add", "file", ".gitattributes");
+  git("commit", "-qm", "base files");
+  // Same size but a distinct mtime forces status to read the file through the filter.
+  writeFileSync(file, "modified");
+  utimesSync(file, 1, 1);
+  const waiting = join(root, "..", "waiting");
+  const release = join(root, "..", "release");
+  writeFileSync(
+    join(root, "..", "gate.cjs"),
+    [
+      'const fs = require("node:fs");',
+      'fs.writeFileSync("../waiting", "");',
+      "const deadline = Date.now() + 10000;",
+      'while (!fs.existsSync("../release") && Date.now() < deadline) {',
+      "  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);",
+      "}",
+      "process.stdin.pipe(process.stdout);",
+    ].join("\n"),
+  );
+  git("config", "filter.gate.clean", "node ../gate.cjs");
+  git("config", "filter.gate.required", "true");
+  const stage = peer.request({
+    type: "git",
+    root,
+    target: { threadId: scope.threadId, id: repo.id },
+    action: { type: "stage", path: "file" },
+  });
+  try {
+    await t.waitFor(() => assert.ok(existsSync(waiting)), { timeout: 8000 });
+    await viewer.request({ type: "untrackRepository", ...scope, id: repo.id });
+    const [again] = await viewer.request(track);
+    assert.ok(again);
+    assert.notEqual(again.id, repo.id);
+  } finally {
+    writeFileSync(release, "");
+  }
+  await assert.rejects(stage, /tracked repository changed/i);
+  assert.equal(git("show", ":file"), "original");
+  assert.equal(readFileSync(file, "utf8"), "modified");
+});
+
+test("worktrees offer setup and cleanup in the exact checkout with independent trust", async (t) => {
+  const { root, git } = project(t);
+  const release = join(root, "release");
+  const gate = release.replaceAll("'", process.platform === "win32" ? "''" : "'\\''");
+  const setup = { ...action, id: "setup", hook: "setup", command: "echo ready > proof" };
+  const cleanup = {
+    ...action,
+    id: "clean",
+    hook: "cleanup" as const,
+    command:
+      process.platform === "win32"
+        ? `Remove-Item -LiteralPath proof; while (!(Test-Path -LiteralPath '${gate}')) { Start-Sleep -Milliseconds 50 }`
+        : `rm proof && while ! test -f '${gate}'; do sleep 0.1; done`,
+  };
+  writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: [setup] }));
+  git("add", "tuki.json");
+  git("commit", "-qm", "setup fixture");
+  const { scope, viewer, actions } = await open(root);
+  const parent = await connect(scope.threadId);
+  const saved = await actions({
+    type: "save",
+    revision: (await actions(inspect)).revision,
+    action: cleanup,
+  });
+  const trusted = await actions(trust(saved.revision, "setup"));
+  const list = (): Promise<WorktreeList> => parent.request({ type: "worktrees", ...scope });
+  const id = await viewer.request({
+    type: "createWorktree",
+    ...scope,
+    branch: "isolated",
+    base: (await list()).bases[0]!,
+    mode: "child",
+  });
+  const target = (await list()).checkouts.find((c) => c.branch === "isolated");
+  assert.ok(target);
+  const call = <T extends ProjectActionCommand>(operation: T): ActionReply<T> =>
+    viewer.request({ type: "projectActions", root: target.path, threadId: id, operation });
+  const clean = <T extends ProjectActionCommand>(
+    operation: T,
+    checkout: WorktreeTarget = target,
+  ): ActionReply<T> => parent.request({ type: "projectActions", ...scope, checkout, operation });
+  const fresh = await call(inspect);
+  assert.deepEqual(fresh.trusted, []);
+  assert.deepEqual(fresh.local, [cleanup]);
+  assert.equal(existsSync(join(target.path, "proof")), false);
+  await assert.rejects(call(run(trusted.revision, "setup")), /changed/i);
+  await assert.rejects(clean(inspect), /changed/i);
+  const start = run((await call(trust(fresh.revision, "setup"))).revision, "setup");
+  await call(start);
+  assert.equal((await outcome(t, viewer, start.terminalId)).code, 0);
+  assert.equal(existsSync(join(target.path, "proof")), true);
+  assert.equal(existsSync(join(root, "proof")), false);
+  await viewer.request({ type: "thread", threadId: id, action: { type: "deleteThread" } });
+  const remove = { type: "removeWorktree" as const, ...scope, target };
+  await assert.rejects(parent.request(remove), /untracked|ignored/i);
+  await assert.rejects(clean(inspect, { ...target, branch: "other" }), /changed/i);
+  const before = await clean(inspect);
+  await assert.rejects(clean(run(before.revision, "setup")), /cleanup/i);
+  await assert.rejects(clean(run(before.revision, "clean")), /review/i);
+  const stop = run((await clean(trust(before.revision, "clean"))).revision, "clean");
+  const other = await connect(scope.threadId, true);
+  const editor = thread(other, scope.threadId);
+  const proof = join(target.path, "proof");
+  const original = readFileSync(proof);
+  try {
+    // A second viewer can start using this folder after cleanup was reviewed.
+    await editor.act({
+      type: "setSetup",
+      target: await setupTarget(scope.threadId),
+      setup: { instructions: "", replace: false, directories: [target.path] },
+    });
+    await assert.rejects(clean(stop), /Session setup/);
+    await assert.rejects(clean(inspect), /Session setup/);
+    await assert.rejects(clean(trust(stop.revision, "clean")), /Session setup/);
+    assert.deepEqual(readFileSync(proof), original);
+    await editor.act({ type: "clearSetup", target: await setupTarget(scope.threadId) });
+    await clean(stop);
+    await t.waitFor(() => assert.equal(existsSync(proof), false), {
+      timeout: 15000,
+    });
+    assert.equal((await list()).checkouts.find((c) => c.path === target.path)?.inUse, true);
+    await assert.rejects(other.request(remove), /in use/i);
+    await assert.rejects(clean(run(stop.revision, "clean")), /changed|in use/i);
+    assert.ok(existsSync(target.path));
+  } finally {
+    writeFileSync(release, "");
+  }
+  assert.equal((await outcome(t, parent, stop.terminalId)).code, 0);
+  assert.equal(existsSync(proof), false);
+  await parent.request(remove);
+  assert.equal(existsSync(target.path), false);
+  await assert.rejects(clean(stop));
+});

@@ -1,0 +1,212 @@
+import type {
+  BrowserCommand,
+  BrowserEvent,
+  BrowserShot,
+  BrowserState,
+  FrameHeader,
+} from "@tuki/protocol";
+import type { BrowserShortcut } from "../platform/browser";
+import { localHost } from "../host/host";
+
+/** A streamed frame of the watched tab: its viewport size and the JPEG to draw. */
+export interface Frame {
+  header: FrameHeader;
+  image: Blob;
+}
+
+type Pending = {
+  resolve: (event: Exclude<BrowserEvent, { type: "state" }>) => void;
+  reject: (error: Error) => void;
+};
+type Action = "activate" | "close" | "back" | "forward" | "reload" | "stop";
+
+type Input = Extract<BrowserCommand, { type: "mouse" | "key" | "insertText" }>;
+type Request = Exclude<BrowserCommand, Input | { type: "watch" | "captureComparison" }>;
+
+/**
+ * The browser of the server this client signed in to, shared by all its clients. One
+ * socket carries tab state, commands and the frames of the tab this window streams.
+ */
+class BrowserClient {
+  state: BrowserState | undefined;
+  private socket: WebSocket | undefined;
+  private connecting = false;
+  private next = 1;
+  private pending = new Map<number, Pending>();
+  private queued: string[] = [];
+  private watching: string | null = null;
+  private retry = 0;
+  private states = new Set<(state: BrowserState) => void>();
+  private frames = new Set<(frame: Frame) => void>();
+  private shows = new Set<() => void>();
+
+  private connect() {
+    if (this.socket || this.connecting) return;
+    this.connecting = true;
+    void localHost.platform.browser
+      .endpoint()
+      .then((url) => this.openSocket(url))
+      .catch((error) => this.reconnect(error))
+      .finally(() => (this.connecting = false));
+  }
+
+  private openSocket(url: string) {
+    const socket = new WebSocket(url);
+    socket.binaryType = "blob";
+    this.socket = socket;
+    socket.onopen = () => {
+      this.retry = 0;
+      if (this.watching) this.write({ type: "watch", id: this.watching });
+      for (const message of this.queued.splice(0)) socket.send(message);
+    };
+    socket.onmessage = (event) => {
+      if (typeof event.data === "string") this.receive(JSON.parse(event.data) as BrowserEvent);
+      else void this.frame(event.data as Blob);
+    };
+    socket.onclose = () => {
+      if (this.socket !== socket) return;
+      this.reconnect(new Error("The browser disconnected."));
+    };
+  }
+
+  private reconnect(error: Error) {
+    this.socket = undefined;
+    for (const { reject } of this.pending.values()) reject(error);
+    this.pending.clear();
+    this.queued.length = 0;
+    const delay = Math.min(5000, 250 * 2 ** this.retry++);
+    window.setTimeout(() => this.connect(), delay);
+  }
+
+  private receive(event: BrowserEvent) {
+    if (event.type === "state") {
+      this.state = event.state;
+      for (const listener of this.states) listener(event.state);
+      return;
+    }
+    const pending = this.pending.get(event.id);
+    if (!pending) return;
+    this.pending.delete(event.id);
+    if (event.type === "reply" && event.error) pending.reject(new Error(event.error));
+    else pending.resolve(event);
+  }
+
+  private async frame(data: Blob) {
+    const view = new DataView(await data.slice(0, 2).arrayBuffer());
+    const length = view.getUint16(0);
+    const header: FrameHeader = JSON.parse(await data.slice(2, 2 + length).text());
+    const frame = { header, image: data.slice(2 + length, data.size, "image/jpeg") };
+    for (const listener of this.frames) listener(frame);
+  }
+
+  private write(command: BrowserCommand, id = 0) {
+    const message = JSON.stringify({ id, command });
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(message);
+    else if (id !== 0) {
+      this.queued.push(message);
+      this.connect();
+    }
+  }
+
+  /** Sends a command and resolves with its reply value. */
+  request(command: Request): Promise<string | undefined> {
+    const id = this.next++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (event) => resolve(event.type === "reply" ? event.value : undefined),
+        reject,
+      });
+      this.write(command, id);
+    });
+  }
+
+  async comparison(tab: string): Promise<BrowserShot> {
+    const socket = this.socket;
+    if (socket?.readyState !== WebSocket.OPEN) throw new Error("Browser disconnected.");
+    const id = this.next++;
+    // Older hosts ignore unfamiliar commands. Never replay a capture after reconnect.
+    const timeout = window.setTimeout(() => {
+      this.pending.get(id)?.reject(new Error("Comparison timed out."));
+    }, 15000);
+    try {
+      return await new Promise<BrowserShot>((resolve, reject) => {
+        this.pending.set(id, {
+          resolve: (event) => {
+            if (event.type === "comparison") resolve(event.shot);
+            else reject(new Error("Missing comparison image."));
+          },
+          reject,
+        });
+        this.write({ type: "captureComparison", id: tab }, id);
+      });
+    } finally {
+      window.clearTimeout(timeout);
+      this.pending.delete(id);
+    }
+  }
+
+  /** Sends input without waiting. Input while disconnected is dropped. */
+  input(command: Input) {
+    this.write(command);
+  }
+
+  async list() {
+    this.connect();
+    if (this.state) return this.state;
+    return new Promise<BrowserState>((resolve) => {
+      const done = this.onChange((state) => {
+        done();
+        resolve(state);
+      });
+    });
+  }
+
+  onChange(callback: (state: BrowserState) => void) {
+    this.connect();
+    this.states.add(callback);
+    return () => void this.states.delete(callback);
+  }
+
+  /** Only a successful request from this viewer should reveal its panel. */
+  onShow(callback: () => void) {
+    this.connect();
+    this.shows.add(callback);
+    return () => void this.shows.delete(callback);
+  }
+
+  onShortcut(callback: (action: BrowserShortcut) => void) {
+    return localHost.platform?.browser?.onShortcut?.(callback) ?? (() => {});
+  }
+
+  /** Streams this tab's frames to `callback` until the returned function runs. */
+  watch(id: string, callback: (frame: Frame) => void) {
+    this.frames.add(callback);
+    this.watching = id;
+    this.connect();
+    this.write({ type: "watch", id });
+    return () => {
+      this.frames.delete(callback);
+      if (this.watching !== id) return;
+      this.watching = null;
+      this.write({ type: "watch" });
+    };
+  }
+
+  private async openTab(command: Extract<Request, { type: "open" | "render" }>) {
+    const id = await this.request(command);
+    if (!id) throw new Error("The browser did not return a tab.");
+    for (const listener of this.shows) listener();
+    return id;
+  }
+
+  open = (url?: string) => this.openTab({ type: "open", url });
+  render = (html: string, title?: string) => this.openTab({ type: "render", html, title });
+  source = async (id: string) => (await this.request({ type: "source", id })) ?? "";
+  capture = async (id: string) => (await this.request({ type: "capture", id })) ?? "";
+  navigate = (id: string, url: string) => this.request({ type: "navigate", id, url });
+  find = (id: string, text: string, forward?: boolean) =>
+    this.request({ type: "find", id, text, forward });
+  action = (type: Action, id: string) => this.request({ type, id });
+}
+
+export const browser = new BrowserClient();

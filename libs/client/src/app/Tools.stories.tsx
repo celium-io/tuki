@@ -1,0 +1,167 @@
+import { expect, within, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { Terminals } from "./WorkArea";
+import { AgentIcon } from "../agents/AgentIcon";
+import { providerColor } from "../agents/agents";
+import { Palette } from "./Palette";
+import { FilePicker } from "../FilePicker";
+import { BrowserPanel } from "../browser/BrowserPanel";
+import { WorkspacePanel, TerminalPanel } from "../workspace";
+import { Commit, StageButton } from "../workspace/SourceControl";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  root,
+  thread,
+  changes,
+  noop,
+  findThread,
+  chooseFile,
+  actions,
+} from "../../.storybook/workspace";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+export const SearchCommands = meta.story({
+  render: () => <Palette actions={actions} close={noop} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await userEvent.type(await ui.findByRole("combobox"), "find");
+    await expect(ui.getByText("Find", { selector: "mark" })).toBeVisible();
+    await expect(ui.queryByText(thread.title)).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    await expect(findThread).toHaveBeenCalledOnce();
+  },
+});
+export const OpenFile = meta.story({
+  render: () => <FilePicker workspace={root} action="open" choose={chooseFile} close={noop} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await userEvent.type(await ui.findByRole("combobox"), "app");
+    await userEvent.click(await ui.findByText("src/app.ts"));
+    await expect(chooseFile).toHaveBeenCalledWith("src/app.ts");
+    await expect(ui.queryByText("src/test.ts")).toBeNull();
+  },
+});
+export const AttachFile = meta.story({
+  render: () => <FilePicker workspace={root} action="attach" choose={chooseFile} close={noop} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    const input = await ui.findByPlaceholderText(/Reference a project file/);
+    await userEvent.type(input, "missing");
+    await expect(await ui.findByText("No matching files")).toBeVisible();
+    await userEvent.clear(input);
+    await userEvent.click(await ui.findByText("src/test.ts"));
+    await expect(chooseFile).toHaveBeenCalledWith("src/test.ts");
+  },
+});
+export const Files = meta.story({
+  render: () => <WorkspacePanel root={root} tab="files" onAttach={noop} onPreview={noop} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("README.md")).toBeVisible();
+  },
+});
+export const Code = meta.story({
+  render: () => (
+    <WorkspacePanel
+      root={root}
+      tab="files"
+      initialPath="src/app.ts"
+      onAttach={noop}
+      onPreview={noop}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("export const ready = true;")).toBeVisible();
+    await expect(canvas.getByText("src/app.ts")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Quote selection" })).toBeVisible();
+  },
+});
+export const Changes = meta.story({
+  render: () => <WorkspacePanel root={root} tab="changes" onAttach={noop} onPreview={noop} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Commit staged" })).toBeVisible();
+  },
+});
+export const Staging = meta.story({
+  render: () => (
+    <>
+      <StageButton path="src/app.ts" revision="working" busy={false} run={noop} />
+      <Commit page={changes} message="Update tests" setMessage={noop} busy={false} run={noop} />
+    </>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const stage = canvas.getByRole("button", { name: "Stage src/app.ts" });
+    await expect(stage.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+    await userEvent.click(canvas.getByRole("button", { name: "Commit staged" }));
+    await expect(await within(document.body).findByRole("dialog")).toBeVisible();
+  },
+});
+export const AgentIcons = meta.story({
+  render: () => (
+    <div className="row">
+      <AgentIcon provider="claude" />
+      <span>Claude Code</span>
+      <AgentIcon provider="codex" />
+      <span>Codex</span>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const icons = canvasElement.querySelectorAll<SVGElement>("svg.agent-icon");
+    await expect(icons).toHaveLength(2);
+    await expect(canvasElement.querySelectorAll("svg.agent-icon circle")).toHaveLength(2);
+    await expect(getComputedStyle(icons[0]!).color).not.toBe(getComputedStyle(icons[1]!).color);
+    for (const id of ["registry-claude-acp", "registry-claude-agent-acp"]) {
+      await expect(providerColor(id, [])).toBe(icons[0]!.style.color);
+    }
+    await expect(providerColor("registry-codex-acp", [])).toBe(icons[1]!.style.color);
+    await expect(icons[0]).toHaveAttribute("aria-hidden", "true");
+    await expect(canvasElement.querySelector("img, [style*='mask']")).toBeNull();
+    await expect(icons[0]!.getBoundingClientRect().width).toBe(16);
+  },
+});
+
+export const RightTerminal = meta.story({
+  render: () => {
+    const host = document.createElement("div");
+    return (
+      <div
+        className="terminal-host"
+        ref={(node) => {
+          node?.append(host);
+        }}
+      >
+        <Terminals host={host} terminal workspace={root} toggleTerminal={noop} />
+      </div>
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "New terminal" })).toBeVisible();
+  },
+});
+export const Terminal = meta.story({
+  render: () => <TerminalPanel root={root} onClose={noop} />,
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(() => expect(document.querySelectorAll(".xterm").length).toBeGreaterThan(0));
+    await expect(canvas.getByRole("button", { name: "Find in terminal" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await expect(canvasElement.querySelector(".xterm-helper-textarea")).toHaveFocus();
+  },
+});
+export const Browser = meta.story({
+  render: () => <BrowserPanel onCapture={noop} onClose={noop} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Paste HTML" }));
+    await expect(canvas.getByLabelText("HTML source")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Show preview" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  },
+});

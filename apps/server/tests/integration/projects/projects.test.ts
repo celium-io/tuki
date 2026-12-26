@@ -1,0 +1,368 @@
+import type { WorkspacePage } from "@tuki/client/shared/workspace";
+import type { WorkspaceCommand } from "@tuki/protocol";
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import {
+  useServer,
+  type Snapshot,
+  connect,
+  primary,
+  request,
+  restartAfter,
+  thread,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+async function snapshot(id?: string) {
+  const view = (await connect(id)).views[0];
+  if (id !== undefined) assert.equal(view.selected, id);
+  return view;
+}
+
+// A new viewer defaults to the most recently updated chat. A background
+// agent can finish after creation, so follow the sender's selection instead.
+async function createThread(t: TestContext, command: WorkspaceCommand) {
+  const previous = primary.views.at(-1)!.selected;
+  const before = primary.views.length;
+  await request(command);
+  const created = () =>
+    primary.views.slice(before).find((v) => v.selected !== previous && v.threads?.[v.selected]);
+  await t.waitFor(() => assert.ok(created(), "Sender selected a new thread"));
+  const { selected, threads } = created()!;
+  const summary = threads?.[selected];
+  assert.ok(summary);
+  assert.equal(summary.id, selected);
+  if ("draft" in command) assert.equal(summary.draft, command.draft);
+  return summary;
+}
+
+function folder(view: Snapshot) {
+  const match = view.projectFolders.find((f) => f.root === view.threads[view.selected]?.workspace);
+  assert.ok(match);
+  return match;
+}
+
+test("fresh profiles, last archive and deletion each select a separate scratch folder", async (t) => {
+  const data = mkdtempDisposableSync(join(tmpdir(), "tuki-empty-"));
+  t.after(async () => {
+    await restartAfter(0);
+    data.remove();
+  });
+  const start = () => restartAfter(0, { dataDir: data.path, scratch: true });
+  await start();
+  const initial = primary.views[0];
+  const first = folder(initial);
+  assert.equal(first.id, null);
+  assert.equal(first.kind, "scratch");
+  assert.equal(initial.projects.length, 1);
+  assert.ok(first.root.startsWith(join(realpathSync.native(data.path), "managed", "scratch")));
+  const file = join(first.root, "outline.md");
+  writeFileSync(file, "Keep the outline.");
+  await start();
+  assert.deepEqual(folder(primary.views[0]), first);
+  // Another viewer's blank composer cannot replace the last saved conversation.
+  const web = await connect(undefined, true);
+  await web.request({ type: "newScratch", provider: null, draft: "" });
+  await t.waitFor(() => assert.notEqual(web.views.at(-1)!.selected, initial.selected));
+  const blank = web.views.at(-1)!.selected;
+  assert.equal(web.views.findLast((v) => v.threads?.[blank])?.threads?.[blank]?.transient, true);
+  const { act } = thread(primary, initial.selected);
+  await act({ type: "setArchived", archived: true });
+  const second = await snapshot();
+  assert.equal(second.threads[blank], undefined);
+  assert.equal(second.threads[initial.selected]?.archived, true);
+  assert.equal(folder(second).kind, "scratch");
+  assert.notEqual(folder(second).root, first.root);
+  await thread(primary, second.selected).act({ type: "deleteThread" });
+  const third = await snapshot();
+  assert.equal(third.threads[blank], undefined);
+  assert.equal(third.threads[second.selected], undefined);
+  await t.waitFor(() => assert.ok(web.views.some((v) => v.threads?.[third.selected])));
+  assert.equal(web.views.at(-1)!.selected, blank);
+  assert.equal(folder(third).kind, "scratch");
+  assert.notEqual(folder(third).root, folder(second).root);
+  await act({ type: "deleteThread" });
+  assert.equal(readFileSync(file, "utf8"), "Keep the outline.");
+  await start();
+  assert.deepEqual(folder(primary.views[0]), folder(third));
+});
+
+test("a reconnect reclaims a live blank chat before falling back to a saved selection", async (t) => {
+  const saved = (await snapshot()).selected;
+  const viewer = await connect(saved);
+  await viewer.request({ type: "newScratch", provider: null, draft: "" });
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)!.selected, saved));
+  const blank = viewer.views.at(-1)!.selected;
+  await viewer.close();
+  const again = await connect(blank, false, saved);
+  assert.equal(again.views[0].selected, blank);
+  assert.equal(again.views[0].threads[blank]?.transient, true);
+  await thread(again, blank).act({ type: "setDraft", draft: "Saved before disconnect" });
+  await again.close();
+  await restartAfter(0);
+  const restored = await connect(blank, false, saved);
+  assert.equal(restored.views[0].selected, blank);
+  assert.equal(restored.views[0].threads[blank]?.draft, "Saved before disconnect");
+  const missing = crypto.randomUUID();
+  const latest = (await snapshot()).selected;
+  const other = latest === blank ? saved : blank;
+  assert.equal((await connect(missing, false, other)).views[0].selected, other);
+  assert.equal((await connect(missing, true, other)).views[0].selected, latest);
+});
+
+test("a blank No Project chat registers its folder only with the first edit", async (t) => {
+  const blank = () => createThread(t, { type: "newScratch", provider: null, draft: "" });
+  const first = await blank();
+  writeFileSync(join(first.workspace, "keep.txt"), "Keep");
+  const next = await blank();
+  assert.ok(!(await snapshot()).projects.includes(next.workspace));
+  const observer = await connect();
+  const listed = async () =>
+    (await observer.request({ type: "projects" })).projects.includes(next.workspace);
+  assert.equal(await listed(), false);
+  await thread(primary, next.id).act({ type: "setDraft", draft: "Keep this" });
+  assert.equal(await listed(), true);
+  await restartAfter(0);
+  const saved = await snapshot(next.id);
+  assert.equal(saved.threads[next.id]?.draft, "Keep this");
+  assert.equal(folder(saved).root, next.workspace);
+  assert.ok(!saved.projects.includes(first.workspace));
+  assert.equal(readFileSync(join(first.workspace, "keep.txt"), "utf8"), "Keep");
+});
+
+test("choosing a provider keeps a blank composer private until setup is saved", async (t) => {
+  const observer = await connect();
+  async function choose() {
+    const { id, transient, provider } = await createThread(t, {
+      type: "newScratch",
+      provider: "codex",
+      draft: "",
+    });
+    assert.equal(transient, true);
+    assert.equal(provider, "codex");
+    const { act } = thread(primary, id);
+    await act({
+      type: "selectModel",
+      from: "codex",
+      provider: "claude",
+      model: null,
+      handoff: false,
+    });
+    const current = () => primary.views.findLast((v) => v.threads?.[id])!.threads![id]!;
+    await t.waitFor(() => assert.equal(current().provider, "claude"));
+    const { workspace, setupRevision: revision } = current();
+    assert.equal((await snapshot()).threads[id], undefined, "Provider selection must stay private");
+    assert.ok(!(await observer.request({ type: "projects" })).projects.includes(workspace));
+    return { id, act, target: { provider: "claude", workspace, revision } };
+  }
+  const discarded = await choose();
+  const kept = await choose();
+  const setup = { instructions: "Review these changes", directories: [], replace: false };
+  await kept.act({ type: "setSetup", target: kept.target, setup });
+  const visible = await snapshot(kept.id);
+  assert.equal(visible.threads[kept.id]?.setup?.instructions, setup.instructions);
+  assert.equal(folder(visible).root, kept.target.workspace);
+  await restartAfter(0);
+  const restored = await snapshot(kept.id);
+  assert.equal(restored.threads[discarded.id], undefined);
+  assert.ok(!restored.projects.includes(discarded.target.workspace));
+  assert.equal(restored.threads[kept.id]?.provider, "claude");
+  assert.equal(restored.threads[kept.id]?.setup?.instructions, setup.instructions);
+  assert.equal(folder(restored).root, kept.target.workspace);
+});
+
+test("scratch promotion preserves files and edits, rejects stale owners, and survives restart", async (t) => {
+  async function scratch(draft: string) {
+    const { id } = await createThread(t, { type: "newScratch", provider: null, draft });
+    return snapshot(id);
+  }
+  const first = await scratch("Draft one");
+  const root = folder(first).root;
+  const stale = await connect(first.selected, true);
+  writeFileSync(join(root, "outline.md"), "Private");
+  const second = await scratch("Draft two");
+  assert.notEqual(root, folder(second).root);
+  assert.equal(existsSync(join(folder(second).root, "outline.md")), false);
+  const promote = { type: "promoteScratch" as const, threadId: first.selected, name: "Ideas" };
+  await assert.rejects(request(promote), /Select/);
+  await assert.rejects(stale.request({ ...promote, name: "  " }), /name/);
+  await assert.rejects(
+    request({ type: "newThread", provider: null, parentId: null, root, draft: "" }),
+    /own folder/,
+  );
+  await assert.rejects(
+    request({ type: "setProjectProvider", root, provider: "claude" }),
+    /project/,
+  );
+  await assert.rejects(
+    request({ type: "setProjectDisplay", projectId: root, title: "Scratch" }),
+    /no longer registered/,
+  );
+  await assert.rejects(
+    request({
+      type: "git",
+      root,
+      action: { type: "commit", message: "Save", snapshot: "a".repeat(64) },
+    }),
+    /project/,
+  );
+  await assert.rejects(
+    stale.request({
+      type: "github",
+      threadId: first.selected,
+      repo: "",
+      action: { type: "project" },
+    }),
+    /Turn this conversation into a project/,
+  );
+  for (const revision of ["working", "staged"] as const) {
+    await assert.rejects(
+      stale.request({
+        type: "query",
+        root,
+        query: { type: "document", path: "outline.md", revision },
+      }),
+      /Turn this conversation into a project/,
+    );
+  }
+  const document: WorkspacePage = await stale.request({
+    type: "query",
+    root,
+    query: { type: "document", path: "outline.md" },
+  });
+  assert.equal(document.type, "document");
+  assert.equal(document.text, "Private");
+  await stale.request(promote);
+  await assert.rejects(stale.request({ ...promote, name: "Other" }), /No Project/);
+  await t.waitFor(() =>
+    assert.ok(
+      primary.views.some((v) =>
+        v.projectFolders?.some((f) => f.root === root && f.name === "Ideas"),
+      ),
+    ),
+  );
+  assert.equal(primary.views.at(-1)!.selected, second.selected);
+  const named = folder(await snapshot(first.selected));
+  assert.equal(named.root, root);
+  assert.ok(named.id);
+  await restartAfter(0);
+  const after = await snapshot(first.selected);
+  assert.deepEqual(folder(after), named, "Promoted project identity persisted");
+  assert.equal(after.threads[first.selected]?.draft, "Draft one");
+  assert.equal(after.threads[second.selected]?.draft, "Draft two");
+  assert.equal(folder(await snapshot(second.selected)).id, null);
+  assert.equal(readFileSync(join(root, "outline.md"), "utf8"), "Private");
+  assert.equal(existsSync(join(root, ".git")), false);
+});
+
+test("managed names never choose paths, Git is opt-in and linking does not move the selected thread", async (t) => {
+  using other = mkdtempDisposableSync(join(tmpdir(), "tuki-external-"));
+  const name = "../../Example";
+  async function create(git: boolean) {
+    const { id } = await createThread(t, { type: "createProject", name, git });
+    const view = await snapshot(id);
+    const f = folder(view);
+    assert.equal(f.name, name);
+    assert.equal(f.kind, "managed");
+    assert.ok(f.id);
+    assert.match(f.id, /^[a-z0-9-]+$/);
+    assert.ok(f.root.endsWith(join("projects", f.id, "files")));
+    assert.equal(existsSync(join(f.root, ".git")), git);
+    assert.equal(view.projectFolders.filter((p) => p.id === f.id).length, 1);
+    return view;
+  }
+  await create(false);
+  const source = await create(true);
+  const f = folder(source);
+  assert.ok(f.id);
+  const target = { threadId: source.selected, projectId: f.id };
+  const command = { type: "linkFolder" as const, ...target, root: other.path };
+  await assert.rejects(request(command), /Turn on Contexts in Settings.*Lab/);
+  await request({ type: "preferences", changes: { labContexts: true } });
+  await assert.rejects(request({ ...command, projectId: "another" }), /Select/);
+  await request(command);
+  await assert.rejects(request(command), /already open/);
+  const context = await request({ type: "projectContext", ...target });
+  await assert.rejects(request({ ...command, root: context.directory }), /managed home/);
+  await assert.rejects(request({ type: "addRoot", root: context.directory }), /managed home/);
+  assert.equal(primary.views.at(-1)!.selected, source.selected);
+  await request({ type: "setProjectProvider", root: f.root, provider: "codex" });
+  const created = await createThread(t, {
+    type: "newThread",
+    root: other.path,
+    provider: null,
+    parentId: null,
+    draft: "Linked draft",
+  });
+  const linked = await snapshot(created.id);
+  assert.equal(folder(linked).id, f.id);
+  assert.equal(folder(linked).kind, "linked");
+  assert.equal(linked.threads[linked.selected]?.provider, "codex");
+  assert.equal(linked.threads[linked.selected]?.workspace, other.path);
+  assert.equal(existsSync(join(other.path, ".git")), false);
+  assert.equal(existsSync(join(other.path, ".tuki")), false);
+  await restartAfter(0);
+  assert.deepEqual(folder(await snapshot(linked.selected)), folder(linked));
+});
+
+test("project display edits preserve omitted fields and other projects across viewers and restart", async (t) => {
+  async function create(name: string) {
+    const { id } = await createThread(t, { type: "createProject", name, git: false });
+    const project = folder(await snapshot(id));
+    assert.ok(project.id);
+    return {
+      root: project.root,
+      edit: { type: "setProjectDisplay", projectId: project.id } as const,
+    };
+  }
+  const { root, edit } = await create("Original");
+  const other = await create("Neighbor");
+  const web = await connect(undefined, true);
+  await request({ ...other.edit, title: "Neighbor title", icon: "N" });
+  const title = "🪶".repeat(100);
+  await web.request({ ...edit, title, icon: "  A " });
+  await t.waitFor(() => {
+    const prefs = primary.views.findLast((view) => view.preferences)?.preferences;
+    assert.equal(prefs?.projectTitles?.[root], title);
+    assert.equal(prefs?.projectIcons?.[root], "A");
+  });
+  const icon = "🪶".repeat(4);
+  await request({ ...edit, icon });
+  await t.waitFor(() => {
+    const prefs = web.views.findLast((view) => view.preferences)?.preferences;
+    assert.equal(prefs?.projectIcons?.[root], icon);
+    assert.equal(prefs?.projectTitles?.[root], title);
+  });
+  await assert.rejects(web.request(edit), /setting to change/);
+  await assert.rejects(web.requestRaw({ ...edit, title: 1 }), /Invalid workspace command/);
+  for (const patch of [{ title: "" }, { title: "  " }, { icon: "\nA" }, { title: "a\tb" }])
+    await assert.rejects(web.request({ ...edit, ...patch }), /single-line/);
+  await assert.rejects(web.request({ ...edit, title: title + "a" }), /at most 100/);
+  await assert.rejects(web.request({ ...edit, title: "Lost", icon: icon + "a" }), /at most 4/);
+  await restartAfter(0);
+  const saved = primary.views[0];
+  assert.equal(saved.preferences.projectTitles?.[root], title);
+  assert.equal(saved.preferences.projectIcons?.[root], icon);
+  assert.equal(saved.projectFolders.find((f) => f.id === edit.projectId)?.name, "Original");
+  await request({ ...edit, title: null });
+  const cleared = (await snapshot()).preferences;
+  assert.equal(cleared.projectTitles?.[root], undefined);
+  assert.equal(cleared.projectIcons?.[root], icon, "Clearing a project title preserves its icon");
+  await request({ ...edit, icon: null });
+  await restartAfter(0);
+  const prefs = primary.views[0].preferences;
+  assert.equal(prefs.projectTitles?.[root], undefined);
+  assert.equal(prefs.projectIcons?.[root], undefined);
+  assert.equal(prefs.projectTitles?.[other.root], "Neighbor title");
+  assert.equal(prefs.projectIcons?.[other.root], "N");
+});

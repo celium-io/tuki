@@ -1,0 +1,182 @@
+.whiteboard-editor {
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+}
+.whiteboard-editor .excalidraw,
+.whiteboard-editor .excalidraw.theme--dark {
+  --ui-font: "Inter Variable", "Segoe UI", sans-serif;
+  --color-primary: var(--accent);
+  --color-primary-darker: var(--accent);
+  --color-primary-darkest: var(--accent);
+  --color-primary-hover: var(--accent);
+  --color-primary-light: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  --color-surface-primary-container: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  --color-on-primary-container: var(--fg);
+  --island-bg-color: var(--raised);
+  --color-surface-low: var(--raised);
+  --default-bg-color: var(--raised);
+  --popup-bg-color: var(--raised);
+  --input-bg-color: var(--surface);
+  --color-slider-track: var(--line);
+  --color-slider-thumb: var(--accent);
+  --button-hover-bg: var(--hover);
+  --default-border-color: var(--line);
+  --sidebar-border-color: var(--line);
+  --text-primary-color: var(--fg);
+  --icon-fill-color: var(--fg);
+}
+/* Sketches stay on this device. Hide the editor's own menu, library, links and help. */
+.whiteboard-editor
+  :is(
+    .main-menu-trigger,
+    .default-sidebar-trigger,
+    .help-icon,
+    .App-toolbar__extra-tools-trigger,
+    .App-toolbar__divider:has(+ .App-toolbar__extra-tools-trigger),
+    .context-menu-item-separator:has(+ li[data-testid="addToLibrary"]),
+    .context-menu-item-separator:has(+ li[data-testid="hyperlink"]),
+    li[data-testid="addToLibrary"],
+    li[data-testid="hyperlink"],
+    li[data-testid="copyElementLink"]
+  ) {
+  display: none;
+}
+.whiteboard-editor .excalidraw .HintViewer {
+  color: var(--muted);
+}
+.whiteboard-editor .excalidraw .context-menu {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+.whiteboard-editor .excalidraw .context-menu-item-separator {
+  border-color: var(--line);
+}
+/* Tuki drives the editor through setActiveTool. Keep history and style controls. */
+.whiteboard-editor
+  .excalidraw
+  :is(
+    .App-toolbar:not(.App-bottom-bar .App-toolbar),
+    .App-toolbar--mobile,
+    .HintViewer,
+    .App-toolbar-container,
+    .mobile-misc-tools-container
+  ) {
+  display: none;
+}
+.whiteboard-editor {
+  position: relative;
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--muted) 26%, transparent) 0.8px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+  container-type: inline-size;
+}
+.whiteboard-editor > .excalidraw {
+  isolation: isolate;
+  z-index: 0;
+}
+@container (min-width:681px) {
+  .whiteboard-editor .excalidraw .App-menu__left {
+    left: 64px;
+  }
+}
+.board-tools,
+.board-extras {
+  display: flex;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--raised);
+  box-shadow: 0 3px 10px #0002;
+  flex-direction: column;
+}
+.board-tools {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+}
+.board-tools button,
+.board-extras [role="menuitem"] {
+  background: transparent;
+  border: 0;
+  color: var(--fg);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.board-tools svg,
+.board-extras svg {
+  width: 18px;
+  height: 18px;
+}
+.board-tools button:hover,
+.board-extras [data-highlighted] {
+  background: var(--hover);
+}
+.board-tools button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  color: var(--fg);
+}
+.board-extras [role="menuitem"] {
+  justify-content: flex-start;
+  padding: 0 12px;
+}
+@container (max-width: 680px) {
+  .board-tools {
+    flex-direction: row;
+    left: 50%;
+    top: auto;
+    bottom: 8px;
+    transform: translateX(-50%);
+    gap: 2px;
+  }
+  .board-tools button,
+  .board-extras [role="menuitem"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .whiteboard-editor .excalidraw .App-bottom-bar {
+    width: max-content;
+    max-width: calc(100% - 28px);
+    left: 3px;
+    right: auto;
+  }
+  .whiteboard-editor .excalidraw .App-bottom-bar .App-toolbar-content {
+    padding: 0;
+    justify-content: center;
+  }
+  .whiteboard-editor .excalidraw .App-bottom-bar .Island {
+    flex: 0 1 auto;
+  }
+  .whiteboard-editor .excalidraw .App-bottom-bar .ToolIcon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .whiteboard-editor:has(.board-tools) > .excalidraw {
+    height: calc(100% - 68px);
+  }
+}
+@media (max-height: 480px) {
+  .board-tools {
+    flex-direction: row;
+    left: 50%;
+    top: 4px;
+    bottom: auto;
+    transform: translateX(-50%);
+  }
+}
+/* Undo the shared text field style for sliders, color codes and radio buttons. */
+.dialog .whiteboard-editor input {
+  padding: 0;
+}

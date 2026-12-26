@@ -1,0 +1,307 @@
+---
+import Base from "../layouts/Base.astro";
+import logo from "../assets/tuki-dark.svg?raw";
+import { getImage, Image } from "astro:assets";
+import wide from "../assets/workspace-review.png";
+import narrow from "../assets/workspace-chat.png";
+
+const losslessQuality = 90;
+const mobile = await getImage({ src: narrow, format: "webp", quality: losslessQuality });
+const docs = "https://docs.tuki.run";
+---
+
+<Base
+  title="Tuki · Run coding agents on your computer"
+  description="Review code beside the chat, work with multiple agents and pick up the same thread on your phone. Available in preview on Windows, macOS and Linux."
+>
+  <header class="top">
+    <a href="/" class="logo" aria-label="Tuki home" set:html={logo} />
+    <a href={docs}>Docs</a>
+    <a class="start" href={docs + "/quickstart"}>Run from source <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="headline">
+      <h1 id="headline">Your agents run here.<br />You can <em>step away</em></h1>
+      <p>
+        Tuki runs coding agents on your computer. Review edits beside the chat or pick up the same
+        thread on your phone to approve a command.
+      </p>
+    </section>
+
+    <figure>
+      <div class="stage">
+        <picture>
+          <source media="(max-width: 639px)" srcset={mobile.src} width={narrow.width} height={narrow.height} />
+          <Image
+            src={wide}
+            quality={losslessQuality}
+            alt="The phone shows an approval request to edit search.js. The watch preview shows a microphone and Reply on a finished thread."
+            priority
+          />
+        </picture>
+      </div>
+      <figcaption>
+        <a href={docs + "/guides/files-and-git"}>Review changes <span aria-hidden="true">→</span></a>
+        <a href={docs + "/guides/phone"}>Pair a phone <span aria-hidden="true">→</span></a>
+        <a href={docs + "/guides/phone#apple-watch-and-wear-os"}>
+          Reply and approve on Apple Watch &amp; Wear OS <small>In development</small>
+        </a>
+      </figcaption>
+    </figure>
+
+    <section class="features" aria-label="More ways to work in Tuki">
+      <article>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M4 10h23m-6-6 6 6-6 6M28 22H5m6 6-6-6 6-6" />
+        </svg>
+        <h2>Switch agents mid-project</h2>
+        <p>Keep the conversation going with a different agent, or edit a handoff to choose exactly what the next agent sees.</p>
+        <a href={docs + "/guides/handoffs"}>Hand off a thread <span aria-hidden="true">→</span></a>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="7" cy="6" r="3" /><circle cx="7" cy="26" r="3" /><circle cx="25" cy="26" r="3" />
+          <path d="M7 9v14M7 10c0 9 18 2 18 13" />
+        </svg>
+        <h2>Run reviews in parallel</h2>
+        <p>Ask one agent to check the code and another to look for missing tests. Give each a separate Git worktree or share one folder.</p>
+        <a href={docs + "/agents/delegation"}>Delegate a task <span aria-hidden="true">→</span></a>
+      </article>
+      <article>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="3" y="5" width="26" height="18" rx="3" /><path d="M11 28h10m-5-5v5M9 11l3 3-3 3m7 0h5" />
+        </svg>
+        <h2>Keep your workspace local</h2>
+        <p>Chats and drafts live on your computer. Sign in through each agent with your own account. Your agent sends requests to its provider.</p>
+        <a href={docs + "/agents/setup"}>Connect an agent <span aria-hidden="true">→</span></a>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    <span>© {new Date().getFullYear()} Tuki</span>
+    <span>Source preview for Windows, macOS and Linux</span>
+  </footer>
+</Base>
+
+<style>
+  .top,
+  main,
+  footer {
+    width: min(1240px, 100% - clamp(32px, 8vw, 112px));
+    margin-inline: auto;
+  }
+  .top,
+  footer,
+  figcaption {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem clamp(1rem, 3vw, 2.5rem);
+    font-size: 0.9375rem;
+  }
+  .top {
+    flex-wrap: nowrap;
+    padding-block: clamp(16px, 2vw, 26px);
+    white-space: nowrap;
+  }
+  a {
+    font-weight: 600;
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+  a span {
+    margin-left: 0.2em;
+  }
+  .logo {
+    display: inline-flex;
+    min-width: 0;
+    margin-right: auto;
+  }
+  .logo :global(svg) {
+    width: clamp(80px, 9vw, 112px);
+    max-width: 100%;
+    height: auto;
+  }
+  .start {
+    padding: 0.68rem 1rem;
+    border-radius: 0.7rem;
+    background: var(--lime);
+    color: var(--bg);
+  }
+  .start:hover {
+    background: #baff75;
+    text-decoration: none;
+  }
+  .hero {
+    display: grid;
+    grid-template-columns: auto 32%;
+    justify-content: space-between;
+    align-items: end;
+    gap: 1.25rem;
+    padding-block: clamp(18px, 2vw, 30px) clamp(26px, 3vw, 44px);
+  }
+  h1, h2, p, figure {
+    margin: 0;
+  }
+  h1 {
+    font-size: clamp(2rem, 5.4vw, 4.55rem);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 1.05;
+  }
+  em {
+    font-style: normal;
+    color: var(--lime);
+  }
+  h1::after {
+    content: "";
+    display: inline-block;
+    width: 0.44em;
+    height: 0.105em;
+    margin-left: 0.08em;
+    border-radius: 1em;
+    background: var(--pink);
+  }
+  p {
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+  .hero p {
+    font-size: clamp(1rem, 1.45vw, 1.2rem);
+    line-height: 1.55;
+    max-width: 44ch;
+    padding-bottom: 0.12em;
+  }
+  :global(body) {
+    container-type: inline-size;
+  }
+  .stage {
+    position: relative;
+    isolation: isolate;
+  }
+  .stage::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -35% calc((100% - 100cqw) / 2) -6%;
+    background:
+      repeating-radial-gradient(ellipse 73% 90% at 111% 115%, transparent 0 27px, #ffbece47 28px, transparent 29px),
+      radial-gradient(ellipse 64% 70% at 90% 79%, var(--orange) 0%, #ec235e 30%, #991342 52%, transparent 90%);
+    mask-image: radial-gradient(ellipse 74% 54% at 89% 55%, black 30%, transparent),
+      linear-gradient(transparent, black 35% 82%, transparent);
+    mask-composite: intersect;
+    pointer-events: none;
+  }
+  .stage img {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 1rem 1.5rem #080b163d);
+  }
+  figcaption {
+    position: relative;
+    padding-block: 1.65rem;
+  }
+  figcaption a:last-child {
+    margin-left: auto;
+  }
+  small {
+    display: inline-block;
+    font-size: 0.8rem;
+    padding-inline-start: 0.4em;
+    color: #ffad85;
+  }
+  .features {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: clamp(2.25rem, 5vw, 5rem);
+    margin-block: 2rem;
+    padding-block: clamp(2.5rem, 5vw, 4rem);
+    border-block: 1px solid var(--line);
+  }
+  article {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 0.8rem;
+  }
+  article svg {
+    width: 2rem;
+    fill: none;
+    stroke: var(--pink);
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    margin-bottom: 0.45rem;
+  }
+  article:nth-child(2) svg {
+    stroke: var(--orange);
+  }
+  article:last-child svg {
+    stroke: var(--lime);
+  }
+  h2 {
+    font-size: clamp(1.35rem, 2vw, 1.625rem);
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+  }
+  article a {
+    margin-top: auto;
+    padding-top: 0.45rem;
+  }
+  footer {
+    justify-content: space-between;
+    color: var(--muted);
+    padding-bottom: 2.5rem;
+  }
+  @media (max-width: 900px) {
+    .hero, .features {
+      grid-template-columns: 1fr;
+    }
+    .hero p, article p {
+      max-width: 58ch;
+    }
+    h1 {
+      font-size: clamp(1.65rem, 8.6vw, 4.25rem);
+    }
+    figcaption a:last-child {
+      margin-left: 0;
+    }
+    .stage::before {
+      inset-block-start: -12%;
+    }
+  }
+  @media (max-width: 639px) {
+    .top, figcaption, footer {
+      font-size: 0.875rem;
+      gap: 0.75rem 1rem;
+    }
+    .top {
+      gap: 0.65rem;
+    }
+    .start {
+      padding: 0.6rem;
+    }
+    .features {
+      margin-block: 0 1.65rem;
+    }
+    .stage {
+      max-width: 520px;
+      margin-inline: auto;
+    }
+    .stage::before {
+      background-size: 140% 100%;
+      background-position: right;
+    }
+  }
+  @media (max-width: 359px) {
+    .start span {
+      display: none;
+    }
+  }
+</style>

@@ -1,0 +1,92 @@
+import { readFile } from "node:fs/promises";
+import { load } from "js-yaml";
+
+export const root = new URL("../../../", import.meta.url);
+export const skills = [
+  "tuki-client",
+  "tuki-design",
+  "tuki-docs",
+  "tuki-moon",
+  "tuki-quality",
+  "tuki-readme",
+].map((name) => ".agents/skills/" + name + "/SKILL.md");
+
+// Describe only the fields checked below. The tests read the actual YAML and
+// assert each required job, command, and dependency.
+export interface Step {
+  id?: string;
+  uses?: string;
+  run?: string;
+  shell?: string;
+  if?: string;
+  env: Record<string, string>;
+  with: {
+    name: string;
+    path: string;
+    key: string;
+    "restore-keys"?: string;
+    tool?: string;
+    ref?: string;
+    "fetch-depth": number;
+    "persist-credentials": boolean;
+    "sparse-checkout"?: string;
+    "if-no-files-found": string;
+    "include-hidden-files"?: boolean;
+  };
+}
+export interface Job {
+  steps: Step[];
+  env?: Record<string, string>;
+  outputs: Record<string, string>;
+  permissions?: Record<string, string>;
+  "runs-on": string;
+  if?: string;
+  needs: string | string[];
+  strategy: {
+    "fail-fast": string | boolean;
+    matrix: { site?: string; cases: string; include: string; os?: string[] };
+  };
+}
+export interface Workflow {
+  on: {
+    release: { types: string[] };
+    schedule: unknown[];
+    push: { branches: string[]; paths: string[] };
+    pull_request: { branches: string[] };
+  };
+  env: Record<string, string>;
+  jobs: Record<
+    | "groups"
+    | "sites"
+    | "verify"
+    | "plan"
+    | "repository"
+    | "licenses"
+    | "coverage"
+    | "mutations"
+    | "coverage-ui"
+    | "coverage-server"
+    | "mutation-cases"
+    | "deploy",
+    Job
+  >;
+  permissions: Record<string, string>;
+  concurrency: { "cancel-in-progress": boolean };
+}
+interface MoonTask {
+  env?: Record<string, string>;
+  deps: string[];
+  inputs: string[];
+  command: string;
+  preset?: string;
+  toolchains?: string[];
+  options: { cache: boolean; runInCI: string; shell?: boolean; runDepsInParallel?: boolean };
+}
+interface MoonConfig {
+  tasks: Record<string, MoonTask>;
+  taskOptions: { cache: boolean };
+  fileGroups: { sources: string[]; repository: string[] };
+}
+export async function readYaml<T = MoonConfig>(path: string) {
+  return load(await readFile(new URL(path, root), "utf8")) as T;
+}

@@ -1,0 +1,102 @@
+---
+title: "Profiles and startup"
+description: "A profile stores your conversations, projects and settings on this computer."
+---
+
+## Use a separate profile
+
+For the [CLI](/guides/headless), pass `--data-dir` with the same absolute folder on each command. This takes precedence over `TUKI_DATA_DIR`. The profile’s `host.json` stores the network choice you made in `tuki setup`. A foreground `tuki serve` flag such as `--local` changes it for that run only.
+
+To start with a separate history, set `TUKI_DATA_DIR` to an absolute path before starting Tuki. For example, from a [source checkout](/quickstart#run-from-source), choose the commands for your shell.
+
+**Windows (PowerShell)**
+
+```powershell
+$env:TUKI_DATA_DIR = Join-Path $env:LOCALAPPDATA "Tuki-Work"
+moon run web:start
+```
+
+**macOS and Linux (Unix shell)**
+
+```sh
+export TUKI_DATA_DIR="$HOME/.tuki-work"
+moon run web:start
+```
+
+Use the same folder in both terminals to [share a profile](/desktop-and-web). Open a fresh terminal to return to the default. If you launch desktop with `--user-data-dir`, that folder takes precedence over `TUKI_DATA_DIR` for both the window and the server.
+
+A separate profile still uses your computer's permissions and may share agent sign-ins. Desktop can import older local history on first launch.
+
+## Where Tuki stores files
+
+By default, desktop and web keep the folders below in `~/.tuki` in your home folder. If you set a custom profile with `TUKI_DATA_DIR` or desktop's `--user-data-dir`, look under `managed` in that profile instead. Keep this location outside Git repositories.
+
+| Folder | What it contains |
+| --- | --- |
+| `scratch/<id>/` | Files for one [No Project](/guides/projects) conversation and its related chats. Turning the chat into a project keeps these files in place. |
+| `projects/<id>/files/` | Working files for a project created with **New project**. |
+| `projects/<id>/context/` | Instructions, memory and notes, including for projects you opened from another folder. |
+| `contexts/` | The optional [Context Unifier](/agents/context-unifier) library. Global notes live in `shared/`, project notes in `projects/<id>/` and linked skills in `skills/`. |
+| `suggestions/` | An empty folder where a picked model runs when it [suggests your next prompt](/guides/messages#choose-where-suggestions-come-from). |
+| `worktrees/<project-id>/<checkout>/` | New Git checkouts created by you or an agent in Tuki. |
+
+When you upgrade, Tuki keeps existing folders and worktrees in place. Each previously registered folder starts as a separate project. Opening or linking a folder leaves its files where they are.
+
+## Protect the profile
+
+Keep it outside your projects. **tuki.sqlite3** stores unencrypted history, attachments and workflows. Keep **running.json** and the private web link secret. If you enable [phone access](/guides/phone), protect **phones.sqlite3** too. It holds device records and optional notification addresses.
+
+If you link computers, `phones.sqlite3` also contains the credentials to connect to other hosts. Copying the profile folder can give someone that access. [Backup and restore](/guides/backups) leaves those links out.
+
+## Launch settings
+
+Set these before starting Tuki. Later windows use the running server's settings. If you start web and desktop in separate terminals, use the same profile and phone settings in both.
+
+| Variable | Purpose |
+| --- | --- |
+| `TUKI_DATA_DIR` | Profile folder. Defaults to `%APPDATA%\@tuki\desktop` on Windows, `~/Library/Application Support/@tuki/desktop` on macOS and `$XDG_CONFIG_HOME/@tuki/desktop` (usually `~/.config/@tuki/desktop`) on Linux. |
+| `TUKI_CLAUDE_ADAPTER`, `TUKI_CODEX_ADAPTER` | Optional for source builds. Set either to the absolute path of a trusted ACP adapter’s JavaScript entry point. The server uses that copy for the agent until you restart without the override. The packaged app ignores these settings. |
+| `TUKI_WORKSPACE` | Optional path to an existing folder for the first chat. The installed Windows app also opens this folder when you relaunch it. |
+| `TUKI_BROWSER` | Chromium executable for streamed tabs. |
+| `TUKI_REMOTE_EXECUTION` | Set `1` on both linked computers to allow [remote threads and delegation](/desktop-and-web#start-a-remote-thread) through control links. Off by default. |
+| `TUKI_LINKED_HOSTS` | Set `1` on both computers to [list another computer's projects](/desktop-and-web#list-projects-from-another-computer) or [control its threads](/desktop-and-web#switch-computers) with an explicit control link. This preview is off by default. Turning it off hides saved links until you enable it again. |
+| `TUKI_BROWSER_HOST` | Set `headless` to stream desktop tabs. Starting web first also enables streaming. |
+| `TUKI_REMOTE_ORIGIN` | Exact private HTTPS address for [phone access](/guides/phone#set-up-the-connection). Include any non-default port. Omit the path and trailing slash. Set both phone variables or leave both unset. |
+| `TUKI_REMOTE_PORT` | Dedicated local port on `127.0.0.1` for the private HTTPS proxy to forward to. Use this port for both the phone browser and the native apps. Keep the desktop and API ports private. |
+| `TUKI_PUSH_RELAY_FILE` | Absolute path to the private settings file for an optional local notification relay. Leave unset to keep notifications off. |
+| `TUKI_BACKGROUND_WINDOW` | Set `1` to open desktop off-screen, or `0` to watch desktop tests. |
+| `TUKI_WORKFLOW_KEYS_FILE` | Absolute path to the private JSON file of [workflow signing keys](/guides/workflows#sign-a-webhook). |
+| `TUKI_ACP_PROXY_CHAINS` | Path to a private proxy configuration file. |
+
+From source, desktop and web start a fresh profile in [No Project](/guides/projects) unless you set `TUKI_WORKSPACE`. With existing chats, setting it adds the folder and keeps your saved selection.
+
+A fresh desktop installation opens **No Project**. The installed app normally reopens a conversation in an available folder, including a **No Project** chat. If you set `TUKI_WORKSPACE`, Tuki reopens the last saved thread you selected if it’s in that folder and still unarchived. Otherwise, it opens the most recently updated unarchived thread in that folder or starts a new one.
+
+If all previously saved folders are unavailable or the folder you specified is missing, Tuki asks you to choose one. **Open restored profile** and automatic server restarts ignore `TUKI_WORKSPACE`.
+
+## Streamed tabs
+
+The first streamed tab downloads Chrome for Testing's headless browser from Google (about 120 MB). Tuki checks the download against a saved SHA-256 checksum before unpacking it and reuses that copy on later launches.
+
+If the download fails, check your connection and open the tab again. To skip the download, set `TUKI_BROWSER` to the full path of an installed browser such as Chrome or Edge before restarting the server.
+
+## Route an agent through a proxy
+
+Only use a proxy you trust. It can read or change messages, files, approvals and credentials.
+
+<details>
+<summary>Set up an ACP proxy</summary>
+
+Save a JSON file outside your projects. Replace the path with your proxy executable.
+
+```json
+{
+  "codex": [
+    { "command": "C:/Tools/review-proxy.exe", "args": ["--stdio"] }
+  ]
+}
+```
+
+Use the exact agent ID. List proxies in order from Tuki to the agent. Set `TUKI_ACP_PROXY_CHAINS` to the file's absolute path and restart Tuki. Unlisted agents connect directly. A failed proxy connection stops the session.
+
+</details>

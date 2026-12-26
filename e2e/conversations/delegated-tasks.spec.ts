@@ -1,0 +1,160 @@
+import { expect } from "@playwright/test";
+import { peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+test("a delegated model and live task stay visible to the parent while another viewer answers", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Prepare review");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Prepare review", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("");
+  await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Agent access" }).click();
+  const tools = desktop.getByLabel("Workspace tools for this session");
+  await expect(tools).toBeEnabled();
+  await expect(tools).not.toBeChecked();
+  await tools.click();
+  await expect(tools).toBeChecked();
+  await desktop.keyboard.press("Escape");
+  await input.fill(
+    "tuki:" +
+      JSON.stringify({
+        name: "delegate_task",
+        arguments: { start: true, model: "other", title: "Check routes", task: "approval" },
+      }),
+  );
+  await input.press("Enter");
+  for (const page of [desktop, web]) {
+    await page.getByRole("button", { name: "Open thread sidebar", exact: true }).click();
+    const tasks = page.getByRole("region", { name: "Delegated tasks" });
+    await expect(
+      tasks.getByRole("button", { name: /Check routes.*Needs attention.*other/ }),
+    ).toBeVisible();
+  }
+  await web
+    .getByRole("region", { name: "Delegated tasks" })
+    .getByRole("button", { name: /Check routes/ })
+    .click();
+  await expect(web.getByRole("button", { name: "Select model, Claude Code, Other" })).toBeVisible();
+  await web.getByRole("button", { name: "Allow once" }).click();
+  await expect(
+    desktop
+      .getByRole("region", { name: "Delegated tasks" })
+      .getByRole("button", { name: /Check routes.*Completed.*other/ }),
+  ).toBeVisible();
+});
+
+test("project dependencies follow the selected run across desktop and browser", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Prepare release");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Prepare release", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("");
+  await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("button", { name: "Agent access" }).click();
+  const tools = desktop.getByLabel("Workspace tools for this session");
+  await expect(tools).toBeEnabled();
+  await expect(tools).not.toBeChecked();
+  await tools.click();
+  await expect(tools).toBeChecked();
+  await desktop.keyboard.press("Escape");
+  await input.fill(
+    "tuki:" +
+      JSON.stringify({
+        name: "delegate_tasks",
+        arguments: {
+          tasks: [
+            { title: "Publish guide", task: "approval" },
+            { title: "Verify routes", task: "approval" },
+            { title: "Review links", task: "approval" },
+          ],
+        },
+      }),
+  );
+  await input.press("Enter");
+  const graph = (page: typeof web) => page.getByRole("dialog", { name: "Task dependencies" });
+  for (const page of [desktop, web]) {
+    await page.getByRole("button", { name: "Open thread sidebar", exact: true }).click();
+    await page.getByRole("button", { name: "Dependencies", exact: true }).click();
+    await expect(graph(page).getByText("Needs attention", { exact: false })).toHaveCount(3);
+  }
+  const manage = graph(desktop);
+  const add = manage.getByRole("button", { name: /Add blocker for Publish guide/ });
+  await add.click();
+  await manage.getByRole("button", { name: "Cancel" }).click();
+  await expect(manage.getByText(/Blocked by/)).toHaveCount(0);
+  for (const [i, title] of ["Verify routes", "Review links"].entries()) {
+    await add.click();
+    const picker = manage.getByRole("combobox", { name: "Blocked by" });
+    const value = await picker
+      .getByRole("option", { name: new RegExp(title) })
+      .getAttribute("value");
+    await picker.selectOption(value!);
+    await manage.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(graph(web).getByText("Blocked by " + (i + 1), { exact: false })).toBeVisible();
+  }
+  await graph(web)
+    .getByRole("button", { name: /Remove blocker Verify routes/ })
+    .click();
+  await expect(manage.getByText(/Blocked by 1/)).toBeVisible();
+  await expect(manage.getByRole("button", { name: /Remove blocker Review links/ })).toBeVisible();
+  await expect(manage.getByRole("button", { name: /Remove blocker Verify routes/ })).toHaveCount(0);
+  await manage.getByRole("button", { name: "Close dependencies" }).click();
+  await desktop
+    .getByRole("region", { name: "Delegated tasks" })
+    .getByRole("button", { name: /Review links/ })
+    .click();
+  await desktop.getByRole("button", { name: "Allow once" }).click();
+  await expect(graph(web).getByText(/Blockers cleared/)).toBeVisible();
+  const open = desktop.getByRole("button", { name: "Open thread sidebar", exact: true });
+  if (await open.isVisible()) await open.click();
+  await desktop.getByRole("button", { name: "Dependencies", exact: true }).click();
+  await expect(graph(desktop).getByText(/Blockers cleared/)).toBeVisible();
+});
+
+test("project activity shares manual work, status and the timeline across viewers", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Review notes");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Review notes", { exact: true })).toBeVisible();
+  const board = (page: typeof web) => page.getByRole("region", { name: "Project activity" });
+  async function show(page: typeof web) {
+    await page
+      .getByRole("button", { name: /Project activity in / })
+      .first()
+      .click();
+    await expect(board(page).getByRole("button", { name: "Task", exact: true })).toBeEnabled();
+  }
+  for (const page of [web, desktop]) await show(page);
+  await board(desktop).getByRole("button", { name: "Task", exact: true }).click();
+  const add = desktop.getByRole("dialog", { name: "Add task" });
+  await add.getByLabel("Task title").fill("Confirm screenshots");
+  await add.getByRole("button", { name: "Create task" }).click();
+  const card = (page: typeof web) =>
+    board(page).getByRole("button", { name: /Confirm screenshots/ });
+  await expect(card(web)).toContainText("Pending");
+  await card(web).click();
+  await web
+    .getByRole("dialog", { name: "Confirm screenshots" })
+    .getByRole("button", { name: "Completed" })
+    .click();
+  await expect(card(desktop)).toContainText("Completed");
+  await board(desktop).getByRole("button", { name: "Timeline" }).click();
+  await board(desktop).getByText("Host resources").click();
+  await expect(board(desktop).getByRole("img", { name: "RAM utilization" })).toBeVisible();
+  await web.reload();
+  await show(web);
+  await expect(card(web)).toContainText("Completed");
+});

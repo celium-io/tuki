@@ -1,0 +1,45 @@
+language: typescript
+layer: library
+dependsOn:
+  - id: client
+    scope: development
+  - id: protocol
+    scope: development
+
+fileGroups:
+  checks:
+    - "*.ts"
+    - "peers/*.ts"
+    - "package.json"
+    - "tsconfig.json"
+    - "/package.json"
+    - "/pnpm-lock.yaml"
+    - "/pnpm-workspace.yaml"
+
+tasks:
+  test:
+    command: node --test *.test.ts
+    inputs: ["*.test.ts", "viewer.ts", "server-environment.ts", "@group(unit-runtime)"]
+    options:
+      cache: false
+  test-resume:
+    extends: test
+    options:
+      cache: true
+  typecheck:
+    command: tsc --noEmit
+    deps: [protocol:gen]
+    inputs:
+      - "@group(checks)"
+      - "/tsconfig.base.json"
+      - "/libs/protocol/package.json"
+      - "/libs/protocol/bindings/**/*"
+      - "/libs/client/package.json"
+      - "/libs/client/src/**/*"
+      - "!/libs/client/**/*.test.ts"
+  lint:
+    command: oxlint --deny-warnings .
+    inputs: ["@group(checks)", "/.gitignore"]
+  format:
+    command: prettier --check --print-width 100 *.ts peers *.json
+    inputs: ["@group(checks)", "/.gitignore"]

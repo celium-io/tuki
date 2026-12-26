@@ -1,0 +1,826 @@
+import { useAgents, useProviderName } from "../agents/agents";
+import { localAgent } from "../platform/agentRegistry";
+import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUp,
+  Ellipsis,
+  FilePlus2,
+  Forward,
+  ImagePlus,
+  PencilRuler,
+  ListPlus,
+  MonitorPlay,
+  Paperclip,
+  Square,
+  Archive,
+  Link2,
+  TriangleAlert,
+} from "lucide-react";
+import { DictationButton } from "./DictationButton";
+import { useDictation } from "./dictation";
+import { insertText } from "./insertText";
+import { PinnedPhrases } from "./PinnedPhrases";
+import { PromptGrass } from "../parrot/ParrotScene";
+import * as Dialog from "@radix-ui/react-dialog";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { preparing } from "../model/state";
+import { useViewerPreferences } from "../preferences/store";
+import { type Thread, commandText } from "./history";
+import { useChats, busy, type Conversation, useChatActions } from "./store";
+import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
+import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
+import { Question } from "./Question";
+import { Approval } from "./Approval";
+import { AgentAccount } from "./AgentAccount";
+import { preview } from "./MessageActions";
+import { usePromptSuggestions } from "./usePromptSuggestions";
+import { usePromptEditor } from "./usePromptEditor";
+import { PromptTools, type PromptPanel } from "./PromptTools";
+import { pastedPromptHash, promptPrefix } from "./promptLink";
+import { useHost } from "../host/host";
+import { Whiteboard } from "../whiteboard/Whiteboard";
+import { hasSketch } from "../whiteboard/sketches";
+
+function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
+  const host = useHost();
+  return (
+    <Menu.Item onSelect={open}>
+      <PencilRuler />
+      Whiteboard{hasSketch(host, id) ? ", sketch saved" : ""}
+    </Menu.Item>
+  );
+}
+
+function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
+  const providerName = useProviderName();
+  const { current, next, level, summary, warning } = modelSummary(chat, thread);
+  const name = providerName(thread.provider);
+  return (
+    <small className="phone-model" title={[name, summary, warning].filter(Boolean).join(" / ")}>
+      <span className="phone-model-name">
+        <span className="model-label">{current ? (next ? "Next " + current : current) : name}</span>
+        {current && level && <ModelEffort level={level} />}
+      </span>
+      {warning && (
+        <span className="model-access-warning">
+          <TriangleAlert size={13} aria-hidden />
+          {warning}
+        </span>
+      )}
+    </small>
+  );
+}
+
+function UsageLimit({
+  thread,
+  chat,
+  switchModel,
+}: {
+  thread: Thread;
+  chat: Conversation;
+  switchModel?: () => void;
+}) {
+  const { resolveQuota } = useChatActions();
+  const providerName = useProviderName();
+  const pause = thread.quotaPause!;
+  const { resetAt, scheduled, handoff } = pause;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!resetAt || resetAt <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(resetAt - now, 60000));
+    return () => clearTimeout(timer);
+  }, [resetAt, now]);
+  const at =
+    resetAt && resetAt > now
+      ? new Date(resetAt).toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : undefined;
+  const pending =
+    pause.blocked || busy(chat) || !!chat.nextModel || !!chat.pendingModel || !!chat.modelError;
+  return (
+    <section className="queued usage-limit" role="alert">
+      <strong>
+        {handoff ? "Continue with " + providerName(thread.provider) : "Usage limit reached"}
+      </strong>
+      <div>
+        {handoff
+          ? "Continuing shares conversation history with this provider. Check access before sending."
+          : scheduled
+            ? at
+              ? "Will resume automatically on " + at + "."
+              : "Waiting for the server to resume."
+            : at
+              ? "Your allowance resets on " + at + "."
+              : resetAt
+                ? "The reported reset time has passed."
+                : "The provider did not report a reset time."}
+        {chat.nextModel && " Reset the Next model before resuming."}
+        {chat.queue.length > 0 && " Queued messages stay paused."}
+      </div>
+      <div className="quota-actions">
+        {scheduled ? (
+          <button className="soft-btn" onClick={() => resolveQuota(thread, "cancelQuotaResume")}>
+            Cancel automatic resume
+          </button>
+        ) : (
+          <>
+            {at && (
+              <button
+                className="soft-btn"
+                disabled={pending}
+                onClick={() => resolveQuota(thread, "scheduleQuotaResume")}
+              >
+                Resume at reset
+              </button>
+            )}
+            {switchModel && (
+              <button className="soft-btn" onClick={switchModel}>
+                Switch model
+              </button>
+            )}
+            <button
+              className="soft-btn"
+              disabled={pending || !thread.sessionId}
+              onClick={() => resolveQuota(thread, "resumeQuota")}
+            >
+              {handoff
+                ? "Share and continue"
+                : pause.rejectedPosition != null
+                  ? "Retry now"
+                  : "Resume now"}
+            </button>
+            <button className="soft-btn" onClick={() => resolveQuota(thread, "dismissQuota")}>
+              Dismiss
+            </button>
+          </>
+        )}
+      </div>
+      {!switchModel && !scheduled && <small>Switch models on your computer.</small>}
+    </section>
+  );
+}
+
+function Steering({ thread, turn }: { thread: Thread; turn?: string }) {
+  const { steer } = useChatActions();
+  const [target, setTarget] = useState<string>();
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const current = !!target && target === turn;
+  if (!turn && !target) return null;
+  async function sendDirection() {
+    if (!target || !current || pending || !text.trim()) return;
+    setPending(true);
+    setError("");
+    try {
+      await steer(thread, target, text.trim());
+      setTarget(undefined);
+      setText("");
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Check the conversation before trying again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Dialog.Root
+      open={!!target}
+      onOpenChange={(open) => {
+        if (pending) return;
+        setError("");
+        setText("");
+        setTarget(open ? turn : undefined);
+      }}
+    >
+      {turn && <Dialog.Trigger className="text-action">Steer</Dialog.Trigger>}
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade approval-shade" />
+        <Dialog.Content className="dialog approval-review steering">
+          <Dialog.Title>Steer this turn</Dialog.Title>
+          <Dialog.Description>
+            Give the agent a direction while it works. Your draft and queue stay as they are.
+          </Dialog.Description>
+          <label className="queue-edit">
+            Direction
+            <textarea
+              dir="auto"
+              rows={3}
+              value={text}
+              maxLength={32000}
+              readOnly={pending}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : !pending && !current ? (
+            <p role="alert">
+              This turn is no longer available. Copy your direction before closing.
+            </p>
+          ) : null}
+          <div className="row">
+            <Dialog.Close className="soft-btn" disabled={pending}>
+              Cancel
+            </Dialog.Close>
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={!current || pending || !text.trim()}
+              onClick={() => void sendDirection()}
+            >
+              {pending ? "Sending..." : "Send direction"}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function InterruptedTask({
+  thread,
+  task,
+}: {
+  thread: Thread;
+  task: NonNullable<Conversation["interruptedTask"]>;
+}) {
+  const { continueTask } = useChatActions();
+  const [message, setMessage] = useState(task.message);
+  return (
+    <details className="agent-detail">
+      <summary>Review interrupted task</summary>
+      <div className="queue-edit">
+        <small>
+          The server stopped. Check what ran before starting a new turn. Earlier attachments stay
+          out of this message.
+        </small>
+        <textarea
+          dir="auto"
+          aria-label="Continuation instructions"
+          maxLength={32000}
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+        />
+        <button
+          className="soft-btn"
+          disabled={!message.trim()}
+          onClick={() => continueTask(thread, task.taskId, message.trim())}
+        >
+          Start continuation
+        </button>
+      </div>
+    </details>
+  );
+}
+
+interface Props {
+  welcome?: boolean;
+  visible?: boolean;
+  modelPicker?: PickerVisibility;
+  thread: Thread;
+  chat: Conversation;
+  onFiles?: () => void;
+  secondary?: boolean;
+  onSideChat?: (draft: string, command?: string) => Promise<void>;
+  onAgents?: () => void;
+}
+function focusSidePrompt(input: HTMLTextAreaElement | null) {
+  // The chat can arrive after keyboard navigation has already focused its tab.
+  if (!document.activeElement?.matches(".panel-tab")) input?.focus();
+}
+
+export function Composer({
+  welcome,
+  visible = true,
+  modelPicker,
+  thread,
+  chat,
+  onFiles,
+  onAgents,
+  secondary,
+  onSideChat,
+}: Props) {
+  const host = useHost();
+  const { chooseSuggestion, connect, dismissPrompt, respond, retryPrompt, stop, submit } =
+    useChatActions();
+  const providerName = useProviderName();
+  const { id, draft } = thread;
+  const { capabilities } = host.platform;
+  const dictation = useDictation((s) => s.enabled);
+  const configureAgents = capabilities.configureAgents && onAgents;
+  const inputId = secondary ? "side-prompt" : "prompt";
+  const { images } = chat;
+  const { attach, reading } = useAttachments(thread, images);
+  const editor = usePromptEditor(thread, images, inputId);
+  const localPicker = useState(false);
+  const pickerVisibility = modelPicker ?? localPicker;
+  const [sharing, setSharing] = useState<string[]>();
+  const canShare = useChats(
+    (s) => !!images.length && !thread.archived && !!shareTargets(thread, s.threads).length,
+  );
+  const [account, setAccount] = useState(false);
+  const [tools, setTools] = useState<{ id: string; hash?: string; panel?: PromptPanel }>();
+  const open = tools?.id === id;
+  const [board, setBoard] = useState<string>();
+  const attachMenu = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    setTools((previous) => (previous?.id === id ? previous : undefined));
+    setSharing(undefined);
+    setBoard((previous) => (previous === id ? previous : undefined));
+    if (secondary) return;
+    function reviewLink() {
+      const hash = location.hash;
+      if (!hash.startsWith(promptPrefix)) return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      setTools({ id, hash });
+    }
+    reviewLink();
+    window.addEventListener("hashchange", reviewLink);
+    return () => window.removeEventListener("hashchange", reviewLink);
+  }, [id, secondary]);
+  const commands = onSideChat
+    ? [
+        ...chat.commands.filter((c) => !["/side", "/btw"].includes(commandText(c.name))),
+        { name: "side", description: "Ask in a side chat", hint: "" },
+        { name: "btw", description: "Ask in a side chat", hint: "" },
+      ]
+    : chat.commands;
+  const suggestions = usePromptSuggestions(
+    thread,
+    commands,
+    inputId,
+    !!onSideChat,
+    editor.projection,
+  );
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const composer = useRef<HTMLDivElement>(null);
+  const sendKey = useViewerPreferences((s) => s.sendKey);
+  const working = busy(chat);
+  const stoppable = working && !chat.applyingModel;
+  const ticket = chat.uncertainPrompt;
+  const agents = useAgents((state) => state.all);
+  const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
+  const offline = useChats((s) => s.disconnected);
+  const ready = !offline && hasProvider && !thread.worktreeProposal && !reading.length;
+  const canSend = ready && (!!draft.trim() || images.length > 0);
+  const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
+  const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
+  const [dismissed, setDismissed] = useState<string>();
+  const prediction =
+    canSuggest && chat.status === "ready" && chat.suggestions?.[0]?.id !== dismissed
+      ? chat.suggestions?.[0]
+      : undefined;
+  function suggestionLabel(item: NonNullable<Conversation["suggestions"]>[number]) {
+    return (
+      (item.text || "Review attachment") +
+      (item.attachments ? " · " + item.attachments + " attached" : "")
+    );
+  }
+  function accept(suggestionId: string) {
+    void chooseSuggestion(thread, suggestionId);
+    document.getElementById(inputId)?.focus();
+  }
+  const request = chat.permissions[0];
+  const last = chat.entries.at(-1);
+  const sending = useRef(false);
+  function send() {
+    if (!canSend || sending.current) return;
+    sending.current = true;
+    const side =
+      !chat.suggestedDraftId && onSideChat && /^\/(?:side|btw)(?:\s+|$)/.exec(draft.trim());
+    const sendingPrompt =
+      side && onSideChat
+        ? onSideChat(draft.trim().slice(side[0].length), draft)
+        : submit(
+            thread,
+            thread.draftFiles?.length ? draft : draft.trim(),
+            images.map((image) => image.id),
+            chat.suggestedDraftId,
+          );
+    void sendingPrompt.finally(() => {
+      sending.current = false;
+    });
+  }
+  function sendPhrase(text: string) {
+    // Never replace work in progress. A side chat command also needs a draft to review.
+    if (!ready || draft.trim() || images.length || /^\/(?:side|btw)(?:\s|$)/.test(text)) {
+      insertText(inputId, text);
+      return;
+    }
+    if (sending.current) return;
+    sending.current = true;
+    void submit(thread, text, [], undefined, true).finally(() => {
+      sending.current = false;
+    });
+  }
+  return (
+    <div className="composer-area">
+      <div className="composer-panels">
+        {!hasProvider && (
+          <div className="provider-setup row" role="status">
+            {!configureAgents ? (
+              "Open this thread on your computer to choose or enable an agent."
+            ) : (
+              <>
+                {agents.some((agent) => agent.id === thread.provider)
+                  ? "Enable this agent in Settings to continue."
+                  : agents.some((agent) => agent.enabled)
+                    ? "Select a model to start chatting."
+                    : "Choose an agent to load its models."}
+                <button type="button" className="text-action" onClick={onAgents}>
+                  Agent Providers
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {capabilities.configureAgents &&
+          last?.type === "notice" &&
+          /authentication required|not authenticated|sign in required/i.test(last.text) &&
+          chat.status === "idle" && (
+            <button className="soft-btn" onClick={() => setAccount(true)}>
+              Sign in to {providerName(thread.provider)}
+            </button>
+          )}
+        {account && <AgentAccount thread={thread} close={() => setAccount(false)} />}
+        {request?.type === "question" && (
+          <Question key={request.requestId} request={request} id={id} />
+        )}
+        {request?.type === "permission" && (
+          <Approval
+            key={request.requestId}
+            request={request}
+            onAnswer={(option) => respond(id, request.requestId, option)}
+          />
+        )}
+        {capabilities.controlSessions &&
+          chat.interruptedTask &&
+          !working &&
+          !ticket &&
+          !chat.queue.length && (
+            <InterruptedTask
+              key={`${chat.interruptedTask.taskId}:${thread.provider}`}
+              thread={thread}
+              task={chat.interruptedTask}
+            />
+          )}
+        {thread.quotaPause && !thread.archived && !ticket && !working && (
+          <UsageLimit
+            key={thread.quotaPause.id}
+            thread={thread}
+            chat={chat}
+            switchModel={configureAgents ? () => pickerVisibility[1](true) : undefined}
+          />
+        )}
+        {ticket && !working && (
+          <div className="queued" role="alert">
+            <small>
+              Delivery is uncertain. Check the session first. Retrying may run the prompt twice if
+              the agent no longer remembers it.
+            </small>
+            {!capabilities.controlSessions ? (
+              <span> Review delivery on your computer.</span>
+            ) : (
+              <div className="row">
+                <button className="soft-btn" onClick={() => retryPrompt(id, ticket)}>
+                  Retry same prompt
+                </button>
+                <button className="soft-btn" onClick={() => dismissPrompt(id, ticket)}>
+                  Dismiss retry
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        <PromptQueue key={id} id={id} chat={chat} />
+        {suggestions.popup}
+        <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
+      </div>
+      <div className="composer-frame">
+        {welcome && <PromptGrass id={id} />}
+        <div
+          ref={composer}
+          className="composer"
+          data-dragging={dragging}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            attach(event.dataTransfer.files);
+          }}
+        >
+          {(!!editor.unplaced.length || !!reading.length) && (
+            <PromptAttachments id={id} images={editor.unplaced} reading={reading} />
+          )}
+          {sharing && (
+            <ShareAttachments
+              thread={thread}
+              images={images}
+              files={sharing}
+              reading={!!reading.length}
+              close={() => setSharing(undefined)}
+            />
+          )}
+          {open && (
+            <PromptTools
+              key={id + tools.panel + tools.hash}
+              thread={thread}
+              inputId={inputId}
+              stash={chat.stash ?? []}
+              hash={tools.hash}
+              panel={tools.panel}
+              close={() => setTools(undefined)}
+            />
+          )}
+          <div className="prompt-editor">
+            <textarea
+              dir="auto"
+              id={inputId}
+              placeholder={
+                prediction ? suggestionLabel(prediction).replace(/\s+/g, " ") : "Ask anything…"
+              }
+              aria-label={secondary ? "Side message" : "Message"}
+              autoFocus={!secondary}
+              ref={secondary ? focusSidePrompt : undefined}
+              value={editor.value}
+              aria-description={
+                prediction
+                  ? "Press Tab to review the suggestion or Escape to dismiss it."
+                  : undefined
+              }
+              onScroll={(e) => editor.scroll(e.currentTarget)}
+              {...suggestions.attributes}
+              onBlur={(event) => {
+                if (!event.relatedTarget || event.relatedTarget !== suggestions.searchBox.current)
+                  suggestions.dismiss();
+              }}
+              onClick={(e) => suggestions.update(editor.selection(e.currentTarget))}
+              onCompositionEnd={(e) => suggestions.update(editor.selection(e.currentTarget))}
+              onKeyUp={(e) => {
+                if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
+                  suggestions.update(editor.selection(e.currentTarget));
+              }}
+              onChange={(event) => {
+                const edit = editor.change(event.currentTarget);
+                const draft = edit.draft;
+                if ((event.nativeEvent as InputEvent).isComposing) suggestions.dismiss();
+                else suggestions.update(edit);
+                // Overlap startup with composing. The draft stays here until Send.
+                const firstInput =
+                  !thread.draft.trim() &&
+                  draft.trim() &&
+                  localAgent(thread.provider) !== undefined &&
+                  !thread.setup &&
+                  !thread.sessionId &&
+                  !thread.pendingSession &&
+                  !chat.entries.length;
+                if (
+                  hasProvider &&
+                  (draft === "/" || firstInput) &&
+                  chat.status === "idle" &&
+                  !chat.queue.length
+                )
+                  void connect(id);
+              }}
+              onPaste={(event) => {
+                if (!event.clipboardData.files.length) {
+                  const hash = pastedPromptHash(event.clipboardData.getData("text/plain"));
+                  if (hash) {
+                    event.preventDefault();
+                    setTools({ id, hash });
+                  }
+                  return;
+                }
+                event.preventDefault();
+                const { at, before } = editor.remember(event.currentTarget);
+                attach(event.clipboardData.files, at, before);
+              }}
+              onKeyDown={(event) => {
+                if (suggestions.handleKey(event)) return;
+                if (
+                  prediction &&
+                  !event.nativeEvent.isComposing &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey
+                ) {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDismissed(prediction.id);
+                    return;
+                  }
+                  if (event.key === "Tab") {
+                    event.preventDefault();
+                    if (!event.repeat) accept(prediction.id);
+                    return;
+                  }
+                }
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                  return;
+                if (sendKey === "mod-enter" && !(event.ctrlKey || event.metaKey)) return;
+                event.preventDefault();
+                send();
+              }}
+            />
+            {editor.decoration}
+            {prediction && (
+              <div className="prompt-prediction row">
+                <button
+                  type="button"
+                  aria-label={"Tab to review " + suggestionLabel(prediction)}
+                  title="Review suggestion (Tab)"
+                  onClick={() => accept(prediction.id)}
+                >
+                  <kbd>Tab</kbd>
+                </button>
+                {(chat.suggestions?.length ?? 0) > 1 && (
+                  <Menu.Root modal={false}>
+                    <Menu.Trigger
+                      className="icon"
+                      aria-label="More suggestions"
+                      title="More suggestions"
+                    >
+                      <Ellipsis />
+                    </Menu.Trigger>
+                    <Menu.Portal>
+                      <Menu.Content className="popup" align="end" sideOffset={6}>
+                        {chat.suggestions?.slice(1).map((item) => (
+                          <Menu.Item key={item.id} onSelect={() => accept(item.id)}>
+                            <bdi>{suggestionLabel(item)}</bdi>
+                          </Menu.Item>
+                        ))}
+                      </Menu.Content>
+                    </Menu.Portal>
+                  </Menu.Root>
+                )}
+              </div>
+            )}
+          </div>
+          {!pickerVisibility[0] && chat.modelError && (
+            <div role="alert" className="model-notice model-error">
+              {chat.modelError}
+            </div>
+          )}
+          {!pickerVisibility[0] && chat.pendingModel && !chat.applyingModel && (
+            <div role="status" className="model-notice">
+              Applying model…
+            </div>
+          )}
+          <div className="compose-tools row">
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              multiple
+              accept={supported.join(",")}
+              onChange={(event) => {
+                if (event.currentTarget.files) attach(event.currentTarget.files);
+                event.currentTarget.value = "";
+              }}
+            />
+            <Menu.Root>
+              <Menu.Trigger ref={attachMenu} className="icon" aria-label="Attach" title="Attach">
+                <Paperclip />
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Content className="popup" align="start" sideOffset={8}>
+                  <Menu.Label>Prompt shortcuts</Menu.Label>
+                  <div className="prompt-hints">
+                    / commands · $ skills{capabilities.browseProject && " · @ files and chats"}
+                    {capabilities.manageHost && " · # pull requests"}
+                  </div>
+                  <Menu.Separator />
+                  <Menu.Item onSelect={() => picker.current?.click()}>
+                    <ImagePlus />
+                    Attach images, audio or documents
+                  </Menu.Item>
+                  <WhiteboardItem id={id} open={() => setBoard(id)} />
+                  {capabilities.shareAttachments && !!images.length && !sharing && (
+                    <Menu.Item
+                      disabled={!canShare || !!reading.length}
+                      onSelect={() => setSharing(images.map((file) => file.id))}
+                    >
+                      <Forward />
+                      Share files
+                    </Menu.Item>
+                  )}
+                  {capabilities.browseProject && onFiles && (
+                    <Menu.Item onSelect={() => onFiles()}>
+                      <FilePlus2 />
+                      Reference a project file
+                    </Menu.Item>
+                  )}
+                  <Menu.Item onSelect={() => setTools({ id, panel: "Stash" })}>
+                    <Archive />
+                    Stash{chat.stash?.length ? ", " + chat.stash.length + " saved" : ""}
+                  </Menu.Item>
+                  {capabilities.copyPromptLink && (
+                    <Menu.Item onSelect={() => setTools({ id, panel: "Prompt link" })}>
+                      <Link2 />
+                      Prompt link
+                    </Menu.Item>
+                  )}
+                </Menu.Content>
+              </Menu.Portal>
+            </Menu.Root>
+            <div className="spacer" />
+            {capabilities.previewHtml &&
+              /^\s*<(?:!doctype|html|body|svg|div|style|script)\b/i.test(draft) && (
+                <button
+                  aria-label="Preview HTML"
+                  title="Preview HTML without sending"
+                  className="icon"
+                  onClick={() => preview(host, draft, "Draft preview")}
+                >
+                  <MonitorPlay />
+                </button>
+              )}
+            {!configureAgents ? (
+              hasProvider && <PhoneModel thread={thread} chat={chat} />
+            ) : (
+              <ModelPicker
+                key={id}
+                anchor={composer}
+                thread={thread}
+                chat={chat}
+                onAgents={configureAgents}
+                promptId={inputId}
+                visibility={pickerVisibility}
+              />
+            )}
+            {capabilities.dictation && dictation && (
+              <DictationButton
+                key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
+                inputId={inputId}
+                threadId={id}
+              />
+            )}
+            <Steering
+              key={JSON.stringify([id, thread.provider, thread.handoffPosition])}
+              thread={thread}
+              turn={
+                !offline && hasProvider && chat.status === "working" && !request
+                  ? chat.steeringTurn
+                  : undefined
+              }
+            />
+            {stoppable && (
+              <button
+                className="icon stop"
+                aria-label="Stop"
+                title={chat.status === "stopping" ? "Disconnect" : "Stop (Esc)"}
+                onClick={() => stop(id)}
+              >
+                <Square fill="currentColor" />
+              </button>
+            )}
+            {(!stoppable || canSend || preparing(chat)) && (
+              <button
+                className="send"
+                title={
+                  reading.length
+                    ? "Attaching files"
+                    : offline
+                      ? "Reconnecting to Tuki"
+                      : !hasProvider
+                        ? "Select a model before sending"
+                        : queueing
+                          ? "Queue message"
+                          : "Send message"
+                }
+                aria-label={queueing ? "Queue message" : "Send message"}
+                disabled={!canSend}
+                onClick={send}
+              >
+                {queueing ? <ListPlus /> : <ArrowUp />}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      {board === id && (
+        <Whiteboard
+          key={id}
+          thread={thread}
+          attach={attach}
+          close={() => setBoard(undefined)}
+          returnFocus={() => attachMenu.current?.focus()}
+        />
+      )}
+    </div>
+  );
+}

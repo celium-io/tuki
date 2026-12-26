@@ -1,0 +1,144 @@
+---
+title: "Use Tuki on your phone"
+description: "Continue a chat, review edits and respond to agent requests from an iPhone or Android phone."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Pair an iPhone or Android phone to [continue a chat](#continue-a-chat), check a diff or approve a command. Your agent keeps running on your computer.
+
+- On desktop, open **Settings → Phone access**. If access is off, [set up the connection](#set-up-the-connection).
+- On a [headless host](/guides/headless), run `tuki status`. If remote access is off, [choose Tailscale or a private LAN](/guides/headless#choose-how-to-connect).
+
+When you see a private HTTPS address, [pair your phone](#pair-your-phone).
+
+Keep your computer awake, connected to your private network and [running Tuki](/desktop-and-web#keep-the-server-running). [Sign in to agents](/agents/setup) there. You don’t need provider keys on your phone.
+
+## Set up the connection
+
+Phone access is off by default. Use a private HTTPS proxy with WebSocket support and a certificate your phone trusts. Use a dedicated hostname or make sure you trust every HTTPS service on it. Browsers share the pairing cookie across ports on the same hostname.
+
+Limit access to your devices and forward only the dedicated phone port. **Never publish Tuki on the internet or forward the port from the Private Tuki link.**
+
+The installed desktop app includes the phone website. If you [run from source](/quickstart#run-from-source) and want to use a phone browser, run `moon run web:build` before starting desktop or [start web first](/desktop-and-web). The native apps include their own screens and can connect without this step.
+
+<details>
+<summary>Start a private connection with Tailscale Serve on Windows</summary>
+
+Connect both devices to the same Tailscale network. Check the computer’s name before enabling [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates). That name appears in public certificate logs.
+
+Finish active work, quit Tuki and stop any separate Tuki server. With ports `8443` and `39141` free, start [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) in PowerShell. Avoid Funnel, which makes a service public.
+
+```powershell
+tailscale serve --https=8443 http://127.0.0.1:39141
+```
+
+Leave Serve running. In another PowerShell window, run these lines. Paste the HTTPS address Serve printed, including `:8443` and omitting any path or trailing slash.
+
+```powershell
+$env:TUKI_REMOTE_PORT = "39141"
+$env:TUKI_REMOTE_ORIGIN = Read-Host "Private HTTPS address"
+```
+
+In that same window, run `& (Read-Host "Full path to Tuki.exe")` and enter the installed app’s path without quotes. If you [run from source](/quickstart#run-from-source), use these commands in the Tuki folder instead.
+
+```powershell
+moon run web:build
+moon run desktop:start
+```
+
+Check the address under **Phone access**. If it still says **Off**, check which window [started the server](/desktop-and-web).
+
+</details>
+
+## Pair your phone
+
+**Pair only devices you trust.** A paired phone can read conversations and send prompts or approve actions that run commands on your computer.
+
+1. On desktop, choose **Pair a phone**. With the CLI, use `tuki pair`. Keep the code and link private. Only the latest code works, once, for five minutes.
+2. Scan with your camera to open the browser, or tap **Scan QR code** in the native app. If scanning fails, choose **Copy private link** on desktop or copy the link from the host terminal. Paste it into **Private pairing link** in the app or on the private HTTPS site.
+3. Check that the address matches your computer. Enter a recognizable **Device name** and tap **Pair device**. Your chat opens.
+4. On desktop, choose **Refresh devices** and check the name. With the CLI, use `tuki devices list`.
+
+<GuideShot src="/images/phone-pairing.png" width={748} height={852} alt="The phone app shows the computer’s address below Device name so you can check it before tapping Pair device." />
+
+Browser access lasts up to 30 days. Add the private HTTPS site to your home screen to install the web app. It may need its own pairing. Use a fresh link if prompted.
+
+The native iOS and Android apps are available as local builds only. They use protected storage. If strong biometrics are available when you pair, you’ll need a fingerprint or face scan when opening or returning to the app.
+
+## Continue a chat
+
+Tap **Threads** at the top left and choose the conversation you started on your computer. Your draft syncs both ways.
+
+<GuideShot src="/images/phone-chat.png" width={780} height={920} alt="The Trail map chat on a phone, with Threads on the left, Changes and Thread options on the right, and the message box below the reply." />
+
+- **Review a change.** In a Git project, open **Changes** and tap a file under **Changes** or **Staged** to read the diff. [Comment on changed lines](/guides/files-and-git#comment-on-changed-lines) to add feedback to your draft. Use your computer for untracked file contents, commits, terminals, browser tabs and agent settings.
+- **Answer a request.** Open a thread marked **Needs attention** and [check the file or command](/agents/permissions#review-an-action). Choose **Allow once** or **Deny** if available. If the connection drops as you reload the page, the phone browser tries once more. Check that the request is still pending before you answer. Review uncertain delivery on your computer.
+- **Send a follow-up.** Type a message, [attach a copy](/guides/attachments#attach-a-copy), edit the [queue](/guides/queue) or tap **Stop**. If you [pinned phrases](/guides/messages#pin-phrases-you-use-often) on your computer, tap one above the message box. With an empty draft it can send immediately. If you already have text or an attachment, it goes into the draft for review.
+- **Start a chat.** Choose **New thread** for **No Project** or **New thread in project** for an existing project.
+- **Switch projects before sending.** Tap the project name or **What’s on your mind?** in the center and choose another project or **No Project**. Your draft and attachments stay in the original thread.
+- **Find a project.** In **Threads**, search for its display name or folder name. To [change the name or icon](/guides/settings#change-a-projects-display-name-and-icon), use **Settings → Projects** on desktop or in the local web app.
+- **Find an older message.** Tuki loads the latest 100 entries first. Tap **Load earlier messages** for more. In **Thread options**, **Find in thread** and **Share conversation** download the entire conversation. Check for private details before sharing.
+
+<GuideShot src="/images/phone-diff.png" width={780} height={580} alt="The diff for routes.txt marks Park with a minus sign and Garden with a plus sign." caption="Check Viewed after reading the diff. Review progress stays on your phone." />
+
+Notifications are off by default. With a configured native app and relay, you can allow alerts when a thread needs input or a turn finishes. Tapping an alert opens the thread without approving anything.
+
+## Find pending requests
+
+Tap **Threads → Inbox** to see which threads need your attention across projects. Tap a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Scheduling a retry or dismissing the limit removes the row if nothing else needs an answer.
+
+<GuideShot src="/images/phone-inbox.png" width={640} height={472} alt="The phone inbox lists two threads waiting for an answer and the project for each." />
+
+Tap **Inbox** again to see all threads. Look for a pin beside pinned threads and the **Snoozed** and **Settled** sections below active work. [Change these settings on desktop or web](/guides/threads#set-a-thread-aside). A new request brings the thread back to the top.
+
+If [Home](/guides/threads#see-every-project-in-home) is on, tap **Threads → Home** to see requests, running threads and recent work together or to start a prompt in a project. **Customize Home** is available on the computer you paired with. If you switch to a linked computer, you see its saved layout.
+
+<GuideShot src="/images/phone-home.png" width={640} height={1488} alt="Home on a phone shows a prompt box for the trails project above requests, a running thread and recent work." />
+
+## Apple Watch and Wear OS
+
+**In development.** Install matching local builds of Tuki on your computer, phone and watch. Pair your Apple Watch with your iPhone or your Wear OS watch with your Android phone.
+
+In the phone app, open a chat and turn on **Thread options → Watch and widgets**. You can now leave the phone locked in your pocket. Keep it on and connected to the same private network as your computer. After restarting the phone, unlock it once before using the watch.
+
+**Anyone who can open Tuki on your unlocked watch can read conversations, send messages and approve commands.** To work while the phone is locked, Tuki keeps a copy of the pairing that doesn’t need your face or fingerprint. Turn off **Watch and widgets** to delete that copy.
+
+<GuideShot src="/images/phone-watch-access.png" width={780} height={880} alt="Thread options on a phone with Watch and widgets turned on. The text below says that the watch works while the phone is locked." />
+
+Tuki shows up to 20 conversations. The ones marked **Needs you** come first, then the ones still working. Side chats appear only when they need you. Tap one to read the latest answer. Scroll up for earlier messages. As on your phone, opening a conversation marks it as read.
+
+<GuideShot src="/images/phone-watch.png" width={1320} height={440} alt="Three Wear OS screens. Prepare release 2.4.0 is marked Needs you, the full release check command is above Allow once, and the finished answer is above Reply." caption="Open the conversation that needs you, read the whole command and allow it. The answer appears on your watch." />
+
+- **Reply.** Tap **Reply**, then dictate or type your message. Check the text. Tap **Send** or **Change**. Your message stays on screen until the answer arrives. Tap **Stop** to interrupt the agent. Your unsent draft and attachments on other devices stay in place.
+- **Approve or deny.** Read the whole command, then tap **Allow once** or **Deny**. The watch can’t approve future commands. If the command is missing, your computer runs an older version of Tuki or the request is too long or complex to show in full, review it on your phone or computer. You can still deny it on the watch.
+- **Answer a question.** Tap an answer or dictate one. **Decline** sends no answer. If someone answers on another device while you dictate, your words won’t go to the next question.
+- **Start a conversation.** Tap **New**, or **+** on Apple Watch. Choose a project or **No project** and say your first message. If a project doesn’t fit in the list, start the conversation on your phone.
+- **Listen.** Tap **Listen** below the answer. **Stop listening** silences it.
+- **Continue on your phone.** Tap **Open on phone** or **Open on iPhone**, then unlock Tuki on your phone within 10 minutes. Do this to choose how to [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). A reply from the watch replaces the retry or scheduled resume.
+
+If the agent changes while you write, review the conversation and start a new reply. The watch won’t forward your old reply to the new agent.
+
+If the connection drops, the watch says so and reconnects on its own. Tuki never sends a message twice. If you see **No confirmation**, check the conversation before you send again. The watch shows up to six recent messages, including queued messages, and shortens long text. Read the full conversation on your phone.
+
+Your watch can mirror configured phone notifications if your system allows it.
+
+Add a Tuki widget on your phone or a complication on your watch face to see how many conversations are working or waiting. Wear OS also has a tile. On supported iPhones, a Live Activity can show running work. **Finished** counts threads whose latest turn finished successfully since Tuki started on your computer. Counts update while you use Tuki on your phone or watch and expire after a minute. The system controls when these displays refresh.
+
+## Listen on your phone
+
+In the native app, open **Thread options** and tap **Read latest reply** or **Read activity summary**. Tap **Stop reading** to interrupt. You can use your keyboard’s dictation button to compose a reply. Check the text before sending. These controls work with watch sharing turned off.
+
+## Disconnect a device
+
+With the CLI, run `tuki devices list` and then `tuki devices revoke DEVICE_ID` with the ID of the device you want to disconnect.
+
+On desktop, open **Settings → Phone access → Refresh devices**. Choose **Revoke → Confirm revoke** beside the device. You can review and revoke saved devices even when **Phone access** is **Off**. A revoked device must pair again to reconnect. Revoke each pairing for a lost phone.
+
+<GuideShot src="/images/phone-access.png" width={720} height={566} alt="Desktop Phone access settings with a Revoke button beside the paired device named Workshop phone." />
+
+On a connected phone, choose **Thread options → Disconnect this device → Disconnect**. This also deletes the private [sketches](/guides/attachments#draw-a-sketch) for that pairing, including sketches on linked computers. If you’re locked out, **Forget this host** clears the local pairing and all sketches on the phone. Revoke it on the host too.
+
+A connected phone deletes its sketches when it receives a revocation. If the browser was closed, the old sketches may remain in browser storage. Pairing again starts with blank sketches. Clear the site’s data on the device to remove any remaining copies.
+
+To turn off phone access in the example above, press **Ctrl+C** in the Serve window. Choose **Quit** from Tuki’s tray icon and restart without the [phone settings](/reference/configuration#launch-settings). Existing pairings stay saved.

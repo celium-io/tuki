@@ -1,0 +1,12 @@
+{
+  "name": "@tuki/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "TypeScript types generated from the tuki-protocol crate. Do not edit bindings/ by hand.",
+  "type": "module",
+  "exports": {
+    ".": "./bindings/protocol.ts",
+    "./constants": "./bindings/constants.ts"
+  }
+}

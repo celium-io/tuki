@@ -1,0 +1,129 @@
+.dialog.board-sharing {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100% - 28px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--raised);
+  box-shadow: 0 8px 24px #0003;
+  padding: 16px;
+}
+.board-sharing p {
+  color: var(--muted);
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.board-sharing fieldset,
+.board-sharing label {
+  border: 0;
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.board-sharing fieldset {
+  margin-top: 12px;
+}
+.board-sharing label {
+  font-weight: 550;
+  gap: 6px;
+}
+.board-sharing select {
+  max-width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+.board-access {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.board-access > div {
+  min-width: 110px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.board-access p {
+  font-size: 11px;
+}
+@media (max-width: 680px) {
+  .board-sharing :is(button, select) {
+    min-height: 44px;
+  }
+  .board-sharing select {
+    font-size: 16px;
+  }
+  .whiteboard > header button {
+    padding: 0 7px;
+  }
+}
+.dialog.whiteboard {
+  display: flex;
+  flex-direction: column;
+  inset: 24px;
+  width: auto;
+  transform: none;
+  padding: 0;
+  overflow: hidden;
+}
+.whiteboard > header {
+  gap: 8px;
+  padding: 10px 12px 10px var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+.whiteboard > header > div:first-child {
+  min-width: 0;
+}
+.whiteboard header p {
+  margin: 0;
+  font-size: 12px;
+}
+.whiteboard-notice {
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+.whiteboard-opening {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+}
+@media (max-width: 680px) {
+  .dialog.whiteboard {
+    inset: 0;
+    border: 0;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+  .whiteboard > header {
+    gap: 4px;
+    padding: 6px 8px;
+    flex-wrap: wrap;
+  }
+  .whiteboard > header > div:first-child {
+    flex-basis: 100%;
+  }
+  .whiteboard > header .spacer {
+    display: none;
+  }
+  .whiteboard > header button {
+    min-height: var(--touch);
+  }
+  .whiteboard > header .primary-btn {
+    margin-left: auto;
+  }
+}

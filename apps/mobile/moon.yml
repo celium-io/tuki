@@ -1,0 +1,91 @@
+language: typescript
+layer: application
+dependsOn: [client, protocol]
+fileGroups:
+  sources:
+    - "*.{ts,css,html}"
+    - "package.json"
+    - "tsconfig.json"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+    - "/tsconfig.base.json"
+  shared:
+    - "/libs/client/src/**/*"
+    - "!/libs/client/**/*.test.ts"
+    - "/libs/client/package.json"
+    - "/libs/client/tsconfig.json"
+    - "/libs/protocol/package.json"
+    - "/libs/protocol/bindings/**/*"
+  native:
+    - "android/**/*"
+    - "ios/**/*"
+tasks:
+  background:
+    command: vite build --config vite.background.config.ts
+    deps: [protocol:gen]
+    inputs: ["@group(sources)", "!*.test.ts", "@group(shared)"]
+    outputs: [public]
+  build:
+    command: vite build
+    deps: ["mobile:background"]
+    inputs: ["@group(sources)", "!*.test.ts", "@group(shared)", "$NODE_ENV", "$TUKI_MOBILE_PUSH"]
+    outputs: [dist]
+  typecheck:
+    command: tsc --noEmit
+    deps: [protocol:gen]
+    inputs:
+      - "@group(sources)"
+      - "tests/**/*.ts"
+      - "@group(shared)"
+      - "/libs/testing/package.json"
+      - "/libs/testing/phone-host.ts"
+      - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+      - "/libs/testing/paths.ts"
+      - "/libs/testing/server-environment.ts"
+  lint:
+    command: oxlint --deny-warnings .
+    inputs: ["@group(sources)", "tests/**/*.ts", "/.gitignore"]
+  format:
+    command: prettier --check *.ts *.css index.html tsconfig.json tests
+    inputs: ["@group(sources)", "tests/**/*.ts", ".prettierrc.json", "/.gitignore"]
+  test:
+    command: node --test *.test.ts tests/*.test.ts
+    inputs: ["@group(sources)", "tests/*.test.ts", "@group(native)", "/libs/client/package.json", "/libs/client/src/phone/phoneLink.ts", "/libs/client/src/model/**/*", "/libs/client/src/platform/{agentRegistry,session}.ts", "/libs/protocol/bindings/**/*"]
+    options:
+      cache: false
+  integration:
+    command: node --test tests/integration/*.test.ts
+    deps: ["server:build"]
+    inputs:
+      - "tests/integration/*.test.ts"
+      - "watch.ts"
+      - "/libs/client/src/model/**/*"
+      - "/libs/client/src/platform/{agentRegistry,session}.ts"
+      - "/libs/protocol/bindings/**/*"
+      - "/libs/client/package.json"
+      - "/apps/server/src/runtime/viewers/phones/devices.rs"
+      - "/apps/server/tests/*.ts"
+      - "/libs/testing/package.json"
+      - "/libs/testing/phone-host.ts"
+      - "/libs/testing/paths.ts"
+      - "/libs/testing/peers/agent.ts"
+      - "/libs/testing/peers/github.ts"
+      - "/libs/testing/server-environment.ts"
+      - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+    options:
+      cache: false
+  android:
+    command: node native.ts android
+    deps: ["~:build"]
+    inputs: ["@group(sources)", "@group(native)", "$ANDROID_HOME", "$JAVA_HOME", "$TUKI_MOBILE_PUSH"]
+    options:
+      runInCI: false
+      cache: false
+  ios:
+    command: node native.ts ios
+    deps: ["~:build"]
+    inputs: ["@group(sources)", "@group(native)", "$DEVELOPER_DIR", "$TUKI_MOBILE_PUSH"]
+    options:
+      runInCI: false
+      cache: false

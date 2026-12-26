@@ -1,0 +1,172 @@
+import { Folder } from "lucide-react";
+import { useState } from "react";
+import type { ProjectFolder } from "@tuki/protocol";
+import { primaryRoot, useChats } from "../chat/state";
+import { usePreferences } from "./store";
+import { useHost } from "../host/host";
+
+const icons = [
+  ["", "Default folder"],
+  ["🚀", "Rocket"],
+  ["🌱", "Seedling"],
+  ["💡", "Light bulb"],
+  ["🎨", "Palette"],
+  ["🛠️", "Tools"],
+  ["📚", "Books"],
+  ["🌐", "Globe"],
+  ["🎮", "Game controller"],
+  ["🏠", "House"],
+  ["⭐", "Star"],
+  ["🦜", "Parrot"],
+] as const;
+
+type Project = ProjectFolder & { id: string };
+
+export function ProjectSettings() {
+  const folders = useChats((s) => s.projectFolders);
+  const active = useChats((s) => s.threads[s.selected]?.workspace);
+  const [selected, setSelected] = useState<string>();
+  const projects = folders?.filter((f): f is Project => f.primary && f.id !== null) ?? [];
+  const root = primaryRoot(folders, active ?? "");
+  const project =
+    projects.find((p) => p.id === selected) ?? projects.find((p) => p.root === root) ?? projects[0];
+  return (
+    <section className="prefs-section" aria-labelledby="projects-heading">
+      <h2 id="projects-heading">Projects</h2>
+      {project ? (
+        <ProjectDisplay
+          key={project.id}
+          project={project}
+          projects={projects}
+          select={setSelected}
+        />
+      ) : (
+        <p>Open a project to customize its name and icon.</p>
+      )}
+    </section>
+  );
+}
+
+function ProjectDisplay({
+  project,
+  projects,
+  select,
+}: {
+  project: Project;
+  projects: Project[];
+  select: (id: string) => void;
+}) {
+  const host = useHost();
+  const titles = usePreferences((s) => s.projectTitles);
+  const savedTitle = titles[project.root] ?? "";
+  const savedIcon = usePreferences((s) => s.projectIcons[project.root] ?? "");
+  const offline = useChats((s) => s.disconnected);
+  const [name, setName] = useState<string>();
+  const [icon, setIcon] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const title = (name ?? savedTitle).trim();
+  const chosen = icon ?? savedIcon;
+  const changed = title !== savedTitle || chosen !== savedIcon;
+  const choices =
+    savedIcon && !icons.some(([value]) => value === savedIcon)
+      ? [...icons, [savedIcon, "Saved icon " + savedIcon] as const]
+      : icons;
+  function cancel() {
+    setName(undefined);
+    setIcon(undefined);
+    setError("");
+  }
+  async function save() {
+    if (!changed || saving || offline) return;
+    setSaving(true);
+    setError("");
+    try {
+      await host.platform.remote.request({
+        type: "setProjectDisplay",
+        projectId: project.id,
+        ...(title !== savedTitle && { title: title || null }),
+        ...(chosen !== savedIcon && { icon: chosen || null }),
+      });
+      cancel();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the project.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form
+      className="project-display"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <div className="prefs-field">
+        <label htmlFor="display-project">Project</label>
+        <select
+          id="display-project"
+          value={project.id}
+          title={project.root}
+          disabled={saving || changed}
+          onChange={(event) => select(event.target.value)}
+        >
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {titles[p.root] ?? p.name} — {p.root}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="prefs-field">
+        <label htmlFor="project-name">Display name</label>
+        <input
+          id="project-name"
+          dir="auto"
+          value={name ?? savedTitle}
+          placeholder={project.name}
+          disabled={saving}
+          onChange={({ target }) => setName(target.value === savedTitle ? undefined : target.value)}
+          onBlur={() => {
+            if (title === savedTitle) setName(undefined);
+          }}
+        />
+      </div>
+      <div className="prefs-field">
+        <span id="project-icon-label">Project icon</span>
+        <div
+          className="prefs-choice project-icons"
+          role="radiogroup"
+          aria-labelledby="project-icon-label"
+        >
+          {choices.map(([value, label]) => (
+            <label key={value} title={label}>
+              <input
+                type="radio"
+                name="project-icon"
+                aria-label={label}
+                value={value}
+                checked={chosen === value}
+                disabled={saving}
+                onChange={() => setIcon(value === savedIcon ? undefined : value)}
+              />
+              {value ? <span aria-hidden="true">{value}</span> : <Folder />}
+            </label>
+          ))}
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        {changed && (
+          <button className="soft-btn" type="button" disabled={saving} onClick={cancel}>
+            Cancel
+          </button>
+        )}
+        <button className="primary-btn" disabled={saving || offline || !changed}>
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+      </div>
+    </form>
+  );
+}

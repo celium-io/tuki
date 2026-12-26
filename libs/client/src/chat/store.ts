@@ -1,0 +1,556 @@
+import type { Thread } from "../model/model";
+import type { Conversation } from "../model/state";
+import type { Provider } from "../platform/session";
+import type {
+  MessageMatch,
+  DraftFile,
+  DraftInsertion,
+  PromptImage,
+  ThreadAction,
+} from "@tuki/protocol";
+import { moveFile } from "./promptText";
+import { perHost, reportTo, useHost, type Host } from "../host/host";
+export { useChats } from "./state";
+export { anchorFor, busy, isCodex, type Conversation } from "../model/state";
+export const setupTarget = (thread: Thread) => ({
+  provider: thread.provider,
+  workspace: thread.workspace,
+  revision: thread.setupRevision,
+});
+type ListedSession = { listingId: string; sessionId: string };
+
+function selectionReady(host: Host, thread: string, signal: AbortSignal) {
+  const previous = host.chats.getState().selected;
+  return new Promise<void>((resolve, reject) => {
+    const check = () => {
+      const state = host.chats.getState();
+      // A subsequent operation such as New thread can replace the requested
+      // selection in a single update. Never wait for an intermediate view.
+      if (
+        !signal.aborted &&
+        !state.disconnected &&
+        state.selected === previous &&
+        previous !== thread &&
+        state.threads[thread]
+      )
+        return;
+      stop();
+      signal.removeEventListener("abort", check);
+      if (!signal.aborted && (state.disconnected || !state.threads[thread]))
+        reject(new Error("Thread unavailable"));
+      else resolve();
+    };
+    const stop = host.chats.subscribe(check);
+    signal.addEventListener("abort", check);
+    check();
+  });
+}
+
+/** Everything a viewer can do with the conversations of one host. */
+export const chatActions = perHost((host: Host) => {
+  const { report } = host;
+  let waiting: AbortController | undefined;
+  type Navigation = (threadId?: string, created?: Promise<string>) => void;
+  const navigation = new Set<Navigation>();
+  function onNavigate(listener: Navigation) {
+    navigation.add(listener);
+    return () => {
+      navigation.delete(listener);
+    };
+  }
+  function navigating(threadId?: string, created?: Promise<string>) {
+    waiting?.abort();
+    for (const listener of navigation) listener(threadId, created);
+  }
+  function loadHistory(threadId: string, before: number, all = false) {
+    return host.platform.remote.request({ type: "loadHistory", threadId, before, all });
+  }
+
+  // Sharing and search must never operate on a truncated transcript.
+  // A command acknowledgement and the resulting view can arrive in either order.
+  function withHistory(threadId: string, run: (chat: Conversation) => void) {
+    const { selected, chats } = host.chats.getState();
+    const current = chats[threadId];
+    if (!current) return;
+    if (!current.historyStart) return run(current);
+    void loadHistory(threadId, current.historyStart, true)
+      .then(() => {
+        const unsubscribe = host.chats.subscribe(check);
+        function check() {
+          const state = host.chats.getState();
+          const chat =
+            state.selected === selected && !state.disconnected ? state.chats[threadId] : undefined;
+          if (chat?.historyStart) return;
+          unsubscribe();
+          if (chat) run(chat);
+        }
+        check();
+      })
+      .catch(report);
+  }
+  async function addProject(root: string) {
+    navigating();
+    await host.platform.remote.request({ type: "addRoot", root });
+  }
+  // The web dialog owns its validation errors. A native picker reports to this host.
+  async function chooseProject(choose: () => Promise<string | undefined>) {
+    const previous = host.chats.getState().folderError;
+    try {
+      const root = await choose();
+      if (!root) return;
+      await addProject(root);
+      if (previous && host.chats.getState().folderError === previous) reportTo(host);
+    } catch (error) {
+      report(error, Symbol("open project"));
+    }
+  }
+  function requestAction(target: string | Thread, action: ThreadAction) {
+    // A send or delayed file read belongs to the agent shown when it began.
+    const threadId = typeof target === "string" ? target : target.id;
+    const thread = typeof target === "string" ? host.chats.getState().threads[target] : target;
+    return host.platform.remote.request({
+      type: "thread",
+      threadId,
+      action,
+      handoffPosition: thread?.handoffPosition,
+    });
+  }
+  function action(target: string | Thread, command: ThreadAction) {
+    if (
+      command.type === "forkThread" ||
+      command.type === "returnToParent" ||
+      command.type === "importSession"
+    )
+      navigating();
+    return requestAction(target, command).catch(report);
+  }
+  // Pending reads follow edits in this viewer only. A replacement by another
+  // viewer must fail the original draft check when the file finishes reading.
+  const pendingPastes = new Set<{ id: string; insertion: DraftInsertion }>();
+  function pendingPaste({ id, draft }: Thread, at: number, before?: string) {
+    const paste = { id, insertion: { draft, at, before } };
+    pendingPastes.add(paste);
+    return { insertion: paste.insertion, release: () => pendingPastes.delete(paste) };
+  }
+
+  function setDraft(
+    id: string,
+    draft: string,
+    files?: DraftFile[],
+    edit?: { caret: number; start?: number },
+  ) {
+    const { threads, chats } = host.chats.getState();
+    const thread = threads[id];
+    if (!thread || (thread.draft === draft && !files)) return;
+    const draftFiles =
+      files ??
+      thread.draftFiles?.map(({ id, at }) => ({
+        id,
+        at: moveFile(thread.draft, draft, at),
+      }));
+    for (const paste of pendingPastes) {
+      const { insertion } = paste;
+      if (paste.id !== id || thread.draft !== insertion.draft) continue;
+      insertion.at = moveFile(thread.draft, draft, insertion.at, edit);
+      insertion.draft = draft;
+      if (!draftFiles?.some((file) => file.id === insertion.before && file.at === insertion.at))
+        insertion.before = undefined;
+    }
+    const chat = chats[id];
+    // Enter can follow an edit before its debounced write reaches the server.
+    host.chats.setState({
+      threads: { ...threads, [id]: { ...thread, draft, draftFiles } },
+      chats: chat?.suggestedDraftId
+        ? { ...chats, [id]: { ...chat, suggestedDraftId: undefined } }
+        : chats,
+    });
+    if (draftFiles?.length) host.platform.remote.setDraft(id, draft, draftFiles);
+    else host.platform.remote.setDraft(id, draft);
+  }
+  const setOrganization = (thread: Thread, state: import("@tuki/protocol").ThreadOrganization) =>
+    action(thread, { type: "setOrganization", state, revision: thread.organizationRevision ?? "" });
+  const setPinned = (id: string, pinned: boolean) => action(id, { type: "pin", pinned });
+  const setSetup = (thread: Thread, setup: Thread["setup"]) =>
+    host.platform.remote.request({
+      type: "thread",
+      threadId: thread.id,
+      handoffPosition: thread.handoffPosition,
+      action: setup
+        ? { type: "setSetup", target: setupTarget(thread), setup }
+        : { type: "clearSetup", target: setupTarget(thread) },
+    });
+  function newScratch(provider: string | null = null) {
+    void draftThread(undefined, "", provider).catch(report);
+  }
+  function newThread(
+    workspace: string,
+    provider: string | null = null,
+    draft = "",
+    parentId?: string,
+  ) {
+    void draftThread(workspace, draft, provider, parentId).catch(report);
+  }
+  // The prompt opens as a draft. Only Send in the new conversation starts an agent.
+  function draftThread(
+    root: string | undefined,
+    draft: string,
+    provider: string | null = null,
+    parentId: string | null = null,
+  ) {
+    const created = host.platform.remote.request<string>(
+      root === undefined
+        ? { type: "newScratch", provider, draft }
+        : { type: "newThread", root, provider, draft, parentId },
+    );
+    navigating(undefined, created);
+    return created;
+  }
+  function draftIssue(draft: import("@tuki/protocol").GithubIssueDraft) {
+    const created = host.platform.remote.request<string>({ type: "draftIssue", draft });
+    navigating(undefined, created);
+    return created;
+  }
+  function continueThread(parent: Thread, provider = parent.provider) {
+    navigating();
+    void host.platform.remote
+      .request({
+        type: "continueThread",
+        parentId: parent.id,
+        provider,
+        handoffPosition: parent.handoffPosition,
+      })
+      .catch(report);
+  }
+  function newSideChat(
+    parentId: string,
+    handoffPosition: number | undefined,
+    draft: string,
+    command: string | null,
+  ) {
+    return host.platform.remote.request<string>({
+      type: "newSideChat",
+      parentId,
+      handoffPosition,
+      draft,
+      command,
+    });
+  }
+  function watchThread(threadId: string | null) {
+    return host.platform.remote.request({ type: "watchThread", threadId }).catch(report);
+  }
+  function closeSideChat(threadId: string) {
+    return host.platform.remote.request({ type: "closeSideChat", threadId }).catch(report);
+  }
+  function subthread(parent: Thread, draft = "") {
+    newThread(parent.workspace, parent.provider, draft, parent.id);
+  }
+  function forkThread(parent: Thread, cursorId?: string) {
+    void action(parent, { type: "forkThread", cursorId: cursorId ?? null });
+  }
+  // The sidebar, search and host switcher share one viewer. An acknowledgement
+  // alone cannot tell another caller whether its cached selection is current.
+  let pendingSelection: Promise<void> | undefined;
+  const canSwitchHosts = () => !!(host.id || host.chats.getState().hosts?.linked.size);
+  function requestSelection(id: string, onSelected?: () => void) {
+    // Send in click order. Queueing behind a snapshot can put an old click
+    // after a later New thread command. Only the latest wait is still useful.
+    navigating(id);
+    const request = requestAction(id, { type: "selectThread" });
+    if (!canSwitchHosts()) return request;
+    const controller = new AbortController();
+    waiting = controller;
+    const selection = request
+      .then(async () => {
+        if (controller.signal.aborted) return;
+        await selectionReady(host, id, controller.signal);
+        if (!controller.signal.aborted && host.chats.getState().selected === id) onSelected?.();
+      })
+      .finally(() => {
+        if (pendingSelection === selection) {
+          pendingSelection = undefined;
+          waiting = undefined;
+        }
+      });
+    pendingSelection = selection;
+    return selection;
+  }
+  const selectThread = (id: string) => requestSelection(id).catch(report);
+
+  // On a switchable viewer the cached thread can lag behind a previous tap.
+  function revealThread(id: string) {
+    if (canSwitchHosts() || host.chats.getState().selected !== id) void selectThread(id);
+  }
+
+  function selectMessage(
+    { threadId, position, excerpt }: MessageMatch,
+    jump: (target: { threadId: string; position: number }) => void,
+  ) {
+    const { selected } = host.chats.getState();
+    function showMatch() {
+      // A rewind can reuse a position. Never jump to a replacement tool or unrelated text.
+      const entry = host.chats
+        .getState()
+        .chats[threadId]?.entries.find((item) => item.position === position);
+      if (
+        !entry ||
+        (entry.type !== "user" && entry.type !== "agent") ||
+        !entry.text.includes(excerpt)
+      ) {
+        report("This message changed. Search again.");
+        return;
+      }
+      jump({ threadId, position });
+    }
+    if (canSwitchHosts()) return requestSelection(threadId, showMatch).catch(report);
+    if (selected === threadId) return showMatch();
+    // A selection snapshot can arrive on either side of the acknowledgement.
+    const unsubscribe = host.chats.subscribe((state) => {
+      if (state.selected === selected && !state.disconnected) return;
+      unsubscribe();
+      if (!state.disconnected && state.selected === threadId) showMatch();
+    });
+    return requestSelection(threadId).catch((error: unknown) => {
+      unsubscribe();
+      report(error);
+    });
+  }
+
+  const setArchived = (id: string, archived: boolean) =>
+    action(id, { type: "setArchived", archived });
+  const deleteThread = (id: string) => action(id, { type: "deleteThread" });
+  const returnToParent = (id: string, childId: string) =>
+    action(id, { type: "returnToParent", childId });
+  function messageLinks(id: string, text: string, offsets: number[] = []) {
+    const thread = host.chats.getState().threads[id];
+    if (!thread) return [];
+    const links: string[] = [];
+    let offset = 0;
+    for (const end of [...offsets, text.length]) {
+      const segment = text.slice(offset, end);
+      for (const match of segment.matchAll(/(?:^|\s)@("(?:[^"\\]|\\.)*")/g)) {
+        try {
+          const start = offset + match.index + match[0].indexOf("@");
+          if (
+            text
+              .slice(text.lastIndexOf("\n", start) + 1, start)
+              .trimStart()
+              .startsWith(">")
+          )
+            continue;
+          const path: string = JSON.parse(match[1]!);
+          if (path.split(/[\\/]/).some((p) => p === ".." || p.includes(":"))) continue;
+          const url = new URL("file:///");
+          url.pathname = (thread.workspace + "/" + path)
+            .replaceAll("\\", "/")
+            .replaceAll("%", "%25");
+          links.push(url.href);
+        } catch {
+          /* Leave incomplete references as ordinary prompt text. */
+        }
+      }
+      offset = end;
+    }
+    return links;
+  }
+  function submit(
+    thread: Thread,
+    text: string,
+    attachmentIds: string[] = [],
+    suggestedDraftId?: string,
+    emptyDraft?: true,
+  ) {
+    return action(thread, {
+      type: "submit",
+      emptyDraft,
+      expectedProvider: thread.provider,
+      nextModel: host.chats.getState().chats[thread.id]?.nextModel,
+      text,
+      suggestedDraftId,
+      draftFiles: thread.draftFiles,
+      links: messageLinks(
+        thread.id,
+        text,
+        thread.draftFiles?.map((file) => file.at),
+      ),
+      attachmentIds,
+    });
+  }
+  const chooseSuggestion = (thread: Thread, id: string) =>
+    action(thread, { type: "useSuggestion", id });
+  const attachImages = (thread: Thread, images: PromptImage[], insertion?: DraftInsertion) =>
+    requestAction(thread, {
+      type: "attachImages",
+      expectedProvider: thread.provider,
+      images,
+      insertion,
+    }).then(
+      () => true,
+      (error: unknown) => {
+        report(error);
+        return false;
+      },
+    );
+  const removeImage = (threadId: string, id: string) =>
+    action(threadId, { type: "removeImage", id });
+  const steer = (thread: Thread, turnId: string, text: string) =>
+    requestAction(thread, { type: "steer", turnId, text });
+  const rewindThread = (thread: Thread, cursorId: string) =>
+    action(thread, { type: "rewindThread", cursorId });
+  const listSessions = (threadId: string, cursor: string | null = null, listingId?: string) =>
+    action(threadId, { type: "listSessions", cursor, listingId });
+  const importSession = (thread: Thread, target: ListedSession) =>
+    action(thread, { type: "importSession", ...target });
+  const archiveSession = (thread: Thread, target: ListedSession, archived: boolean) =>
+    action(thread, { type: "archiveSession", ...target, archived });
+  const inspectSession = (thread: Thread, target: ListedSession) =>
+    action(thread, { type: "inspectSession", ...target });
+  const deleteSession = (thread: Thread, target: ListedSession) =>
+    action(thread, { type: "deleteSession", ...target });
+  const closeListing = (thread: Thread, listingId: string) =>
+    action(thread, { type: "closeListing", listingId });
+  const renameThread = (threadId: string, title: string) =>
+    action(threadId, { type: "renameThread", title });
+  const disconnect = (threadId: string) => action(threadId, { type: "disconnect" });
+  const setBrowserAccess = (threadId: string, enabled: boolean) =>
+    action(threadId, { type: "setBrowserAccess", enabled });
+  function setWorkspaceTools(threadId: string, revision: string, enabled: boolean) {
+    void host.platform.remote
+      .request({ type: "setWorkspaceTools", threadId, revision, enabled })
+      .catch(report);
+  }
+  const selectModel = (
+    thread: Thread,
+    provider: Provider,
+    model: string | null,
+    handoff: boolean,
+  ) => action(thread, { type: "selectModel", from: thread.provider, provider, model, handoff });
+  const setNextModel = (thread: Thread, model: string, effort?: string) =>
+    requestAction(thread, {
+      type: "setNextModel",
+      provider: thread.provider,
+      sessionId: thread.sessionId ?? "",
+      selection: { model, effort },
+    });
+  const setOption = (threadId: string, configId: string, value: string) =>
+    action(threadId, { type: "setOption", configId, value });
+  const confirmApproval = (thread: Thread, value: string, revision: string) =>
+    action(thread, { type: "confirmApproval", value, revision });
+  const cancelWork = (threadId: string, owner: string, kind: string, id: string) =>
+    action(threadId, { type: "cancelWork", owner, kind, id });
+  const cancelChild = (threadId: string, sessionId: string) =>
+    action(threadId, { type: "cancelChild", sessionId });
+  const answer = (
+    threadId: string,
+    requestId: string,
+    answer: string,
+    content: string | null = null,
+  ) => action(threadId, { type: "answer", requestId, action: answer, content });
+  const respond = (threadId: string, requestId: string, optionId: string | null) =>
+    action(threadId, { type: "respond", requestId, optionId });
+  const stop = (threadId: string) => action(threadId, { type: "stop" });
+  const continueTask = (thread: Thread, taskId: string, message: string) =>
+    action(thread, { type: "continueTask", provider: thread.provider, taskId, message });
+  const resumeInterrupted = (threadId: string, resumeId: string) =>
+    action(threadId, { type: "resumeInterrupted", resumeId });
+  function resolveQuota(
+    thread: Thread,
+    type: "scheduleQuotaResume" | "cancelQuotaResume" | "resumeQuota" | "dismissQuota",
+  ) {
+    if (thread.quotaPause) return action(thread, { type, ticket: thread.quotaPause.id });
+  }
+  const retryPrompt = (threadId: string, ticket: string) =>
+    action(threadId, { type: "retryPrompt", ticket });
+  const dismissPrompt = (threadId: string, ticket: string) =>
+    action(threadId, { type: "dismissPrompt", ticket });
+  const resumeQueue = (threadId: string) => action(threadId, { type: "resumeQueue" });
+  const connect = (threadId: string) =>
+    requestAction(threadId, { type: "connect" }).catch((error) => {
+      // Typing starts the agent. Its viewer may leave before the request arrives.
+      if (host.chats.getState().chats[threadId]) report(error);
+    });
+  function manageProviders(
+    thread: Thread,
+    operation: "list" | "set" | "disable",
+    data: string | null = null,
+    revision?: string,
+  ) {
+    if (!thread.sessionId) return;
+    return action(thread, {
+      type: "manageProviders",
+      provider: thread.provider,
+      sessionId: thread.sessionId,
+      revision,
+      action: operation,
+      data,
+    });
+  }
+
+  return {
+    loadHistory,
+    withHistory,
+    addProject,
+    chooseProject,
+    pendingPaste,
+    setDraft,
+    setOrganization,
+    setPinned,
+    setSetup,
+    newScratch,
+    newThread,
+    draftThread,
+    draftIssue,
+    continueThread,
+    newSideChat,
+    watchThread,
+    closeSideChat,
+    subthread,
+    forkThread,
+    get pendingSelection() {
+      return pendingSelection;
+    },
+    onNavigate,
+    revealThread,
+    requestSelection,
+    selectThread,
+    selectMessage,
+    dismissError: () => reportTo(host),
+    setArchived,
+    deleteThread,
+    returnToParent,
+    messageLinks,
+    submit,
+    chooseSuggestion,
+    attachImages,
+    removeImage,
+    steer,
+    rewindThread,
+    listSessions,
+    importSession,
+    archiveSession,
+    inspectSession,
+    deleteSession,
+    closeListing,
+    renameThread,
+    disconnect,
+    setBrowserAccess,
+    setWorkspaceTools,
+    selectModel,
+    setNextModel,
+    setOption,
+    confirmApproval,
+    cancelWork,
+    cancelChild,
+    answer,
+    respond,
+    stop,
+    continueTask,
+    resumeInterrupted,
+    resolveQuota,
+    retryPrompt,
+    dismissPrompt,
+    resumeQueue,
+    connect,
+    manageProviders,
+  };
+});
+export const useChatActions = () => chatActions(useHost());

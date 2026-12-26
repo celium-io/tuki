@@ -1,0 +1,52 @@
+$schema: "../../.moon/cache/schemas/project.json"
+
+language: typescript
+layer: application
+stack: frontend
+
+fileGroups:
+  sources:
+    - "src/**/*"
+    - "public/**/*"
+    - "astro.config.ts"
+    - "package.json"
+    - "tsconfig.json"
+    - "wrangler.jsonc"
+    - "/package.json"
+    - "/pnpm-lock.yaml"
+    - "/pnpm-workspace.yaml"
+    - "/tsconfig.base.json"
+
+taskOptions:
+  cache: false
+
+env:
+  ASTRO_TELEMETRY_DISABLED: "1"
+  WRANGLER_SEND_METRICS: "false"
+
+tasks:
+  dev:
+    command: astro dev
+    preset: server
+  check:
+    command: pnpm run check
+    inputs: ["@group(sources)"]
+  build:
+    command: astro build
+    inputs: ["@group(sources)"]
+    outputs: [dist]
+  performance:
+    command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built website --lighthouse
+    deps: ["~:check", "~:build", "root:install-site-browser"]
+    inputs:
+      - "@group(sources)"
+      - "/.agents/skills/tuki-docs/scripts/check-preview.ts"
+      - "/.github/quality/site-performance.ts"
+    options:
+      runFromWorkspaceRoot: true
+  # Publishes dist to tuki.run. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+  deploy:
+    command: wrangler deploy
+    deps: ["~:build"]
+    options:
+      runInCI: true

@@ -1,0 +1,190 @@
+import { expect } from "@playwright/test";
+import { peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+test("active tabs stay inside the strip when the panel narrows", async ({ workspace, page }) => {
+  await workspace.open(peer);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const message = page.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("Plan the route");
+  await message.press("Enter");
+  const original = page.locator(".thread-name").filter({ hasText: "Plan the route" });
+  await expect(original).toBeVisible();
+  const active = page.locator(".panel-tab[aria-selected=true]");
+  const insideStrip = () =>
+    expect
+      .poll(() =>
+        active.evaluate((tab) => {
+          const strip = tab.closest(".panel-tabs")!.getBoundingClientRect();
+          const rect = tab.getBoundingClientRect();
+          return rect.left >= strip.left - 1 && rect.right <= strip.right + 1;
+        }),
+      )
+      .toBe(true);
+  await page.keyboard.press("Control+Shift+g");
+  for (const label of ["Files", "Terminal", "Browser", "Thread details", "New side chat"]) {
+    await page.getByRole("button", { name: "Add tab", exact: true }).click();
+    await page.getByRole("menuitem", { name: new RegExp("^" + label) }).click();
+    await expect(
+      page.getByRole("tab", {
+        selected: true,
+        name: label === "New side chat" ? "Side chat" : label,
+      }),
+    ).toBeVisible();
+    await insideStrip();
+  }
+  await page.setViewportSize({ width: 1190, height: 900 });
+  await insideStrip();
+  await page.getByRole("tab", { name: "Thread details" }).click();
+  await page.getByRole("button", { name: "New thread in No Project" }).click();
+  await page.getByRole("button", { name: "Open thread sidebar" }).click();
+  await expect(active).toHaveText("Thread details");
+  await expect(page.locator(".panel-tab")).toHaveCount(1);
+  await original.click();
+  await expect(original).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".panel-tab")).toHaveCount(6);
+  await expect(active).toHaveText("Thread details");
+  await insideStrip();
+});
+
+test("an edit in the main chat preserves focus on a side answer link", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  for (const [reader, editor] of [
+    [desktop, web],
+    [web, desktop],
+  ] as const) {
+    const main = reader.getByRole("textbox", { name: "Message", exact: true });
+    await main.fill("/side Read [the guide](guide.md)");
+    await main.press("Enter");
+    const side = reader.locator(".side-view");
+    await expect(side.getByRole("button", { name: "Add to chat" })).toBeEnabled();
+    const link = side.locator(".message.agent").getByRole("link", { name: "the guide" });
+    await link.focus();
+    await expect(link).toBeFocused();
+    const draft = reader === desktop ? "First edit" : "Second edit";
+    await editor.getByRole("textbox", { name: "Message", exact: true }).fill(draft);
+    await expect(main).toHaveValue(draft);
+    await expect(link).toBeFocused();
+  }
+});
+
+test("Thread details recover from damaged tabs in Electron and narrow web", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open("capabilities.ts");
+  await web.setViewportSize({ width: 320, height: 720 });
+  for (const page of [desktop, web]) {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const open = button("Open thread sidebar");
+    const details = page.getByRole("region", { name: "Thread details" });
+    const tab = page.getByRole("tab", { name: "Thread details" });
+    await page.evaluate(() => sessionStorage.setItem("panelTabs", "{"));
+    await page.addInitScript(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "lastThread" || key === "tuki.selectedThread")
+          throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
+    await page.reload();
+    await expect(open).toHaveAttribute("aria-expanded", "false");
+    await expect(open).toBeInViewport({ ratio: 1 });
+    await open.press("Enter");
+    await expect(tab).toBeFocused();
+    await expect(details.getByText("Project", { exact: true })).toBeVisible();
+    await expect(details.getByText("Status", { exact: true })).toBeVisible();
+    await expect(details.getByText("No linked pull requests or issues.")).toBeVisible();
+    expect(await details.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await tab.press("Escape");
+    await expect(open).toBeFocused();
+    await open.click();
+    const draft = page === desktop ? "Desktop side draft" : "Web side draft";
+    const sideMessage = page.getByRole("textbox", { name: "Side message" });
+    await details.getByRole("button", { name: "New side chat" }).click();
+    await sideMessage.fill(draft);
+    await button("Close Side chat tab").click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await page.evaluate(() => {
+      const id = sessionStorage.getItem("lastThread")!;
+      sessionStorage.setItem(
+        "panelTabs",
+        JSON.stringify({
+          stale: { tabs: 1 },
+          [id]: { tabs: ["gone", "constructor", "details", "details"], active: "details" },
+        }),
+      );
+    });
+    await page.reload();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tablist", { name: "Right panel" }).getByRole("tab")).toHaveCount(
+      1,
+    );
+    if (page === desktop) {
+      await expect(button("Close thread sidebar")).toHaveAttribute("aria-expanded", "true");
+      await button("Close thread sidebar").click();
+      await expect(details).toHaveCount(0);
+      await open.click();
+    }
+    await details.getByRole("button", { name: "Side chat", exact: true }).first().click();
+    await expect(sideMessage).toHaveValue(draft);
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "panelTabs") throw new DOMException("Storage full", "QuotaExceededError");
+        save.call(this, key, value);
+      };
+    });
+    await tab.click();
+    await expect(details).toBeVisible();
+    await button("Close panel").click();
+    await expect(open).toBeVisible();
+    expect(errors).toEqual([]);
+  }
+});
+
+test("Right panel tabs retain keyboard focus when a chat mounts in Electron and web", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open("capabilities.ts");
+  for (const page of [desktop, web]) {
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const tabs = page.getByRole("tablist", { name: "Right panel" });
+    const chat = tabs.getByRole("tab", { name: "Side chat" });
+    const files = tabs.getByRole("tab", { name: "Files" });
+    await button("Side chats").click();
+    await page.getByRole("menuitem", { name: "New side chat" }).click();
+    await expect(chat).toHaveAttribute("aria-selected", "true");
+    const add = button("Add tab");
+    await add.click();
+    await page.keyboard.press("Escape");
+    await expect(add).toBeFocused();
+    await add.click();
+    // Let the arrow key move focus before the closing menu restores it.
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    await page.getByRole("menuitem", { name: "Files" }).click();
+    await expect(files).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.getByRole("button")).toHaveCount(0);
+    await files.press("ArrowLeft");
+    await page.clock.runFor(1);
+    await page.clock.resume();
+    await expect(page.getByRole("textbox", { name: "Side message" })).toBeVisible();
+    await expect(chat).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(files).toBeFocused();
+    await page.keyboard.press("Delete");
+    await expect(files).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Side message" })).toBeVisible();
+    await expect(chat).toBeFocused();
+    await button("Close Side chat tab").click();
+    await expect(tabs).toHaveCount(0);
+  }
+});

@@ -1,0 +1,221 @@
+use super::{
+    Arc, ClientMessage, Hub, Prompt, Result, Thread, ThreadStatus, Value, agent_tools, json,
+    predictions,
+};
+use crate::agent::steering::{Confirmation, Input as Direction};
+use crate::agent::submission::{Pending, Receipt};
+use tokio::sync::oneshot;
+pub(in crate::runtime) enum Input {
+    Control(ClientMessage),
+    Prompt {
+        prompt: Prompt,
+        history: Option<String>,
+        position: i64,
+        retry: Option<Pending>,
+    },
+}
+
+impl Thread {
+    pub(in crate::runtime) fn steering_turn(&self) -> Option<&str> {
+        let offer = self.steering.as_ref()?;
+        (self.live.is_some()
+            && self.chat.status == ThreadStatus::Working
+            && self.chat.permissions.is_empty()
+            && self.github_approval.is_none()
+            && self.secret.is_none()
+            && !self.chat.automated_turn
+            && !self.has_active_task()
+            && !offer.send.is_closed())
+        .then_some(offer.turn.as_str())
+    }
+
+    pub(in crate::runtime) fn steer(&mut self, turn: &str, text: String) -> Result<Confirmation> {
+        if self.steering_turn() != Some(turn) {
+            return Err("This turn is no longer available to steer.".into());
+        }
+        if text.trim().is_empty() || text.encode_utf16().count() > 32000 {
+            return Err("Enter a direction of up to 32,000 characters.".into());
+        }
+        let (reply, response) = oneshot::channel();
+        self.steering
+            .take()
+            .expect("checked steering offer")
+            .send
+            .send(Direction {
+                turn: self.turn,
+                text,
+                reply,
+            })
+            .map_err(|_| "This turn has ended.")?;
+        Ok(response)
+    }
+
+    // A normal in-flight prompt also has a saved key. Only recovery requires
+    // the user to decide separately when to resume queued work.
+    pub(in crate::runtime) fn recovering_prompt(&self) -> bool {
+        self.retrying || self.chat.fields["uncertainPrompt"].is_string()
+    }
+
+    pub(in crate::runtime) fn resolve_prompt(
+        &mut self,
+        hub: &Arc<Hub>,
+        ticket: &str,
+        retry: bool,
+    ) -> Result<()> {
+        if self.busy() || self.chat.fields["uncertainPrompt"] != ticket {
+            return Err("This prompt is no longer awaiting a decision.".into());
+        }
+        if retry && self.direct_model_pending() {
+            return Err("Wait for model availability before sending.".into());
+        }
+        self.chat.paused = !self.outbox.queue.is_empty();
+        if !retry {
+            self.retain_unanswered_handoff();
+            self.outbox.pending = None;
+            self.saved_outbox = None;
+            self.chat.fields["uncertainPrompt"] = Value::Null;
+            return Ok(());
+        }
+        let pending = self.outbox.pending.as_ref().ok_or("Unknown prompt")?;
+        if self.meta.fields["sessionId"] != pending.session
+            || self.meta.fields["pendingSession"].is_object()
+        {
+            return Err("Cannot retry this prompt in a different session.".into());
+        }
+        self.retrying = true;
+        let result = self.connect(hub);
+        if result.is_err() || self.live.is_none() {
+            self.retrying = false;
+        }
+        result
+    }
+
+    pub(super) fn retry(&mut self) -> Result<()> {
+        let pending = self.outbox.pending.as_ref().ok_or("Unknown prompt")?;
+        let entry = self
+            .pending_user()
+            .ok_or("The original prompt is unavailable.")?;
+        let automated = !predictions::typed(&entry.fields);
+        let prompt = serde_json::from_value(entry.fields.clone())?;
+        self.enqueue(Input::Prompt {
+            history: self.handoff_history(&prompt, pending.position),
+            prompt: self.outgoing_prompt(prompt, pending.position),
+            position: pending.position,
+            retry: Some(pending.clone()),
+        })?;
+        self.profile.start(pending.position, None);
+        self.meta.fields["running"] = json!(true);
+        self.chat.status = ThreadStatus::Working;
+        self.chat.start_turn(automated);
+        self.chat.fields["uncertainPrompt"] = Value::Null;
+        Ok(())
+    }
+}
+
+impl Hub {
+    pub(super) async fn record_prompt(
+        &self,
+        id: &str,
+        generation: u64,
+        receipt: Receipt,
+    ) -> Result<()> {
+        let mut data = self.data.lock().await;
+        let t = data.thread(id)?;
+        if generation != t.generation {
+            return Err("Session disconnected.".into());
+        }
+        let sending = matches!(receipt, Receipt::Sending(_));
+        let mut binding = None;
+        let previous = match receipt {
+            Receipt::Steerable(offer) => {
+                if t.chat.status == ThreadStatus::Working && !offer.send.is_closed() {
+                    t.steering = Some(offer);
+                    self.notify();
+                }
+                return Ok(());
+            }
+            Receipt::Steered(input) => {
+                if t.turn != input.turn || t.chat.status != ThreadStatus::Working {
+                    return Ok(());
+                }
+                let mut text = input.text;
+                agent_tools::secrets::redact_text(&mut text, 0, &mut 0);
+                // A direction is part of the original turn. A second user
+                // prompt here would split tool updates and alter resume targets.
+                t.add(json!({"type":"notice","steered":true,"text":text}));
+                t.save(&self.store).await?;
+                self.notify();
+                let _ = input.reply.send(Ok(()));
+                return Ok(());
+            }
+            Receipt::NotSent => {
+                // Preserve any earlier delivery ticket. The following terminal
+                // event saves the retraction with the existing error handling.
+                t.profile.reject();
+                return Ok(());
+            }
+            Receipt::Sending(pending) => {
+                if t.meta.fields["sessionId"] != pending.session
+                    || t.outbox.pending.as_ref().is_some_and(|old| old != &pending)
+                {
+                    t.profile.reject();
+                    return Err("Prompt no longer belongs to this session.".into());
+                }
+                t.prompt_receipts = true;
+                t.outbox.pending.replace(pending)
+            }
+            Receipt::Accepted(mut message_id) => {
+                agent_tools::secrets::redact_text(&mut message_id, 0, &mut 0);
+                let pending = t.outbox.pending.as_ref().ok_or("Unknown prompt")?;
+                let i = t
+                    .entries
+                    .iter()
+                    .rposition(|e| e.fields["type"] == "user" && e.position == pending.position)
+                    .ok_or("Missing user message")?;
+                if t.entries[t.session_start()..].iter().any(|e| {
+                    e.fields["type"] == "user"
+                        && e.fields["messageId"] == message_id
+                        && e.position != pending.position
+                }) {
+                    return Err("Agent reused a message ID for a different prompt.".into());
+                }
+                let fields = t.entries[i]
+                    .fields
+                    .as_object_mut()
+                    .ok_or("Invalid user message")?;
+                binding = Some((i, fields.insert("messageId".into(), json!(message_id))));
+                t.dirty.push(i);
+                t.outbox.pending.take()
+            }
+            Receipt::Rejected | Receipt::Cancelled => {
+                // Neither authorizes retry, even if saving fails. A cancelled
+                // request can already have produced output before its receipt.
+                if matches!(receipt, Receipt::Rejected) {
+                    t.profile.reject();
+                }
+                t.outbox.pending = None;
+                None
+            }
+        };
+        t.saved_outbox = None;
+        if let Err(error) = t.save(&self.store).await {
+            // The error handler saves the disconnected thread. Undo the failed
+            // transaction first so it cannot publish a phantom key or receipt.
+            t.outbox.pending = previous;
+            if sending {
+                // The adapter waits for this write before transmitting.
+                t.profile.reject();
+            }
+            if let Some((i, old_id)) = binding {
+                let fields = t.entries[i].fields.as_object_mut().expect("user message");
+                fields.remove("messageId");
+                if let Some(old_id) = old_id {
+                    fields.insert("messageId".into(), old_id);
+                }
+            }
+            return Err(error);
+        }
+        self.notify();
+        Ok(())
+    }
+}

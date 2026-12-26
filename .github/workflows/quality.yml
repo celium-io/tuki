@@ -1,0 +1,392 @@
+name: Quality
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 2 * * *"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_TERM_COLOR: never
+  # Keep compilation and Chromium startup away from timed WebSocket tests.
+  MOON_CONCURRENCY: "1"
+  PNPM_VERSION: "12.29.0"
+  STORYBOOK_DISABLE_TELEMETRY: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+      sites: ${{ steps.plan.outputs.sites }}
+      coverage: ${{ steps.plan.outputs.coverage }}
+      mutations: ${{ steps.plan.outputs.mutations }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - name: Check the author sign-off on every proposed commit
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node .github/quality/signoff.ts
+      - id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node .github/quality/plan.ts
+
+  repository:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    env:
+      MOON_SKIP_INSTALL_DEPS: javascript
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - run: |
+          npm install --global pnpm@${{ env.PNPM_VERSION }}
+          pnpm --filter 'tuki>js-yaml' install --frozen-lockfile --ignore-scripts --fail-if-no-match
+      - run: moon run root:test-repository --force
+      - run: moon run root:test-quality --force
+      - &cancel-run
+        if: failure() && github.event_name == 'pull_request'
+        run: gh run cancel ${{ github.run_id }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  sites:
+    needs: plan
+    if: needs.plan.outputs.sites != '[]'
+    name: ${{ matrix.site }} performance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.plan.outputs.sites) }}
+    env:
+      MOON_SKIP_INSTALL_DEPS: javascript
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - run: |
+          npm install --global pnpm@${{ env.PNPM_VERSION }}
+          pnpm --filter tuki --filter '@tuki/${{ matrix.site }}' install --frozen-lockfile --ignore-scripts --fail-if-no-match
+      - run: moon run ${{ matrix.site }}:performance --force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lighthouse-${{ matrix.site }}
+          path: test-results/lighthouse/${{ matrix.site }}/*/.lighthouseci/lhr-*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  licenses:
+    needs: plan
+    strategy:
+      fail-fast: ${{ github.event_name == 'pull_request' }}
+      matrix:
+        os: [ubuntu-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 15
+    env:
+      MOON_SKIP_INSTALL_DEPS: javascript
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - &rust
+        run: rustup show active-toolchain
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deny@0.22.3
+      - run: |
+          npm install --global pnpm@${{ env.PNPM_VERSION }}
+          pnpm install --frozen-lockfile --ignore-scripts --prod
+      - run: moon run root:licenses-rust root:licenses-js --force
+      - *cancel-run
+
+  groups:
+    needs: plan
+    if: needs.plan.outputs.groups != '[]'
+    name: ${{ matrix.name }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      fail-fast: ${{ github.event_name == 'pull_request' }}
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: verify-check
+          save-if: ${{ matrix.name == 'verify-backend' }}
+      - if: matrix.name != 'verify-backend'
+        uses: ./.github/actions/install-workspace
+      - id: archives
+        if: matrix.name != 'verify-backend' && matrix.name != 'verify-integration'
+        shell: bash
+        env:
+          CONFIG: ${{ hashFiles('.github/actions/*/action.yml', '.github/workflows/quality.yml', '.moon/**/*.yml', 'moon.yml', 'apps/*/moon.yml', 'libs/*/moon.yml', 'e2e/moon.yml', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json') }}
+          GROUP: ${{ startsWith(matrix.name, 'verify-e2e-') && 'e2e' || matrix.name }}
+        run: |
+          echo "prefix=moon-v3-$RUNNER_OS-$RUNNER_ARCH-$ImageVersion-$GROUP-$CONFIG-" >> "$GITHUB_OUTPUT"
+          echo "TUKI_CHECK_RUNTIME=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.plan.outputs.reuse == 'true' && steps.archives.outputs.prefix != ''
+        with:
+          path: .moon/cache/outputs
+          key: &moon-key ${{ steps.archives.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.archives.outputs.prefix }}
+      # PowerShell drops `--` before the npm moon shim, so Moon would read shard arguments as targets.
+      - id: checks
+        run: moon run ${{ matrix.targets }}
+        shell: bash
+        env:
+          MOON_FORCE: ${{ needs.plan.outputs.reuse != 'true' }}
+          MOON_SKIP_INSTALL_DEPS: javascript
+          # Keep disposable profiles out of the Windows account's short-path alias.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: >-
+          steps.archives.outputs.prefix != '' && !cancelled() && matrix.name != 'verify-e2e-2' &&
+          ((github.event_name == 'push' && success()) ||
+          (needs.plan.outputs.reuse == 'true' && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (steps.checks.outcome == 'success' ||
+          ((matrix.name == 'verify-static' || matrix.name == 'verify-node') && steps.checks.outcome == 'failure'))))
+        with:
+          path: .moon/cache/outputs
+          key: *moon-key
+      - name: Upload visual differences
+        if: always() && matrix.name == 'verify-storybook'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-evidence
+          path: apps/desktop/test-results/visuals/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload failed journeys
+        if: (failure() || cancelled()) && startsWith(matrix.name, 'verify-e2e-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}-failures
+          path: e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - *cancel-run
+
+  verify:
+    needs: [plan, repository, licenses, groups, sites]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all scheduled checks
+        env:
+          PLAN: ${{ needs.plan.result }}
+          REPOSITORY: ${{ needs.repository.result }}
+          LICENSES: ${{ needs.licenses.result }}
+          EXPECTED: ${{ needs.plan.outputs.groups == '[]' && 'skipped' || 'success' }}
+          RESULT: ${{ needs.groups.result }}
+          EXPECTED_SITES: ${{ needs.plan.outputs.sites == '[]' && 'skipped' || 'success' }}
+          SITES: ${{ needs.sites.result }}
+        run: |
+          test "$PLAN" = success
+          test "$REPOSITORY" = success
+          test "$LICENSES" = success
+          test "$RESULT" = "$EXPECTED"
+          test "$SITES" = "$EXPECTED_SITES"
+
+  coverage-server:
+    needs: plan
+    if: needs.plan.outputs.coverage == 'server' || needs.plan.outputs.coverage == 'both'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coverage-check
+      - uses: ./.github/actions/install-workspace
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - run: moon run root:coverage-server --force
+        env: &test-temp
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-reports
+          path: |
+            coverage/rust.json
+            coverage/node.lcov
+          if-no-files-found: error
+          retention-days: 14
+      - if: github.event_name == 'pull_request'
+        shell: bash
+        run: moon run root:coverage-report --force -- server
+      - *cancel-run
+
+  coverage-ui:
+    needs: plan
+    if: needs.plan.outputs.coverage == 'ui' || needs.plan.outputs.coverage == 'both'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: verify-check
+          save-if: false
+      - uses: ./.github/actions/install-workspace
+      - run: moon run desktop:coverage-ui --force
+        env: *test-temp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-reports
+          path: coverage/ui/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload visual differences
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-visuals
+          path: apps/desktop/test-results/visuals/
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: github.event_name == 'pull_request'
+        shell: bash
+        run: moon run root:coverage-report --force -- ui
+      - *cancel-run
+
+  coverage:
+    needs: [plan, coverage-server, coverage-ui]
+    if: ${{ always() && needs.plan.outputs.coverage != 'none' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every selected report
+        env:
+          SCOPE: ${{ needs.plan.outputs.coverage }}
+          SERVER: ${{ needs.coverage-server.result }}
+          UI: ${{ needs.coverage-ui.result }}
+        run: |
+          case "$SCOPE" in
+            both) test "$SERVER/$UI" = success/success ;;
+            server) test "$SERVER/$UI" = success/skipped ;;
+            ui) test "$SERVER/$UI" = skipped/success ;;
+            *) exit 1 ;;
+          esac
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.coverage == 'server' || needs.plan.outputs.coverage == 'both'
+        with:
+          name: server-reports
+          path: coverage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.coverage == 'ui' || needs.plan.outputs.coverage == 'both'
+        with:
+          name: ui-reports
+          path: coverage/ui
+      - run: moon run root:coverage-report --force -- ${{ needs.plan.outputs.coverage }}
+
+  mutation-cases:
+    needs: plan
+    if: needs.plan.outputs.mutations != '[]'
+    strategy:
+      fail-fast: ${{ github.event_name == 'pull_request' }}
+      matrix:
+        cases: ${{ fromJSON(needs.plan.outputs.mutations) }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-quality
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: mutation-dependencies
+          workspaces: ". -> target/mutations"
+          save-if: ${{ github.event_name == 'push' && strategy.job-index == 0 }}
+      - name: Install the server, client, desktop, watch and scripted peer test dependencies
+        run: >-
+          npm install --global pnpm@${{ env.PNPM_VERSION }} &&
+          pnpm --filter '@tuki/server-integration'
+          --filter '@tuki/client>react' --filter '@tuki/client>zod' --filter '@tuki/client>zustand'
+          --filter '@tuki/desktop>zod'
+          --filter '@tuki/mobile>@tuki/client' --filter '@tuki/mobile>@tuki/protocol'
+          --filter '@tuki/testing>@modelcontextprotocol/client' --filter '@tuki/testing>ws'
+          install --frozen-lockfile --ignore-scripts --fail-if-no-match
+      - run: moon run root:mutations --force -- ${{ matrix.cases }}
+        shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          MOON_SKIP_INSTALL_DEPS: javascript
+      - *cancel-run
+
+  mutations:
+    needs: [plan, mutation-cases]
+    if: ${{ always() && needs.plan.outputs.mutations != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all selected mutation cases
+        env:
+          PLAN: ${{ needs.plan.result }}
+          RESULT: ${{ needs.mutation-cases.result }}
+        run: test "$PLAN/$RESULT" = success/success

@@ -1,0 +1,337 @@
+import { realpath, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  Notification,
+  nativeImage,
+  powerMonitor,
+  protocol,
+  session,
+  shell,
+  Tray,
+  utilityProcess,
+} from "electron";
+import { z } from "zod";
+import { webLink } from "@tuki/client/shared/webLink";
+import icon from "./tuki.png?asset";
+
+import { agents } from "./agents";
+import { agentReviewer } from "./agent-review";
+import { installed, setAutomatic } from "./registry";
+
+import { installBrowserHost } from "./browser-host";
+import { configureProfile, devUrl, runtime, startServer, takeContextReview } from "./server";
+import { installVisuals } from "./visuals";
+import { run, speechModels } from "./speech-models";
+import type { SpeechProcess } from "./speech-engine";
+import { installDictation } from "./dictation";
+import { openRecorder, recorderScheme } from "./recorder";
+import { installBackups, startBackups } from "./backups";
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "tuki-visual", privileges: { standard: true, secure: true } },
+  recorderScheme,
+]);
+
+function installPhoneTray(win: BrowserWindow, showWindow: () => void) {
+  let tray: Tray | undefined;
+  function show() {
+    if (win.isMinimized()) win.restore();
+    showWindow();
+  }
+  function hide(event: Electron.Event) {
+    if (!tray) {
+      try {
+        tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
+        tray.setToolTip("Tuki");
+        tray.setContextMenu(
+          Menu.buildFromTemplate([
+            { label: "Open", click: show },
+            { label: "Quit", click: () => app.quit() },
+          ]),
+        );
+        tray.on("click", show);
+      } catch {
+        console.warn("Tuki could not create a tray menu. Closing the window normally.");
+        tray?.destroy();
+        tray = undefined;
+        return;
+      }
+    }
+    event.preventDefault();
+    win.hide();
+  }
+  const allowClose = () => win.off("close", hide);
+  win.on("close", hide);
+  // Windows logoff and shutdown can skip Electron's before-quit event.
+  win.once("query-session-end", allowClose);
+  win.once("session-end", allowClose);
+  powerMonitor.once("shutdown", allowClose);
+  app.once("before-quit", allowClose);
+  app.on("activate", show);
+  return () => {
+    allowClose();
+    win.off("query-session-end", allowClose);
+    win.off("session-end", allowClose);
+    powerMonitor.off("shutdown", allowClose);
+    app.off("before-quit", allowClose);
+    app.off("activate", show);
+    tray?.destroy();
+    if (!win.isDestroyed() && !win.isVisible()) show();
+  };
+}
+
+async function main() {
+  const dataDir = configureProfile();
+  await app.whenReady();
+  Menu.setApplicationMenu(null);
+  session.defaultSession.on("will-download", (event) => event.preventDefault());
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
+    callback(false),
+  );
+  let starting = startServer(dataDir);
+  const first = await starting;
+  if (!first) return app.quit();
+  let server = first;
+  const providers = agents(dataDir, runtime.packaged ? runtime : undefined);
+  const backups = startBackups(dataDir);
+  // On Windows, exiting Electron can terminate its child before profile cleanup.
+  // Wait for the current launch, including a restart already in progress.
+  let quitting = false;
+  app.on("will-quit", function shutdown(event) {
+    if (!server.stop) return;
+    event.preventDefault();
+    if (quitting) return;
+    quitting = true;
+    const finish = () => {
+      app.off("will-quit", shutdown);
+      setImmediate(() => app.quit());
+    };
+    void starting.then((current) => current?.stop?.()).then(finish, finish);
+  });
+  let browser: ReturnType<typeof installBrowserHost> | undefined;
+  let removeTray: (() => void) | undefined;
+
+  // Automated tests run a real window off-screen and never take focus.
+  const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
+
+  function createWindow(hash?: string) {
+    const win = new BrowserWindow({
+      title: "Tuki",
+      icon,
+      ...(process.platform === "darwin" && {
+        titleBarStyle: "hidden",
+        trafficLightPosition: { x: 14, y: 13 },
+      }),
+      ...(process.platform === "win32" && {
+        titleBarStyle: "hidden",
+        titleBarOverlay: { color: "#00000000", symbolColor: "#e7ebf5", height: 40 },
+      }),
+      width: 1440,
+      height: 930,
+      ...(background && { x: -20_000, y: -20_000, skipTaskbar: true }),
+      minWidth: 760,
+      minHeight: 530,
+      backgroundColor: "#080b16",
+      show: false,
+      webPreferences: {
+        preload: join(__dirname, "../preload/index.js"),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    const host = win.webContents;
+    host.setWindowOpenHandler(() => ({ action: "deny" }));
+    const tabs = installBrowserHost(win);
+    browser = tabs;
+    if (server.native) tabs.connect(server.hostUrl);
+    win.once("closed", () => {
+      removeTray?.();
+      removeTray = undefined;
+      tabs.dispose();
+      if (browser === tabs) browser = undefined;
+    });
+    installVisuals(win);
+    if (process.platform === "win32") {
+      // The engine is a native module. Packaged builds keep it outside the app archive.
+      const engine = app.isPackaged ? join(process.resourcesPath, "speech/engine.js") : __filename;
+      const models = speechModels(join(dataDir, "dictation"), (config) =>
+        utilityProcess.fork(
+          join(__dirname, "recognizer.js"),
+          [JSON.stringify({ engine, ...config } satisfies SpeechProcess)],
+          {
+            serviceName: "Tuki speech",
+            stdio: "ignore",
+            // Electron rejects the whole environment if one value is undefined.
+            env: {
+              ...process.env,
+              ...(config.graphics && { GGML_VK_VISIBLE_DEVICES: String(config.graphics) }),
+            },
+          },
+        ),
+      );
+      installDictation(win, models, run, openRecorder);
+    }
+    const trusted = (event: Electron.IpcMainInvokeEvent) => {
+      if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
+    };
+    if (process.platform === "win32") {
+      host.ipc.handle("window:appearance", (event, light) => {
+        trusted(event);
+        win.setTitleBarOverlay({ symbolColor: light === true ? "#181b26" : "#e7ebf5" });
+      });
+    }
+    installBackups(win, trusted, backups);
+    host.ipc.handle("links:external", (event, value: unknown) => {
+      trusted(event);
+      const url = webLink(value);
+      if (!url) throw new Error("Choose a valid HTTP or HTTPS link.");
+      return shell.openExternal(url);
+    });
+    host.ipc.handle("notifications:supported", (event) => {
+      trusted(event);
+      return Notification.isSupported();
+    });
+    host.ipc.handle("notifications:show", (event, target, type) => {
+      trusted(event);
+      const id = z.string().min(1).max(256).parse(target);
+      const kind = z.enum(["attention", "completed"]).parse(type);
+      if (!Notification.isSupported()) return;
+      const alert = new Notification({
+        title: "Tuki",
+        body: kind === "attention" ? "A thread needs your attention." : "A turn finished.",
+      });
+      alert.once("click", () => {
+        if (win.isDestroyed()) return;
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        host.send("notifications:open", id);
+      });
+      alert.show();
+    });
+    host.ipc.handle("host:endpoint", (event) => {
+      trusted(event);
+      return server.endpoint();
+    });
+    host.ipc.handle("projects:choose", async (event) => {
+      trusted(event);
+      const { filePaths } = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+      if (filePaths[0]) return realpath(filePaths[0]);
+    });
+    host.ipc.handle("agents:catalog", (event) => {
+      trusted(event);
+      return providers.catalog();
+    });
+    host.ipc.handle("agents:detect", (event) => {
+      trusted(event);
+      return providers.detect();
+    });
+    const reviewAgent = agentReviewer(win, background);
+    host.ipc.handle("agents:automatic", async (event, installId, enabled, scheme) => {
+      trusted(event);
+      const base = join(dataDir, "agents");
+      const record = await installed(base, z.uuid().parse(installId));
+      if (!record.scope) return null;
+      if (enabled === undefined || z.boolean().parse(enabled) === record.automatic)
+        return record.automatic;
+      if (enabled) {
+        const approved = await reviewAgent(
+          event,
+          {
+            kind: "automatic",
+            name: record.name,
+            details: [["Installed", record.name + " " + record.version]],
+          },
+          scheme,
+        );
+        if (!approved) return false;
+      }
+      await setAutomatic(base, record.installId, enabled);
+      return enabled;
+    });
+    host.ipc.handle("agents:install", (event, selection, scheme, ticket) => {
+      trusted(event);
+      const id = z.uuid().parse(ticket);
+      return providers.install(
+        selection,
+        (review) => reviewAgent(event, review, scheme),
+        (progress) => {
+          if (!host.isDestroyed()) host.send("agents:progress", id, progress);
+        },
+      );
+    });
+    host.ipc.handle("thread:export", async (event, content) => {
+      trusted(event);
+      const markdown = z.string().parse(content);
+      const { filePath } = await dialog.showSaveDialog(win, {
+        defaultPath: "conversation.md",
+        filters: [{ name: "Markdown", extensions: ["md"] }],
+      });
+      if (filePath) await writeFile(filePath, markdown);
+    });
+    const show = () => (background ? win.showInactive() : win.show());
+    if (server.stop && process.env.TUKI_REMOTE_ORIGIN && process.env.TUKI_REMOTE_PORT)
+      removeTray = installPhoneTray(win, show);
+    win.once("ready-to-show", show);
+    if (devUrl) void win.loadURL(devUrl);
+    else void win.loadFile(join(__dirname, "../renderer/index.html"), { hash });
+  }
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("activate", () => {
+    if (!quitting && !BrowserWindow.getAllWindows().length) createWindow();
+  });
+  createWindow(await takeContextReview());
+  // A fresh URL is issued for each connection. The renderer never resends a prompt.
+  let lastRestart = 0;
+  while (true) {
+    await server.exited;
+    if (quitting) return;
+    let retry = Date.now() - lastRestart < 10_000;
+    while (!quitting) {
+      if (retry) {
+        const { response } = await dialog.showMessageBox({
+          type: "error",
+          message: "Tuki lost its local server",
+          detail: "Retry to reconnect to your conversations. Tuki won’t resend any messages.",
+          buttons: ["Retry", "Quit Tuki"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        if (quitting) return;
+        if (response === 1) return app.quit();
+      }
+      lastRestart = Date.now();
+      starting = startServer(dataDir, "restart");
+      try {
+        const next = await starting;
+        if (quitting) return;
+        if (next) {
+          server = next;
+          break;
+        }
+      } catch {
+        if (quitting) return;
+      }
+      retry = true;
+    }
+    // A standalone host may have acquired the profile during the restart.
+    if (!server.stop) {
+      removeTray?.();
+      removeTray = undefined;
+    }
+    if (server.native) browser?.connect(server.hostUrl);
+  }
+}
+
+void main().catch((error) => {
+  dialog.showErrorBox("Tuki could not start", String(error));
+  app.quit();
+});

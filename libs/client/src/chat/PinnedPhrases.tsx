@@ -1,0 +1,264 @@
+import { useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
+import type { PhraseContent, PinnedPhrase, WorkspaceCommand } from "@tuki/protocol";
+import { AppIcon } from "../iconPicker/AppIcon";
+import { IconPicker } from "../iconPicker/IconPicker";
+import { usePreferences } from "../preferences/store";
+import { phraseKey } from "./phraseKeys";
+import "./pinned-phrases.css";
+import { useHost } from "../host/host";
+
+const slots = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+// Names and tooltips stay readable when a phrase is a long prompt.
+const title = ({ text }: PhraseContent) => {
+  const line = text.trim().replace(/\s+/g, " ");
+  return line.length > 120 ? line.slice(0, 119).trimEnd() + "…" : line;
+};
+
+function PhraseForm({
+  phrase,
+  draft,
+  free,
+  onDone,
+}: {
+  phrase?: PinnedPhrase;
+  draft: string;
+  free: number[];
+  onDone: () => void;
+}) {
+  const host = useHost();
+  const [content, setContent] = useState<PhraseContent>(
+    phrase?.content ?? {
+      slot: free[0]!,
+      text: draft.trim(),
+      icon: "message-square",
+      color: "default",
+    },
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const change = (edit: Partial<PhraseContent>) => setContent({ ...content, ...edit });
+  async function save() {
+    setSaving(true);
+    setError("");
+    const next = { ...content, text: content.text.trim() };
+    try {
+      await host.platform.remote.request(
+        phrase
+          ? { type: "editPhrase", id: phrase.id, revision: phrase.revision, content: next }
+          : { type: "pinPhrase", content: next },
+      );
+      onDone();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not save this phrase.");
+      setSaving(false);
+    }
+  }
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        // The composer is an ancestor in React even though this form is in a portal.
+        event.stopPropagation();
+        void save();
+      }}
+    >
+      <label>
+        Phrase
+        <textarea
+          autoFocus
+          required
+          dir="auto"
+          maxLength={4000}
+          placeholder="What have we done so far?"
+          value={content.text}
+          onChange={(event) => change({ text: event.target.value })}
+        />
+      </label>
+      <div className="phrase-fields">
+        <div>
+          Icon
+          <IconPicker
+            icon={content.icon}
+            color={content.color}
+            onIcon={(icon) => change({ icon })}
+            onColor={(color) => change({ color })}
+          />
+        </div>
+        <label>
+          Shortcut
+          <select
+            value={content.slot}
+            onChange={(event) => change({ slot: Number(event.target.value) })}
+          >
+            {free.map((slot) => (
+              <option key={slot} value={slot}>
+                {phraseKey(slot)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        <button className="primary-btn" disabled={saving || !content.text.trim()}>
+          {phrase ? "Save phrase" : "Pin phrase"}
+        </button>
+        <button type="button" className="text-action" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function PhraseManager({ phrases, draft }: { phrases: PinnedPhrase[]; draft: string }) {
+  const host = useHost();
+  const [editing, setEditing] = useState<PinnedPhrase | "new" | undefined>(
+    phrases.length ? undefined : "new",
+  );
+  const [deleting, setDeleting] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const current = editing === "new" ? undefined : editing;
+  const free = slots.filter(
+    (slot) =>
+      slot === current?.content.slot || !phrases.some((phrase) => phrase.content.slot === slot),
+  );
+  async function unpin({ id, revision }: PinnedPhrase) {
+    setBusy(true);
+    setError("");
+    try {
+      await host.platform.remote.request({
+        type: "unpinPhrase",
+        id,
+        revision,
+      } satisfies WorkspaceCommand);
+      setDeleting(undefined);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not delete this phrase.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="row">
+        <strong>{editing ? (current ? "Edit phrase" : "New phrase") : "Pinned phrases"}</strong>
+        <div className="spacer" />
+        <Popover.Close className="icon" aria-label="Close pinned phrases">
+          <X />
+        </Popover.Close>
+      </div>
+      {editing ? (
+        <PhraseForm
+          phrase={current}
+          draft={draft}
+          free={free}
+          onDone={() => setEditing(undefined)}
+        />
+      ) : (
+        <>
+          {phrases.map((phrase) => (
+            <div className="row" key={phrase.id}>
+              <AppIcon name={phrase.content.icon} color={phrase.content.color} />
+              <span className="phrase-title" title={phrase.content.text} dir="auto">
+                {title(phrase.content)}
+              </span>
+              {deleting === phrase.id ? (
+                <>
+                  <button className="text-action" disabled={busy} onClick={() => unpin(phrase)}>
+                    Delete
+                  </button>
+                  <button className="text-action" onClick={() => setDeleting(undefined)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <kbd>{phraseKey(phrase.content.slot)}</kbd>
+                  <button
+                    className="icon"
+                    aria-label={"Edit " + title(phrase.content)}
+                    onClick={() => setEditing(phrase)}
+                  >
+                    <Pencil />
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label={"Delete " + title(phrase.content)}
+                    onClick={() => setDeleting(phrase.id)}
+                  >
+                    <Trash2 />
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
+          {error && <p role="alert">{error}</p>}
+          <button className="soft-btn" disabled={!free.length} onClick={() => setEditing("new")}>
+            New phrase
+          </button>
+          {!free.length && <small>Delete a phrase to free up a shortcut.</small>}
+        </>
+      )}
+    </>
+  );
+}
+
+export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: string) => void }) {
+  const host = useHost();
+  const enabled = usePreferences((s) => s.labPinnedPhrases);
+  const phrases = usePreferences((s) => s.pinnedPhrases);
+  const { editPhrases, browseProject } = host.platform.capabilities;
+  if (!enabled || (!phrases.length && !editPhrases)) return null;
+  return (
+    <div className="pinned-phrases" role="group" aria-label="Pinned phrases">
+      {!!phrases.length && (
+        <div className="phrase-list">
+          {phrases.map(({ id, content }) => (
+            <button
+              key={id}
+              type="button"
+              data-phrase={content.slot}
+              aria-label={title(content)}
+              // The phone view has no shortcuts.
+              data-tooltip={
+                title(content) + (browseProject ? " (" + phraseKey(content.slot) + ")" : "")
+              }
+              aria-keyshortcuts={browseProject && "Alt+" + content.slot}
+              // Keep the caret in the message. Enter must not send the phrase again.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onUse(content.text)}
+            >
+              <AppIcon name={content.icon} color={content.color} />
+            </button>
+          ))}
+        </div>
+      )}
+      {editPhrases && (
+        <Popover.Root>
+          <Popover.Trigger
+            aria-label={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
+            title={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
+          >
+            <Plus aria-hidden />
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              className="popup phrase-manager"
+              aria-label="Pinned phrases"
+              side="top"
+              align="start"
+              sideOffset={8}
+              collisionPadding={10}
+            >
+              <PhraseManager phrases={phrases} draft={draft} />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </div>
+  );
+}

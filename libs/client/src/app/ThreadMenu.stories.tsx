@@ -1,0 +1,217 @@
+import { expect, within, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { App } from "./App";
+import { ThreadDialog } from "./ThreadDialog";
+import { useChats } from "../chat/store";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  thread,
+  chat,
+  noop,
+  setDraft,
+  request,
+  threadCommand,
+} from "../../.storybook/workspace";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+const menuParent = {
+  ...thread,
+  id: "source",
+  title: "Plan release",
+  draft: "Keep this note",
+  sessionId: "planning",
+};
+function menuSubthread(working = false) {
+  useChats.setState({
+    threads: {
+      source: menuParent,
+      demo: { ...thread, parentId: menuParent.id, busy: working },
+    },
+    chats: { demo: { ...chat, status: working ? "working" : "ready" } },
+  });
+}
+const copyAnswer = "Copy last answer to parent draft";
+export const ThreadMenu = meta.story({
+  beforeEach() {
+    menuSubthread();
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    const trigger = await canvas.findByRole("button", { name: "Thread menu" });
+    const page = within(document.body);
+    await userEvent.click(trigger);
+    await expect(await page.findByRole("menu")).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(page.queryByRole("menu")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    const popup = within(await page.findByRole("menu"));
+    for (const name of ["New subthread", copyAnswer, "Disconnect agent"]) {
+      const action = popup.getByRole("menuitem", { name });
+      await expect(action).toBeVisible();
+      await expect(action).not.toHaveAttribute("aria-disabled", "true");
+    }
+    await expect(popup.getByRole("menuitem", { name: "Session setup" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  },
+});
+export const BusyThreadMenu = meta.story({
+  beforeEach() {
+    menuSubthread(true);
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
+    const popup = within(await within(document.body).findByRole("menu"));
+    for (const name of [
+      copyAnswer,
+      "Disconnect agent",
+      "Fork agent session",
+      "Browse agent sessions",
+    ]) {
+      await expect(popup.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+    }
+    await expect(popup.getByRole("menuitem", { name: "New subthread" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: "thread" }));
+  },
+});
+export const NewSubthread = meta.story({
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    const popup = within(document.body);
+    await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
+    await expect(popup.queryByRole("menuitem", { name: copyAnswer })).toBeNull();
+    await userEvent.click(await popup.findByRole("menuitem", { name: "New subthread" }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "newThread",
+      root: thread.workspace,
+      provider: thread.provider,
+      draft: "",
+      parentId: thread.id,
+    });
+    useChats.setState({
+      selected: "new",
+      threads: {
+        demo: thread,
+        new: {
+          ...thread,
+          id: "new",
+          title: "New thread",
+          parentId: thread.id,
+          sessionId: undefined,
+          canFork: false,
+          canList: false,
+        },
+      },
+      chats: { new: { ...chat, status: "idle", entries: [], options: [], cursors: [] } },
+    });
+    await expect(
+      await canvas.findByRole("button", { name: "Open parent thread, Review changes" }),
+    ).toBeVisible();
+    await expect(
+      within(canvas.getByRole("heading", { level: 1 })).queryByRole("button"),
+    ).toBeNull();
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
+    await expect(await popup.findByRole("menuitem", { name: copyAnswer })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await expect(popup.getByRole("menuitem", { name: "Disconnect agent" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await expect(popup.queryByRole("menuitem", { name: "Fork agent session" })).toBeNull();
+  },
+});
+export const CopyToParent = meta.story({
+  beforeEach() {
+    menuSubthread();
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Ready for review.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
+    await userEvent.click(await within(document.body).findByRole("menuitem", { name: copyAnswer }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "thread",
+      threadId: menuParent.id,
+      action: { type: "returnToParent", childId: thread.id },
+    });
+    const draft = "Keep this note\n\nFrom Review changes\nReady for review.";
+    useChats.setState((state) => ({
+      selected: menuParent.id,
+      threads: { ...state.threads, source: { ...menuParent, draft } },
+      chats: { source: { ...chat, entries: [] } },
+    }));
+    await waitFor(() =>
+      expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(draft),
+    );
+    await expect(canvas.queryByRole("button", { name: /^Open parent thread/ })).toBeNull();
+    await expect(setDraft).not.toHaveBeenCalled();
+  },
+});
+export const DisconnectAgent = meta.story({
+  beforeEach() {
+    menuSubthread();
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(
+      await canvas.findByRole("button", { name: /^Select model, Codex, Meadow/ }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
+    await userEvent.click(
+      await within(document.body).findByRole("menuitem", { name: "Disconnect agent" }),
+    );
+    await expect(request).toHaveBeenCalledWith(threadCommand({ type: "disconnect" }));
+    useChats.setState({ chats: { demo: { ...chat, status: "idle", options: [], cursors: [] } } });
+    await expect(
+      await canvas.findByRole("button", { name: "Select model, Codex" }),
+    ).toHaveTextContent("Select model");
+    await expect(canvas.getByText("Ready for review.")).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Open parent thread, Plan release" }),
+    ).toBeVisible();
+    await expect(within(document.body).queryByRole("menu")).toBeNull();
+  },
+});
+export const RenameThread = meta.story({
+  render: () => <ThreadDialog selection={{ thread, type: "rename" }} close={noop} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    const input = await ui.findByRole("textbox", { name: "Thread title" });
+    const save = ui.getByRole("button", { name: "Save" });
+    await expect(input).toHaveValue(thread.title);
+    await userEvent.clear(input);
+    await expect(save).toBeDisabled();
+    await userEvent.type(input, "  Project review  ");
+    await userEvent.click(save);
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({ type: "renameThread", title: "Project review" }),
+    );
+  },
+});
+export const DeleteThread = meta.story({
+  render: () => <ThreadDialog selection={{ thread, type: "delete" }} close={noop} />,
+  play: async ({ userEvent }) => {
+    const ui = within(document.body);
+    await expect(await ui.findByRole("dialog")).toHaveTextContent(thread.title);
+    await userEvent.click(ui.getByRole("button", { name: "Cancel" }));
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.click(ui.getByRole("button", { name: "Delete" }));
+    await expect(request).toHaveBeenCalledWith(threadCommand({ type: "deleteThread" }));
+  },
+});

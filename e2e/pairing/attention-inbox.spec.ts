@@ -1,0 +1,97 @@
+import { expect, type Page } from "@playwright/test";
+import { basename } from "node:path";
+import { test } from "../fixtures/scripted-workspace.ts";
+import { button, openPhone } from "../fixtures/phone-browser.ts";
+
+test.use({ ignoreHTTPSErrors: true });
+
+test("open the same side chat request from desktop, web and the paired phone", async ({
+  workspace,
+  context,
+  page: web,
+}) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 640 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("/side approval");
+    await message.press("Enter");
+    await expect(
+      desktop.locator(".side-view").getByRole("button", { name: "Allow once" }),
+    ).toBeVisible();
+    // A small display clamps the window, and the open side chat then covers the thread list.
+    await desktop.setViewportSize({ width: 1280, height: 720 });
+    await button(phone, "Threads").click();
+    for (const page of [web, desktop, phone]) {
+      await button(page, "Inbox 1").click();
+      const row = page.getByRole("region", { name: "Needs attention" }).getByRole("button");
+      await expect(row).toContainText("Side chat");
+      await row.click();
+      await expect(page.locator(".side-origin")).toContainText("Started from");
+      await expect(button(page, "Allow once")).toBeVisible();
+    }
+    await button(phone, "Allow once").click();
+    for (const page of [web, desktop, phone]) {
+      await expect(page.locator(".message.agent").last()).toContainText("Permission: once");
+      await expect(button(page, "Allow once")).toHaveCount(0);
+    }
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+test("answer one project from a phone and keep the other request live across reload", async ({
+  workspace,
+  context,
+  page: web,
+}) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 640 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  const inbox = (page: Page) => page.getByRole("region", { name: "Needs attention" });
+  const request = async () => {
+    await desktop.getByRole("textbox", { name: "Message", exact: true }).fill("approval");
+    await button(desktop, "Send message").click();
+    await expect(button(desktop, "Allow once")).toBeVisible();
+  };
+  try {
+    await request();
+    await button(desktop, "New project").click();
+    await desktop.getByRole("textbox", { name: "Project name" }).fill("Notebook");
+    await button(desktop, "Create project").click();
+    await expect(desktop.locator(".center .crumb span")).toHaveText("Notebook");
+    await request();
+    await button(phone, "Threads").click();
+    for (const page of [desktop, web, phone]) {
+      await button(page, "Inbox 2").click();
+      await expect(inbox(page).getByRole("button")).toHaveCount(2);
+      await expect(inbox(page)).toContainText(basename(workspace.dir));
+    }
+    await inbox(phone).getByRole("button").filter({ hasText: "Notebook" }).click();
+    await expect(phone.locator(".phone-title small")).toHaveText("Notebook");
+    await expect(button(desktop, "Allow once")).toBeVisible();
+    await button(phone, "Allow once").click();
+    await expect(desktop.locator(".message.agent").last()).toContainText("Permission: once");
+    await button(phone, "Threads").click();
+    for (const page of [desktop, web, phone]) {
+      await expect(inbox(page).getByRole("button")).toHaveCount(1);
+      await expect(inbox(page)).toContainText(basename(workspace.dir));
+    }
+    await phone.reload();
+    await button(phone, "Threads").click();
+    await button(phone, "Inbox 1").click();
+    await expect(inbox(phone)).toContainText(basename(workspace.dir));
+    await inbox(desktop).getByRole("button").click();
+    await expect(button(desktop, "Allow once")).toBeVisible();
+    await button(web, "Allow once").click();
+    for (const page of [desktop, web, phone]) {
+      await expect(inbox(page)).toHaveText("No threads need attention.");
+      await expect(button(page, "Allow once")).toHaveCount(0);
+    }
+  } finally {
+    await phone.close();
+    await close();
+  }
+});

@@ -1,0 +1,26 @@
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Page not found · Tuki" description="This page doesn't exist on tuki.run.">
+  <main>
+    <h1>Page not found</h1>
+    <p>This page doesn't exist. <a href="/">Go to the Tuki home page</a>.</p>
+  </main>
+</Base>
+
+<style>
+  main {
+    width: min(40rem, 100% - 32px);
+    margin-inline: auto;
+    padding-top: 20vh;
+  }
+  h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(2rem, 6vw, 3rem);
+    letter-spacing: -0.04em;
+  }
+  p {
+    color: var(--muted);
+  }
+</style>

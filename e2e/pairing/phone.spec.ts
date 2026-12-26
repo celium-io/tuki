@@ -1,0 +1,254 @@
+import { expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { shownPath, test } from "../fixtures/scripted-workspace.ts";
+import { button, openPhone } from "../fixtures/phone-browser.ts";
+
+// A failure report only describes the desktop page. A trace also shows the phone.
+test.use({ ignoreHTTPSErrors: true, trace: "retain-on-failure" });
+const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+
+test.describe("New thread on a narrow phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
+
+  test("the centered picker starts the first turn in the selected folder", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      const name = basename(workspace.dir);
+      const alias = "Flight log";
+      const header = phone.locator(".phone-title small");
+      const picker = phone.locator(".welcome h1").getByRole("button");
+      await expect(picker).toHaveAccessibleName(name);
+      await picker.tap();
+      await phone.getByRole("menuitemradio", { name: "No Project" }).tap();
+      await expect(picker).toHaveAccessibleName("What’s on your mind?");
+      await expect(header).toHaveText("No Project");
+
+      await button(desktop, "Settings").click();
+      const projects = desktop.getByRole("region", { name: "Projects" });
+      await projects.getByRole("textbox", { name: "Display name" }).fill(alias);
+      await projects.getByRole("radio", { name: "Rocket" }).check();
+      await projects.getByRole("button", { name: "Save changes" }).click();
+      await expect(projects.locator("option:checked")).toContainText(alias);
+      await desktop.keyboard.press("Escape");
+      await expect(desktop.locator(".welcome h1")).toHaveText(alias);
+      await expect(header).toHaveText("No Project");
+
+      await picker.tap();
+      await expect(phone.getByRole("menuitemradio", { name: "No Project" })).toBeChecked();
+      const choice = phone.getByRole("menuitemradio", { name: alias, exact: true });
+      await expect(choice).toHaveAttribute("title", workspace.dir);
+      await expect(choice.getByText("🚀", { exact: true })).toBeVisible();
+      await choice.tap();
+      await expect(picker).toHaveAccessibleName(alias);
+      await expect(header).toHaveText("🚀 " + alias);
+      await expect(phone.locator(".welcome h1")).toHaveAttribute("title", workspace.dir);
+      const branch = phone.locator(".welcome .parrot-branch");
+      await expect(branch).toBeVisible();
+      const art = (await branch.boundingBox())!;
+      const composer = (await phone.locator(".composer").boundingBox())!;
+      expect(Math.abs(art.x - composer.x)).toBeLessThanOrEqual(4);
+      expect(art.x + art.width).toBeLessThanOrEqual(composer.x + composer.width / 2);
+      const heading = (await phone.locator(".welcome h1").boundingBox())!;
+      const scene = (await phone.locator(".welcome .parrot-scene").boundingBox())!;
+      const grass = (await phone.locator(".prompt-grass").boundingBox())!;
+      const above = scene.y - (heading.y + heading.height);
+      const below = grass.y - (scene.y + scene.height);
+      expect(above).toBeGreaterThan(0);
+      expect(above).toBeCloseTo(below, 0);
+      expect(grass.y + grass.height).toBeCloseTo(composer.y, 0);
+
+      await prompt(phone).fill("show checkout");
+      await button(phone, "Send message").tap();
+      await expect(phone.locator(".message.agent .prose")).toHaveText(shownPath(workspace.dir));
+      await expect(picker).toHaveCount(0);
+      await expect(phone.locator(".prompt-grass")).toHaveCount(0);
+      await expect(desktop.locator(".welcome h1")).toHaveText(alias);
+      await expect(prompt(desktop)).toHaveValue("");
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+});
+
+test("starting the agent keeps Send under the user's finger", async ({ workspace, context }) => {
+  await writeFile(join(workspace.dir, ".hold-session"), "");
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 780 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    const send = button(phone, "Send message");
+    await expect(send).toBeVisible();
+    // Hide the wrapping placeholder without starting the agent. Both drafts occupy one line.
+    await prompt(phone).fill(" ");
+    const idle = (await send.boundingBox())!;
+    await prompt(phone).fill("Review this change");
+    await expect(button(phone, "Stop")).toBeVisible();
+    await expect(phone.getByText(/^Starting Claude Code/)).toHaveCount(0);
+    expect(await send.boundingBox()).toEqual(idle);
+    await phone.mouse.click(idle.x + idle.width / 2, idle.y + idle.height / 2);
+    for (const viewer of [phone, desktop]) {
+      await expect(viewer.getByText("Thinking…", { exact: true })).toBeVisible();
+      await expect(viewer.getByText(/^Starting Claude/)).toHaveCount(0);
+      await expect(viewer.getByRole("region", { name: "Sending message" })).toContainText(
+        "Review this change",
+      );
+      await expect(viewer.getByRole("region", { name: "Queued messages" })).toHaveCount(0);
+    }
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+test("phone reviews a read-only diff, sends the remaining attachment and disconnects itself", async ({
+  workspace,
+  context,
+}) => {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: workspace.dir, encoding: "utf8" });
+  git("init", "-q");
+  const file = join(workspace.dir, "notes.md");
+  await writeFile(file, "Old route\n");
+  git("add", "notes.md");
+  await writeFile(file, "New route\n");
+  const before = git("diff", "notes.md");
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 780 });
+  await phone.addInitScript(() => {
+    if (!Reflect.deleteProperty(Uint8Array.prototype, "toBase64"))
+      throw new Error("Cannot simulate a browser without toBase64");
+  });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    await button(phone, "Changes").click();
+    await expect(button(phone, "Commit staged")).toHaveCount(0);
+    await expect(button(phone, "Stage notes.md")).toHaveCount(0);
+    await phone.getByTitle("notes.md", { exact: true }).first().click();
+    await expect(phone.locator(".ws-panel")).toContainText("New route");
+    await expect(button(phone, "Stage notes.md")).toHaveCount(0);
+    expect(git("diff", "notes.md")).toBe(before);
+    await button(phone, "Back to chat").click();
+    const files = ["one", "two"].map((name) => ({
+      name: name + ".png",
+      mimeType: "image/png",
+      buffer: Buffer.from(name),
+    }));
+    await phone.locator('.composer input[type="file"]').setInputFiles(files);
+    await expect(button(desktop, "Remove image, one.png")).toBeVisible();
+    await expect(button(desktop, "Remove image, two.png")).toBeVisible();
+    await expect(button(phone, "Share files")).toHaveCount(0);
+    await button(phone, "Remove image, one.png").click();
+    await expect(button(desktop, "Remove image, one.png")).toHaveCount(0);
+    await expect(button(desktop, "Remove image, two.png")).toBeVisible();
+    await prompt(phone).fill("check payload");
+    await button(phone, "Send message").click();
+    for (const viewer of [desktop, phone]) {
+      await expect(viewer.locator(".message.agent").last()).toHaveText(/image\/png:dHdv/);
+      await expect(viewer.getByRole("button", { name: /^Remove image/ })).toHaveCount(0);
+    }
+    await button(phone, "Thread options").click();
+    await button(phone, "Disconnect this device").click();
+    await button(phone, "Disconnect").click();
+    await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await button(desktop, "Settings").click();
+    await expect(desktop.getByText("No paired devices.")).toBeVisible();
+    await phone.reload();
+    await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+test("a paired browser recovers a pending approval after losing its first reload connection", async ({
+  workspace,
+  context,
+}) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 780 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    await prompt(phone).fill("approval");
+    await button(phone, "Send message").click();
+    await expect(button(desktop, "Allow once")).toBeVisible();
+    let attempts = 0;
+    phone.on("websocket", (socket) => {
+      if (new URL(socket.url()).pathname === "/client") attempts++;
+    });
+    await phone.addInitScript(() => {
+      const Socket = window.WebSocket;
+      window.WebSocket = class extends Socket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          window.WebSocket = Socket;
+          this.addEventListener("open", () => this.close(), { once: true });
+        }
+      };
+    });
+    await phone.reload();
+    await expect(button(phone, "Allow once")).toBeVisible();
+    expect(attempts).toBe(2);
+    await button(phone, "Allow once").click();
+    for (const viewer of [desktop, phone])
+      await expect(viewer.locator(".message.agent").last()).toContainText("Permission: once");
+  } finally {
+    await phone.close();
+    await close();
+  }
+});
+
+test("pair a browser, approve on the phone, reopen and revoke from desktop", async ({
+  workspace,
+  context,
+  page: web,
+}) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 780 });
+  const { desktop, close, origin } = await openPhone(workspace, phone);
+  try {
+    await expect(prompt(phone)).toBeVisible();
+    await expect(button(phone, "Terminal")).toHaveCount(0);
+    expect(await phone.evaluate(() => document.cookie)).toBe("");
+    expect(await phone.evaluate(() => localStorage.length)).toBe(0);
+    const manifest = await phone.evaluate(async () =>
+      (await fetch("/manifest.webmanifest")).json(),
+    );
+    expect(manifest.start_url).toBe("/");
+    expect(manifest.display).toBe("standalone");
+    for (const icon of manifest.icons)
+      expect((await context.request.get(origin + icon.src)).ok()).toBe(true);
+    await prompt(phone).fill("approval");
+    await button(phone, "Send message").click();
+    await expect(button(desktop, "Allow once")).toBeVisible();
+    await expect(button(web, "Allow once")).toBeVisible();
+    await phone.reload();
+    await button(phone, "Allow once").click();
+    for (const p of [desktop, web, phone])
+      await expect(p.locator(".message.agent").last()).toContainText("Permission: once");
+    await button(phone, "Thread options").click();
+    await button(phone, "Disconnect this device").click();
+    await button(phone, "Cancel").click();
+    await expect(prompt(phone)).toBeVisible();
+    await button(desktop, "Settings").click();
+    await button(desktop, "Revoke").click();
+    await button(desktop, "Cancel").first().click();
+    await button(desktop, "Revoke").click();
+    await button(desktop, "Confirm revoke").click();
+    await expect(desktop.getByText("No paired devices.")).toBeVisible();
+    await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await expect(prompt(phone)).toHaveCount(0);
+    await phone.reload();
+    await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
+    await expect(prompt(web)).toBeVisible();
+  } finally {
+    await phone.close();
+    await close();
+  }
+});

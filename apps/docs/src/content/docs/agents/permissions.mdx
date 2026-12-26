@@ -1,0 +1,49 @@
+---
+title: "Permissions"
+description: "Check what the agent wants to do before you give it access."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Review an action
+
+Look for **Waiting for approval** above the message box. Check which agent is asking and read the file path or command before choosing **Allow once** or **Deny**, if available. **Cancel request** cancels one action. **Stop** interrupts the agent's reply.
+
+To change when the agent asks, open the model picker between turns and check [**Approvals**](/agents/setup#change-speed-and-approvals). **Full access** can allow commands and file changes outside your project without asking.
+
+<GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
+
+When the agent supplies a patch, review the added and removed lines. For a command, check the full command in the approval even if the conversation shows a shorter title. A proposed plan can include headings, lists and code. Scroll through the details above the action buttons. If the request is truncated, cancel it and ask the agent to split the work.
+
+For a question, use the checkboxes to select several answers or the round buttons to choose one. Answer at least one question before choosing **Send answers**, or choose **Decline** or **Cancel**. If the agent permits zero selections, you can leave a required list empty while answering another question. For whole numbers, enter the digits without separators. If your browser cannot preserve a large number exactly, use a newer browser or decline the request.
+
+For a link, check the address before choosing **Copy URL**. If copying fails, select and copy the address yourself. Open it in a trusted browser. **Accept** tells the agent you accepted the request. Never paste passwords or tokens into chat or an answer.
+
+## Allow workspace tools
+
+Open the thread in the main view and choose **Settings → Agent access**. Check the thread name at the top. On the **Workspace tools** row, select **This session**. Everyone viewing this thread shares the change.
+
+This turns on [workspace tools](/agents/tools). The [shared whiteboard](/guides/attachments#share-a-board) also requires **Agent in this thread** access on that board. The board remembers your choice when the workspace session ends. The agent can read and message other chats in the same working folder and change shared settings. If you turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), agents with access can also schedule future work. Only allow access for an agent you trust.
+
+Use **New threads** beside each permission to set the default for future chats on this host. **Browser control** and **Workspace tools** start on for new main chats you create. Existing sessions keep their current permissions. Handoffs, delegated tasks and automated runs start with both off.
+
+<GuideShot src="/images/workspace-tools.png" width={1360} height={792} alt="Each permission has separate This session and New threads controls." />
+
+A [delegated task](/agents/delegation) can start a new turn in this thread when it finishes or needs a form filled in. The parent can answer ordinary forms. Approvals and credentials still need you.
+
+Clear **This session** beside **Workspace tools** to stop new requests and pending notifications. Disconnecting the agent also ends access. Reloading keeps it. Check [scheduled tasks](/guides/scheduled-tasks) and [delegated work](/agents/delegation) separately. They can continue.
+
+<details>
+<summary>Why are workspace tools unavailable?</summary>
+
+From a side tab, choose **Open in main view**. [Connect the agent](/agents/setup#choose-a-model-or-mode). An agent must connect to Tuki’s MCP server to use these tools. If you change the setting before it connects, Tuki applies your choice when it connects.
+
+</details>
+
+Use **Browser control** to manage [browser access](/guides/browser) separately. The agent's own tools can reach outside your project, depending on its [mode](/agents/setup#change-speed-and-approvals).
+
+## Handle a credential request
+
+Only share with an agent you trust. Check its reason, then **Decline** or enter one line in the masked field and choose **Share once** within 50 seconds.
+
+Tuki keeps the secret out of chat history. The agent can retrieve it once within 60 seconds, before the turn ends. Once retrieved, it can save or share it.

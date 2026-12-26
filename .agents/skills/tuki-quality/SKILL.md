@@ -1,0 +1,124 @@
+---
+name: tuki-quality
+description: Choose, run and interpret Tuki's quality checks (verify, coverage, mutations, the CI planner) and extend them. Use before calling a Tuki change done, when a Quality job fails, when adding a mutation case or regression test, when changing Moon inputs or the planner, or when writing the Verification section of a PR.
+---
+
+# Tuki quality checks
+
+Tuki proves a change with regression tests that fail for the right reason, coverage floors, mutation cases that remove a real operation, and a planner that selects only what a diff can affect. [AGENTS.md](../../../AGENTS.md) owns the rules. The [development guide](../../../DEVELOPMENT.md#coverage-and-regression-checks) owns the thresholds and the CI layout. This skill is the procedure. Copy nothing from them. Link instead.
+
+## 1. Choose the evidence before writing code
+
+1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
+2. Find the row for the flow in the [regression cases](../../../AGENTS.md#regression-cases) table and extend that test file. Add a new file only when no row fits.
+3. Write the assertion against the effect, not the acknowledgement. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
+4. Reproduce the bug first at the boundary where it is observable. For agent and shared state flows, use the scripted adapter through the real WebSocket. Keep the failing output locally. A test that passed before the fix proves nothing.
+
+| Area | Typical check | Focused rerun |
+| --- | --- | --- |
+| Rust server and protocol | `apps/server/tests/*.rs` and tests in each crate | `moon run server:test --force` for the server, `moon run protocol:test --force` for the protocol and `moon run server:test-browser --force` for Chromium |
+| Shared state, delivery, tools | `apps/server/tests/integration/<area>/` with two real viewers | `moon run server:integration-conversations --force`, or the task for that area |
+| Phone pairing through the web host | `apps/web/tests/integration/` | `moon run web:integration --force` |
+| Shared client logic | `*.test.ts` beside the module in `libs/client/src` | `moon run client:test --force` |
+| Electron and browser workflows | `e2e/<area>/`, or `apps/desktop/tests/<area>/` for Electron only | `moon run e2e:run --force` |
+| Controls | Stories with play assertions in `libs/client/src` | `moon run desktop:test-storybook --force` |
+| Planner, sign-off, boundaries, budgets | `.github/quality/*.test.ts` | `moon run root:test-quality --force` |
+| READMEs, skills, Moon and workflows | `.github/quality/repository/*.test.ts` | `moon run root:test-repository --force` |
+
+To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
+
+## 2. Run the gates
+
+For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).
+
+Run the focused tests from the table above, then push. GitHub Actions runs the full stages on the PR. [Before merging](../../../AGENTS.md#before-merging) lists the checks to require and the few reasons to run a full stage locally.
+
+For those cases, install the prerequisites in [run the checks](../../../DEVELOPMENT.md#run-the-checks) once. Then, from the repository root, on a clean commit that includes the fetched `main`:
+
+```sh
+git fetch origin main
+moon run root:check-affected
+```
+
+This runs the checks CI would select for the committed diff, one at a time. Run `moon run root:check` for the full suite, including both site performance checks. To repeat one stage, run `moon run root:verify --force`, `moon run root:coverage --force` or `moon run root:mutations --force -- affected`.
+
+- `affected` prints `Mutation suites:` with the selection. A dirty tree, missing history or a branch behind `main` selects every case. That is intended. Commit or merge and rerun rather than passing suite names by hand.
+- Use `moon run root:mutations --force` when you are unsure what the diff reaches.
+- After running stages separately, run `moon run docs:performance --force` or `moon run website:performance --force` for each affected site.
+- These local commands do not check the commits' [sign-off](../../../CONTRIBUTING.md#sign-off). `root:test-quality` tests that check's logic. CI runs it against the PR's own commits and exempts Dependabot commits only in Dependabot's own PR, so merge those PRs directly.
+- Run `moon run root:clean` when the PR has merged or you hand the work back. Keep the output between runs because a clean build costs far more. When changing [the command](../../../.github/quality/clean.ts), run its tests on Windows too. Windows moves a folder that holds a running program and refuses one with an open file, so a trial move alone misses a running server.
+- Keep mutation source copies under the marked temporary folder. A killed Node test used to leave copies inside the package. Link the package dependencies into the copy and run the [cleanup tests](../../../.github/quality/clean.test.ts) to verify the location and dependency lookup. Apply the same link and Git checks to recovered output as to fresh output. A linked cache once exposed another checkout's files to cleanup.
+- Pass `--force` when you run a stage directly. For a [resumed run](../../../DEVELOPMENT.md#resuming-checks), verify the planned targets and distinguish executed checks from restored results. Never reuse integration, performance, screenshot, coverage or mutation results.
+- Declare the module type in CLI fixtures with extensionless Node scripts. The Moon stub inherited an ES module parent and failed on `require` before recording any arguments. Run the CLI test in `check.test.ts` and check the recorded calls with and without `--force`.
+
+## 3. Read a failure
+
+| Signal | Where to look | Usual cause |
+| --- | --- | --- |
+| `plan` job ran the full suite | `Full suite:` line in its log | Deletion, move, shared config, protocol change or an input Moon cannot place |
+| `verify` group failed | The Moon task name in the log | Rerun that task alone with `--force` |
+| `coverage` failed | `coverage/rust.json`, `coverage/node.lcov`, `coverage/ui/` | New code without a test, or a protected module below its floor |
+| On Windows, the scoped library baseline in `context-unifier.test.ts` always fails with “Contexts changed” | A long temporary folder path. The same build failed at 109 characters and passed at 42 | Point `TEMP`, `TMP` and `TMPDIR` at a short, task-owned folder and run the test alone before looking for a product change |
+| A mutation baseline cannot import a package in CI | The owning workspace lacks a dependency in the [filtered install](../../../.github/workflows/quality.yml) | A full local install can hide missing workspace links. In a clean checkout, use the exact `mutation-cases` frozen install, set `MOON_SKIP_INSTALL_DEPS=javascript` and run the affected suites. Keep the [workflow test](../../../.github/quality/repository/workflows.test.ts) in sync |
+| `mutations` failed on a baseline | The error appears before `Baseline passed for <file>` or `<label> baseline passed` | The test itself is broken or flaky. Fix it first |
+| `mutations` failed on a mutant | The error appears after the baseline line, with no `Detected …` line | The assertion does not observe the operation, or a different assertion failed. Strengthen or target it |
+| `Update mutation target for <file>` | The source no longer contains the `from` text exactly once | Refactored code. Update the target to the same operation |
+| Mobile site score near 0.70 with a 10 s unattributed task | A Lighthouse trace saved with `--save-assets` | A long `GPUTask` with almost no CPU time suggests a graphics-path stall. Follow [site performance](../../../DEVELOPMENT.md#site-performance) to compare the target branch before blaming the diff |
+| A story fails on a detached element after a UI dependency update | A trace of the story's clicks and DOM changes | Effect timing changed and play held the old node. Query the element again instead of keeping it. The shared Storybook preview runs mount effects before play. Do not add sleeps |
+| A test passes locally and times out on a hosted runner | The step that waited, its limit and the `verify-e2e-*-failures` artifact | Node’s `t.waitFor` gives up after one second, which is too short for an agent to start. A reply’s text can also arrive before its turn ends, and a saved draft can move a sidebar row from under the pointer. Wait for the state the next step needs. To reproduce the race, delay the scripted agent’s end of turn. The runner’s 1024-pixel display also hides the thread list beside an open panel, and Markdown drops a backslash from paths such as `D:\a\_temp`. Reproduce those with `setViewportSize` and a temporary folder that starts with an underscore |
+| Visual diff | `apps/desktop/test-results/visuals/` | Check the host’s [reference set](../../../DEVELOPMENT.md#coverage-and-regression-checks) and verify the same story in normal and coverage builds. Never copy another platform’s image or update in CI |
+
+Never lower a threshold, skip a selected check, loosen an assertion, add an exclusion or delete a test to get green. If a check is wrong, fix the check in its own commit with a test that shows why.
+
+## 4. Add a mutation case
+
+Add one when the change protects a critical operation: a write, a permission, an ordering or a privacy rule. Pick the helper in [`run-mutations.ts`](../../../.github/quality/run-mutations.ts) that matches where the assertion lives.
+
+| Helper | Mutates | Runs |
+| --- | --- | --- |
+| `exerciseNodeMutation` | A TypeScript module | One named Node test in a disposable copy |
+| `exercise` (Rust block) | Server source | One exact Rust test. Use the default `websocket` target or pass `["--lib"]` for event ordering that a scripted peer cannot control. Pair the latter with a real caller test. |
+| `exerciseClientMutation` | Server source | One Node integration suite against a rebuilt server |
+
+Register client mutations with `exerciseClientMutation`. Each worker builds one pristine server in its own locked target and copies it before editing any client mutation target. Keep a single writer per target and per source copy. Cargo can share intermediate artifacts across targets through `build.build-dir`. Pin both directories to the locked target for cleanup, tests and builds. Run `moon run root:test-mutation-cache --force` to check a conflicting build directory. Compare baseline and detection lines with multiplicity because the workers can finish out of order. Only the baseline using that copy can overlap compilation. Run the mutant after both succeed and wait for Cargo before releasing the target lock even if the baseline fails. Check ordering and both failure paths with `node --test .github/quality/mutation-target.test.ts`. Compare the selected suites and detection lines on the same source when changing this runner.
+
+1. Choose a `from` string that appears exactly once and removes the operation, not its syntax. The mutant must compile.
+2. Give the assertion a unique message and pass it as `message`, `messages` or the `failure` argument, so only the intended assertion counts. A timeout, compile error or unrelated failure is not a kill.
+   For Rust `exercise` cases, use `assert_eq!` with the expected value and that message. A delegated permission test once panicked at `expect_err` when the guard was removed. The runner requires the equality diagnostic too. Compare the optional error directly so an unexpected success reaches the assertion.
+3. Register the suite. When splitting a suite across files, keep the same suite name, select every file and shared helper in the planner, and set the mutation’s `spec` to the exact file containing the test. Node counts a nonmatching file as a passing subtest. Compare the full list of names and run every mutation in that suite. Map each protected source and test to it in the `inputs` map of [`mutations.ts`](../../../.github/quality/mutations.ts). Add a new suite to a shard (at most four shards) and a Node integration suite to `integrationSuites`. Add the files to the `mutations` task inputs in the [root `moon.yml`](../../../moon.yml).
+4. Prove it. Run `moon run root:mutations --force -- <suite>`. Expect a baseline line, then `Detected omitted operation in <file>` or `Detected missing <label>`. Then revert the fix in a scratch copy and confirm the test fails with your message.
+5. Add the case to the `mutations` row in the [development guide](../../../DEVELOPMENT.md#coverage-and-regression-checks) and run `moon run root:test-quality --force`.
+
+For remote execution, use two separate Git clones. Send a multibyte title and task at the character limits through the socket. Counting bytes rejected valid tasks. Paste an emoji at the limit through the real dialog too. Native input limits count UTF-16 units and can silently shorten a valid request. Check the answer separately because its byte cap must preserve complete characters. The destination must lack the requested commit and reject an incompatible OS before it creates a branch. Check the destination worktree and both original checkouts. A task receipt alone cannot distinguish a real fetch from running in a shared folder. Try a nested source and conflicting branch names on the idle worker. Git rejects both an existing branch and a name that would turn a branch into a directory. Check both directions before ranking workers. Include mixed-case names on a worker with Git's `core.ignorecase` enabled and verify a similarly named sibling is still usable. On macOS, Git can precompose a decomposed accent before creating a branch. Comparing the requested spelling missed a prefix conflict and left a checkout behind on registration failure. Force a thread insert to fail, compare the full checkout and branch lists, then launch again and compare the receipt with Git. With `core.precomposeunicode=false`, APFS still treated equivalent names as a conflict and the scheduler chose a worker that could not create the branch. Compare canonical names on macOS independently of the spelling used for creation and rollback. Test exact matches, both prefix directions and an available sibling with precomposition off. Lowercasing missed case-insensitive conflicts involving sharp S and Greek final sigma. Check Unicode case folding in both prefix directions. Give the Unicode cases a separate parent so the eight-task limit cannot depend on when earlier tasks finish. Check the worker's busy count after a scheduled foreground reply while a child is still running. Counting only foreground turns made the scheduler prefer a busy worker. Count pending tasks across workers and check the limit again after restarting the source. Revoke the link while a completion notice waits for an idle parent and verify no automatic prompt arrives.
+
+## 5. Change what CI selects
+
+- Declare every file a task reads in its Moon `inputs`, including fixtures, guides and skills it parses. Follow the [Tuki Moon skill](../tuki-moon/SKILL.md#check-the-graph-and-the-result) to check the resolved task.
+- Edit [`plan.ts`](../../../.github/quality/plan.ts) only for paths Moon cannot express. Add a case to `plan.test.ts` that builds a real Git diff for the new path and asserts the selected jobs. Include a path that must still select the full suite.
+- Shared configuration, protocol changes and unknown inputs must keep selecting everything. A narrower plan needs a test that proves what it can no longer affect.
+- Limit reuse to deterministic builds, static checks and the documented output-free unit suites. Exercise a failed task, a small committed fix, missing outputs, changed runtime and force with `node --test .github/quality/check.test.ts`. Prove that independent work is restored while affected dependents run. Check the two Playwright project lists against all shards by name.
+
+## 6. Record the evidence
+
+Fill the **Verification** and **Coverage and failure cases** sections of the [PR template](../../../.github/pull_request_template.md):
+
+- The tested revision, the commands and their results, and the printed mutation suites or the reason for a skip.
+- The regression and the assertion that catches it, with a short, sanitized excerpt of the assertion that failed before the fix. Keep raw logs out of the PR.
+- Scripted and real-provider evidence, labelled separately. Skipped checks and residual risk.
+- After merging `main`, rerun the focused tests and wait for the hosted checks on the new head. See [before merging](../../../AGENTS.md#before-merging).
+
+Then complete the [project context review](../../../AGENTS.md#project-context-review).
+
+## 7. Keep the guardrails current
+
+Do this whenever a fix, review or failure exposes an anti-pattern: an assertion on an acknowledgement, a duplicated conversion, a silent fallback, a missing Moon input, a flaky wait or a test that passes when the operation is removed. Do it in the same PR without waiting to be asked.
+
+1. Search the tree for other instances of the pattern. Fix them, or list the remaining ones in the PR with the risk.
+2. Add the narrowest guard that fails if the pattern returns, and show it failing on the old code:
+   - a lint or type rule for a syntactic pattern
+   - an assertion under `.github/quality/repository/` for repository, Moon, docs or guidance rules
+   - a regression test in the flow's suite for behaviour
+   - a mutation case (section 4) for a critical operation that tests could miss
+   - a planner case in `plan.test.ts` for a selection gap
+3. Record the rule where future contributors will look. Put a quality procedure here, a repository-wide rule in AGENTS.md or a local constraint in the package README. Name the failure, the rule and the guard that enforces it. Correct outdated advice in place.
+4. Mention the new guard in the PR's project context review.

@@ -1,0 +1,189 @@
+$schema: "https://moonrepo.dev/schemas/project.json"
+
+language: "rust"
+layer: "application"
+stack: "backend"
+
+dependsOn:
+  - "protocol"
+
+# Cargo owns its incremental artifacts. Always run the requested checks.
+taskOptions:
+  cache: false
+
+fileGroups:
+  integration:
+    - "tests/integration/package.json"
+    - "tests/*.ts"
+    - "/libs/testing/package.json"
+    - "/libs/testing/paths.ts"
+    - "/libs/testing/peers/agent.ts"
+    - "/libs/testing/peers/github.ts"
+    - "/libs/testing/server-environment.ts"
+    - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+  sources:
+    - "src/**/*"
+    - "Cargo.toml"
+    - "build.rs"
+    - "/Cargo.toml"
+    - "/Cargo.lock"
+    - "/rust-toolchain.toml"
+    - "/libs/protocol/Cargo.toml"
+    - "/libs/protocol/src/**/*"
+
+tasks:
+  build:
+    command: "cargo build -p tuki-server"
+    toolchains: &build-tools [rust, node]
+    inputs: ["@group(sources)"]
+
+  start:
+    command: "cargo run -p tuki-server -- --standalone"
+    toolchains: *build-tools
+    preset: "server"
+
+  run:
+    command: "cargo run -p tuki-server"
+    toolchains: *build-tools
+    preset: "server"
+
+  test:
+    command: "cargo test -p tuki-server"
+    toolchains: *build-tools
+    inputs: &checks ["@group(sources)", "tests/**/*", "!tests/integration/**/*"]
+
+  test-browser:
+    command: "cargo test -p tuki-server --test browser -- --ignored"
+    toolchains: *build-tools
+    inputs: *checks
+
+  integration:
+    options:
+      runDepsInParallel: false
+    deps:
+      - "~:integration-agents"
+      - "~:integration-conversations"
+      - "~:integration-pairing"
+      - "~:integration-projects"
+      - "~:integration-workflows"
+      - "~:integration-workspace"
+
+  integration-agents:
+    command: "node --test --test-concurrency=4 tests/integration/agents/*.test.ts"
+    toolchains: [node]
+    deps: ["~:build"]
+    inputs:
+      - "@group(integration)"
+      - "tests/integration/agents/*.test.ts"
+      - "src/runtime/automation/workflows/run.rs"
+      - "/apps/docs/src/content/docs/agents/tools.mdx"
+
+  integration-conversations:
+    command: "node --test --test-concurrency=4 tests/integration/conversations/*.test.ts"
+    toolchains: [node]
+    deps: ["~:build"]
+    inputs:
+      - "@group(integration)"
+      - "tests/integration/conversations/*.test.ts"
+      - "tests/integration/conversations/prompt-harness.ts"
+      - "/libs/testing/phone-host.ts"
+
+  integration-pairing:
+    command: "node --test --test-concurrency=4 tests/integration/pairing/*.test.ts"
+    toolchains: [node]
+    deps: ["~:build"]
+    inputs:
+      - "@group(integration)"
+      - "tests/integration/pairing/*.test.ts"
+      - "src/runtime/viewers/phones/devices.rs"
+      - "/libs/testing/{phone-host,linked-hosts}.ts"
+      - "notifications/relay.ts"
+
+  integration-projects:
+    command: "node --test --test-concurrency=4 tests/integration/projects/*.test.ts"
+    toolchains: [node]
+    deps: ["~:build"]
+    inputs:
+      - "@group(integration)"
+      - "tests/integration/projects/*.test.ts"
+
+  integration-workflows:
+    command: "node --test --test-concurrency=4 tests/integration/workflows/*.test.ts"
+    toolchains: [node]
+    deps: ["~:build"]
+    inputs:
+      - "@group(integration)"
+      - "tests/integration/workflows/*.test.ts"
+      - "src/runtime/automation/workflows/run.rs"
+      - "/apps/docs/src/content/docs/guides/workflows.mdx"
+
+  integration-workspace:
+    command: "node --test --test-concurrency=4 tests/integration/workspace/*.test.ts"
+    toolchains: [node]
+    deps: ["~:build"]
+    inputs:
+      - "@group(integration)"
+      - "tests/integration/workspace/*.test.ts"
+      - "src/runtime/viewers/phones/devices.rs"
+      - "src/runtime/automation/workflows/run.rs"
+      - "/libs/testing/phone-host.ts"
+
+  test-relay:
+    command: "node --test notifications/relay.test.ts"
+    toolchains: [node]
+    inputs: ["notifications/*.ts"]
+
+  typecheck:
+    deps: [protocol:gen]
+    command: "pnpm --workspace-root exec tsc --noEmit --project apps/server"
+    toolchains: [node]
+    inputs:
+      - "src/**/*.ts"
+      - "tests/**/*.ts"
+      - "tests/integration/package.json"
+      - "/libs/testing/*.ts"
+      - "!/libs/testing/*.test.ts"
+      - "/libs/testing/package.json"
+      - "/libs/protocol/package.json"
+      - "/libs/protocol/bindings/**/*"
+      - "/libs/client/package.json"
+      - "/libs/client/src/**/*"
+      - "!/libs/client/**/*.test.ts"
+      - "notifications/*.ts"
+      - "tsconfig.json"
+      - "/tsconfig.base.json"
+      - "/package.json"
+      - "/pnpm-lock.yaml"
+      - "/pnpm-workspace.yaml"
+
+  lint:
+    command: "cargo clippy -p tuki-server --all-targets -- -D warnings"
+    toolchains: *build-tools
+    inputs: *checks
+
+  format:
+    command: "cargo fmt -p tuki-server --check"
+    inputs: *checks
+  format-ts:
+    command: pnpm --workspace-root exec prettier --check --print-width 100 apps/server/tests/integration/*/*.ts
+    toolchains: [node]
+    inputs:
+      - "tests/integration/*/*.ts"
+      - "tsconfig.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
+      - "/.gitignore"
+  lint-ts:
+    command: pnpm --workspace-root exec oxlint --deny-warnings apps/server/tests/integration
+    toolchains: [node]
+    inputs:
+      - "tests/integration/*/*.ts"
+      - "tsconfig.json"
+      - "/package.json"
+      - "/pnpm-workspace.yaml"
+      - "/pnpm-lock.yaml"
+      - "/.gitignore"

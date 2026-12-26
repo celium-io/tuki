@@ -1,0 +1,492 @@
+//! Only this listener can accept device credentials. It never mounts local
+//! browser, adapter, MCP, webhook, credential, or health routes.
+use super::connection::viewer;
+use super::push;
+use crate::runtime::{
+    Arc, Duration, HashMap, HeaderMap, Hub, IntoResponse, PHONE_PROTOCOL_VERSION, Response, Result,
+    Router, State, StatusCode, Value, Viewer, ViewerHandshake, WebSocketUpgrade, get, json, now,
+    post, uuid, watch,
+};
+use axum::{body::Bytes, extract::DefaultBodyLimit, http::header};
+use std::net::Ipv4Addr;
+use tokio::net::TcpListener;
+use tuki_protocol::{
+    GitAction, PhoneAction, PhonePairing, PreferencePatch, TerminalCommand, ThreadAction,
+    ViewerSelection, WorkspaceCommand as Cmd, WorkspaceQuery,
+};
+
+mod devices;
+#[cfg(test)]
+mod tests;
+pub(in crate::runtime) use devices::{
+    Grant, OneUse, Registry, manage_saved, open_private, secret, valid_name,
+};
+
+const COOKIE: &str = "__Host-tuki";
+const LIFETIME: u64 = 30 * 24 * 60 * 60;
+
+pub struct PhoneEndpoint {
+    listener: TcpListener,
+    pub(in crate::runtime) registry: Registry,
+}
+
+impl Registry {
+    pub(in crate::runtime) fn origin(&self) -> &str {
+        &self.origin
+    }
+}
+
+pub(in crate::runtime) fn valid_origin(origin: &str) -> bool {
+    reqwest::Url::parse(origin).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.origin().ascii_serialization() == origin
+            && origin != "https://localhost"
+    })
+}
+
+impl PhoneEndpoint {
+    pub async fn configured(profile: Option<&std::path::Path>) -> Result<Option<Self>> {
+        let origin = std::env::var_os("TUKI_REMOTE_ORIGIN");
+        let port = std::env::var_os("TUKI_REMOTE_PORT");
+        if origin.is_none() && port.is_none() {
+            return Ok(None);
+        }
+        let origin = origin
+            .and_then(|o| o.into_string().ok())
+            .filter(|o| valid_origin(o))
+            .ok_or("Set TUKI_REMOTE_ORIGIN to an exact HTTPS origin without a trailing slash.")?;
+        let port = port
+            .and_then(|p| match p.to_str()? {
+                "auto" => Some(0),
+                value => value.parse::<u16>().ok().filter(|p| *p != 0),
+            })
+            .ok_or("Set TUKI_REMOTE_PORT to a dedicated loopback port.")?;
+        let path = profile
+            .ok_or("Phone access requires a Tuki profile.")?
+            .join("phones.sqlite3");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+        let registry = Registry::open(origin, &path)?;
+        Ok(Some(Self { listener, registry }))
+    }
+
+    pub(in crate::runtime) fn routes(self, hub: Arc<Hub>) -> (TcpListener, Router) {
+        let router = Router::new().route("/client", get(upgrade)).route(
+            "/pair",
+            post(pair).delete(forget).layer(DefaultBodyLimit::max(4096)),
+        );
+        let router = if hub.hosts.is_some() {
+            router.route("/host", get(super::hosts::upgrade))
+        } else {
+            router
+        };
+        (self.listener, router.with_state(hub))
+    }
+}
+
+impl Hub {
+    pub(in crate::runtime) fn phone_registry(&self) -> Result<&Registry> {
+        self.phones
+            .as_ref()
+            .ok_or_else(|| "Enable phone access on the host first.".into())
+    }
+}
+
+fn origin(headers: &HeaderMap) -> Option<&str> {
+    let mut values = headers.get_all(header::ORIGIN).iter();
+    let value = values.next()?.to_str().ok()?;
+    values.next().is_none().then_some(value)
+}
+
+fn cookie(headers: &HeaderMap) -> Option<String> {
+    let mut result = None;
+    for header in headers.get_all(header::COOKIE) {
+        for field in header.to_str().ok()?.split(';') {
+            if let Some((COOKIE, value)) = field.trim().split_once('=') {
+                if result.is_some() {
+                    return None;
+                }
+                result = Some(value.to_owned());
+            }
+        }
+    }
+    result
+}
+
+fn set_cookie(value: &str, seconds: u64) -> Response {
+    let cookie =
+        format!("{COOKIE}={value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={seconds}");
+    (
+        StatusCode::NO_CONTENT,
+        [
+            (header::SET_COOKIE, cookie),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+    )
+        .into_response()
+}
+
+async fn pair(State(h): State<Arc<Hub>>, headers: HeaderMap, body: Bytes) -> Response {
+    let Ok(registry) = h.phone_registry() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if origin(&headers) != Some(&registry.origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_none_or(|ty| !ty.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let Ok(req) = serde_json::from_slice::<PhonePairing>(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if req.version != PHONE_PROTOCOL_VERSION {
+        return StatusCode::NOT_ACCEPTABLE.into_response();
+    }
+    if let Some(current) = cookie(&headers)
+        && registry.login(current, true).await.is_ok()
+    {
+        return StatusCode::CONFLICT.into_response();
+    }
+    match registry.pair(req.pair, req.name, true).await {
+        Ok(device) => set_cookie(&device, LIFETIME),
+        Err(_) => StatusCode::UNAUTHORIZED.into_response(),
+    }
+}
+
+async fn forget(State(h): State<Arc<Hub>>, headers: HeaderMap) -> Response {
+    let Ok(registry) = h.phone_registry() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if origin(&headers) != Some(&registry.origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Some(device) = cookie(&headers)
+        && registry.forget_cookie(device).await.is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    set_cookie("", 0)
+}
+
+pub(in crate::runtime) enum Client {
+    Native,
+    Browser(Option<String>),
+}
+
+pub(in crate::runtime) enum Login {
+    Device(Grant, Box<ViewerSelection>),
+    Paired(String),
+}
+
+async fn upgrade(State(h): State<Arc<Hub>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    let client = match origin(&headers) {
+        Some("https://localhost" | "capacitor://localhost") => Client::Native,
+        Some(site) if h.phones.as_ref().is_some_and(|p| site == p.origin) => {
+            Client::Browser(cookie(&headers))
+        }
+        _ => return StatusCode::FORBIDDEN.into_response(),
+    };
+    ws.max_message_size(64 * 1024 * 1024)
+        .on_upgrade(move |socket| viewer(socket, h, Some(client)))
+}
+
+impl Registry {
+    pub(in crate::runtime) async fn authenticate(
+        &self,
+        client: Client,
+        auth: ViewerHandshake,
+    ) -> Result<Login> {
+        match (client, auth) {
+            (
+                Client::Browser(Some(device)),
+                ViewerHandshake::Browser {
+                    cookie: true,
+                    selection,
+                    ..
+                },
+            ) => Ok(Login::Device(
+                self.login(device, true).await?,
+                Box::new(selection),
+            )),
+            (Client::Native, ViewerHandshake::Pair(pair)) => {
+                Ok(Login::Paired(self.pair(pair.pair, pair.name, false).await?))
+            }
+            (
+                Client::Native,
+                ViewerHandshake::Device {
+                    device, selection, ..
+                },
+            ) => Ok(Login::Device(
+                self.login(device, false).await?,
+                Box::new(selection),
+            )),
+            _ => Err("Invalid device.".into()),
+        }
+    }
+}
+
+impl Viewer {
+    pub(in crate::runtime) fn check_connected(&self) -> Result<()> {
+        if let Some(grant) = self.role.phone() {
+            grant.check()?;
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::runtime) async fn revoked(phone: &mut Option<Grant>) {
+    match phone {
+        Some(grant) => grant.revoked().await,
+        None => std::future::pending().await,
+    }
+}
+
+impl Grant {
+    pub(in crate::runtime) fn authorize(&self, viewer: &Viewer, command: &Cmd) -> Result<()> {
+        self.check()?;
+        if self.host.is_some() && matches!(command, Cmd::Preferences { .. }) {
+            return Err("Changing settings is unavailable through a linked host.".into());
+        }
+        if self.host.is_some()
+            && matches!(
+                command,
+                Cmd::RegisterPush { .. } | Cmd::Phones { .. } | Cmd::Board { .. }
+            )
+        {
+            return Err("Device management is unavailable through a linked host.".into());
+        }
+        if allowed(&viewer.selected, viewer.watching.as_deref(), command) {
+            return Ok(());
+        }
+        let Some(terminal) = self.workspace_terminal else {
+            return Err("This action is unavailable on a paired phone.".into());
+        };
+        if workspace_allowed(
+            &viewer.selected,
+            viewer.watching.as_deref(),
+            terminal,
+            command,
+        ) {
+            return Ok(());
+        }
+        Err("This action is unavailable in a paired workspace.".into())
+    }
+}
+
+// A workspace inherits companion commands. Agent setup, device management,
+// credentials, browser control and automation remain on the host.
+fn workspace_allowed(
+    selected: &str,
+    watching: Option<&str>,
+    terminal: bool,
+    command: &Cmd,
+) -> bool {
+    use ThreadAction::*;
+    match command {
+        Cmd::Board {
+            thread_id,
+            action:
+                tuki_protocol::BoardAction::Read { .. } | tuki_protocol::BoardAction::Save { .. },
+        } => thread_id == selected || watching == Some(thread_id.as_str()),
+        Cmd::SaveDocument { .. } | Cmd::CloseSideChat { .. } => true,
+        Cmd::NewThread {
+            parent_id: Some(parent),
+            ..
+        }
+        | Cmd::ContinueThread {
+            parent_id: parent, ..
+        }
+        | Cmd::NewSideChat {
+            parent_id: parent, ..
+        } => parent == selected,
+        Cmd::Query { query, .. } => matches!(
+            query,
+            WorkspaceQuery::Paths | WorkspaceQuery::Files { .. } | WorkspaceQuery::Document { .. }
+        ),
+        Cmd::Git { action, .. } => matches!(
+            action,
+            GitAction::Stage { .. } | GitAction::Unstage { .. } | GitAction::Commit { .. }
+        ),
+        Cmd::Terminal { command } => {
+            terminal
+                && matches!(
+                    command,
+                    TerminalCommand::Open { login: None, .. }
+                        | TerminalCommand::Resize { .. }
+                        | TerminalCommand::Write { .. }
+                        | TerminalCommand::Close { .. }
+                )
+        }
+        Cmd::Thread { action, .. } => matches!(
+            action,
+            SetOrganization { .. }
+                | Pin { .. }
+                | RenameThread { .. }
+                | SetArchived { .. }
+                | ReturnToParent { .. }
+        ),
+        _ => false,
+    }
+}
+
+// A new local feature must remain local until its phone authority is reviewed.
+pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command: &Cmd) -> bool {
+    use ThreadAction::*;
+    match command {
+        Cmd::LoadProfile { thread_id, .. } => thread_id == selected || watched == Some(thread_id),
+        Cmd::Projects
+        | Cmd::Agents
+        | Cmd::WatchThread { .. }
+        | Cmd::LoadHistory { .. }
+        | Cmd::RegisterPush { .. }
+        | Cmd::Phones {
+            action: PhoneAction::Forget,
+        }
+        | Cmd::NewScratch { .. }
+        | Cmd::NewThread {
+            parent_id: None, ..
+        } => true,
+        Cmd::Preferences { changes } => arranges_home(changes),
+        Cmd::Query { query, .. } => query.is_diff(),
+        // An edit can arrive after its viewer has opened another thread.
+        Cmd::Thread {
+            action: SelectThread | SetDraft { .. },
+            ..
+        } => true,
+        Cmd::Thread {
+            thread_id,
+            action: AppendDiffComments { .. } | AppendPlanComments { .. },
+            ..
+        } => thread_id == selected,
+        Cmd::Thread {
+            thread_id, action, ..
+        } if thread_id == selected || watched == Some(thread_id) => matches!(
+            action,
+            Submit { .. }
+                | Steer { .. }
+                | SendIndependent { .. }
+                | AttachImages { .. }
+                | RemoveImage { .. }
+                | Stop
+                | Connect
+                | Respond { .. }
+                | Answer { .. }
+                | ScheduleQuotaResume { .. }
+                | CancelQuotaResume { .. }
+                | ResumeQuota { .. }
+                | DismissQuota { .. }
+                | ResumeQueue
+                | EditQueued { .. }
+                | MoveQueued { .. }
+                | RemoveQueued { .. }
+                | UseSuggestion { .. }
+                | StashPrompt { .. }
+                | RestoreStashedPrompt { .. }
+                | DeleteStashedPrompt { .. }
+        ),
+        _ => false,
+    }
+}
+
+// A layout holds only section names and whether each is hidden. Listing every
+// field makes a new setting fail to compile here until its access is decided.
+fn arranges_home(changes: &PreferencePatch) -> bool {
+    matches!(
+        changes,
+        PreferencePatch {
+            home_layout: Some(_),
+            lab_home: None,
+            lab_workflows: None,
+            lab_scheduled_tasks: None,
+            lab_contexts: None,
+            lab_thread_profiler: None,
+            lab_pinned_phrases: None,
+            auto_resume: None,
+            open_links_externally: None,
+            default_browser_access: None,
+            default_workspace_tools: None,
+            theme: None,
+            font_size: None,
+            send_key: None,
+            provider: None,
+            prompt_suggestions: None,
+        }
+    )
+}
+
+// Legacy imports may carry additional fields. Explicitly select only the
+// phone layout's inputs so setup instructions and server definitions stay local.
+pub(in crate::runtime) fn filter_preferences(preferences: &mut Value) {
+    let phrases = preferences["labPinnedPhrases"] == true;
+    let home = preferences["labHome"] == true;
+    preferences.as_object_mut().unwrap().retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "theme"
+                | "customThemes"
+                | "projectTitles"
+                | "projectIcons"
+                | "labThreadProfiler"
+                | "fontSize"
+                | "sendKey"
+                | "provider"
+                | "overrides"
+                | "labPinnedPhrases"
+                | "labHome"
+        ) || (phrases && key == "pinnedPhrases")
+            || (home && key == "homeLayout")
+    });
+}
+
+pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
+    summary.as_object_mut().unwrap().retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "id" | "workspace"
+                | "organization"
+                | "pinned"
+                | "provider"
+                | "title"
+                | "draft"
+                | "draftFiles"
+                | "planRevision"
+                | "updated"
+                | "handoffPosition"
+                | "restoredThrough"
+                | "quotaPause"
+                | "parentId"
+                | "sideChat"
+                | "sessionId"
+                | "unread"
+                | "archived"
+                | "running"
+        )
+    });
+}
+
+pub(in crate::runtime) fn filter_chat(chat: &mut Value) {
+    chat.as_object_mut().unwrap().retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "status"
+                | "permissions"
+                | "options"
+                | "nextModel"
+                | "applyingModel"
+                | "commands"
+                | "paused"
+                | "preparing"
+                | "startingAt"
+                | "browserAccess"
+                | "steeringTurn"
+                | "workState"
+                | "suggestedDraftId"
+                | "suggestions"
+                | "uncertainPrompt"
+        )
+    });
+}

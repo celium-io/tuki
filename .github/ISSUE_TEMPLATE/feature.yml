@@ -1,0 +1,17 @@
+name: Feature request
+description: Propose a change before writing code.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task, who needs it and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful result look like?
+      description: Include any alternatives you considered. Wait for the accepted label and agreement on scope before opening a pull request.
+    validations:
+      required: true

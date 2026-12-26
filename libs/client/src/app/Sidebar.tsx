@@ -1,0 +1,586 @@
+import { AttentionList, waitingThreads } from "./AttentionList";
+import { threadUpdated } from "../model/model";
+import { useAgents, useProviderName } from "../agents/agents";
+import { AgentIcon } from "../agents/AgentIcon";
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Archive,
+  ArchiveRestore,
+  CalendarClock,
+  CheckCircle,
+  ChartNoAxesCombined,
+  ChevronDown,
+  Ellipsis,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Inbox,
+  LoaderCircle,
+  Link2,
+  Network,
+  LogOut,
+  PanelRightOpen,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Settings2,
+  ShieldQuestion,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import * as Dialog from "@radix-ui/react-dialog";
+import { basename, type Thread } from "../chat/history";
+import { usePreferences } from "../preferences/store";
+import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
+import { useChats, useChatActions } from "../chat/store";
+import logo from "../marks/tuki.svg";
+import { IconButton } from "./IconButton";
+import { ProjectResources } from "../projects/ProjectResources";
+import type { Page } from "./Navigation";
+import type { Selection } from "./ThreadDialog";
+import { useHost } from "../host/host";
+import { RelativeTime } from "./RelativeTime";
+import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
+
+interface SidebarProps {
+  view?: WorkspaceView;
+  onActivity?: (id: string) => void;
+  onChat?: () => void;
+  onOpenProject: () => void;
+  onNewProject?: () => void;
+  onClose?: () => void;
+  onPage: (page: Page | WorkspaceView) => void;
+  onSearch: () => void;
+  onEdit: (selection: Selection) => void;
+  onOpenBeside?: (id: string) => void;
+}
+
+const ThreadItem = memo(function ThreadItem({
+  thread: t,
+  depth,
+  onEdit,
+  onOpenBeside,
+  onClose,
+}: {
+  thread: Thread;
+  depth: number;
+  onEdit: SidebarProps["onEdit"];
+  onOpenBeside?: SidebarProps["onOpenBeside"];
+  onClose?: SidebarProps["onClose"];
+}) {
+  const host = useHost();
+  const { selectThread, setArchived, setOrganization, setPinned, subthread } = useChatActions();
+  const providerName = useProviderName();
+  const active = useChats((s) => s.selected === t.id);
+  const identified = useAgents(
+    (s) => !!t.sessionId || s.all.some((agent) => agent.id === t.provider),
+  );
+  const sameProject = useChats((s) => s.threads[s.selected]?.workspace === t.workspace);
+  const canOpen = !active && !t.archived && sameProject && onOpenBeside;
+  const waiting = t.waiting;
+  const working = t.busy;
+  const Icon = waiting ? ShieldQuestion : working ? LoaderCircle : t.pinned ? Pin : null;
+  return (
+    <div
+      className="thread-line"
+      data-active={active}
+      style={{ marginLeft: Math.min(depth, 5) * 10 }}
+    >
+      <button
+        className="thread-name"
+        aria-current={active ? "page" : undefined}
+        title={identified ? providerName(t.provider) + " · " + t.title : t.title}
+        onClick={(event) => {
+          onClose?.();
+          if (canOpen && (event.ctrlKey || event.metaKey)) onOpenBeside(t.id);
+          else void selectThread(t.id);
+        }}
+      >
+        {Icon ? (
+          <Icon className={waiting ? "needs-review" : working ? "spin" : ""} />
+        ) : (
+          <AgentIcon provider={identified ? t.provider : undefined} />
+        )}
+        <span dir="auto">{t.title}</span>
+        {t.unread && <i aria-label="Unread" />}
+        {t.organization?.type === "snoozed" ? (
+          <time
+            title={"Wakes " + new Date(t.organization.until).toLocaleString()}
+            dateTime={new Date(t.organization.until).toISOString()}
+          >
+            {new Date(t.organization.until).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </time>
+        ) : (
+          <RelativeTime timestamp={threadUpdated(t)} />
+        )}
+      </button>
+      <Menu.Root modal={false}>
+        <Menu.Trigger className="icon thread-more" aria-label={"Actions for " + t.title}>
+          <Ellipsis />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content className="popup" sideOffset={6} align="start">
+            {canOpen && (
+              <Menu.Item onSelect={() => onOpenBeside(t.id)}>
+                <PanelRightOpen />
+                Open in right panel
+              </Menu.Item>
+            )}
+            {(active || host.platform.capabilities.manageHost) && (
+              <Menu.Item onSelect={() => subthread(t)}>
+                <Plus />
+                New subthread
+              </Menu.Item>
+            )}
+            <Menu.Item onSelect={() => onEdit({ type: "rename", thread: t })}>
+              <Pencil />
+              Rename
+            </Menu.Item>
+            <Menu.Item onSelect={() => void setPinned(t.id, !t.pinned)}>
+              {t.pinned ? <PinOff /> : <Pin />}
+              {t.pinned ? "Unpin" : "Pin"}
+            </Menu.Item>
+            {!t.archived && (
+              <>
+                {t.organization && (
+                  <Menu.Item onSelect={() => void setOrganization(t, { type: "active" })}>
+                    <Inbox />
+                    {t.organization.type === "settled" ? "Reopen" : "Wake now"}
+                  </Menu.Item>
+                )}
+                {t.organization?.type !== "settled" && (
+                  <Menu.Item
+                    disabled={working || waiting}
+                    onSelect={() => void setOrganization(t, { type: "settled" })}
+                  >
+                    <CheckCircle />
+                    Settle
+                  </Menu.Item>
+                )}
+                {[1, 24].map((hours) => (
+                  <Menu.Item
+                    key={hours}
+                    disabled={waiting}
+                    onSelect={() =>
+                      void setOrganization(t, {
+                        type: "snoozed",
+                        until: Date.now() + hours * 3600000,
+                      })
+                    }
+                  >
+                    <CalendarClock />
+                    Snooze for {hours === 1 ? "1 hour" : "24 hours"}
+                  </Menu.Item>
+                ))}
+              </>
+            )}
+            <Menu.Item disabled={working} onSelect={() => void setArchived(t.id, !t.archived)}>
+              {t.archived ? <ArchiveRestore /> : <Archive />}
+              {t.archived ? "Restore" : "Archive"}
+            </Menu.Item>
+            {host.platform.capabilities.manageHost && (
+              <>
+                <Menu.Separator />
+                <Menu.Item
+                  disabled={working}
+                  className="danger"
+                  onSelect={() => onEdit({ type: "delete", thread: t })}
+                >
+                  <Trash2 />
+                  Delete
+                </Menu.Item>
+              </>
+            )}
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
+  );
+});
+
+// Keep the closing content only until its transition ends. Reduced motion
+// and an interrupted close both settle without a duration timer.
+function DisclosureBody({ open, children }: { open: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(open);
+  useLayoutEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    const transitions = ref.current?.getAnimations() ?? [];
+    if (!transitions.length) {
+      setMounted(false);
+      return;
+    }
+    let active = true;
+    void Promise.allSettled(transitions.map((animation) => animation.finished)).then(() => {
+      if (active) setMounted(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="disclosure-body" inert={!open}>
+      <div>{(open || mounted) && children}</div>
+    </div>
+  );
+}
+
+function nestedThreads(items: Thread[]) {
+  const children = new Map<string, Thread[]>();
+  const visible = new Set(items.map((t) => t.id));
+  for (const t of items) {
+    const key = t.parentId && visible.has(t.parentId) ? t.parentId : "";
+    const group = children.get(key) ?? [];
+    group.push(t);
+    children.set(key, group);
+  }
+  const result: { thread: Thread; depth: number }[] = [];
+  function visit(key: string, depth: number) {
+    for (const thread of children.get(key) ?? []) {
+      result.push({ thread, depth });
+      visit(thread.id, depth + 1);
+    }
+  }
+  visit("", 0);
+  return result;
+}
+
+export const Sidebar = memo(function Sidebar({
+  view,
+  onChat,
+  onNewProject,
+  onOpenProject,
+  onActivity,
+  onClose,
+  onPage,
+  onSearch,
+  onEdit,
+  onOpenBeside,
+}: SidebarProps) {
+  const host = useHost();
+  const { newScratch, newThread } = useChatActions();
+  const selectedThread = useChats((s) => s.selected);
+  const [resources, setResources] = useState<string>();
+  const projects = useChats((s) => s.projects);
+  const features = useEnabledFeatures();
+  const titles = usePreferences((s) => s.projectTitles);
+  const icons = usePreferences((s) => s.projectIcons);
+  const threads = useChats((s) => s.threads);
+  const folders = useChats((s) => s.projectFolders);
+  const [folded, setFolded] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string>();
+  const [inbox, setInbox] = useState(false);
+  const waiting = waitingThreads(threads);
+  const list = Object.values(threads)
+    .filter((t) => !t.transient && !t.sideChat)
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
+  const groups = new Map<string, { root?: string; title: string; items: Thread[] }>();
+  groups.set("", { title: "No Project", items: [] });
+  const owners = new Map<string, string>();
+  for (const folder of folders ?? []) {
+    owners.set(folder.root, folder.id ?? "");
+    if (folder.id && folder.primary)
+      groups.set(folder.id, {
+        root: folder.root,
+        title: titles[folder.root] ?? folder.name,
+        items: [],
+      });
+  }
+  if (!folders)
+    for (const root of projects)
+      groups.set(root, { root, title: titles[root] ?? basename(root), items: [] });
+  for (const item of list)
+    groups.get(owners.get(item.workspace) ?? item.workspace)?.items.push(item);
+  const emptyArchive = !list.some((t) => t.archived);
+  const section = (t: Thread) =>
+    t.archived ? "archived" : t.waiting ? "active" : (t.organization?.type ?? "active");
+  const sections = [
+    ["snoozed", "Snoozed", CalendarClock],
+    ["settled", "Settled", CheckCircle],
+    ["archived", "Archived", Archive],
+  ] as const;
+  function startScratch() {
+    setFolded(folded.filter((id) => id !== ""));
+    newScratch();
+  }
+  function projectList(group: string, label: string) {
+    const grouped = group !== "active";
+    return (
+      <nav className="project-list" aria-label={label}>
+        {!grouped && <LocalHostLabel />}
+        {Array.from(groups, ([id, { root, title, items }]) => {
+          const rows = items.filter((t) => section(t) === group);
+          if (grouped && !rows.length) return null;
+          const key = grouped ? group + ":" + id : id;
+          const closed = folded.includes(key);
+          const active =
+            items.find((t) => t.id === selectedThread && !t.archived) ??
+            items.find((t) => !t.archived);
+          return (
+            <section key={key}>
+              <div className="project">
+                <button
+                  title={root ?? "Each new thread gets its own folder"}
+                  aria-expanded={!closed}
+                  onClick={() =>
+                    setFolded(closed ? folded.filter((r) => r !== key) : [...folded, key])
+                  }
+                >
+                  <ChevronDown className={closed ? "fold" : ""} />
+                  {!root ? (
+                    <Inbox />
+                  ) : icons[root] ? (
+                    <b aria-hidden="true">{icons[root]}</b>
+                  ) : closed ? (
+                    <Folder />
+                  ) : (
+                    <FolderOpen />
+                  )}
+                  <span dir="auto">{title}</span>
+                </button>
+                {!grouped && root && folders && active && onActivity && (
+                  <IconButton
+                    icon={Network}
+                    title={"Project activity in " + title}
+                    run={() => onActivity(active.id)}
+                  />
+                )}
+                {!grouped && root && folders && host.platform.capabilities.manageHost && (
+                  <IconButton
+                    title={"Linked resources in " + title}
+                    icon={Link2}
+                    run={() => setResources(id)}
+                  />
+                )}
+                {!grouped && (
+                  <IconButton
+                    icon={Plus}
+                    title={"New thread in " + title}
+                    run={() => {
+                      setFolded(folded.filter((r) => r !== id));
+                      if (root) newThread(root);
+                      else newScratch();
+                    }}
+                  />
+                )}
+              </div>
+              <DisclosureBody open={!closed}>
+                {nestedThreads(rows).map(({ thread: t, depth }) => (
+                  <ThreadItem
+                    depth={depth}
+                    key={t.id}
+                    thread={t}
+                    onClose={onChat}
+                    onEdit={onEdit}
+                    onOpenBeside={onOpenBeside}
+                  />
+                ))}
+              </DisclosureBody>
+            </section>
+          );
+        })}
+        {!grouped && <LinkedProjects />}
+        {group === "archived" && !list.some((t) => t.archived) && (
+          <p className="empty-hint">No archived threads</p>
+        )}
+      </nav>
+    );
+  }
+  return (
+    <aside
+      className="sidebar"
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.repeat ||
+          event.nativeEvent.isComposing ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return;
+        event.preventDefault();
+        if (inbox) setInbox(false);
+        else if (expanded) setExpanded(undefined);
+        else onClose?.();
+      }}
+    >
+      {resources && groups.has(resources) && (
+        <ProjectResources
+          key={resources}
+          projectId={resources}
+          title={groups.get(resources)!.title}
+          close={() => setResources(undefined)}
+        />
+      )}
+      <div className="brand">
+        <img src={logo} alt="" />
+        tuki
+        {onClose && <IconButton icon={X} title="Close sidebar" run={onClose} />}
+      </div>
+      <div className="shortcuts">
+        <button data-tooltip="Start a new thread in No Project" onClick={startScratch}>
+          <SquarePen />
+          New thread<kbd>Ctrl N</kbd>
+        </button>
+        {features.map(({ id, title, icon: Icon }) => (
+          <button
+            key={id}
+            data-tooltip={
+              id === "home"
+                ? "Open Home"
+                : id === "contexts"
+                  ? view === id
+                    ? "Close contexts"
+                    : "Open contexts"
+                  : "Manage " + title.toLowerCase()
+            }
+            aria-current={view === id ? "page" : undefined}
+            onClick={() => onPage(id)}
+          >
+            <Icon />
+            {title}
+          </button>
+        ))}
+        <button data-tooltip="Search threads and commands" onClick={onSearch}>
+          <Search />
+          Search<kbd>Ctrl K</kbd>
+        </button>
+      </div>
+      <div className="projects-head">
+        <span>Projects</span>
+        <button
+          className="text-action inbox-toggle"
+          aria-pressed={inbox}
+          data-tooltip="Show threads that need attention"
+          onClick={() => setInbox(!inbox)}
+        >
+          Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
+        </button>
+        {onNewProject && <IconButton icon={FolderPlus} title="New project" run={onNewProject} />}
+        {host.platform.capabilities.manageHost && (
+          <IconButton icon={FolderOpen} title="Open project" run={onOpenProject} />
+        )}
+      </div>
+      {inbox ? (
+        <AttentionList items={waiting} onOpen={onChat} />
+      ) : (
+        projectList("active", "Projects")
+      )}
+      {!inbox && (
+        <div className="archive-section">
+          {emptyArchive && expanded === "archived" && projectList("archived", "Archived")}
+          {sections.map(([group, label, Icon]) => {
+            const count = list.filter((t) => section(t) === group).length;
+            if (!count) return null;
+            return (
+              <div key={group}>
+                <button
+                  className="archive-toggle"
+                  aria-expanded={expanded === group}
+                  onClick={() => setExpanded(expanded === group ? undefined : group)}
+                >
+                  <Icon />
+                  {label}
+                  <span aria-hidden="true">{count}</span>
+                  <ChevronDown />
+                </button>
+                <DisclosureBody open={expanded === group}>
+                  {projectList(group, label)}
+                </DisclosureBody>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="sidebar-foot">
+        {host.platform.capabilities.manageHost && (
+          <button
+            className="text-action settings-link"
+            data-tooltip="Open settings"
+            onClick={() => onPage("settings")}
+          >
+            <Settings2 />
+            Settings
+          </button>
+        )}
+        {emptyArchive && !inbox && (
+          <button
+            className="icon archive-empty"
+            aria-label="Archived"
+            title="Archived"
+            aria-expanded={expanded === "archived"}
+            onClick={() => setExpanded(expanded === "archived" ? undefined : "archived")}
+          >
+            <Archive />
+          </button>
+        )}
+        {host.platform.pairedHost && <DisconnectWorkspace {...host.platform.pairedHost} />}
+        {host.platform.capabilities.manageHost && (
+          <IconButton
+            icon={ChartNoAxesCombined}
+            title="Usage"
+            tooltip="View usage"
+            run={() => onPage("usage")}
+          />
+        )}
+      </div>
+    </aside>
+  );
+});
+
+function DisconnectWorkspace({ origin, forget }: { origin: string; forget: () => Promise<void> }) {
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <Dialog.Root onOpenChange={() => setError(false)}>
+      <span className="workspace-host" title={origin}>
+        {new URL(origin).host}
+      </span>
+      <Dialog.Trigger
+        className="icon"
+        title="Disconnect this device"
+        aria-label="Disconnect this device"
+      >
+        <LogOut />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog" onKeyDown={(e) => e.stopPropagation()}>
+          <Dialog.Title>Disconnect this device?</Dialog.Title>
+          <Dialog.Description>
+            You’ll need a new pairing link to reconnect to {origin}.
+          </Dialog.Description>
+          {error && <p role="alert">Unable to disconnect. Revoke this device on the host.</p>}
+          <div className="row">
+            <Dialog.Close className="soft-btn" disabled={leaving}>
+              Cancel
+            </Dialog.Close>
+            <button
+              className="primary-btn"
+              disabled={leaving}
+              onClick={() => {
+                setLeaving(true);
+                void forget().catch(() => {
+                  setLeaving(false);
+                  setError(true);
+                });
+              }}
+            >
+              Disconnect
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

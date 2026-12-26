@@ -1,0 +1,62 @@
+export type { BrowserState, BrowserTab } from "@tuki/protocol";
+
+export type BrowserShortcut =
+  "location" | "new" | "close" | "next" | "previous" | "back" | "forward" | "reload" | "find";
+
+export function browserShortcut(
+  code: string,
+  command: boolean,
+  alt: boolean,
+  shift: boolean,
+): BrowserShortcut | undefined {
+  if (alt && code === "ArrowLeft") return "back";
+  if (alt && code === "ArrowRight") return "forward";
+  if (!command || alt) return;
+  switch (code) {
+    case "KeyL":
+      return "location";
+    case "KeyT":
+      return "new";
+    case "KeyW":
+      return "close";
+    case "KeyR":
+      return "reload";
+    case "KeyF":
+      return "find";
+    case "Tab":
+      return shift ? "previous" : "next";
+  }
+}
+
+export interface BrowserBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Reject credentials and any scheme that could invoke the OS or read local files. */
+export function webUrl(input: string): string | null {
+  if (input.length > 16_384 || !/^https?:\/\//i.test(input)) return null;
+  const url = URL.parse(input);
+  if (!url || url.username || url.password) return null;
+  return url.href;
+}
+
+/** Only the user's address bar accepts shorthand, including bare localhost ports. */
+export function addressUrl(input: string): string | null {
+  const value = input.trim();
+  if (!value || value.length > 16_384 || value.includes("\\") || /[\r\n\t]/.test(value))
+    return null;
+  if (/^\d+$/.test(value)) {
+    const port = Number(value);
+    return port > 0 && port <= 65535 ? webUrl("http://localhost:" + port) : null;
+  }
+  // Chromium accepts spaces in the host where Node's URL parser rejects them.
+  const [authority] = value.replace(/^https?:\/\//i, "").split(/[/?#]/, 1);
+  if (!authority || /\s/.test(authority)) return null;
+  if (/^https?:\/\//i.test(value)) return webUrl(value);
+  if (/^[a-z][\w+.-]*:/i.test(value) && !/^[\w.-]+:\d+(?:[/?#]|$)/.test(value)) return null;
+  const local = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?=[:/?#]|$)/i.test(value);
+  return webUrl((local ? "http://" : "https://") + value);
+}

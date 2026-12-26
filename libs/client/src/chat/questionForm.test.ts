@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import fc from "fast-check";
+import { formAnswer, parseSchema } from "./questionForm.ts";
+
+function formError(...args: Parameters<typeof formAnswer>) {
+  const answer = formAnswer(...args);
+  assert.ok("error" in answer);
+  return answer.error;
+}
+
+const min = -(1n << 63n);
+const max = (1n << 63n) - 1n;
+
+test("ACP integer defaults, inclusive bounds and submitted JSON round-trip exactly", () => {
+  fc.assert(
+    fc.property(fc.bigInt({ min, max }), (value) => {
+      const number = value.toString();
+      assert.ok("rawJSON" in JSON && typeof JSON.rawJSON === "function");
+      const token = JSON.rawJSON(number);
+      const schema = parseSchema(
+        JSON.stringify({
+          properties: {
+            batch: { type: "integer", default: token, minimum: token, maximum: token },
+          },
+          required: ["batch"],
+        }),
+      );
+      const data = new FormData();
+      assert.ok(schema?.properties.batch);
+      assert.equal(String(schema.properties.batch.default), number);
+      data.set("batch", number);
+      assert.deepEqual(formAnswer(schema, data), { content: '{"batch":' + number + "}" });
+      for (const neighbor of [value - 1n, value + 1n]) {
+        data.set("batch", neighbor.toString());
+        assert.match(formError(schema, data), /batch/);
+      }
+    }),
+    { examples: [[min], [-9007199254740993n], [0n], [9007199254740993n], [max]] },
+  );
+});
+
+test("integer text cannot silently become a fraction, exponent, missing value or overflow", () => {
+  const schema = { properties: { batch: { type: "integer" } }, required: ["batch"] };
+  const data = new FormData();
+  assert.match(formError(schema, data), /required/);
+  for (const input of ["1.5", "9.2233720368547758e+18", "not a number", "9".repeat(1000)]) {
+    data.set("batch", input);
+    assert.match(formError(schema, data), /batch/);
+  }
+});
+
+test("required lists may be empty, optional lists may be omitted and selections stay in order", () => {
+  const schema = {
+    properties: {
+      empty: { type: "array" },
+      formats: { type: "array", minItems: 2, maxItems: 2 },
+      optional: { type: "array", minItems: 1 },
+      rate: { type: "number" },
+    },
+    required: ["empty", "formats"],
+  };
+  const data = new FormData();
+  data.set("rate", "1.25");
+  assert.match(formError(schema, data), /formats/);
+  data.append("formats", "text");
+  assert.match(formError(schema, data), /formats/);
+  data.append("formats", "json");
+  const answer = formAnswer(schema, data);
+  assert.ok("content" in answer);
+  assert.deepEqual(JSON.parse(answer.content), {
+    empty: [],
+    formats: ["text", "json"],
+    rate: 1.25,
+  });
+  data.append("formats", "image");
+  assert.match(formError(schema, data), /formats/);
+});
+
+test("a browser without lossless JSON support never offers or submits a rounded integer", (t) => {
+  const parse = JSON.parse;
+  t.mock.method(JSON, "parse", (text: string, revive: (key: string, value: unknown) => unknown) =>
+    parse(text, function (key, value) {
+      return revive.call(this, key, value);
+    }),
+  );
+  const large = '{"properties":{"batch":{"type":"integer","default":9007199254740993}}}';
+  assert.equal(parseSchema(large), null);
+  const schema = parseSchema('{"properties":{"batch":{"type":"integer","default":2}}}');
+  const data = new FormData();
+  const raw = Object.getOwnPropertyDescriptor(JSON, "rawJSON");
+  assert.ok(schema && raw);
+  try {
+    Reflect.deleteProperty(JSON, "rawJSON");
+    data.set("batch", "9007199254740993");
+    assert.match(formError(schema, data), /browser/i);
+    data.set("batch", "2");
+    assert.deepEqual(formAnswer(schema, data), { content: '{"batch":2}' });
+  } finally {
+    Object.defineProperty(JSON, "rawJSON", raw);
+  }
+});

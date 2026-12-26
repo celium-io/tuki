@@ -1,0 +1,606 @@
+import { useEffect, useState } from "react";
+import { expect, fn, spyOn, waitFor, within } from "storybook/test";
+import type { BrowserState, PromptImage, WorkspaceCommand } from "@tuki/protocol";
+import preview from "../../.storybook/preview";
+import { PromptAttachments } from "../chat/PromptAttachments";
+import { BrowserPanel } from "./BrowserPanel";
+import { browser } from "./client";
+
+const tab = {
+  id: "chart",
+  kind: "web",
+  title: "Weekly visits",
+  url: "https://example.org/visits",
+  loading: false,
+  error: null,
+  canGoBack: true,
+  canGoForward: false,
+  agentOwned: false,
+  matches: null,
+} as const;
+const state: BrowserState = { host: "headless", activeId: tab.id, tabs: [tab] };
+
+function chart() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 390;
+  canvas.height = 200;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#edf1f8";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#4f497c";
+  [40, 65, 50, 82, 110, 140, 128].forEach((height, i) =>
+    context.fillRect(30 + i * 48, 170 - height, 36, height),
+  );
+  return canvas;
+}
+
+function checkout(after: boolean) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 390;
+  canvas.height = 344;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#f6f5f1";
+  ctx.fillRect(0, 0, 390, 344);
+  ctx.fillStyle = "#242b2b";
+  ctx.font = "bold 23px sans-serif";
+  ctx.fillText("Your order", 28, 52);
+  ctx.font = "17px sans-serif";
+  ctx.fillText("Weekender bag", 28, 110);
+  ctx.fillText("$84", 322, 110);
+  ctx.fillText("Shipping", 28, 148);
+  ctx.fillText("$6", 332, 148);
+  ctx.fillStyle = "#d2d6d1";
+  ctx.fillRect(28, 178, 334, 1);
+  ctx.fillStyle = "#242b2b";
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText("Total", 28, 218);
+  ctx.fillText("$90", 322, 218);
+  ctx.fillStyle = after ? "#2956a6" : "#116049";
+  ctx.beginPath();
+  ctx.roundRect(28, 258, after ? 334 : 390, 56, 9);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.fillText("Checkout", after ? 195 : 223, 292);
+  return { data: canvas.toDataURL().split(",")[1]!, view: "checkout" };
+}
+
+const compare = fn(async (_id: string) => checkout(false));
+const capture = fn(async (_id: string) => chart().toDataURL().split(",")[1]!);
+const request = fn(async (command: Parameters<typeof browser.request>[0]) => {
+  if (command.type === "capture") return capture(command.id);
+});
+const meta = preview.meta({
+  title: "Workspace/Browser",
+  component: BrowserPanel,
+  args: { onClose: fn(), onCapture: fn() },
+  decorators: [
+    (Story) => (
+      <div style={{ width: "min(600px, 100vw)", height: 440 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  beforeEach() {
+    const { list, onChange, watch, comparison, request: send } = browser;
+    capture.mockReset();
+    browser.comparison = compare;
+    compare.mockReset();
+    request.mockReset();
+    browser.list = async () => state;
+    browser.onChange = () => () => {};
+    browser.request = request;
+    browser.watch = (id, receive) => {
+      const frame = chart();
+      let active = true;
+      frame.toBlob((image) => {
+        if (active && image)
+          receive({ header: { id, width: frame.width, height: frame.height }, image });
+      });
+      return () => {
+        active = false;
+      };
+    };
+    return () => {
+      Object.assign(browser, { list, onChange, watch, comparison, request: send });
+    };
+  },
+});
+
+async function checkFrame(page: HTMLCanvasElement) {
+  await waitFor(() => expect(page).toHaveAttribute("width", "390"));
+  await expect(Array.from(page.getContext("2d")!.getImageData(40, 140, 1, 1).data)).toEqual([
+    79, 73, 124, 255,
+  ]);
+}
+
+export const Loading = meta.story({
+  beforeEach() {
+    browser.list = async () => ({ ...state, tabs: [{ ...tab, loading: true }] });
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Stop loading" })).toBeEnabled();
+    await checkFrame(canvas.getByLabelText("Page"));
+    await expect(canvas.getByRole("button", { name: "Attach screenshot to draft" })).toBeDisabled();
+    await expect(capture).not.toHaveBeenCalled();
+  },
+});
+
+export const Blank = meta.story({
+  beforeEach() {
+    browser.list = async () => ({ ...state, tabs: [], activeId: null });
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("Open a website or a local app")).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Browser address" })).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Reload" })).toBeDisabled();
+    await expect(canvas.queryByRole("button", { name: "Attach screenshot to draft" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Paste HTML" })).toBeEnabled();
+  },
+});
+
+function offlinePreview() {
+  browser.list = async () => ({ ...state, tabs: [{ ...tab, kind: "html", url: "" }] });
+}
+
+export const OfflinePreview = meta.story({
+  beforeEach: offlinePreview,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Offline preview")).toBeVisible();
+    await expect(canvas.queryByRole("textbox", { name: "Browser address" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "HTML source" }));
+    const source = await canvas.findByRole("textbox", { name: "HTML source" });
+    const render = canvas.getByRole("button", { name: "Render in new tab" });
+    await expect(render).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Copy HTML" })).toBeDisabled();
+    await userEvent.type(source, "<h1>Visits</h1>");
+    request.mockRejectedValueOnce(new Error("Could not open a new tab."));
+    await userEvent.click(render);
+    await expect(request).toHaveBeenCalledWith({ type: "render", html: "<h1>Visits</h1>" });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not open a new tab.");
+    await expect(source).toHaveValue("<h1>Visits</h1>");
+    await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Show preview" }));
+    await checkFrame(await canvas.findByLabelText("Page"));
+    await expect(canvas.queryByRole("textbox", { name: "HTML source" })).toBeNull();
+  },
+});
+
+const html = "<h1>Weekly visits</h1>";
+async function openSource(
+  canvas: ReturnType<typeof within>,
+  click: (target: HTMLElement) => Promise<void>,
+) {
+  request.mockImplementation(async (command) =>
+    command.type === "source" && command.id === tab.id ? html : undefined,
+  );
+  await click(await canvas.findByRole("button", { name: "HTML source" }));
+  const source = await canvas.findByRole("textbox", { name: "HTML source" });
+  await expect(request).toHaveBeenCalledWith({ type: "source", id: tab.id });
+  await expect(source).toHaveValue(html);
+  return source;
+}
+
+export const HtmlCopied = meta.story({
+  beforeEach: offlinePreview,
+  play: async ({ canvas, userEvent }) => {
+    await openSource(canvas, userEvent.click);
+    const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const timers: Window = window;
+    const schedule = timers.setTimeout.bind(timers);
+    // Hold only the source editor's feedback timer through the visual and accessibility checks.
+    const timeout = spyOn(timers, "setTimeout").mockImplementation((handler, delay, ...args) =>
+      delay === 1700 && typeof handler === "function" ? 0 : schedule(handler, delay, ...args),
+    );
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Copy HTML" }));
+      await expect(clipboard).toHaveBeenCalledExactlyOnceWith(html);
+      await expect(await canvas.findByRole("button", { name: "Copied" })).toBeVisible();
+      await expect(timeout).toHaveBeenCalledWith(expect.any(Function), 1700);
+    } finally {
+      timeout.mockRestore();
+      clipboard.mockRestore();
+    }
+  },
+});
+
+export const HtmlCopyFailed = meta.story({
+  beforeEach: offlinePreview,
+  play: async ({ canvas, userEvent }) => {
+    const source = await openSource(canvas, userEvent.click);
+    const clipboard = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new Error("Clipboard unavailable."),
+    );
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Copy HTML" }));
+      await expect(clipboard).toHaveBeenCalledExactlyOnceWith(html);
+      await expect(await canvas.findByRole("alert")).toHaveTextContent("Clipboard unavailable.");
+      await expect(canvas.getByRole("button", { name: "Copy HTML" })).toBeEnabled();
+      await expect(source).toHaveValue(html);
+    } finally {
+      clipboard.mockRestore();
+    }
+  },
+});
+
+export const HtmlRenderFailed = meta.story({
+  beforeEach: offlinePreview,
+  play: async ({ canvas, userEvent }) => {
+    const source = await openSource(canvas, userEvent.click);
+    await userEvent.type(source, "<p>This week</p>", { initialSelectionStart: html.length });
+    const edited = html + "<p>This week</p>";
+    const render = canvas.getByRole("button", { name: "Render in new tab" });
+    request.mockRejectedValueOnce(new Error("Could not open a new tab."));
+    await userEvent.click(render);
+    await expect(request).toHaveBeenCalledWith({ type: "render", html: edited });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not open a new tab.");
+    await expect(source).toHaveValue(edited);
+    await expect(render).toBeEnabled();
+  },
+});
+
+function searchablePage() {
+  browser.onChange = (publish) => {
+    let current = 1;
+    request.mockImplementation(async (command) => {
+      if (command.type !== "find" || command.id !== tab.id) return undefined;
+      const { text, forward } = command;
+      if (forward === undefined) current = 1;
+      else if (forward) current = current === 3 ? 1 : current + 1;
+      else current = current === 1 ? 3 : current - 1;
+      const matches = text === "visits" ? { current, count: 3 } : { current: 0, count: 0 };
+      publish({ ...state, tabs: [{ ...tab, matches: text ? matches : null }] });
+      return undefined;
+    });
+    return () => {
+      request.mockReset();
+    };
+  };
+}
+
+async function openFind(
+  canvas: ReturnType<typeof within>,
+  click: (target: HTMLElement) => Promise<void>,
+) {
+  await checkFrame(await canvas.findByLabelText("Page"));
+  const toggle = canvas.getByRole("button", { name: "Find in page (Ctrl+F)" });
+  await click(toggle);
+  const search = await canvas.findByRole("searchbox", { name: "Find in page" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(search).toHaveFocus();
+  await expect(canvas.getByRole("button", { name: "Next match" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Previous match" })).toBeDisabled();
+  return search;
+}
+
+export const FindMatches = meta.story({
+  beforeEach: searchablePage,
+  play: async ({ canvas, userEvent }) => {
+    const search = await openFind(canvas, userEvent.click);
+    await userEvent.type(search, "visits");
+    const find = { type: "find", id: tab.id, text: "visits" } as const;
+    await expect(request).toHaveBeenCalledWith({ ...find, forward: undefined });
+    await expect(await canvas.findByText("1 / 3")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Next match" }));
+    await expect(request).toHaveBeenCalledWith({ ...find, forward: true });
+    await expect(await canvas.findByText("2 / 3")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Previous match" }));
+    await expect(request).toHaveBeenCalledWith({ ...find, forward: false });
+    await expect(await canvas.findByText("1 / 3")).toBeVisible();
+  },
+});
+
+export const FindNoMatches = meta.story({
+  beforeEach: searchablePage,
+  play: async ({ canvas, userEvent }) => {
+    const search = await openFind(canvas, userEvent.click);
+    await userEvent.type(search, "visits");
+    await expect(await canvas.findByText("1 / 3")).toBeVisible();
+    await userEvent.keyboard(" today");
+    await expect(search).toHaveValue("visits today");
+    await expect(request).toHaveBeenCalledWith({ type: "find", id: tab.id, text: "visits today" });
+    await expect(await canvas.findByText("0 / 0")).toBeVisible();
+  },
+});
+
+export const FindClosed = meta.story({
+  beforeEach: searchablePage,
+  play: async ({ canvas, userEvent }) => {
+    const search = await openFind(canvas, userEvent.click);
+    await userEvent.type(search, "visits");
+    await expect(await canvas.findByText("1 / 3")).toBeVisible();
+    request.mockClear();
+    await userEvent.click(canvas.getByRole("button", { name: "Close search" }));
+    await expect(request).toHaveBeenCalledWith({ type: "find", id: tab.id, text: "" });
+    await expect(canvas.queryByRole("searchbox")).toBeNull();
+    await expect(canvas.queryByText("1 / 3")).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Find in page (Ctrl+F)" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  },
+});
+
+export const Capturing = meta.story({
+  beforeEach() {
+    capture.mockReturnValueOnce(new Promise(() => {}));
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await checkFrame(await canvas.findByLabelText("Page"));
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Attach screenshot to draft" }),
+    );
+    const pending = await canvas.findByRole("button", { name: "Capturing screenshot" });
+    await expect(pending).toBeDisabled();
+    await userEvent.click(pending);
+    await expect(capture).toHaveBeenCalledExactlyOnceWith(tab.id);
+    await expect(args.onCapture).not.toHaveBeenCalled();
+  },
+});
+
+export const CaptureFailed = meta.story({
+  beforeEach() {
+    capture.mockRejectedValueOnce(new Error("Tab closed"));
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const attach = await canvas.findByRole("button", { name: "Attach screenshot to draft" });
+    await checkFrame(canvas.getByLabelText("Page"));
+    await userEvent.click(attach);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Could not attach the screenshot. Keep the tab visible and try again after it finishes loading.",
+    );
+    await expect(attach).toBeEnabled();
+    await expect(args.onCapture).not.toHaveBeenCalled();
+  },
+});
+
+function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
+  const [image, setImage] = useState<PromptImage>();
+  useEffect(() => {
+    const previous = window.tuki;
+    const request = async (command: WorkspaceCommand) => {
+      if (
+        command.type === "thread" &&
+        command.threadId === "draft" &&
+        command.action.type === "removeImage" &&
+        command.action.id === "chart"
+      )
+        setImage(undefined);
+    };
+    Object.assign(window, { tuki: { remote: { request } } });
+    return () => {
+      Object.assign(window, { tuki: previous });
+    };
+  }, []);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <BrowserPanel
+        {...props}
+        onCapture={(next) => {
+          props.onCapture(next);
+          setImage(next);
+        }}
+      />
+      {image && <PromptAttachments id="draft" images={[{ ...image, id: "chart" }]} reading={[]} />}
+    </div>
+  );
+}
+
+export const ScreenshotAttached = meta.story({
+  render: (args) => <CaptureDraft {...args} />,
+  play: async ({ args, canvas, userEvent }) => {
+    const attach = await canvas.findByRole("button", { name: "Attach screenshot to draft" });
+    const page = canvas.getByLabelText<HTMLCanvasElement>("Page");
+    await checkFrame(page);
+    await userEvent.click(attach);
+    const thumbnail = await canvas.findByRole("button", { name: "Remove image, Pasted image" });
+    await expect(thumbnail).toHaveTextContent("Pasted image");
+    await expect(capture).toHaveBeenCalledExactlyOnceWith(tab.id);
+    const url = chart().toDataURL();
+    await expect(args.onCapture).toHaveBeenCalledExactlyOnceWith({
+      mimeType: "image/png",
+      data: url.split(",")[1],
+    });
+    await expect(thumbnail.querySelector("img")).toHaveAttribute("src", url);
+    await expect(thumbnail.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      page.getBoundingClientRect().bottom,
+    );
+    await expect(attach).toBeEnabled();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+  },
+});
+
+export const InvalidAddress = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const address = await canvas.findByRole<HTMLInputElement>("textbox", {
+      name: "Browser address",
+    });
+    await checkFrame(canvas.getByLabelText("Page"));
+    await userEvent.click(address);
+    address.select();
+    await userEvent.keyboard("ftp://example.org");
+    await expect(address).toHaveValue("ftp://example.org");
+    await userEvent.keyboard("{Enter}");
+    await expect(address).toBeInvalid();
+    await expect(address.validationMessage).toBe(
+      "Enter an HTTP or HTTPS address, for example localhost:3000.",
+    );
+    await expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: "navigate" }));
+    await userEvent.keyboard("{Escape}");
+    await expect(address).toHaveValue(tab.url);
+    await expect(address).toBeValid();
+    await userEvent.click(address);
+    address.select();
+    await userEvent.keyboard("https://");
+    await expect(address).toHaveValue("https://");
+    await userEvent.keyboard("{Enter}");
+    await expect(address).toBeInvalid();
+    await expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: "navigate" }));
+  },
+});
+
+export const PhoneWidth = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const page = await canvas.findByLabelText<HTMLCanvasElement>("Page");
+    await checkFrame(page);
+    await expect(page.clientWidth).toBeGreaterThan(390);
+    const watch = spyOn(browser, "watch");
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Use phone width" }));
+      await expect(watch).not.toHaveBeenCalled();
+    } finally {
+      watch.mockRestore();
+    }
+    await expect(canvas.getByRole("button", { name: "Use full width" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "viewport", id: tab.id, mobile: true, width: 390 }),
+      ),
+    );
+    await expect(page.clientWidth).toBe(390);
+  },
+});
+
+async function review(
+  canvas: ReturnType<typeof within>,
+  click: (target: HTMLElement) => Promise<void>,
+) {
+  compare.mockResolvedValueOnce(checkout(false)).mockResolvedValueOnce(checkout(true));
+  await click(await canvas.findByRole("button", { name: "Save before" }));
+  await click(await canvas.findByRole("button", { name: "Compare with current" }));
+  await expect(await canvas.findByRole("button", { name: "Attach both" })).toBeEnabled();
+  await expect(compare).toHaveBeenCalledWith(tab.id);
+}
+
+function checkoutPage() {
+  browser.list = async () => ({
+    ...state,
+    tabs: [{ ...tab, title: "Checkout", url: "https://example.org/checkout" }],
+  });
+}
+
+export const CompareScreenshots = meta.story({
+  beforeEach: checkoutPage,
+  play: async ({ args, canvas, userEvent }) => {
+    await review(canvas, userEvent.click);
+    for (const [label, after] of [
+      ["Before", false],
+      ["After", true],
+    ] as const) {
+      const image = canvas.getByRole("img", { name: label + " screenshot" });
+      await expect(image).toBeVisible();
+      await expect(image).toHaveAttribute("src", "data:image/png;base64," + checkout(after).data);
+    }
+    await expect(args.onCapture).not.toHaveBeenCalled();
+  },
+});
+
+export const PhoneComparison = meta.story({
+  beforeEach: checkoutPage,
+  tags: ["phone"],
+  render: (args) => (
+    <div style={{ width: 320, height: 440 }}>
+      <BrowserPanel {...args} />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    compare.mockRejectedValueOnce(new Error("Unavailable"));
+    const page = await canvas.findByLabelText("Page");
+    const height = page.clientHeight;
+    await userEvent.click(canvas.getByRole("button", { name: "Save before" }));
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent("Could not capture");
+    await expect(alert.clientWidth).toBeGreaterThan(290);
+    await expect(page.clientHeight).toBe(height);
+    await expect(canvas.getByRole("navigation", { name: "Browser tabs" })).toBeVisible();
+    await review(canvas, userEvent.click);
+    await expect(canvas.getByRole("img", { name: "Before screenshot" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "After" }));
+    await expect(canvas.queryByRole("img", { name: "Before screenshot" })).toBeNull();
+    await expect(canvas.getByRole("img", { name: "After screenshot" })).toBeVisible();
+  },
+});
+
+export const ComparisonRetry = meta.story({
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Save before" }));
+    const page = canvas.getByLabelText("Page");
+    const height = page.clientHeight;
+    compare.mockRejectedValueOnce(new Error("capture failed"));
+    await userEvent.click(await canvas.findByRole("button", { name: "Compare with current" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not capture");
+    await expect(page.clientHeight).toBe(height);
+    compare.mockResolvedValueOnce({ ...checkout(true), view: "scrolled" });
+    await userEvent.click(canvas.getByRole("button", { name: "Compare with current" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("scroll position");
+    await expect(page.clientHeight).toBe(height);
+    await expect(args.onCapture).not.toHaveBeenCalled();
+    compare.mockResolvedValueOnce({ ...checkout(true), data: chart().toDataURL().split(",")[1]! });
+    await userEvent.click(canvas.getByRole("button", { name: "Compare with current" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("scroll position");
+    compare.mockResolvedValueOnce(checkout(true));
+    await userEvent.click(canvas.getByRole("button", { name: "Compare with current" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Attach both" }));
+    await expect(args.onCapture).toHaveBeenCalledExactlyOnceWith(
+      { mimeType: "image/png", name: "Before.png", data: checkout(false).data },
+      { mimeType: "image/png", name: "After.png", data: checkout(true).data },
+    );
+    await expect(await canvas.findByRole("button", { name: "Compare with current" })).toBeEnabled();
+    await checkFrame(await canvas.findByLabelText("Page"));
+  },
+});
+
+export const ComparisonLimit = meta.story({
+  beforeEach: checkoutPage,
+  args: {
+    attachments: Array.from({ length: 7 }, () => ({ mimeType: "text/plain", data: "YQ==" })),
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await review(canvas, userEvent.click);
+    await userEvent.click(canvas.getByRole("button", { name: "Attach both" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("eight files");
+    await expect(args.onCapture).not.toHaveBeenCalled();
+  },
+});
+
+export const ComparisonRejected = meta.story({
+  beforeEach: checkoutPage,
+  args: { onCapture: fn(async () => false) },
+  play: async ({ args, canvas, userEvent }) => {
+    await review(canvas, userEvent.click);
+    await userEvent.keyboard("{Escape}");
+    await expect(await canvas.findByRole("button", { name: "Compare with current" })).toBeEnabled();
+    await expect(args.onCapture).not.toHaveBeenCalled();
+    compare.mockResolvedValueOnce(checkout(true));
+    await userEvent.click(canvas.getByRole("button", { name: "Compare with current" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Attach both" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Check the draft");
+    await expect(canvas.getByRole("button", { name: "Attach both" })).toBeEnabled();
+    await expect(args.onCapture).toHaveBeenCalledTimes(1);
+  },
+});
+
+export const ComparisonPending = meta.story({
+  play: async ({ args, canvas, userEvent }) => {
+    let finish!: (shot: ReturnType<typeof checkout>) => void;
+    compare.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await userEvent.click(await canvas.findByRole("button", { name: "Save before" }));
+    await expect(await canvas.findByRole("button", { name: "Capturing…" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Use phone width" }));
+    finish(checkout(false));
+    await checkFrame(await canvas.findByLabelText("Page"));
+    await expect(await canvas.findByRole("button", { name: "Save before" })).toBeEnabled();
+    compare.mockReturnValueOnce(new Promise(() => {}));
+    await userEvent.click(canvas.getByRole("button", { name: "Save before" }));
+    await expect(await canvas.findByRole("button", { name: "Capturing…" })).toBeDisabled();
+    await expect(args.onCapture).not.toHaveBeenCalled();
+  },
+});

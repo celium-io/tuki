@@ -1,0 +1,60 @@
+---
+interface Props {
+  label: string;
+  steps: [string, string][];
+}
+
+const { label, steps } = Astro.props;
+---
+
+<ol class="guide-flow not-content" aria-label={label}>
+  {steps.map(([title, detail]) => (
+    <li><strong>{title}</strong>{detail}</li>
+  ))}
+</ol>
+
+<style>
+  .guide-flow {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: 2rem;
+    list-style: none;
+    margin: 1.5rem 0;
+    padding: 0;
+  }
+  li {
+    position: relative;
+    border: 1px solid var(--tuki-card-border);
+    border-radius: 12px;
+    padding: 0.85rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+  strong {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--tuki-strong);
+  }
+  li:nth-child(2) {
+    background: var(--tuki-active-bg);
+  }
+  li + li::before {
+    content: "→" / "";
+    position: absolute;
+    left: -2rem;
+    top: calc(50% - 1rem);
+    width: 2rem;
+    text-align: center;
+    color: var(--tuki-accent);
+    font-size: 1.25rem;
+  }
+  @media (max-width: 42rem) {
+    .guide-flow { grid-auto-flow: row; }
+    li + li::before {
+      content: "↓" / "";
+      top: -2rem;
+      left: calc(50% - 1rem);
+    }
+  }
+</style>

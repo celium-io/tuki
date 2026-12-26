@@ -1,0 +1,116 @@
+import { expect, fn, within } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { thread, setupWorkspace } from "../../.storybook/workspace";
+import { sampleHosts } from "../../.storybook/hosts";
+import { patchHosts } from "../model/linkedHosts";
+import { HostSwitcher } from "./HostSwitcher";
+import { HostContext, createHost } from "./host";
+import type { Platform } from "../platform/platform";
+import { RemoteThread } from "./RemoteThread";
+
+const request = fn(async () => ({
+  host: "studio",
+  threadId: "survey",
+  branch: "review/trails",
+  commit: "abcd1234",
+  status: "running",
+}));
+const meta = preview.meta({
+  title: "Hosts/Remote thread",
+  component: RemoteThread,
+  beforeEach() {
+    request.mockClear();
+    return setupWorkspace();
+  },
+  args: { thread: { ...thread, workspace: "/trails" }, close: fn() },
+  render(args) {
+    const home = createHost(
+      "",
+      () => ({ capabilities: { manageHost: true }, remote: { request } }) as unknown as Platform,
+    );
+    home.chats.setState({
+      hosts: patchHosts(sampleHosts("survey", "/trails"), {
+        execution: true,
+        name: "Desk",
+        linked: {
+          studio: { origin: "https://studio.example", status: "connected", control: "first" },
+          cabin: { origin: "https://cabin.example", status: "offline", control: "second" },
+          archive: { origin: "https://archive.example", name: "Archive", status: "connected" },
+        },
+      }),
+    });
+    return (
+      <HostContext value={home}>
+        <HostSwitcher>
+          <RemoteThread {...args} />
+        </HostSwitcher>
+      </HostContext>
+    );
+  },
+});
+
+export const Computer = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    const button = dialog.getByRole("button", { name: "Start thread" });
+    await expect(button).toBeDisabled();
+    await expect(dialog.getByRole("option", { name: /Cabin/ })).toBeDisabled();
+    await expect(dialog.queryByRole("option", { name: /Archive/ })).toBeNull();
+    await userEvent.selectOptions(dialog.getByLabelText("Run on"), "studio");
+    await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
+    await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
+    await userEvent.type(dialog.getByLabelText("Task"), "Check the trail guide.");
+    await expect(button).toBeEnabled();
+  },
+});
+
+export const Requirements = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await userEvent.selectOptions(dialog.getByLabelText("Run on"), "auto");
+    await userEvent.selectOptions(dialog.getByLabelText("System"), "macos");
+    await userEvent.type(dialog.getByLabelText("Required tools"), "xcodebuild");
+    await userEvent.type(dialog.getByLabelText("Free memory (MiB)"), "4096");
+    await userEvent.type(dialog.getByLabelText("Model ID"), "medium");
+    await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
+    await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
+    await userEvent.type(dialog.getByLabelText("Task"), "Build the trail guide.");
+    request.mockRejectedValueOnce(new Error("No eligible computer."));
+    await userEvent.click(dialog.getByRole("button", { name: "Start thread" }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "runRemote",
+      threadId: "demo",
+      run: {
+        host: "auto",
+        os: "macos",
+        tools: ["xcodebuild"],
+        minMemoryMb: 4096,
+        provider: "codex",
+        model: "medium",
+        branch: "review/trails",
+        title: "Review trails",
+        message: "Build the trail guide.",
+      },
+    });
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("No eligible computer.");
+  },
+});
+
+export const Started = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await userEvent.selectOptions(dialog.getByLabelText("Run on"), "studio");
+    await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
+    await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
+    await userEvent.type(dialog.getByLabelText("Task"), "Review the guide.");
+    await userEvent.click(dialog.getByRole("button", { name: "Start thread" }));
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "runRemote",
+        run: expect.objectContaining({ host: "studio", branch: "review/trails" }),
+      }),
+    );
+    await expect(await dialog.findByRole("button", { name: "Open thread" })).toBeEnabled();
+    await expect(dialog.getByText(/Studio .*review\/trails at abcd1234/)).toBeVisible();
+  },
+});

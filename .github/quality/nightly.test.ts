@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { assets, installers, plan, publish, shouldPublish } from "./nightly.ts";
+
+const sha = "a".repeat(40);
+const version = "0.1.0-nightly.20260115.15";
+const releases = Array.from({ length: 15 }, (_, index) => ({
+  draft: false,
+  prerelease: true,
+  target_commitish: sha,
+  tag_name: "v0.1.0-nightly.20260115." + (index + 1),
+  published_at: new Date(index * 1000).toISOString(),
+}));
+const others = [
+  { ...releases[0], tag_name: "v0.1.0-nightly.20260115.19", draft: true },
+  { ...releases[0], tag_name: "v0.1.0-nightly.20260115.20", prerelease: false },
+  { ...releases[0], tag_name: "another-nightly.20260115.21" },
+];
+const pages = JSON.stringify([others, releases.slice(5), releases.slice(0, 5)]);
+
+test("only a new Quality commit can publish and a fresh attempt gets a new version", () => {
+  assert.equal(plan("0.1.0", "15", "1", "20260115"), version);
+  assert.equal(plan("0.1.0", "15", "2", "20260115"), version + ".2");
+  assert.throws(() => plan("0.1.0\npublish=true", "15", "1", "20260115"));
+  for (const event of ["pull_request", "workflow_dispatch"]) {
+    assert.equal(shouldPublish(event, sha, assert.fail), false);
+  }
+  assert.equal(
+    shouldPublish("workflow_run", sha, () => pages),
+    false,
+  );
+  assert.equal(
+    shouldPublish("workflow_run", sha, () => JSON.stringify([others])),
+    true,
+  );
+});
+
+test("publish exactly the eight downloads and their checksums before pruning only old nightlies", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "nightly-"));
+  const names = [
+    "Tuki-Setup-" + version + "-x64.exe",
+    ...["linux-amd64.deb", "linux-x86_64.AppImage", "mac-arm64.dmg", "mac-arm64.zip"].map(
+      (suffix) => "Tuki-" + version + "-" + suffix,
+    ),
+  ];
+  const cli = ["win32-x64", "linux-x64", "darwin-arm64"].map(
+    (platform) => "Tuki-CLI-" + version + "-" + platform + ".zip",
+  );
+  const calls: string[][] = [];
+  let tags = [{ ref: "refs/tags/v" + version }];
+  const run = () =>
+    publish(
+      dir.path,
+      version,
+      sha,
+      (...args) => {
+        if (args[0] === "api" && args[1]?.includes("matching-refs")) {
+          assert.equal(args[1], "repos/{owner}/{repo}/git/matching-refs/tags/v" + version);
+          return JSON.stringify(tags);
+        }
+        calls.push(args);
+        if (args[0] === "api") return pages;
+        if (args[1] === "create") {
+          assert.equal(readFileSync(join(dir.path, "SHA256SUMS"), "utf8"), "checksums");
+          return "Published";
+        }
+        return "";
+      },
+      (files) => {
+        assert.deepEqual(files, [...names, ...cli].sort());
+        return "checksums";
+      },
+    );
+  using cliDir = mkdtempDisposableSync(join(tmpdir(), "cli-"));
+  for (const file of [...names.slice(0, 4), ...cli.slice(1)])
+    writeFileSync(join(dir.path, file), "app");
+  assert.throws(() => assets(dir.path, cliDir.path, version, "win32"), /win32-x64.zip/);
+  writeFileSync(join(cliDir.path, cli[0]!), "headless");
+  const paths = assets(dir.path, cliDir.path, version, "win32");
+  assert.deepEqual(paths, [dir.path + "/" + names[0], dir.path + "/" + cli[0]]);
+  assert.equal(readFileSync(paths[1]!, "utf8"), "headless");
+  assert.deepEqual(installers(dir.path, version, "win32"), [names[0], cli[0]]);
+  assert.deepEqual(
+    installers(dir.path, version, "linux").sort(),
+    [...names.slice(1, 3), cli[1]].sort(),
+  );
+  assert.throws(() => installers(dir.path, version, "darwin"), /mac-arm64.zip/);
+  assert.throws(run, /eight nightly downloads/);
+  const zip = join(dir.path, names.at(-1)!);
+  writeFileSync(zip, "");
+  assert.throws(() => installers(dir.path, version, "darwin"), /Invalid download/);
+  assert.throws(run, /Invalid download/);
+  assert.equal(calls.length, 0);
+  writeFileSync(zip, "bundle");
+  assert.deepEqual(installers(dir.path, version, "darwin"), [...names.slice(3), cli[2]]);
+  assert.throws(run, /Nightly tag already exists/);
+  assert.equal(calls.length, 0);
+  tags = [{ ref: "refs/tags/v" + version + "0" }];
+  run();
+  assert.deepEqual(calls[0]!.slice(0, 7), [
+    "release",
+    "create",
+    "v" + version,
+    "--prerelease",
+    "--latest=false",
+    "--target",
+    sha,
+  ]);
+  assert.deepEqual(calls[0]!.slice(-9), [...[...names, ...cli].sort(), "SHA256SUMS"]);
+  assert.deepEqual(calls.slice(2), [
+    ["release", "delete", releases[0]!.tag_name, "--yes", "--cleanup-tag"],
+  ]);
+});

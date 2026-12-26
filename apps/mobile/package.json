@@ -1,0 +1,32 @@
+{
+  "name": "@tuki/mobile",
+  "private": true,
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/barcode-scanner": "4.0.1",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/keyboard": "9.0.0",
+    "@capacitor/push-notifications": "9.0.2",
+    "@capacitor/share": "9.0.2",
+    "@capgo/capacitor-native-biometric": "9.0.2",
+    "@tuki/client": "workspace:*",
+    "@tuki/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "@tuki/testing": "workspace:*",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
+    "typescript": "7.0.2",
+    "vite": "8.4.5"
+  }
+}

@@ -1,0 +1,115 @@
+import type { HostTarget } from "@tuki/protocol";
+import { createContext, useContext } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
+import type { AgentState } from "../agents/agents";
+import type { State } from "../model/state";
+import type { Platform } from "../platform/platform";
+import type { View } from "../platform/view";
+import { createPreferences, type PreferenceState } from "./preferences.ts";
+
+/** One Tuki server with its own connection, permissions and state. */
+export interface Host {
+  /** Empty for the server this client signed in to. */
+  readonly id: string;
+  /** Public ID of the paired device opening this link. */
+  readonly pairing?: string;
+  // Only the connection this client signed in to can open a link.
+  openLink?: (
+    target: HostTarget,
+    selected: string | undefined,
+    ended: () => void,
+  ) => {
+    host: Host;
+    ready: Promise<void>;
+    close(): void;
+  };
+  readonly platform: Platform;
+  readonly report: (error: unknown, folderError?: symbol) => void;
+  readonly chats: StoreApi<State>;
+  readonly preferences: StoreApi<PreferenceState>;
+  readonly agents: StoreApi<AgentState>;
+  // Advisory lists belong to a project and installation, never to a live chat.
+  readonly modelPreviews: StoreApi<{ data?: View["modelPreviews"] }>;
+}
+
+export function createHost(id: string, platform: () => Platform, pairing?: string): Host {
+  function report(error: unknown, folderError?: symbol) {
+    // Keep the reconnect warning until dismissed, then show new offline failures.
+    const state = host.chats.getState();
+    if (!state.disconnected || !state.error) reportTo(host, error, folderError);
+  }
+  const host: Host = {
+    id,
+    pairing,
+    get platform() {
+      return platform();
+    },
+    report,
+    chats: createStore<State>(() => ({
+      schedules: [],
+      workflows: [],
+      projects: [],
+      selected: "",
+      threads: {},
+      chats: {},
+    })),
+    preferences: createPreferences(platform, report),
+    agents: createStore<AgentState>(() => ({
+      all: [],
+      builtinProviders: null,
+      releases: [],
+      checking: false,
+    })),
+    modelPreviews: createStore(() => ({})),
+  };
+  return host;
+}
+
+/** The server this client signed in to. Shells install its platform before mounting. */
+export let localHost = createHost("", () => window.tuki);
+
+// A reconnect keeps its host. Pairing again must leave queued reads and private
+// edits on the previous host, whose platform can no longer send anything.
+export function pairPhoneHost(connect: (host: Host) => Platform) {
+  const host = createHost("", (): Platform => api);
+  const api: Platform = connect(host);
+  localHost = host;
+  return host;
+}
+
+/** Key the provider by host ID, so no view keeps state or subscriptions from another host. */
+export const HostContext = createContext<Host | undefined>(undefined);
+/** The host that owns the surrounding thread or page. */
+export const useHost = () => useContext(HostContext) ?? localHost;
+
+export function reportTo(host: Host, error?: unknown, folderError?: symbol) {
+  host.chats.setState({ error: error === undefined ? undefined : String(error), folderError });
+}
+/** For errors from the signed-in shell. Views use their own host reporter. */
+export function report(error?: unknown) {
+  reportTo(localHost, error);
+}
+
+/** Names saved viewer state for one thread, folder or provider of a host. */
+export const hostKey = (host: Host, id: string) =>
+  host.pairing ? JSON.stringify([host.pairing, host.id, id]) : host.id ? host.id + ":" + id : id;
+
+/** Keeps a value for each host. Thread IDs and folder paths can repeat across hosts. */
+export function perHost<T>(create: (host: Host) => T) {
+  const values = new WeakMap<Host, { value: T }>();
+  return (host: Host) => {
+    let saved = values.get(host);
+    if (!saved) values.set(host, (saved = { value: create(host) }));
+    return saved.value;
+  };
+}
+
+/** Reads a store of the surrounding host. The store methods are for stories and tests. */
+export function hostStore<T>(store: (host: Host) => StoreApi<T>) {
+  function useHostStore(): T;
+  function useHostStore<U>(selector: (state: T) => U): U;
+  function useHostStore<U>(selector?: (state: T) => U) {
+    return useStore(store(useHost()), selector!);
+  }
+  return Object.assign(useHostStore, store(localHost));
+}

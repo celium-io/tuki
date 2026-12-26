@@ -1,0 +1,69 @@
+use super::{Data, Thread, Value, json};
+
+fn messages(t: &Thread) -> impl DoubleEndedIterator<Item = (i64, &str, &str)> {
+    t.entries.iter().filter_map(|e| {
+        let role = e.fields["type"].as_str()?;
+        matches!(role, "user" | "agent").then_some((e.position, role, e.fields["text"].as_str()?))
+    })
+}
+
+pub(super) fn summary(t: &Thread) -> Value {
+    let mut summary = json!({"threadId": t.meta.id, "parentId": t.meta.fields["parentId"],
+        "title": t.meta.fields["title"], "provider": t.meta.provider, "status": t.chat.status,
+        "updated": t.meta.fields["updated"],
+        "revision": t.organization_revision, "pinned":t.meta.fields["pinned"] == true,
+        "archived": t.meta.fields["archived"] == true,"unread":t.meta.fields["unread"] == true});
+    if let Some(position) = t.handoff_position() {
+        summary["handoffPosition"] = json!(position);
+    }
+    summary
+}
+
+pub(super) fn list(d: &Data, root: &str, query: Option<&str>, limit: Option<usize>) -> Value {
+    let query = query.map(str::to_lowercase);
+    let mut threads: Vec<_> = d
+        .threads
+        .values()
+        .filter(|t| t.searchable_in(root))
+        .collect();
+    threads.sort_unstable_by_key(|t| {
+        (
+            std::cmp::Reverse(t.meta.fields["updated"].as_u64()),
+            &t.meta.id,
+        )
+    });
+    let matches = threads.into_iter().filter(|t| {
+        query.as_ref().is_none_or(|q| {
+            t.meta.fields["title"]
+                .as_str()
+                .is_some_and(|s| s.to_lowercase().contains(q))
+                || messages(t)
+                    .rev()
+                    .any(|(_, _, text)| text.to_lowercase().contains(q))
+        })
+    });
+    json!({"threads":matches.take(limit.unwrap_or(20)).map(summary).collect::<Vec<_>>()})
+}
+
+pub(super) fn read(t: &Thread, limit: Option<usize>, before: Option<i64>) -> Value {
+    let mut data = summary(t);
+    let mut remaining = 32_000;
+    let mut page = vec![];
+    for (position, role, text) in messages(t)
+        .rev()
+        .filter(|(pos, _, _)| before.is_none_or(|n| *pos < n))
+        .take(limit.unwrap_or(20))
+    {
+        let end = text.floor_char_boundary(remaining);
+        page.push(
+            json!({"position":position,"role":role,"text":&text[..end],"truncated":end<text.len()}),
+        );
+        remaining -= end;
+        if end < text.len() || remaining == 0 {
+            break;
+        }
+    }
+    page.reverse();
+    data["messages"] = Value::Array(page);
+    data
+}

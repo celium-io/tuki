@@ -1,0 +1,208 @@
+$schema: "https://moonrepo.dev/schemas/project.json"
+
+language: "typescript"
+layer: "application"
+stack: "frontend"
+
+# The desktop shell launches the server binary.
+dependsOn:
+  - id: "protocol"
+    scope: "development"
+  - id: "client"
+    scope: "development"
+  - id: "packaging"
+    scope: "development"
+
+fileGroups:
+  packages:
+    - "package.json"
+    - "tests/package.json"
+    - "packaging/package.json"
+    - "/package.json"
+    - "/pnpm-workspace.yaml"
+    - "/pnpm-lock.yaml"
+  sources:
+    - "src/**/*"
+    - "/libs/client/src/**/*"
+    - "!/libs/client/**/*.test.ts"
+    - "/libs/client/package.json"
+    - "/libs/client/tsconfig.json"
+    - "electron.vite.config.ts"
+    - "tsconfig.json"
+    - "/tsconfig.base.json"
+    - "/libs/protocol/package.json"
+    - "/libs/protocol/bindings/**/*"
+  checks:
+    - "src/**/*"
+    - "tests/**/*"
+    - "packaging/**/*"
+    - "*.ts"
+    - "*.json"
+    - "/tsconfig.base.json"
+    - "/.gitignore"
+    - ".prettierrc.json"
+  adapters:
+    - "/libs/testing/package.json"
+    - "/libs/testing/paths.ts"
+    - "/libs/testing/peers/agent.ts"
+    - "/libs/testing/peers/github.ts"
+    - "/libs/testing/server-environment.ts"
+    - "/apps/server/tests/*.ts"
+  stories:
+    - "/libs/client/.storybook/**/*"
+    - "tests/stories.ts"
+    - "tests/story-window.ts"
+    - "tests/visuals.ts"
+    - "tests/visuals/**/*"
+    - "tests/story-coverage.ts"
+    - "tests/story-states.ts"
+
+tasks:
+  # Use the built renderer for a stable local origin across launches.
+  start:
+    command: "electron ."
+    deps:
+      - "~:build"
+      - "server:build"
+    preset: "server"
+
+  # Builds the server binary, then opens the app with hot reload.
+  dev:
+    command: "electron-vite dev"
+    deps:
+      - "server:build"
+      - "protocol:gen"
+    preset: "server"
+
+  build:
+    command: "electron-vite build"
+    deps:
+      - "protocol:gen"
+    inputs: ["@group(packages)", "@group(sources)", "!src/**/*.test.ts", "$NODE_ENV"]
+    outputs:
+      - "out"
+
+  package:
+    command: "pnpm run package"
+    deps: ["~:build", "web:build"]
+    inputs:
+      - "@group(packages)"
+      - "@group(sources)"
+      - "!src/**/*.test.ts"
+      - "packaging/build.ts"
+      - "/libs/packaging/*.ts"
+      - "/apps/web/host.ts"
+      - "$TUKI_VERSION"
+      - "packaging/installer.nsh"
+      - "packaging/speech-notices/*.txt"
+      - "/apps/server/src/**/*"
+      - "/apps/server/build.rs"
+      - "/apps/server/Cargo.toml"
+      - "/libs/protocol/src/**/*"
+      - "/libs/protocol/Cargo.toml"
+      - "/Cargo.toml"
+      - "/Cargo.lock"
+      - "/rust-toolchain.toml"
+      - "/.moon/toolchains.yml"
+    options:
+      cache: false
+
+  test-package:
+    command: "pnpm run test-package"
+    deps: ["~:package", "~:install-chromium"]
+    inputs: ["@group(packages)", "packaging/smoke.ts", "/apps/server/tests/prompt.ts", "$TUKI_VERSION", "src/main/launcher.ts", "/libs/protocol/bindings/**/*"]
+    options:
+      cache: false
+
+  typecheck:
+    command: "tsc --noEmit"
+    deps:
+      - "protocol:gen"
+    inputs:
+      - "@group(packages)"
+      - "@group(sources)"
+      - "@group(adapters)"
+      - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+      - "/e2e/fixtures/scripted-workspace.ts"
+      - "/e2e/fixtures/desktop.ts"
+      - "/e2e/fixtures/browser-flow.ts"
+      - "tests/**/*.ts"
+      - "packaging/**/*.ts"
+      - "/libs/packaging/*.ts"
+
+  coverage-ui:
+    command: "pnpm run coverage-ui"
+    deps: ["client:build-storybook-coverage"]
+    inputs: ["@group(packages)", "@group(stories)", "tests/report-ui.ts"]
+    options:
+      outputStyle: stream
+      cache: false
+
+  test-storybook:
+    command: "pnpm run test-storybook"
+    deps:
+      - "client:build-storybook"
+    inputs: ["@group(packages)", "@group(stories)"]
+    options:
+      outputStyle: stream
+      cache: false
+
+  test:
+    command: "pnpm run test"
+    inputs:
+      - "@group(packages)"
+      - "@group(sources)"
+      - "tests/*.test.ts"
+      - "!tests/backup-ipc.test.ts"
+      - "!tests/packaged-startup.test.ts"
+      - "tests/visuals.ts"
+      - "tests/story-states.ts"
+      - "tests/story-coverage.ts"
+      - "tests/visuals/**/*.png"
+    options:
+      cache: false
+
+  test-startup:
+    deps: ["server:build", "web:build"]
+    command: "pnpm run test-startup"
+    inputs:
+      - "@group(packages)"
+      - "@group(sources)"
+      - "!src/**/*.test.ts"
+      - "@group(adapters)"
+      - "tests/packaged-startup.test.ts"
+      - "tests/backup-ipc.test.ts"
+      - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+      - "/apps/web/host.ts"
+      - "/apps/web/start.ts"
+    options:
+      cache: false
+
+  lint:
+    command: "pnpm run lint"
+    inputs: ["@group(packages)", "@group(checks)"]
+
+  format:
+    command: "pnpm run format"
+    inputs: ["@group(packages)", "@group(checks)"]
+
+  install-chromium:
+    command: "playwright install chromium --only-shell"
+    inputs: ["@group(packages)"]
+    options:
+      cache: false
+      runInCI: only
+
+  test-providers:
+    command: "pnpm run test-providers"
+    inputs:
+      - "@group(packages)"
+      - "@group(sources)"
+      - "tests/providers.ts"
+      - "/libs/testing/server-environment.ts"
+      - "/apps/server/tests/proxy/relay.ts"
+    deps:
+      - "server:build"
+      - "~:build"
+    options:
+      cache: false

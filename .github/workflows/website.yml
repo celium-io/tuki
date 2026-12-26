@@ -1,0 +1,51 @@
+name: Website
+
+# Publishes apps/website to https://tuki.run manually or on opted-in website changes.
+# Pull requests are checked by the Quality workflow; this workflow only deploys.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/website/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a deploy halfway; the next push waits and then publishes the newer build.
+concurrency:
+  group: website-deploy
+  cancel-in-progress: false
+
+env:
+  PNPM_VERSION: "12.29.0"
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.WEBSITE_AUTO_DEPLOY == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MOON_SKIP_INSTALL_DEPS: javascript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+      - shell: bash
+        run: |
+          npm install --global pnpm@${{ env.PNPM_VERSION }}
+          pnpm --filter @tuki/website install --frozen-lockfile --fail-if-no-match
+      - run: moon run website:check --force
+      # The Cloudflare credentials are on this step only.
+      - name: Deploy to Cloudflare
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+            echo "Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID repository secret." >&2
+            exit 1
+          fi
+          moon run website:deploy --force

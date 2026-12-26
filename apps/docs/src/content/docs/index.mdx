@@ -1,0 +1,57 @@
+---
+title: "Meet Tuki"
+description: "Run a coding agent on your computer, review its edits and continue the same conversation on a paired phone."
+tableOfContents: false
+---
+
+import WorkspacePreview from "../../components/WorkspacePreview.astro";
+import { Image } from "astro:assets";
+import handoff from "../../../public/images/agent-handoff.png";
+import queue from "../../../public/images/queue.png";
+import usage from "../../../public/images/usage.png";
+
+export const thumbnail = { widths: [320, 600], sizes: "auto, (max-width: 639px) 76vw, 300px", alt: "" };
+
+<div className="tuki-home not-content">
+  <div className="tuki-intro">
+    <div>
+      <h1 id="_top">Meet Tuki</h1>
+      <p>Run a coding agent on your computer. Review its edits beside the chat or answer a request from your phone.</p>
+    </div>
+    <div className="tuki-actions">
+      <a href="/quickstart">Set up Tuki <span aria-hidden="true">→</span></a>
+      <a href="/quickstart#your-first-chat">Your first chat</a>
+    </div>
+  </div>
+
+  <div className="tuki-stage">
+    <WorkspacePreview />
+  </div>
+
+  <div className="tuki-caption" id="review-an-edit">
+    <a href="/guides/files-and-git">Review changes <span aria-hidden="true">→</span></a>
+    <a href="/guides/phone">Pair a phone <span aria-hidden="true">→</span></a>
+    <a href="/guides/phone#apple-watch-and-wear-os">Apple Watch &amp; Wear OS <small>In development</small></a>
+  </div>
+
+  <h2 id="work-with-agents">Work with agents</h2>
+  <div className="tuki-guides">
+    <a href="/guides/handoffs">
+      <div><Image src={handoff} {...thumbnail} widths={[336, 672]} /></div>
+      Switch agents <span aria-hidden="true">→</span>
+    </a>
+    <a href="/guides/queue">
+      <div><Image src={queue} {...thumbnail} /></div>
+      Queue a message <span aria-hidden="true">→</span>
+    </a>
+    <a href="/guides/usage">
+      <div><Image src={usage} {...thumbnail} /></div>
+      Track usage <span aria-hidden="true">→</span>
+    </a>
+  </div>
+  <div className="tuki-next">
+    <a href="/agents/delegation">Delegate a task <span aria-hidden="true">→</span></a>
+    <a href="/guides/worktrees">Use separate Git worktrees <span aria-hidden="true">→</span></a>
+    <a href="/reference/features">Find a feature <span aria-hidden="true">→</span></a>
+  </div>
+</div>

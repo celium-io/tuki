@@ -1,0 +1,42 @@
+import type { HomePlacement, HomeSection } from "@tuki/protocol";
+import { activityStatus, isListed } from "./activity.ts";
+import { threadUpdated, type Thread } from "./model.ts";
+
+export const homeSections = {
+  prompt: "New prompt",
+  attention: "Needs attention",
+  running: "Running",
+  recent: "Recent work",
+} satisfies Record<HomeSection, string>;
+
+const isSection = (name: string): name is HomeSection => Object.hasOwn(homeSections, name);
+
+/** Puts every section in the layout once. New sections follow the saved ones. */
+export function arrangeHome(saved: readonly { section: string; hidden: boolean }[] = []) {
+  const layout = new Map<HomeSection, HomePlacement>();
+  const all = Object.keys(homeSections).map((section) => ({ section, hidden: false }));
+  for (const { section, hidden } of [...saved, ...all])
+    if (isSection(section) && !layout.has(section)) layout.set(section, { section, hidden });
+  return Array.from(layout.values());
+}
+
+export function moveSection(layout: readonly HomePlacement[], from: number, to: number) {
+  const next = [...layout];
+  const [placed] = next.splice(from, 1);
+  if (placed) next.splice(to, 0, placed);
+  return next;
+}
+
+const recentLimit = 8;
+
+/** Sorts the summaries this viewer already has. Waiting threads belong to the inbox instead. */
+export function homeThreads(threads: Record<string, Thread>) {
+  const listed = Object.values(threads)
+    .filter((thread) => isListed(thread) && !thread.waiting)
+    .sort((a, b) => threadUpdated(b) - threadUpdated(a) || a.id.localeCompare(b.id));
+  const isRunning = (thread: Thread) => activityStatus(thread) === "running";
+  return {
+    running: listed.filter(isRunning),
+    recent: listed.filter((thread) => !isRunning(thread)).slice(0, recentLimit),
+  };
+}

@@ -1,0 +1,992 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { integrationSuites } from "./mutations.ts";
+import { plan, localMutations, localPlan } from "./plan.ts";
+import { shouldPublish } from "./nightly.ts";
+
+const e2e = ["verify-e2e-1", "verify-e2e-2"];
+const frontend = ["verify-static", "verify-storybook"];
+const clientShards = [
+  "prompt session-options queue diff-comments phrases predictions steering phones",
+  "phones-workspace home hosts boards",
+  "agent-tools context-unifier workflows session-actions delegation accounts",
+  "project-context projects worktrees github checkpoints",
+];
+const all = [
+  "draft diff-progress scores whiteboard speech stories web-host watch status providers",
+  "sessions",
+  ...clientShards,
+];
+const full = {
+  groups: ["verify-backend", ...frontend, "verify-node", "verify-integration", ...e2e],
+  sites: ["docs", "website"],
+  coverage: "both",
+  mutations: all,
+  full: true,
+  reuse: false,
+};
+
+function workspace(root: string) {
+  // Nested Moon invocations must discover the fixture, not the parent task's workspace.
+  for (const key of Object.keys(process.env)) if (key.startsWith("MOON_")) delete process.env[key];
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "core.autocrlf=false", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim();
+  const commit = () => {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Example",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "fixture",
+    );
+    return git("rev-parse", "HEAD");
+  };
+  const file = (path: string) => {
+    const dest = join(root, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    return dest;
+  };
+  git("init", "-q", "-b", "main");
+  const projects = [
+    "apps/cli",
+    "apps/desktop",
+    "apps/docs",
+    "apps/mobile",
+    "apps/server",
+    "apps/web",
+    "apps/website",
+    "libs/client",
+    "libs/packaging",
+    "libs/protocol",
+    "libs/testing",
+    "e2e",
+  ];
+  for (const path of [
+    ".gitignore",
+    ".moon/workspace.yml",
+    ".moon/tasks/quality.yml",
+    ".moon/toolchains.yml",
+    "moon.yml",
+    ...projects.map((p) => p + "/moon.yml"),
+  ]) {
+    copyFileSync(new URL("../../" + path, import.meta.url), file(path));
+  }
+  const initial = commit();
+  git("switch", "-qc", "feature");
+  return { git, file, commit, initial };
+}
+
+test("nightlies compare the entire package against the last published preview", () => {
+  using repo = mkdtempDisposableSync(join(tmpdir(), "nightly-plan-"));
+  const { git, file, commit, initial } = workspace(repo.path);
+  const release = (target: string, day: number) => ({
+    draft: false,
+    prerelease: true,
+    tag_name: "v0.1.0-nightly.20260101." + day,
+    published_at: new Date(day * 86400000).toISOString(),
+    target_commitish: target,
+  });
+  const build = (base: string, head: string) =>
+    shouldPublish(
+      "workflow_run",
+      head,
+      () =>
+        JSON.stringify([
+          [release(initial, 1), { ...release(head, 3), draft: true }],
+          [release(base, 2)],
+        ]),
+      repo.path,
+    );
+  const change = (path: string) => {
+    writeFileSync(file(path), "change\n");
+    return commit();
+  };
+  const app = change("apps/web/main.tsx");
+  const docs = change("apps/docs/src/content/docs/nightly.mdx");
+  assert.equal(build(app, docs), false, "a guide alone needs no installers");
+  assert.equal(build(initial, docs), true, "an unpublished web change still needs a build");
+  assert.equal(build("f".repeat(40), docs), true, "missing history");
+  assert.equal(build("main", docs), true, "ambiguous release target");
+  change("apps/server/src/runtime/conversations/profile/tests.rs");
+  change("apps/server/src/storage/sqlite/profile/tests.rs");
+  const rustTests = change("apps/server/src/runtime/conversations/task/tests.rs");
+  assert.equal(build(docs, rustTests), false, "Rust test module inside the source tree");
+  const contributing = change("CONTRIBUTING.md");
+  assert.equal(build(rustTests, contributing), false, "contributor documentation");
+  const development = change("DEVELOPMENT.md");
+  assert.equal(build(contributing, development), false, "development guide");
+  const design = change(".agents/skills/tuki-design/SKILL.md");
+  assert.equal(build(development, design), false, "shared design guidance");
+  const moon = change(".agents/skills/tuki-moon/SKILL.md");
+  assert.equal(build(design, moon), false, "shared Moon guidance");
+  const quality = change(".agents/skills/tuki-quality/SKILL.md");
+  assert.equal(build(moon, quality), false, "shared quality guidance");
+  for (const path of [
+    "apps/website/src/pages/index.astro",
+    ".agents/skills/tuki-client/SKILL.md",
+    "apps/mobile/README.md",
+    "libs/packaging/README.md",
+    "apps/mobile/tests/mobile.test.ts",
+    "apps/mobile/main.ts",
+    "apps/mobile/android/app/build.gradle",
+    "apps/mobile/ios/App/App/App.swift",
+    "apps/server/notifications/relay.ts",
+    "apps/server/notifications/relay.test.ts",
+    "apps/server/notifications/README.md",
+    "apps/server/src/runtime/viewers/phones/tests.rs",
+    "apps/server/src/runtime/viewers/phones/devices/tests.rs",
+    "README.md",
+    "libs/client/src/automation/workflows/workflowDraft.test.ts",
+    "libs/client/src/chat/planComments.test.ts",
+    "libs/client/src/contexts/Contexts.stories.tsx",
+    "libs/client/.storybook/preview.ts",
+    "libs/client/.storybook/workspace.tsx",
+    "libs/client/.storybook/storybook.lock",
+    ".github/quality/plan.test.ts",
+    ".github/quality/repository/moon.test.ts",
+    ".github/quality/repository/config.ts",
+    "apps/cli/src/service/tests.rs",
+    "apps/cli/src/update/tests.rs",
+    "apps/cli/tests/arguments.rs",
+    "apps/cli/tests/journey.ts",
+    "apps/desktop/packaging/smoke.ts",
+    "apps/desktop/tests/browser/stream.spec.ts",
+    "apps/desktop/tests/story-states.ts",
+    "apps/desktop/tests/story-states.test.ts",
+    "apps/web/tests/launcher.test.ts",
+    "apps/web/host.test.ts",
+    "e2e/conversations/references.spec.ts",
+    "apps/server/tests/integration/conversations/prompt.test.ts",
+    "libs/testing/peers/agent.ts",
+    "e2e/playwright.config.ts",
+    "apps/server/tests/prompt.ts",
+  ])
+    change(path);
+  assert.equal(
+    build(app, git("rev-parse", "HEAD")),
+    false,
+    "no desktop inputs in the docs, site, mobile shell, standalone relay or tests",
+  );
+  for (const path of [
+    "apps/desktop/src/main/index.ts",
+    "apps/web/host.ts",
+    "apps/web/start.ts",
+    "libs/client/src/app/App.tsx",
+    "apps/server/src/main.rs",
+    "apps/server/src/runtime/viewers/phones/devices.rs",
+    "apps/server/src/new-module/tests.rs",
+    "libs/protocol/src/workspace.rs",
+    ".github/quality/repository/unknown.ts",
+    "pnpm-lock.yaml",
+    "apps/desktop/packaging/build.ts",
+    "apps/cli/src/main.rs",
+    "apps/cli/package.ts",
+    "libs/packaging/index.ts",
+    "apps/desktop/tests/package.json",
+    "unknown/input",
+  ]) {
+    const base = git("rev-parse", "HEAD");
+    assert.equal(build(base, change(path)), true, path);
+  }
+  const before = git("rev-parse", "HEAD");
+  git("mv", "apps/web/main.tsx", file("apps/docs/src/removed.tsx"));
+  assert.equal(build(before, commit()), true, "moving source into docs removes a package input");
+  git("mv", "apps/docs/src/removed.tsx", "apps/web/main.tsx");
+  assert.equal(build(before, commit()), false, "reverted changes leave the same tree");
+
+  // A guide becomes a shipping input if a future package starts bundling it.
+  const config = file("apps/desktop/moon.yml");
+  const guide = "apps/docs/src/content/docs/bundled.mdx";
+  const yaml = readFileSync(config, "utf8");
+  writeFileSync(config, yaml.replace('"packaging/build.ts"', '"/' + guide + '"'));
+  const bundled = commit();
+  assert.equal(build(bundled, change(guide)), true, "Moon package inputs override the skip");
+  writeFileSync(config, "tasks: [");
+  assert.equal(build(app, docs), true, "a broken task graph cannot justify skipping");
+});
+
+test("Moon selects the required checks from the actual PR diff", () => {
+  using repo = mkdtempDisposableSync(join(tmpdir(), "quality-plan-"));
+  const { git, file, commit, initial } = workspace(repo.path);
+  let base = initial;
+  function selection(...paths: string[]) {
+    for (const path of paths) writeFileSync(file(path), "change after " + base + "\n");
+    const head = commit();
+    const result = plan(base, head, repo.path);
+    base = head;
+    return result;
+  }
+  function change(...paths: string[]) {
+    const result = selection(...paths);
+    return { ...result, groups: result.groups.map((group) => group.name) };
+  }
+
+  const docs = {
+    groups: [],
+    sites: ["docs"],
+    coverage: "none",
+    mutations: [],
+    full: false,
+    reuse: true,
+  };
+  assert.deepEqual(change("apps/cli/src/host.rs"), full);
+  assert.deepEqual(change("apps/cli/tests/host.test.ts"), full);
+  assert.deepEqual(change("apps/docs/src/content/docs/guides/backups.mdx"), docs);
+  const site = { ...docs, sites: ["website"] };
+  assert.deepEqual(change("apps/docs/src/styles/home.css", "apps/website/src/pages/index.astro"), {
+    ...docs,
+    sites: ["docs", "website"],
+  });
+  assert.deepEqual(change("apps/website/src/pages/index.astro"), site);
+  assert.deepEqual(change("apps/website/public/_headers", "apps/website/wrangler.jsonc"), site);
+  assert.deepEqual(change("apps/docs/public/images/workspace-review.png"), docs);
+  assert.deepEqual(change("apps/website/src/assets/workspace-review.png"), site);
+  assert.deepEqual(
+    change("apps/docs/sidebar.ts", "apps/docs/src/content/docs/guides/another.mdx"),
+    { ...docs, groups: ["verify-static"], coverage: "server" },
+  );
+  assert.deepEqual(change("apps/docs/csp.ts", "apps/docs/public/_headers"), docs);
+  assert.deepEqual(change("apps/docs/astro.config.ts", "apps/docs/wrangler.jsonc"), docs);
+  for (const path of ["agents/tools.mdx", "guides/workflows.mdx"]) {
+    assert.deepEqual(change("apps/docs/src/content/docs/" + path), {
+      ...docs,
+      groups: ["verify-node"],
+      coverage: "server",
+    });
+  }
+  const ui = {
+    groups: [...frontend, "verify-node", ...e2e],
+    sites: [],
+    coverage: "both",
+    mutations: [],
+    full: false,
+    reuse: true,
+  };
+  const node = {
+    ...ui,
+    groups: ["verify-static", "verify-node"],
+    coverage: "server",
+  };
+  const browser = {
+    ...ui,
+    groups: ["verify-static", ...e2e],
+    coverage: "none",
+  };
+  const stories = { ...ui, groups: frontend, coverage: "ui" };
+  const shell = { ...node, groups: [...node.groups, ...e2e] };
+  const mobileTest = { name: "verify-node", targets: "mobile:test" };
+  const mobile = {
+    ...browser,
+    groups: [
+      {
+        name: "verify-static",
+        targets: "mobile:format mobile:lint mobile:typecheck mobile:build",
+      },
+      mobileTest,
+    ],
+  };
+  for (const file of ["main.ts", "index.html", "mobile.css", "native.ts"])
+    assert.deepEqual(selection("apps/mobile/" + file), mobile, file);
+  assert.deepEqual(selection("apps/mobile/tests/mobile.test.ts"), {
+    ...mobile,
+    groups: [
+      {
+        name: "verify-static",
+        targets: "mobile:format mobile:lint mobile:typecheck",
+      },
+      mobileTest,
+    ],
+  });
+  for (const file of ["android/app/src/main/AndroidManifest.xml", "ios/App/App/Info.plist"])
+    assert.deepEqual(selection("apps/mobile/" + file), {
+      ...mobile,
+      groups: [mobileTest],
+    });
+  for (const [path, owner, task] of [
+    ["apps/desktop/src/main/registry.test.ts", "desktop", "desktop:test"],
+    ["apps/desktop/src/main/launcher.test.ts", "desktop", "desktop:test"],
+    ["apps/desktop/src/renderer/startup.test.ts", "desktop", "desktop:test"],
+    ["apps/desktop/tests/packaged-startup.test.ts", "desktop", "desktop:test-startup"],
+    ["apps/desktop/tests/backup-ipc.test.ts", "desktop", "desktop:test-startup"],
+    ["apps/web/tests/launcher.test.ts", "web", "web:test-startup"],
+    ["apps/web/host.test.ts", "web", "web:test"],
+    ["libs/client/src/platform/browser.test.ts", "client", "client:test"],
+    ["libs/client/src/chat/modelReleases.test.ts", "client", "client:test"],
+    [
+      "apps/server/tests/integration/agents/provider-guard.test.ts",
+      "server",
+      "server:integration-agents",
+    ],
+    ["apps/web/tests/integration/pairing.test.ts", "web", "web:integration"],
+    ["apps/mobile/tests/integration/watch.test.ts", "mobile", "mobile:integration"],
+    ["libs/testing/server-environment.test.ts", "testing", "testing:test-resume"],
+    ["e2e/fixtures/launch-settings.test.ts", "e2e", "e2e:test-resume"],
+  ] as const) {
+    assert.deepEqual(
+      selection(path),
+      {
+        ...node,
+        mutations: path === "apps/web/host.test.ts" ? ["web-host"] : [],
+        groups: [
+          {
+            name: "verify-static",
+            targets:
+              owner === "server"
+                ? "server:typecheck server:format-ts server:lint-ts"
+                : owner + ":format " + owner + ":lint " + owner + ":typecheck",
+          },
+          { name: "verify-node", targets: task },
+        ],
+      },
+      path,
+    );
+  }
+  assert.deepEqual(change("apps/desktop/tests/browser/stream.spec.ts"), browser);
+  assert.deepEqual(change("e2e/fixtures/desktop.ts"), browser);
+  assert.deepEqual(change("e2e/conversations/references.spec.ts"), browser);
+  assert.deepEqual(change("e2e/pairing/phone.spec.ts"), browser);
+  assert.deepEqual(change("e2e/pairing/phone-background.spec.ts"), browser);
+  const sharedSpec = "e2e/pairing/phone.spec.ts";
+  const desktopSpec = "apps/desktop/tests/browser/stream.spec.ts";
+  for (const [paths, filter] of [
+    [[sharedSpec], " --project=shared"],
+    [[desktopSpec], " --project=desktop"],
+    [[desktopSpec, sharedSpec], ""],
+    [[sharedSpec, "e2e/fixtures/desktop.ts"], ""],
+    [[desktopSpec, "apps/web/main.tsx"], ""],
+  ] as const) {
+    assert.deepEqual(
+      selection(...paths)
+        .groups.filter(({ name }) => e2e.includes(name))
+        .map(({ targets }) => targets),
+      [1, 2].map((shard) => "e2e:run -- --shard=" + shard + "/2" + filter),
+    );
+  }
+  for (const name of ["transcript", "side-tabs"])
+    assert.deepEqual(change("e2e/conversations/" + name + ".spec.ts"), {
+      ...browser,
+      coverage: "server",
+    });
+  assert.deepEqual(change("e2e/playwright.config.ts"), shell);
+  assert.deepEqual(change("e2e/run.ts"), shell);
+  const guidance = { ...docs, sites: [], coverage: "server" };
+  const tooling = { ...guidance, groups: ["verify-static"] };
+  const skill = ".agents/skills/tuki-client/SKILL.md";
+  const boundary = ".github/quality/boundaries.test.ts";
+  assert.deepEqual(change(skill), guidance);
+  assert.deepEqual(change(".agents/skills/tuki-moon/SKILL.md"), guidance);
+  assert.deepEqual(change(boundary), tooling);
+  assert.deepEqual(change(".github/quality/repository/moon.test.ts"), tooling);
+  assert.deepEqual(selection(skill, boundary).groups, [
+    { name: "verify-static", targets: "root:format root:lint root:typecheck" },
+  ]);
+  assert.deepEqual(change(skill, boundary, "apps/mobile/watch.ts"), {
+    ...node,
+    mutations: ["watch"],
+  });
+  assert.deepEqual(change(skill, ".github/quality/unknown.test.ts"), full);
+  assert.deepEqual(change(".agents/skills/tuki-unknown/SKILL.md", boundary), full);
+  assert.deepEqual(change("apps/server/tests/integration/pairing/remote.test.ts"), node);
+  assert.deepEqual(change("apps/server/tests/integration/pairing/phone-history.test.ts"), node);
+  assert.deepEqual(change("apps/mobile/watch.ts"), {
+    ...node,
+    mutations: ["watch"],
+  });
+  assert.deepEqual(change("apps/mobile/watch.test.ts"), {
+    ...mobile,
+    groups: ["verify-static", "verify-node"],
+    mutations: ["watch"],
+  });
+  assert.deepEqual(change("apps/server/tests/integration/pairing/phone-push.test.ts"), node);
+  assert.deepEqual(change("libs/testing/phone-host.ts"), {
+    ...node,
+    groups: [...node.groups, "verify-integration", ...e2e],
+    mutations: ["diff-comments phrases steering phones", "phones-workspace home hosts boards"],
+  });
+  assert.deepEqual(change("libs/testing/linked-hosts.ts"), {
+    ...shell,
+    mutations: ["hosts boards"],
+  });
+  assert.deepEqual(change("e2e/pairing/hosts.spec.ts"), browser);
+  assert.deepEqual(change("apps/server/notifications/relay.ts"), full);
+  assert.deepEqual(change("apps/server/notifications/relay.test.ts"), full);
+  assert.deepEqual(change("apps/web/public/manifest.webmanifest"), shell);
+  assert.deepEqual(change("apps/web/public/sw.js"), shell);
+  assert.deepEqual(change("apps/web/public/icon-192.png"), shell);
+  for (const file of ["host.ts", "start.ts", "phone.ts", "main.tsx"]) {
+    const web = selection("apps/web/" + file);
+    assert.deepEqual(
+      { ...web, groups: web.groups.map((group) => group.name) },
+      file === "host.ts" ? { ...shell, mutations: ["web-host"] } : shell,
+      file,
+    );
+    const targets = web.groups.flatMap(({ targets }) => targets.split(" "));
+    for (const task of [
+      "web:test-startup",
+      "cli:test-startup",
+      "desktop:test-startup",
+      "web:integration",
+      "e2e:run",
+    ])
+      assert.ok(targets.includes(task), file + " must select " + task);
+    if (file === "host.ts") {
+      assert.ok(targets.includes("web:test"));
+      assert.ok(targets.includes("e2e:typecheck"));
+    }
+  }
+  const launcher = selection("apps/desktop/src/main/launcher.ts");
+  assert.deepEqual({ ...launcher, groups: launcher.groups.map((group) => group.name) }, shell);
+  assert.equal(
+    launcher.groups.find((group) => group.name === "verify-node")?.targets,
+    "desktop:test desktop:test-startup",
+  );
+  assert.deepEqual(change("e2e/fixtures/scripted-workspace.ts"), browser);
+  assert.deepEqual(change("apps/desktop/tests/stories.ts"), stories);
+  assert.deepEqual(change("apps/desktop/tests/story-coverage.ts"), {
+    ...ui,
+    groups: [...frontend, "verify-node"],
+  });
+  assert.deepEqual(change("apps/desktop/tests/story-states.ts"), {
+    ...ui,
+    groups: [...frontend, "verify-node"],
+    mutations: ["stories"],
+  });
+  assert.deepEqual(change("apps/desktop/tests/story-states.test.ts"), {
+    ...node,
+    mutations: ["stories"],
+  });
+  assert.deepEqual(change("apps/desktop/tests/story-coverage.test.ts"), node);
+  for (const file of ["main.ts", "preview.ts", "manager.ts", "workspace.tsx", "storybook.lock"])
+    assert.deepEqual(selection("libs/client/.storybook/" + file), {
+      ...stories,
+      groups: [
+        {
+          name: "verify-static",
+          targets: "client:format client:lint client:typecheck",
+        },
+        { name: "verify-storybook", targets: "desktop:test-storybook" },
+      ],
+    });
+  assert.deepEqual(change("libs/client/src/contexts/Contexts.stories.tsx"), ui);
+  assert.deepEqual(change("libs/client/src/browser/BrowserPanel.stories.tsx"), ui);
+  assert.deepEqual(change("apps/desktop/tests/report-ui.ts"), {
+    ...stories,
+    groups: ["verify-static"],
+  });
+  assert.deepEqual(
+    change(
+      "README.md",
+      "apps/desktop/README.md",
+      "apps/mobile/README.md",
+      "apps/server/notifications/README.md",
+      "e2e/README.md",
+    ),
+    {
+      ...docs,
+      sites: [],
+    },
+  );
+  assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
+  assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
+  assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
+  for (const name of ["activity", "home", "model"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["whiteboard"],
+    });
+  const phone = selection("libs/client/src/phone/phoneLink.ts");
+  assert.equal(phone.full, false);
+  assert.deepEqual(
+    phone.groups
+      .flatMap(({ targets }) => targets.split(" "))
+      .filter((t) => t.startsWith("mobile:")),
+    ["mobile:typecheck", "mobile:build", "mobile:test"],
+  );
+  assert.deepEqual(change("apps/server/tests/integration/projects/project-actions.test.ts"), node);
+  for (const file of ["build.ts", "installer.nsh", "smoke.ts", "speech-notices/NOTICES.txt"]) {
+    assert.deepEqual(change("apps/desktop/packaging/" + file), full, file);
+  }
+  assert.deepEqual(change("apps/desktop/tests/visuals.ts"), {
+    ...ui,
+    groups: [...frontend, "verify-node"],
+  });
+  for (const image of [
+    "session-setup.png",
+    "darwin/session-setup.png",
+    "linux/session-setup.png",
+  ]) {
+    assert.deepEqual(change("apps/desktop/tests/visuals/" + image), {
+      ...ui,
+      groups: [...frontend, "verify-node"],
+    });
+  }
+  for (const name of ["dictation", "live-preview", "speech-engine", "speech-models"]) {
+    assert.deepEqual(
+      change("apps/desktop/src/main/" + name + ".test.ts"),
+      { ...node, mutations: ["speech"] },
+      name,
+    );
+  }
+  for (const name of ["dictationKey", "spokenWords", "tidySpeech"])
+    assert.deepEqual(change("libs/client/src/chat/" + name + ".test.ts"), {
+      ...node,
+      mutations: ["speech"],
+    });
+  assert.deepEqual(change("libs/client/src/workspace/diffProgress.test.ts"), {
+    ...node,
+    mutations: ["diff-progress"],
+  });
+  assert.deepEqual(change("libs/client/src/chat/codingScores.test.ts"), {
+    ...node,
+    mutations: ["scores"],
+  });
+  assert.deepEqual(change("libs/client/src/automation/workflows/workflowDraft.test.ts"), {
+    ...node,
+    mutations: ["draft"],
+  });
+  assert.deepEqual(change("libs/client/src/whiteboard/sketches.test.ts"), {
+    ...node,
+    mutations: ["whiteboard"],
+  });
+  assert.deepEqual(change("libs/client/src/chat/planComments.test.ts"), {
+    ...node,
+    mutations: ["draft"],
+  });
+  for (const name of clientShards.join(" ").split(" ")) {
+    assert.deepEqual(change(integrationSuites[name]!), { ...node, mutations: [name] }, name);
+  }
+  for (const file of ["prompt-recovery.test.ts", "prompt-rewind.test.ts", "prompt-harness.ts"]) {
+    assert.deepEqual(
+      change("apps/server/tests/integration/conversations/" + file),
+      { ...node, mutations: ["prompt"] },
+      file,
+    );
+  }
+  const rpc = ["workspace-rpc", "server", "viewer", "threads", "workspace"];
+  for (const name of [...rpc, "paths", "server-environment", "peers/agent", "peers/github"]) {
+    const result = selection("libs/testing/" + name + ".ts");
+    const web = name === "paths" || name === "server-environment";
+    const browserFixture = !rpc.includes(name) || name === "server" || name === "viewer";
+    assert.deepEqual(
+      { ...result, groups: result.groups.map((group) => group.name) },
+      {
+        ...node,
+        groups: [...node.groups, "verify-integration", ...(browserFixture ? e2e : [])],
+        mutations: clientShards,
+      },
+      name,
+    );
+    assert.equal(
+      result.groups.find((group) => group.name === "verify-node")?.targets,
+      [
+        ...(web ? ["web:test-startup"] : []),
+        ...(name === "server-environment" ? ["cli:test-startup"] : []),
+        "desktop:test-startup",
+        ...(name === "viewer" ? ["testing:test-resume"] : []),
+        ...(name === "server-environment" ? ["testing:test-resume", "e2e:test-resume"] : []),
+        "web:integration mobile:integration server:integration-agents server:integration-pairing server:integration-workflows",
+      ].join(" "),
+      name,
+    );
+    assert.equal(
+      result.groups.some(({ targets }) => targets.split(" ").includes("web:typecheck")),
+      web || rpc.includes(name),
+      name,
+    );
+  }
+  assert.deepEqual(change("e2e/fixtures/browser-flow.ts"), browser);
+  assert.deepEqual(change("e2e/fixtures/phone-browser.ts"), browser);
+  for (const name of ["audio", "dictation", "live-preview", "speech-engine", "speech-models"]) {
+    assert.deepEqual(
+      change("apps/desktop/src/main/" + name + ".ts"),
+      { ...shell, mutations: ["speech"] },
+      name,
+    );
+  }
+  assert.deepEqual(change("apps/desktop/tests/new-helper.ts"), full);
+  assert.deepEqual(change("e2e/fixtures/new-helper.ts"), full);
+  for (const name of ["dictationKey", "spokenWords", "tidySpeech"])
+    assert.deepEqual(change("libs/client/src/chat/" + name + ".ts"), {
+      ...ui,
+      mutations: ["speech"],
+    });
+  assert.deepEqual(change("libs/client/src/workspace/diffProgress.ts"), {
+    ...ui,
+    mutations: ["diff-progress"],
+  });
+  for (const name of ["codingScores", "modelChoices", "publicCatalog"])
+    assert.deepEqual(change("libs/client/src/chat/" + name + ".ts"), {
+      ...ui,
+      mutations: ["scores"],
+    });
+  assert.deepEqual(change("libs/client/src/automation/workflows/workflowDraft.ts"), {
+    ...ui,
+    mutations: ["draft"],
+  });
+  assert.deepEqual(change("libs/client/src/whiteboard/sketches.ts"), {
+    ...ui,
+    mutations: ["whiteboard"],
+  });
+  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/chat/planComments.ts"), {
+    ...ui,
+    mutations: ["draft"],
+  });
+  assert.deepEqual(change(".github/quality/run-mutations.ts"), full);
+  const backend = {
+    ...ui,
+    groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
+    coverage: "server",
+    mutations: ["status providers", "sessions", ...clientShards],
+  };
+  assert.deepEqual(change("apps/server/src/main.rs"), backend);
+  assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
+  assert.deepEqual(change("apps/server/src/standalone.rs"), backend);
+  const serverTs = {
+    ...backend,
+    groups: ["verify-backend", "verify-static", "verify-node", "verify-integration", ...e2e],
+  };
+  assert.deepEqual(change("apps/server/tests/capabilities.ts"), serverTs);
+  for (const path of ["apps/server/tests/prompt.ts", "apps/server/src/runtime/viewers/admin.rs"]) {
+    const result = selection(path);
+    assert.equal(result.full, false, path);
+    assert.ok(
+      result.groups.some(({ targets }) => targets.split(" ").includes("cli:test-startup")),
+      path,
+    );
+  }
+  assert.deepEqual(change("apps/server/src/browser/page.ts"), serverTs);
+  for (const file of [
+    "runtime/conversations/queue.rs",
+    "runtime/conversations/mod.rs",
+    "runtime/conversations/events.rs",
+    "runtime/agents/agent_tools.rs",
+    "runtime/viewers/commands.rs",
+    "runtime/viewers/connection.rs",
+    "agent/setup.rs",
+    "agent/preview.rs",
+    "runtime/preferences.rs",
+  ])
+    assert.deepEqual(change("apps/server/src/" + file), backend, file);
+  for (const file of ["task/graph.rs", "work.rs"]) {
+    assert.deepEqual(change("apps/server/src/runtime/conversations/" + file).mutations, [
+      "delegation",
+    ]);
+  }
+  assert.deepEqual(change("apps/server/tests/session-options.ts").mutations, [
+    "session-options",
+    "delegation",
+  ]);
+  assert.deepEqual(change("apps/server/src/runtime/conversations/next_model.rs").mutations, [
+    "prompt session-options",
+    "delegation",
+  ]);
+  for (const file of [
+    "runtime/conversations/quota.rs",
+    "runtime/conversations/profile.rs",
+    "runtime/conversations/profile/page.rs",
+    "storage/sqlite/profile.rs",
+  ])
+    assert.deepEqual(change("apps/server/src/" + file).mutations, ["prompt"]);
+  assert.deepEqual(change("apps/server/src/agent/work.rs").mutations, ["status", "prompt"]);
+  for (const path of ["apps/server/src/agent/steering.rs", "apps/server/tests/steering.ts"])
+    assert.deepEqual(change(path).mutations, ["steering"]);
+  assert.deepEqual(change("apps/server/src/suggestions.rs"), {
+    ...backend,
+    mutations: ["prompt"],
+  });
+  assert.deepEqual(change("apps/server/src/runtime/automation/workflows/run.rs"), {
+    ...backend,
+    mutations: ["workflows"],
+  });
+  assert.deepEqual(change("apps/server/src/runtime/boards.rs").mutations, [
+    "boards",
+    "agent-tools",
+  ]);
+  assert.deepEqual(change("apps/server/tests/integration/pairing/boards.test.ts").mutations, [
+    "boards",
+  ]);
+  assert.deepEqual(change("apps/server/src/runtime/viewers/phones/devices.rs"), {
+    ...backend,
+    mutations: ["phones", "phones-workspace hosts"],
+  });
+  assert.deepEqual(change("apps/server/src/runtime/viewers/hosts/outgoing.rs"), {
+    ...backend,
+    mutations: ["hosts"],
+  });
+  assert.deepEqual(change("apps/server/src/runtime/viewers/hosts/relay.rs"), {
+    ...backend,
+    mutations: ["hosts"],
+  });
+  assert.deepEqual(change("apps/server/src/runtime/workspace/document.rs"), {
+    ...backend,
+    mutations: ["phones-workspace", "checkpoints"],
+  });
+  assert.deepEqual(change("apps/server/src/runtime/workspace/checkpoints.rs").mutations, [
+    "checkpoints",
+  ]);
+  for (const module of ["draft", "lines", "read", "reviews", "search", "trends", "write"])
+    assert.deepEqual(change(`apps/server/src/runtime/workspace/github/${module}.rs`).mutations, [
+      "github",
+    ]);
+  assert.deepEqual(change("apps/server/tests/websocket/providers.rs").mutations, ["providers"]);
+  assert.deepEqual(change("apps/server/tests/browser.rs").mutations, []);
+  assert.deepEqual(change("apps/server/tests/suggestions.ts").mutations, ["prompt"]);
+  git("update-ref", "refs/remotes/origin/main", base);
+  const combination = change(
+    "apps/server/tests/integration/conversations/prompt.test.ts",
+    "apps/desktop/src/main/speech-models.test.ts",
+    "apps/server/src/runtime/viewers/phones/devices.rs",
+    "libs/testing/phone-host.ts",
+  );
+  assert.deepEqual(combination.mutations, [
+    "speech",
+    "prompt diff-comments phrases steering phones",
+    "phones-workspace home hosts boards",
+  ]);
+  assert.deepEqual(localMutations(repo.path), combination.mutations);
+  const local = localPlan(repo.path);
+  assert.deepEqual({ ...local, groups: local.groups.map((group) => group.name) }, combination);
+  writeFileSync(file("uncommitted.txt"), "unknown");
+  assert.deepEqual(localMutations(repo.path), all);
+  assert.equal(localPlan(repo.path).full, true);
+  assert.deepEqual(change("apps/web/main.tsx"), full);
+  assert.deepEqual(change("apps/web/main.tsx"), shell);
+  assert.deepEqual(change("apps/desktop/src/index.ts", "apps/docs/src/content/docs/index.mdx"), {
+    ...shell,
+    sites: ["docs"],
+  });
+  git("mv", "apps/server/src/main.rs", "apps/docs/src/content/docs/moved.mdx");
+  const moved = plan(base, commit(), repo.path);
+  const fallback = { ...full, groups: moved.groups };
+  assert.deepEqual(
+    moved.groups.map((group) => group.name),
+    full.groups,
+  );
+  assert.deepEqual(
+    moved.groups.map((group) => group.targets),
+    [
+      "root:verify-backend",
+      "server:typecheck server:format-ts server:lint-ts cli:format-ts cli:lint-ts cli:typecheck client:format client:lint client:typecheck web:format web:lint web:typecheck desktop:format desktop:lint desktop:typecheck e2e:format e2e:lint e2e:typecheck testing:format testing:lint testing:typecheck packaging:format packaging:lint packaging:typecheck root:format root:lint root:typecheck mobile:format mobile:lint mobile:typecheck mobile:build",
+      "desktop:test-storybook",
+      "client:test web:test web:test-startup cli:test-startup desktop:test desktop:test-startup mobile:test testing:test e2e:test web:integration mobile:integration server:integration-agents server:integration-pairing server:integration-workflows",
+      "server:integration-conversations server:integration-projects server:integration-workspace",
+      "e2e:run -- --shard=1/2",
+      "e2e:run -- --shard=2/2",
+    ],
+  );
+  assert.deepEqual(moved, fallback);
+
+  // Break edges in the base configuration, then change each input on its own.
+  const cli = file("apps/cli/moon.yml");
+  const cliYaml = readFileSync(cli, "utf8");
+  const cliInputs = ["libs/testing/server-environment.ts", "apps/server/tests/prompt.ts"];
+  writeFileSync(
+    cli,
+    cliInputs.reduce((text, path) => text.replace(path, "missing.ts"), cliYaml),
+  );
+  base = commit();
+  for (const path of cliInputs) assert.deepEqual(change(path), full, path);
+  writeFileSync(cli, cliYaml);
+  const config = file("moon.yml");
+  const yaml = readFileSync(config, "utf8");
+  const missing = [
+    skill,
+    "e2e/conversations/transcript.spec.ts",
+    "e2e/conversations/side-tabs.spec.ts",
+    "libs/testing/phone-host.ts",
+    "libs/testing/linked-hosts.ts",
+    "apps/server/tests/integration/pairing/hosts.test.ts",
+    "apps/server/tests/integration/pairing/boards.test.ts",
+    "apps/server/tests/integration/conversations/diff-comments.test.ts",
+    "apps/server/tests/integration/pairing/phones.test.ts",
+    "apps/mobile/watch.ts",
+    "apps/mobile/watch.test.ts",
+    "apps/mobile/status.ts",
+    "apps/server/tests/integration/pairing/phones-workspace.test.ts",
+    "libs/client/src/automation/workflows/workflowDraft.test.ts",
+    "libs/client/src/chat/codingScores.test.ts",
+    "libs/client/src/workspace/diffProgress.test.ts",
+    "apps/desktop/tests/story-states.ts",
+    "libs/client/src/chat/planComments.test.ts",
+    "apps/desktop/tests/story-states.test.ts",
+    "apps/desktop/src/main/speech-models.ts",
+    "apps/desktop/src/main/speech-models.test.ts",
+    "apps/web/host.ts",
+    "apps/web/host.test.ts",
+  ];
+  writeFileSync(
+    config,
+    missing.reduce((text, path) => text.replaceAll(path, "missing.ts"), yaml),
+  );
+  base = commit();
+  for (const path of missing) assert.deepEqual(change(path), full, path);
+  assert.deepEqual(change("apps/docs/src/content/docs/another.mdx"), docs);
+
+  const suiteInputs = [
+    ["apps/web", "tests/integration/*.test.ts", "apps/web/tests/integration/pairing.test.ts"],
+    ["apps/mobile", "tests/integration/*.test.ts", "apps/mobile/tests/integration/watch.test.ts"],
+    [
+      "apps/server",
+      "src/runtime/viewers/phones/devices.rs",
+      "apps/server/src/runtime/viewers/phones/devices.rs",
+    ],
+    [
+      "apps/server",
+      "tests/integration/agents/*.test.ts",
+      "apps/server/tests/integration/agents/provider-guard.test.ts",
+    ],
+    ["e2e", "**/*.spec.ts", "e2e/pairing/phone.spec.ts"],
+    ["e2e", "/libs/testing/linked-hosts.ts", "libs/testing/linked-hosts.ts"],
+    ["e2e", "/libs/testing/phone-host.ts", "libs/testing/phone-host.ts"],
+    ["e2e", "/apps/desktop/tests/**/*.spec.ts", "apps/desktop/tests/browser/stream.spec.ts"],
+    ["libs/client", "src/**/*", "libs/client/src/chat/modelReleases.test.ts"],
+    ["apps/server", "src/**/*.ts", "apps/server/src/browser/page.ts"],
+    ["apps/web", "tests/launcher.test.ts", "apps/web/tests/launcher.test.ts"],
+    ["apps/web", "host.test.ts", "apps/web/host.test.ts"],
+    ["apps/web", "/libs/testing/paths.ts", "libs/testing/paths.ts"],
+    ["apps/web", "/libs/testing/server-environment.ts", "libs/testing/server-environment.ts"],
+  ] as const;
+  for (const [owner, input] of suiteInputs) {
+    const path = file(owner + "/moon.yml");
+    const text = readFileSync(path, "utf8");
+    assert.ok(text.includes('"' + input + '"'), input);
+    writeFileSync(path, text.replace('"' + input + '"', '"missing.ts"'));
+  }
+  base = commit();
+  for (const [, , path] of suiteInputs) assert.deepEqual(change(path), full, path);
+  assert.deepEqual(change("e2e/fixtures/browser-flow.ts"), browser);
+
+  const app = file("apps/mobile/moon.yml");
+  const mobileYaml = readFileSync(app, "utf8");
+  writeFileSync(app, mobileYaml.replaceAll('"tests/**/*.ts"', '"missing.ts"'));
+  base = commit();
+  assert.deepEqual(change("apps/mobile/tests/mobile.test.ts"), full);
+  writeFileSync(app, mobileYaml.replace("/libs/client/src/**/*", "/missing/**/*"));
+  base = commit();
+  assert.deepEqual(change("libs/client/src/phone/phone.ts"), full);
+  writeFileSync(app, mobileYaml.replace("/libs/client/src/phone/phoneLink.ts", "/missing.ts"));
+  base = commit();
+  assert.deepEqual(change("libs/client/src/phone/phoneLink.ts"), full);
+  writeFileSync(app, mobileYaml.replaceAll("/libs/client/src/model/**/*", "/missing.ts"));
+  base = commit();
+  assert.deepEqual(change("libs/client/src/model/activity.ts"), full);
+  writeFileSync(app, mobileYaml.replaceAll("/platform/{agentRegistry,session}.ts", "/missing.ts"));
+  base = commit();
+  assert.deepEqual(change("libs/client/src/platform/session.ts"), full);
+  assert.deepEqual(selection("apps/mobile/main.ts"), mobile);
+
+  const client = file("libs/client/moon.yml");
+  const clientYaml = readFileSync(client, "utf8");
+  writeFileSync(client, clientYaml.replaceAll(".storybook/**/*", "missing/**/*"));
+  base = commit();
+  assert.deepEqual(change("libs/client/.storybook/preview.ts"), full);
+
+  for (const path of [
+    ".github/workflows/quality.yml",
+    ".github/quality/site-performance.ts",
+    "pnpm-lock.yaml",
+    "rust-toolchain.toml",
+    "apps/web/.prettierignore",
+    "apps/mobile/package.json",
+    "apps/mobile/tsconfig.json",
+    "apps/mobile/moon.yml",
+    "libs/client/.oxlintrc.json",
+    "apps/server/Cargo.toml",
+    "apps/server/build.rs",
+    ".agents/skills/tuki-docs/scripts/check-preview.ts",
+    "apps/website/package.json",
+    "apps/website/tsconfig.json",
+    "apps/website/moon.yml",
+    "apps/docs/package.json",
+    "apps/docs/tsconfig.json",
+    "apps/docs/moon.yml",
+    "new-project/file.ts",
+  ]) {
+    assert.deepEqual(change(path, "apps/docs/src/content/docs/extra-" + base + ".mdx"), full, path);
+  }
+  assert.deepEqual(change("libs/protocol/src/workspace.rs"), {
+    ...full,
+    reuse: true,
+  });
+  assert.deepEqual(change("libs/protocol/src/workspace.rs", "libs/client/.oxlintrc.json"), full);
+  assert.deepEqual(plan(base, base, repo.path), fallback);
+  assert.deepEqual(plan(undefined, base, repo.path), fallback);
+  assert.deepEqual(plan("f".repeat(40), base, repo.path), fallback);
+});
+
+test("integration selection separates binary prerequisites from the affected areas", () => {
+  using repo = mkdtempDisposableSync(join(tmpdir(), "integration-plan-"));
+  const { file, commit, initial } = workspace(repo.path);
+  let base = initial;
+  function selected(...paths: string[]) {
+    for (const path of paths) writeFileSync(file(path), "change after " + base + "\n");
+    const head = commit();
+    const result = plan(base, head, repo.path);
+    base = head;
+    assert.equal(result.full, false, paths.join(", "));
+    return result.groups
+      .flatMap(({ targets }) => targets.split(" "))
+      .filter((target) => target.includes(":integration"))
+      .sort();
+  }
+  const agents = "server:integration-agents";
+  const conversations = "server:integration-conversations";
+  const pairing = "server:integration-pairing";
+  const projects = "server:integration-projects";
+  const workflows = "server:integration-workflows";
+  const workspaceTests = "server:integration-workspace";
+  const web = "web:integration";
+  const mobile = "mobile:integration";
+  const all = [mobile, agents, conversations, pairing, projects, workflows, workspaceTests, web];
+  const queue = "apps/server/src/runtime/conversations/queue.rs";
+  const run = "apps/server/src/runtime/automation/workflows/run.rs";
+  assert.deepEqual(selected("libs/client/src/chat/Composer.tsx"), [web]);
+  assert.deepEqual(selected("apps/server/tests/integration/conversations/queue.test.ts"), [
+    conversations,
+  ]);
+  assert.deepEqual(selected("apps/web/tests/integration/pairing.test.ts"), [web]);
+  assert.deepEqual(selected("apps/mobile/tests/integration/watch.test.ts"), [mobile]);
+  assert.deepEqual(selected("apps/mobile/watch.ts"), [mobile]);
+  assert.deepEqual(selected("libs/client/src/model/activity.ts"), [mobile, web]);
+  assert.deepEqual(selected("libs/client/src/platform/agentRegistry.ts"), [mobile, web]);
+  assert.deepEqual(selected("libs/testing/phone-host.ts"), [
+    mobile,
+    conversations,
+    pairing,
+    workspaceTests,
+    web,
+  ]);
+  assert.deepEqual(selected("libs/testing/linked-hosts.ts"), [pairing]);
+  const devices = "apps/server/src/runtime/viewers/phones/devices.rs";
+  assert.deepEqual(selected(devices), [mobile, pairing, workspaceTests, web]);
+  assert.deepEqual(selected(run, "apps/web/phone.ts"), [agents, workflows, workspaceTests, web]);
+  assert.deepEqual(selected(queue), all);
+  assert.deepEqual(selected(run), [agents, workflows, workspaceTests]);
+  assert.deepEqual(
+    selected(devices, run, "apps/server/tests/integration/projects/github.test.ts"),
+    [mobile, agents, pairing, projects, workflows, workspaceTests, web],
+  );
+  assert.deepEqual(selected(run, "apps/server/src/storage/sqlite.rs"), all);
+  assert.deepEqual(selected("apps/server/src/new.rs"), all);
+  assert.deepEqual(selected("libs/testing/workspace-rpc.ts"), all);
+  assert.deepEqual(selected("libs/client/src/transport/transport.test.ts"), []);
+});

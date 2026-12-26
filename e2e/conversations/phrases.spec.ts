@@ -1,0 +1,238 @@
+import { expect, type Page } from "@playwright/test";
+import { peer } from "@tuki/testing/paths";
+import { button, openPhone } from "../fixtures/phone-browser.ts";
+import { startAgent, test } from "../fixtures/scripted-workspace.ts";
+
+test.use({ ignoreHTTPSErrors: true });
+const sentence = "What have we done so far?";
+const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+const sent = (page: Page, text: string) => page.locator(".message.user").filter({ hasText: text });
+
+async function enable(page: Page) {
+  await page.keyboard.press("Control+Comma");
+  await page.getByRole("switch", { name: "Pinned phrases" }).click();
+  await expect(page.getByRole("switch", { name: "Pinned phrases" })).toBeChecked();
+  await page.keyboard.press("Escape");
+}
+const phrase = (page: Page, text: string) =>
+  page
+    .getByRole("group", { name: "Pinned phrases" })
+    .getByRole("button", { name: text, exact: true });
+async function pin(page: Page, text: string, icon: string, key: string) {
+  await page.getByRole("button", { name: /^(Pin a phrase|Manage pinned phrases)$/ }).click();
+  const form = page.getByRole("dialog", { name: "Pinned phrases" });
+  const create = form.getByRole("button", { name: "New phrase" });
+  if (await create.isVisible()) await create.click();
+  const save = form.getByRole("button", { name: "Pin phrase" });
+  // A new thread leaves little room above the message box.
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await form.getByLabel("Phrase", { exact: true }).fill(text);
+  await form.getByRole("button", { name: "Icon: Message square" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose an icon" });
+  await picker.getByRole("radio", { name: "Blue" }).click();
+  await picker.getByRole("combobox").fill(icon);
+  // The grid appears once the full set has loaded.
+  await expect(picker.getByRole("status")).toHaveText(/^\d+ icons?$/);
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect(form).toBeVisible();
+  await form.getByLabel("Shortcut").selectOption(key);
+  await save.click();
+  await expect(create).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
+}
+
+test("pinned phrases send, queue and join a draft from the keyboard in Electron and web", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await desktop.keyboard.press("Alt+1");
+  await enable(desktop);
+  await pin(desktop, sentence, "history", "1");
+  await pin(web, "approval", "banknote", "3");
+  for (const page of [desktop, web]) {
+    await expect(phrase(page, sentence)).toHaveAttribute("aria-keyshortcuts", "Alt+1");
+    // The other viewer loads the full set to draw an icon outside the bundled ones.
+    await expect(phrase(page, "approval").locator("svg")).toHaveClass(/lucide-banknote/);
+    await expect(phrase(page, sentence).locator("svg")).toHaveCSS("color", "rgb(106, 169, 255)");
+  }
+  await startAgent(desktop);
+
+  await message(desktop).focus();
+  await desktop.keyboard.press("Alt+1");
+  for (const page of [desktop, web]) await expect(sent(page, sentence)).toHaveCount(1);
+  await expect(message(desktop)).toHaveValue("");
+
+  // Text already in the box is never sent or replaced.
+  await message(web).fill("First, ");
+  await message(web).press("Home");
+  await web.keyboard.press("Alt+1");
+  await expect(message(web)).toHaveValue(sentence + " First, ");
+  await expect(message(desktop)).toHaveValue(sentence + " First, ");
+  await message(web).press("ControlOrMeta+z");
+  await expect(message(desktop)).toHaveValue("First, ");
+  await message(web).press("ControlOrMeta+Shift+z");
+  await expect(message(desktop)).toHaveValue(sentence + " First, ");
+  await message(desktop).press("End");
+  await phrase(desktop, sentence).click();
+  await expect(message(web)).toHaveValue(sentence + " First, " + sentence);
+  await message(desktop).press("ControlOrMeta+z");
+  await expect(message(web)).toHaveValue(sentence + " First, ");
+  await expect(sent(desktop, sentence)).toHaveCount(1);
+  await message(web).fill("");
+  await expect(message(desktop)).toHaveValue("");
+
+  // The agent waits on an approval, so the next phrase joins the queue.
+  await desktop.keyboard.press("Alt+3");
+  await expect(button(desktop, "Allow once")).toBeVisible();
+  await phrase(web, sentence).click();
+  await expect(web.locator(".queued").filter({ hasText: sentence })).toBeVisible();
+  await expect(sent(desktop, sentence)).toHaveCount(1);
+  await button(desktop, "Allow once").click();
+  for (const page of [desktop, web]) await expect(sent(page, sentence)).toHaveCount(2);
+
+  // A dialog keeps its keys, and turning the feature off removes the shortcut.
+  await button(desktop, "Manage pinned phrases").click();
+  await desktop.keyboard.press("Alt+1");
+  await desktop.keyboard.press("Escape");
+  await enableOff(web);
+  await expect(phrase(desktop, sentence)).toHaveCount(0);
+  await message(desktop).focus();
+  await desktop.keyboard.press("Alt+1");
+  await expect(message(desktop)).toHaveValue("");
+  await expect(sent(desktop, sentence)).toHaveCount(2);
+  await enable(web);
+  await desktop.reload();
+  await expect(phrase(desktop, sentence)).toBeVisible();
+});
+
+async function enableOff(page: Page) {
+  await page.keyboard.press("Control+Comma");
+  await page.getByRole("switch", { name: "Pinned phrases" }).click();
+  await expect(page.getByRole("switch", { name: "Pinned phrases" })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+}
+
+test("a long list scrolls beside the message box and the icon picker recovers offline", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await web.setViewportSize({ width: 1280, height: 720 });
+  // The full icon set is large, so opening the workspace must not download it.
+  const requested: string[] = [];
+  web.on("request", (request) => requested.push(request.url()));
+  await web.reload();
+  await expect(button(web, "Pin a phrase")).toBeVisible();
+  const iconSet = () => requested.filter((url) => /\/iconSet[^/]*\.js/.test(url)).length;
+  expect(iconSet()).toBe(0);
+  await button(web, "Pin a phrase").click();
+  await web.getByLabel("Phrase", { exact: true }).fill("Step 1");
+  const catalog = Promise.withResolvers<void>();
+  await web.route(/\/catalog[^/]*\.js/, async (route) => {
+    await catalog.promise;
+    await route.abort();
+  });
+  await button(web, "Icon: Message square").click();
+  const picker = web.getByRole("dialog", { name: "Choose an icon" });
+  const search = picker.getByRole("combobox");
+  try {
+    await expect(picker.getByRole("gridcell", { name: "Star" })).toBeVisible();
+    await search.fill("Star");
+    await expect(picker.getByRole("status")).toHaveText("Loading more icons…");
+    await search.press("Enter");
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("gridcell")).toHaveCount(0);
+    await expect(search).not.toHaveAttribute("aria-activedescendant");
+  } finally {
+    catalog.resolve();
+  }
+  await expect(picker.getByRole("status")).toContainText("Could not load all icons.");
+  await search.clear();
+  await expect(picker.getByRole("gridcell", { name: "Rocket" })).toBeVisible();
+  await web.unroute(/\/catalog[^/]*\.js/);
+  await button(web, "Try again").click();
+  await expect(picker.getByText("Accessibility")).toBeVisible();
+  expect(iconSet()).toBeGreaterThan(0);
+  await web.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await button(web, "Pin phrase").click();
+  await expect(button(web, "New phrase")).toBeVisible();
+  await web.keyboard.press("Escape");
+  for (let step = 2; step <= 9; step++) await pin(web, "Step " + step, "star", String(step));
+
+  const box = (await web.locator(".composer").boundingBox())!;
+  const manage = (await button(web, "Manage pinned phrases").boundingBox())!;
+  const first = (await phrase(web, "Step 1").boundingBox())!;
+  expect(first.x + first.width).toBeLessThanOrEqual(box.x);
+  expect(manage.y + manage.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  expect(manage.y - first.y).toBeLessThan(180);
+  await expect(phrase(web, "Step 9")).not.toBeInViewport();
+  await phrase(web, "Step 5").hover();
+  await web.mouse.wheel(0, 400);
+  await expect(phrase(web, "Step 9")).toBeInViewport({ ratio: 1 });
+  // A shortcut works while its button is scrolled out of view.
+  await message(web).fill("Then ");
+  await web.keyboard.press("Alt+1");
+  await expect(message(web)).toHaveValue("Then Step 1");
+
+  await web.setViewportSize({ width: 700, height: 720 });
+  const narrow = (await web.locator(".composer").boundingBox())!;
+  const row = (await phrase(web, "Step 1").boundingBox())!;
+  expect(row.y + row.height).toBeLessThanOrEqual(narrow.y);
+});
+
+test("a phrase shortcut in a side chat sends there", async ({ workspace }) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await pin(desktop, sentence, "history", "2");
+  await button(desktop, "Side chats").click();
+  await desktop.getByRole("menuitem", { name: "New side chat" }).click();
+  const side = desktop.getByRole("textbox", { name: "Side message" });
+  await side.focus();
+  await desktop.keyboard.press("Alt+2");
+  await expect(desktop.locator(".side-view .message.user")).toContainText(sentence);
+  await expect(sent(desktop, sentence)).toHaveCount(1);
+
+  // Clicking plain text moves focus to the page. The shortcut stays with the side chat.
+  const inSide = desktop.locator(".side-view .message.user").filter({ hasText: sentence });
+  await inSide.first().click();
+  await expect(side).not.toBeFocused();
+  await desktop.keyboard.press("Alt+2");
+  await expect(sent(desktop, sentence)).toHaveCount(2);
+  await expect(inSide).toHaveCount(2);
+
+  // At phone width only the side chat is on screen, even if the main chat was used last.
+  await message(desktop).focus();
+  await desktop.setViewportSize({ width: 600, height: 800 });
+  await expect(message(desktop)).toBeHidden();
+  await desktop.keyboard.press("Alt+2");
+  await expect(sent(desktop, sentence)).toHaveCount(3);
+  await expect(inSide).toHaveCount(3);
+});
+
+test("a paired phone uses phrases without managing them", async ({ workspace, context }) => {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 700 });
+  const { desktop, close } = await openPhone(workspace, phone);
+  try {
+    await enable(desktop);
+    await pin(desktop, sentence, "history", "1");
+    await expect(phrase(phone, sentence)).toBeVisible();
+    await expect(button(phone, "Manage pinned phrases")).toHaveCount(0);
+    const box = (await phone.locator(".composer").boundingBox())!;
+    const row = (await phrase(phone, sentence).boundingBox())!;
+    expect(row.y + row.height).toBeLessThanOrEqual(box.y);
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await phrase(phone, sentence).click();
+    for (const page of [phone, desktop]) await expect(sent(page, sentence)).toHaveCount(1);
+  } finally {
+    await phone.close();
+    await close();
+  }
+});

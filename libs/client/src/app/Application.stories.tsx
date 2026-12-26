@@ -1,0 +1,224 @@
+import { expect, fn, spyOn, within, waitFor } from "storybook/test";
+import preview from "../../.storybook/preview";
+import { workspaceCapabilities } from "../platform/platform";
+import { App } from "./App";
+import { fileSessions } from "../workspace/fileTabs";
+import { useChats, type Conversation } from "../chat/store";
+import {
+  setupWorkspace,
+  workspaceFrame,
+  root,
+  thread,
+  entry,
+  chat,
+} from "../../.storybook/workspace";
+import { localHost } from "../host/host";
+
+const meta = preview.meta({
+  title: "Workspace/Client",
+  beforeEach: setupWorkspace,
+  decorators: [workspaceFrame],
+});
+
+export const Application = meta.story({
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Ready for review.")).toBeVisible();
+    const title = fn(() => "Project notes");
+    const other = {
+      ...thread,
+      id: "notes",
+      get title() {
+        return title();
+      },
+    };
+    useChats.setState({ threads: { demo: thread, notes: other } });
+    await expect(await canvas.findByText("Project notes")).toBeVisible();
+    const selected = canvas.getByRole("button", { current: "page", name: /Review changes/ });
+    const neighbor = canvas.getByRole("button", { name: /Project notes/ });
+    await expect(getComputedStyle(selected).fontWeight).toBe(getComputedStyle(neighbor).fontWeight);
+    title.mockClear();
+    const message = canvas.getByRole("textbox", { name: "Message" });
+    await userEvent.type(message, "Draft");
+    await expect(message).toHaveValue("Draft");
+    await expect(title).not.toHaveBeenCalled();
+    await userEvent.clear(message);
+    const page = within(document.body);
+    const menu = canvas.getByRole("button", { name: "Thread menu" });
+    await userEvent.hover(menu);
+    await expect(await page.findByRole("tooltip")).toHaveTextContent("Thread menu");
+    await userEvent.unhover(menu);
+    await expect(page.queryByRole("tooltip")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /^Settings/ }));
+    await expect(await canvas.findByRole("heading", { name: "Settings" })).toBeVisible();
+    const providers = canvas.getByRole("button", { name: "Agent Providers" });
+    await userEvent.hover(providers);
+    await expect(await page.findByRole("tooltip")).toHaveTextContent("Agent Providers");
+    await userEvent.keyboard("{Escape}");
+    await expect(page.queryByRole("tooltip")).toBeNull();
+    await expect(providers).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect(await canvas.findByRole("textbox", { name: "Message" })).toBeVisible();
+  },
+});
+const pairedHost = { origin: "https://workshop.example", forget: fn(async () => {}) };
+function workspaceGrant() {
+  // A previous story may have left a tool open, changing the available header width.
+  sessionStorage.removeItem("panelTabs");
+  useChats.setState({
+    selected: "paired",
+    chats: { paired: chat },
+    threads: { paired: { ...thread, id: "paired" } },
+  });
+  window.tuki.capabilities = workspaceCapabilities;
+  window.tuki.pairedHost = pairedHost;
+  pairedHost.forget.mockReset();
+}
+export const PairedWorkspace = meta.story({
+  beforeEach: workspaceGrant,
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("workshop.example")).toBeVisible();
+    for (const name of ["Settings", "Terminal", "Browser", "Open project", "Project actions"])
+      await expect(canvas.queryByRole("button", { name })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Disconnect this device" }));
+    await userEvent.click(await within(document.body).findByRole("button", { name: "Cancel" }));
+    await expect(pairedHost.forget).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Changes" }));
+    await expect(await canvas.findByRole("button", { name: "Stage src/test.ts" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "GitHub" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Repository" })).toBeNull();
+  },
+});
+const orchard = "D:/projects/orchard";
+export const RestoreFileTab = meta.story({
+  beforeEach() {
+    workspaceGrant();
+    const saved = fileSessions(localHost).get(root);
+    fileSessions(localHost).set(root, {
+      folder: "",
+      filter: "",
+      tabs: [{ path: "notes.txt" }],
+      active: "notes.txt",
+    });
+    useChats.setState({
+      chats: {
+        paired: {
+          ...chat,
+          entries: [{ ...entry, type: "agent", text: "[Review route](route.md)" }],
+        },
+      },
+    });
+    return () => {
+      if (saved) fileSessions(localHost).set(root, saved);
+      else fileSessions(localHost).delete(root);
+    };
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("link", { name: "Review route" }));
+    const note = () => canvas.findByRole("button", { name: "File tab notes.txt" });
+    await expect(await canvas.findByRole("button", { name: "File tab route.md" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(await note());
+    await waitFor(async () => expect(await note()).toHaveAttribute("aria-pressed", "true"));
+    const tools = () => canvas.getByRole("button", { name: "Tools" });
+    const menu = within(document.body);
+    await userEvent.click(tools());
+    await expect(
+      menu.queryByRole("menuitem", { name: /Terminal|Browser|Project actions/ }),
+    ).toBeNull();
+    await userEvent.click(await menu.findByRole("menuitem", { name: /Changes/ }));
+    await expect(await canvas.findByRole("button", { name: "Stage src/test.ts" })).toBeEnabled();
+    await userEvent.click(tools());
+    await userEvent.click(await menu.findByRole("menuitem", { name: /Files/ }));
+    await expect(await note()).toHaveAttribute("aria-pressed", "true");
+  },
+});
+export const ProjectFileSwitch = meta.story({
+  beforeEach() {
+    workspaceGrant();
+    const previous = fileSessions(localHost).get(root);
+    const saved = fileSessions(localHost).get(orchard);
+    fileSessions(localHost).set(orchard, {
+      folder: "",
+      filter: "",
+      tabs: [{ path: "fruit.txt" }],
+      active: "fruit.txt",
+    });
+    const linked: Conversation = {
+      ...chat,
+      entries: [{ ...entry, type: "agent", text: "[Review route](route.md)" }],
+    };
+    useChats.setState({ projects: [root, orchard], chats: { paired: linked } });
+    return () => {
+      if (previous) fileSessions(localHost).set(root, previous);
+      else fileSessions(localHost).delete(root);
+      if (saved) fileSessions(localHost).set(orchard, saved);
+      else fileSessions(localHost).delete(orchard);
+    };
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("link", { name: "Review route" }));
+    await expect(await canvas.findByLabelText("File contents")).toBeVisible();
+    const query = spyOn(window.tuki.workspace, "query").mockRejectedValue(
+      new Error("File no longer exists."),
+    );
+    try {
+      useChats.setState({
+        threads: { paired: { ...thread, id: "paired", workspace: orchard } },
+        chats: { paired: chat },
+      });
+      await expect(await canvas.findByRole("alert")).toHaveTextContent("File no longer exists.");
+      await expect(query).toHaveBeenCalledExactlyOnceWith(
+        orchard,
+        { type: "document", path: "fruit.txt" },
+        undefined,
+      );
+      await expect(canvas.queryByRole("button", { name: "File tab route.md" })).toBeNull();
+      await expect(canvas.queryByRole("button", { name: "Edit file" })).toBeNull();
+      await expect(canvas.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    } finally {
+      query.mockRestore();
+    }
+  },
+});
+export const DisconnectWorkspace = meta.story({
+  beforeEach() {
+    workspaceGrant();
+    window.tuki.capabilities = { ...workspaceCapabilities, terminal: true };
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("button", { name: "Terminal" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Disconnect this device" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByText(/workshop.example/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Disconnect" })).toBeEnabled();
+    // Move focus away from Cancel so its delayed tooltip doesn't cover the host.
+    await userEvent.click(dialog.getByRole("heading"));
+    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
+  },
+});
+export const DisconnectWorkspaceFailed = meta.story({
+  beforeEach() {
+    workspaceGrant();
+    pairedHost.forget.mockRejectedValueOnce(new Error("Private network details"));
+  },
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Disconnect this device" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+    const alert = await dialog.findByRole("alert");
+    await expect(alert).toHaveTextContent("Revoke this device on the host.");
+    await expect(dialog.queryByText(/Private network/)).toBeNull();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    await expect(pairedHost.forget).toHaveBeenCalledOnce();
+    await userEvent.click(alert);
+    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
+  },
+});

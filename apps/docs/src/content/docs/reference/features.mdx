@@ -1,0 +1,125 @@
+---
+title: "Find a feature"
+description: "Search these guides by task or button name."
+tableOfContents: false
+---
+
+import FeatureFinder from "../../../components/FeatureFinder.astro";
+
+<FeatureFinder>
+  <section>
+    ## Basics
+
+    - [Meet Tuki and see the workspace](/)
+    - [Run from source on Windows, macOS or Linux](/quickstart#run-from-source)
+    - [Install, update or uninstall a Windows build](/quickstart#install-the-desktop-app)
+    - [Check and install a preview package on Windows, macOS or Linux](/nightly)
+    - [Open a project and start a chat](/quickstart#your-first-chat)
+    - [Switch projects before sending the first message in a new thread](/guides/projects#switch-projects-before-sending)
+    - [Start with No Project, turn a chat into a project or initialize Git](/guides/projects)
+    - [Use desktop and web together](/desktop-and-web)
+    - [List projects and switch computers · In development](/desktop-and-web#list-projects-from-another-computer)
+    - [Run a headless host with the CLI, Tailscale or a private LAN](/guides/headless)
+    - [Pair a workspace browser and choose terminal access](/guides/headless#pair-a-device)
+    - [Pair an iPhone or Android phone by QR code](/guides/phone)
+    - [Find pending requests on your phone](/guides/phone#find-pending-requests)
+    - [Review a diff or answer an approval request on your phone](/guides/phone#continue-a-chat)
+    - [Revoke phone access or disconnect a device](/guides/phone#disconnect-a-device)
+    - [Read, dictate a reply and approve on Apple Watch and Wear OS · In development](/guides/phone#apple-watch-and-wear-os)
+    - [Listen to a reply or activity summary on your phone](/guides/phone#listen-on-your-phone)
+    - [Connect a detected agent and sign in to Claude Code or Codex](/agents/setup)
+    - [Try multiple accounts for more agents](/agents/setup#try-multiple-accounts-in-preview)
+    - [Use personal and work accounts with Claude Code or Codex](/agents/setup#use-more-than-one-account)
+    - [Filter models by provider and choose Effort](/agents/setup#choose-a-model-or-mode)
+    - [Sort models by coding score](/agents/setup#sort-models-by-coding-score)
+    - [Choose Standard or Fast and review Approvals or Full access](/agents/setup#change-speed-and-approvals)
+  </section>
+
+  <section>
+    ## Conversations
+
+    - [Open the thread sidebar to see Thread details, linked pull requests and side chats](/guides/threads#thread-details)
+    - [Turn on Thread profiler and see where a thread's time went](/guides/activity)
+    - [Resume interrupted work or turn off automatic recovery](/guides/threads#resume-interrupted-work)
+    - [Review requests across projects in Inbox](/guides/threads#review-requests-across-projects)
+    - [See every project in Home and arrange its sections](/guides/threads#see-every-project-in-home)
+    - [Search project messages and jump to a result](/guides/threads#search-project-messages)
+    - [Search, pin, export or archive a thread](/guides/threads)
+    - [Write or dictate a message, use commands and skills](/guides/messages)
+    - [Comment on plan steps and add the feedback to a draft](/guides/messages#comment-on-plan-steps)
+    - [Teach dictation your names and leave out “um”](/guides/messages#fix-names-and-tidy-up)
+    - [Pin phrases you use often and send them with a shortcut](/guides/messages#pin-phrases-you-use-often)
+    - [Check tool status and copy JSON output](/guides/messages#follow-the-reply)
+    - [Review a suggested follow-up and its attachments](/guides/messages#review-a-suggested-follow-up)
+    - [Pick a model to suggest your next prompt or turn suggestions off](/guides/messages#choose-where-suggestions-come-from)
+    - [Attach a file, image, audio or document](/guides/attachments)
+    - [Share one board between linked threads and choose which agents can edit it](/guides/attachments#share-a-board)
+    - [Draw a sketch on the whiteboard and attach a picture of it](/guides/attachments#draw-a-sketch)
+    - [Edit the queue, pause or retry a message after uncertain delivery](/guides/queue)
+    - [Steer a running agent without changing the queue](/guides/queue#steer-the-current-turn)
+    - [Change the model for the next message while the agent works](/guides/queue#choose-a-model-for-the-next-message)
+    - [Open a side chat or subthread](/guides/side-chats)
+    - [Switch agents, hand off, fork or rewind](/guides/handoffs)
+  </section>
+
+  <section>
+    ## Agents
+
+    - [Review permissions and approvals](/agents/permissions)
+    - [Install or update agents](/agents/registry)
+    - [Preview agent settings, set instructions, add folders or connect MCP tools](/agents/sessions)
+    - [Explore contexts, skills, instructions and saved memories](/agents/sessions#explore-contexts)
+    - [Use Context Unifier to import and sync skills, rules and memories across agents](/agents/context-unifier)
+    - [Choose a model for a delegated task](/agents/delegation#choose-a-model-for-one-task)
+    - [Track delegated tasks in Thread details](/agents/delegation#follow-the-result)
+    - [See which tasks block other work in a project](/agents/delegation#track-task-dependencies)
+    - [Delegate a task, collect structured results or continue after a restart](/agents/delegation)
+    - [Check workspace tool permissions and limits](/agents/tools)
+    - [Read plans and tool results, check ACP support or find a missing control](/reference/compatibility)
+  </section>
+
+  <section>
+    ## Project tools
+
+    - [Find linked resources](/guides/projects#find-linked-resources)
+    - [Save project instructions, memory and notes](/guides/projects#save-project-context)
+    - [Link a folder or start a thread in another working folder](/guides/projects#work-in-another-folder)
+    - [Comment on changed lines and add feedback to a draft](/guides/files-and-git#comment-on-changed-lines)
+    - [Edit a file, review changes and commit](/guides/files-and-git)
+    - [Mark a diff as viewed and resume at the next unread file](/guides/files-and-git#resume-a-diff-review)
+    - [Run project actions, preview a dev server, review worktree hooks or track repositories](/guides/project-actions)
+    - [Run commands in the terminal](/guides/terminal)
+    - [Use the browser, compare screenshots or record a page](/guides/browser)
+    - [Preview HTML](/guides/previews)
+    - [Clone, branch, fetch or push with Git](/guides/remotes)
+    - [Use separate Git worktrees](/guides/worktrees)
+    - [Compare failure rates for a workflow and branch](/guides/github#compare-failure-rates)
+    - [Draft a thread from an issue](/guides/github#draft-a-thread-from-an-issue)
+    - [Manage GitHub issues, pull requests and checks](/guides/github)
+    - [Insert an open pull request by number](/guides/messages#insert-a-pull-request)
+    - [Find an open pull request by title](/guides/messages#find-a-pull-request-by-title)
+    - [Start a discussion on a changed line](/guides/github#start-a-line-discussion)
+    - [Reply to a discussion on a changed line](/guides/github#reply-to-a-review-thread)
+    - [Resolve a discussion](/guides/github#resolve-a-discussion)
+    - [Compare workflow pass rates and durations](/guides/github#compare-workflow-runs)
+    - [Restore one file from an agent edit](/guides/files-and-git#restore-one-agent-edit)
+  </section>
+
+  <section>
+    ## Settings and help
+
+    - [Change the theme, font, send key or default agent](/guides/settings)
+    - [Change a project’s display name and icon](/guides/settings#change-a-projects-display-name-and-icon)
+    - [Turn on experimental features in Settings → Lab](/guides/settings#try-experimental-features-in-lab)
+    - [Save a backup or restore a workspace](/guides/backups)
+    - [Schedule a task](/guides/scheduled-tasks)
+    - [Build a workflow in the visual editor with parallel agents, approvals or GitHub webhooks](/guides/workflows)
+    - [Resume after a usage limit or switch models](/guides/usage#resume-after-a-usage-limit)
+    - [Check usage, tokens, costs and limits](/guides/usage)
+    - [Keyboard shortcuts](/reference/shortcuts)
+    - [Profiles, startup settings and proxies](/reference/configuration)
+    - [Run at login, restart or uninstall the background service](/guides/headless#run-at-login)
+    - [Find working files, project context and worktrees on disk](/reference/configuration#where-tuki-stores-files)
+    - [Troubleshooting startup, a lost local server or missing agents](/troubleshooting)
+  </section>
+</FeatureFinder>

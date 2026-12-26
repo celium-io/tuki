@@ -1,0 +1,341 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ThreadAction, WorkspaceCommand } from "@tuki/protocol";
+import {
+  useServer,
+  connect,
+  latestChat,
+  primary,
+  restartAfter,
+  thread,
+  type RpcClient,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+test("returning a child answer replaces the parent's suggested prompt layout", async (t) => {
+  const client = await connect();
+  const { root } = await client.request({ type: "projects" });
+  const create = async (parentId: string | null) => {
+    const before = client.views.length;
+    await client.request({ type: "newThread", root, provider: "claude", draft: "", parentId });
+    await t.waitFor(() =>
+      assert.ok(client.views.slice(before).some((v) => v.selected && v.selected !== parentId)),
+    );
+    return client.views.at(-1)!.selected;
+  };
+  const parent = await create(null);
+  await thread(client, parent).act({ type: "submit", text: "suggest" });
+  const viewer = await connect(parent, true);
+  const { act } = thread(viewer, parent);
+  await t.waitFor(
+    () => {
+      assert.equal(latestChat(viewer, parent)?.status, "ready");
+      assert.ok(latestChat(viewer, parent)?.suggestions?.length);
+    },
+    { timeout: 15000 },
+  );
+  const suggestion = latestChat(viewer, parent)?.suggestions?.[0];
+  assert.ok(suggestion);
+  await act({ type: "useSuggestion", id: suggestion.id });
+  assert.ok((await connect(parent)).views[0].chat.suggestedDraftId);
+  const child = await create(parent);
+  await thread(client, child).act({ type: "submit", text: "Child result" });
+  const received = (c: RpcClient, id: string, text: string) =>
+    c.views.some(
+      (v) =>
+        v.selected === id &&
+        v.entries?.changed.some(([, e]) => e.type === "agent" && e.text === text),
+    );
+  await t.waitFor(
+    () => {
+      assert.ok(received(client, child, "Received: Child result"));
+      assert.equal(latestChat(client, child)?.status, "ready");
+    },
+    { timeout: 15000 },
+  );
+  await act({ type: "returnToParent", childId: child });
+  const snapshot = (await connect(parent)).views[0];
+  const { draft } = snapshot.threads[parent]!;
+  assert.match(draft, /^Suggested next step\n\nFrom .+\nReceived: Child result$/);
+  assert.equal(snapshot.chat.suggestedDraftId, undefined);
+  await act({ type: "submit", text: draft });
+  await t.waitFor(() => assert.ok(received(viewer, parent, "Received: " + draft)), {
+    timeout: 15000,
+  });
+});
+
+test("two viewers revoking browser access leave it disabled", async () => {
+  const threadId = primary.views[0].selected;
+  const set = (client: RpcClient, enabled: boolean) =>
+    client.request({ type: "thread", threadId, action: { type: "setBrowserAccess", enabled } });
+  await assert.rejects(
+    primary.requestRaw({ type: "thread", threadId, action: { type: "setBrowserAccess" } }),
+    /Invalid workspace command/,
+  );
+  await set(primary, true);
+  const second = await connect(threadId);
+  assert.equal(second.views[0].chat.browserAccess, true);
+  await Promise.all([set(primary, false), set(second, false)]);
+  assert.equal((await connect(threadId)).views[0].chat.browserAccess, false);
+});
+
+test("a starter from a stale window cannot send over another viewer's draft", async () => {
+  const threadId = primary.views[0].selected;
+  const stale = await connect(threadId, true);
+  const owner = thread(primary, threadId);
+  const { act } = thread(stale, threadId);
+  const provider = stale.views[0].threads[threadId]!.provider;
+  const submit = { type: "submit", text: "Start a quiz", starterProvider: provider } as const;
+  await assert.rejects(act({ ...submit, starterProvider: "other" }), /thread changed/);
+  await owner.act({ type: "setDraft", draft: "Keep this draft" });
+  await assert.rejects(act(submit), /thread changed/);
+  const fresh = (await connect(threadId)).views[0];
+  assert.equal(fresh.threads[threadId]?.draft, "Keep this draft");
+  assert.deepEqual(fresh.outbox.queue, []);
+  assert.equal(fresh.entries.length, 0);
+  await owner.act({ type: "setDraft", draft: "" });
+});
+
+test("removing an attachment from a stale view preserves a newer attachment", async () => {
+  const threadId = primary.views[0].selected;
+  const act = (client: RpcClient, action: ThreadAction) =>
+    client.request({ type: "thread", threadId, action });
+  const image = { mimeType: "image/png", data: "QQ==", name: "diagram.png" };
+  for (const name of ["../image.png", "folder\\file", "", ".", "a\u202eb", "x".repeat(256)]) {
+    await assert.rejects(
+      act(primary, { type: "attachImages", images: [{ ...image, name }] }),
+      /Invalid attachment name/,
+    );
+  }
+  await act(primary, { type: "attachImages", images: [image] });
+  const stale = await connect(threadId);
+  await act(primary, { type: "attachImages", images: [image] });
+  const old = stale.views[0].outbox.images[0];
+  assert.ok(old);
+  assert.equal(old.name, image.name);
+  const remove: ThreadAction = { type: "removeImage", id: old.id };
+  const submit: ThreadAction = { type: "submit", text: "stale", attachmentIds: [old.id] };
+  await assert.rejects(act(stale, submit), /Attachments changed/);
+  const { images } = (await connect(threadId)).views[0].outbox;
+  const reversed = images.map((item) => item.id).reverse();
+  await assert.rejects(act(primary, { ...submit, attachmentIds: reversed }), /Attachments changed/);
+  await act(stale, remove);
+  await assert.rejects(act(primary, remove), /already removed/);
+  const state = (await connect(threadId)).views[0];
+  assert.equal(state.outbox.images.length, 1);
+  assert.ok(state.outbox.images[0]);
+  assert.notEqual(state.outbox.images[0].id, old.id);
+  assert.equal(state.outbox.images[0].data, image.data);
+  assert.equal(state.outbox.images[0].name, image.name);
+  assert.deepEqual(state.outbox.queue, []);
+  assert.equal(state.entries.length, 0);
+  await act(primary, { type: "removeImage", id: state.outbox.images[0].id });
+});
+
+test("a rejected screenshot pair leaves every attachment and the draft intact", async (t) => {
+  const viewer = await connect();
+  const { root } = await viewer.request({ type: "projects" });
+  const draft = "Keep the original color.";
+  const prior = viewer.views[0].selected;
+  await viewer.request({ type: "newThread", root, provider: "claude", draft, parentId: null });
+  await t.waitFor(() => assert.notEqual(viewer.views.at(-1)!.selected, prior));
+  const id = viewer.views.at(-1)!.selected;
+  const { act } = thread(viewer, id);
+  const pair = ["Before.png", "After.png"].map((name) => ({
+    name,
+    mimeType: "image/png",
+    data: "YQ==",
+  }));
+  const other = thread(await connect(id), id);
+  await other.act({
+    type: "attachImages",
+    images: [{ mimeType: "text/plain", data: "eA==", name: "notes.txt" }],
+  });
+  const first = (await connect(id)).views[0].outbox.images;
+  await assert.rejects(
+    act({ type: "attachImages", expectedProvider: "codex", images: pair }),
+    /agent changed/,
+  );
+  await assert.rejects(
+    act({
+      type: "attachImages",
+      images: pair.map((image) => ({
+        ...image,
+        data: "A".repeat(6 * 1024 * 1024),
+      })),
+    }),
+    /9 MiB/,
+  );
+  assert.deepEqual((await connect(id)).views[0].outbox.images, first);
+  await other.act({
+    type: "attachImages",
+    images: [...pair, ...pair, ...pair],
+  });
+  const existing = (await connect(id)).views[0].outbox.images;
+  assert.equal(existing.length, 7);
+  await assert.rejects(act({ type: "attachImages", images: pair }), /eight files/);
+  const fresh = (await connect(id)).views[0];
+  assert.deepEqual(fresh.outbox.images, existing);
+  assert.equal(fresh.threads[id]!.draft, draft);
+  assert.equal(fresh.entries.length, 0);
+  assert.deepEqual(fresh.outbox.queue, []);
+});
+
+test("remembered models are checked against the new session before selection", async (t) => {
+  const threadId = primary.views[0].selected;
+  const viewer = await connect(threadId);
+  const choose = (model: string, from = "claude") =>
+    primary.request({
+      type: "thread",
+      threadId,
+      action: { type: "selectModel", from, provider: "claude", model, handoff: false },
+    });
+  await assert.rejects(choose("other", "codex"), /current provider/);
+  await choose("removed");
+  await t.waitFor(
+    () =>
+      assert.match(latestChat(viewer, threadId)?.modelError ?? "", /Could not select that model/),
+    { timeout: 15000 },
+  );
+  assert.equal(latestChat(viewer, threadId)?.pendingModel, undefined);
+  assert.ok(
+    viewer.views.every(
+      (view) =>
+        !view.entries?.changed.some(
+          ([, entry]) => "text" in entry && entry.text?.includes("Could not select that model"),
+        ),
+    ),
+  );
+  const active = () => latestChat(viewer, threadId)?.options.find((o) => o.id === "model")?.value;
+  assert.equal(active(), "demo");
+  await assert.rejects(choose("removed"), /available model/);
+  await choose("other");
+  await t.waitFor(() => assert.equal(active(), "other"), { timeout: 15000 });
+  assert.equal(latestChat(viewer, threadId)?.modelError, undefined);
+  assert.equal(
+    latestChat(await connect(threadId), threadId)?.options.find((o) => o.id === "model")?.value,
+    "other",
+  );
+});
+
+test("two viewers archiving the same conversation leave it archived", async () => {
+  const threadId = primary.views[0].selected;
+  const second = await connect(threadId);
+  const archive: WorkspaceCommand = {
+    type: "thread",
+    threadId,
+    action: { type: "setArchived", archived: true },
+  };
+  await assert.rejects(
+    primary.requestRaw({ ...archive, action: { type: "setArchived" } }),
+    /Invalid workspace command/,
+  );
+  await Promise.all([primary.request(archive), second.request(archive)]);
+  assert.equal((await connect()).views[0].threads[threadId]?.archived, true);
+});
+test("blank composers are private until typed in and do not survive a restart", async (t) => {
+  const { root } = await primary.request({ type: "projects" });
+  async function create() {
+    const index = primary.views.length;
+    await primary.request({
+      type: "newThread",
+      root,
+      provider: "claude",
+      draft: "",
+      parentId: null,
+    });
+    await t.waitFor(() =>
+      assert.ok(primary.views.slice(index).some((v) => v.threads?.[v.selected]?.transient)),
+    );
+    return primary.views.at(-1)!.selected;
+  }
+  const blank = await create();
+  const draft = await create();
+  assert.notEqual(blank, draft);
+  const observer = (await connect()).views[0];
+  assert.equal(observer.threads[blank], undefined);
+  assert.equal(observer.threads[draft], undefined);
+  const duplicate = await connect(draft);
+  assert.notEqual(duplicate.views[0].selected, draft);
+  await assert.rejects(
+    duplicate.request({ type: "watchThread", threadId: draft }),
+    /another viewer/,
+  );
+  await assert.rejects(
+    duplicate.request({
+      type: "thread",
+      threadId: draft,
+      action: { type: "setDraft", draft: "wrong tab" },
+    }),
+    /another viewer/,
+  );
+  await assert.rejects(
+    duplicate.request({ type: "newThread", root, provider: "claude", parentId: draft, draft: "" }),
+    /another viewer/,
+  );
+  await assert.rejects(
+    duplicate.request({ type: "newSideChat", parentId: draft, draft: "", command: null }),
+    /another viewer/,
+  );
+  assert.equal((await connect()).views[0].threads[draft], undefined);
+  await primary.close();
+  const reconnected = await connect(draft);
+  assert.equal(reconnected.views[0].selected, draft);
+  await reconnected.request({
+    type: "thread",
+    threadId: draft,
+    action: { type: "setDraft", draft: "Keep this" },
+  });
+  assert.equal((await connect()).views[0].threads[draft]?.draft, "Keep this");
+  await restartAfter(0);
+  assert.equal(primary.views[0].threads[blank], undefined);
+  assert.equal(primary.views[0].threads[draft]?.draft, "Keep this");
+});
+
+test("organization survives restart, wakes on new work and signals a completed turn to another viewer", async (t) => {
+  const id = primary.views.at(-1)!.selected;
+  const { act } = thread(primary, id);
+  await act({ type: "setDraft", draft: "organize" });
+  const other = await connect(id, true);
+  const summary = (viewer: RpcClient) =>
+    viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id];
+  const initial = summary(other)!.organizationRevision!;
+  await act({ type: "setOrganization", revision: initial, state: { type: "settled" } });
+  await assert.rejects(
+    thread(other, id).act({
+      type: "setOrganization",
+      revision: initial,
+      state: { type: "active" },
+    }),
+    /changed/,
+  );
+  await t.waitFor(() => assert.equal(summary(other)?.organization?.type, "settled"));
+  await restartAfter(Date.now());
+  const reopened = await connect(id);
+  assert.equal(summary(reopened)?.organization?.type, "settled");
+  const viewer = await connect();
+  const run = thread(reopened, id).act;
+  const revision = summary(reopened)!.organizationRevision!;
+  await assert.rejects(
+    run({ type: "setOrganization", revision, state: { type: "snoozed", until: Date.now() - 1 } }),
+    /future/,
+  );
+  const until = Date.now() + 1600;
+  await run({ type: "setOrganization", revision, state: { type: "snoozed", until } });
+  await t.waitFor(() =>
+    assert.deepEqual(summary(viewer)?.organization, { type: "snoozed", until }),
+  );
+  await t.waitFor(() => assert.equal(summary(viewer)?.organization, undefined), { timeout: 5000 });
+  await run({
+    type: "setOrganization",
+    revision: summary(viewer)!.organizationRevision!,
+    state: { type: "settled" },
+  });
+  await run({ type: "submit", text: "organize" });
+  await t.waitFor(() => assert.ok(summary(viewer)?.completedTurn), { timeout: 15000 });
+  assert.equal(summary(viewer)?.organization, undefined);
+  const completed = summary(viewer)?.completedTurn;
+  await run({ type: "setDraft", draft: "later" });
+  assert.equal(summary(await connect(id))?.completedTurn, completed);
+});

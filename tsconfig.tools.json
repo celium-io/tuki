@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "erasableSyntaxOnly": true,
+    "resolveJsonModule": true,
+    "lib": ["ES2025", "ESNext.TypedArrays", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    ".github/quality/**/*.ts",
+    ".agents/skills/tuki-docs/scripts/*.ts",
+    "apps/docs/sidebar.ts"
+  ]
+}

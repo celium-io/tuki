@@ -1,0 +1,217 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { connect, primary, restartAfter, thread, useServer } from "@tuki/testing/workspace-rpc";
+import { startPhoneHost } from "@tuki/testing/phone-host";
+
+useServer();
+
+test("reviewing a diff cannot replace another viewer's text, drop attachments or replay feedback", async () => {
+  const id = primary.views[0].selected;
+  const reviewer = thread(primary, id);
+  const editor = thread(await connect(id), id);
+  const feedback = "routes.txt:2 (working, removed)\n> -Lake\nKeep this route.";
+  const append = (draft: string) => reviewer.act({ type: "appendDiffComments", draft, feedback });
+  const saved = async () => (await connect(id)).views[0].threads[id]!;
+  await editor.act({ type: "setDraft", draft: "Original" });
+  await editor.act({ type: "setDraft", draft: "Updated" });
+  await editor.act({
+    type: "attachImages",
+    images: [{ name: "notes.txt", mimeType: "text/plain", data: "QQ==" }],
+    insertion: { draft: "Updated", at: 2 },
+  });
+  const original = await saved();
+  assert.equal(original.draftFiles?.[0]?.at, 2);
+  await assert.rejects(append("Original"), /draft changed/i);
+  await assert.rejects(
+    reviewer.act({
+      type: "appendDiffComments",
+      draft: "Updated",
+      feedback: "🌱".repeat(8000),
+    }),
+    /32 KB/,
+  );
+  await assert.rejects(
+    reviewer.act({
+      type: "appendDiffComments",
+      draft: "Updated",
+      feedback: " ",
+    }),
+    /32 KB/,
+  );
+  await assert.rejects(
+    primary.requestRaw({
+      type: "thread",
+      threadId: id,
+      action: { type: "appendDiffComments", feedback },
+    }),
+    /Invalid workspace command/,
+  );
+  assert.equal((await saved()).draft, "Updated");
+  await append("Updated");
+  await assert.rejects(append("Updated"), /draft changed/i);
+  await restartAfter(0);
+  const reopened = await saved();
+  assert.equal(reopened.draft, "Updated\n\n" + feedback);
+  assert.deepEqual(reopened.draftFiles, original.draftFiles);
+});
+
+test("plan comment receipts survive restart and preserve another viewer's changes", async () => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: null,
+    draft: "Notes",
+    parentId: null,
+  });
+  const reviewer = thread(await connect(id), id);
+  const editor = thread(await connect(id), id);
+  const first = {
+    id: crypto.randomUUID(),
+    revision: 0,
+    source: { type: "reviewed" as const },
+    feedback: "Plan step 1\n> Check route\nCheck the park.",
+  };
+  const next = {
+    ...first,
+    id: crypto.randomUUID(),
+    feedback: first.feedback + "\n\nCheck the lake.",
+  };
+  const append = (draft: string, ...comments: import("@tuki/protocol").PlanComment[]) =>
+    ({ type: "appendPlanComments", draft, comments }) as const;
+  const draft = next.feedback;
+  await editor.act({ type: "setDraft", draft });
+  await editor.act({
+    type: "attachImages",
+    images: [{ name: "map.txt", mimeType: "text/plain", data: "QQ==" }],
+    insertion: { draft, at: 1 },
+  });
+  const files = (await connect(id)).views[0].threads[id]!.draftFiles;
+  assert.equal(files?.[0]?.at, 1);
+  await assert.rejects(
+    reviewer.actRaw({
+      type: "appendPlanComments",
+      draft,
+      comments: [{ feedback: first.feedback }],
+    }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(reviewer.act(append(draft, first, first)), /Invalid plan comment/);
+  await assert.rejects(
+    reviewer.act(append(draft, { ...first, id: "bad" })),
+    /Invalid plan comment/,
+  );
+  await assert.rejects(
+    reviewer.act(append(draft, { ...first, revision: 5 })),
+    /Invalid plan comment/,
+  );
+  await assert.rejects(reviewer.act(append("Old", first)), /draft changed/i);
+  const missing = { ...first, source: { type: "current" as const, position: 9, version: "gone" } };
+  await assert.rejects(
+    reviewer.act(append(draft, missing)),
+    /plan changed/i,
+    "Do not save an unconfirmed quote from a missing plan",
+  );
+  await reviewer.act(append(draft, first));
+  const received = reviewer.client.views.findLast((view) => view.threads?.[id])?.threads?.[id];
+  assert.equal(
+    received?.draft,
+    draft + "\n\n" + first.feedback,
+    "Deliver the saved draft before acknowledging plan feedback",
+  );
+  const saved = (await connect(id)).views[0];
+  assert.equal(saved.threads[id]!.draft, draft + "\n\n" + first.feedback);
+  assert.equal(saved.threads[id]!.planRevision, 1);
+  assert.ok(!JSON.stringify(saved).includes(first.id));
+  const edited = draft.replace("park", "trail") + "\n\n" + first.feedback + " Updated.";
+  await editor.act({ type: "setDraft", draft: edited });
+  await restartAfter(0);
+  const reopened = thread(await connect(id), id);
+  const beforeRetry = reopened.client.views.length;
+  await reopened.act(append(edited, first));
+  const retryViews = reopened.client.views.slice(beforeRetry);
+  assert.equal(
+    (await connect(id)).views[0].threads[id]!.draft,
+    edited,
+    "A saved comment must not be appended twice",
+  );
+  assert.equal(
+    retryViews.findLast((v) => v.threads?.[id])?.threads?.[id]?.draft,
+    edited,
+    "A retry must publish the current draft even when all IDs were saved",
+  );
+  // A lost reply remains recoverable after the original row disappeared.
+  await reopened.act(append(edited, missing));
+  await assert.rejects(
+    reopened.act(append(edited, next, { ...first, feedback: "Replaced" })),
+    /already used/,
+  );
+  await reopened.act(append(edited, first, next));
+  const visible = reopened.client.views.findLast((view) => view.threads?.[id])?.threads?.[id];
+  assert.ok(visible);
+  const current = (await connect(id)).views[0].threads[id]!;
+  assert.equal(current.draft, edited + "\n\n" + next.feedback);
+  assert.equal(current.planRevision, 2);
+  assert.deepEqual(current.draftFiles, files);
+  await reopened.act({
+    type: "setDraft",
+    draft: visible.draft + " Keep the bridge.",
+  });
+  assert.equal(
+    (await connect(id)).views[0].threads[id]!.draft,
+    current.draft + " Keep the bridge.",
+  );
+  await reopened.act({ type: "setDraft", draft: "" });
+  await reopened.act(append("", first, next));
+  assert.equal((await connect(id)).views[0].threads[id]!.draft, "");
+});
+
+test("a paired phone can only append feedback in its selected conversation", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const id = phone.views[0].selected;
+  const draft = phone.views[0].threads[id]!.draft;
+  const action = {
+    type: "appendDiffComments",
+    draft,
+    feedback: "Check the alias.",
+  } as const;
+  const side = await desktop.request({
+    type: "newSideChat",
+    parentId: id,
+    draft: "Private note",
+    command: null,
+  });
+  await phone.request({ type: "watchThread", threadId: side });
+  await assert.rejects(
+    thread(phone, side).act({ ...action, draft: "Private note" }),
+    /unavailable on a paired phone/,
+  );
+  await assert.rejects(
+    thread(desktop, side).act({ ...action, draft: "Private note" }),
+    /Select this thread first/,
+  );
+  await thread(phone, id).act(action);
+  const fresh = (await connect(id)).views[0].threads;
+  assert.equal(fresh[side]!.draft, "Private note");
+  assert.equal(fresh[id]!.draft, [draft, action.feedback].filter(Boolean).join("\n\n"));
+  const plan = {
+    type: "appendPlanComments",
+    draft: "Private note",
+    comments: [
+      {
+        id: crypto.randomUUID(),
+        revision: 0,
+        source: { type: "reviewed" },
+        feedback: "Plan step 2\n> Stop\nReview first.",
+      },
+    ],
+  } as const;
+  await assert.rejects(thread(phone, side).actRaw(plan), /unavailable on a paired phone/);
+  await assert.rejects(thread(desktop, side).actRaw(plan), /Select this thread first/);
+  const current = fresh[id]!.draft;
+  await thread(phone, id).actRaw({ ...plan, draft: current });
+  const after = (await connect(id)).views[0].threads;
+  assert.equal(after[id]!.draft, current + "\n\n" + plan.comments[0].feedback);
+  assert.equal(after[side]!.draft, "Private note");
+});

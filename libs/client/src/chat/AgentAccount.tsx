@@ -1,0 +1,158 @@
+import { Question } from "./Question";
+import { ModelProviders } from "./SessionDialogs";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useEffect, useState } from "react";
+import type { Account, AccountRequest } from "../platform/session";
+import { TerminalPanel } from "../workspace";
+import type { Thread } from "./history";
+import { useHost } from "../host/host";
+import { useProviderName } from "../agents/agents";
+
+export function AgentAccount({ thread, close }: { thread: Thread; close: () => void }) {
+  const host = useHost();
+  const providerName = useProviderName();
+  const [account, setAccount] = useState<Account>();
+  const [id] = useState(() => crypto.randomUUID());
+  const [question, setQuestion] =
+    useState<Extract<import("@tuki/protocol").ServerMessage, { type: "question" }>>();
+  useEffect(
+    () => () => {
+      void host.platform.release(id);
+    },
+    [id],
+  );
+  const [error, setError] = useState("");
+  const [login, setLogin] = useState<string>();
+  const [confirm, setConfirm] = useState(false);
+  const { provider, workspace } = thread;
+  const [request, setRequest] = useState<AccountRequest>({
+    type: "account",
+    method: null,
+    logout: false,
+  });
+  useEffect(() => {
+    let done = false;
+    void host.platform.agents
+      .account({ id, provider, workspace, browserAccess: false }, request)
+      .then((result) => {
+        if (done) return;
+        if (result.type === "question") setQuestion(result);
+        else setAccount(result);
+      })
+      .catch((e) => {
+        if (!done) setError(String(e));
+      });
+    return () => {
+      done = true;
+    };
+  }, [provider, workspace, request, id]);
+  function submit(method: string | null) {
+    setAccount(undefined);
+    setConfirm(false);
+    setError("");
+    setRequest({ type: "account", method, logout: method === null });
+  }
+  function finishLogin() {
+    // The agent signed in on its own, so ask it for the result.
+    setLogin(undefined);
+    setAccount(undefined);
+    setError("");
+    setRequest({ type: "account", method: null, logout: false });
+  }
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (open) return;
+        if (login) finishLogin();
+        else close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className={login ? "dialog login-dialog" : "dialog agent-sessions"}>
+          <Dialog.Title>{providerName(thread.provider)} account</Dialog.Title>
+          <Dialog.Description>
+            Authentication is managed by the agent and can affect other apps using this account.
+          </Dialog.Description>
+          {question ? (
+            <Question
+              key={question.requestId}
+              id={id}
+              request={question}
+              onAnswer={(action, content) => {
+                setQuestion(undefined);
+                setRequest({ type: "answer", requestId: question.requestId, action, content });
+              }}
+            />
+          ) : login ? (
+            <div className="login-terminal">
+              <TerminalPanel root={workspace} login={login} onClose={finishLogin} />
+            </div>
+          ) : (
+            <>
+              <p>
+                {error ||
+                  (account?.state === "status_unavailable"
+                    ? "This agent does not report sign-in status."
+                    : account?.state.replaceAll("_", " ")) ||
+                  "Contacting agent..."}
+              </p>
+              {account?.quota.map((line, index) => (
+                <p key={index}>{line}</p>
+              ))}
+              {account?.methods.map((m) => (
+                <button key={m.id} className="soft-btn" onClick={() => submit(m.id)}>
+                  {m.name}
+                </button>
+              ))}
+              {account?.terminals.map((m) => (
+                <button
+                  key={m.id}
+                  className="soft-btn"
+                  onClick={() => {
+                    setConfirm(false);
+                    setLogin(m.id);
+                  }}
+                >
+                  {m.name}
+                </button>
+              ))}
+              {account &&
+                !account.methods.length &&
+                !account.terminals.length &&
+                (account.state === "status_unavailable" || account.state === "unauthenticated") && (
+                  <p>
+                    This agent offers no ACP sign-in method. If it requires credentials, set them up
+                    with the provider.
+                  </p>
+                )}
+              {thread.sessionId && (
+                <ModelProviders
+                  key={JSON.stringify([thread.id, thread.sessionId])}
+                  thread={thread}
+                />
+              )}
+              {account?.canLogout &&
+                (confirm ? (
+                  <>
+                    <button autoFocus className="soft-btn" onClick={() => setConfirm(false)}>
+                      Cancel sign out
+                    </button>
+                    <button className="soft-btn danger" onClick={() => submit(null)}>
+                      Confirm sign out
+                    </button>
+                  </>
+                ) : (
+                  <button className="soft-btn" onClick={() => setConfirm(true)}>
+                    Sign out
+                  </button>
+                ))}
+            </>
+          )}
+          <Dialog.Close className="soft-btn">Close</Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

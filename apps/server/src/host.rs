@@ -1,0 +1,529 @@
+//! ACP client services. A user decision is required for each file access or process launch.
+use agent_client_protocol::v1::{Responder, schema as acp};
+use std::{
+    collections::HashMap,
+    io,
+    path::{Component, Path, PathBuf},
+    process::Stdio,
+};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt},
+    process::Command,
+    sync::{oneshot, watch},
+};
+use tuki_protocol::{PermissionOption, ServerMessage};
+
+const LIMIT: usize = 2 * 1024 * 1024;
+pub(super) enum Request {
+    Read(
+        acp::ReadTextFileRequest,
+        Responder<acp::ReadTextFileResponse>,
+    ),
+    Write(
+        acp::WriteTextFileRequest,
+        Responder<acp::WriteTextFileResponse>,
+    ),
+    Create(
+        acp::CreateTerminalRequest,
+        Responder<acp::CreateTerminalResponse>,
+    ),
+    Output(
+        acp::TerminalOutputRequest,
+        Responder<acp::TerminalOutputResponse>,
+    ),
+    Kill(
+        acp::KillTerminalRequest,
+        Responder<acp::KillTerminalResponse>,
+    ),
+    Wait(
+        acp::WaitForTerminalExitRequest,
+        Responder<acp::WaitForTerminalExitResponse>,
+    ),
+    Release(
+        acp::ReleaseTerminalRequest,
+        Responder<acp::ReleaseTerminalResponse>,
+    ),
+}
+
+impl Request {
+    pub fn owner(&self) -> &acp::SessionId {
+        use Request::*;
+        match self {
+            Read(r, _) => &r.session_id,
+            Write(r, _) => &r.session_id,
+            Create(r, _) => &r.session_id,
+            Output(r, _) => &r.session_id,
+            Kill(r, _) => &r.session_id,
+            Wait(r, _) => &r.session_id,
+            Release(r, _) => &r.session_id,
+        }
+    }
+    fn cancelled(&self) -> bool {
+        match self {
+            Self::Read(_, r) => r.cancellation().is_cancelled(),
+            Self::Write(_, r) => r.cancellation().is_cancelled(),
+            Self::Create(_, r) => r.cancellation().is_cancelled(),
+            _ => false,
+        }
+    }
+}
+// Track only terminals this session launched after approval. A child can
+// outlive its terminal card, so ownership ends at process exit.
+#[derive(Default, Clone)]
+pub(crate) struct Processes(std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u32>>>);
+
+impl Processes {
+    pub(crate) fn ids(&self) -> Vec<u32> {
+        self.0.lock().unwrap().iter().copied().collect()
+    }
+    fn track(&self, id: u32) -> Running {
+        self.0.lock().unwrap().insert(id);
+        Running(self.clone(), id)
+    }
+}
+struct Running(Processes, u32);
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.0.lock().unwrap().remove(&self.1);
+    }
+}
+
+pub(super) struct Host {
+    pub processes: Processes,
+    pub checkpoints: crate::runtime::Checkpoints,
+    pub owner: Option<String>,
+    pending: HashMap<String, (Request, PathBuf)>,
+    terminals: HashMap<acp::TerminalId, Terminal>,
+}
+
+impl Host {
+    pub fn new(checkpoints: crate::runtime::Checkpoints, processes: Processes) -> Self {
+        Self {
+            checkpoints,
+            processes,
+            owner: None,
+            pending: HashMap::new(),
+            terminals: HashMap::new(),
+        }
+    }
+    pub fn snapshot(&self, r: &Request) -> Option<(String, String)> {
+        if let Request::Release(r, _) = r {
+            return self
+                .terminals
+                .get(&r.terminal_id)
+                .map(|t| (r.terminal_id.to_string(), t.output.borrow().output.clone()));
+        }
+        None
+    }
+    pub fn outstanding(&self) -> impl Iterator<Item = &String> {
+        self.pending.keys()
+    }
+    pub fn withdrawn(&mut self) -> Option<String> {
+        let id = self
+            .pending
+            .iter()
+            .find(|(_, (r, _))| r.cancelled())
+            .map(|(k, _)| k.clone())?;
+        self.pending.remove(&id);
+        Some(id)
+    }
+    pub fn cancel(&mut self) {
+        self.clear();
+        self.terminals.clear();
+    }
+    pub fn clear(&mut self) {
+        for (_, (request, _)) in self.pending.drain() {
+            deny(request);
+        }
+    }
+    pub fn request(
+        &mut self,
+        request: Request,
+        roots: &[PathBuf],
+        running: bool,
+    ) -> Option<ServerMessage> {
+        use Request::*;
+        let path = match &request {
+            Read(r, _) => Some(&r.path),
+            Write(r, _) => Some(&r.path),
+            Create(r, _) => r.cwd.as_ref().or(roots.first()),
+            _ => {
+                self.control(request);
+                return None;
+            }
+        };
+        let Some(root) = roots
+            .iter()
+            .find(|base| path.is_some_and(|p| p.starts_with(base)))
+        else {
+            deny(request);
+            return None;
+        };
+        let (title, detail) = match &request {
+            Read(r, _) => ("Read project file", format!("{:?}", r.path)),
+            Write(r, _) => (
+                "Replace project file",
+                format!("{:?}\n\n{}", r.path, r.content),
+            ),
+            Create(r, _) => (
+                "Run command on this computer",
+                format!(
+                    "Folder: {:?}\nProgram: {:?}\nArguments: {:?}\nEnvironment: {:?}",
+                    r.cwd.as_ref().unwrap_or(root),
+                    r.command,
+                    r.args,
+                    r.env
+                ),
+            ),
+            _ => {
+                self.control(request);
+                return None;
+            }
+        };
+        if !running || self.pending.len() >= 8 || detail.len() > LIMIT {
+            deny(request);
+            return None;
+        }
+        let request_id = format!("host-{}", uuid::Uuid::new_v4());
+        self.pending
+            .insert(request_id.clone(), (request, root.clone()));
+        Some(ServerMessage::Permission {
+            presentation: None,
+            tool_id: None,
+            owner: self.owner.clone(),
+            request_id,
+            title: title.into(),
+            detail,
+            has_input: Some(true),
+            options: vec![PermissionOption {
+                id: "once".into(),
+                name: "Allow once".into(),
+                kind: "allow_once".into(),
+            }],
+        })
+    }
+    pub fn respond(&mut self, id: &str, allow: bool) {
+        let Some((request, root)) = self.pending.remove(id) else {
+            return;
+        };
+        if request.cancelled() {
+            return;
+        }
+        if !allow {
+            deny(request);
+            return;
+        }
+        match request {
+            Request::Read(r, reply) => {
+                tokio::task::spawn_blocking(move || {
+                    let result = read(&root, &r)
+                        .map(acp::ReadTextFileResponse::new)
+                        .map_err(failure);
+                    let _ = reply.respond_with_result(result);
+                });
+            }
+            Request::Write(r, reply) => {
+                let checkpoints = self.checkpoints.clone();
+                tokio::spawn(async move {
+                    let result = checkpoints
+                        .write(root, r)
+                        .await
+                        .map(|_| acp::WriteTextFileResponse::new())
+                        .map_err(failure);
+                    let _ = reply.respond_with_result(result);
+                });
+            }
+            Request::Create(r, reply) if self.terminals.len() < 16 => {
+                let result = Terminal::start(&root, r, &self.processes)
+                    .map(|terminal| {
+                        let key = acp::TerminalId::new(id.to_owned());
+                        self.terminals.insert(key.clone(), terminal);
+                        acp::CreateTerminalResponse::new(key)
+                    })
+                    .map_err(failure);
+                let _ = reply.respond_with_result(result);
+            }
+            other => deny(other),
+        }
+    }
+    fn control(&mut self, request: Request) {
+        use Request::*;
+        match request {
+            Output(r, reply) => {
+                let result = self
+                    .terminals
+                    .get(&r.terminal_id)
+                    .map(|t| t.output.borrow().clone())
+                    .ok_or_else(agent_client_protocol::Error::invalid_params);
+                let _ = reply.respond_with_result(result);
+            }
+            Kill(r, reply) => {
+                let result = self
+                    .terminals
+                    .get_mut(&r.terminal_id)
+                    .map(|t| {
+                        t.kill.take();
+                        acp::KillTerminalResponse::new()
+                    })
+                    .ok_or_else(agent_client_protocol::Error::invalid_params);
+                let _ = reply.respond_with_result(result);
+            }
+            Release(r, reply) => {
+                let result = self
+                    .terminals
+                    .remove(&r.terminal_id)
+                    .map(|_| acp::ReleaseTerminalResponse::new())
+                    .ok_or_else(agent_client_protocol::Error::invalid_params);
+                let _ = reply.respond_with_result(result);
+            }
+            Wait(r, reply) => {
+                let Some(t) = self.terminals.get(&r.terminal_id) else {
+                    let _ =
+                        reply.respond_with_error(agent_client_protocol::Error::invalid_params());
+                    return;
+                };
+                let mut output = t.output.clone();
+                tokio::spawn(async move {
+                    let result = output
+                        .wait_for(|o| o.exit_status.is_some())
+                        .await
+                        .ok()
+                        .and_then(|o| o.exit_status.clone())
+                        .map(acp::WaitForTerminalExitResponse::new)
+                        .ok_or_else(agent_client_protocol::Error::invalid_params);
+                    let _ = reply.respond_with_result(result);
+                });
+            }
+            other => deny(other),
+        }
+    }
+}
+
+pub(super) fn deny(request: Request) {
+    use Request::*;
+    let message = "Request declined or unavailable.";
+    let _ = match request {
+        Read(_, r) => r.respond_with_internal_error(message),
+        Write(_, r) => r.respond_with_internal_error(message),
+        Create(_, r) => r.respond_with_internal_error(message),
+        Output(_, r) => r.respond_with_internal_error(message),
+        Kill(_, r) => r.respond_with_internal_error(message),
+        Wait(_, r) => r.respond_with_internal_error(message),
+        Release(_, r) => r.respond_with_internal_error(message),
+    };
+}
+
+fn failure(error: io::Error) -> agent_client_protocol::Error {
+    agent_client_protocol::Error::new(
+        agent_client_protocol::ErrorCode::INTERNAL_ERROR,
+        error.to_string(),
+    )
+}
+
+pub fn in_workspace(root: &Path, path: &Path) -> bool {
+    path == root || checked(root, path).is_ok()
+}
+fn checked(root: &Path, path: &Path) -> io::Result<PathBuf> {
+    let denied = || io::Error::other("Choose a path inside the project.");
+    let rel = path.strip_prefix(root).map_err(|_| denied())?;
+    for part in rel.components() {
+        let Component::Normal(name) = part else {
+            return Err(denied());
+        };
+        let name = name.to_string_lossy();
+        if name.eq_ignore_ascii_case(".git") || name.contains(':') {
+            return Err(denied());
+        }
+    }
+    let file = path.canonicalize()?;
+    let base = root.canonicalize()?;
+    let actual = file.strip_prefix(&base).map_err(|_| denied())?;
+    if actual
+        .components()
+        .any(|p| p.as_os_str().eq_ignore_ascii_case(".git"))
+    {
+        return Err(denied());
+    }
+    Ok(file)
+}
+
+fn read(root: &Path, r: &acp::ReadTextFileRequest) -> io::Result<String> {
+    use std::io::Read;
+    let file = checked(root, &r.path)?;
+    if !file.is_file() {
+        return Err(io::Error::other("Expected a regular file."));
+    }
+    let mut text = String::new();
+    std::fs::File::open(file)?
+        .take((LIMIT + 1) as u64)
+        .read_to_string(&mut text)?;
+    if text.len() > LIMIT || text.contains('\0') {
+        return Err(io::Error::other("Expected UTF-8 text up to 2 MiB."));
+    }
+    Ok(text
+        .split_inclusive('\n')
+        .skip(r.line.unwrap_or(1).saturating_sub(1) as usize)
+        .take(r.limit.unwrap_or(u32::MAX) as usize)
+        .collect())
+}
+
+pub(crate) fn write(root: &Path, r: &acp::WriteTextFileRequest) -> io::Result<()> {
+    use std::io::Write;
+    let parent = r
+        .path
+        .parent()
+        .ok_or_else(|| io::Error::other("Expected a file path."))?;
+    let directory = checked(root, parent)?;
+    let name = r
+        .path
+        .file_name()
+        .ok_or_else(|| io::Error::other("Expected a file name."))?
+        .to_string_lossy();
+    if name.contains(':') || name.eq_ignore_ascii_case(".git") {
+        return Err(io::Error::other("Invalid file name."));
+    }
+    let target = directory.join(name.as_ref());
+    match std::fs::File::create_new(target) {
+        Ok(mut file) => file.write_all(r.content.as_bytes()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let file = checked(root, &r.path)?;
+            if !file.is_file() {
+                return Err(io::Error::other("Expected a regular file."));
+            }
+            std::fs::write(file, &r.content)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+struct Terminal {
+    kill: Option<oneshot::Sender<()>>,
+    output: watch::Receiver<acp::TerminalOutputResponse>,
+}
+impl Terminal {
+    fn start(
+        root: &Path,
+        r: acp::CreateTerminalRequest,
+        processes: &Processes,
+    ) -> io::Result<Self> {
+        let cwd = checked(root, r.cwd.as_deref().unwrap_or(root))?;
+        let mut cmd = Command::new(r.command);
+        cmd.current_dir(cwd)
+            .args(r.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        for var in r.env {
+            cmd.env(var.name, var.value);
+        }
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("TUKI_")
+            {
+                cmd.env_remove(key);
+            }
+        }
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        let mut child = cmd.spawn()?;
+        let process = child.id().map(|pid| processes.track(pid));
+        let (kill, stop) = oneshot::channel();
+        let (tx, output) = watch::channel(acp::TerminalOutputResponse::new("", false));
+        let limit = r
+            .output_byte_limit
+            .unwrap_or(LIMIT as u64)
+            .min(LIMIT as u64) as usize;
+        let stdout = child.stdout.take().expect("piped stdout");
+        let stderr = child.stderr.take().expect("piped stderr");
+        tokio::spawn(async move {
+            let mut a = tokio::spawn(capture(stdout, tx.clone(), limit));
+            let mut b = tokio::spawn(capture(stderr, tx.clone(), limit));
+            let status = tokio::select! {
+                result=child.wait()=>result,
+                _=stop=>{let _=child.start_kill();child.wait().await}
+            };
+            drop(process);
+            if tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                let _ = tokio::join!(&mut a, &mut b);
+            })
+            .await
+            .is_err()
+            {
+                a.abort();
+                b.abort();
+            }
+            let code = status.ok().and_then(|s| s.code()).map(|c| c as u32);
+            tx.send_modify(|o| {
+                o.exit_status = Some(acp::TerminalExitStatus::new().exit_code(code))
+            });
+        });
+        Ok(Self {
+            kill: Some(kill),
+            output,
+        })
+    }
+}
+
+async fn capture(
+    mut pipe: impl AsyncRead + Unpin,
+    tx: watch::Sender<acp::TerminalOutputResponse>,
+    limit: usize,
+) {
+    let mut buf = [0; 8192];
+    let mut bytes = Vec::new();
+    while let Ok(n) = pipe.read(&mut buf).await {
+        bytes.extend_from_slice(&buf[..n]);
+        let end = match std::str::from_utf8(&bytes) {
+            Err(e) if e.error_len().is_none() && n != 0 => e.valid_up_to(),
+            _ => bytes.len(),
+        };
+        let text = String::from_utf8_lossy(&bytes[..end]);
+        tx.send_modify(|o| {
+            o.output.push_str(&text);
+            if o.output.len() > limit {
+                let start = o.output.ceil_char_boundary(o.output.len() - limit);
+                o.output.drain(..start);
+                o.truncated = true;
+            }
+        });
+        bytes.drain(..end);
+        if n == 0 {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_parent_traversal_and_git_metadata() {
+        let root = std::env::current_dir().unwrap();
+        assert!(checked(&root, &root.join("..")).is_err());
+        assert!(checked(&root, &root.join(".git/config")).is_err());
+        assert!(checked(&root, &root.join("Cargo.toml")).is_ok());
+        assert!(checked(&root, &root.join("Cargo.toml:stream")).is_err());
+    }
+
+    #[test]
+    fn writing_outside_the_workspace_is_denied_even_if_the_parent_exists() {
+        let root = std::env::current_dir().unwrap();
+        let outside = root
+            .parent()
+            .unwrap()
+            .join("nonexistent-tuki-denied-write.txt");
+        let request = acp::WriteTextFileRequest::new("test", outside, "blocked");
+        assert!(write(&root, &request).is_err());
+    }
+
+    #[tokio::test]
+    async fn terminal_output_keeps_a_valid_utf8_suffix() {
+        let (tx, rx) = watch::channel(acp::TerminalOutputResponse::new("", false));
+        capture("abc\u{20ac}x".as_bytes(), tx, 3).await;
+        assert!(rx.borrow().truncated);
+        assert_eq!(rx.borrow().output, "x");
+    }
+}

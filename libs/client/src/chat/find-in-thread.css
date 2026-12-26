@@ -1,0 +1,34 @@
+.thread-find {
+  flex: none;
+  gap: 3px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+.thread-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  color: var(--fg);
+  border-radius: 5px;
+}
+.thread-find output {
+  margin-inline: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+::highlight(thread-others) {
+  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+::highlight(thread-match) {
+  background-color: var(--accent);
+  color: var(--surface);
+}
+.transcript [data-search-match="true"] {
+  border-radius: 10px;
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+  background: var(--soft-pink);
+}

@@ -1,0 +1,1326 @@
+import { test, type TestContext } from "node:test";
+import { randomUUID } from "node:crypto";
+import { mkdtempDisposableSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { serverTests } from "@tuki/testing/paths";
+import assert from "node:assert/strict";
+import {
+  useServer,
+  createRpcProfile,
+  connect,
+  latestChat,
+  requiredChat,
+  thread,
+  restartAfter,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+async function parent(t: TestContext, project?: string) {
+  const client = await connect();
+  const { root } = await client.request({ type: "projects" });
+  await client.request({
+    type: "newThread",
+    root: project ?? root,
+    provider: "claude",
+    draft: "",
+    parentId: null,
+  });
+  const ready = () =>
+    client.views.find((v) => v.selected !== client.views[0].selected && v.chat?.workspaceTools);
+  await t.waitFor(() => assert.ok(ready()), { timeout: 15000 });
+  const initial = ready();
+  assert.ok(initial?.chat?.workspaceTools);
+  // Writes are refused until the connection reports its settings.
+  await t.waitFor(() => assert.ok(latestChat(client, initial.selected)?.options.length), {
+    timeout: 15000,
+  });
+  const agent = thread(client, initial.selected);
+  await agent.access(true, initial.chat.workspaceTools.revision);
+  return agent;
+}
+
+const snapshot = async (id: string) => (await connect(id)).views[0];
+const entries = async (id: string) => (await snapshot(id)).entries.changed.map(([, e]) => e);
+const wakes = async (id: string) =>
+  (await entries(id))
+    .filter((e) => "wakeId" in e && !!e.wakeId)
+    .map((entry) => {
+      assert.equal(entry.type, "user");
+      return entry;
+    });
+
+test("a completed child wakes its idle parent once without using the viewer's draft", async (t) => {
+  const p = await parent(t);
+  const child = await p.call(t, "delegate_task", {
+    start: true,
+    title: "Worker",
+    task: "approval",
+  });
+  const worker = await pending(t, child.threadId);
+  await p.act({ type: "setDraft", draft: "unfinished" });
+  await worker.accept();
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) =>
+              e.threadId === p.threadId &&
+              e.type === "agent" &&
+              e.text.includes("Received: Tuki delegation") &&
+              e.text.includes(child.taskId),
+          ),
+        ),
+      ),
+    { timeout: 5000 },
+  );
+  const deliveries = await wakes(p.threadId);
+  assert.equal(deliveries.length, 1);
+  assert.ok(deliveries[0]?.text.includes(child.taskId));
+  assert.equal((await snapshot(p.threadId)).threads[p.threadId]?.draft, "unfinished");
+  await restartAfter(0);
+  assert.deepEqual(await wakes(p.threadId), deliveries);
+  assert.deepEqual((await snapshot(p.threadId)).outbox.queue, []);
+});
+
+async function pending(t: TestContext, id: string) {
+  const viewer = await connect(id);
+  const chat = () => requiredChat(viewer, id);
+  await t.waitFor(() => assert.ok(chat()?.permissions.length), {
+    timeout: 15000,
+  });
+  const request = chat().permissions[0];
+  assert.ok(request);
+  const { act } = thread(viewer, id);
+  const accept = () => act({ type: "respond", requestId: request.requestId, optionId: "once" });
+  const ready = () => t.waitFor(() => assert.equal(chat().status, "ready"), { timeout: 15000 });
+  return { request, act, accept, ready, chat };
+}
+
+const launch = (t: TestContext, p: ReturnType<typeof thread>, task = "approval", options = {}) =>
+  p.call(t, "delegate_task", { start: true, title: "Work", task, ...options });
+
+// An empty composer belongs to one viewer. Complete a turn before opening it elsewhere.
+async function savedParent(t: TestContext) {
+  const p = await parent(t);
+  assert.ok((await p.call(t)).includes("tuki_tasks"));
+  return p;
+}
+
+test("resource reports count only terminals bound to the requested project and viewer", async (t) => {
+  const p = await savedParent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const id = randomUUID();
+  const scope = { type: "hostResources", threadId: p.threadId, root } as const;
+  const other = await connect(p.threadId, true);
+  assert.equal(other.views[0].selected, p.threadId);
+  const host = await other.request(scope);
+  assert.ok(host.totalMemory > 0);
+  assert.equal(host.threads[p.threadId], undefined);
+  await assert.rejects(p.client.request({ ...scope, threadId: "other" }), /changed/i);
+  await assert.rejects(p.client.request({ ...scope, root: "unknown" }), /unknown|changed/i);
+  await p.client.request({
+    type: "terminal",
+    command: { type: "open", root, id, cols: 80, rows: 24 },
+  });
+  try {
+    await t.waitFor(
+      async () => {
+        const result = await p.client.request(scope);
+        const reading = result.threads[p.threadId];
+        assert.ok(reading && reading.memory > 0);
+        // The first CPU reading has no elapsed interval. Both samples must warm up.
+        for (const cpu of [result.host.cpu, reading.cpu]) {
+          assert.ok(typeof cpu === "number" && Number.isFinite(cpu) && cpu >= 0);
+        }
+        if (result.gpu != null) assert.ok(result.gpu >= 0 && result.gpu <= 100);
+        assert.ok(!JSON.stringify(result).includes(id));
+      },
+      { timeout: 10000, interval: 500 },
+    );
+    assert.equal((await other.request(scope)).threads[p.threadId], undefined);
+  } finally {
+    await p.client.request({ type: "terminal", command: { type: "close", id } });
+  }
+  assert.equal((await p.client.request(scope)).threads[p.threadId], undefined);
+});
+
+test("an approved agent command appears across viewers and is removed at process exit", async (t) => {
+  const p = await savedParent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const watcher = await connect(p.threadId, true);
+  assert.equal(watcher.views[0].selected, p.threadId);
+  const read = async () =>
+    (await watcher.request({ type: "hostResources", root, threadId: p.threadId })).threads[
+      p.threadId
+    ];
+  const hold = join(root, ".hold-command");
+  writeFileSync(hold, "");
+  try {
+    await p.act({ type: "submit", text: "measure command" });
+    const command = await pending(t, p.threadId);
+    assert.equal(await read(), undefined);
+    await command.accept();
+    await t.waitFor(async () => assert.ok(((await read())?.memory ?? 0) > 0), {
+      timeout: 12000,
+      interval: 500,
+    });
+  } finally {
+    unlinkSync(hold);
+  }
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(([, e]) => e.type === "agent" && e.text === "Command released"),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  assert.equal(await read(), undefined);
+});
+
+test("a follow-up cannot reuse a previous delegated run's empty task revision", async (t) => {
+  const p = await parent(t);
+  const task = (args: object) => "tuki:" + JSON.stringify({ name: "tuki_tasks", arguments: args });
+  const child = await launch(t, p, task({ action: "list" }));
+  const read = async (taskId: string) =>
+    JSON.parse((await p.call(t, "task_wait", { taskId })).result);
+  const first = await read(child.taskId);
+  assert.deepEqual(first.tasks, []);
+  assert.ok(first.revision);
+  const follow = await p.call(t, "tuki_thread_send", {
+    threadId: child.threadId,
+    message: task({ action: "create", title: "Stale report", revision: first.revision }),
+  });
+  assert.equal(follow.threadId, child.threadId);
+  assert.notEqual(follow.taskId, child.taskId);
+  const response = await read(follow.taskId);
+  assert.match(response.error ?? "", /tasks changed/i, "reject the previous run's task revision");
+  const { root } = await p.client.request({ type: "projects" });
+  const board = await p.client.request({ type: "taskGraph", root, threadId: p.threadId });
+  assert.ok(
+    !board.tasks.some((item) => item.childId === child.threadId && item.source === "agent"),
+  );
+});
+
+test("manual and reported work share the board but only their owners can report changes", async (t) => {
+  const p = await savedParent(t);
+  const other = await savedParent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const read = { type: "taskGraph", threadId: p.threadId, root } as const;
+  const observer = await connect(p.threadId, true);
+  assert.equal(observer.views[0].selected, p.threadId);
+  const graph = () => observer.request(read);
+  const create = {
+    ...read,
+    type: "editWork",
+    ownerId: other.threadId,
+    revision: (await graph()).revision,
+    edit: { action: "create", title: "Review notes" },
+  } as const;
+  await assert.rejects(
+    p.client.requestRaw({
+      ...create,
+      edit: { ...create.edit, status: "running" },
+    }),
+    /Invalid workspace/,
+  );
+  await p.client.request(create);
+  await assert.rejects(observer.request(create), /changed/);
+  const manual = (await graph()).tasks.find(
+    (item) => item.title === "Review notes" && item.parentId === other.threadId,
+  );
+  assert.ok(manual);
+  assert.equal(manual.source, "manual");
+  await observer.request({
+    ...create,
+    revision: (await graph()).revision,
+    edit: { action: "update", taskId: manual.taskId, status: "running" },
+  });
+  const list = () => p.call(t, "tuki_tasks", { action: "list" });
+  const start = await list();
+  const created = await p.call(t, "tuki_tasks", {
+    action: "create",
+    revision: start.revision,
+    title: "Validate guide",
+  });
+  assert.ok(created.taskId, JSON.stringify(created));
+  const after = await graph();
+  const reported = after.tasks.find((item) => item.taskId === created.taskId);
+  assert.equal(reported?.source, "agent");
+  assert.equal(reported?.stage, "review", "finishing a turn cannot complete an unfinished task");
+  assert.equal(reported.parentId, p.threadId);
+  const update = {
+    action: "update",
+    taskId: created.taskId,
+    status: "completed",
+    revision: after.revision,
+  };
+  assert.match((await other.call(t, "tuki_tasks", update)).error, /unknown|cannot/i);
+  assert.match(
+    (await p.call(t, "tuki_tasks", { ...update, taskId: manual.taskId })).error,
+    /unknown|cannot/i,
+  );
+  const linked = await p.call(t, "tuki_tasks", {
+    action: "link",
+    revision: after.revision,
+    taskId: created.taskId,
+    blockerId: manual.taskId,
+    blocked: true,
+  });
+  assert.ok(linked.revision);
+  assert.match((await p.call(t, "tuki_tasks", update)).error, /changed/);
+  const finish = await p.call(t, "tuki_tasks", {
+    ...update,
+    revision: linked.revision,
+  });
+  assert.equal(finish.taskId, created.taskId);
+  await assert.rejects(
+    observer.request({
+      ...read,
+      type: "setTaskBlocker",
+      taskId: manual.taskId,
+      blockerId: created.taskId,
+      blocked: true,
+      revision: finish.revision,
+    }),
+    /cycle/,
+  );
+  const child = await launch(t, p, "report delegated progress");
+  await t.waitFor(
+    async () =>
+      assert.ok(
+        (await graph()).tasks.some(
+          (item) =>
+            item.parentId === child.threadId &&
+            item.stage === "completed" &&
+            item.title === "Check package",
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  await t.waitFor(
+    async () =>
+      assert.ok(
+        (await entries(child.threadId)).some(
+          (item) =>
+            item.type === "agent" && item.text === '{"before":0,"titles":["Check package"]}',
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  await p.call(t, "task_wait", { taskId: child.taskId });
+  const closed = await graph();
+  const step = closed.tasks.find(
+    (item) => item.childId === child.threadId && item.source === "agent",
+  );
+  assert.equal(step?.stage, "completed");
+  for (const status of ["pending", "running", "waiting"] as const) {
+    await assert.rejects(
+      observer.request({
+        ...create,
+        ownerId: child.threadId,
+        revision: closed.revision,
+        edit: { action: "update", taskId: step.taskId, status },
+      }),
+      /cannot update/i,
+      "a viewer cannot restart an agent's task",
+    );
+  }
+  assert.deepEqual(
+    (await graph()).tasks.find((item) => item.taskId === step.taskId),
+    step,
+  );
+  await restartAfter(0);
+  const fresh = await connect(p.threadId);
+  const restored = await fresh.request(read);
+  const saved = restored.tasks.find((item) => item.taskId === created.taskId);
+  assert.equal(saved?.stage, "completed");
+  assert.deepEqual(saved.blockers, [manual.taskId]);
+  assert.equal(restored.tasks.find((item) => item.taskId === manual.taskId)?.stage, "running");
+  assert.doesNotMatch(JSON.stringify(fresh.views[0].threads), /projectWork|Validate guide/);
+});
+
+test("unclassified turns, approval waits and replacement checklists reflect actual agent events", async (t) => {
+  const p = await parent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const read = { type: "taskGraph", threadId: p.threadId, root } as const;
+  const graph = async () =>
+    (await p.client.request(read)).tasks.filter((task) => task.parentId === p.threadId);
+  await p.act({ type: "submit", text: "approval" });
+  const held = await pending(t, p.threadId);
+  const turn = (await graph()).find((item) => item.source === "turn");
+  assert.equal(turn?.status, "waiting");
+  assert.match(turn.title, /Waiting for approval/);
+  await held.accept();
+  await held.ready();
+  assert.equal((await graph()).length, 0);
+  const publish = async (text: string) => {
+    const before = p.client.views.length;
+    await p.act({ type: "submit", text });
+    await t.waitFor(
+      () => {
+        assert.ok(
+          p.client.views
+            .slice(before)
+            .some((v) =>
+              v.entries?.changed.some(
+                ([, e]) => e.type === "agent" && e.text === "Checklist saved",
+              ),
+            ),
+        );
+        assert.equal(requiredChat(p.client, p.threadId).status, "ready");
+      },
+      { timeout: 15000 },
+    );
+    return (await graph()).find((item) => item.title === "Review build");
+  };
+  const reported = await publish("publish checklist");
+  assert.equal(reported?.source, "plan");
+  assert.equal(reported.stage, "review");
+  await p.act({ type: "submit", text: "hold checklist" });
+  const approval = await pending(t, p.threadId);
+  await t.waitFor(async () => {
+    const active = (await graph()).find((task) => task.taskId === reported.taskId);
+    assert.equal(active?.stage, "running");
+    assert.equal(active.status, "waiting");
+    assert.ok((active.waitedMs ?? 0) > 0);
+  });
+  await approval.accept();
+  await approval.ready();
+  const done = await publish("finish checklist");
+  assert.equal(done?.taskId, reported.taskId);
+  assert.equal(done.stage, "completed");
+  assert.ok(done.finished);
+  assert.ok((done.waitedMs ?? 0) > 0);
+  assert.equal((await graph()).length, 2);
+  await restartAfter(0);
+  const saved = await (await connect(p.threadId)).request(read);
+  assert.deepEqual(
+    saved.tasks.find((task) => task.taskId === reported.taskId),
+    done,
+  );
+});
+
+test("project blockers belong to runs and survive restart without launching work", async (t) => {
+  const p = await parent(t);
+  const work = await launch(t, p);
+  await pending(t, work.threadId);
+  const other = await parent(t);
+  const first = await launch(t, other);
+  const worker = await pending(t, first.threadId);
+  const second = await launch(t, other);
+  await pending(t, second.threadId);
+  const { root } = await p.client.request({ type: "projects" });
+  const scope = { threadId: p.threadId, root };
+  const read = { type: "taskGraph", ...scope } as const;
+  const observer = await connect(p.threadId, true);
+  const watching = await connect(work.threadId);
+  const graph = await observer.request(read);
+  const find = (data: typeof graph, id: string) => {
+    const task = data.tasks.find((item) => item.taskId === id);
+    assert.ok(task);
+    return task;
+  };
+  assert.equal(find(graph, first.taskId).parentId, other.threadId);
+  assert.equal(find(graph, work.taskId).status, "waiting");
+  const link = {
+    ...scope,
+    type: "setTaskBlocker",
+    taskId: work.taskId,
+    blockerId: first.taskId,
+    revision: graph.revision,
+    blocked: true,
+  } as const;
+  await assert.rejects(p.client.request({ ...link, blockerId: work.taskId }), /cycle/);
+  await assert.rejects(p.client.request({ ...link, threadId: other.threadId }), /changed/);
+  await assert.rejects(p.client.request({ ...link, root: "missing" }), /folder/i);
+  await assert.rejects(p.client.requestRaw({ ...link, blocked: "yes" }), /Invalid workspace/);
+  await p.client.request(link);
+  await t.waitFor(() => assert.ok(observer.views.slice(1).some((view) => view.taskGraphRevision)));
+  await assert.rejects(observer.request({ ...link, blockerId: second.taskId }), /changed/);
+  await p.client.request({
+    ...link,
+    blockerId: second.taskId,
+    revision: (await p.client.request(read)).revision,
+  });
+  const both = await observer.request(read);
+  assert.deepEqual(
+    find(both, work.taskId).blockers,
+    [first.taskId, second.taskId],
+    "the second viewer must see both saved blockers",
+  );
+  assert.deepEqual(find(both, second.taskId).blockers, []);
+  await assert.rejects(
+    observer.request({
+      ...link,
+      revision: both.revision,
+      taskId: first.taskId,
+      blockerId: work.taskId,
+    }),
+    /cycle/,
+  );
+  await t.waitFor(() => assert.ok(watching.views.slice(1).some((view) => view.taskGraphRevision)));
+  assert.ok(!watching.views.slice(1).some((view) => view.entries), "No transcript retransmission");
+  assert.doesNotMatch(JSON.stringify(await entries(work.threadId)), /"blockers"/);
+  const before = observer.views.length;
+  await worker.accept();
+  await worker.ready();
+  await t.waitFor(() =>
+    assert.ok(observer.views.slice(before).some((view) => view.taskGraphRevision)),
+  );
+  await assert.rejects(
+    observer.request({ ...link, revision: both.revision, blocked: false }),
+    /changed/,
+  );
+  await restartAfter(0);
+  const fresh = await connect(p.threadId);
+  const restored = await fresh.request(read);
+  assert.deepEqual(find(restored, work.taskId).blockers, [first.taskId, second.taskId]);
+  assert.equal(find(restored, first.taskId).status, "completed");
+  assert.equal(find(restored, second.taskId).status, "interrupted");
+  const beforeRemove = await entries(work.threadId);
+  using db = new DatabaseSync(join(root, "tuki.sqlite3"), { timeout: 5000 });
+  db.exec(`CREATE TRIGGER reject_blockers BEFORE UPDATE ON entries
+    WHEN json_extract(NEW.data, '$.delegatedRun.blockers') IS NOT NULL
+    BEGIN SELECT RAISE(FAIL, 'simulated blocker failure'); END`);
+  try {
+    await assert.rejects(
+      fresh.request({ ...link, revision: restored.revision, blocked: false }),
+      /simulated blocker failure/,
+    );
+    assert.deepEqual(await fresh.request(read), restored);
+  } finally {
+    db.exec("DROP TRIGGER reject_blockers");
+  }
+  await fresh.request({ ...link, revision: restored.revision, blocked: false });
+  const after = await fresh.request(read);
+  assert.deepEqual(find(after, work.taskId).blockers, [second.taskId]);
+  assert.equal(find(after, work.taskId).status, "interrupted");
+  assert.deepEqual(await entries(work.threadId), beforeRemove);
+  assert.deepEqual((await snapshot(work.threadId)).outbox.queue, []);
+});
+
+test("a real delegated receipt from a different project cannot block a local task", async (t) => {
+  const local = await parent(t);
+  const task = await launch(t, local);
+  await pending(t, task.threadId);
+  const { root } = await local.client.request({ type: "projects" });
+  const folder = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    folder.remove();
+  });
+  await (await connect()).request({ type: "addRoot", root: folder.path });
+  const remote = await parent(t, folder.path);
+  const foreign = await launch(t, remote);
+  await pending(t, foreign.threadId);
+  const read = { type: "taskGraph", root, threadId: local.threadId } as const;
+  const graph = await local.client.request(read);
+  assert.ok(graph.tasks.some((run) => run.taskId === task.taskId));
+  assert.ok(!graph.tasks.some((run) => run.taskId === foreign.taskId));
+  await assert.rejects(local.client.request({ ...read, root: folder.path }), /folder changed/i);
+  await assert.rejects(
+    local.client.request({
+      ...read,
+      type: "setTaskBlocker",
+      taskId: task.taskId,
+      blockerId: foreign.taskId,
+      blocked: true,
+      revision: graph.revision,
+    }),
+    /changed/i,
+  );
+  await assert.rejects(
+    local.client.request({
+      ...read,
+      type: "editWork",
+      ownerId: remote.threadId,
+      revision: graph.revision,
+      edit: { action: "create", title: "Forbidden" },
+    }),
+    /changed/i,
+  );
+  const after = await local.client.request(read);
+  assert.equal(after.revision, graph.revision);
+  assert.deepEqual(after.tasks.find((item) => item.taskId === task.taskId)?.blockers, []);
+});
+
+for (const version of ["v1", "v2"]) {
+  test(
+    version + " child confirms its requested model before the first prompt or fails unsent",
+    async (t) => {
+      const p = await parent(t);
+      const { root } = await p.client.request({ type: "projects" });
+      const log = join(root, "requests.jsonl");
+      const run = async (scenario: string, model?: string) => {
+        const provider = "registry-" + randomUUID();
+        await p.client.request({
+          type: "saveAgent",
+          revision: null,
+          id: provider,
+          agent: {
+            name: "Model reviewer",
+            enabled: true,
+            version: "1",
+            command: [
+              process.execPath,
+              join(serverTests, "session-options.ts"),
+              version + "-" + scenario,
+            ],
+            env: {},
+          },
+        });
+        writeFileSync(log, "");
+        const child = await launch(t, p, "Verify task model", {
+          provider,
+          model,
+        });
+        assert.ok(child.taskId, JSON.stringify(child));
+        const result = await p.call(t, "task_wait", { taskId: child.taskId });
+        const trace = readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        assert.equal(trace[0].method, "session/new");
+        const success = scenario === "queued" && model !== "removed";
+        assert.deepEqual(
+          trace
+            .slice(1)
+            .map(({ method, params }) => [
+              method,
+              params.sessionId,
+              params.configId ?? params.prompt[0].text,
+              params.value,
+            ]),
+          [
+            ...(model === "plus"
+              ? [["session/set_config_option", "fixture", "model", "plus"]]
+              : []),
+            ...(success ? [["session/prompt", "fixture", "Verify task model", undefined]] : []),
+          ],
+          version + " confirm the delegated model before dispatch",
+        );
+        if (success) {
+          assert.equal(result.status, "completed", JSON.stringify(result));
+          assert.equal(result.model, model);
+          assert.equal(result.result, "Running " + (model ?? "basic"));
+          const board = await p.client.request({ type: "taskGraph", root, threadId: p.threadId });
+          const steps = board.tasks.filter(
+            (item) => item.parentId === child.threadId && item.source === "plan",
+          );
+          assert.equal(steps.length, 2);
+          assert.equal(steps.find((item) => item.title === "Check model")?.stage, "completed");
+          assert.equal(steps.find((item) => item.title === "Review report")?.stage, "review");
+          assert.equal(
+            board.tasks.find((item) => item.taskId === child.taskId)?.status,
+            "completed",
+          );
+        } else {
+          assert.equal(result.status, "failed");
+          assert.match(result.error, /model/i);
+          assert.doesNotMatch(result.error, /private/);
+          assert.equal(result.model, undefined);
+          const saved = await snapshot(child.threadId);
+          assert.deepEqual(saved.outbox.queue, []);
+          assert.equal(
+            saved.entries.changed.some(([, e]) => e.type === "user"),
+            false,
+          );
+        }
+        return child;
+      };
+      const target = await run("queued", "plus");
+      await run("queued");
+      await run("rejected", "plus");
+      await run("unconfirmed", "plus");
+      await run("queued", "removed");
+      const view = await snapshot(p.threadId);
+      assert.equal(view.chat.options.find((option) => option.id === "model")?.value, "demo");
+      assert.equal(
+        view.chat.delegatedTasks?.find((task) => task.taskId === target.taskId)?.model,
+        "plus",
+      );
+      assert.ok(
+        (
+          await p.call(t, "delegate_task", {
+            title: "Draft",
+            task: "Unsent",
+            model: "other",
+          })
+        ).error,
+      );
+      await restartAfter(0);
+      const reopened = (await snapshot(p.threadId)).chat.delegatedTasks;
+      assert.deepEqual(
+        reopened?.map(({ status }) => status),
+        ["completed", "completed", "failed", "failed", "failed"],
+      );
+      assert.equal(reopened?.[0]?.model, "plus");
+    },
+  );
+}
+
+test("a child wake waits through model rejection for an explicit confirmed selection", async (t) => {
+  const p = await parent(t);
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  const { root } = await p.client.request({ type: "projects" });
+  const gate = join(root, ".hold-rejected-model");
+  const trace = () =>
+    readFileSync(join(root, "model-wake.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  const chat = () => requiredChat(p.client, p.threadId);
+  const choose = () => p.act({ type: "setOption", configId: "model", value: "other" });
+  const change = {
+    method: "session/set_config_option",
+    params: { sessionId: "test-session", configId: "model", value: "other" },
+  };
+  await t.waitFor(() => assert.equal(chat().status, "ready"));
+  writeFileSync(gate, "");
+  try {
+    await choose();
+    await t.waitFor(() => assert.deepEqual(trace(), [change]));
+    await worker.accept();
+    await worker.ready();
+    const held = await snapshot(p.threadId);
+    assert.equal(held.chat.pendingModel, "other");
+    assert.deepEqual(await wakes(p.threadId), [], "child completion must wait for the model");
+    assert.equal(held.chat.canHandoff, false);
+  } finally {
+    unlinkSync(gate);
+  }
+  await t.waitFor(() => assert.match(chat().modelError ?? "", /Choose another model/));
+  await p.act({ type: "setDraft", draft: "Keep this draft" });
+  assert.deepEqual(await wakes(p.threadId), [], "a refusal must not wake the previous model");
+  assert.deepEqual(trace(), [change]);
+  await choose();
+  await t.waitFor(() => {
+    assert.equal(chat().modelError, undefined);
+    assert.equal(chat().options.find((o) => o.id === "model")?.value, "other");
+    assert.ok(
+      p.client.views.some((view) =>
+        view.entries?.changed.some(
+          ([, e]) =>
+            e.threadId === p.threadId &&
+            e.type === "agent" &&
+            e.text.includes("Received: Tuki delegation") &&
+            e.text.includes(child.taskId),
+        ),
+      ),
+    );
+  });
+  const deliveries = await wakes(p.threadId);
+  assert.equal(deliveries.length, 1);
+  const delivery = deliveries[0];
+  assert.ok(delivery && "wakeId" in delivery);
+  assert.equal(delivery.wakeId, "completion:" + child.taskId);
+  const calls = trace();
+  assert.deepEqual(calls.slice(0, 2), [change, change]);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].method, "session/prompt");
+  assert.equal(calls[2].params.sessionId, "test-session");
+  assert.equal(calls[2].params.prompt[0].text, delivery.text);
+  assert.equal((await snapshot(p.threadId)).threads[p.threadId]?.draft, "Keep this draft");
+});
+
+test("a busy parent runs queued user work before the notification and keeps unsent files", async (t) => {
+  const p = await parent(t);
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  await p.act({ type: "submit", text: "approval" });
+  const owner = await pending(t, p.threadId);
+  await p.act({ type: "submit", text: "user first" });
+  await p.act({
+    type: "attachImages",
+    images: [{ mimeType: "text/plain", data: "QQ==" }],
+  });
+  await worker.accept();
+  await worker.ready();
+  const during = await snapshot(p.threadId);
+  assert.deepEqual(
+    during.outbox.queue.map((q) => q.text),
+    ["user first"],
+  );
+  assert.equal(during.chat.permissions[0]?.requestId, owner.request.requestId);
+  assert.equal((await wakes(p.threadId)).length, 0);
+  await owner.accept();
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) =>
+              e.threadId === p.threadId &&
+              e.type === "agent" &&
+              e.text.includes("Received: Tuki delegation") &&
+              e.text.includes(child.taskId),
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  const after = await snapshot(p.threadId);
+  const turns = after.entries.changed.map(([, e]) => e).filter((e) => e.type === "user");
+  assert.equal(turns.at(-2)?.text, "user first");
+  const last = turns.at(-1);
+  assert.ok(last && "wakeId" in last && last.wakeId);
+  assert.equal(after.outbox.images[0]?.data, "QQ==");
+  assert.deepEqual(after.outbox.queue, []);
+});
+
+const outputSchema = {
+  type: "object",
+  properties: {
+    passed: { type: "boolean" },
+    files: { type: "array", items: { type: "string" } },
+  },
+  required: ["passed", "files"],
+};
+
+test("groups enforce capacity and contracts, wait for any, selected or all, and wake once", async (t) => {
+  const p = await parent(t);
+  // The tools can work before the agent reports its models.
+  const { capabilities, claude } = await t.waitFor(
+    async () => {
+      const capabilities = await p.call(t, "orchestrator_capabilities");
+      const claude = capabilities.providers.find(
+        (item: { provider: string }) => item.provider === "claude",
+      );
+      assert.deepEqual(
+        claude.models?.map((m: { id: string }) => m.id),
+        ["demo", "other"],
+      );
+      return { capabilities, claude };
+    },
+    { timeout: 15000 },
+  );
+  assert.equal(claude.capabilities.workspaceTools, true);
+  assert.equal(capabilities.maxConcurrent, 8);
+  const tasks = [
+    {
+      title: "First",
+      task: 'contract:{"passed":true,"files":["a.rs"]}',
+      outputSchema,
+    },
+    { title: "Blocked", task: "approval" },
+    {
+      title: "Mismatch",
+      task: 'contract:{"passed":"no","files":[]}',
+      outputSchema,
+    },
+  ];
+  const count = (await entries(p.threadId)).filter((e) => e.type === "delegation").length;
+  for (const invalid of [
+    { model: "other" },
+    { provider: "registry-disabled" },
+    { outputSchema: { ...outputSchema, required: ["absent"] } },
+    { outputSchema: { ...outputSchema, $ref: "https://example.invalid/" } },
+    { isolation: "shared", base: "HEAD" },
+    { isolation: "worktree", branch: "-invalid" },
+    { isolation: "worktree", branch: "HEAD" },
+    { isolation: "worktree", base: "bad\nbase" },
+    { isolation: "worktree", base: "HEAD~1" },
+    { isolation: "worktree", branch: "é".repeat(121) },
+    { isolation: "worktree", branch: "invalid..name" },
+    {
+      outputSchema: {
+        ...outputSchema,
+        properties: { passed: { type: "boolean", items: null } },
+        required: ["passed"],
+      },
+    },
+  ]) {
+    assert.ok(
+      (
+        await p.call(t, "delegate_tasks", {
+          tasks: [tasks[0], { ...tasks[1], ...invalid }],
+        })
+      ).error,
+    );
+  }
+  assert.equal((await entries(p.threadId)).filter((e) => e.type === "delegation").length, count);
+  const batch = await p.call(t, "delegate_tasks", { tasks });
+  assert.ok(batch.groupId, JSON.stringify(batch));
+  const [first, blocked, invalid] = batch.tasks;
+  assert.equal(new Set(batch.tasks.map((r: { taskId: string }) => r.taskId)).size, 3);
+  const worker = await pending(t, blocked.threadId);
+  assert.equal(worker.chat().workspaceTools?.enabled, false);
+  assert.equal(worker.chat().browserAccess, false);
+  const wait = (args = {}) => p.call(t, "task_group_wait", { groupId: batch.groupId, ...args });
+  const some = await wait({ mode: "any" });
+  assert.ok(some.done);
+  assert.ok(some.tasks.some((r: { status: string }) => ["failed", "completed"].includes(r.status)));
+  const selected = await wait({ agentIds: [invalid.threadId, first.threadId] });
+  assert.deepEqual(
+    selected.tasks.map((r: { taskId: string }) => r.taskId),
+    [first.taskId, invalid.taskId],
+  );
+  assert.deepEqual(selected.tasks[0].output, { passed: true, files: ["a.rs"] });
+  assert.equal(selected.tasks[1].status, "failed");
+  const overview = (await snapshot(p.threadId)).chat.delegatedTasks;
+  assert.deepEqual(
+    overview?.map(({ taskId, groupId, status }) => [taskId, groupId, status]),
+    [
+      [first.taskId, batch.groupId, "completed"],
+      [blocked.taskId, batch.groupId, "waiting"],
+      [invalid.taskId, batch.groupId, "failed"],
+    ],
+  );
+  assert.match(overview?.[2]?.preview ?? "", /outputSchema/);
+  assert.match(selected.tasks[1].error, /outputSchema/);
+  assert.equal(selected.tasks[1].output, undefined);
+  assert.equal((await wait({ timeoutMs: 1 })).timedOut, true);
+  assert.ok((await wait({ agentIds: [p.threadId] })).error);
+  assert.ok((await wait({ agentIds: [blocked.threadId, blocked.threadId] })).error);
+  assert.ok((await p.call(t, "delegate_tasks", { tasks: Array(8).fill(tasks[1]) })).error);
+  assert.equal((await wakes(p.threadId)).length, 0);
+  const stranger = await parent(t);
+  assert.ok((await stranger.call(t, "task_group_wait", { groupId: batch.groupId })).error);
+  await worker.accept();
+  const all = await wait();
+  assert.equal(all.done, true);
+  assert.deepEqual(
+    all.tasks.map((r: { status: string }) => r.status),
+    ["completed", "completed", "failed"],
+  );
+  assert.equal(all.tasks[1].result, "Permission: once");
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.threadId === p.threadId && "wakeId" in e && e.wakeId,
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  assert.equal((await wakes(p.threadId)).length, 1);
+  assert.ok((await wakes(p.threadId))[0]?.text.includes(batch.groupId));
+  await restartAfter(0);
+  const client = await connect(p.threadId);
+  const resumed = thread(client, p.threadId);
+  assert.equal(requiredChat(client, p.threadId).delegatedTasks?.[1]?.preview, "Permission: once");
+  await resumed.act({ type: "connect" });
+  const grant = () => latestChat(client, p.threadId)?.workspaceTools;
+  await t.waitFor(() => assert.ok(grant()), { timeout: 15000 });
+  assert.equal(grant()?.enabled, false);
+  await resumed.access(true, grant()!.revision);
+  assert.deepEqual(
+    (await resumed.call(t, "task_group_wait", { groupId: batch.groupId })).tasks,
+    all.tasks,
+  );
+  assert.equal((await wakes(p.threadId)).length, 1);
+});
+
+test("form questions wake the owner, validate before consuming and cannot authorize an approval", async (t) => {
+  const p = await parent(t);
+  const stranger = await parent(t);
+  const child = await launch(t, p, "questions");
+  const worker = await pending(t, child.threadId);
+  const { taskId } = child;
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) =>
+              "wakeId" in e && typeof e.wakeId === "string" && e.wakeId.startsWith("question:"),
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  const { question } = await p.call(t, "task_wait", { taskId });
+  assert.equal(question.requestId, worker.request.requestId);
+  assert.equal(question.message, "Choose settings");
+  assert.equal((await snapshot(p.threadId)).chat.delegatedTasks?.[0]?.preview, question.message);
+  assert.equal(question.schema.properties.amount.minimum, 1);
+  const request = {
+    taskId,
+    requestId: question.requestId,
+    content: { amount: 3, enabled: false },
+  };
+  assert.ok((await stranger.call(t, "task_answer", request)).error);
+  assert.ok(
+    (
+      await p.call(t, "task_answer", {
+        ...request,
+        content: { amount: 0, enabled: false },
+      })
+    ).error,
+  );
+  for (const content of [
+    JSON.stringify({ amount: 0, enabled: false }),
+    '{"amount":9223372036854775808,"enabled":false}',
+  ]) {
+    await assert.rejects(
+      worker.act({
+        type: "answer",
+        requestId: question.requestId,
+        action: "accept",
+        content,
+      }),
+      /schema/,
+      "Reject out-of-range form integers before consuming the question",
+    );
+    assert.equal(worker.chat().permissions[0]?.requestId, question.requestId);
+  }
+  assert.deepEqual(await p.call(t, "task_answer", request), {
+    answered: question.requestId,
+  });
+  assert.equal((await p.call(t, "task_wait", { taskId })).result, "Answered accept 3 false");
+  assert.ok((await p.call(t, "task_answer", request)).error);
+  await assert.rejects(
+    worker.act({
+      type: "answer",
+      requestId: question.requestId,
+      action: "accept",
+      content: JSON.stringify(request.content),
+    }),
+    /resolved/,
+  );
+  const blocked = await launch(t, p);
+  const approval = await pending(t, blocked.threadId);
+  assert.equal((await p.call(t, "task_status", { taskId: blocked.taskId })).question, undefined);
+  assert.ok(
+    (
+      await p.call(t, "task_answer", {
+        ...request,
+        taskId: blocked.taskId,
+        requestId: approval.request.requestId,
+      })
+    ).error,
+  );
+  assert.equal(approval.chat().permissions[0]?.type, "permission");
+  await approval.accept();
+  await approval.ready();
+});
+
+test("revocation invalidates a pending group wait and its wake even after a new grant", async (t) => {
+  const p = await parent(t);
+  const batch = await p.call(t, "delegate_tasks", {
+    tasks: [{ title: "Waiting", task: "approval" }],
+  });
+  const worker = await pending(t, batch.tasks[0].threadId);
+  const before = p.client.views.length;
+  const result = p.call(t, "task_group_wait", {
+    groupId: batch.groupId,
+    timeoutMs: 10000,
+  });
+  await t.waitFor(() =>
+    assert.ok(p.client.views.slice(before).some((v) => v.chat?.status === "working")),
+  );
+  const grant = () => {
+    const tools = requiredChat(p.client, p.threadId).workspaceTools;
+    assert.ok(tools);
+    return tools;
+  };
+  await p.access(false, grant().revision);
+  assert.match((await result).error, /workspace tools/i);
+  await p.access(true, grant().revision);
+  await worker.accept();
+  await worker.ready();
+  assert.equal((await p.call(t, "task_group_wait", { groupId: batch.groupId })).done, true);
+  assert.deepEqual(await wakes(p.threadId), []);
+});
+
+test("a cold interrupted task cannot be continued with a different agent by a stale viewer", async (t) => {
+  const p = await parent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const gate = join(root, ".hold-session");
+  writeFileSync(gate, "");
+  let child;
+  try {
+    child = await launch(t, p, "private instructions");
+    await restartAfter(0);
+  } finally {
+    unlinkSync(gate);
+  }
+  const a = await connect(child.threadId);
+  const b = await connect(child.threadId, true);
+  const offer = a.views[0].chat.interruptedTask;
+  assert.ok(offer);
+  assert.equal(offer.message, "private instructions");
+  const provider = a.views[0].threads[child.threadId]!.provider;
+  await thread(b, child.threadId).act({
+    type: "changeProvider",
+    provider: "codex",
+  });
+  await assert.rejects(
+    thread(a, child.threadId).act({ type: "continueTask", provider, ...offer }),
+    /agent changed/i,
+  );
+  const state = await snapshot(child.threadId);
+  assert.equal(state.chat.status, "idle", "Provider changes must leave interrupted tasks idle");
+  assert.equal(state.chat.interruptedTask?.taskId, child.taskId);
+  assert.ok(!state.entries.changed.some(([, e]) => e.type === "user"));
+});
+
+test("a follow-up keeps its receipt and wakes its owner if saving after dispatch fails", async (t) => {
+  const p = await parent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const child = await launch(t, p, "first");
+  await p.call(t, "task_wait", { taskId: child.taskId });
+  const gate = join(root, ".hold-follow-up");
+  // The server may still be committing the first task's completion. Wait for
+  // that writer before installing the trigger that rejects the follow-up.
+  using db = new DatabaseSync(join(root, "tuki.sqlite3"), { timeout: 5000 });
+  db.exec(`CREATE TRIGGER reject_dispatch BEFORE INSERT ON entries
+    WHEN json_extract(NEW.data, '$.type') = 'user' AND json_extract(NEW.data, '$.text') = 'delayed follow-up'
+    BEGIN SELECT RAISE(FAIL, 'simulated save failure'); END`);
+  writeFileSync(gate, "");
+  let reply;
+  try {
+    reply = await p.call(t, "tuki_thread_send", {
+      threadId: child.threadId,
+      message: "delayed follow-up",
+    });
+  } finally {
+    db.exec("DROP TRIGGER reject_dispatch");
+    unlinkSync(gate);
+  }
+  assert.equal(reply.status, "unknown", JSON.stringify(reply));
+  assert.equal(reply.threadId, child.threadId);
+  assert.ok(reply.taskId && reply.taskId !== child.taskId);
+  assert.equal(
+    (await p.call(t, "task_wait", { taskId: reply.taskId })).result,
+    "Received: delayed follow-up",
+  );
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => "wakeId" in e && e.wakeId === "completion:" + reply.taskId,
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  assert.equal(
+    (await entries(child.threadId)).filter(
+      (e) => e.type === "user" && "taskId" in e && e.taskId === reply.taskId,
+    ).length,
+    1,
+  );
+});
+
+test("normalized structured results stay within the advertised byte limit", async (t) => {
+  const p = await parent(t);
+  const task = 'contract:{"passed":true,"samples":[' + Array(5000).fill("1e8").join(",") + "]}";
+  const { taskId } = await launch(t, p, task, {
+    outputSchema: {
+      type: "object",
+      properties: {
+        passed: { type: "boolean" },
+        samples: { type: "array", items: { type: "number" } },
+      },
+      required: ["passed", "samples"],
+    },
+  });
+  const result = await p.call(t, "task_wait", { taskId });
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /32000 bytes/);
+  assert.equal(result.output, undefined);
+});
+
+test("a restart offers an edited continuation only to the selected child and rejects a racing viewer", async (t) => {
+  const p = await parent(t);
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  await worker.act({ type: "setDraft", draft: "personal" });
+  await restartAfter(0);
+  const a = await connect(child.threadId);
+  const b = await connect(child.threadId, true);
+  const state = a.views[0];
+  assert.deepEqual(state.chat.interruptedTask, {
+    taskId: child.taskId,
+    message: "approval",
+  });
+  assert.equal(state.chat.status, "idle");
+  assert.equal(state.chat.workspaceTools, undefined);
+  assert.deepEqual(state.chat.permissions, []);
+  assert.deepEqual(state.outbox.queue, []);
+  const action = {
+    type: "continueTask" as const,
+    provider: "claude",
+    taskId: child.taskId,
+    message: "check what ran",
+  };
+  await assert.rejects(thread(await connect(p.threadId), child.threadId).act(action), /Select/);
+  await assert.rejects(thread(b, child.threadId).act({ ...action, taskId: "stale" }), /Review/);
+  await thread(a, child.threadId).act(action);
+  await assert.rejects(thread(b, child.threadId).act(action), /no longer/);
+  await t.waitFor(
+    () =>
+      assert.ok(
+        a.views.some((v) =>
+          v.entries?.changed.some(([, e]) => "text" in e && e.text === "Received: check what ran"),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  const saved = await snapshot(child.threadId);
+  assert.equal(saved.threads[child.threadId]?.draft, "personal");
+  assert.equal(saved.chat.interruptedTask, undefined);
+  const messages = saved.entries.changed.map(([, e]) => e).filter((e) => e.type === "user");
+  assert.equal(messages.at(-1)?.text, action.message);
+  const last = messages.at(-1);
+  assert.ok(last);
+  assert.notEqual("taskId" in last ? last.taskId : undefined, child.taskId);
+  assert.equal(saved.chat.workspaceTools?.enabled, false);
+  assert.deepEqual(await wakes(p.threadId), []);
+});
+
+test("request-scoped forms, credentials and recursive launches stay outside parent coordination", async (t) => {
+  const p = await parent(t);
+  const child = await launch(t, p, "request form");
+  const form = await pending(t, child.threadId);
+  const deny = async (taskId: string, requestId: string) => {
+    const status = await p.call(t, "task_status", { taskId });
+    assert.equal(status.question, undefined);
+    assert.equal(JSON.stringify(status).includes(requestId), false);
+    assert.ok(
+      (
+        await p.call(t, "task_answer", {
+          taskId,
+          requestId,
+          content: { amount: 1, enabled: true },
+        })
+      ).error,
+    );
+  };
+  assert.equal(form.request.type, "question");
+  await deny(child.taskId, form.request.requestId);
+  await form.act({
+    type: "answer",
+    requestId: form.request.requestId,
+    action: "decline",
+    content: null,
+  });
+  await form.ready();
+  for (const task of ["child credential", "child delegation"]) {
+    const run = await launch(t, p, task);
+    const worker = await pending(t, run.threadId);
+    const selected = await connect(run.threadId);
+    const tool = thread(selected, run.threadId);
+    await tool.access(true, worker.chat().workspaceTools!.revision);
+    await worker.accept();
+    if (task === "child credential") {
+      await t.waitFor(() => assert.ok(worker.chat().secretRequest), {
+        timeout: 15000,
+      });
+      const { requestId } = worker.chat().secretRequest!;
+      await deny(run.taskId, requestId);
+      assert.equal(worker.chat().secretRequest?.requestId, requestId);
+      await selected.request({
+        type: "declineSecret",
+        threadId: run.threadId,
+        requestId,
+      });
+    }
+    const done = await p.call(t, "task_wait", { taskId: run.taskId });
+    assert.match(
+      done.result,
+      task === "child credential" ? /declined/i : /delegated run cannot start/i,
+    );
+  }
+});
+
+test("stopping the parent discards its wake and preserves a paused user queue", async (t) => {
+  const p = await parent(t);
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  await p.act({ type: "submit", text: "approval" });
+  const owner = await pending(t, p.threadId);
+  await p.act({ type: "submit", text: "hold this" });
+  await p.act({ type: "stop" });
+  await owner.ready();
+  await worker.accept();
+  await worker.ready();
+  const before = await snapshot(p.threadId);
+  assert.equal(before.chat.paused, true);
+  assert.deepEqual(
+    before.outbox.queue.map((q) => q.text),
+    ["hold this"],
+  );
+  await p.act({ type: "resumeQueue" });
+  await t.waitFor(() =>
+    assert.ok(
+      p.client.views.some((v) =>
+        v.entries?.changed.some(([, e]) => "text" in e && e.text === "Received: hold this"),
+      ),
+    ),
+  );
+  assert.equal((await p.call(t, "task_status", { taskId: child.taskId })).status, "completed");
+  assert.deepEqual(await wakes(p.threadId), []);
+});
+
+test("a v2 parent losing its automatic prompt acknowledgement grants no retry authority", async (t) => {
+  const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-wake-"));
+  t.after(() => dir.remove());
+  const log = join(dir.path, "wake.log");
+  const client = await connect();
+  const { root } = await client.request({ type: "projects" });
+  const provider = "registry-" + randomUUID();
+  await client.request({
+    type: "saveAgent",
+    revision: null,
+    id: provider,
+    agent: {
+      name: "Lost receipt",
+      enabled: true,
+      version: "1",
+      command: [process.execPath, join(serverTests, "capabilities.ts"), "--workspace", "v2"],
+      env: { TUKI_TEST_WAKE_LOG: log },
+    },
+  });
+  await client.request({
+    type: "newThread",
+    root,
+    provider,
+    draft: "",
+    parentId: null,
+  });
+  await t.waitFor(() => assert.notEqual(client.views.at(-1)!.selected, client.views[0].selected));
+  const p = thread(client, client.views.at(-1)!.selected);
+  await p.act({ type: "connect" });
+  const chat = () => requiredChat(client, p.threadId);
+  await t.waitFor(() => assert.ok(chat()?.workspaceTools), { timeout: 15000 });
+  await p.access(true, chat().workspaceTools!.revision);
+  // This agent has no settings to wait for. A finished turn proves the session is ready for writes.
+  await p.call(t, "tuki_thread_list");
+  const child = await launch(t, p, "approval", { provider: "claude" });
+  const worker = await pending(t, child.threadId);
+  await worker.accept();
+  await t.waitFor(() => assert.ok(readFileSync(log, "utf8").includes(child.taskId)), {
+    timeout: 15000,
+  });
+  await t.waitFor(() => assert.equal(chat().status, "idle"), {
+    timeout: 15000,
+  });
+  for (const fresh of [false, true]) {
+    if (fresh) await restartAfter(0);
+    const view = await snapshot(p.threadId);
+    assert.equal(view.chat.uncertainPrompt, undefined);
+    assert.deepEqual(view.outbox.queue, []);
+    assert.equal(view.threads[p.threadId]?.draft, "");
+    assert.equal(view.entries.changed.filter(([, e]) => "wakeId" in e && e.wakeId).length, 1);
+    await assert.rejects(
+      thread(await connect(p.threadId), p.threadId).act({
+        type: "retryPrompt",
+        ticket: "old",
+      }),
+      /no longer/,
+    );
+  }
+  assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
+});

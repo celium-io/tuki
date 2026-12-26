@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { connectViewer } from "./viewer.ts";
+
+test("a failed viewer reports the handshake stage without exposing connection data", async () => {
+  for (const opened of [false, true]) {
+    const socket = {
+      send() {},
+      onopen() {},
+      onerror(_event: unknown) {},
+      onclose(_event: { code: number }) {},
+    };
+    const opening = connectViewer(socket as unknown as WebSocket, { token: "fixture" });
+    if (opened) socket.onopen();
+    socket.onerror({ error: new Error("private fixture data") });
+    await assert.rejects(opening, {
+      message: opened
+        ? "Viewer connection failed before the first snapshot"
+        : "Viewer connection failed before the socket opened",
+    });
+    const closing = connectViewer(socket as unknown as WebSocket, { token: "fixture" });
+    if (opened) socket.onopen();
+    socket.onclose({ code: 1006 });
+    await assert.rejects(closing, {
+      message: opened
+        ? "Viewer closed 1006 before the first snapshot"
+        : "Viewer closed 1006 before the socket opened",
+    });
+  }
+});
+
+async function viewer() {
+  let id = 0;
+  const socket = {
+    send(data: string) {
+      id = JSON.parse(data).id;
+    },
+    close() {
+      socket.onclose({ code: 1000 });
+    },
+    onmessage: (_event: { data: string }) => {},
+    onclose: (_event: { code: number }) => {},
+  };
+  const emit = (packet: object) => socket.onmessage({ data: JSON.stringify(packet) });
+  const opening = connectViewer(socket as unknown as WebSocket, { token: "fixture" });
+  emit({ view: {} });
+  return { client: await opening, emit, id: () => id };
+}
+
+test("only the requesting viewer can complete its request", async () => {
+  const a = await viewer();
+  const b = await viewer();
+  const result = a.client.requestRaw({ type: "projects" });
+  b.emit({ id: a.id(), value: "wrong viewer" });
+  a.emit({ id: a.id(), value: "right viewer" });
+  assert.equal(await result, "right viewer");
+  await a.client.close();
+  await b.client.close();
+});
+
+test("closing one viewer rejects only its outstanding requests", { timeout: 5000 }, async () => {
+  const a = await viewer();
+  const b = await viewer();
+  const lost = assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
+  const kept = b.client.requestRaw({ type: "projects" });
+  await a.client.close();
+  b.emit({ id: b.id(), value: 42 });
+  assert.equal(await kept, 42);
+  await lost;
+  await assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
+  await b.client.close();
+});
