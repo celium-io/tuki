@@ -1,0 +1,42 @@
+.managed-jobs {
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.45;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 8px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.managed-jobs [role="list"] {
+  margin: 6px 0;
+  max-height: 32vh;
+  overflow: auto;
+}
+
+.managed-job {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.managed-job + .managed-job {
+  border-top: 1px solid var(--line);
+}
+
+.managed-job span {
+  flex-shrink: 0;
+}
+
+.managed-job span[data-running="true"] {
+  color: var(--accent);
+}
+
+.managed-jobs .job-owner {
+  font-size: 12px;
+  color: var(--muted);
+}
