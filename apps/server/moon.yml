@@ -7,7 +7,7 @@ stack: "backend"
 dependsOn:
   - "protocol"
 
-# Cargo owns its incremental artifacts. Always run the requested checks.
+# Cargo owns its incremental artifacts. Only static Node checks opt into Moon caching.
 taskOptions:
   cache: false
 
@@ -137,6 +137,8 @@ tasks:
     inputs: ["notifications/*.ts"]
 
   typecheck:
+    options:
+      cache: true
     deps: [protocol:gen]
     command: "pnpm --workspace-root exec tsc --noEmit --project apps/server"
     toolchains: [node]
@@ -168,6 +170,8 @@ tasks:
     command: "cargo fmt -p tuki-server --check"
     inputs: *checks
   format-ts:
+    options:
+      cache: true
     command: pnpm --workspace-root exec prettier --check --print-width 100 apps/server/tests/integration/*/*.ts
     toolchains: [node]
     inputs:
@@ -178,6 +182,8 @@ tasks:
       - "/pnpm-lock.yaml"
       - "/.gitignore"
   lint-ts:
+    options:
+      cache: true
     command: pnpm --workspace-root exec oxlint --deny-warnings apps/server/tests/integration
     toolchains: [node]
     inputs:

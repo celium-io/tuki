@@ -13,11 +13,51 @@ import {
   createRpcProfile,
   primary,
   profileDir,
+  requiredChat,
+  thread,
   restartAfter,
 } from "@tuki/testing/workspace-rpc";
 import { createThread, exchange, freePort } from "@tuki/testing/phone-host";
 
 useServer();
+
+test("a paired viewer of the sending thread cannot see or release a live agent message", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, dataDir: profile.path });
+  const desktop = primary;
+  const id = await createThread(t, desktop, "Review");
+  const parent = thread(desktop, id);
+  await parent.act({ type: "setDraft", draft: "" });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        requiredChat(desktop, id).workspaceTools?.enabled &&
+          requiredChat(desktop, id).options.length,
+      ),
+    { timeout: 15000 },
+  );
+  const { viewer: phone } = await browser(port, false, id);
+  const { threadId, taskId } = await parent.call(t, "tuki_thread_launch", {
+    title: "Worker",
+    message: "first",
+  });
+  assert.equal((await parent.call(t, "task_wait", { taskId })).status, "completed");
+  const pending = parent.call(t, "tuki_thread_send", { threadId, message: "review" });
+  await t.waitFor(() => assert.ok(requiredChat(desktop, id).agentMessageRequest));
+  const requestId = requiredChat(desktop, id).agentMessageRequest!.requestId;
+  const response = { type: "answerAgentMessage" as const, threadId: id, requestId, approve: true };
+  await assert.rejects(phone.request(response), /unavailable/);
+  assert.equal(phone.views.at(-1)?.selected, id);
+  assert.ok(phone.views.every((v) => !v.chat?.agentMessageRequest));
+  assert.ok(!JSON.stringify(phone.views).includes(requestId));
+  await desktop.request({ ...response, approve: false });
+  assert.match((await pending).error, /declined/i);
+});
 
 const origin = "https://phone.example";
 const invite = (terminal: boolean) =>
@@ -116,6 +156,13 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.ok(project?.id);
   assert.equal(viewer.views[0].taskGraphRevision, undefined);
   for (const forbidden of [
+    {
+      type: "answerAgentMessage",
+      threadId: viewer.views[0].selected,
+      requestId: "pending",
+      approve: true,
+    },
+    { type: "preferences", changes: { agentMessages: "automatic" } },
     { type: "hostResources", threadId: viewer.views[0].selected, root: root },
     {
       type: "editWork",

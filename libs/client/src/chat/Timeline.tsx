@@ -62,6 +62,7 @@ function useProfile(threadId: string, limit: number, beforeTurn?: string, turn?:
         queued: chat.queue[0]?.id,
         waiting: chat.permissions[0]?.type,
         request: chat.permissions[0]?.requestId,
+        messageReview: chat.agentMessageRequest?.requestId,
         github: chat.githubRequest?.requestId,
         secret: chat.secretRequest?.requestId,
         completed: s.threads[threadId]?.completedTurn,
