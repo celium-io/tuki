@@ -84,6 +84,7 @@ test("a phone arranges Home without gaining another setting and loses that on re
     { openLinksExternally: true },
     { defaultBrowserAccess: false },
     { defaultWorkspaceTools: false },
+    { agentMessages: "automatic" },
     { labHome: false },
     { labContexts: true },
     { labWorkflows: true },

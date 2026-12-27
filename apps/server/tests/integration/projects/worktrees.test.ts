@@ -799,6 +799,7 @@ test("a granted agent can launch, follow up, and cancel only its own isolated ta
   const list: WorktreeList = await request({ type: "worktrees", ...source });
   assert.ok(list.checkouts.some((r) => r.path === workspace && r.managed && r.inUse));
   assert.ok((await call("tuki_thread_read", { threadId })).error);
+  await request({ type: "preferences", changes: { agentMessages: "automatic" } });
   const next = await call("tuki_thread_send", { threadId, message: "approval" });
   assert.ok(next.taskId, JSON.stringify(next));
   await t.waitFor(() => assert.ok(viewer.views.some((v) => v.chat?.permissions.length)));
