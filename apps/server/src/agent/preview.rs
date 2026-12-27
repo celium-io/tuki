@@ -311,12 +311,19 @@ fn presentation(
         Subject::ToolCall(subject) => {
             let call = &subject.tool_call;
             let parts = call.content.value().map(Vec::as_slice).unwrap_or_default();
+            // A named tool can itself accept a command argument. Keep its identity and
+            // every argument together, and never grant watch approval for that shape.
+            let named_tool = call.name.value().is_some_and(|name| {
+                !name.trim().is_empty()
+                    && (call.kind.value().is_none() || name.starts_with("mcp__"))
+            });
             match call.kind.value() {
                 Some(ToolKind::Execute) | None
-                    if call
-                        .raw_input
-                        .value()
-                        .is_some_and(|input| input.get("command").is_some()) =>
+                    if !named_tool
+                        && call
+                            .raw_input
+                            .value()
+                            .is_some_and(|input| input.get("command").is_some()) =>
                 {
                     let input = call.raw_input.value()?;
                     let command = input.get("command")?.as_str()?;
@@ -344,6 +351,30 @@ fn presentation(
                         .collect::<Option<Vec<_>>>()?;
                     (Format::Markdown, lines.join("\n\n"))
                 }
+                _ if parts.is_empty()
+                    && call
+                        .name
+                        .value()
+                        .is_some_and(|name| !name.trim().is_empty())
+                    && call
+                        .raw_input
+                        .value()
+                        .is_some_and(serde_json::Value::is_object)
+                    && call.locations.value().is_none_or(Vec::is_empty)
+                    && call.raw_output.value().is_none() =>
+                {
+                    // Keep the exact request under the same size and permission
+                    // checks. Only this tagged shape can be summarized by viewers.
+                    return Some((Format::Tool, permission_input(request).to_string()));
+                }
+                _ if named_tool
+                    && call
+                        .raw_input
+                        .value()
+                        .is_some_and(|input| input.get("command").is_some()) =>
+                {
+                    return None;
+                }
                 _ => {
                     let patches = parts
                         .iter()
@@ -366,6 +397,10 @@ fn presentation(
         _ => text,
     };
     Some((format, detail))
+}
+
+fn permission_input(request: &v::RequestPermissionRequest) -> serde_json::Value {
+    serde_json::json!({"description": request.description, "subject": request.subject})
 }
 
 fn permission_request(
@@ -414,7 +449,7 @@ fn permission_request(
         "toolCall": {
             "toolCallId": tool_id,
             "title": request.title,
-            "rawInput": {"description": request.description, "subject": request.subject}
+            "rawInput": permission_input(&request)
         },
         "options": request.options
     }))
