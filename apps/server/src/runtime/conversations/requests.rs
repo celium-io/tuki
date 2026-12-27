@@ -15,20 +15,27 @@ impl Thread {
         option_id: Option<String>,
     ) -> Result<()> {
         let index = self.request_index(&request_id, "permission")?;
-        if let Some(option) = &option_id
-            && !self.chat.permissions[index].fields["options"]
+        let remembered = if let Some(option) = &option_id {
+            let choice = self.chat.permissions[index].fields["options"]
                 .as_array()
-                .is_some_and(|choices| choices.iter().any(|choice| choice["id"] == *option))
-        {
-            return Err("Invalid permission option.".into());
-        }
+                .and_then(|choices| choices.iter().find(|choice| choice["id"] == *option))
+                .ok_or("Invalid permission option.")?;
+            matches!(
+                choice["kind"].as_str(),
+                Some("allow_always" | "reject_always")
+            )
+        } else {
+            false
+        };
         self.resolve_request(
             index,
             ClientMessage::PermissionResponse {
                 request_id,
                 option_id,
             },
-        )
+        )?;
+        self.chat.remembered_choice |= remembered;
+        Ok(())
     }
 
     pub(in crate::runtime) fn answer_question(
