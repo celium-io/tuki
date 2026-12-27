@@ -206,6 +206,31 @@ export const ConflictingLocalAction = meta.story({
   },
 });
 export const RunReviewed = meta.story({
+  beforeEach() {
+    useChats.setState({
+      threads: {
+        map: {
+          id: "map",
+          workspace: root,
+          title: "Review",
+          provider: "claude",
+          draft: "",
+          updated: 1,
+          githubLinks: [
+            {
+              repo: "example/project",
+              kind: "pull",
+              id: "12",
+              title: "Fix search",
+              revision: "initial",
+              watching: true,
+              status: "open",
+            },
+          ],
+        },
+      },
+    });
+  },
   play: async ({ userEvent }) => {
     const dialog = within(document.body);
     await userEvent.click(await dialog.findByRole("button", { name: "Trust command" }));
@@ -216,6 +241,8 @@ export const RunReviewed = meta.story({
     );
     await expect(started).not.toHaveBeenCalled();
     await expect(await dialog.findByRole("button", { name: "Revoke trust" })).toBeEnabled();
+    await userEvent.selectOptions(dialog.getByLabelText("Record local result"), "initial");
+    await userEvent.selectOptions(dialog.getByLabelText("Check scope"), "full");
     await userEvent.click(dialog.getByRole("button", { name: "Run Check" }));
     await waitFor(() => expect(started).toHaveBeenCalledOnce());
     showJobs();
@@ -230,7 +257,13 @@ export const RunReviewed = meta.story({
     await expect(request).toHaveBeenLastCalledWith({
       type: "projectActions",
       ...context,
-      operation: { type: "run", id: "check", revision: "second", terminalId: tab.id },
+      operation: {
+        type: "run",
+        id: "check",
+        revision: "second",
+        terminalId: tab.id,
+        verification: { linkRevision: "initial", scope: "full" },
+      },
     });
   },
 });

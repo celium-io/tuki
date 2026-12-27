@@ -5,6 +5,7 @@ import { useEffect, useState, useRef } from "react";
 import type {
   GithubAction,
   GithubDetail,
+  LocalCheck,
   GithubHistory,
   GithubTrends,
   GithubPeriod,
@@ -225,6 +226,18 @@ function GithubPanel({
   function setMessage(next?: MessageDraft) {
     writeMessage(next && (next.body || next.event !== "comment") ? next : undefined);
   }
+  const thread = useChats((s) => s.threads[threadId]);
+  const folders = usePreferences((s) => s.trackedRepositories[thread?.workspace ?? ""]);
+  const links = (thread?.githubLinks ?? project?.links ?? []).filter(
+    (l) =>
+      l.trackedId === trackedId ||
+      (!trackedId && !folders?.some((folder) => folder.id === l.trackedId)),
+  );
+  const link = links.find(
+    (l) =>
+      l.trackedId === trackedId && l.repo === repo && l.kind === target?.kind && l.id === target.id,
+  );
+  const pullRevision = link?.kind === "pull" ? link.revision : undefined;
   // An old linked number must never be opened against a replacement origin.
   const origin = useRef(initialLink?.repo);
   useEffect(() => {
@@ -316,7 +329,7 @@ function GithubPanel({
     return () => {
       current = false;
     };
-  }, [threadId, trackedId, tab, page, filter, target, refresh, runFilter, days]);
+  }, [threadId, trackedId, tab, page, filter, target, refresh, runFilter, days, pullRevision]);
 
   async function run(action: GithubAction, repository = repo) {
     if (!repository || running) return;
@@ -372,17 +385,6 @@ function GithubPanel({
     setNotice("");
     setError("");
   }
-  const thread = useChats((s) => s.threads[threadId]);
-  const folders = usePreferences((s) => s.trackedRepositories[thread?.workspace ?? ""]);
-  const links = (thread?.githubLinks ?? project?.links ?? []).filter(
-    (l) =>
-      l.trackedId === trackedId ||
-      (!trackedId && !folders?.some((folder) => folder.id === l.trackedId)),
-  );
-  const link = links.find(
-    (l) =>
-      l.trackedId === trackedId && l.repo === repo && l.kind === target?.kind && l.id === target.id,
-  );
   function changeLink(mode: GithubLinkMode) {
     if (target) void run({ type: "link", ...target, mode, revision: link?.revision ?? null });
   }
@@ -1141,6 +1143,41 @@ function IssueDraft({
   );
 }
 
+function LocalResult({ check, head }: { check: LocalCheck; head: string }) {
+  const { checkout, commit, exit, startedAt } = check;
+  const date = new Date(startedAt);
+  const result = {
+    passed: checkout === "clean" && commit && head === commit ? "Passed" : "Exited 0",
+    failed: "Failed",
+    interrupted: "Interrupted",
+    unconfirmed: "No confirmed exit",
+  }[exit];
+  const state = {
+    clean: "Clean",
+    modified: "Local changes",
+    unknown: "Checkout unknown",
+    changed: "Checkout changed during run",
+  }[checkout];
+  const status = !commit || !head ? "Commit unknown" : commit !== head ? "Stale" : "PR head";
+  return (
+    <div className="gh-local-check">
+      <strong>{check.actionId}</strong> · {check.scope === "full" ? "Full suite" : "Focused check"}{" "}
+      · {result}
+      <div>
+        {status} · {state}
+      </div>
+      <code>
+        {check.repo} {commit}
+      </code>
+      {Number.isFinite(date.getTime()) && startedAt > 0 ? (
+        <time dateTime={date.toISOString()}>Started {date.toLocaleString()}</time>
+      ) : (
+        <div>Start time unknown</div>
+      )}
+    </div>
+  );
+}
+
 function Details({
   issueAction,
   lineEditor,
@@ -1251,10 +1288,27 @@ function Details({
       )}
       {checks.length > 0 && (
         <section>
-          <h4>Checks</h4>
+          <h4>GitHub checks</h4>
           {checks.map((c, i) => (
             <div key={i}>{c}</div>
           ))}
+        </section>
+      )}
+      {kind === "pull" && link && detail.localChecks && (
+        <section>
+          <h4>Local project actions</h4>
+          <p>
+            Only recorded runs appear here. Refresh to compare with the latest PR head. Local
+            results cannot authorize a merge.
+          </p>
+          {detail.localChecks
+            .filter((check) => check.linkRevision === link.revision && check.repo === link.repo)
+            .map((check) => (
+              <LocalResult key={check.id} check={check} head={head} />
+            ))}
+          {!detail.localChecks.length && (
+            <p>Choose this pull request in Project actions to record a run.</p>
+          )}
         </section>
       )}
       {kind === "pull" && (

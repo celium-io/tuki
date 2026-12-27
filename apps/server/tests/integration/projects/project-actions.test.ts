@@ -725,6 +725,11 @@ test("tracked Git changes, commits, local push, GitHub and isolated checkout all
   const [saved]: GithubLink[] = await peer.request({ ...github, action: link });
   assert.ok(saved);
   assert.equal(saved.trackedId, repo.id);
+  const trackedPull: GithubDetail = await peer.request({
+    ...github,
+    action: { type: "read", id: "12", kind: "pull" },
+  });
+  assert.equal(trackedPull.localChecks, undefined);
   main.git("remote", "add", "origin", "git@github.com:example/project.git");
   const original = { ...github, trackedId: undefined };
   const origin: { links: GithubLink[] } = await peer.request(original);
@@ -936,4 +941,138 @@ test("worktrees offer setup and cleanup in the exact checkout with independent t
   await parent.request(remove);
   assert.equal(existsSync(target.path), false);
   await assert.rejects(clean(stop));
+});
+
+test("linked pull results use the trusted action, actual checkout and exit, separately from GitHub", async (t) => {
+  const { root, git } = project(t);
+  const repo = "example/project";
+  git("remote", "add", "origin", "https://github.com/" + repo + ".git");
+  const definitions = [
+    { ...action, command: "echo private-output" },
+    { ...action, id: "fail", command: "exit 7" },
+    { ...action, id: "edit", command: "echo changed > untracked" },
+    {
+      ...action,
+      id: "restore",
+      command:
+        "node -e \"const fs=require('fs');fs.writeFileSync('tracked','changed');fs.writeFileSync('tracked','original')\"",
+    },
+    { ...action, id: "hold", command: 'node -e "setTimeout(()=>{},8000)"', resource: "heavy" },
+  ];
+  writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: definitions }));
+  writeFileSync(join(root, "tracked"), "original");
+  git("add", "tuki.json", "tracked");
+  git("commit", "-qm", "actions");
+  const commit = git("rev-parse", "HEAD");
+  const { scope, viewer, actions } = await open(root);
+  const peer = await connect(scope.threadId);
+  const target = { type: "github", threadId: scope.threadId, repo } as const;
+  const pull = { kind: "pull", id: "12" } as const;
+  const link = async (
+    mode: "linked" | "remove" | "watching",
+    revision: string | null = null,
+  ): Promise<GithubLink[]> =>
+    viewer.request({ ...target, action: { type: "link", ...pull, mode, revision } });
+  const read = (client = peer): Promise<GithubDetail> =>
+    client.request({ ...target, action: { type: "read", ...pull } });
+  await assert.rejects(
+    peer.request({ ...target, action: { type: "read", kind: "pull", id: "45" } }),
+    /changed/i,
+  );
+  const [saved] = await link("linked");
+  const verification = { linkRevision: saved!.revision, scope: "focused" } as const;
+  let { revision } = await actions(inspect);
+  const check = (id = "test") => ({ ...run(revision, id), verification });
+  await assert.rejects(actions(check()), /review/i);
+  for (const { id } of definitions) ({ revision } = await actions(trust(revision, id)));
+  const execute = async (id = "test") => {
+    const op = check(id);
+    await actions(op);
+    await outcome(t, viewer, op.terminalId);
+    return read();
+  };
+  const first = await execute();
+  assert.deepEqual(first.checks, ["desktop · failure"]);
+  const record = first.localChecks?.[0];
+  assert.equal(record?.commit, commit, "record the actual checkout commit");
+  assert.ok(record && record.startedAt > 0);
+  assert.deepEqual(record, {
+    ...verification,
+    id: record.id,
+    startedAt: record.startedAt,
+    actionId: "test",
+    commit,
+    repo,
+    checkout: "clean",
+    exit: "passed",
+  });
+  assert.ok(!JSON.stringify(first).includes("private-output"));
+  assert.ok(!JSON.stringify(peer.views).includes(record.id));
+  await assert.rejects(
+    viewer.requestRaw({
+      ...scope,
+      type: "projectActions",
+      operation: { ...check(), verification: { ...verification, exit: "passed" } },
+    }),
+    /invalid/i,
+  );
+  git("remote", "set-url", "origin", "https://github.com/example/other.git");
+  await assert.rejects(actions(check()), /origin|changed/i);
+  git("remote", "set-url", "origin", "https://github.com/" + repo + ".git");
+  assert.equal((await execute("fail")).localChecks?.[0]?.exit, "failed");
+  assert.equal(
+    (await execute("edit")).localChecks?.[0]?.checkout,
+    "changed",
+    "a successful process cannot hide a checkout edit",
+  );
+  assert.equal((await execute()).localChecks?.[0]?.checkout, "modified");
+  rmSync(join(root, "untracked"));
+  assert.equal((await execute("restore")).localChecks?.[0]?.checkout, "changed");
+  assert.equal(git("status", "--porcelain"), "");
+  git("update-index", "--assume-unchanged", "tracked");
+  writeFileSync(join(root, "tracked"), "hidden edit");
+  assert.equal((await execute()).localChecks?.[0]?.checkout, "unknown");
+  git("update-index", "--no-assume-unchanged", "tracked");
+  git("restore", "tracked");
+  const hold = { ...check("hold"), verification: { ...verification, scope: "full" as const } };
+  await actions(hold);
+  await t.waitFor(async () => assert.equal((await read()).localChecks?.[0]?.exit, "unconfirmed"), {
+    timeout: 10000,
+  });
+  await viewer.request({ type: "terminal", command: { type: "close", id: hold.terminalId } });
+  await t.waitFor(async () => assert.equal((await read()).localChecks?.[0]?.exit, "interrupted"), {
+    timeout: 15000,
+  });
+  const [watch] = await link("watching", saved!.revision);
+  await assert.rejects(actions(check()), /changed/i);
+  const history = (await read()).localChecks!;
+  assert.equal(history.length, 7);
+  assert.equal(history[0]?.scope, "full");
+  const pending = {
+    ...check("hold"),
+    verification: { ...verification, linkRevision: watch!.revision },
+  };
+  await actions(pending);
+  await t.waitFor(
+    async () => {
+      const entry = (await read()).localChecks?.[0];
+      assert.equal(entry?.actionId, "hold");
+      assert.equal(entry?.exit, "unconfirmed");
+    },
+    { timeout: 10000 },
+  );
+  await restartAfter(0);
+  const reopened = await connect(scope.threadId);
+  const restored = (await read(reopened)).localChecks!;
+  assert.deepEqual(restored.slice(1), history);
+  assert.ok(["unconfirmed", "interrupted"].includes(restored[0]!.exit));
+  await reopened.request({
+    ...target,
+    action: { type: "link", ...pull, mode: "remove", revision: watch!.revision },
+  });
+  await reopened.request({
+    ...target,
+    action: { type: "link", ...pull, mode: "linked", revision: null },
+  });
+  assert.deepEqual((await read(reopened)).localChecks, []);
 });

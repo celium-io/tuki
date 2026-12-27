@@ -13,7 +13,7 @@ const clients = [
   ],
   ["phones-workspace", "home", "hosts", "boards"],
   ["agent-tools", "context-unifier", "workflows", "session-actions", "delegation", "accounts"],
-  ["project-context", "projects", "worktrees", "github", "checkpoints"],
+  ["project-context", "projects", "project-actions", "worktrees", "github", "checkpoints"],
 ];
 const protocol = ["status", "providers", "sessions"];
 const rust = [...protocol, ...clients.flat()];
@@ -52,6 +52,7 @@ export const integrationSuites: Record<string, string> = {
   "agent-tools": "apps/server/tests/integration/agents/agent-tools.test.ts",
   "project-context": "apps/server/tests/integration/projects/project-context.test.ts",
   "context-unifier": "apps/server/tests/integration/agents/context-unifier.test.ts",
+  "project-actions": "apps/server/tests/integration/projects/project-actions.test.ts",
   projects: "apps/server/tests/integration/projects/projects.test.ts",
   worktrees: "apps/server/tests/integration/projects/worktrees.test.ts",
   github: "apps/server/tests/integration/projects/github.test.ts",
@@ -184,6 +185,7 @@ const inputs = new Map<string, string[]>([
   ]),
   ["apps/server/src/runtime/workspace/document.rs", ["phones-workspace", "checkpoints"]],
   ["apps/server/src/runtime/workspace/checkpoints.rs", ["checkpoints"]],
+  ["apps/server/src/runtime/projects/project_actions/verification.rs", ["project-actions"]],
   ["apps/server/src/runtime/workspace/github/draft.rs", ["github"]],
   ["apps/server/src/runtime/workspace/github/write.rs", ["github"]],
   ["apps/server/src/runtime/workspace/github/lines.rs", ["github"]],

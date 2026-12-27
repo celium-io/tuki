@@ -384,6 +384,12 @@ const fixtures: Record<string, Fixture> = {
       await page.getByRole("button", { name: "Run Check" }).waitFor();
     },
   },
+  "record-action": {
+    story: "workspace-project-actions--run-reviewed",
+    crop: ".dialog.project-actions",
+    width: 760,
+    height: 930,
+  },
   "project-actions": {
     story: "workspace-project-actions--review",
     crop: ".dialog.project-actions",
@@ -599,7 +605,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-github--live-checks",
     crop: ".gh-panel",
     width: 780,
-    height: 1200,
+    height: 1600,
     margin: 20,
     async prepare(page) {
       await page.getByRole("button", { name: /Fix search/ }).click();
