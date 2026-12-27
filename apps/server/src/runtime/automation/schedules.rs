@@ -73,17 +73,26 @@ impl Thread {
         self.busy()
             || !self.chat.permissions.is_empty()
             || chat["workState"]["state"] == "requires_action"
-            // Cancellation grants are only a subset of ongoing work. A scheduled
-            // session starts fresh, so these entries cannot be replayed history.
-            || (self.release_after_run && self.entries.iter().any(|entry| {
-                let item = &entry.fields;
-                match item["type"].as_str() {
-                    Some("subagent") => matches!(item["state"].as_str(), None | Some("Running" | "Needs attention")),
-                    Some("work") => matches!(item["status"].as_str(), Some("pending" | "in_progress" | "running")),
-                    _ => false,
-                }
-            }))
+            || (self.release_after_run && self.unfinished_entries())
             || self.background_work()
+    }
+
+    // Cancellation grants are only a subset of ongoing work.
+    pub(in crate::runtime) fn unfinished_entries(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            let item = &entry.fields;
+            match item["type"].as_str() {
+                Some("subagent") => matches!(
+                    item["state"].as_str(),
+                    None | Some("Running" | "Needs attention")
+                ),
+                Some("work") => matches!(
+                    item["status"].as_str(),
+                    Some("pending" | "in_progress" | "running")
+                ),
+                _ => false,
+            }
+        })
     }
 }
 
