@@ -125,6 +125,7 @@ const ThreadItem = memo(function ThreadItem({
         ) : (
           <AgentIcon provider={identified ? t.provider : undefined} />
         )}
+        {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">{name}</span>
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (

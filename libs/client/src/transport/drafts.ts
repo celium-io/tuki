@@ -2,7 +2,7 @@ import type { DraftFile, WorkspaceCommand } from "@tuki/protocol";
 
 export function pendingDrafts(
   send: (command: WorkspaceCommand) => Promise<void>,
-  ready: () => boolean,
+  ready: (threadId: string) => boolean,
   report: (error: unknown) => void,
 ) {
   const drafts = new Map<
@@ -14,9 +14,8 @@ export function pendingDrafts(
   // may retry a draft replacement, never a prompt or another side effect.
   function flush() {
     clearTimeout(timer);
-    if (!ready()) return;
     for (const [threadId, edit] of drafts) {
-      if (edit.saving) continue;
+      if (edit.saving || !ready(threadId)) continue;
       edit.saving = send({
         type: "thread",
         threadId,
@@ -28,7 +27,7 @@ export function pendingDrafts(
         .catch((error) => {
           edit.saving = undefined;
           // A newer edit, or a discarded composer, no longer needs this save.
-          if (ready() && drafts.get(threadId) === edit) report(error);
+          if (ready(threadId) && drafts.get(threadId) === edit) report(error);
         });
     }
   }

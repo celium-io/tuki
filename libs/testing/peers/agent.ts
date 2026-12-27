@@ -588,7 +588,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if (text === "checkpoint") {
+    if (text === "checkpoint" || text === "before checkpoint") {
       update({
         sessionUpdate: "agent_message_chunk",
         messageId: "answer-id",
@@ -597,7 +597,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       update({
         sessionUpdate: "cursor_update",
         cursorId: "cur-1",
-        anchor: { type: "agent_message", messageId: "answer-id", position: "after" },
+        anchor: {
+          type: "agent_message",
+          messageId: "answer-id",
+          position: text === "checkpoint" ? "after" : "before",
+        },
         capabilities: { fork: {}, rewind: {} },
       });
       update({

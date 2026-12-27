@@ -125,6 +125,13 @@ test("finished descendants follow only their parent's own organization changes",
   const parent = await create(null, "Main");
   const child = await create(parent, "Finished");
   const grandchild = await create(child, "Also finished");
+  const withSide = await create(parent, "Finished in the main chat");
+  const side = await viewer.request({
+    type: "newSideChat",
+    parentId: withSide,
+    draft: "Still writing",
+    command: null,
+  });
   const linked = await create(parent, "Reopen me");
   const pending = await create(parent, "Needs more work");
   const scope = { root, threadId: pending };
@@ -156,6 +163,7 @@ test("finished descendants follow only their parent's own organization changes",
   assert.equal(settled[grandchild]?.organization?.type, "settled");
   assert.ok(settled[waiting]?.waiting && !settled[waiting]?.organization);
   assert.equal(settled[draft]?.organization, undefined);
+  assert.equal(settled[withSide]?.organization, undefined, "Keep the side draft accessible");
   assert.equal(settled[pending]?.organization, undefined, "Keep unfinished work visible");
   await thread(viewer, waiting).act({ type: "stop" });
   await organize(child, { type: "active" });
@@ -167,6 +175,7 @@ test("finished descendants follow only their parent's own organization changes",
   const snooze = { type: "snoozed", until: Date.now() + 900000 } as const;
   await organize(parent, snooze);
   assert.deepEqual((await read())[child]?.organization, snooze);
+  assert.equal((await read())[withSide]?.organization, undefined);
   await organize(parent, { type: "active" });
   assert.equal((await read())[child]?.organization, undefined);
   const archive = async (id: string, archived: boolean) =>
@@ -194,6 +203,11 @@ test("finished descendants follow only their parent's own organization changes",
   const hidden = await read();
   assert.ok(hidden[child]?.archived && hidden[grandchild]?.archived);
   assert.ok(!hidden[draft]?.archived && !hidden[pending]?.archived);
+  assert.ok(!hidden[withSide]?.archived && !hidden[side]?.archived);
+  const editing = await connect(withSide);
+  await editing.request({ type: "watchThread", threadId: side });
+  await t.waitFor(() => assert.ok(editing.views.some((v) => v.side?.selected === side)));
+  assert.equal(editing.views[0].threads[side]?.draft, "Still writing");
   assert.ok(hidden[linked]?.archived);
   await archive(child, false);
   await archive(child, true);
