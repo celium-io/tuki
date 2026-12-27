@@ -51,7 +51,7 @@ test("full Playwright runs and shards isolate timed files and keep narrower sele
       ],
     ]);
   const timed = new RegExp(filter);
-  for (const name of ["transcript", "session-options"])
+  for (const name of ["transcript", "session-options", "managed-jobs"])
     assert.match("shared conversations/" + name + ".spec.ts journey", timed);
   assert.doesNotMatch("desktop conversations/queue.spec.ts journey", timed);
 });

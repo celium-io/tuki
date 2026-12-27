@@ -8,7 +8,14 @@ import { availableParallelism } from "node:os";
 export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
   const wide = args.every((arg) => /^--(?:shard=\d+\/\d+|project=\w+)$/.test(arg));
   if (!wide || cpus < (ci ? 4 : 6)) return [args];
-  const timed = String.raw`(?:transcript|session-options)\.spec\.ts`;
+  const timed = String.raw`(?:${[
+    "transcript",
+    "session-options",
+    "delegated-tasks",
+    "managed-jobs",
+    "phone-reliability",
+    "workflow-editor",
+  ].join("|")})\.spec\.ts`;
   return [
     [...args, "--workers=2", "--grep-invert", timed],
     // One project or shard can hold no timed file.

@@ -88,8 +88,14 @@ test("Playwright uses the platform shortcut for Select All", () => {
       assert.ok(!fixedModifier.test(read(file)), file + " needs ControlOrMeta+a");
 });
 
-test("Playwright specs that measure frames or latency run without a second worker", () => {
-  const measures = /\bperformance\.(?:now|mark|measure)\b|\brequestAnimationFrame\b/;
+test("Playwright specs that depend on timing or host load run without a second worker", () => {
+  // Frame and latency budgets, limits below two seconds and jobs that wait for a quiet host.
+  const measures =
+    /\bperformance\.(?:now|mark|measure)\b|\brequestAnimationFrame\b|\btimeout: ?(?:\d{1,3}|1_?\d{3})\b|resource: "performance"/;
+  for (const code of ["{ timeout: 700 }", "{ timeout: 1_500 }", "performance.now()"])
+    assert.match(code, measures);
+  for (const code of ["{ timeout: 2000 }", "{ timeout: 15000 }", "{ timeout: 10_000 }"])
+    assert.doesNotMatch(code, measures);
   const timed = new RegExp(playwrightRuns([], 6, false)[0]!.at(-1)!);
   const specs = files.filter((file) => /^(?:e2e|apps\/desktop\/tests)\/.+\.spec\.ts$/.test(file));
   assert.deepEqual(
