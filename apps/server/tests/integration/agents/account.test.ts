@@ -104,7 +104,15 @@ test("terminal sign-in traffic stays with its viewer and never persists", async 
       .filter((p) => p.terminal === id)
       .map((p) => ("data" in p.event ? p.event.data : ""))
       .join("");
-  await terminal({ id, type: "open", root, login: account.terminals[0].id, cols: 80, rows: 24 });
+  const signIn = await terminal({
+    id,
+    type: "open",
+    root,
+    login: account.terminals[0].id,
+    cols: 80,
+    rows: 24,
+  });
+  assert.equal(signIn, null, "a sign-in terminal must never issue a resume key");
   // Windows ConPTY waits for the cursor position that a terminal emulator reports.
   let reported = false;
   await t.waitFor(

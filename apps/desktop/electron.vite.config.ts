@@ -21,6 +21,7 @@ export default defineConfig({
         input: {
           index: resolve("src/preload/index.ts"),
           "agent-review": resolve("src/preload/agent-review.ts"),
+          "browser-dialogs": resolve("src/preload/browser-dialogs.ts"),
           recorder: resolve("src/preload/recorder.ts"),
         },
       },

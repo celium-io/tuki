@@ -613,8 +613,7 @@ impl Hub {
                     }
                 }
                 v.check_connected()?;
-                v.terminal(command, owner)?;
-                return Ok(Value::Null);
+                return v.terminal(self, command, owner).await;
             }
             Cmd::PreloadModels {
                 thread_id,
@@ -651,7 +650,8 @@ impl Hub {
                 )));
             }
             Cmd::Visual { html } => {
-                if html.len() > 2097152 {
+                // A 2 MiB visual plus the client's inline link handler.
+                if html.len() > crate::browser::MAX_HTML + 1024 {
                     return Err("Preview too large".into());
                 }
                 let id = uuid();

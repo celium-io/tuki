@@ -1,0 +1,52 @@
+.bp-dialog {
+  align-self: center;
+  width: min(100%, 390px);
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.bp-dialog-site,
+.bp-dialog-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bp-dialog-site {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.bp-dialog p {
+  white-space: pre-wrap;
+  max-height: 10em;
+  overflow: auto;
+}
+
+.tuki-browser .bp-dialog input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+}
+
+.bp-dialog-actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+@media (pointer: coarse) {
+  .bp-dialog-actions button {
+    min-height: 44px;
+  }
+  .tuki-browser .bp-dialog input {
+    font-size: 16px;
+  }
+}

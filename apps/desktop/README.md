@@ -40,6 +40,7 @@ Run these from the repository root.
 | `src/main/recognizer.ts` | Separate speech process that loads Parakeet or, on a separate graphics card, Whisper. [`speech-engine.ts`](src/main/speech-engine.ts) starts it, shares it between recordings and stops it after five quiet minutes |
 | `src/main/recorder.ts`, `src/preload/recorder.ts` | Hidden page that holds the microphone in a session of its own and sends 16 kHz audio to `dictation.ts`. Closing the page releases the microphone |
 | `src/main/live-preview.ts` | Reads the words since the last pause again while the recording is open. The final text still comes from the whole recording |
+| `src/preload/browser-dialogs.ts` | Sandboxed website questions only. Keep the application bridge out of guest pages. Test the guest and the viewer together in [page dialogs](../../e2e/browser/page-dialogs.spec.ts). |
 | `src/preload/` | Typed application bridge, a separate preload for provider reviews and the microphone page |
 | `src/renderer/` | Mounts the shared client, imports legacy IndexedDB data and schedules agent update checks after the first snapshot |
 | `packaging/` | Per-platform installer build (`build.ts`), NSIS script and the packaged smoke test |

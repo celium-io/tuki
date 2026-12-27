@@ -41,6 +41,8 @@ struct Grant {
     owner: String,
     /// Whether the user allows control of web tabs. Turning it off cancels pending work.
     web: watch::Sender<bool>,
+    /// A stopped turn must release pending calls, without revoking the session's tabs.
+    stopped: watch::Sender<bool>,
     drafts: AtomicU32,
     previews: Mutex<HashMap<String, Visual>>,
     events: mpsc::UnboundedSender<ServerMessage>,
@@ -60,6 +62,10 @@ pub struct Access {
 }
 
 impl Access {
+    pub(crate) fn browser_stop(&self) -> watch::Sender<bool> {
+        self.grant.stopped.clone()
+    }
+
     pub(crate) fn bind(&self, session: agent_tools::Session) {
         self.grant
             .session
@@ -83,6 +89,7 @@ impl Drop for Access {
     fn drop(&mut self) {
         // Requests already holding a grant must stop as well as new lookups.
         self.set_browser(false);
+        self.grant.stopped.send_replace(true);
         self.tools
             .grants
             .lock()
@@ -109,6 +116,7 @@ impl Tools {
             workspace,
             owner: uuid::Uuid::new_v4().to_string(),
             web: watch::Sender::new(browser),
+            stopped: watch::Sender::new(false),
             drafts: AtomicU32::new(0),
             previews: Mutex::default(),
             events,
@@ -379,7 +387,6 @@ async fn call(
     name: &str,
     arguments: Value,
 ) -> Result<Vec<Value>, String> {
-    let owner = Some(grant.owner.clone());
     match name {
         "read_handoff_message" => {
             let HandoffArgs { position, offset } = parse(arguments)?;
@@ -433,10 +440,17 @@ async fn call(
             )])
         }
         "html_preview" => {
-            let visual = read_visual(grant, parse(arguments)?).await?;
-            let id = browser
-                .render(visual.html.clone(), Some(&visual.title), owner)
-                .await?;
+            let visual = guarded(grant, true, read_visual(grant, parse(arguments)?)).await?;
+            let mut stopped = browser_turn(grant)?;
+            let id = create_tab(browser, grant, Some(visual.clone()), &mut stopped).await?;
+            let capture = tokio::select! {
+                biased;
+                _ = stopped.changed() => {
+                    browser.close(&id).await;
+                    return Err(STOPPED.into());
+                },
+                result = browser.screenshot(&id) => result,
+            };
             {
                 let open: Vec<String> = browser.list().tabs.into_iter().map(|t| t.id).collect();
                 let mut previews = grant.previews.lock().expect("lock poisoned");
@@ -444,7 +458,7 @@ async fn call(
                 previews.insert(id.clone(), visual);
             }
             let mut content = vec![json_block(&json!({ "previewId": id }))];
-            match browser.screenshot(&id).await {
+            match capture {
                 Ok(png) => content.push(image_block(png)),
                 Err(_) => content.push(text_block(
                     "Capture unavailable. The preview can still be published.",
@@ -486,17 +500,17 @@ async fn call(
             )])
         }
         "preview_open" => {
+            let mut stopped = browser_turn(grant)?;
             let mut allowed = grant.web.subscribe();
             require_web(grant)?;
             let url = arguments["url"]
                 .as_str()
                 .and_then(web_url)
                 .ok_or("Use a full HTTP(S) URL")?;
-            // Tab creation may wait for Chromium or Electron. Finish creating the
-            // blank tab so we can close it if the original grant expired meanwhile.
-            let id = browser.open(None, owner).await?;
+            let id = create_tab(browser, grant, None, &mut stopped).await?;
             let result = tokio::select! {
                 biased;
+                _=stopped.changed()=>Err(STOPPED.into()),
                 _=allowed.changed()=>Err("Browser control was turned off.".into()),
                 result=browser.navigate(&id,&url)=>result,
             };
@@ -557,20 +571,62 @@ async fn call(
     }
 }
 
-/// Runs work on a web tab until it finishes or the user turns browser control off.
+const STOPPED: &str = "The user stopped this turn.";
+
+// Chromium can create the tab after Stop. Return to the adapter immediately,
+// but keep the pending creation alive long enough to close that specific tab.
+async fn create_tab(
+    browser: &Browser,
+    grant: &Grant,
+    visual: Option<Visual>,
+    stopped: &mut watch::Receiver<bool>,
+) -> Result<String, String> {
+    let engine = browser.clone();
+    let owner = Some(grant.owner.clone());
+    let mut creating = Box::pin(async move {
+        match visual {
+            Some(page) => engine.render(page.html, Some(&page.title), owner).await,
+            None => engine.open(None, owner).await,
+        }
+    });
+    tokio::select! {
+        biased;
+        _ = stopped.changed() => {
+            let browser = browser.clone();
+            tokio::spawn(async move {
+                if let Ok(id) = creating.await {
+                    browser.close(&id).await;
+                }
+            });
+            Err(STOPPED.into())
+        }
+        result = &mut creating => result,
+    }
+}
+
+fn browser_turn(grant: &Grant) -> Result<watch::Receiver<bool>, String> {
+    let stopped = grant.stopped.subscribe();
+    if *stopped.borrow() {
+        return Err(STOPPED.into());
+    }
+    Ok(stopped)
+}
+
+/// Stop applies to offline previews too. Changing web access only affects web tabs.
 async fn guarded<T>(
     grant: &Grant,
     preview: bool,
     work: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
-    if preview {
-        return work.await;
-    }
+    let mut stopped = browser_turn(grant)?;
     let mut allowed = grant.web.subscribe();
-    require_web(grant)?;
+    if !preview {
+        require_web(grant)?;
+    }
     tokio::select! {
         biased;
-        _ = allowed.changed() => Err("Browser control was turned off.".into()),
+        _ = stopped.changed() => Err(STOPPED.into()),
+        _ = allowed.changed(), if !preview => Err("Browser control was turned off.".into()),
         result = work => result,
     }
 }
@@ -643,6 +699,67 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn stop_does_not_wait_for_the_browser_to_finish_creating_a_tab() {
+        let tools = Arc::new(Tools::default());
+        let (access, _) = tools.grant(PathBuf::new(), true);
+        let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
+        let (cdp, _, mut outgoing) = browser.attach_desktop().await.unwrap();
+        let mut open = std::pin::pin!(call(
+            &browser,
+            &access.grant,
+            "preview_open",
+            json!({"url":"https://example.org"})
+        ));
+        assert!(futures_util::poll!(&mut open).is_pending());
+        let create: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
+        access.browser_stop().send_replace(true);
+        assert!(matches!(
+            futures_util::poll!(&mut open),
+            std::task::Poll::Ready(Err(error)) if error == STOPPED
+        ));
+        cdp.receive(&json!({"id":create["id"],"result":{}}).to_string());
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let command: Value = serde_json::from_str(&outgoing.recv().await.unwrap()).unwrap();
+                if command["method"] == "Tuki.closeTab" {
+                    assert_eq!(command["params"]["tabId"], create["params"]["tabId"]);
+                    break;
+                }
+                assert_eq!(command["method"], "Page.enable");
+            }
+        })
+        .await
+        .unwrap();
+        assert!(browser.list().tabs.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stop_interrupts_a_pending_offline_preview_capture() {
+        let tools = Arc::new(Tools::default());
+        let (access, _) = tools.grant(PathBuf::new(), false);
+        let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
+        let (cdp, _, mut outgoing) = browser.attach_desktop().await.unwrap();
+        let mut preview = std::pin::pin!(call(
+            &browser,
+            &access.grant,
+            "html_preview",
+            json!({"html":"<p>Sample</p>"})
+        ));
+        for method in ["Tuki.createTab", "Page.enable", "Page.getLayoutMetrics"] {
+            assert!(futures_util::poll!(&mut preview).is_pending());
+            let message: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
+            assert_eq!(message["method"], method);
+            if method != "Page.getLayoutMetrics" {
+                cdp.receive(&json!({"id":message["id"],"result":{}}).to_string());
+            }
+        }
+        access.browser_stop().send_replace(true);
+        assert_eq!(preview.await.unwrap_err(), STOPPED);
+        assert!(browser.list().tabs.is_empty());
+        assert!(access.grant.previews.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn revocation_during_tab_creation_closes_the_tab_without_navigating() {
         let tools = Arc::new(Tools::default());
         let (access, _) = tools.grant(PathBuf::new(), true);
@@ -677,6 +794,35 @@ mod tests {
             }
         }
         assert!(closed);
+    }
+
+    #[tokio::test]
+    async fn stopping_one_turn_interrupts_its_previews_and_keeps_web_permissions() {
+        let tools = Arc::new(Tools::default());
+        let (access, _) = tools.grant(PathBuf::new(), true);
+        let (other, _) = tools.grant(PathBuf::new(), true);
+        let stop = access.browser_stop();
+        let mut pending =
+            std::pin::pin!(guarded::<()>(&access.grant, true, std::future::pending()));
+        assert!(futures_util::poll!(&mut pending).is_pending());
+        stop.send_replace(true);
+        assert_eq!(
+            guarded(&access.grant, false, async { Ok(()) })
+                .await
+                .unwrap_err(),
+            STOPPED
+        );
+        guarded(&other.grant, false, async { Ok(()) })
+            .await
+            .unwrap();
+        stop.send_replace(false);
+        assert!(matches!(
+            futures_util::poll!(&mut pending),
+            std::task::Poll::Ready(Err(error)) if error == STOPPED
+        ));
+        guarded(&access.grant, false, async { Ok(()) })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

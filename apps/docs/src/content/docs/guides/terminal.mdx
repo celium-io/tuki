@@ -11,13 +11,20 @@ In a [paired workspace browser](/guides/headless#pair-a-device), **Terminal** is
 
 - **Ctrl+Shift+F** searches output. Use **Enter** or **Shift+Enter** to move between matches.
 - **Ctrl+C** copies selected text. With nothing selected, it can stop the command.
+- **Ctrl+V** pastes from the device you're using. On a Mac, use **Command+V**. Check commands before pasting, as a line break can run them immediately.
 - **Clear terminal** clears the display. **Hide terminal** keeps commands running.
 
 **Kill terminal** ends a shell. After a shell exits, choose **Restart shell** to start again.
 
 <GuideShot src="/images/terminal.png" width={1076} height={456} alt="The search bar above terminal output highlights Check and offers arrows for previous and next matches." />
 
-Each thread remembers its open panel tabs. To return to a running shell from another thread in the same project, open **Terminal** there. Closing or reloading the window ends its terminals. Run long-lived services outside Tuki if they need to survive a reload.
+Each thread remembers its open panel tabs. To return to a running shell from another thread in the same project, open **Terminal** there.
+
+If the connection drops, leave the window open. Tuki keeps ordinary shells for up to 30 seconds and reconnects them in that window. Wait for **Reconnecting to shell…** to disappear before typing. Tuki never resends keystrokes. If the shell expires, choose **Restart shell** to start a new one.
+
+<GuideShot src="/images/terminal-reconnecting.png" width={520} height={210} alt="Reconnecting to shell above the last two lines of terminal output" caption="Keep this window open while Tuki reconnects." />
+
+Closing or reloading the window loses access to those shells. Use **Kill terminal** first to stop a command immediately. Revoking a paired device ends its shells, even while disconnected. Private sign-ins and project actions end when their connection closes.
 
 ## Links and project actions
 

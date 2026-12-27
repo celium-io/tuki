@@ -196,6 +196,7 @@ pub async fn routes(
         changed,
         origin,
         visuals: Mutex::default(),
+        detached_shells: Default::default(),
         phones: phone_endpoint.as_ref().map(|p| p.registry.clone()),
         hosts: if startup.is_some() {
             super::hosts::Hosts::configured()?

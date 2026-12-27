@@ -87,7 +87,7 @@ export function useThreadVisits(
       e.altKey ||
       (e.target instanceof Element &&
         e.target.closest(".tuki-browser,.ws-terminal,[role=dialog],[role=menu]")) ||
-      document.querySelector('[aria-modal="true"],[role=dialog]')
+      document.querySelector('[aria-modal="true"],[role=dialog]:not([aria-modal="false"])')
     )
       return;
     e.preventDefault();

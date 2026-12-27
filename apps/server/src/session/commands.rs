@@ -251,6 +251,9 @@ impl Session {
             )));
         }
         let (cancel, cancelled) = oneshot::channel();
+        if let Some(stop) = &self.browser_stop {
+            stop.send_if_modified(std::mem::take);
+        }
         if self
             .commands
             .try_send(Command::Prompt {
@@ -275,6 +278,9 @@ impl Session {
         if matches!(self.turn, Turn::Running(_))
             && let Turn::Running(signal) = std::mem::replace(&mut self.turn, Turn::Cancelling)
         {
+            if let Some(stop) = &self.browser_stop {
+                stop.send_replace(true);
+            }
             let _ = signal.send(());
             self.updates.clear();
             self.host.cancel();

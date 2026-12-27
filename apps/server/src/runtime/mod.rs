@@ -269,6 +269,7 @@ pub struct Hub {
     changed: watch::Sender<u64>,
     origin: String,
     visuals: Mutex<HashMap<String, String>>,
+    detached_shells: terminal::DetachedShells,
     phones: Option<phones::Registry>,
     // Off unless the server starts with TUKI_LINKED_HOSTS=1.
     hosts: Option<hosts::Hosts>,

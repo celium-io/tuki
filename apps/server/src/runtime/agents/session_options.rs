@@ -292,7 +292,7 @@ impl Hub {
             directories: directories.iter().map(PathBuf::from).collect(),
             reply,
         };
-        let session = Session::start(launch);
+        let session = Session::start(launch, None);
         let result = tokio::time::timeout(Duration::from_secs(30), response).await;
         session.close().await;
         // Provider errors may contain credentials or adapter output.

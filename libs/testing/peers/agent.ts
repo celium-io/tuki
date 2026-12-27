@@ -75,6 +75,7 @@ let pending, cwd, terminalId, instructions, stopGate;
 let currentModel = "demo";
 let modelTrace: string | undefined;
 let credentialCommand;
+let interruptedTab: string | undefined;
 const visual = `<!doctype html><body style="background:#091021;color:white;font:17px system-ui;padding:32px">
   <h1>Build report</h1><button onclick="this.textContent='Selected'">Inspect</button>
   <p id="result"></p><script>
@@ -781,6 +782,57 @@ for await (const line of createInterface({ input: process.stdin })) {
         },
       });
       continue;
+    } else if (text.startsWith("wait on page ")) {
+      const opened = await tools.callTool({
+        name: "preview_open",
+        arguments: { url: text.slice("wait on page ".length) },
+      });
+      const { id: tabId } = JSON.parse(toolText(opened));
+      const snapshot = await tools.callTool({
+        name: "preview_snapshot",
+        arguments: { tabId },
+      });
+      assert.equal(snapshot.isError, undefined);
+      const waiting = tools.callTool({
+        name: "preview_action",
+        arguments: {
+          tabId,
+          action: "wait",
+          text: "Absent marker",
+          timeoutMs: 25000,
+        },
+      });
+      // This adapter reads session/cancel only after its browser request returns.
+      await delay(300);
+      say("Waiting for the page");
+      const result = await waiting;
+      if (result.isError && toolText(result).includes("stopped")) interruptedTab = tabId;
+      pending = id;
+      continue;
+    } else if (text === "check interrupted page") {
+      const result = await tools.callTool({
+        name: "preview_status",
+        arguments: {},
+      });
+      const { enabled, tabs } = JSON.parse(toolText(result));
+      say(
+        enabled && tabs.some((tab: { id: string }) => tab.id === interruptedTab)
+          ? "Same session and page"
+          : "Lost browser access",
+      );
+    } else if (text.startsWith("linked visual ")) {
+      const href = text.slice("linked visual ".length);
+      const result = await tools.callTool({
+        name: "html_render",
+        arguments: {
+          title: "Trail preview",
+          html: `<input aria-label="Note"><a href="#map">Map</a><span id="map"></span>
+          <a href="${href}"><b>Trail</b></a><a href="file:///tmp/report">Local file</a>
+          <script>parent.postMessage({type:"visualLink",url:"${href}auto"},"*")</script>`,
+        },
+      });
+      if (result.isError) throw new Error(toolText(result));
+      say("Map published");
     } else if (text === "visual") {
       const result = await tools.callTool({
         name: "html_preview",
@@ -814,8 +866,9 @@ for await (const line of createInterface({ input: process.stdin })) {
             call("preview_action", { tabId, action, ...args });
           try {
             await act("dialog", { accept: true, message: "Continue?" });
-            const reply = await act("evaluate", { expression: "confirm('Continue?')" });
-            if (reply.result !== true) throw new Error("The browser ignored the dialog reply.");
+            const confirmation = await act("evaluate", { expression: "confirm('Continue?')" });
+            if (confirmation.result !== true)
+              throw new Error("The browser ignored the dialog reply.");
             await act("fill", { ref: input.ref, value: "Edite" });
             await act("press", { ref: input.ref, key: "d" });
             await act("hover", { ref: button.ref });
@@ -823,6 +876,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             const after = await call("preview_snapshot", { tabId });
             if (after.text !== "Edited") throw new Error("Unexpected page: " + after.text);
             await act("wait", { text: "Edited" });
+            await act("resize", { width: 390, height: 844 });
             say("Prior tabs " + status.tabs.length + ". Result " + after.text);
           } catch (error) {
             assert.ok(error instanceof Error);

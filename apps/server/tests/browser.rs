@@ -291,6 +291,7 @@ async fn agents_preview_and_drive_their_own_tabs() {
                     replies.push(id);
                 }
                 BrowserEvent::Comparison { .. } => panic!("unsolicited comparison"),
+                BrowserEvent::Picker { .. } => panic!("unsolicited page picker"),
                 BrowserEvent::State { state } => {
                     if let Some(found) = state
                         .tabs
@@ -377,6 +378,37 @@ async fn agents_preview_and_drive_their_own_tabs() {
         }
     }
 
+    // After unwatch, late input must not reach a guest whose native file
+    // chooser can now be active. The final watch orders the replies.
+    for (id, command) in [
+        json!({"type":"watch","id":null}),
+        json!({"type":"mouse","id":tab,"action":"down","button":"left","buttons":1,"clickCount":1,"modifiers":0,"x":15,"y":15,"deltaX":0,"deltaY":0}),
+        json!({"type":"key","id":tab,"action":"down","key":"Enter","code":"Enter","keyCode":13,"modifiers":0}),
+        json!({"type":"insertText","id":tab,"text":"late paste"}),
+        json!({"type":"watch","id":tab}),
+    ].into_iter().enumerate() {
+        let message = json!({"id": 30 + id, "command":command}).to_string();
+        viewer.send(Message::text(message)).await.unwrap();
+    }
+    let mut rejected = vec![];
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Text(text) = viewer.next().await.unwrap().unwrap()
+                && let BrowserEvent::Reply { id, error, .. } = serde_json::from_str(&text).unwrap()
+            {
+                if error.is_some() {
+                    rejected.push(id);
+                }
+                if id == 34 {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(rejected, [31, 32, 33]);
+
     check_automation(&fixture, &agent, &other, &tab, &preview_id).await;
 
     // Closing through the tools removes the tab for every client.
@@ -401,6 +433,69 @@ async fn agents_preview_and_drive_their_own_tabs() {
         state.tabs.iter().all(|t| t.id != tab)
     })
     .await;
+
+    // A viewer-approved close must discard the last agent web context just
+    // like a tool close. The next tab must not inherit the previous storage.
+    let open = async || {
+        let result = parse(
+            &fixture
+                .call(token, "preview_open", json!({ "url": fixture.page }))
+                .await,
+        );
+        result["id"].as_str().unwrap().to_owned()
+    };
+    let temporary = open().await;
+    assert_eq!(
+        fixture
+            .action(
+                token,
+                &temporary,
+                json!({
+                    "action":"evaluate","expression":"localStorage.marker = 'old'"
+                })
+            )
+            .await,
+        "old"
+    );
+    let close = json!({"id":55, "command":{"type":"close","id":temporary}});
+    // The viewer may still have screencast frames buffered from the first tab.
+    // Read through them and require both the close reply and the resulting state.
+    viewer.send(Message::text(close.to_string())).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (mut observed, mut acknowledged, mut removed) = (false, false, false);
+        while !acknowledged || !removed {
+            let Message::Text(text) = viewer.next().await.unwrap().unwrap() else {
+                continue;
+            };
+            match serde_json::from_str::<BrowserEvent>(&text).unwrap() {
+                BrowserEvent::Reply { id: 55, error, .. } => {
+                    assert_eq!(error, None, "close failed");
+                    acknowledged = true;
+                }
+                BrowserEvent::State { state } => {
+                    let open = state.tabs.iter().any(|t| t.id == temporary);
+                    observed |= open;
+                    removed = observed && !open;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("viewer did not observe the close");
+    let fresh = open().await;
+    assert_eq!(
+        fixture
+            .action(
+                token,
+                &fresh,
+                json!({
+                    "action":"evaluate","expression":"localStorage.getItem('marker')"
+                })
+            )
+            .await,
+        Value::Null
+    );
 
     // Closing Electron can deliver stdin EOF just before its viewer disconnects.
     // Dropping the last watch must not launch a replacement Chromium.
@@ -483,7 +578,48 @@ async fn check_automation(
         eval("document.querySelector('[data-answer]').dataset.answer").await,
         "done"
     );
-    act(json!({"action":"click","ref":control(&first,"Question")})).await;
+    // The agent's match is single-use. A second identical question now waits
+    // for a viewer, even while the agent's click is in flight.
+    let url = format!("ws://{}/browser?token={TOKEN}", f.addr);
+    let (mut viewer, _) = tokio_tungstenite::connect_async(url).await.expect("viewer");
+    let cancel = async {
+        while let Some(Ok(Message::Text(text))) = viewer.next().await {
+            let event: Value = serde_json::from_str(&text).unwrap();
+            if event["id"] == 42 {
+                assert_eq!(event["type"], "reply");
+                assert!(event["error"].is_null());
+                return;
+            }
+            let Some(tabs) = event["state"]["tabs"].as_array() else {
+                continue;
+            };
+            let Some(dialog) = tabs
+                .iter()
+                .find(|t| t["id"] == tab)
+                .and_then(|t| t.get("dialog"))
+            else {
+                continue;
+            };
+            assert_eq!(dialog["kind"], "prompt");
+            assert_eq!(dialog["message"], "Continue?");
+            let request = json!({"id":42, "command":{
+                "type":"answerDialog","id":tab,"dialogId":dialog["id"],"accept":false,"promptText":""
+            }});
+            viewer
+                .send(Message::text(request.to_string()))
+                .await
+                .unwrap();
+        }
+        panic!("The viewer disconnected before the website received its reply");
+    };
+    tokio::join!(
+        act(json!({"action":"click","ref":control(&first,"Question")})),
+        async {
+            tokio::time::timeout(Duration::from_secs(10), cancel)
+                .await
+                .unwrap()
+        }
+    );
     assert_eq!(
         eval("document.querySelector('[data-answer]').dataset.answer").await,
         "null"

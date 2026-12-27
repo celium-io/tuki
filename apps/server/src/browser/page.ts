@@ -1,6 +1,9 @@
 // Runs in an isolated world of the inspected page. The page's own scripts can't see
 // these variables, and replacing a snapshot invalidates every earlier control ref.
 type PageAction =
+  | { type: "selection" }
+  | { type: "picker"; picker: string; x?: number; y?: number }
+  | { type: "choose"; picker: string; value: string }
   | { type: "contains"; text: string }
   | { type: "snapshot"; prefix: string }
   | { type: "find"; text: string; forward?: boolean | null }
@@ -13,11 +16,135 @@ type PageAction =
 
 (action: PageAction) => {
   const world = window as Window & {
+    tukiPicker?: {
+      id: string;
+      element: HTMLSelectElement | HTMLInputElement;
+      snapshot: string;
+      options?: { element: HTMLOptionElement; value: string; label: string }[];
+    };
     tukiControls?: Map<string, HTMLElement>;
     tukiFindStyle?: CSSStyleSheet;
     tukiFind?: { text: string; ranges: Range[]; index: number };
   };
   const blocked = ':disabled, [aria-disabled="true"], input[type="password"]';
+  if (action.type === "selection") {
+    const field = document.activeElement;
+    if (
+      field instanceof HTMLInputElement ||
+      field instanceof HTMLTextAreaElement
+    ) {
+      if (
+        field.type === "password" ||
+        field.selectionStart === null ||
+        field.selectionEnd === null
+      )
+        return "";
+      return field.value
+        .slice(field.selectionStart, field.selectionEnd)
+        .slice(0, 65536);
+    }
+    return String(getSelection() ?? "").slice(0, 65536);
+  }
+
+  function describe(field: HTMLSelectElement | HTMLInputElement) {
+    if (
+      !field.isConnected ||
+      field.matches(blocked) ||
+      !field.checkVisibility({ visibilityProperty: true })
+    )
+      return;
+    if (field instanceof HTMLSelectElement) {
+      if (field.multiple || field.size > 1 || field.options.length > 2000)
+        return;
+      return {
+        kind: "select",
+        selected: field.selectedIndex,
+        options: Array.from(field.options, (o) => ({
+          label: o.label.slice(0, 256),
+          disabled: o.matches(":disabled"),
+        })),
+      };
+    }
+    if (field.readOnly) return;
+    if (field.type === "date")
+      return {
+        kind: "date",
+        value: field.value,
+        min: field.min.slice(0, 32),
+        max: field.max.slice(0, 32),
+        step: field.step.slice(0, 32),
+      };
+    if (field.type === "color") return { kind: "color", value: field.value };
+    return;
+  }
+  if (action.type === "picker") {
+    const hit =
+      action.x === undefined || action.y === undefined
+        ? document.activeElement
+        : document.elementFromPoint(action.x, action.y);
+    const field = hit?.closest("label")?.control ?? hit;
+    if (!(
+      field instanceof HTMLSelectElement || field instanceof HTMLInputElement
+    ))
+      return null;
+    const control = describe(field);
+    if (!control) return null;
+    field.focus({ preventScroll: true });
+    world.tukiPicker = {
+      id: action.picker,
+      element: field,
+      snapshot: JSON.stringify(control),
+      // Keep option identity and unabridged content private to this world.
+      options:
+        field instanceof HTMLSelectElement
+          ? Array.from(field.options, (element) => ({
+              element,
+              value: element.value,
+              label: element.label,
+            }))
+          : undefined,
+    };
+    return control;
+  }
+  if (action.type === "choose") {
+    const picker = world.tukiPicker;
+    if (
+      !picker ||
+      picker.id !== action.picker ||
+      picker.options?.some(
+        ({ element, value, label }, index) =>
+          element.index !== index ||
+          !element.isConnected ||
+          element.value !== value ||
+          element.label !== label ||
+          !(picker.element instanceof HTMLSelectElement) ||
+          picker.element.options[index] !== element,
+      ) ||
+      picker.snapshot !== JSON.stringify(describe(picker.element))
+    )
+      throw Error("The page control changed. Choose again.");
+    delete world.tukiPicker;
+    const field = picker.element;
+    if (field instanceof HTMLSelectElement) {
+      const index = Number(action.value);
+      const option = field.options[index];
+      if (!option || option.matches(":disabled"))
+        throw Error("Choose an available option.");
+      field.selectedIndex = index;
+    } else {
+      if (field.type !== "date" && field.type !== "color")
+        throw Error("Choose a date or color.");
+      const previous = field.value;
+      field.value = action.value;
+      if (field.value !== action.value || !field.validity.valid) {
+        field.value = previous;
+        throw Error("Choose a valid value.");
+      }
+    }
+    field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    return null;
+  }
   if (action.type === "contains")
     return (document.body?.innerText ?? "").includes(action.text);
   if (action.type === "snapshot") {

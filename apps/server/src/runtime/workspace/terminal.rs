@@ -1,9 +1,11 @@
 use crate::runtime::{
-    Arc, Duration, HashMap, Hub, PathBuf, Result, Value, Viewer, json, mpsc, string, uuid,
+    Arc, Duration, HashMap, Hub, PathBuf, Result, Value, Viewer, ViewerRole, json, mpsc, phones,
+    string, uuid,
 };
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
 use std::path::Path;
+use tokio::{sync::watch, time::Instant};
 use tuki_protocol::{TerminalCommand, TerminalEvent};
 
 #[derive(serde::Serialize)]
@@ -22,6 +24,117 @@ pub(in crate::runtime) struct Terminal {
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     pub generation: String,
+    shell: Option<Shell>,
+}
+
+// Only ordinary shells have a replaceable output destination. Account logins
+// and project actions always end with the original connection.
+struct Shell {
+    key: String,
+    root: String,
+    output: watch::Sender<mpsc::Sender<Frame>>,
+}
+
+#[derive(PartialEq)]
+enum Authority {
+    Owner,
+    Local,
+    Device(String),
+}
+
+impl ViewerRole {
+    fn shell_authority(&self) -> Authority {
+        match self {
+            Self::Owner => Authority::Owner,
+            Self::Local => Authority::Local,
+            Self::Phone(grant) => Authority::Device(grant.access().id),
+        }
+    }
+}
+
+pub(in crate::runtime) struct DetachedShell {
+    id: String,
+    terminal: Terminal,
+    authority: Authority,
+    deadline: Instant,
+}
+
+pub(in crate::runtime) type DetachedShells = std::sync::Mutex<HashMap<String, DetachedShell>>;
+
+const GRACE: Duration = Duration::from_secs(30);
+const EXPIRED: &str = "Shell expired. Choose Restart shell to start again.";
+
+impl Viewer {
+    pub(in crate::runtime) fn detach_shells(&mut self, hub: &Arc<Hub>) {
+        if *hub.app.shutdown.borrow() || self.check_connected().is_err() {
+            self.terminals.clear();
+            return;
+        }
+        let deadline = Instant::now() + GRACE;
+        for (id, terminal) in self.terminals.drain() {
+            let Some(shell) = &terminal.shell else {
+                continue;
+            };
+            let key = shell.key.clone();
+            {
+                let mut shells = hub.detached_shells.lock().unwrap();
+                if shells.len() >= 128 {
+                    continue;
+                }
+                shells.insert(
+                    key.clone(),
+                    DetachedShell {
+                        id,
+                        terminal,
+                        deadline,
+                        authority: self.role.shell_authority(),
+                    },
+                );
+            }
+            let mut grant = self.role.phone().cloned();
+            let hub = Arc::downgrade(hub);
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(deadline) => (),
+                    _ = phones::revoked(&mut grant) => (),
+                }
+                if let Some(hub) = hub.upgrade() {
+                    // An earlier disconnect must not reap a later one.
+                    let expired = {
+                        let mut shells = hub.detached_shells.lock().unwrap();
+                        if shells.get(&key).is_some_and(|s| s.deadline == deadline) {
+                            shells.remove(&key)
+                        } else {
+                            None
+                        }
+                    };
+                    drop(expired);
+                }
+            });
+        }
+    }
+}
+
+// Keep the existing bounded PTY pipe while offline. An undelivered frame
+// waits for the new destination or for the shell to be dropped.
+async fn deliver(
+    output: &mpsc::Sender<Frame>,
+    route: &mut Option<watch::Receiver<mpsc::Sender<Frame>>>,
+    mut frame: Frame,
+) -> bool {
+    let Some(route) = route else {
+        return output.send(frame).await.is_ok();
+    };
+    loop {
+        let destination = route.borrow_and_update().clone();
+        match destination.send(frame).await {
+            Ok(()) => return true,
+            Err(error) => frame = error.0,
+        }
+        if route.changed().await.is_err() {
+            return false;
+        }
+    }
 }
 impl Drop for Terminal {
     fn drop(&mut self) {
@@ -193,6 +306,7 @@ fn start(
             writer,
             killer,
             generation: uuid(),
+            shell: None,
         },
         output,
         exit,
@@ -329,6 +443,7 @@ impl Viewer {
         preview: Option<String>,
     ) {
         let generation = run.terminal.generation.clone();
+        let mut route = run.terminal.shell.as_ref().map(|s| s.output.subscribe());
         self.terminals.insert(id.clone(), run.terminal);
         let tx = self.output.clone();
         tokio::spawn(async move {
@@ -357,29 +472,68 @@ impl Viewer {
                         }
                     }
                 };
-                if tx.send(frame(event)).await.is_err() {
+                if !deliver(&tx, &mut route, frame(event)).await {
                     return;
                 }
             }
-            let _ = tx
-                .send(frame(TerminalEvent::Exit {
+            deliver(
+                &tx,
+                &mut route,
+                frame(TerminalEvent::Exit {
                     exit_code: run.exit.await.unwrap_or(-1),
                     error: None,
-                }))
-                .await;
+                }),
+            )
+            .await;
         });
     }
-    pub(in crate::runtime) fn terminal(
+    pub(in crate::runtime) async fn terminal(
         &mut self,
+        hub: &Hub,
         cmd: TerminalCommand,
         owner: Option<String>,
-    ) -> Result<()> {
+    ) -> Result<Value> {
         use TerminalCommand::*;
         let id = match &cmd {
-            Open { id, .. } | Resize { id, .. } | Write { id, .. } | Close { id } => id,
+            Open { id, .. }
+            | Resume { id, .. }
+            | Resize { id, .. }
+            | Write { id, .. }
+            | Close { id } => id,
         };
         uuid::Uuid::parse_str(id).map_err(|_| "Invalid terminal id")?;
         match cmd {
+            Resume {
+                id,
+                key,
+                cols,
+                rows,
+            } => {
+                let dimensions = size(cols, rows)?;
+                self.check_terminal(&id)?;
+                let detached = {
+                    let mut shells = hub.detached_shells.lock().unwrap();
+                    let Some(shell) = shells.get(&key) else {
+                        return Err(EXPIRED.into());
+                    };
+                    if shell.id != id
+                        || shell.authority != self.role.shell_authority()
+                        || shell.deadline <= Instant::now()
+                    {
+                        return Err(EXPIRED.into());
+                    }
+                    shells.remove(&key).expect("checked detached terminal")
+                };
+                let terminal = detached.terminal;
+                let shell = terminal.shell.as_ref().ok_or(EXPIRED)?;
+                hub.data.lock().await.check(&shell.root)?;
+                self.check_connected()?;
+                if let Some(master) = terminal.master.lock().unwrap().as_ref() {
+                    master.resize(dimensions)?;
+                }
+                shell.output.send_replace(self.output.clone());
+                self.terminals.insert(id, terminal);
+            }
             Open {
                 id,
                 root,
@@ -414,6 +568,7 @@ impl Viewer {
                     )
                 };
                 let owner = owner.filter(|_| login.is_none());
+                let ordinary = login.is_none();
                 let mut run = start(
                     Path::new(&root).into(),
                     program,
@@ -422,7 +577,20 @@ impl Viewer {
                     None,
                 )?;
                 run.terminal.thread = owner;
+                let receipt = if ordinary {
+                    let key = uuid();
+                    run.terminal.shell = Some(Shell {
+                        key: key.clone(),
+                        root,
+                        output: watch::channel(self.output.clone()).0,
+                    });
+                    // Sent only to the opener, never in terminal frames or snapshots.
+                    Value::String(key)
+                } else {
+                    Value::Null
+                };
                 self.attach_terminal(id, run, None);
+                return Ok(receipt);
             }
             Close { id } => {
                 self.pending_actions.remove(&id);
@@ -448,7 +616,7 @@ impl Viewer {
                 }
             }
         }
-        Ok(())
+        Ok(Value::Null)
     }
 }
 // A login can pause for a form or URL. Only the initiating viewer may answer.

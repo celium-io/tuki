@@ -15,6 +15,7 @@ import {
   Globe,
   LoaderCircle,
   Monitor,
+  MessageSquare,
   PanelRightClose,
   Plus,
   RotateCw,
@@ -27,11 +28,15 @@ import {
 import {
   addressUrl,
   browserShortcut,
+  workspaceShortcut,
   type BrowserShortcut,
   type BrowserState,
   type BrowserTab,
 } from "../platform/browser";
-import { browser, type Frame } from "./client";
+import { PageDialog } from "./PageDialog";
+import { PagePicker } from "./PagePicker";
+import { openWebLink } from "../WebLink";
+import { browser, type Picker, type Frame } from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
@@ -62,7 +67,6 @@ function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
 
 function NativePage({
   id,
-  phone,
   onError,
 }: {
   id: string;
@@ -88,7 +92,7 @@ function NativePage({
       window.removeEventListener("resize", measure);
       void localHost.platform.browser.layout?.(id, null).catch(onError);
     };
-  }, [id, phone, onError]);
+  }, [id, onError]);
   return <div className="bp-frame" ref={slot} />;
 }
 
@@ -110,10 +114,12 @@ const BUTTONS = ["left", "middle", "right"] as const;
 
 /** Shows a tab running elsewhere as a stream of frames, and sends input back. */
 function StreamPage({
+  locked,
   id,
   phone,
   onError,
 }: {
+  locked: boolean;
   id: string;
   phone: boolean;
   onError: (error: unknown) => void;
@@ -124,6 +130,7 @@ function StreamPage({
 
   useLayoutEffect(() => {
     const element = canvas.current!;
+    if (locked) return;
     let sized = "";
     function measure() {
       const { width, height } = element.getBoundingClientRect();
@@ -147,7 +154,7 @@ function StreamPage({
     observer.observe(element);
     measure();
     return () => observer.disconnect();
-  }, [id, phone, onError]);
+  }, [id, phone, onError, locked]);
 
   // Restarting a watch requests a first frame under the screenshot lock.
   // A width change only needs the viewport command above.
@@ -195,7 +202,16 @@ function StreamPage({
         id,
         action,
         ...point(event),
-        button: action === "move" ? "none" : (BUTTONS[event.button] ?? "none"),
+        button:
+          action === "move"
+            ? event.buttons & 1
+              ? "left"
+              : event.buttons & 2
+                ? "right"
+                : event.buttons & 4
+                  ? "middle"
+                  : "none"
+            : (BUTTONS[event.button] ?? "none"),
         buttons: event.buttons,
         clickCount: count,
         modifiers: modifiers(event),
@@ -203,16 +219,38 @@ function StreamPage({
         deltaY: 0,
       });
     }
-    let moved: PointerEvent | undefined;
-    const onDown = (event: PointerEvent) => {
+    let moved: MouseEvent | undefined;
+    let held: MouseEvent | undefined;
+    function flush() {
+      if (moved) mouse(moved, "move");
+      moved = undefined;
+    }
+    const capture = (event: PointerEvent) => element.setPointerCapture(event.pointerId);
+    // Compatibility mouse events carry the platform click count. Pointer events do not.
+    const onDown = (event: MouseEvent) => {
+      flush();
       element.focus();
-      element.setPointerCapture(event.pointerId);
+      held = event;
       mouse(event, "down", event.detail || 1);
       event.preventDefault();
     };
-    const onUp = (event: PointerEvent) => mouse(event, "up", event.detail || 1);
-    const onMove = (event: PointerEvent) => {
-      if (!moved) requestAnimationFrame(() => moved && (mouse(moved, "move"), (moved = undefined)));
+    const onUp = (event: MouseEvent) => {
+      flush();
+      held = undefined;
+      mouse(event, "up", event.detail || 1);
+    };
+    const cancel = (event: PointerEvent) => {
+      if (held)
+        onUp(
+          new MouseEvent("mouseup", {
+            button: held.button,
+            clientX: event.clientX,
+            clientY: event.clientY,
+          }),
+        );
+    };
+    const onMove = (event: MouseEvent) => {
+      if (!moved) requestAnimationFrame(flush);
       moved = event;
     };
     const onWheel = (event: WheelEvent) => {
@@ -240,6 +278,29 @@ function StreamPage({
         event.shiftKey,
       );
       // Panel shortcuts bubble up. Paste arrives as its own event.
+      if (
+        workspaceShortcut(event.code, event.ctrlKey || event.metaKey, event.altKey, event.shiftKey)
+      )
+        return;
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.code === "KeyC" &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.type === "keydown" && !event.repeat) {
+          void browser
+            .request({ type: "selection", id })
+            .then((text) => {
+              if (text && element.isConnected && document.activeElement === element)
+                return navigator.clipboard.writeText(text);
+            })
+            .catch(onError);
+        }
+        return;
+      }
       if (shortcut || ((event.ctrlKey || event.metaKey) && event.code === "KeyV")) return;
       event.preventDefault();
       event.stopPropagation();
@@ -272,9 +333,11 @@ function StreamPage({
     };
     const block = (event: Event) => event.preventDefault();
     const listeners: [string, EventListener][] = [
-      ["pointerdown", onDown as EventListener],
-      ["pointerup", onUp as EventListener],
-      ["pointermove", onMove as EventListener],
+      ["pointerdown", capture as EventListener],
+      ["mousedown", onDown as EventListener],
+      ["mouseup", onUp as EventListener],
+      ["mousemove", onMove as EventListener],
+      ["pointercancel", cancel as EventListener],
       ["wheel", onWheel as EventListener],
       ["keydown", onKey as EventListener],
       ["keyup", onKey as EventListener],
@@ -285,10 +348,11 @@ function StreamPage({
     for (const [type, listener] of listeners)
       element.addEventListener(type, listener, { passive: false });
     return () => {
+      moved = undefined;
       stop();
       for (const [type, listener] of listeners) element.removeEventListener(type, listener);
     };
-  }, [id]);
+  }, [id, onError]);
 
   return (
     <div className="bp-frame bp-stream">
@@ -305,6 +369,7 @@ function Page({
   id: string;
   phone: boolean;
   native: boolean;
+  locked: boolean;
   onError: (error: unknown) => void;
 }) {
   return native ? <NativePage {...props} /> : <StreamPage key={props.id} {...props} />;
@@ -330,7 +395,7 @@ function Address({
           input.reportValidity();
           return;
         }
-        input.blur();
+        input.closest<HTMLElement>(".tuki-browser")?.focus();
         navigate(url, () => setDraft(undefined));
       }}
     >
@@ -558,6 +623,8 @@ export function BrowserPanel({
     else next.set(id, text);
     writeSources(next.size ? next : undefined);
   }
+  const [picker, setPicker] = useState<Picker>();
+  const [dismissed, setDismissed] = useState<string>();
   const [phone, setPhone] = useState(false);
   const [finding, setFinding] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -582,6 +649,10 @@ export function BrowserPanel({
   const baseline = before?.id === activeId ? before : undefined;
   const reviewing = !!baseline && !!after;
   const native = state?.host === "desktop" && !!localHost.platform?.browser.layout;
+  const locked = !native && !!tab?.desktopVisible;
+  const transfer = tab?.blockedTransfer;
+  useEffect(() => browser.onPicker(setPicker), []);
+  useEffect(() => setPicker(undefined), [activeId, tab?.url, tab?.loading]);
   const comparisonLabel = working
     ? "Capturing…"
     : baseline
@@ -713,7 +784,8 @@ export function BrowserPanel({
     } else if (tab && (action === "previous" || action === "next")) {
       const index = tabs.indexOf(tab);
       const next = tabs[(index + (action === "next" ? 1 : -1) + tabs.length) % tabs.length]!;
-      void browser.action("activate", next.id).catch(report);
+      browser.select(next.id);
+      panel.current?.focus();
     } else if (tab && action !== "next" && action !== "previous") {
       void browser.action(action, tab.id).catch(report);
     }
@@ -753,6 +825,7 @@ export function BrowserPanel({
   return (
     <section
       className="tuki-browser"
+      tabIndex={-1}
       ref={panel}
       aria-label="Browser"
       onKeyDown={(event) => {
@@ -784,12 +857,21 @@ export function BrowserPanel({
               <div className="bp-tab" key={t.id} data-active={t.id === activeId}>
                 <button
                   className="bp-select"
+                  data-agent={t.agentOwned}
+                  aria-description={t.agentOwned ? "Agent tab" : undefined}
                   aria-current={t.id === activeId ? "page" : undefined}
                   title={t.title}
-                  onClick={() => void browser.action("activate", t.id).catch(report)}
+                  onClick={() => browser.select(t.id)}
                 >
-                  <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
+                  {t.agentOwned && t.id !== activeId ? (
+                    <AgentIcon />
+                  ) : (
+                    <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
+                  )}
                   <span dir="auto">{t.title || t.url}</span>
+                  {t.dialog && t.id !== activeId && (
+                    <MessageSquare size={14} aria-label="Website message" />
+                  )}
                 </button>
                 <Tool label={`Close ${t.title}`} icon={X} onClick={() => closeTab(t.id)} />
               </div>
@@ -918,13 +1000,22 @@ export function BrowserPanel({
           <Tool
             label={phone ? "Use full width" : "Use phone width"}
             icon={phone ? Monitor : Smartphone}
-            pressed={phone}
+            disabled={locked}
+            pressed={phone && !locked}
             onClick={() => setPhone(!phone)}
           />
         </div>
       )}
       {!reviewing && finding && tab && !editing && !tab.error && (
-        <FindBar key={tab.id} tab={tab} onClose={() => setFinding(false)} onError={report} />
+        <FindBar
+          key={tab.id}
+          tab={tab}
+          onClose={() => {
+            setFinding(false);
+            panel.current?.focus();
+          }}
+          onError={report}
+        />
       )}
       {error && (
         <div className="bp-error" role="alert">
@@ -932,8 +1023,54 @@ export function BrowserPanel({
           <Tool label="Dismiss" icon={X} onClick={() => setError("")} />
         </div>
       )}
-      <div className="bp-stage" data-phone={phone}>
-        {baseline && after ? (
+      {locked && (
+        <div className="bp-size-note" role="status">
+          Desktop controls the page size while this tab is visible there.
+        </div>
+      )}
+      {transfer && dismissed !== transfer.id && tab && (
+        <div className="bp-error" role="status">
+          <span>
+            {transfer.kind === "upload"
+              ? native
+                ? "Stop streaming this tab in other windows to upload a file here."
+                : "File uploads are unavailable in streamed pages."
+              : "Downloads are blocked in this panel."}
+          </span>
+          {tab.kind === "web" && tab.url && (
+            <button
+              type="button"
+              className="bp-render"
+              onClick={() => openWebLink(localHost, tab.url, true)}
+            >
+              Open in external browser
+            </button>
+          )}
+          <Tool
+            label="Dismiss"
+            icon={X}
+            onClick={() => {
+              setDismissed(transfer.id);
+              setPicker(undefined);
+            }}
+          />
+        </div>
+      )}
+      <div className="bp-stage" data-phone={phone && !locked}>
+        {picker && picker.tab === activeId && !tab?.dialog && (
+          <PagePicker
+            key={picker.picker}
+            event={picker}
+            onClose={() => {
+              setPicker((current) => (current === picker ? undefined : current));
+              panel.current?.querySelector("canvas")?.focus();
+            }}
+            onError={report}
+          />
+        )}
+        {tab?.dialog ? (
+          <PageDialog key={tab.dialog.id} tab={tab} onError={report} />
+        ) : baseline && after ? (
           <Comparison
             before={baseline}
             after={after}
@@ -966,7 +1103,13 @@ export function BrowserPanel({
             </button>
           </div>
         ) : (
-          <Page id={tab!.id} phone={phone} native={native} onError={report} />
+          <Page
+            id={tab!.id}
+            phone={phone && !locked}
+            locked={locked}
+            native={native}
+            onError={report}
+          />
         )}
       </div>
     </section>

@@ -28,32 +28,61 @@ impl Browser {
     /// Waits for the page to settle, then runs the compiled page script with `action` in an isolated world.
     pub(super) async fn run(&self, id: &str, action: Value) -> Result<Value, String> {
         self.ready(id).await?;
-        let (cdp, session) = self.session(id).await?;
-        let expression = format!("({PAGE_SCRIPT})({action})");
-        for _ in 0..2 {
-            let world = self.world(&cdp, &session, id).await?;
-            let result = cdp
-                .call(
-                    Some(&session),
-                    "Runtime.evaluate",
-                    json!({
-                        "expression": expression,
-                        "contextId": world,
-                        "returnByValue": true,
-                        "awaitPromise": true,
-                    }),
-                )
-                .await;
-            let result = match result {
-                Err(error) if error.contains("context") => {
-                    self.update(id, |tab| tab.world = None);
-                    continue;
-                }
-                other => other?,
-            };
-            return script_result(result);
+        match self.run_current(id, &action).await {
+            Err(error) if error.contains("context") => self.run_current(id, &action).await,
+            other => other,
         }
-        Err("The page changed. Try again.".into())
+    }
+
+    /// Input applies to the document the viewer can already see, even while
+    /// resources load. Never retry a copy or a choice on the next page.
+    pub(super) async fn run_current(&self, id: &str, action: &Value) -> Result<Value, String> {
+        let (cdp, session) = self.session(id).await?;
+        let world = self.world(&cdp, &session, id).await?;
+        let result = cdp
+            .call(
+                Some(&session),
+                "Runtime.evaluate",
+                json!({
+                    "expression": format!("({PAGE_SCRIPT})({action})"),
+                    "contextId": world,
+                    "returnByValue": true,
+                    "awaitPromise": true,
+                }),
+            )
+            .await;
+        if matches!(&result, Err(error) if error.contains("context")) {
+            self.update(id, |tab| {
+                if tab.world == Some(world) {
+                    tab.world = None;
+                }
+            });
+        }
+        script_result(result?)
+    }
+
+    pub(super) async fn picker(
+        &self,
+        id: &str,
+        point: Option<(f64, f64)>,
+    ) -> Option<tuki_protocol::BrowserEvent> {
+        let picker = uuid::Uuid::new_v4().to_string();
+        let mut query = json!({"type":"picker","picker":picker});
+        if let Some((x, y)) = point {
+            query["x"] = x.into();
+            query["y"] = y.into();
+        }
+        // Never hold up the viewer socket behind a loading or unresponsive page.
+        let result = tokio::time::timeout(Duration::from_millis(250), self.run_current(id, &query))
+            .await
+            .ok()?
+            .ok()?;
+        let control = serde_json::from_value(result).ok()?;
+        Some(tuki_protocol::BrowserEvent::Picker {
+            tab: id.into(),
+            picker,
+            control,
+        })
     }
 
     /// Page expressions run without access to the isolated snapshot world's control map.
@@ -100,12 +129,7 @@ impl Browser {
         }
         let frame = match frame {
             Some(frame) => frame,
-            None => cdp
-                .call(Some(session), "Page.getFrameTree", json!({}))
-                .await?["frameTree"]["frame"]["id"]
-                .as_str()
-                .ok_or("The page has no frame.")?
-                .to_owned(),
+            None => super::main_frame_id(cdp, session).await?,
         };
         let world = cdp
             .call(
