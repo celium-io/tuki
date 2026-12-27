@@ -139,6 +139,25 @@ test("finished descendants follow only their parent's own organization changes",
   assert.equal((await read())[child]?.organization, undefined);
   const archive = async (id: string, archived: boolean) =>
     thread(await connect(id), id).act({ type: "setArchived", archived });
+  const reminder = { type: "snoozed", until: Date.now() + 2000 } as const;
+  await organize(linked, reminder);
+  await organize(parent, { type: "settled" });
+  await archive(parent, true);
+  const watching = await connect(linked);
+  const archived = watching.views[0].threads;
+  assert.ok(archived[parent]?.archived && archived[child]?.archived);
+  assert.ok(!archived[linked]?.archived, "Keep a separate reminder outside the archive");
+  assert.deepEqual(archived[linked]?.organization, reminder);
+  await t.waitFor(
+    () => {
+      const awake = watching.views.findLast((v) => v.threads?.[linked])?.threads?.[linked];
+      assert.ok(awake && !awake.organization && !awake.archived);
+    },
+    { timeout: 6000 },
+  );
+  assert.ok((await read())[parent]?.archived);
+  await archive(parent, false);
+  await organize(parent, { type: "active" });
   await archive(parent, true);
   const hidden = await read();
   assert.ok(hidden[child]?.archived && hidden[grandchild]?.archived);

@@ -49,6 +49,41 @@ impl Thread {
 }
 
 impl Data {
+    pub(in crate::runtime) fn observed_session(
+        &self,
+        workspace: &str,
+        provider: &str,
+        prefer: Option<&str>,
+    ) -> Option<&Thread> {
+        use tuki_protocol::ThreadStatus;
+        self.threads
+            .values()
+            .filter(|t| {
+                t.searchable_in(workspace)
+                    && t.meta.provider == provider
+                    && t.live.as_ref().is_some_and(|s| !s.is_closed())
+                    && matches!(t.chat.status, ThreadStatus::Working | ThreadStatus::Ready)
+            })
+            .max_by_key(|t| {
+                (
+                    Some(t.meta.id.as_str()) == prefer,
+                    t.meta.fields["updated"].as_u64(),
+                )
+            })
+    }
+
+    pub(in crate::runtime) fn cached_options(
+        &self,
+        workspace: &str,
+        provider: &str,
+    ) -> Option<&[tuki_protocol::ConfigOption]> {
+        let list = self
+            .models
+            .entries
+            .get(&(workspace.to_owned(), provider.to_owned()))?;
+        (self.provider_revision(provider) == list.revision).then_some(&list.options)
+    }
+
     pub(in crate::runtime) fn model_previews(&self, workspace: &str) -> Value {
         let mut providers = json!({});
         for ((root, provider), list) in &self.models.entries {

@@ -65,7 +65,7 @@ impl Hub {
                 v.check_connected()?;
                 return Ok(serde_json::to_value(view)?);
             }
-            Cmd::RunRemote { thread_id, run } => {
+            Cmd::RemoteChoices { thread_id, host } => {
                 if v.selected != thread_id {
                     return Err("Selected conversation changed.".into());
                 }
@@ -74,7 +74,28 @@ impl Hub {
                 }
                 let hub = self.clone();
                 v.remote = Some(Box::pin(async move {
-                    hub.run_remote(&thread_id, run, None).await
+                    Ok(serde_json::to_value(
+                        hub.remote_choices(&thread_id, &host).await?,
+                    )?)
+                }));
+                return Ok(Value::Null);
+            }
+            Cmd::RunRemote { thread_id, run } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                if v.remote.is_some() {
+                    return Err("A remote request is in progress.".into());
+                }
+                let hub = self.clone();
+                let connection = v.connection.clone();
+                v.remote = Some(Box::pin(async move {
+                    hub.run_remote(
+                        &thread_id,
+                        run,
+                        super::hosts::RemoteOrigin::Viewer(&connection),
+                    )
+                    .await
                 }));
                 return Ok(Value::Null);
             }
@@ -184,7 +205,14 @@ impl Hub {
                 {
                     return Err("Tasks changed. Refresh the project tasks and try again.".into());
                 }
-                if let tuki_protocol::WorkEdit::Create { title } = &mut edit {
+                if let tuki_protocol::WorkEdit::Delete { task_id } = &edit
+                    && data.used_as_blocker(task_id)
+                {
+                    return Err("Remove this task as a blocker before deleting it.".into());
+                }
+                if let tuki_protocol::WorkEdit::Create { title }
+                | tuki_protocol::WorkEdit::Rename { title, .. } = &mut edit
+                {
                     agent_tools::secrets::redact_text(title, 0, &mut 0);
                 }
                 data.thread(&owner_id)?

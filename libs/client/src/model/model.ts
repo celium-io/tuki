@@ -60,6 +60,7 @@ export interface Thread extends SavedMetadata {
   draftFiles?: import("@tuki/protocol").DraftFile[];
   running?: boolean;
   hasLocalTurn?: boolean;
+  workflowRunId?: string;
   scheduleId?: string;
   scheduleStartedAt?: number;
   scheduleStatus?: "running" | "completed" | "failed" | "interrupted" | "stopped";
@@ -90,7 +91,13 @@ type Content =
       transcript?: string;
       attachments?: PromptImage[];
     })
-  | { type: "notice"; text: string; resumeId?: string; steered?: boolean }
+  | {
+      type: "notice";
+      text: string;
+      remoteThread?: { host: string; threadId: string };
+      resumeId?: string;
+      steered?: boolean;
+    }
   | { type: "handoff"; from: Provider; to: Provider }
   | ({ type: "visual" } & Visual)
   | Extract<ServerMessage, { type: "tool" | "plan" }>;

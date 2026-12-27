@@ -35,7 +35,7 @@
 .remote-thread textarea {
   resize: vertical;
 }
-@media (max-width: 440px), (max-height: 790px) {
+@media (max-width: 440px), (max-height: 960px) {
   .remote-thread form .row {
     position: sticky;
     bottom: calc(-1 * var(--gutter));
@@ -47,6 +47,25 @@
   .dialog.remote-thread {
     scroll-padding-bottom: 60px;
   }
+}
+.remote-thread fieldset:has(.remote-tools) {
+  gap: 6px;
+}
+.remote-tools {
+  display: flex;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+}
+.remote-tools label {
+  display: flex;
+  align-items: center;
+}
+.remote-tools input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.remote-thread .text-action {
+  justify-self: start;
 }
 .remote-thread small {
   color: var(--muted);
