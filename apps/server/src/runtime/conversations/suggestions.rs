@@ -145,7 +145,13 @@ impl Hub {
             )
             .await
         {
-            array(&mut row.fields["startedSuggestions"]).pop();
+            let receipts = array(&mut row.fields["startedSuggestions"]);
+            receipts.pop();
+            if receipts.is_empty()
+                && let Some(fields) = row.fields.as_object_mut()
+            {
+                fields.remove("startedSuggestions");
+            }
             return Err(error);
         }
         parent.transcript_revision += 1;

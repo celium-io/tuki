@@ -362,22 +362,23 @@ test("Local sends follow attachments and bring a scrolled reader back", async ({
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   const scroll = page.locator(".transcript-scroll");
   for (const text of ["Reading earlier", "Attached one", "Attached two", "Attached three"]) {
-    if (text === "Reading earlier") {
+    const reading = text === "Reading earlier";
+    const jump = page.getByRole("button", { name: "Jump to latest" });
+    if (reading) {
       await scroll.evaluate((el) => el.scrollBy(0, -600));
-      await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
-    } else {
-      await page
-        .locator(".composer input[type=file]")
-        .setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Notes") });
-      await expect(page.getByRole("button", { name: /Remove.*note.txt/ })).toBeVisible();
-      await expect
-        .poll(() => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-        .toBeLessThan(2);
+      await expect(jump).toBeVisible();
     }
+    await page
+      .locator(".composer input[type=file]")
+      .setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Notes") });
+    await expect(page.getByRole("button", { name: /Remove.*note.txt/ })).toBeVisible();
+    const gap = () => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+    if (reading) expect(await gap()).toBeGreaterThan(300);
+    else await expect.poll(gap).toBeLessThan(2);
     await input.fill(text);
     await input.press("Enter");
     await expect(page.getByText("Received: " + text)).toBeInViewport({ timeout: 4000 });
-    await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+    await expect(jump).toHaveCount(0);
   }
 });
 

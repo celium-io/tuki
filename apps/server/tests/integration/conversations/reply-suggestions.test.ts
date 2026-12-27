@@ -1,6 +1,7 @@
 import { mkdtempDisposableSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
@@ -8,6 +9,7 @@ import {
   connect,
   latestChat,
   primary,
+  profileDir,
   restartAfter,
   thread,
   useServer,
@@ -129,15 +131,28 @@ test("separate suggestion launches keep their source and receipt across viewers 
   assert.ok(project?.id);
   const before = Object.keys(owner.views[0].threads);
   assert.ok(before.includes(success.value));
-  const isolated = await owner.request(
-    command({
-      root: repository,
-      projectId: project.id,
-      line: 7,
-      isolated: true,
-      prompt: "show checkout",
-    }),
-  );
+  const launch = command({
+    root: repository,
+    projectId: project.id,
+    line: 7,
+    isolated: true,
+    prompt: "show checkout",
+  });
+  const checkouts = () => [git("worktree", "list", "--porcelain"), git("branch", "--list")];
+  const original = checkouts();
+  {
+    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"), { timeout: 5000 });
+    db.exec(
+      "CREATE TRIGGER reject_thread BEFORE INSERT ON threads BEGIN SELECT RAISE(FAIL, 'unavailable'); END",
+    );
+    try {
+      await assert.rejects(owner.request(launch), /unavailable/i);
+      assert.deepEqual(checkouts(), original);
+    } finally {
+      db.exec("DROP TRIGGER reject_thread");
+    }
+  }
+  const isolated = await owner.request(launch);
   const checkout = await connect(isolated);
   const path = checkout.views[0].threads[isolated]!.workspace;
   assert.notEqual(path, repository);

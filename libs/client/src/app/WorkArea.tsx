@@ -209,6 +209,9 @@ const Transcript = memo(function Transcript({
         priorEnd.current = height < previous ? element.scrollHeight - previous : null;
       if (element.scrollHeight - height - element.scrollTop > 1)
         element.scrollTop = element.scrollHeight;
+      // A growing viewport can clamp the end before its scroll event arrives.
+      // If it shrinks again first, that event must not look like reader input.
+      lastTop.current = element.scrollTop;
     });
     resize.observe(element);
     resize.observe(element.firstElementChild!);

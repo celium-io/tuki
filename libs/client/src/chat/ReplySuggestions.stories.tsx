@@ -12,6 +12,7 @@ import {
 import { setInstalled } from "../agents/agents";
 import { createHost, HostContext } from "../host/host";
 import { ReplySuggestions, type ReplyList } from "./ReplySuggestions";
+import { useChats } from "./state";
 
 const items = [
   "1. Add bike routes",
@@ -25,6 +26,10 @@ const list: ReplyList = {
   entry: { ...entry, type: "agent", text: items.map((i) => i.original).join("\n") },
 };
 let host: ReturnType<typeof createHost>;
+function ListReview() {
+  const current = useChats((state) => state.chats[thread.id]!);
+  return <ReplySuggestions list={list} chat={current} thread={thread} close={() => {}} />;
+}
 const meta = preview.meta({
   title: "Chat/Reply suggestions",
   beforeEach() {
@@ -33,6 +38,7 @@ const meta = preview.meta({
     setInstalled(host, [], ["codex"]);
     host.chats.setState({
       selected: thread.id,
+      chats: { [thread.id]: { ...chat, entries: [list.entry] } },
       projectFolders: [
         { root, primary: true, id: "trails", name: "Trail map", kind: "external" },
         { root: "/projects/maps", primary: true, id: "maps", name: "Maps", kind: "external" },
@@ -43,12 +49,7 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
   render: () => (
     <HostContext.Provider value={host}>
-      <ReplySuggestions
-        list={list}
-        chat={{ ...chat, entries: [list.entry] }}
-        thread={thread}
-        close={() => {}}
-      />
+      <ListReview />
     </HostContext.Provider>
   ),
 });
@@ -69,6 +70,15 @@ export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
+    const original = host.chats.getState().chats;
+    host.chats.setState({ chats: { [thread.id]: { ...chat, entries: [] } } });
+    await expect(await ui().findByRole("alert")).toHaveTextContent("The reply changed");
+    await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
+    await userEvent.tab();
+    await expect(ui().getByLabelText("Prompt")).toHaveFocus();
+    await expect(ui().getByLabelText("Prompt")).toHaveAttribute("readonly");
+    host.chats.setState({ chats: original });
+    await ui().findByLabelText("Model");
     await userEvent.selectOptions(ui().getByLabelText("Model"), "fern");
     await userEvent.selectOptions(ui().getByLabelText("Project"), "/projects/maps");
     await expect(ui().getByLabelText("Model")).toHaveValue("");

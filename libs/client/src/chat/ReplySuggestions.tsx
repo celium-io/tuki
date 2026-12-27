@@ -74,7 +74,7 @@ export function ReplySuggestions({
       current?.type === "agent" &&
       current.startedSuggestions?.some((s) => s.line === draft.line));
   const guard = useDiscard(
-    drafts.some((d) => !launched(d) && (d.prompt !== d.original || !!d.error)),
+    drafts.some((d) => !d.started && (d.prompt !== d.original || !!d.error)),
   );
   const pending = drafts.filter((d) => d.selected && !launched(d));
   const projectFor = (d: Draft) => projects.find((p) => p.root === d.root && p.id === d.projectId);
@@ -184,28 +184,31 @@ export function ReplySuggestions({
               const models = options?.find((o) => o.id === "model")?.choices ?? [];
               const edit = (change: Partial<Draft>) => update(d.line, change);
               return (
-                <fieldset key={d.line} disabled={running || stale || done} aria-label={d.original}>
+                <fieldset key={d.line} disabled={running} aria-label={d.original}>
                   <label className="reply-choice">
                     <input
                       type="checkbox"
                       checked={!!done || d.selected}
-                      disabled={attempted && !d.selected && !d.error}
+                      disabled={stale || done || (attempted && !d.selected && !d.error)}
                       onChange={(e) => edit({ selected: e.target.checked })}
                     />
                     <span dir="auto">{d.original}</span>
                     {done && <strong>Created</strong>}
                   </label>
-                  {d.selected && !done && (
+                  {d.selected && !d.started && (
+                    <label>
+                      {done ? "Your unsent prompt" : "Prompt"}
+                      <textarea
+                        dir="auto"
+                        rows={3}
+                        readOnly={stale || !!done}
+                        value={d.prompt}
+                        onChange={(e) => edit({ prompt: e.target.value })}
+                      />
+                    </label>
+                  )}
+                  {d.selected && !done && !stale && (
                     <>
-                      <label>
-                        Prompt
-                        <textarea
-                          dir="auto"
-                          rows={3}
-                          value={d.prompt}
-                          onChange={(e) => edit({ prompt: e.target.value })}
-                        />
-                      </label>
                       <div className="reply-options">
                         <label>
                           Project
