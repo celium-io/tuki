@@ -93,10 +93,11 @@ export function automationHistory(
     }
     parent.rows.push({ ...row, label });
   }
-  // Approval and project action steps can run before the first agent thread.
+  // An approval belongs in Projects even if every earlier thread moved to another section.
   for (const flow of workflows) {
     for (const run of flow.runs) {
-      if (byRun.has(run.id) || run.steps.some((step) => step.tasks.length)) continue;
+      if (byRun.has(run.id)) continue;
+      if (run.status !== "waiting" && run.steps.some((step) => step.tasks.length)) continue;
       history("workflow:" + flow.id, flow.definition.name).runs.push({
         id: run.id,
         started: run.startedAt,

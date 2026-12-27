@@ -185,6 +185,68 @@ test("runs rejected before an agent starts show their outcomes beside a draft", 
   await expect(page.getByLabel("Workflow name")).toHaveValue("Draft to keep");
 });
 
+test("settling the last review keeps its workflow approval in Projects", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open("capabilities.ts", { TUKI_TEST_WORKFLOW_ACP: "v2" });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Settings").click();
+  await page.getByRole("switch", { name: "Workflows" }).click();
+  await page.keyboard.press("Escape");
+  await button("Workflows").click();
+  await button("New workflow").click();
+  await button("JSON").click();
+  await page.getByLabel("Template JSON").fill(
+    JSON.stringify({
+      name: "Link check",
+      trigger: { type: "manual" },
+      steps: [
+        {
+          id: "review",
+          run: { type: "agents", agents: [{ provider: "claude", prompt: "Check links." }] },
+        },
+        { id: "decision", run: { type: "approval", question: "Accept results?" } },
+      ],
+    }),
+  );
+  await page.getByRole("checkbox", { name: /reviewed the steps/ }).check();
+  await button("Save template").click();
+  await button("Run now").click();
+  await expect(button("Approve")).toBeVisible({ timeout: 30000 });
+  const projects = page.getByRole("navigation", { name: "Projects", exact: true });
+  const settled = page.getByRole("navigation", { name: "Settled", exact: true });
+  const group = { name: /Link check.*1 run/ };
+  const history = projects.getByRole("button", group);
+  await history.click();
+  const run = projects.locator(".automation-run");
+  const started = await run.locator("time").innerText();
+  const settle = async () => {
+    await run.locator(".thread-name").focus();
+    await run.locator(".thread-more").click();
+    await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
+    await expect(button("Settled")).toBeVisible();
+  };
+  await settle();
+  await expect(history).toContainText("Needs approval", { timeout: 3000 });
+  await expect(run.locator(".thread-line")).toHaveCount(0);
+  await run.getByRole("button", { name: "Review approval" }).click();
+  await expect(page.locator(".workflow-gate")).toBeFocused();
+  await button("Settled").click();
+  await settled.getByRole("button", group).click();
+  await settled.locator(".thread-line .thread-name").focus();
+  await settled.locator(".thread-more").click();
+  await page.getByRole("menuitem", { name: "Reopen" }).click();
+  await expect(button("Settled")).toHaveCount(0);
+  await expect(run.locator(".thread-line")).toHaveCount(1);
+  await expect(run.locator("time")).toHaveText([started]);
+  await expect(history).toContainText("Needs approval");
+  await button("Approve").click();
+  await expect(history).not.toContainText("Needs approval");
+  await settle();
+  await expect(history).toHaveCount(0);
+});
+
 test("automation history groups timestamped runs and highlights approvals", async ({
   workspace,
   page,
