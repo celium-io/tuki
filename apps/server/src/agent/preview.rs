@@ -342,6 +342,22 @@ fn presentation(
                         .collect::<Option<Vec<_>>>()?;
                     (Format::Markdown, lines.join("\n\n"))
                 }
+                _ if parts.is_empty()
+                    && call
+                        .name
+                        .value()
+                        .is_some_and(|name| !name.trim().is_empty())
+                    && call
+                        .raw_input
+                        .value()
+                        .is_some_and(serde_json::Value::is_object)
+                    && call.locations.value().is_none_or(Vec::is_empty)
+                    && call.raw_output.value().is_none() =>
+                {
+                    // Keep the exact request under the same size and permission
+                    // checks. Only this tagged shape can be summarized by viewers.
+                    return Some((Format::Tool, permission_input(request).to_string()));
+                }
                 _ => {
                     let patches = parts
                         .iter()
@@ -364,6 +380,10 @@ fn presentation(
         _ => text,
     };
     Some((format, detail))
+}
+
+fn permission_input(request: &v::RequestPermissionRequest) -> serde_json::Value {
+    serde_json::json!({"description": request.description, "subject": request.subject})
 }
 
 fn permission_request(
@@ -412,7 +432,7 @@ fn permission_request(
         "toolCall": {
             "toolCallId": tool_id,
             "title": request.title,
-            "rawInput": {"description": request.description, "subject": request.subject}
+            "rawInput": permission_input(&request)
         },
         "options": request.options
     }))
