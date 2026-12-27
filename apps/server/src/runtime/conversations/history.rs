@@ -70,8 +70,18 @@ impl Data {
         };
         let mut children = HashMap::<&str, Vec<&Thread>>::new();
         let mut busy_sides = HashSet::new();
+        // Owners still need their session to receive the delegation result.
+        let mut delegating: HashSet<_> = self
+            .remote_tasks
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .map(|task| task.owner.clone())
+            .collect();
         let root = &source.meta.workspace;
         for t in self.threads.values() {
+            if let Some(owner) = t.active_task_owner() {
+                delegating.insert(owner.to_owned());
+            }
             let Some(parent) = t.meta.fields["parentId"].as_str() else {
                 continue;
             };
@@ -109,6 +119,7 @@ impl Data {
                     }
                 } else if fields["archived"] == true
                     || !child.finished_child()
+                    || delegating.contains(&child.meta.id)
                     || (!archive && !fields["organization"].is_null() && !linked)
                 {
                     continue;
