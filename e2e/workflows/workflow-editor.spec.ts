@@ -222,8 +222,8 @@ test("settling the last review keeps its workflow approval in Projects", async (
   const run = projects.locator(".automation-run");
   const started = await run.locator("time").innerText();
   const settle = async () => {
-    await run.locator(".thread-name").focus();
-    await run.locator(".thread-more").click();
+    await run.locator(".thread-name").press("Shift+F10");
+    await expect(page.getByRole("menuitem", { name: "New side chat" })).toBeVisible();
     await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
     await expect(button("Settled")).toBeVisible();
   };
@@ -235,7 +235,7 @@ test("settling the last review keeps its workflow approval in Projects", async (
   await button("Settled").click();
   await settled.getByRole("button", group).click();
   await settled.locator(".thread-line .thread-name").focus();
-  await settled.locator(".thread-more").click();
+  await settled.getByRole("button", { name: /^Actions for review · 1 ·/ }).click();
   await page.getByRole("menuitem", { name: "Reopen" }).click();
   await expect(button("Settled")).toHaveCount(0);
   await expect(run.locator(".thread-line")).toHaveCount(1);

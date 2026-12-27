@@ -256,7 +256,8 @@ export const chatActions = perHost((host: Host) => {
     // after a later New thread command. Only the latest wait is still useful.
     navigating(id);
     const request = requestAction(id, { type: "selectThread" });
-    if (!canSwitchHosts()) return request;
+    // Even a local sidebar click can be acknowledged before a menu on the
+    // previous row opens. Keep it pending until the viewer catches up.
     const controller = new AbortController();
     waiting = controller;
     const selection = request
@@ -274,7 +275,8 @@ export const chatActions = perHost((host: Host) => {
     pendingSelection = selection;
     return selection;
   }
-  const selectThread = (id: string) => requestSelection(id).catch(report);
+  const selectThread = (id: string, onSelected?: () => void) =>
+    requestSelection(id, onSelected).catch(report);
 
   // On a switchable viewer the cached thread can lag behind a previous tap.
   function revealThread(id: string) {
@@ -302,18 +304,8 @@ export const chatActions = perHost((host: Host) => {
       }
       jump({ threadId, position });
     }
-    if (canSwitchHosts()) return requestSelection(threadId, showMatch).catch(report);
-    if (selected === threadId) return showMatch();
-    // A selection snapshot can arrive on either side of the acknowledgement.
-    const unsubscribe = host.chats.subscribe((state) => {
-      if (state.selected === selected && !state.disconnected) return;
-      unsubscribe();
-      if (!state.disconnected && state.selected === threadId) showMatch();
-    });
-    return requestSelection(threadId).catch((error: unknown) => {
-      unsubscribe();
-      report(error);
-    });
+    if (!canSwitchHosts() && !pendingSelection && selected === threadId) return showMatch();
+    return selectThread(threadId, showMatch);
   }
 
   const setArchived = (id: string | Thread, archived: boolean) =>

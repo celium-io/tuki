@@ -224,7 +224,11 @@ export const ActiveHost = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Inbox" }));
     select.mockClear();
     select.mockResolvedValueOnce(undefined);
-    await userEvent.click(await canvas.findByRole("button", { name: /Check the diversion/ }));
+    const detour = { name: /^Check the diversion/ };
+    await userEvent.click(await canvas.findByRole("button", detour));
+    await expect(
+      canvas.getByRole("button", { name: "Actions for Check the diversion" }),
+    ).toBeEnabled();
     await expect(select).toHaveBeenCalledTimes(1);
     await userEvent.selectOptions(canvas.getByRole("combobox"), "");
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue(""));
@@ -262,7 +266,7 @@ export const ActiveHost = meta.story({
       await canvas.findByRole("option", { name: "NorthwestFieldSurveyStation" });
       select.mockClear();
       select.mockResolvedValueOnce(undefined);
-      await userEvent.click(canvas.getByRole("button", { name: /Check the diversion/ }));
+      await userEvent.click(canvas.getByRole("button", detour));
       home.chats.setState({
         hosts: patchHosts(quiet, {
           linked: { studio: { ...quiet.linked.get("studio")!, threads: { survey } } },

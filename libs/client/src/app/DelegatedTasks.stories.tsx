@@ -1,5 +1,5 @@
 import { createHost, HostContext } from "../host/host";
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, mocked, within } from "storybook/test";
 import type { TaskGraph, WorkspaceCommand } from "@tuki/protocol";
 import { sampleHosts } from "../../.storybook/hosts";
 import preview from "../../.storybook/preview";
@@ -511,14 +511,14 @@ export const OpenProjectActivity = meta.story({
     useChats.setState({ hosts: sampleHosts(thread.id, thread.workspace) });
     const maps = await canvas.findByRole("button", { name: /^Offline maps/ });
     await userEvent.click(maps);
+    mocked(window.tuki.remote.request).mockClear();
     await userEvent.click(entry);
-    await expect(window.tuki.remote.request).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "thread",
-        threadId: thread.id,
-        action: { type: "selectThread" },
-      }),
-    );
+    const selectActivity = expect.objectContaining({
+      type: "thread",
+      threadId: thread.id,
+      action: { type: "selectThread" },
+    });
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith(selectActivity);
     await expect(await canvas.findByRole("region", { name: "Project activity" })).toBeVisible();
     useChats.setState({ selected: "maps", chats: { ...chats, maps: chat } });
     await expect(
@@ -530,7 +530,12 @@ export const OpenProjectActivity = meta.story({
     await expect(await canvas.findByText("Verify links")).toBeVisible();
     await userEvent.click(maps);
     await expect(canvas.queryByRole("region", { name: "Project activity" })).toBeNull();
-    await userEvent.click(entry);
+    mocked(window.tuki.remote.request).mockClear();
+    canvas.getByRole("button", { name: "Project actions for trails" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = within(document.body);
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Project activity" }));
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith(selectActivity);
     await expect(await canvas.findByText("Verify links")).toBeVisible();
   },
 });

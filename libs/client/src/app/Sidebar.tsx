@@ -20,8 +20,10 @@ import {
   Ellipsis,
   Folder,
   FolderOpen,
-  GitFork,
   FolderPlus,
+  GitFork,
+  GitBranch,
+  MessagesSquare,
   Inbox,
   LoaderCircle,
   Link2,
@@ -47,6 +49,7 @@ import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import { useChats, useChatActions } from "../chat/store";
 import logo from "../marks/tuki.svg";
 import { IconButton } from "./IconButton";
+import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { ProjectResources } from "../projects/ProjectResources";
 import type { Page } from "./Navigation";
 import type { Selection } from "./ThreadDialog";
@@ -65,6 +68,7 @@ interface SidebarProps {
   onSearch: () => void;
   onEdit: (selection: Selection) => void;
   onOpenBeside?: (id: string) => void;
+  onStart?: (start: ThreadStart) => void;
 }
 
 const ThreadItem = memo(function ThreadItem({
@@ -72,6 +76,7 @@ const ThreadItem = memo(function ThreadItem({
   label,
   depth,
   onEdit,
+  onStart,
   onOpenBeside,
   onClose,
 }: {
@@ -79,11 +84,14 @@ const ThreadItem = memo(function ThreadItem({
   label?: string;
   depth: number;
   onEdit: SidebarProps["onEdit"];
+  onStart?: SidebarProps["onStart"];
   onOpenBeside?: SidebarProps["onOpenBeside"];
   onClose?: SidebarProps["onClose"];
 }) {
   const host = useHost();
-  const { selectThread, setArchived, setOrganization, setPinned, subthread } = useChatActions();
+  const { selectThread, subthread } = useChatActions();
+  const [menu, setMenu] = useState(false);
+  const focus = useMenuFocus();
   const providerName = useProviderName();
   const active = useChats((s) => s.selected === t.id);
   const identified = useAgents(
@@ -91,12 +99,14 @@ const ThreadItem = memo(function ThreadItem({
   );
   const sameProject = useChats((s) => s.threads[s.selected]?.workspace === t.workspace);
   const canOpen = !active && !t.archived && sameProject && onOpenBeside;
+  const name = label ? label + " · " + providerName(t.provider) : t.title;
   const waiting = t.waiting;
   const working = t.busy;
   const Icon = waiting ? ShieldQuestion : working ? LoaderCircle : t.pinned ? Pin : null;
   return (
     <div
       className="thread-line"
+      {...contextActions(() => setMenu(true), focus)}
       data-active={active}
       style={{ marginLeft: Math.min(depth, 5) * 10 }}
     >
@@ -116,7 +126,7 @@ const ThreadItem = memo(function ThreadItem({
           <AgentIcon provider={identified ? t.provider : undefined} />
         )}
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
-        <span dir="auto">{label ? label + " · " + providerName(t.provider) : t.title}</span>
+        <span dir="auto">{name}</span>
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
           <time
@@ -132,12 +142,12 @@ const ThreadItem = memo(function ThreadItem({
           !t.scheduleId && !t.workflowRunId && <RelativeTime timestamp={threadUpdated(t)} />
         )}
       </button>
-      <Menu.Root modal={false}>
-        <Menu.Trigger className="icon thread-more" aria-label={"Actions for " + t.title}>
+      <Menu.Root modal={false} open={menu} onOpenChange={setMenu}>
+        <Menu.Trigger className="icon thread-more" aria-label={"Actions for " + name}>
           <Ellipsis />
         </Menu.Trigger>
         <Menu.Portal>
-          <Menu.Content className="popup" sideOffset={6} align="start">
+          <Menu.Content className="popup" sideOffset={6} align="start" {...focus.content}>
             {canOpen && (
               <Menu.Item onSelect={() => onOpenBeside(t.id)}>
                 <PanelRightOpen />
@@ -154,74 +164,212 @@ const ThreadItem = memo(function ThreadItem({
               <Pencil />
               Rename
             </Menu.Item>
-            <Menu.Item onSelect={() => void setPinned(t.id, !t.pinned)}>
-              {t.pinned ? <PinOff /> : <Pin />}
-              {t.pinned ? "Unpin" : "Pin"}
-            </Menu.Item>
-            {!t.archived && (
-              <>
-                {t.organization && (
-                  <Menu.Item onSelect={() => void setOrganization(t, { type: "active" })}>
-                    <Inbox />
-                    {t.organization.type === "settled" ? "Reopen" : "Wake now"}
-                  </Menu.Item>
-                )}
-                {t.organization?.type !== "settled" && (
-                  <Menu.Item
-                    disabled={working || waiting}
-                    onSelect={() => void setOrganization(t, { type: "settled" })}
-                  >
-                    <CheckCircle />
-                    Settle
-                  </Menu.Item>
-                )}
-                {[1, 24].map((hours) => (
-                  <Menu.Item
-                    key={hours}
-                    disabled={waiting}
-                    onSelect={() =>
-                      void setOrganization(t, {
-                        type: "snoozed",
-                        until: Date.now() + hours * 3600000,
-                      })
-                    }
-                  >
-                    <CalendarClock />
-                    Snooze for {hours === 1 ? "1 hour" : "24 hours"}
-                  </Menu.Item>
-                ))}
-              </>
+            {onStart && (active || host.platform.capabilities.manageHost) && (
+              <ThreadStarts thread={t} onStart={onStart} />
             )}
-            <Menu.Item
-              disabled={working}
-              onSelect={() => {
-                if (t.archived || !host.platform.capabilities.manageHost)
-                  void setArchived(t.id, !t.archived);
-                else onEdit({ type: "archive", thread: t });
-              }}
-            >
-              {t.archived ? <ArchiveRestore /> : <Archive />}
-              {t.archived ? "Restore" : "Archive"}
-            </Menu.Item>
-            {host.platform.capabilities.manageHost && (
-              <>
-                <Menu.Separator />
-                <Menu.Item
-                  disabled={working}
-                  className="danger"
-                  onSelect={() => onEdit({ type: "delete", thread: t })}
-                >
-                  <Trash2 />
-                  Delete
-                </Menu.Item>
-              </>
-            )}
+            <Menu.Separator />
+            <OrganizationItems thread={t} onEdit={onEdit} />
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
     </div>
   );
 });
+
+export type ThreadStart = {
+  thread: Thread;
+  action: "worktrees" | "side" | "fork" | "continue";
+  provider?: string;
+};
+
+export function ThreadStarts({
+  thread,
+  onStart,
+}: {
+  thread: Thread;
+  onStart: (start: ThreadStart) => void;
+}) {
+  const host = useHost();
+  const scratch = useChats(
+    (s) => s.projectFolders?.find((f) => f.root === thread.workspace)?.kind === "scratch",
+  );
+  const hasMessages = useChats(
+    (s) => !!thread.hasLocalTurn || s.chats[thread.id]?.entries.some((e) => e.type === "user"),
+  );
+  const agents = useAgents((s) => s.all);
+  const manage = host.platform.capabilities.manageHost;
+  if (thread.archived || thread.sideChat) return null;
+  return (
+    <>
+      <Menu.Item onSelect={() => onStart({ thread, action: "side" })}>
+        <MessagesSquare />
+        New side chat
+      </Menu.Item>
+      {manage && !scratch && (
+        <Menu.Item onSelect={() => onStart({ thread, action: "worktrees" })}>
+          <GitBranch />
+          Git worktrees
+        </Menu.Item>
+      )}
+      {manage && thread.canFork && (
+        <Menu.Item disabled={thread.busy} onSelect={() => onStart({ thread, action: "fork" })}>
+          <GitFork />
+          Fork agent session
+        </Menu.Item>
+      )}
+      {hasMessages &&
+        agents
+          .filter((a) => a.enabled && a.id !== thread.provider)
+          .map((a) => (
+            <Menu.Item
+              key={a.id}
+              onSelect={() => onStart({ thread, action: "continue", provider: a.id })}
+            >
+              <GitFork />
+              Continue with {a.name}
+            </Menu.Item>
+          ))}
+      <Menu.Item onSelect={() => onStart({ thread, action: "continue" })}>
+        <GitFork />
+        Continue in new thread
+      </Menu.Item>
+    </>
+  );
+}
+
+export function OrganizationItems({
+  thread: t,
+  onEdit,
+}: {
+  thread: Thread;
+  onEdit: SidebarProps["onEdit"];
+}) {
+  const host = useHost();
+  const { setArchived, setOrganization, setPinned } = useChatActions();
+  const waiting = t.waiting;
+  const working = t.busy;
+  if (t.transient || t.sideChat) return null;
+  return (
+    <>
+      {(waiting || working) && (
+        <Menu.Label className="action-hint">
+          {waiting
+            ? "Answer the pending request first."
+            : "Wait for the turn to finish to settle, archive or delete."}
+        </Menu.Label>
+      )}
+      <Menu.Item onSelect={() => void setPinned(t.id, !t.pinned)}>
+        {t.pinned ? <PinOff /> : <Pin />}
+        {t.pinned ? "Unpin" : "Pin"}
+      </Menu.Item>
+      {!t.archived && (
+        <>
+          {t.organization && (
+            <Menu.Item onSelect={() => void setOrganization(t, { type: "active" })}>
+              <Inbox />
+              {t.organization.type === "settled" ? "Reopen" : "Wake now"}
+            </Menu.Item>
+          )}
+          {t.organization?.type !== "settled" && (
+            <Menu.Item
+              disabled={working || waiting}
+              onSelect={() => void setOrganization(t, { type: "settled" })}
+            >
+              <CheckCircle />
+              Settle
+            </Menu.Item>
+          )}
+          {[1, 24].map((hours) => (
+            <Menu.Item
+              key={hours}
+              disabled={waiting}
+              onSelect={() =>
+                void setOrganization(t, {
+                  type: "snoozed",
+                  until: Date.now() + hours * 3600000,
+                })
+              }
+            >
+              <CalendarClock />
+              Snooze for {hours === 1 ? "1 hour" : "24 hours"}
+            </Menu.Item>
+          ))}
+        </>
+      )}
+      <Menu.Item
+        disabled={working || (!t.archived && waiting)}
+        onSelect={() => {
+          if (t.archived || !host.platform.capabilities.manageHost)
+            void setArchived(t.id, !t.archived);
+          else onEdit({ type: "archive", thread: t });
+        }}
+      >
+        {t.archived ? <ArchiveRestore /> : <Archive />}
+        {t.archived ? "Restore" : "Archive"}
+      </Menu.Item>
+      {host.platform.capabilities.manageHost && (
+        <>
+          <Menu.Separator />
+          <Menu.Item
+            disabled={working || waiting}
+            className="danger"
+            onSelect={() => onEdit({ type: "delete", thread: t })}
+          >
+            <Trash2 />
+            Delete
+          </Menu.Item>
+        </>
+      )}
+    </>
+  );
+}
+
+// Radix restores focus after unmount. A new target may already be receiving input.
+export function preserveNewFocus(event: Event) {
+  if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
+}
+
+// The menu trigger can disappear as soon as the menu closes. Escape
+// should return to the row that received the keyboard shortcut.
+function useMenuFocus() {
+  const origin = useRef<HTMLElement | null>(null);
+  const escape = useRef(false);
+  return {
+    origin,
+    content: {
+      onEscapeKeyDown() {
+        escape.current = true;
+      },
+      onCloseAutoFocus(event: Event) {
+        preserveNewFocus(event);
+        if (!event.defaultPrevented && escape.current && origin.current?.isConnected) {
+          event.preventDefault();
+          origin.current.focus();
+        }
+        escape.current = false;
+        origin.current = null;
+      },
+    },
+  };
+}
+
+function contextActions(open: () => void, focus: ReturnType<typeof useMenuFocus>) {
+  return {
+    onContextMenu(event: React.MouseEvent) {
+      if (!event.currentTarget.contains(event.target as Node)) return;
+      event.preventDefault();
+      open();
+    },
+    onKeyDown(event: React.KeyboardEvent) {
+      if (!event.currentTarget.contains(event.target as Node)) return;
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        focus.origin.current = event.target as HTMLElement;
+        open();
+      }
+    },
+  };
+}
 
 // Keep the closing content only until its transition ends. Reduced motion
 // and an interrupted close both settle without a duration timer.
@@ -350,12 +498,17 @@ export const Sidebar = memo(function Sidebar({
   onPage,
   onSearch,
   onEdit,
+  onStart,
   onOpenBeside,
 }: SidebarProps) {
   const host = useHost();
   const { newScratch, newThread } = useChatActions();
   const selectedThread = useChats((s) => s.selected);
   const [resources, setResources] = useState<string>();
+  const [projectMenu, setProjectMenu] = useState<string>();
+  const projectFocus = useMenuFocus();
+  const [removal, setRemoval] = useState<ProjectRemoval>();
+  const revision = useChats((s) => s.resourceRevision);
   const projects = useChats((s) => s.projects);
   const features = useEnabledFeatures();
   const titles = usePreferences((s) => s.projectTitles);
@@ -374,6 +527,7 @@ export const Sidebar = memo(function Sidebar({
         thread={thread}
         onClose={onChat}
         onEdit={onEdit}
+        onStart={onStart}
         onOpenBeside={onOpenBeside}
       />
     );
@@ -436,13 +590,23 @@ export const Sidebar = memo(function Sidebar({
           if (grouped && !rows.length) return null;
           const key = grouped ? group + ":" + id : id;
           const closed = folded.includes(key);
+          function startThread() {
+            setFolded(folded.filter((r) => r !== id));
+            if (root) newThread(root);
+            else newScratch();
+          }
           const active =
             items.find((t) => t.id === selectedThread && !t.archived) ??
             items.find((t) => !t.archived) ??
             items[0];
           return (
             <section key={key}>
-              <div className="project">
+              <div
+                className="project"
+                {...(root &&
+                  host.platform.capabilities.manageHost &&
+                  contextActions(() => setProjectMenu(key), projectFocus))}
+              >
                 <button
                   title={root ?? "Each new thread gets its own folder"}
                   aria-expanded={!closed}
@@ -462,6 +626,57 @@ export const Sidebar = memo(function Sidebar({
                   )}
                   <span dir="auto">{title}</span>
                 </button>
+                {root && host.platform.capabilities.manageHost && (
+                  <Menu.Root
+                    modal={false}
+                    open={projectMenu === key}
+                    onOpenChange={(open) => setProjectMenu(open ? key : undefined)}
+                  >
+                    <Menu.Trigger
+                      className="icon project-more"
+                      aria-label={"Project actions for " + title}
+                    >
+                      <Ellipsis />
+                    </Menu.Trigger>
+                    <Menu.Portal>
+                      <Menu.Content
+                        className="popup"
+                        sideOffset={6}
+                        align="start"
+                        {...projectFocus.content}
+                      >
+                        <Menu.Item onSelect={startThread}>
+                          <Plus />
+                          New thread
+                        </Menu.Item>
+                        {folders && active && onActivity && (
+                          <Menu.Item onSelect={() => onActivity(active.id)}>
+                            <Network />
+                            Project activity
+                          </Menu.Item>
+                        )}
+                        {folders && (
+                          <Menu.Item onSelect={() => setResources(id)}>
+                            <Link2 />
+                            Linked resources
+                          </Menu.Item>
+                        )}
+                        {folders && revision && (
+                          <>
+                            <Menu.Separator />
+                            <Menu.Item
+                              className="danger"
+                              onSelect={() => setRemoval({ id, title, root, revision })}
+                            >
+                              <Folder />
+                              Remove project
+                            </Menu.Item>
+                          </>
+                        )}
+                      </Menu.Content>
+                    </Menu.Portal>
+                  </Menu.Root>
+                )}
                 {!grouped && root && folders && active && onActivity && (
                   <IconButton
                     icon={Network}
@@ -477,15 +692,7 @@ export const Sidebar = memo(function Sidebar({
                   />
                 )}
                 {!grouped && (
-                  <IconButton
-                    icon={Plus}
-                    title={"New thread in " + title}
-                    run={() => {
-                      setFolded(folded.filter((r) => r !== id));
-                      if (root) newThread(root);
-                      else newScratch();
-                    }}
-                  />
+                  <IconButton icon={Plus} title={"New thread in " + title} run={startThread} />
                 )}
               </div>
               <DisclosureBody open={!closed}>
@@ -535,6 +742,7 @@ export const Sidebar = memo(function Sidebar({
         else onClose?.();
       }}
     >
+      {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
       {resources && groups.has(resources) && (
         <ProjectResources
           key={resources}

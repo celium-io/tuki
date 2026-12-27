@@ -1,6 +1,94 @@
 import { openThreadActions, test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 
+test("header and sidebar share actions by mouse and keyboard", async ({
+  desktop: { page, button, send },
+}) => {
+  await send("Review the route");
+  await expect(page.getByText("Received: Review the route")).toBeVisible();
+  const row = page.locator(".thread-name").filter({ hasText: "Review the route" });
+  const check = async () => {
+    for (const name of [
+      "Pin",
+      "Settle",
+      "Snooze for 1 hour",
+      "Archive",
+      "Delete",
+      "New side chat",
+      "Git worktrees",
+      "Continue in new thread",
+      "Fork agent session",
+    ])
+      await expect(page.getByRole("menuitem", { name, exact: true })).toBeEnabled({
+        timeout: 3000,
+      });
+    await page.keyboard.press("Escape");
+  };
+  await button("Thread menu").click();
+  await check();
+  await row.click({ button: "right" });
+  await check();
+  await page.mouse.move(700, 400);
+  await row.focus();
+  await row.press("Shift+F10");
+  await check();
+  await expect(row).toBeFocused({ timeout: 2000 });
+  await page.keyboard.press("Tab");
+  const more = button("Actions for Review the route");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Enter");
+  await check();
+  await expect(more).toBeFocused({ timeout: 2000 });
+  const project = page
+    .locator(".project > button:first-child")
+    .filter({ hasText: "workspace" })
+    .first();
+  await project.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Remove project" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(700, 400);
+  await project.focus();
+  await project.press("Shift+F10");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(project).toBeFocused({ timeout: 2000 });
+  await project.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Remove project" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Files and worktrees stay on disk");
+  await button("Cancel").click();
+  await page.keyboard.press("Control+n");
+  await expect(page.locator(".center .crumb strong")).toHaveText("New thread");
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New side chat" }).click();
+  await expect(page.locator(".center .crumb strong")).toHaveText("Review the route");
+  await expect(page.getByRole("textbox", { name: "Side message" })).toBeVisible();
+});
+
+test("closing a thread menu preserves focus that moved to the composer", async ({
+  desktop: { page, button, prompt, send },
+}) => {
+  await send("Plan the route");
+  await expect(page.getByText("Received: Plan the route")).toBeVisible();
+  await openThreadActions(page, "Plan the route", "Projects");
+  for (const action of ["Pin", "Unpin"]) {
+    if (action === "Unpin") await button("Thread menu").click();
+    // Focus the composer as soon as the menu disappears, before deferred restoration.
+    await page.getByRole("menuitem", { name: action, exact: true }).evaluate((item) => {
+      const observer = new MutationObserver(() => {
+        if (item.isConnected) return;
+        observer.disconnect();
+        document.getElementById("prompt")!.focus();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      (item as HTMLElement).click();
+    });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.type(action);
+    await expect(prompt()).toHaveValue(action, { timeout: 2000 });
+    await prompt().fill("");
+  }
+});
+
 test("rename, pin, archive, restore and delete a thread without losing a second draft", async ({
   desktop: { page, button, prompt, send },
 }) => {
