@@ -23,6 +23,7 @@ import { Composer } from "../chat/Composer";
 import { useReadingAttachments } from "../chat/PromptAttachments";
 import { SecretPrompt } from "../chat/SecretPrompt";
 import { Message } from "../chat/Message";
+import { ReplySuggestions, type ReplyList } from "../chat/ReplySuggestions";
 import { usePlanReview } from "../chat/PlanReview";
 import type { Step } from "../chat/planComments";
 import type { Thread } from "../chat/history";
@@ -122,6 +123,7 @@ function SideOrigin({ parentId }: { parentId: string }) {
 
 const Transcript = memo(function Transcript({
   sent,
+  onSuggestions,
   id,
   onComment,
   sideParent,
@@ -133,6 +135,7 @@ const Transcript = memo(function Transcript({
   reuse,
 }: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
   sent: number;
+  onSuggestions?: (list: ReplyList) => void;
   id: string;
   onComment?: (step: Step) => void;
   sideParent?: string;
@@ -206,6 +209,9 @@ const Transcript = memo(function Transcript({
         priorEnd.current = height < previous ? element.scrollHeight - previous : null;
       if (element.scrollHeight - height - element.scrollTop > 1)
         element.scrollTop = element.scrollHeight;
+      // A growing viewport can clamp the end before its scroll event arrives.
+      // If it shrinks again first, that event must not look like reader input.
+      lastTop.current = element.scrollTop;
     });
     resize.observe(element);
     resize.observe(element.firstElementChild!);
@@ -349,6 +355,7 @@ const Transcript = memo(function Transcript({
                   (!count || open) && (
                     <Message
                       key={entry.position}
+                      onSuggestions={onSuggestions}
                       onComment={onComment}
                       entry={entry}
                       linked={linked?.type === "work" ? linked : undefined}
@@ -508,6 +515,8 @@ export function Chat({
     };
   }, [onSideChat]);
   const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
+  const [suggestions, chooseSuggestions] = useState<ReplyList>();
+  const canChoose = !secondary && !thread.sideChat && !thread.archived;
   const review = usePlanReview(thread, chat.entries, secondary);
   // A handoff resets provider-specific controls. Keep the open picker on
   // this thread so the new agent can offer its effort and speed choices.
@@ -546,6 +555,7 @@ export function Chat({
       ) : (
         <Transcript
           sent={sent}
+          onSuggestions={canChoose ? chooseSuggestions : undefined}
           id={id}
           onComment={review.comment}
           sideParent={thread.sideChat ? (thread.parentId ?? "") : undefined}
@@ -555,6 +565,14 @@ export function Chat({
           closeSearch={closeSearch}
           jump={jump}
           onJumped={onJumped}
+        />
+      )}
+      {canChoose && suggestions && suggestions.entry.threadId === id && (
+        <ReplySuggestions
+          list={suggestions}
+          thread={thread}
+          chat={chat}
+          close={() => chooseSuggestions(undefined)}
         />
       )}
       {empty && <TurnProgress chat={chat} />}

@@ -477,6 +477,14 @@ impl<'a> NewWorktree<'a> {
         Self::prepare_at(root, project_id, branch, Some(base), reviewed).await
     }
 
+    pub(in crate::runtime) async fn from_current(
+        root: &'a str,
+        project_id: String,
+        branch: &str,
+    ) -> Result<Self> {
+        Self::prepare_at(root, project_id, branch, None, None).await
+    }
+
     pub(in crate::runtime) async fn pinned(
         root: &'a str,
         project_id: String,
@@ -513,8 +521,7 @@ impl<'a> NewWorktree<'a> {
                 return Err(CHANGED.into());
             }
             commit.as_str()
-        } else {
-            let sha = reviewed.ok_or(CHANGED)?;
+        } else if let Some(sha) = reviewed {
             if !matches!(sha.len(), 40 | 64) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(CHANGED.into());
             }
@@ -538,6 +545,14 @@ impl<'a> NewWorktree<'a> {
                 return Err(CHANGED.into());
             }
             sha
+        } else {
+            &list
+                .checkouts
+                .iter()
+                .find(|row| row.current)
+                .ok_or(CHANGED)?
+                .target
+                .head
         };
         let branch = unused_branch(path, branch, &list).await?;
         let (project_id, parent) = tokio::task::spawn_blocking(move || {

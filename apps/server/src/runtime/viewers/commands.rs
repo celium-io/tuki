@@ -989,6 +989,15 @@ impl Hub {
             Cmd::CloseSideChat { thread_id } => {
                 self.close_unused_side_chat(v, &thread_id).await?;
             }
+            Cmd::LaunchSuggestion {
+                thread_id,
+                suggestion,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Select the original conversation first.".into());
+                }
+                return Ok(json!(self.launch_suggestion(v, suggestion).await?));
+            }
             Cmd::NewThread {
                 root,
                 provider,

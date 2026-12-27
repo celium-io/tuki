@@ -62,6 +62,7 @@ const confirmations = new Map([
 ]);
 
 const phoneControls = new Set([
+  "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
   "chat-plan-review--changed-plan",
   "workspace-client--edit-approval",
@@ -133,6 +134,25 @@ const required = new Map<string, string[]>([
       "toHaveBeenCalled",
     ],
   ],
+  [
+    "chat-reply-suggestions--review",
+    [
+      "click",
+      "toHaveValue",
+      "toBeDisabled",
+      "toBeEnabled",
+      "toHaveTextContent",
+      "toBeDisabled",
+      "toHaveFocus",
+      "toHaveAttribute",
+      "selectOptions",
+      "toHaveValue",
+      "toBeChecked",
+      "toHaveBeenCalled",
+    ],
+  ],
+  ["chat-reply-suggestions--pending", ["click", "toHaveFocus", "toBeDisabled"]],
+  ["chat-reply-suggestions--retry", ["click", "toHaveTextContent", "toBeEnabled", "toHaveValue"]],
   ["chat-plan-review--added", ["click", "toHaveBeenCalledExactlyOnceWith", "toBeNull", "toBeNull"]],
   [
     "chat-plan-review--changed-plan",
@@ -1432,6 +1452,12 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(page.getByRole("status")).toContainText("Couldn’t check for new scores");
     case "workspace-files-and-changes--stale-diff-comment":
       return expect(alert).toContainText("This change is out of date");
+    case "chat-reply-suggestions--review":
+      return expect(button("Start 1 thread")).toBeEnabled();
+    case "chat-reply-suggestions--pending":
+      return expect(button("Starting…")).toBeDisabled();
+    case "chat-reply-suggestions--retry":
+      return expect(button("Retry failed")).toBeEnabled();
     case "chat-plan-review--changed-plan":
       await expect(page.getByRole("checkbox")).not.toBeChecked();
       return expect(button("Add to draft")).toBeDisabled();

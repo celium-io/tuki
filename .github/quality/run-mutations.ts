@@ -1542,6 +1542,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/conversations/suggestions.rs",
+  from: "Some(row),",
+  to: "None,",
+  suite: "reply-suggestions",
+  pattern: "^separate suggestion launches keep their source",
+  messages: ["A saved suggestion must not launch twice after restart"],
+});
+
+exerciseClientMutation({
   file: "runtime/conversations/queue.rs",
   from: "find(|(key, _)| key == &id)",
   to: "find(|_| false)",

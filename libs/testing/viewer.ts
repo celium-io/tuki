@@ -62,6 +62,7 @@ interface Replies {
   createWorktree: string;
   openWorktree: null;
   newThread: string;
+  launchSuggestion: string;
   draftIssue: string;
   newScratch: string;
   newSideChat: string;
