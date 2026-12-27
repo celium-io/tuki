@@ -111,6 +111,27 @@ test("the watch gets readable text and never a draft or a pairing", async (t) =>
   assert.ok(!JSON.stringify(h.views).includes("device"));
 });
 
+test("watch labels follow the project title across linked checkouts and renames", async (t) => {
+  const h = harness(t);
+  const workspace = "/trees/spring";
+  const view = await h.connected({
+    ...first,
+    threads: { garden: { ...summary, workspace } },
+    projectFolders: [
+      ...first.projectFolders,
+      { id: "p", name: "spring", root: workspace, primary: false, kind: "worktree" },
+    ],
+  });
+  assert.equal(view.threads[0]?.project, "Garden / spring");
+  assert.deepEqual(view.projects, [{ root: "/work/garden", title: "Garden" }]);
+  h.last().receive({
+    view: { selected: "garden", preferences: { projectTitles: { "/work/garden": "Orchard" } } },
+  });
+  await h.wait(300);
+  assert.equal(h.views.at(-1)?.threads[0]?.project, "Orchard / spring");
+  assert.deepEqual(h.views.at(-1)?.projects, [{ root: "/work/garden", title: "Orchard" }]);
+});
+
 test("plain text keeps the words and drops the markup", () => {
   assert.equal(
     plain(

@@ -9,7 +9,7 @@ import {
   type ActivityStatus,
 } from "@tuki/client/core/activity";
 import type { Entry, Thread } from "@tuki/client/core/model";
-import { projectLabel } from "@tuki/client/core/projects";
+import { projectLabels } from "@tuki/client/core/projects";
 import { type Conversation, progressText } from "@tuki/client/core/state";
 import { patchEntries } from "@tuki/client/core/transcript";
 import type { View } from "@tuki/client/shared/view";
@@ -454,6 +454,7 @@ export function watchRelay(
   function render(reply?: Pick<WatchView, "reply" | "result" | "note">) {
     updatedAt = Math.max(Date.now(), updatedAt + 1);
     const { recent, ...counts } = activity(threads);
+    const projectLabel = projectLabels(folders, titles, "name");
     const scratch = (root: string) => folders?.find((f) => f.root === root)?.kind === "scratch";
     const view = {
       state,
@@ -461,15 +462,13 @@ export function watchRelay(
       threads: recent.slice(0, listLimit).map((thread) => ({
         id: thread.id,
         title: activityTitle(thread),
-        project: scratch(thread.workspace)
-          ? undefined
-          : cut(projectLabel(folders, titles, thread.workspace), 40),
+        project: scratch(thread.workspace) ? undefined : cut(projectLabel(thread.workspace), 40),
         status: activityStatus(thread),
       })),
       projects: (folders ?? [])
         .filter((folder) => folder.primary && folder.kind !== "scratch")
         .slice(0, listLimit)
-        .map(({ root }) => ({ root, title: cut(projectLabel(folders, titles, root), 40) })),
+        .map(({ root }) => ({ root, title: cut(projectLabel(root), 40) })),
       detail: detail(),
     };
     const encode = () => JSON.stringify({ ...view, updatedAt, ...reply } satisfies WatchView);
