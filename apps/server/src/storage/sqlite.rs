@@ -758,7 +758,11 @@ mod tests {
         let mut db = Sqlite::open(Path::new(":memory:"))?;
         for thread in [
             json!({"id":"source","workspace":"trail"}),
-            json!({"id":"fork","workspace":"trail","parentId":"source","forkOrigin":{"threadId":"source","checkpoint":true,"excerpt":"Saved answer"}}),
+            json!({
+                "id":"fork","workspace":"trail","parentId":"source",
+                "organizedWith":"source","archivedWith":"source",
+                "forkOrigin":{"threadId":"source","checkpoint":true,"excerpt":"Saved answer"}
+            }),
         ] {
             db.execute(SaveConversation {
                 profile: vec![],
@@ -776,6 +780,8 @@ mod tests {
         })?;
         let threads = db.execute(Threads)?;
         assert_eq!(threads[0]["parentId"], "earlier");
+        assert!(threads[0].get("organizedWith").is_none());
+        assert!(threads[0].get("archivedWith").is_none());
         assert_eq!(
             threads[0]["forkOrigin"],
             json!({"threadId":"source","checkpoint":true})

@@ -37,17 +37,21 @@ impl Thread {
             || self.meta.fields["resumeId"].is_string()
     }
 
+    fn has_pending_work(&self) -> bool {
+        !self.meta.draft.is_empty()
+            || !self.meta.draft_files.is_empty()
+            || !self.outbox.images.is_empty()
+            || self.outbox.pending.is_some()
+            || !self.outbox.queue.is_empty()
+            || !self.meta.fields["quotaPause"].is_null()
+            || self.meta.work.iter().any(|i| i.unfinished())
+            || self.has_active_task()
+    }
+
     fn finished_child(&self) -> bool {
         self.composer.is_none()
             && self.meta.fields["hasLocalTurn"] == true
-            && self.meta.draft.is_empty()
-            && self.meta.draft_files.is_empty()
-            && self.outbox.images.is_empty()
-            && self.outbox.pending.is_none()
-            && self.outbox.queue.is_empty()
-            && self.meta.fields["quotaPause"].is_null()
-            && !self.meta.work.iter().any(|i| i.unfinished())
-            && !self.has_active_task()
+            && !self.has_pending_work()
             && !self.active_or_waiting()
     }
 
@@ -99,7 +103,10 @@ impl Data {
                 continue;
             };
             if t.meta.fields["sideChat"] == true {
-                if t.active_or_waiting() || jobs.contains(&t.meta.id) {
+                if t.active_or_waiting()
+                    || jobs.contains(&t.meta.id)
+                    || (!undo && t.has_pending_work())
+                {
                     busy_sides.insert(parent);
                 }
             } else if t.meta.workspace == *root
