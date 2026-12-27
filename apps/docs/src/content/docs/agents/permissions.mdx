@@ -23,11 +23,11 @@ For a link, check the address before choosing **Copy URL**. If copying fails, se
 
 Open the thread in the main view and choose **Settings → Agent access**. Check the thread name at the top. On the **Workspace tools** row, select **This session**. Everyone viewing this thread shares the change.
 
-This turns on [workspace tools](/agents/tools). The [shared whiteboard](/guides/attachments#share-a-board) also requires **Agent in this thread** access on that board. The board remembers your choice when the workspace session ends. The agent can read and message other chats in the same working folder and change shared settings. If you turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), agents with access can also schedule future work. Only allow access for an agent you trust.
+This turns on [workspace tools](/agents/tools). The [shared whiteboard](/guides/attachments#share-a-board) also requires **Agent in this thread** access on that board. The board remembers your choice when the workspace session ends. The agent can read other chats in the same working folder and change shared settings. If you turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), agents with access can also schedule future work. Only allow access for an agent you trust.
 
 Use **New threads** beside each permission to set the default for future chats on this host. **Browser control** and **Workspace tools** start on for new main chats you create. Existing sessions keep their current permissions. Handoffs, delegated tasks and automated runs start with both off.
 
-<GuideShot src="/images/workspace-tools.png" width={1360} height={792} alt="Each permission has separate This session and New threads controls." />
+<GuideShot src="/images/workspace-tools.png" width={1360} height={1030} alt="Agent access shows the session permissions and the Agent messages setting for this host." />
 
 A [delegated task](/agents/delegation) can start a new turn in this thread when it finishes or needs a form filled in. The parent can answer ordinary forms. Approvals and credentials still need you.
 
@@ -41,6 +41,22 @@ From a side tab, choose **Open in main view**. [Connect the agent](/agents/setup
 </details>
 
 Use **Browser control** to manage [browser access](/guides/browser) separately. The agent's own tools can reach outside your project, depending on its [mode](/agents/setup#change-speed-and-approvals).
+
+## Control agent messages
+
+Open **Settings → Agent access** and choose **Agent messages** on the computer running the sending thread. Update the server as well as the app before relying on this setting. The setting applies immediately to every thread on that host.
+
+- **Off** blocks agent messages to existing threads, including follow-ups to a delegated task.
+- **On request** asks before each send. New and existing profiles start here.
+- **Automatic** allows sends within the agent's current workspace access. The destination must still be idle, with an empty queue and no extra permissions.
+
+On the sending host, open the thread in the desktop or web app and choose **Review message**. Check the destination, agent, text and any attachment names and types. Choose **Send once** to start a turn there or **Decline** to leave the thread untouched.
+
+<GuideShot src="/images/agent-message.png" width={1032} height={576} alt="A request to send a message and a text file to the Search report thread, with Decline and Send once buttons." />
+
+The first answer counts. A request expires after 45 seconds. Changing the setting, revoking workspace access, disconnecting the agent or restarting the server cancels pending requests. A turn that already started can finish.
+
+You can still send your own messages, delegate a new task and read its results in every mode. Tuki can notify the parent when a task finishes or needs input. The parent can answer ordinary task questions. Safety approvals still need you.
 
 ## Handle a credential request
 

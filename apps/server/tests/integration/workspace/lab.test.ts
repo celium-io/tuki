@@ -60,11 +60,12 @@ test("Lab upgrades preserve only enabled automation and approvals, then respect 
   checkLab();
   await request({
     type: "importPreferences",
-    value: { fontSize: 17, ...allEnabled },
+    value: { fontSize: 17, agentMessages: "automatic", ...allEnabled },
   });
   await restartAfter(0);
   checkLab();
   assert.equal(primary.views[0].preferences.fontSize, 17);
+  assert.equal(primary.views[0].preferences.agentMessages, "onRequest");
   const { task, target } = await createAutomations();
   await upgradeFromBeforeLab();
   checkLab({ labScheduledTasks: true });

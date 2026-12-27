@@ -473,6 +473,11 @@ const fixtures: Record<string, Fixture> = {
         .getByLabel("Continuation instructions")
         .fill("Check the search diff and run the tests before editing any files."),
   },
+  "agent-message": {
+    story: "workspace-client--decline-message",
+    crop: ".message-review",
+    width: 680,
+  },
   "workspace-tools": {
     story: "workspace-client--revoke-workspace-tools",
     crop: ".prefs-body",

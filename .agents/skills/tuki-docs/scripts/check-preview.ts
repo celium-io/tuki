@@ -350,7 +350,7 @@ const illustratedSections: Record<string, string[]> = {
     "sort-models-by-coding-score",
   ],
   "agents/sessions": ["set-instructions-and-folders", "explore-contexts"],
-  "agents/permissions": ["review-an-action", "allow-workspace-tools"],
+  "agents/permissions": ["review-an-action", "allow-workspace-tools", "control-agent-messages"],
   "agents/delegation": [
     "choose-where-the-task-runs",
     "follow-the-result",

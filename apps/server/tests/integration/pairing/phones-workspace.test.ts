@@ -116,6 +116,13 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.ok(project?.id);
   assert.equal(viewer.views[0].taskGraphRevision, undefined);
   for (const forbidden of [
+    {
+      type: "answerAgentMessage",
+      threadId: viewer.views[0].selected,
+      requestId: "pending",
+      approve: true,
+    },
+    { type: "preferences", changes: { agentMessages: "automatic" } },
     { type: "hostResources", threadId: viewer.views[0].selected, root: root },
     {
       type: "editWork",
