@@ -135,9 +135,52 @@ test("a prompt from Home opens as a draft for that viewer alone, in its project 
     t.after(() => reopened.close());
     const [view] = reopened.views;
     assert.equal(view.threads[id]?.workspace === root, open.type === "newThread");
+    assert.equal(view.threads[id]?.noHistory, true);
     assert.equal(view.threads[id]?.busy ?? false, false);
     assert.deepEqual(view.entries.changed, [], "Opening a prompt must not send it");
     assert.deepEqual(view.outbox.queue, []);
   }
   assert.ok(desktop.views.every((view) => (view.selected ?? original) === original));
+});
+
+test("workflow approvals stay on the host even with Home enabled on a phone", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  const { root } = await desktop.request({ type: "projects" });
+  await change({ labHome: true, labWorkflows: true }, desktop);
+  const flow = await desktop.request({
+    type: "createWorkflow",
+    root,
+    definition: {
+      name: "Survey",
+      trigger: { type: "manual" },
+      steps: [{ id: "share", run: { type: "approval", question: "Publish the survey?" } }],
+    },
+  });
+  await desktop.request({
+    type: "runWorkflow",
+    target: { id: flow.id, root, revision: flow.revision },
+  });
+  const waiting = await t.waitFor(
+    () => {
+      const current = desktop.views
+        .findLast((v) => v.workflows)
+        ?.workflows?.find((w) => w.id === flow.id);
+      assert.equal(current?.runs[0]?.status, "waiting");
+      return current!;
+    },
+    { timeout: 15000 },
+  );
+  const answer = {
+    type: "answerWorkflow",
+    target: { id: waiting.id, root, revision: waiting.revision },
+    runId: waiting.runs[0]!.id,
+    stepId: "share",
+    approve: false,
+  } as const;
+  await assert.rejects(phone.request(answer), /unavailable on a paired phone/);
+  assert.ok(phone.views.every((v) => v.workflows === undefined));
+  const handled = await desktop.request(answer);
+  assert.equal(handled.runs[0]?.status, "rejected");
+  await change({ labHome: false, labWorkflows: false }, desktop);
 });
