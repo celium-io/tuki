@@ -51,6 +51,8 @@ test("create remote threads from desktop and web in separate checkouts", async (
     await button(page, "Thread menu").click();
     await page.getByRole("menuitem", { name: "New remote thread" }).click();
     await button(desktop, "New thread in " + basename(root)).click();
+    // The previous composer stays on screen until the server creates the thread.
+    await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
     await prompt.fill("Another trail");
     await prompt.press("Enter");
     await expect(desktop.getByText("Received: Another trail", { exact: true })).toBeVisible();
