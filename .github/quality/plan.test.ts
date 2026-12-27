@@ -462,6 +462,11 @@ test("Moon selects the required checks from the actual PR diff", () => {
     });
   assert.deepEqual(change("e2e/playwright.config.ts"), shell);
   assert.deepEqual(change("e2e/run.ts"), shell);
+  // The boundary tests import the runner, so its types reach the root program.
+  assert.match(
+    selection("e2e/run.ts").groups.find(({ name }) => name === "verify-static")!.targets,
+    /e2e:typecheck.*root:typecheck/,
+  );
   const guidance = { ...docs, sites: [], coverage: "server" };
   const tooling = { ...guidance, groups: ["verify-static"] };
   const skill = ".agents/skills/tuki-client/SKILL.md";

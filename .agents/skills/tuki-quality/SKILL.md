@@ -54,7 +54,7 @@ For model scores, compare both the ID and the visible version. An unlisted versi
 
 Run the focused tests from the table above, then push. GitHub Actions runs the full stages on the PR. [Before merging](../../../AGENTS.md#before-merging) lists the checks to require and the few reasons to run a full stage locally.
 
-For those cases, install the prerequisites in [run the checks](../../../DEVELOPMENT.md#run-the-checks) once. Then, from the repository root, on a clean commit that includes the fetched `main`:
+For those cases, install the prerequisites in [run the checks](../../../DEVELOPMENT.md#run-the-checks) once. Then run this from the repository root on a clean commit that includes the fetched `main`. If the branch is behind, merge on a detached HEAD and [leave the pushed branch alone](../../../AGENTS.md#before-merging):
 
 ```sh
 git fetch origin main
@@ -63,7 +63,7 @@ moon run root:check-affected
 
 This runs the checks CI would select for the committed diff, one at a time. Run `moon run root:check` for the full suite, including both site performance checks. To repeat one stage, run `moon run root:verify --force`, `moon run root:coverage --force` or `moon run root:mutations --force -- affected`.
 
-- `affected` prints `Mutation suites:` with the selection. A dirty tree, missing history or a branch behind `main` selects every case. That is intended. Commit or merge and rerun rather than passing suite names by hand.
+- `affected` prints `Mutation suites:` with the selection. A dirty tree, missing history or a branch behind `main` selects every case. That is intended. Commit, or merge on a detached HEAD, and rerun rather than passing suite names by hand.
 - Use `moon run root:mutations --force` when you are unsure what the diff reaches.
 - After running stages separately, run `moon run docs:performance --force` or `moon run website:performance --force` for each affected site.
 - These local commands do not check the commits' [sign-off](../../../CONTRIBUTING.md#sign-off). `root:test-quality` tests that check's logic. CI runs it against the PR's own commits and exempts Dependabot commits only in Dependabot's own PR, so merge those PRs directly.
@@ -124,6 +124,8 @@ For remote execution, use two separate Git clones. Send a multibyte title and ta
 - A docs capture edit once selected every mutation because the planner did not recognize the script. Only list audited scripts and policies in `plan.ts`. Check the required Moon edges, both sites for `check-preview.ts`, and a mixed diff with a protected operation in `plan.test.ts`. Keep runtime variables out of the file query and in the execution hash.
 - Shared configuration, protocol changes and unknown inputs must keep selecting everything. A narrower plan needs a test that proves what it can no longer affect.
 - Limit reuse to deterministic builds, static checks and the documented output-free unit suites. Exercise a failed task, a small committed fix, missing outputs, changed runtime and force with `node --test .github/quality/check.test.ts`. Prove that independent work is restored while affected dependents run. Check the two Playwright project lists against all shards by name.
+- A failed worker cancels its own run, so GitHub can report that job as cancelled. Look for a step with the conclusion `failure` before calling a cancelled run superseded or a test stable.
+- When raising a worker count, keep timed checks in their own serial group. Repeat the check on several hosted runners, count every failure and compare the test names with the serial run. A faster local run says nothing about four hosted CPUs.
 - Keep Quality concurrency scoped to the event and ref. Superseded runs once queued three `always()` gates after the workers stopped. Verify cancellation alone skips the gates and a failed dependency still reaches its gate. Check the worker and gate conditions in `repository/workflows.test.ts` and compare the jobs of consecutive runs on one PR.
 
 ## 6. Record the evidence
@@ -133,7 +135,7 @@ Fill the **Verification** and **Coverage and failure cases** sections of the [PR
 - The tested revision, the commands and their results, and the printed mutation suites or the reason for a skip.
 - The regression and the assertion that catches it, with a short, sanitized excerpt of the assertion that failed before the fix. Keep raw logs out of the PR.
 - Scripted and real-provider evidence, labelled separately. Skipped checks and residual risk.
-- After merging `main`, rerun the focused tests and wait for the hosted checks on the new head. See [before merging](../../../AGENTS.md#before-merging).
+- If `main` moved, the commit you compared with, the combined tree and the focused tests you ran on it. Say why the hosted run still applies or link the run on the integrated head. Routine merges of `main` once cancelled 15 runs and discarded 1,351 runner minutes of finished jobs. See [before merging](../../../AGENTS.md#before-merging).
 
 Then complete the [project context review](../../../AGENTS.md#project-context-review).
 

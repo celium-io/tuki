@@ -204,6 +204,12 @@ test("contributors leave the full checks to GitHub Actions and require every gat
         path + " must not demand full local runs before merging",
       );
   }
+  // Routine merges of main kept replacing runs that had almost finished.
+  const rules = await readFile(new URL("AGENTS.md", root), "utf8");
+  const merging = rules.split(sections[0][1])[1]?.split(/^## /m)[0] ?? "";
+  assert.match(merging, /do not push a merge of `main` only to catch up/i);
+  assert.match(merging, /git merge-tree --write-tree/, "Review the combined tree locally");
+  assert.match(merging, /integrate `main`, push and wait for new checks when/i);
   const skill = await readFile(new URL(".agents/skills/tuki-quality/SKILL.md", root), "utf8");
   const run = skill.split(/^## 2\. Run the gates\s*$/m)[1]?.split("```")[0];
   assert.match(run ?? "", /GitHub Actions runs the full stages/, "Lead with the hosted checks");

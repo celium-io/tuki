@@ -189,7 +189,9 @@ function covered(path: string, has: HasTask) {
     if (path.endsWith(".spec.ts"))
       return browser && (!/\/(?:transcript|side-tabs)\.spec\.ts$/.test(path) || coverage);
     if (path === "e2e/playwright.config.ts" || path === "e2e/run.ts")
-      return has("e2e:test") && coverage && browser;
+      return (
+        has("e2e:test") && coverage && browser && (path !== "e2e/run.ts" || has("root:typecheck"))
+      );
     if (path === "libs/testing/linked-hosts.ts")
       return has("server:integration-pairing") && coverage && browser;
     if (path === "libs/testing/phone-host.ts")
