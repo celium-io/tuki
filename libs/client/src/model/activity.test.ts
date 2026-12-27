@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activity, activityTitle, type ActivitySource } from "./activity.ts";
-import { projectLabel } from "./projects.ts";
+import { projectChoices, projectLabels } from "./projects.ts";
 
 const thread = (id: string, fields: Partial<ActivitySource> = {}): ActivitySource => ({
   id,
@@ -50,15 +50,50 @@ test("long titles end between characters", () => {
   assert.equal(activityTitle(thread("a", { title: "" })), "New thread");
 });
 
+test("unused checkouts stay out of project choices until referenced", () => {
+  const projects = ["garden", "used", "scheduled", "workflow", "unused"];
+  const projectFolders = projects.map((root) => ({
+    root,
+    name: "Garden",
+    id: "p",
+    primary: root === "garden",
+    kind: root === "garden" ? ("external" as const) : ("worktree" as const),
+  }));
+  assert.deepEqual(
+    projectChoices({
+      projects,
+      projectFolders,
+      threads: { one: { workspace: "used" } },
+      schedules: [{ spec: { root: "scheduled" } }],
+      workflows: [{ root: "workflow" }],
+    }),
+    projects.slice(0, 4),
+  );
+});
+
+test("same-name projects show the shortest distinguishing parent path", () => {
+  const folders = ["/east/code/map", "/west/code/map", "/west/other"].map((root, index) => ({
+    id: String(index),
+    root,
+    kind: "external" as const,
+    primary: true,
+    name: index === 2 ? "other" : "map",
+  }));
+  assert.equal(projectLabels(folders, {})(folders[0]!.root), "map · east/code");
+  assert.equal(projectLabels(folders, {})(folders[1]!.root), "map · west/code");
+  assert.equal(projectLabels(folders, {})(folders[2]!.root), "other");
+  assert.equal(projectLabels(folders, { "/east/code/map": "Trails" })(folders[1]!.root), "map");
+});
+
 test("a project keeps its chosen name and a worktree says which project it belongs to", () => {
   const folders = [
     { id: "p", name: "garden", root: "/work/garden", primary: true, kind: "external" },
     { id: "p", name: "garden", root: "/trees/spring", primary: false, kind: "external" },
-  ] as Parameters<typeof projectLabel>[0];
-  assert.equal(projectLabel(folders, {}, "/work/garden"), "garden");
+  ] as Parameters<typeof projectLabels>[0];
+  assert.equal(projectLabels(folders, {})("/work/garden"), "garden");
   assert.equal(
-    projectLabel(folders, { "/work/garden": "My garden" }, "/trees/spring"),
+    projectLabels(folders, { "/work/garden": "My garden" })("/trees/spring"),
     "My garden / spring",
   );
-  assert.equal(projectLabel(undefined, {}, "C:\\work\\maps"), "maps");
+  assert.equal(projectLabels(undefined, {})("C:\\work\\maps"), "maps");
 });

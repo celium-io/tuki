@@ -1,5 +1,5 @@
 //! Import data from the previous desktop profile without restoring live authority.
-use super::{Hub, Result, Thread, Value, json, preferences, string};
+use super::{Arc, Hub, Result, Thread, Value, json, preferences, string};
 use crate::storage::Operation::{ImportThread, Preferences, SavePreferences};
 
 impl Hub {
@@ -31,7 +31,7 @@ impl Hub {
         }
         Ok(())
     }
-    pub(super) async fn import_thread(&self, mut data: Value) -> Result<()> {
+    pub(super) async fn import_thread(self: &Arc<Self>, mut data: Value) -> Result<()> {
         let store = &self.store;
         // Legacy profiles may carry drafts and queued prompts. Only the
         // running server can establish a provider delivery receipt.
@@ -45,7 +45,8 @@ impl Hub {
         let root = string(&meta["workspace"])?;
         d.check_removal(&root)?;
         if !d.projects.contains(&root) {
-            d.register_external(store, root).await?;
+            d.register_external(store, root.clone()).await?;
+            self.refresh_worktree_branches(&d, Some(&root));
         }
 
         let entries: Vec<Value> = serde_json::from_value(data["entries"].clone())?;

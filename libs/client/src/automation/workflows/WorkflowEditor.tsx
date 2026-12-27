@@ -25,7 +25,7 @@ import { AgentIcon } from "../../agents/AgentIcon";
 import { useAgents } from "../../agents/agents";
 import { useChats } from "../../chat/store";
 import { defaultTiming, TimingFields } from "../timing/TimingFields";
-import { useProjectLabel, useProjectProvider } from "../../preferences/store";
+import { useProjectChoices, useProjectLabel, useProjectProvider } from "../../preferences/store";
 import {
   canMoveStep,
   inputWarning,
@@ -327,7 +327,7 @@ type EditorProps = {
 };
 
 export function WorkflowEditor({ initial, pending, error, clearError, cancel, save }: EditorProps) {
-  const projects = useChats((s) => s.projects);
+  const projects = useProjectChoices();
   const installed = useAgents((s) => s.all);
   const [root, setRoot] = useState(initial.root);
   const projectLabel = useProjectLabel();

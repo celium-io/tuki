@@ -615,7 +615,7 @@ export type WorkspaceCommand = { "type": "reviewIdleAgents" } | { "type": "disco
 
 export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: boolean, } | { "type": "files", path: string, entries: Array<FileEntry>, } | { "type": "changes" } & WorkspaceChanges | { "type": "diffVersion", path: string, version: string, } | { "type": "document", path: string, text: string, version?: string, };
 
-export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, automatedWorktrees?: Array<string>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths" } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, revision?: FileRevision, };
 
@@ -627,7 +627,7 @@ export type WorktreeBase = { name: string, commit: string, };
 
 export type WorktreeHook = "setup" | "cleanup";
 
-export type WorktreeInfo = { current: boolean, locked: boolean, missing: boolean, managed: boolean, inUse: boolean, path: string, branch: string | null, head: string, };
+export type WorktreeInfo = { current: boolean, locked: boolean, missing: boolean, managed: boolean, inUse: boolean, removalBlocker?: string, path: string, branch: string | null, head: string, };
 
 export type WorktreeList = { bases: Array<WorktreeBase>, checkouts: Array<WorktreeInfo>, canMoveDraft: boolean, };
 

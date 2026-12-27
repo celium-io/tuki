@@ -43,8 +43,8 @@ import {
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
-import { basename, type Thread } from "../chat/history";
-import { usePreferences } from "../preferences/store";
+import { type Thread } from "../chat/history";
+import { usePreferences, useProjectLabel } from "../preferences/store";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import { useChats, useChatActions } from "../chat/store";
 import logo from "../marks/tuki.svg";
@@ -126,7 +126,15 @@ const ThreadItem = memo(function ThreadItem({
           <AgentIcon provider={identified ? t.provider : undefined} />
         )}
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
-        <span dir="auto">{name}</span>
+        <span dir="auto">
+          <span>{name}</span>
+          {t.worktreeBranch && (
+            <small className="row-branch" title={t.worktreeBranch}>
+              <GitBranch aria-label="Git worktree" />
+              {t.worktreeBranch}
+            </small>
+          )}
+        </span>
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
           <time
@@ -511,7 +519,7 @@ export const Sidebar = memo(function Sidebar({
   const revision = useChats((s) => s.resourceRevision);
   const projects = useChats((s) => s.projects);
   const features = useEnabledFeatures();
-  const titles = usePreferences((s) => s.projectTitles);
+  const projectLabel = useProjectLabel("distinct");
   const icons = usePreferences((s) => s.projectIcons);
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
@@ -550,13 +558,12 @@ export const Sidebar = memo(function Sidebar({
     if (folder.id && folder.primary)
       groups.set(folder.id, {
         root: folder.root,
-        title: titles[folder.root] ?? folder.name,
+        title: projectLabel(folder.root),
         items: [],
       });
   }
   if (!folders)
-    for (const root of projects)
-      groups.set(root, { root, title: titles[root] ?? basename(root), items: [] });
+    for (const root of projects) groups.set(root, { root, title: projectLabel(root), items: [] });
   for (const item of list)
     groups.get(owners.get(item.workspace) ?? item.workspace)?.items.push(item);
   const projectFlows = new Map<string, typeof workflows>();

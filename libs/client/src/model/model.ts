@@ -36,6 +36,7 @@ export interface Thread extends SavedMetadata {
   completedTurn?: string;
   organization?: import("@tuki/protocol").ThreadOrganization;
   parentId?: string;
+  worktreeBranch?: string;
   forkOrigin?: { threadId: string; checkpoint: boolean; excerpt?: string | null };
   worktreeProposal?: import("@tuki/protocol").WorktreeProposal;
   sideChat?: boolean;

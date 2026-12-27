@@ -102,7 +102,7 @@ export function ThreadList({
 }) {
   const host = useHost();
   const { selectThread } = useChatActions();
-  const project = useProjectLabel();
+  const project = useProjectLabel("distinct");
   const selected = useChats((s) => s.selected);
   return (
     <section className="attention-list" aria-label={label}>

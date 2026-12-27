@@ -234,6 +234,7 @@ async fn checkouts(root: &Path) -> Result<Vec<WorktreeInfo>> {
             missing: false,
             managed: false,
             in_use: false,
+            removal_blocker: None,
         };
         for line in lines {
             if let Some(head) = line.strip_prefix("HEAD ") {
@@ -392,26 +393,43 @@ impl Data {
         self.check_setup_removal(|folder| in_checkout(root, folder, resolved))
     }
 
-    fn worktree_in_use(&self, root: &str, resolved: &HashMap<String, PathBuf>) -> bool {
-        // A pre-migration checkout can be the primary folder of its own project.
-        // Check dependents before asking Git to delete anything.
-        self.owns_other_folders(root)
-            || self
-                .removed_roots()
-                .any(|folder| in_checkout(root, folder, resolved))
-            || resolved
-                .get(root)
-                .is_some_and(|path| self.action_in_use(path))
-            || self
-                .threads
-                .values()
-                .any(|t| inside(root, &t.meta.workspace))
-            || self.workflows.values().any(|w| inside(root, &w.root))
-            || self.schedules.values().any(|s| inside(root, &s.spec.root))
+    fn checkout_dependency(
+        &self,
+        root: &str,
+        resolved: &HashMap<String, PathBuf>,
+    ) -> Option<&'static str> {
+        if self.owns_other_folders(root)
             || self
                 .projects
                 .iter()
-                .any(|project| project != root && in_checkout(root, project, resolved))
+                .any(|p| p != root && in_checkout(root, p, resolved))
+        {
+            Some("Another project folder depends on this checkout.")
+        } else if self
+            .removed_roots()
+            .any(|folder| in_checkout(root, folder, resolved))
+        {
+            Some(
+                "A removed project still uses this folder. Reopen it in Settings to review its threads.",
+            )
+        } else if resolved
+            .get(root)
+            .is_some_and(|path| self.action_in_use(path))
+        {
+            Some("A project action is running in this checkout.")
+        } else if self
+            .threads
+            .values()
+            .any(|t| inside(root, &t.meta.workspace))
+        {
+            Some("A thread still uses this checkout. Check archived threads too.")
+        } else if self.workflows.values().any(|w| inside(root, &w.root)) {
+            Some("A workflow still uses this checkout.")
+        } else if self.schedules.values().any(|s| inside(root, &s.spec.root)) {
+            Some("A scheduled task still uses this checkout.")
+        } else {
+            None
+        }
     }
 }
 
@@ -638,10 +656,7 @@ async fn remove_checkout(root: &Path, target: &WorktreeTarget) -> Result<Removal
     #[cfg(windows)]
     {
         require_clean(path).await?;
-        let root = PathBuf::from(path);
-        tokio::task::spawn_blocking(move || check_delete_access(root))
-            .await?
-            .map_err(|_| "Close files and programs using this checkout, check its permissions and try again.")?;
+        require_delete_access(path).await?;
     }
     // A build or branch switch can finish while Windows checks the files.
     // Git's own removal check does not include ignored output.
@@ -679,6 +694,34 @@ pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
     .is_empty())
 }
 
+// A checkout can already belong to an independent project or use an alias.
+// A .git file also occurs in submodules, so confirm against Git's linked rows.
+pub(in crate::runtime) async fn checkout_branch(root: &str, registered: bool) -> Option<String> {
+    let path = Path::new(root);
+    if !registered && !tokio::fs::metadata(path.join(".git")).await.ok()?.is_file() {
+        return None;
+    }
+    let row = checkouts(path)
+        .await
+        .ok()?
+        .into_iter()
+        .skip(usize::from(!registered))
+        .find(|r| r.current)?;
+    Some(row.target.branch.unwrap_or_else(|| "Detached HEAD".into()))
+}
+
+async fn checkout_access(path: &str) -> Result<()> {
+    let dir = git(Path::new(path), &["rev-parse", "--absolute-git-dir"])
+        .await
+        .map_err(|_| "Could not check the checkout’s Git metadata.")?;
+    if tokio::fs::try_exists(Path::new(dir.trim_end_matches(['\r', '\n'])).join("modules")).await? {
+        return Err("Git cannot remove this checkout because it has submodule metadata.".into());
+    }
+    #[cfg(windows)]
+    require_delete_access(path).await?;
+    Ok(())
+}
+
 async fn require_clean(path: &str) -> Result<()> {
     if has_local_files(path).await? {
         return Err(
@@ -687,6 +730,17 @@ async fn require_clean(path: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(windows)]
+async fn require_delete_access(path: &str) -> Result<()> {
+    let root = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || check_delete_access(root))
+        .await?
+        .map_err(|_| {
+            "Close files and programs using this checkout, check its permissions and try again."
+                .into()
+        })
 }
 
 #[cfg(windows)]
@@ -714,6 +768,12 @@ fn check_delete_access(root: PathBuf) -> std::io::Result<()> {
 }
 
 impl Hub {
+    fn startup_blocker(&self, root: &str) -> Option<&'static str> {
+        (self.app.workspace == Path::new(root)).then_some(
+            "Tuki started in this checkout. Restart Tuki in another folder to remove it.",
+        )
+    }
+
     // Existing profiles may have registered a symlink, a junction or a path
     // containing "..". Resolve projects without holding the workspace mutex.
     pub(in crate::runtime) async fn resolved_projects(
@@ -741,17 +801,124 @@ impl Hub {
         .await?)
     }
 
+    // Read each saved checkout once in the background. Never block profile
+    // startup or run Git while rendering viewer snapshots.
+    pub(in crate::runtime) fn refresh_worktree_branches(
+        self: &Arc<Self>,
+        d: &Data,
+        root: Option<&str>,
+    ) {
+        let project = root.and_then(|p| d.folder(p)).and_then(|f| f.id.as_deref());
+        let roots: Vec<_> = d
+            .folders
+            .iter()
+            .filter(|f| f.id.is_some() && (root.is_none() || f.id.as_deref() == project))
+            .map(|f| f.root.clone())
+            .collect();
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            for root in roots {
+                let Some(hub) = weak.upgrade() else { break };
+                hub.refresh_branch(&root).await;
+            }
+        });
+    }
+
+    pub(in crate::runtime) async fn refresh_branch(&self, root: &str) {
+        let (previous, registered) = {
+            let d = self.data.lock().await;
+            let Some(folder) = d.folder(root) else {
+                return;
+            };
+            (
+                d.worktree_branches.get(root).cloned(),
+                folder.kind == tuki_protocol::ProjectFolderKind::Worktree,
+            )
+        };
+        let Some(branch) = checkout_branch(root, registered).await else {
+            return;
+        };
+        let mut d = self.data.lock().await;
+        if d.folder(root).is_some()
+            && d.worktree_branches.get(root) == previous.as_ref()
+            && previous.as_ref() != Some(&branch)
+        {
+            d.worktree_branches.insert(root.into(), branch);
+            self.notify();
+        }
+    }
+
     pub(in crate::runtime) async fn list_worktrees(&self, source: Source<'_>) -> Result<Value> {
         let root = source.root;
         source.validate(self).await?;
         let mut list = inventory(Path::new(root)).await?;
         let (_, resolved) = self.resolved_projects().await?;
-        let d = self.data.lock().await;
-        list.can_move_draft = can_move(d.source(source)?);
-        for row in &mut list.checkouts {
-            row.managed = d.managed_worktrees.contains(&row.target.path);
-            row.in_use = d.check_checkout_setup(&row.target.path, &resolved).is_err()
-                || d.worktree_in_use(&row.target.path, &resolved);
+        // Git lists physical paths. A registered project may use a junction,
+        // a short name or a path containing "..". Keep its original identity.
+        let mut branches = HashMap::new();
+        for row in &list.checkouts {
+            if let Ok(dir) = tokio::fs::canonicalize(&row.target.path).await {
+                branches.insert(dir, row.target.branch.as_deref().unwrap_or("Detached HEAD"));
+            }
+        }
+        {
+            let mut d = self.data.lock().await;
+            list.can_move_draft = can_move(d.source(source)?);
+            for (root, saved) in &mut d.worktree_branches {
+                if let Some(&branch) = resolved.get(root).and_then(|dir| branches.get(dir))
+                    && saved != branch
+                {
+                    *saved = branch.into();
+                    self.notify();
+                }
+            }
+            for row in &mut list.checkouts {
+                let path = &row.target.path;
+                row.managed = d.managed_worktrees.contains(path);
+                let dependency = d
+                    .check_checkout_setup(path, &resolved)
+                    .err()
+                    .map(|e| e.to_string())
+                    .or_else(|| self.startup_blocker(path).map(String::from))
+                    .or_else(|| d.checkout_dependency(path, &resolved).map(String::from));
+                row.in_use = dependency.is_some();
+                if row.managed {
+                    row.removal_blocker = if row.current {
+                        Some("Switch to another checkout first.".into())
+                    } else if row.missing {
+                        Some("The checkout folder is missing.".into())
+                    } else if row.locked {
+                        Some("Git has locked this checkout.".into())
+                    } else if row.target.branch.is_none() {
+                        Some("This checkout has a detached HEAD.".into())
+                    } else {
+                        dependency
+                    };
+                }
+            }
+        }
+        for row in list
+            .checkouts
+            .iter_mut()
+            .filter(|r| r.managed && !r.current && !r.missing && !r.locked)
+        {
+            let message = match has_local_files(&row.target.path).await {
+                Ok(false) => {
+                    if row.removal_blocker.is_none() {
+                        row.removal_blocker = checkout_access(&row.target.path)
+                            .await
+                            .err()
+                            .map(|e| e.to_string());
+                    }
+                    continue;
+                }
+                Ok(true) => "Uncommitted changes, untracked files or ignored files are present.",
+                Err(_) => "Could not check this checkout for local changes.",
+            };
+            row.removal_blocker = Some(match row.removal_blocker.take() {
+                Some(reason) => format!("{reason} {message}"),
+                None => message.to_owned(),
+            });
         }
         Ok(serde_json::to_value(list)?)
     }
@@ -787,8 +954,15 @@ impl Hub {
         let result = async {
             let mut d = self.data.lock().await;
             check(&d)?;
-            self.bind_worktree(&mut d, id, checkout.path.clone(), mode, Some(root))
-                .await
+            self.bind_worktree(
+                &mut d,
+                id,
+                checkout.path.clone(),
+                mode,
+                Some(root),
+                Some(&checkout.branch),
+            )
+            .await
         }
         .await;
         checkout.finish(result).await
@@ -803,8 +977,8 @@ impl Hub {
         let path = Path::new(root);
         source.validate(self).await?;
         let _guard = git_lock(path).await?;
-        if !checkouts(path)
-            .await?
+        let rows = checkouts(path).await?;
+        if !rows
             .iter()
             .any(|row| row.target == target && !row.current && !row.missing)
             || !tokio::fs::metadata(&target.path)
@@ -815,6 +989,7 @@ impl Hub {
         }
         // A registered checkout may use an alias, including a Windows short path.
         // Keep its exact identity and permissions instead of assigning it twice.
+        let linked = rows.iter().skip(1).any(|r| r.target.path == target.path);
         let physical = tokio::fs::canonicalize(&target.path).await?;
         let (registered, resolved) = self.resolved_projects().await?;
         let root = if registered.contains(&target.path) {
@@ -839,8 +1014,23 @@ impl Hub {
         if d.source(source)?.meta.fields["worktreeProposal"].is_object() {
             return Err("Create a new worktree to isolate this draft.".into());
         }
-        self.bind_worktree(&mut d, id, root, WorktreeMode::Child, None)
-            .await
+        let result = self
+            .bind_worktree(
+                &mut d,
+                id,
+                root.clone(),
+                WorktreeMode::Child,
+                None,
+                target.branch.as_deref(),
+            )
+            .await?;
+        if linked {
+            d.worktree_branches.insert(
+                root,
+                target.branch.unwrap_or_else(|| "Detached HEAD".into()),
+            );
+        }
+        Ok(result)
     }
 
     async fn bind_worktree(
@@ -850,6 +1040,7 @@ impl Hub {
         root: String,
         mode: WorktreeMode,
         created_from: Option<&str>,
+        branch: Option<&str>,
     ) -> Result<String> {
         let source = &d.threads[id];
         d.check_removal(&root)?;
@@ -928,7 +1119,7 @@ impl Hub {
             d.managed_worktrees.insert(root.clone());
         }
         if !d.projects.contains(&root) {
-            d.register_worktree(&root, &project_id);
+            d.register_worktree(&root, &project_id, branch);
             d.projects.push(root);
         }
         if matches!(mode, WorktreeMode::MoveDraft) {
@@ -957,7 +1148,7 @@ impl Hub {
             .skip(1)
             .any(|row| row.target == *target && !row.current && !row.locked && !row.missing)
             || !d.managed_worktrees.contains(&target.path)
-            || d.worktree_in_use(&target.path, &resolved)
+            || d.checkout_dependency(&target.path, &resolved).is_some()
         {
             return Err(CHANGED.into());
         }
@@ -981,12 +1172,16 @@ impl Hub {
             if d.projects != projects
                 || !resolved.contains_key(&target.path)
                 || !d.managed_worktrees.contains(&target.path)
-                || self.app.workspace == Path::new(&target.path)
             {
                 return Err(CHANGED.into());
             }
+            if let Some(reason) = self.startup_blocker(&target.path) {
+                return Err(reason.into());
+            }
             d.check_checkout_setup(&target.path, &resolved)?;
-            if d.removing_worktree.is_some() || d.worktree_in_use(&target.path, &resolved) {
+            if d.removing_worktree.is_some()
+                || d.checkout_dependency(&target.path, &resolved).is_some()
+            {
                 return Err(
                     "Worktree in use. Wait for running actions and move or delete linked threads, schedules and workflows first.".into(),
                 );

@@ -319,12 +319,7 @@ test("a draft typed during a thread switch stays in the saved thread it was type
   );
 });
 
-test("workspace edits require the reviewed text and Git acts on the selected project", async (t) => {
-  const port = await freePort();
-  await restartAfter(0, { remotePort: port, noAdapters: true });
-  using folder = createRpcProfile();
-  const root = folder.path;
-  const file = join(root, "notes.txt");
+function initRepository(root: string) {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
   git("init", "-q", "-b", "main", "--template=");
@@ -332,6 +327,102 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   git("config", "commit.gpgSign", "false");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.invalid");
+  return git;
+}
+
+test("paired project choices retain checkouts used only by hidden automation", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, dataDir: profile.path });
+  const root = join(profile.path, "trail");
+  await mkdir(root);
+  const git = initRepository(root);
+  git("commit", "--allow-empty", "-qm", "First revision");
+  await primary.request({ type: "addRoot", root });
+  const threadId = (await connect()).views[0].selected;
+  const { bases } = await primary.request({
+    type: "worktrees",
+    root,
+    threadId,
+  });
+  const base = bases.find((b) => b.name === "refs/heads/main");
+  assert.ok(base);
+  const id = await primary.request({
+    type: "createWorktree",
+    root,
+    threadId,
+    base,
+    branch: "review",
+    mode: "child",
+  });
+  const checkout = (await connect(id)).views[0].threads[id]!.workspace;
+  await thread(primary, id).act({ type: "deleteThread" });
+  const { viewer } = await browser(port, false, threadId);
+  const choices = (roots: string[]) =>
+    t.waitFor(() =>
+      assert.deepEqual(
+        viewer.views.findLast((v) => v.automatedWorktrees)?.automatedWorktrees,
+        roots,
+      ),
+    );
+  const lab = (enabled: boolean) =>
+    primary.request({
+      type: "preferences",
+      changes: { labScheduledTasks: enabled, labWorkflows: enabled },
+    });
+  await lab(true);
+  const task = await primary.request({
+    type: "createSchedule",
+    spec: {
+      root: checkout,
+      provider: "claude",
+      name: "Survey",
+      prompt: "Inspect trails",
+      timing: { type: "interval", minutes: 60 },
+    },
+  });
+  await choices([checkout]);
+  await primary.request({
+    type: "deleteSchedule",
+    id: task.id,
+    revision: task.revision,
+  });
+  await choices([]);
+  const flow = await primary.request({
+    type: "createWorkflow",
+    root: checkout,
+    definition: {
+      name: "Survey",
+      trigger: { type: "manual" },
+      steps: [{ id: "gate", run: { type: "approval", question: "Publish trails?" } }],
+    },
+  });
+  await choices([checkout]);
+  await lab(false);
+  const local = (await connect()).views[0];
+  assert.deepEqual(local.workflows, []);
+  assert.deepEqual(local.automatedWorktrees, [checkout]);
+  assert.ok(viewer.views.every((v) => !v.workflows && !v.schedules));
+  assert.doesNotMatch(JSON.stringify(viewer.views), /Inspect trails|Publish trails/);
+  await lab(true);
+  await primary.request({
+    type: "deleteWorkflow",
+    target: { id: flow.id, revision: flow.revision, root: checkout },
+  });
+  await choices([]);
+});
+
+test("workspace edits require the reviewed text and Git acts on the selected project", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  using folder = createRpcProfile();
+  const root = folder.path;
+  const file = join(root, "notes.txt");
+  const git = initRepository(root);
   await writeFile(file, "draft");
   await writeFile(join(root, "neighbor.txt"), "keep");
   await primary.request({ type: "addRoot", root });

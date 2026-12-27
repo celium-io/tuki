@@ -39,7 +39,7 @@ import { TaskDependencies, taskLabels } from "./TaskDependencies";
 import { Activity } from "../chat/Timeline";
 import { useAgents } from "../agents/agents";
 import { inCurrentSession, type Entry, type Thread } from "../chat/history";
-import { useFolder } from "../chat/state";
+import { primaryRoot, useFolder } from "../chat/state";
 import { usePreferences, useProjectLabel } from "../preferences/store";
 import { Github } from "../workspace/Github";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
@@ -252,6 +252,7 @@ export function ThreadDetails({ panel }: { panel: Panel }) {
   const chat = useChats((s) => s.chats[selected]);
   const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider));
   const project = useProjectLabel();
+  const main = useChats((s) => primaryRoot(s.projectFolders, thread.workspace));
   const model = chat?.options.find((option) => option.id === "model");
   const modelName =
     model?.choices.find((choice) => choice.id === model.value)?.name ?? model?.value;
@@ -290,8 +291,18 @@ export function ThreadDetails({ panel }: { panel: Panel }) {
       <dl>
         <dt>Project</dt>
         <dd dir="auto" title={thread.workspace}>
-          {project(thread.workspace)}
+          {project(thread.worktreeBranch ? main : thread.workspace)}
         </dd>
+        {thread.worktreeBranch && (
+          <>
+            <dt>Worktree</dt>
+            <dd dir="auto">{thread.worktreeBranch}</dd>
+            <dt>Checkout</dt>
+            <dd dir="auto" title={thread.workspace}>
+              {thread.workspace}
+            </dd>
+          </>
+        )}
         <dt>Status</dt>
         <dd>{status}</dd>
         {agent && (

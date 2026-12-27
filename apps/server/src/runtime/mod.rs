@@ -119,6 +119,7 @@ struct Data {
     // owns the resolved directory until the command exits.
     active_actions: Vec<(String, std::sync::Weak<std::path::Path>)>,
     removed: HashMap<String, projects::removal::Removed>,
+    worktree_branches: HashMap<String, String>,
     managed_worktrees: std::collections::HashSet<String>,
     removing_worktree: Option<String>,
     workflows: std::collections::BTreeMap<String, tuki_protocol::Workflow>,

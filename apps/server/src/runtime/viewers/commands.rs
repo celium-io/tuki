@@ -158,13 +158,10 @@ impl Hub {
                         .ok_or("Unknown thread")?
                         .meta
                         .workspace;
-                    (
-                        root.clone(),
-                        data.folder(root)
-                            .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree),
-                    )
+                    (root.clone(), data.is_worktree(root))
                 };
-                let status = if checkout {
+                let status = if checkout || worktrees::checkout_branch(&root, false).await.is_some()
+                {
                     Some(tuki_protocol::RetainedCheckout {
                         dirty: worktrees::has_local_files(&root).await.ok(),
                     })
@@ -825,8 +822,10 @@ impl Hub {
                     let real = projects::external_path(&root).await?;
                     self.resolve_external_root(root, real).await?
                 };
-                if d.removed.contains_key(&root) {
+                let reopen = d.removed.contains_key(&root);
+                if reopen {
                     d.reopen_project(store, &root).await?;
+                    self.refresh_worktree_branches(&d, Some(&root));
                     if let Some(id) = d.latest(Some(&root)) {
                         v.selected = id;
                         self.notify();
@@ -834,8 +833,15 @@ impl Hub {
                     }
                 }
                 v.selected = d
-                    .open_folder(store, crate::project::external_folder(root), provider)
+                    .open_folder(
+                        store,
+                        crate::project::external_folder(root.clone()),
+                        provider,
+                    )
                     .await?;
+                if !reopen {
+                    self.refresh_worktree_branches(&d, Some(&root));
+                }
                 d.apply_new_chat_access(&v.selected)?;
             }
             Cmd::Projects => {

@@ -15,9 +15,11 @@ Only committed files come across. Tuki puts the new checkout in its [worktrees f
 
 Review any [setup hooks](/guides/project-actions#set-up-or-clean-up-a-worktree) in the new folder or choose **Skip setup**. To move a draft, use a fresh thread, clear session setup and disconnect the agent.
 
-<GuideShot src="/images/worktree.png" width={1152} height={1244} alt="Check the new branch and starting commit before creating a worktree" />
+<GuideShot src="/images/worktree.png" width={1152} height={1212} alt="Check the new branch and starting commit before creating a worktree" />
 
 For an [agent proposal](/agents/delegation), review the branch and draft before sending. A separate folder doesn't limit [agent access](/agents/permissions).
+
+Look for the branch icon and name in the sidebar and above the chat. Open **Thread details** to check the full checkout path. If you switch branches outside Tuki, select the thread again or refresh **Git worktrees**.
 
 ## Use an existing checkout
 
@@ -27,7 +29,15 @@ Under **Checkouts**, select **New thread** beside the folder. A checkout already
 
 ## Remove a checkout
 
+Deleting a thread leaves its checkout and local files in place. Once no thread, schedule or workflow uses it, the checkout leaves the project lists in Home and Workflows. You can still open it under **Git worktrees**.
+
+If removal is unavailable, read the reason under the checkout path. Save or move any local files you need, including ignored files, then choose **Refresh worktrees**.
+
 From another checkout, select the trash icon. Choose **Review cleanup hooks** if needed. After cleanup, return here and confirm **Remove checkout**. Git keeps the branch.
+
+Git can refuse even a clean checkout that contains submodule metadata. Keep the checkout and inspect its submodules before trying again.
+
+If Tuki started in the checkout, restart Tuki in a different folder before removing it. Switching threads leaves the startup folder in use.
 
 On Windows, close any programs using the checkout before removing it. If Tuki reports a file in use, close it and try again. The checkout stays in place.
 

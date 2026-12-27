@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useCallback, useRef, useState } from "react";
-import { ChevronRight, Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis, GitBranch } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import type { Thread } from "../chat/history";
@@ -137,6 +137,12 @@ export function Breadcrumbs({ thread, project }: { thread: Thread; project: stri
       <span dir="auto" title={thread.workspace}>
         {project}
       </span>
+      {thread.worktreeBranch && (
+        <span className="crumb-branch" title={thread.worktreeBranch}>
+          <GitBranch aria-label="Git worktree" />
+          {thread.worktreeBranch}
+        </span>
+      )}
       <ChevronRight />
       {path.length > 3 && (
         <Menu.Root modal={false}>

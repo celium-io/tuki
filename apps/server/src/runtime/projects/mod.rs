@@ -196,6 +196,11 @@ impl Data {
         self.folders.iter().find(|f| f.root == root)
     }
 
+    pub(super) fn is_worktree(&self, root: &str) -> bool {
+        self.worktree_branches.contains_key(root)
+            || self.folder(root).is_some_and(|f| f.kind == Kind::Worktree)
+    }
+
     pub(super) fn is_scratch(&self, root: &str) -> bool {
         self.folder(root).is_some_and(|f| f.kind == Kind::Scratch)
     }
@@ -257,7 +262,11 @@ impl Data {
             .map_or(first, |t| &t.meta.provider)
     }
 
-    pub(super) fn register_worktree(&mut self, root: &str, project_id: &str) {
+    pub(super) fn register_worktree(&mut self, root: &str, project_id: &str, branch: Option<&str>) {
+        self.worktree_branches.insert(
+            root.to_owned(),
+            branch.unwrap_or("Detached HEAD").to_owned(),
+        );
         if self.folder(root).is_none() {
             let main = self
                 .project_by_id(project_id)
@@ -339,7 +348,7 @@ impl Data {
 
 impl Hub {
     pub(super) async fn link_folder(
-        &self,
+        self: &Arc<Self>,
         selected: &str,
         thread: &str,
         project: &str,
@@ -377,12 +386,14 @@ impl Hub {
             return Err("This folder already belongs to a project.".into());
         }
         let folder = ProjectFolder {
-            root,
+            root: root.clone(),
             kind: Kind::Linked,
             primary: false,
             ..parent.clone()
         };
-        d.register(&self.store, folder, None).await
+        d.register(&self.store, folder, None).await?;
+        self.refresh_worktree_branches(&d, Some(&root));
+        Ok(())
     }
 
     pub(super) async fn promote_scratch(

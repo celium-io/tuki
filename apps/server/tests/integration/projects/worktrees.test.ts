@@ -38,6 +38,78 @@ import {
 
 useServer();
 
+test("checkout removal explains the live blocker before any removal request", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId, true);
+  const list = () => viewer.request({ type: "worktrees", ...source });
+  const branch = "feature/routes";
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base: baseFor(await list()),
+    branch,
+    mode: "child",
+  });
+  const row = async () => checkoutFor(await list(), branch);
+  const path = (await row()).path;
+  assert.match(
+    (await row()).removalBlocker ?? "",
+    /thread/i,
+    "Identify the linked thread before removal",
+  );
+  assert.equal((await connect(id)).views[0].threads[id]?.worktreeBranch, branch);
+  git("-C", path, "branch", "-m", "feature/renamed");
+  await act(id, { type: "selectThread" });
+  await t.waitFor(() =>
+    assert.equal(
+      viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+      "feature/renamed",
+    ),
+  );
+  await act(id, { type: "deleteThread" });
+  const renamed = async () => checkoutFor(await list(), "feature/renamed");
+  const clean = await renamed();
+  assert.ok(!clean.removalBlocker);
+  writeFileSync(join(path, "note.txt"), "Keep this note");
+  const dirty = await renamed();
+  assert.match(dirty.removalBlocker ?? "", /uncommitted|untracked/i, "Warn before removal");
+  await assert.rejects(
+    viewer.request({ type: "removeWorktree", ...source, target: clean }),
+    /untracked/,
+  );
+  assert.equal(readFileSync(join(path, "note.txt"), "utf8"), "Keep this note");
+});
+
+test("a checkout used at startup explains why removal must wait for restart", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const list = { type: "worktrees", ...source } as const;
+  const branch = "feature/startup";
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base: baseFor(await request(list)),
+    branch,
+    mode: "child",
+  });
+  const workspace = savedThread((await connect(id)).views[0], id).workspace;
+  await restartAfter(0, { workspace });
+  await act(source.threadId, { type: "selectThread" });
+  await act(id, { type: "deleteThread" });
+  const row = checkoutFor(await request(list), branch);
+  assert.match(row.removalBlocker ?? "", /restart Tuki/i);
+  const remove = { type: "removeWorktree", ...source, target: row } as const;
+  await assert.rejects(request(remove), /restart Tuki/i);
+  assert.equal(readFileSync(join(workspace, "tracked"), "utf8"), "base");
+  await restartAfter(0);
+  const other = await connect(source.threadId);
+  const ready = checkoutFor(await other.request(list), branch);
+  assert.ok(!ready.inUse && !ready.removalBlocker);
+  await other.request({ ...remove, target: ready });
+  assert.ok(!existsSync(workspace));
+});
+
 test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
   const { root } = repository(t);
   const source = await open(root);
@@ -325,6 +397,7 @@ test("Git refusal keeps a registered checkout available for retry", async (t) =>
   // Git refuses to remove a checkout with submodule metadata even when status is clean.
   const modules = join(git("-C", target.path, "rev-parse", "--absolute-git-dir"), "modules");
   mkdirSync(modules);
+  assert.match(checkoutFor(await viewer.request(list), branch).removalBlocker ?? "", /submodule/i);
   assert.equal(git("-C", target.path, "status", "--porcelain"), "");
   const failure = await viewer.request(remove).catch((error: unknown) => error);
   assert.ok(failure instanceof Error);
@@ -396,7 +469,9 @@ test(
       assert.equal(readFileSync(locked, "utf8"), "keep");
       assert.equal(readFileSync(join(target.path, "tracked"), "utf8"), "base");
       assert.equal(git("-C", target.path, "status", "--porcelain"), "");
-      assert.ok(checkoutFor(await viewer.request(list), branch).managed);
+      const blocked = checkoutFor(await viewer.request(list), branch);
+      assert.ok(blocked.managed);
+      assert.match(blocked.removalBlocker ?? "", /close.*try again/i);
       assert.match(failure.message, /close.*try again/i);
     });
     await restartAfter(0);
@@ -532,6 +607,55 @@ test("a legacy checkout with another linked folder cannot be removed from disk",
   assert.ok(existsSync(linked));
 });
 
+for (const via of ["Link folder", "project tool", "thread import"]) {
+  test(`an existing worktree registered by ${via} shows its branch without a restart`, async (t) => {
+    const { root, git } = repository(t);
+    const { threadId } = await open(root);
+    const observer = await connect(threadId);
+    const checkout = join(root, "..", "topic");
+    git("worktree", "add", "-q", "-b", "topic", checkout);
+    if (via === "Link folder") {
+      const projectId = folder(observer.views[0], root).id;
+      assert.ok(projectId);
+      await request({ type: "preferences", changes: { labContexts: true } });
+      await request({ type: "linkFolder", threadId, projectId, root: checkout });
+    } else if (via === "project tool") {
+      const { grant, call } = await agent(t, threadId);
+      await grant(true);
+      assert.equal((await call("tuki_project_create", { root: checkout })).root, checkout);
+    } else {
+      await request({
+        type: "importThread",
+        data: {
+          thread: {
+            id: crypto.randomUUID(),
+            workspace: checkout,
+            provider: "codex",
+            title: "Imported",
+          },
+          entries: [],
+          usage: [],
+        },
+      });
+    }
+    const id = await request({
+      type: "newThread",
+      root: checkout,
+      provider: null,
+      parentId: null,
+      draft: "Review",
+    });
+    await t.waitFor(
+      () =>
+        assert.equal(
+          observer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+          "topic",
+        ),
+      { timeout: 10000 },
+    );
+  });
+}
+
 test("opening a checkout cannot take ownership from a removed project", async (t) => {
   const { root, git } = repository(t);
   const source = await open(root);
@@ -549,11 +673,48 @@ test("opening a checkout cannot take ownership from a removed project", async (t
   });
   const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
   await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }));
-  await request({ type: "addRoot", root: alias });
+  git("-C", path, "branch", "-m", "renamed");
+  await restartAfter(0);
+  const other = await connect(source.threadId, true);
+  // A folder picker can return the physical path instead of the saved alias.
+  await request({ type: "addRoot", root: path });
+  await t.waitFor(() =>
+    assert.equal(
+      other.views.findLast((v) => v.threads?.[previous.threadId])?.threads?.[previous.threadId]
+        ?.worktreeBranch,
+      "renamed",
+    ),
+  );
   const restored = (await connect(previous.threadId)).views[0];
   assert.equal(folder(restored, alias).id, projectId);
   assert.equal(restored.threads[previous.threadId]?.workspace, alias);
   assert.ok(!restored.projects.includes(path));
+});
+
+test("the main checkout opened from a linked folder keeps its branch after restart", async (t) => {
+  const { root, git } = repository(t);
+  const linked = join(root, "..", "linked");
+  git("worktree", "add", "-q", "-b", "linked", linked);
+  const source = await open(linked);
+  const viewer = await connect(source.threadId, true);
+  const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "main");
+  await viewer.request({ type: "openWorktree", ...source, target });
+  const id = await t.waitFor(() => {
+    const opened = viewer.views.findLast(
+      (v) => v.selected && v.selected !== source.threadId,
+    )?.selected;
+    assert.ok(opened);
+    return opened;
+  });
+  assert.equal((await connect(id)).views[0].threads[id]?.worktreeBranch, "main");
+  await restartAfter(0);
+  const reopened = await connect(source.threadId, true);
+  await t.waitFor(() =>
+    assert.equal(
+      reopened.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+      "main",
+    ),
+  );
 });
 
 test("opening a checkout preserves an existing project, or joins its source without taking ownership", async (t) => {
@@ -588,17 +749,46 @@ test("opening a checkout preserves an existing project, or joins its source with
   const attached = await openTarget("registered");
   const stillBound = (await connect(attached)).views[0];
   assert.equal(stillBound.threads[attached]?.workspace, alias);
+  assert.equal(stillBound.threads[attached]?.worktreeBranch, "registered");
+  assert.equal(
+    (await viewer.request({ type: "threadImpact", threadId: attached })).checkout?.dirty,
+    false,
+  );
   assert.deepEqual(stillBound.projectFolders, before.projectFolders);
   await viewer.request({
     type: "thread",
     threadId: source.threadId,
     action: { type: "selectThread" },
   });
+  git("-C", registered, "branch", "-m", "renamed");
+  await viewer.request({ type: "worktrees", ...source });
+  await t.waitFor(() =>
+    assert.equal(
+      viewer.views.findLast((v) => v.threads?.[attached])?.threads?.[attached]?.worktreeBranch,
+      "renamed",
+    ),
+  );
   const joined = await openTarget("foreign");
   await restartAfter(0);
-  const reopened = await connect(source.threadId);
+  const reopened = await connect(source.threadId, true);
   const snapshot = reopened.views[0];
   const checkout = savedThread(snapshot, joined).workspace;
+  // Wait for both asynchronous branch reads before testing removal. A running
+  // Git process can still hold its working folder open on Windows.
+  await t.waitFor(
+    () => {
+      for (const [id, branch] of [
+        [attached, "renamed"],
+        [joined, "foreign"],
+      ] as const) {
+        assert.equal(
+          reopened.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+          branch,
+        );
+      }
+    },
+    { timeout: 10000 },
+  );
   assert.equal(realpathSync.native(checkout), realpathSync.native(foreign));
   assert.deepEqual(folder(snapshot, alias), existing);
   assert.deepEqual(folder(snapshot, checkout), {

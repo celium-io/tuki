@@ -38,7 +38,13 @@ const list: WorktreeList = {
   checkouts: [
     current,
     other,
-    { ...other, path: "D:/projects/trails-cart", branch: "cart", inUse: true },
+    {
+      ...other,
+      path: "D:/projects/trails-cart",
+      branch: "cart",
+      inUse: true,
+      removalBlocker: "A thread still uses this checkout. Check archived threads too.",
+    },
   ],
   canMoveDraft: true,
 };
@@ -160,6 +166,26 @@ export const ProposedCheckout = meta.story({
   },
 });
 
+export const LocalChanges = meta.story({
+  beforeEach() {
+    checkouts = [
+      current,
+      {
+        ...other,
+        removalBlocker: "Uncommitted changes, untracked files or ignored files are present.",
+      },
+    ];
+  },
+  play: async () => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByText(/Uncommitted changes/)).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Remove worktree " + other.path }),
+    ).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "New thread in " + other.path })).toBeEnabled();
+  },
+});
+
 export const RemovalConfirmation = meta.story({
   play: async ({ userEvent }) => {
     const dialog = within(document.body);
@@ -182,7 +208,7 @@ export const ReviewRemoval = meta.story({
     await expect(
       await dialog.findByRole("button", { name: "Remove worktree D:/projects/trails-cart" }),
     ).toBeDisabled();
-    await expect(dialog.getAllByText(/Remove the folder from Session setup/)[0]).toBeVisible();
+    await expect(dialog.getAllByText(/A thread still uses this checkout/)[0]).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Remove worktree " + other.path }));
     await expect(request).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "removeWorktree" }),

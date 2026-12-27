@@ -83,7 +83,11 @@ pub(in crate::runtime) async fn request(
 impl Hub {
     // Register once, even when two setup commands target the same folder.
     // The interactive Open Folder command deliberately starts a new conversation.
-    async fn register_project(&self, root: String, provider: Option<String>) -> Result<Value> {
+    async fn register_project(
+        self: &Arc<Self>,
+        root: String,
+        provider: Option<String>,
+    ) -> Result<Value> {
         let project = projects::external_path(&root).await?;
         let dir = crate::paths::get()
             .data
@@ -94,16 +98,22 @@ impl Hub {
             return Err("Keep the project and Tuki profile in separate folders.".into());
         }
         let (mut data, root) = self.resolve_external_root(root, project).await?;
+        if data.folder(&root).is_some() {
+            data.check_project(&root)?;
+            return Ok(Value::Null);
+        }
         if data.removed.contains_key(&root) {
             data.reopen_project(&self.store, &root).await?;
-            self.notify();
-        } else if data.folder(&root).is_none() {
-            data.open_folder(&self.store, crate::project::external_folder(root), provider)
-                .await?;
-            self.notify();
         } else {
-            data.check_project(&root)?;
+            data.open_folder(
+                &self.store,
+                crate::project::external_folder(root.clone()),
+                provider,
+            )
+            .await?;
         }
+        self.refresh_worktree_branches(&data, Some(&root));
+        self.notify();
         Ok(Value::Null)
     }
 }

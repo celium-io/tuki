@@ -269,6 +269,7 @@ impl Data {
         self.folders.retain(|folder| folder.root != root);
         self.resource_revision = uuid();
         self.managed_worktrees.remove(root);
+        self.worktree_branches.remove(root);
         Ok(())
     }
 

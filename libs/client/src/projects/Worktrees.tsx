@@ -198,7 +198,7 @@ function CheckoutDialog({
                           onChange={(e) => setMode(e.target.value as WorktreeMode)}
                         >
                           <option value="child">New subthread</option>
-                          <option value="continue">New subthread with recent conversation</option>
+                          <option value="continue">Subthread with recent messages</option>
                           <option value="moveDraft" disabled={!list.canMoveDraft}>
                             Move this unsent draft
                           </option>
@@ -240,12 +240,8 @@ function CheckoutDialog({
                       {row.locked && <span>Locked</span>}
                       {row.missing && <span>Missing</span>}
                       <small>{row.path}</small>
-                      {row.managed && row.inUse && (
-                        <small>
-                          Wait for running actions to finish. Move or delete linked threads,
-                          schedules and workflows. Remove the folder from Session setup in other
-                          threads.
-                        </small>
+                      {row.managed && (row.removalBlocker || row.inUse) && (
+                        <small>{row.removalBlocker ?? "This checkout is still in use."}</small>
                       )}
                     </div>
                     {!row.current && !row.missing && !proposal && (
@@ -266,10 +262,38 @@ function CheckoutDialog({
                         >
                           New thread
                         </button>
+                        {row.managed &&
+                          row.removalBlocker &&
+                          !row.inUse &&
+                          !row.locked &&
+                          row.branch &&
+                          cleanup && (
+                            <button
+                              className="soft-btn"
+                              disabled={pending}
+                              onClick={() =>
+                                cleanup({
+                                  root,
+                                  threadId,
+                                  trackedId,
+                                  checkout: row,
+                                  hook: "cleanup",
+                                })
+                              }
+                            >
+                              Review cleanup hooks
+                            </button>
+                          )}
                         {row.managed && (
                           <button
                             className="icon"
-                            disabled={pending || row.inUse || row.locked || !row.branch}
+                            disabled={
+                              pending ||
+                              !!row.removalBlocker ||
+                              row.inUse ||
+                              row.locked ||
+                              !row.branch
+                            }
                             aria-label={"Remove worktree " + row.path}
                             onClick={() => setRemove(row)}
                           >

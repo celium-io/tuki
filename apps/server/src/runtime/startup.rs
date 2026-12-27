@@ -107,6 +107,7 @@ pub async fn routes(
         folders: serde_json::from_value(store.run(ProjectFolders).await?)?,
         threads: HashMap::new(),
         removed: HashMap::new(),
+        worktree_branches: HashMap::new(),
         preferences: store.run(Preferences).await?,
         configured: [
             app.claude.as_ref().map(|_| "claude"),
@@ -195,6 +196,7 @@ pub async fn routes(
             remote: None,
         });
     }
+    hub.refresh_worktree_branches(&*hub.data.lock().await, None);
     for (id, ticket) in interrupted {
         let mut data = hub.data.lock().await;
         if hub.available_provider(&data, &data.threads[&id].meta.provider) {
