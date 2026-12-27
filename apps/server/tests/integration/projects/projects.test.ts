@@ -120,9 +120,11 @@ test("removing a project keeps files and history but pauses automation until exp
   await t.waitFor(() =>
     assert.ok(primary.views.some((v) => v.threads?.[id] === null && v.selected !== id)),
   );
+  assert.ok(primary.views.find((v) => v.threads?.[id] === null)?.hiddenThreadIds?.includes(id));
   await restartAfter(0);
   const hidden = await snapshot();
   assert.ok(!hidden.projects.includes(root), "Keep removed project hidden across restart");
+  assert.ok(hidden.hiddenThreadIds?.includes(id));
   assert.equal(hidden.threads[id], undefined);
   assert.ok(!hidden.schedules.some((s) => s.id === task.id));
   assert.ok(!hidden.workflows.some((w) => w.id === flow.id));
@@ -137,6 +139,8 @@ test("removing a project keeps files and history but pauses automation until exp
     ),
   );
   const restored = await snapshot(id);
+  const reopened = observer.views.find((v) => v.threads?.[id]);
+  assert.ok(reopened?.hiddenThreadIds && !reopened.hiddenThreadIds.includes(id));
   assert.equal(folder(restored).id, projectId);
   const paused = restored.schedules.find((s) => s.id === task.id);
   assert.equal(paused?.spec.model, "plus");
@@ -176,6 +180,31 @@ test("removed projects still count toward the saved automation limits", async (t
   const restored = await snapshot();
   assert.equal(restored.schedules.length, 200);
   assert.equal(restored.workflows.length, 64);
+});
+
+test("removing a project waits for another viewer's first draft through reconnect", async (t) => {
+  await isolatedProfile(t);
+  const view = await snapshot();
+  const { root, id: projectId } = folder(view);
+  assert.ok(projectId);
+  const open = { type: "newThread", root, provider: null, draft: "", parentId: null } as const;
+  const writer = await connect();
+  const id = await writer.request(open);
+  await t.waitFor(() => assert.ok(writer.views.some((v) => v.threads?.[id]?.transient)));
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  await assert.rejects(request(remove), /new thread/i);
+  await writer.close();
+  await assert.rejects(request(remove), /new thread/i);
+  const again = await connect(id);
+  assert.equal(again.views[0].selected, id);
+  assert.equal(again.views[0].threads[id]?.transient, true);
+  await thread(again, id).act({ type: "setDraft", draft: "First words" });
+  await request({ ...remove, revision: (await snapshot()).resourceRevision });
+  await request({ type: "addRoot", root });
+  assert.equal((await snapshot(id)).threads[id]?.draft, "First words");
+  await request(open);
+  await request({ ...remove, revision: (await snapshot()).resourceRevision });
+  assert.ok(!(await snapshot()).projects.includes(root));
 });
 
 test("two viewers removing the last project leave one replacement folder", async (t) => {

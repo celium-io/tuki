@@ -135,12 +135,30 @@ export const ThreadMenu = meta.story({
 });
 export const BusyThreadMenu = meta.story({
   beforeEach() {
-    menuSubthread(true);
-    useChats.setState({ chats: { demo: { ...chat, status: "ready" } } });
+    menuSubthread();
+    useChats.setState({
+      chats: { demo: { ...chat, status: "starting", preparing: true, entries: [] } },
+    });
   },
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
     const page = within(document.body);
+    for (const fromRow of [true, false]) {
+      if (fromRow) {
+        canvas.getByRole("button", { name: /^Review changes/ }).focus();
+        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      } else await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
+      const menu = within(await page.findByRole("menu"));
+      for (const name of ["Settle", "Archive", "Delete"]) {
+        await expect(menu.getByRole("menuitem", { name })).not.toHaveAttribute(
+          "aria-disabled",
+          "true",
+        );
+      }
+      await userEvent.keyboard("{Escape}");
+    }
+    menuSubthread(true);
+    useChats.setState({ chats: { demo: { ...chat, status: "ready" } } });
     canvas.getByRole("button", { name: /^Review changes/ }).focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await expect(await page.findByRole("menuitem", { name: "Fork agent session" })).toHaveAttribute(

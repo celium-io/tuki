@@ -125,6 +125,7 @@ const ThreadItem = memo(function ThreadItem({
         ) : (
           <AgentIcon provider={identified ? t.provider : undefined} />
         )}
+        {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">
           <span>{name}</span>
           {t.worktreeBranch && (
@@ -172,10 +173,10 @@ const ThreadItem = memo(function ThreadItem({
               Rename
             </Menu.Item>
             {onStart && (active || host.platform.capabilities.manageHost) && (
-              <ThreadStarts thread={t} working={working} onStart={onStart} />
+              <ThreadStarts thread={t} onStart={onStart} />
             )}
             <Menu.Separator />
-            <OrganizationItems thread={t} working={working} onEdit={onEdit} />
+            <OrganizationItems thread={t} onEdit={onEdit} />
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
@@ -191,11 +192,9 @@ export type ThreadStart = {
 
 export function ThreadStarts({
   thread,
-  working,
   onStart,
 }: {
   thread: Thread;
-  working?: boolean;
   onStart: (start: ThreadStart) => void;
 }) {
   const host = useHost();
@@ -221,7 +220,7 @@ export function ThreadStarts({
         </Menu.Item>
       )}
       {manage && thread.canFork && (
-        <Menu.Item disabled={working} onSelect={() => onStart({ thread, action: "fork" })}>
+        <Menu.Item disabled={thread.busy} onSelect={() => onStart({ thread, action: "fork" })}>
           <GitFork />
           Fork agent session
         </Menu.Item>
@@ -248,16 +247,15 @@ export function ThreadStarts({
 
 export function OrganizationItems({
   thread: t,
-  working,
   onEdit,
 }: {
   thread: Thread;
-  working?: boolean;
   onEdit: SidebarProps["onEdit"];
 }) {
   const host = useHost();
   const { setArchived, setOrganization, setPinned } = useChatActions();
   const waiting = t.waiting;
+  const working = t.busy;
   if (t.transient || t.sideChat) return null;
   return (
     <>

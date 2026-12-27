@@ -184,6 +184,7 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
     },
     invite(true),
     { type: "phones", action: "list" },
+    { type: "removeProject", projectId: project.id, revision: "old" },
     { type: "addRoot", root },
     {
       type: "codeCheckpoints",
@@ -264,6 +265,32 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.equal((await closed)[0], 4401);
   await assert.rejects(enabled.login(), /4401/);
   assert.ok((await persisted.request({ type: "projects" })).root);
+});
+
+test("a paired viewer can distinguish hidden threads from deletions across reconnect", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  using folder = createRpcProfile();
+  await primary.request({ type: "addRoot", root: folder.path });
+  const desktop = await connect();
+  const view = desktop.views[0];
+  const id = view.selected;
+  const root = view.threads[id]!.workspace;
+  const projectId = view.projectFolders.find((f) => f.root === root)?.id;
+  assert.ok(projectId);
+  const { viewer, login } = await browser(port, false, id);
+  await desktop.request({ type: "removeProject", projectId, revision: view.resourceRevision });
+  await t.waitFor(() => assert.ok(viewer.views.some((v) => v.threads?.[id] === null)));
+  assert.ok(viewer.views.find((v) => v.threads?.[id] === null)?.hiddenThreadIds?.includes(id));
+  const reconnected = await login();
+  const hidden = reconnected.views[0];
+  assert.ok(hidden.hiddenThreadIds.includes(id));
+  assert.equal(hidden.threads[id], undefined);
+  assert.ok(!hidden.projectFolders.some((f) => f.root === root));
+  await desktop.request({ type: "addRoot", root });
+  await t.waitFor(() => assert.ok(reconnected.views.some((v) => v.threads?.[id])));
+  const shown = reconnected.views.find((v) => v.threads?.[id]);
+  assert.ok(shown?.hiddenThreadIds && !shown.hiddenThreadIds.includes(id));
 });
 
 test("a draft typed during a thread switch stays in the saved thread it was typed in", async (t) => {

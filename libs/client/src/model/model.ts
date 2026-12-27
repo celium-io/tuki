@@ -37,6 +37,7 @@ export interface Thread extends SavedMetadata {
   organization?: import("@tuki/protocol").ThreadOrganization;
   parentId?: string;
   worktreeBranch?: string;
+  forkOrigin?: { threadId: string; checkpoint: boolean; excerpt?: string | null };
   worktreeProposal?: import("@tuki/protocol").WorktreeProposal;
   sideChat?: boolean;
   hasAnswer?: boolean;
@@ -120,7 +121,9 @@ export function hasDraft(thread: Thread) {
 }
 
 export function hasWork(thread: Thread) {
-  return !thread.noHistory || thread.busy || thread.waiting || hasDraft(thread);
+  return (
+    !thread.noHistory || !!thread.forkOrigin || thread.busy || thread.waiting || hasDraft(thread)
+  );
 }
 
 export function threadUpdated(thread: Thread) {

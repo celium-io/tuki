@@ -808,7 +808,8 @@ impl Hub {
                 project_id,
                 revision,
             } => {
-                self.remove_project(&project_id, &revision).await?;
+                self.remove_project(&project_id, &revision, Arc::downgrade(&v.connection))
+                    .await?;
             }
             Cmd::AddRoot { root, provider } => {
                 let saved = self.data.lock().await.removed.contains_key(&root);

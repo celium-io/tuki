@@ -107,6 +107,7 @@ export function platform(
   let socket: WebSocket | undefined;
   let refresh: (() => void) | undefined;
   let watching: string | null = null;
+  const hiddenDraft = "Reopen the removed project before closing this window to save your draft.";
   let ready = false;
   let retry = 0;
   function send<T>(command: WorkspaceCommand): Promise<T> {
@@ -120,7 +121,7 @@ export function platform(
   }
   const { drafts, flush, syncDrafts, setDraft, discardDrafts } = pendingDrafts(
     send,
-    () => ready,
+    (id) => ready && !host.chats.getState().hiddenThreadIds?.has(id),
     report,
   );
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
@@ -136,6 +137,7 @@ export function platform(
         "promoteScratch",
         "linkFolder",
         "addRoot",
+        "removeProject",
         "newSideChat",
         "closeSideChat",
         "createWorktree",
@@ -170,14 +172,19 @@ export function platform(
         ? patchHosts(ready ? state.hosts : undefined, view.hosts)
         : undefined;
     if (!ready) changes.disconnected = false;
+    let hidden = ready ? state.hiddenThreadIds : undefined;
+    if (view.hiddenThreadIds) hidden = new Set(view.hiddenThreadIds);
+    if (!ready || view.hiddenThreadIds) changes.hiddenThreadIds = hidden;
     let unsaved: string | undefined;
+    if (view.hiddenThreadIds && drafts.size && view.hiddenThreadIds.some((id) => drafts.has(id)))
+      unsaved = hiddenDraft;
     if (threads) {
       // Leaving an unsaved composer discards it. Text typed before the next
       // composer opened belongs there, never in an existing conversation.
       const typed = drafts.get(state.selected)?.draft;
       const opened = threads[selected];
       const closed = ready ? threads[state.selected] === null : !threads[state.selected];
-      if (typed && closed && opened?.transient && !opened.draft) {
+      if (typed && closed && !hidden?.has(state.selected) && opened?.transient && !opened.draft) {
         drafts.delete(state.selected);
         setDraft(selected, typed);
       }
@@ -190,6 +197,7 @@ export function platform(
       for (const [id, thread] of Object.entries(threads)) {
         if (!thread) {
           delete next[id];
+          if (hidden?.has(id)) continue;
           drop(id);
           deleteSketch(host, id);
           continue;
@@ -210,8 +218,8 @@ export function platform(
         } else next[id] = thread;
       }
       if (!ready) {
-        for (const id of drafts.keys()) if (!next[id]) drop(id);
-        sweepSketches(host, (id) => !!next[id]);
+        for (const id of drafts.keys()) if (!next[id] && !hidden?.has(id)) drop(id);
+        sweepSketches(host, (id) => !!next[id] || !!hidden?.has(id));
       }
       changes.threads = next;
     }
@@ -235,7 +243,7 @@ export function platform(
     if (view.workflows || !ready) changes.workflows = view.workflows ?? [];
     if (view.schedules || !ready) changes.schedules = view.schedules ?? [];
     const error = view.error ?? unsaved;
-    if (!ready || error) {
+    if (!ready || error || (view.hiddenThreadIds && state.error === hiddenDraft)) {
       changes.error = error;
       changes.folderError = undefined;
     }
@@ -254,6 +262,7 @@ export function platform(
     }
     changes.chats = chats;
     host.chats.setState(changes);
+    if (ready && view.hiddenThreadIds && drafts.size) flush();
     if (selected) {
       const changed = !ready || selected !== state.selected;
       if (changed) savedSelection(host, "sessionStorage", selected);
