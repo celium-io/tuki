@@ -206,6 +206,11 @@ export const IncompleteApproval = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.queryByRole("button", { name: "Allow once" })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Deny" })).toBeEnabled();
+    useChats.setState({ disconnected: true });
+    await expect(await canvas.findByText(/Wait for reconnection/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Deny" })).toBeDisabled();
+    useChats.setState({ disconnected: false });
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Deny" })).toBeEnabled());
   },
 });
 export const OptionalChoices = meta.story({
@@ -242,7 +247,12 @@ export const OptionalChoices = meta.story({
     ).toBeVisible();
     for (const name of ["CSV", "PDF"])
       await userEvent.click(canvas.getByRole("checkbox", { name }));
+    await userEvent.click(canvas.getByText("Send answers"));
+    await expect(canvas.getByText("1 of 2 answered")).toBeVisible();
+    await expect(canvas.getByText("Skip 1 and send")).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole("radio", { name: "Recent" }));
+    await expect(canvas.queryByText("Skip 1 and send")).toBeNull();
     await userEvent.click(canvas.getByText("Send answers"));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({
