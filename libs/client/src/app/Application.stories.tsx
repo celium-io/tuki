@@ -84,7 +84,9 @@ export const Application = meta.story({
     await expect(canvas.getByLabelText("Unread")).toBeVisible();
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveFocus();
     await userEvent.keyboard("{Control>}{Tab}");
-    await expect(await page.findByRole("status", { name: "Recent threads" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Recent threads" })).toHaveTextContent(
+      "Project notes",
+    );
     useChats.setState({ threads: { demo: thread } });
     await waitFor(() =>
       expect(page.getByRole("status", { name: "Recent threads" })).toBeEmptyDOMElement(),

@@ -123,7 +123,7 @@ const required = new Map<string, string[]>([
       "toBeEmptyDOMElement",
       "toHaveBeenCalled",
       "toHaveFocus",
-      "toBeVisible",
+      "toHaveTextContent",
       "toBeEmptyDOMElement",
       "toHaveBeenCalled",
     ],

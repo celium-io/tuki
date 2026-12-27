@@ -10,11 +10,12 @@ export function useThreadVisits(visible: boolean, onOpen: (id: string) => void) 
   const { selectThread, onNavigate } = useChatActions();
   const selected = useChats((s) => s.selected);
   const ready = useChats((s) => !!s.chats[s.selected] && !s.disconnected);
+  const transient = useChats((s) => s.threads[s.selected]?.transient);
   const label = useProjectLabel();
   useLayoutEffect(() => onNavigate(navigating), [onNavigate, navigating]);
   useLayoutEffect(() => {
     if (visible && ready) visit(host.chats.getState());
-  }, [host, visit, visible, ready, selected]);
+  }, [host, visit, visible, ready, selected, transient]);
   const previous = useChats((s) => choices(s)[0]);
   const [preview, setPreview] = useState<{ from: string; id: string }>();
   const target = preview?.id;

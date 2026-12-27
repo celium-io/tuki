@@ -76,6 +76,8 @@ test("an automatic replacement after archive or deletion is not a visit", () => 
       d: thread("d"),
     };
     for (const id of ["d", "a", "b"]) visit(view(id, threads));
+    // Neither a click on the current row nor a rejected selection changes the view.
+    navigating(removed === "archive" ? "b" : "denied");
     if (removed === "archive") threads.b!.archived = true;
     else delete threads.b;
     visit(view("c", threads));
