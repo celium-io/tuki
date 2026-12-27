@@ -263,6 +263,8 @@ test("either side ends a link at once and neighbors keep working", async (t) => 
   const { grants } = await studio.manage({ action: "list" });
   const revoked = grants.find((g) => g.name === "laptop")!;
   const after = await studio.manage({ action: "revoke", id: revoked.id });
+  assert.equal(after.revoked, true);
+  assert.equal((await studio.manage({ action: "revoke", id: revoked.id })).revoked, false);
   assert.deepEqual(
     after.grants.map((g) => [g.name, g.connected]),
     [["desk", true]],
@@ -948,6 +950,10 @@ test("control stays on the selected host and never exceeds the viewer grant", as
   );
   for (const viewer of [desk, mobile]) {
     await assert.rejects(
+      viewer.request({ type: "remoteChoices", threadId: selected, host: "auto" }),
+      /unavailable/,
+    );
+    await assert.rejects(
       viewer.request({
         type: "runRemote",
         threadId: selected,
@@ -1213,6 +1219,63 @@ async function remotePair(t: TestContext) {
   return { desk, studio, origin, git, source, worker };
 }
 
+test("remote execution retains a blank origin while the worker is registering a thread", async (t) => {
+  const { source, worker, desk, studio, git } = await remotePair(t);
+  const { invitation } = await worker.manage({ action: "inviteControl" });
+  const {
+    links: [link],
+  } = await source.manage({
+    action: "link",
+    invitation: invitation!.replace("https://studio.example.org", worker.remote),
+  });
+  assert.ok(link);
+  await t.waitFor(
+    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
+    wait,
+  );
+  const empty = {
+    type: "newThread",
+    root: desk,
+    provider: "claude",
+    draft: "",
+    parentId: null,
+  } as const;
+  const parent = await source.owner.request(empty);
+  using db = new DatabaseSync(join(worker.profile, "tuki.sqlite3"), { timeout: 5000 });
+  db.exec("BEGIN IMMEDIATE");
+  const launch = source.owner.request({
+    type: "runRemote",
+    threadId: parent,
+    run: {
+      host: link.id,
+      branch: "pending",
+      provider: "claude",
+      title: "Review",
+      message: "approval",
+    },
+  });
+  try {
+    await t.waitFor(() => assert.ok(git(studio, "branch", "--list", "pending")), wait);
+    const next = await source.owner.request(empty);
+    await t.waitFor(() => assert.ok(latestChat(source.owner, next)), wait);
+  } finally {
+    db.exec("ROLLBACK");
+  }
+  const receipt = await launch;
+  await source.stop();
+  await source.start();
+  const reopened = await source.openOwner(parent);
+  try {
+    assert.equal(reopened.views[0].selected, parent);
+    const links = reopened.views[0].entries?.changed.flatMap(([, e]) =>
+      e.type === "notice" && e.remoteThread ? [e.remoteThread] : [],
+    );
+    assert.deepEqual(links, [{ host: link.id, threadId: receipt.threadId }]);
+  } finally {
+    await reopened.close();
+  }
+});
+
 test("remote execution rolls back the worker's Git branch when registration fails", async (t) => {
   const { source, worker, studio, git, desk } = await remotePair(t);
   git(studio, "config", "core.precomposeunicode", "true");
@@ -1444,7 +1507,28 @@ test("remote execution protects an empty parent from viewer and agent provider c
   });
   t.after(() => observer.close());
   assert.equal(observer.views[0].threads[parent]?.provider, "claude");
+  const links = observer.views[0].entries?.changed.flatMap(([, e]) =>
+    e.type === "notice" && e.remoteThread ? [e.remoteThread] : [],
+  );
+  assert.deepEqual(links, [{ host: link.id, threadId: receipt.threadId }]);
+  const impact = () => observer.request({ type: "threadImpact", threadId: parent });
+  const board = await observer.request({ type: "taskGraph", threadId: parent, root: desk });
+  assert.deepEqual(board.tasks, []);
+  assert.deepEqual(await impact(), {
+    tasks: 0,
+    unfinished: 0,
+    remoteTasks: 1,
+    subthreads: 0,
+    checkout: null,
+  });
+  await assert.rejects(p.act({ type: "deleteThread" }), /remote work/i);
+  const before = observer.views.length;
   await source.manage({ action: "unlink", id: link.id, revision: link.revision });
+  await t.waitFor(
+    () => assert.ok(observer.views.slice(before).some((v) => v.taskGraphRevision)),
+    wait,
+  );
+  assert.equal((await impact()).remoteTasks, 0);
   assert.equal((await configure()).provider, "codex");
   await t.waitFor(
     () => assert.ok(observer.views.some((v) => v.threads?.[parent]?.provider === "codex")),
@@ -1576,6 +1660,18 @@ test("remote execution shares the parent limit across workers and a source resta
     assert.equal(latestChat(local, parent)?.canHandoff, false);
     await source.manage({ action: "unlink", id: last!.id, revision: last!.revision });
     await t.waitFor(() => assert.equal(latestChat(local, parent)?.canHandoff, true), wait);
+    await local.close();
+    await source.stop();
+    await source.start();
+    const reopened = await source.openOwner(parent);
+    try {
+      const links = reopened.views[0].entries?.changed.flatMap(([, e]) =>
+        e.type === "notice" && e.remoteThread ? [e.remoteThread] : [],
+      );
+      assert.deepEqual(links, [{ host: next.host, threadId: next.threadId }]);
+    } finally {
+      await reopened.close();
+    }
   } finally {
     await local.close();
   }
@@ -1611,10 +1707,26 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
         message: "report workspace",
       },
     });
+  const choices = (host: string, owner = threadId) =>
+    source.owner.request({ type: "remoteChoices", threadId: owner, host });
   const readOnly = await share(false);
+  await assert.rejects(choices(readOnly.id), /eligible|control/i);
   await assert.rejects(launch(readOnly.id, "read-only"), /eligible|control/i);
   await source.manage({ action: "unlink", id: readOnly.id, revision: readOnly.revision });
   const target = await share(true);
+  await assert.rejects(choices(target.id, "stale"), /Selected conversation/);
+  const activeWorker = worker.owner.views[0].selected;
+  await thread(worker.owner, activeWorker).act({ type: "submit", text: "list choices" });
+  await t.waitFor(
+    () => assert.equal(latestChat(worker.owner, activeWorker)?.status, "ready"),
+    wait,
+  );
+  const available = await choices(target.id);
+  assert.deepEqual(Object.keys(available).sort(), ["agents", "tools"]);
+  assert.deepEqual(available.agents.claude, ["demo", "other"]);
+  assert.ok(available.tools.includes("git"));
+  assert.ok(available.tools.every((id) => /^[a-z0-9]+$/.test(id)));
+  assert.deepEqual(await choices("auto"), available);
   await assert.rejects(
     launch("auto", "wrong-os", threadId, process.platform === "win32" ? "linux" : "windows"),
     /eligible/i,

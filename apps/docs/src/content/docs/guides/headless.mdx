@@ -67,6 +67,8 @@ Use the host to add projects, manage agents and devices, change settings or use 
 
 To revoke a lost device, run `tuki devices revoke DEVICE_ID` using its ID from `tuki devices list`. Both commands work with `tuki serve --local`. Local mode blocks remote connections and new pairings while keeping saved devices. Revoke any you no longer trust before turning remote access back on.
 
+If you see **Nothing revoked**, run `tuki devices list` again and check the full ID. A missing or previously revoked ID returns exit code 1. Check for other pairings of the same device.
+
 If Tuki cannot read saved devices, the local workspace stays open and `tuki status` shows a warning. Keep remote access off until `tuki devices list` works and you can verify each device.
 
 To change access, disconnect first and issue a new link. In a workspace browser, use **Disconnect this device → Disconnect** in the sidebar.
@@ -85,7 +87,7 @@ Link or unlink one computer at a time. If another change is in progress, wait fo
 
 If a different host answers, check the address and the profile running there before you run `tuki hosts invite` again. Use a fresh invitation after updating both computers from an earlier preview.
 
-To stop sharing, run `tuki hosts revoke GRANT_ID` on the sharing computer using the ID under `grants`. To remove a computer from your list, use `tuki hosts unlink ID REVISION` with the current values under `links`. If the other host was unreachable, revoke the grant there when it comes back. Starting with `tuki serve --local` turns off linking for that run and keeps the saved links.
+To stop sharing, run `tuki hosts revoke GRANT_ID` on the sharing computer using the ID under `grants`. If you see **Nothing revoked**, run `tuki hosts list` again. An unknown or previously revoked grant ID returns exit code 1. To remove a computer from your list, use `tuki hosts unlink ID REVISION` with the current values under `links`. If the other host was unreachable, revoke the grant there when it comes back. Starting with `tuki serve --local` turns off linking for that run and keeps the saved links.
 
 ## Manage projects and agents
 

@@ -510,6 +510,14 @@ button.attachment:hover {
   flex: 1;
   border-top: 1px solid var(--line);
 }
+.remote-thread-link {
+  max-width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.remote-thread-link svg {
+  flex-shrink: 0;
+}
 .notice {
   display: flex;
   gap: 9px;
@@ -870,11 +878,13 @@ button.attachment:hover {
   padding: 6px 0;
 }
 .agent-sessions {
+  overflow-wrap: anywhere;
   max-height: 75vh;
   overflow: auto;
 }
 .agent-sessions > .row {
   flex-wrap: wrap;
+  row-gap: 4px;
 }
 .agent-sessions > .row > button:first-child {
   flex-basis: 100%;
