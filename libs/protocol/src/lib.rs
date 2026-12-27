@@ -453,6 +453,12 @@ pub enum ServerMessage {
         attachments: Vec<PromptImage>,
         cancellable: bool,
     },
+    PlanDeclined {
+        owner: String,
+        child: bool,
+        id: String,
+        text: String,
+    },
     WorkState {
         state: String,
         background: Vec<String>,

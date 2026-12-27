@@ -43,7 +43,10 @@ function reviewTools(cwd: string) {
       content: [
         {
           type: "content",
-          content: { type: "text", text: "# Next steps\n1. Review\n2. Test" },
+          content: {
+            type: "text",
+            text: "# Next steps\n1. Review\n2. Test\n\nCheck **both** devices.",
+          },
         },
       ],
     },
@@ -67,6 +70,13 @@ let tools: ReviewTools | undefined;
 let index = 0;
 function ask(requests: ReviewTools) {
   const toolCall = requests[index]!;
+  if (index === 2)
+    update({
+      sessionUpdate: "tool_call_update",
+      ...toolCall,
+      status: "pending",
+      rawInput: { plan: "# Next steps\n1. Review\n2. Test\n\nCheck **both** devices." },
+    });
   send({
     method: "session/request_permission",
     id: toolCall.toolCallId,
@@ -138,6 +148,15 @@ for await (const line of createInterface({ input: process.stdin })) {
         sessionUpdate: "tool_call_update",
         toolCallId: "run",
         status: "failed",
+      });
+    if (index === 2)
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "plan",
+        status: "failed",
+        content: [
+          { type: "content", content: { type: "text", text: "Internal rejection details" } },
+        ],
       });
     if (++index < tools.length) ask(tools);
     else
