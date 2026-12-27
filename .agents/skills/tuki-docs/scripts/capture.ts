@@ -32,6 +32,18 @@ const root = resolve("libs/client/storybook-static");
 const origin = "https://storybook.invalid";
 const composer = { padding: "21px 0 0", keepFocus: true };
 const fixtures: Record<string, Fixture> = {
+  "previous-thread": {
+    story: "workspace-client--application",
+    crop: "[role=menu]",
+    margin: 6,
+    width: 1100,
+    height: 800,
+    keepFocus: true,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Thread menu" }).click();
+      await page.getByRole("menuitem", { name: "Previous thread" }).waitFor();
+    },
+  },
   "plan-steps": {
     story: "chat-message--plan",
     crop: ".plan",
