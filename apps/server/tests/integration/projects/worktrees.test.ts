@@ -253,7 +253,14 @@ const act = (threadId: string, action: ThreadAction) =>
   request({ type: "thread", threadId, action });
 async function open(root: string) {
   await request({ type: "addRoot", root });
-  const threadId = (await connect()).views[0].selected;
+  return selectFolder(root);
+}
+
+async function selectFolder(root: string) {
+  const { threads } = (await connect()).views[0];
+  const matches = Object.values(threads).filter((row) => row.workspace === root);
+  assert.equal(matches.length, 1, "Expected one initial thread in the test folder");
+  const threadId = matches[0]!.id;
   await act(threadId, { type: "selectThread" });
   return { root, threadId };
 }
@@ -768,12 +775,16 @@ for (const via of ["Link folder", "project tool", "thread import"]) {
 
 test("opening a checkout cannot take ownership from a removed project", async (t) => {
   const { root, git } = repository(t);
-  const source = await open(root);
+  await request({ type: "addRoot", root });
   const path = join(root, "..", "saved");
   git("worktree", "add", "-q", "-b", "saved", path);
   const alias = [path, "..", basename(path)].join(sep);
   const previous = await open(alias);
+  const source = await selectFolder(root);
   const viewer = await connect(source.threadId);
+  assert.equal(viewer.views[0].selected, source.threadId);
+  assert.notEqual(source.threadId, previous.threadId);
+  const before = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
   const projectId = folder(viewer.views[0], alias).id;
   assert.ok(projectId);
   await viewer.request({
@@ -782,7 +793,8 @@ test("opening a checkout cannot take ownership from a removed project", async (t
     revision: viewer.views[0].resourceRevision,
   });
   const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
-  await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }));
+  assert.equal(target.path, before.path);
+  await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }), /changed/);
   git("-C", path, "branch", "-m", "renamed");
   await restartAfter(0);
   const other = await connect(source.threadId, true);

@@ -30,6 +30,8 @@ When testing thread removal, distinguish live work from permission to stop it. A
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
 
+After adding a project, identify its initial thread by workspace. A new viewer can open a more recent conversation in another folder. Pairing that thread with the first folder once triggered a stale worktree refusal. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), open the linked folder last, select the original project and read its checkout list before and after removing the linked project.
+
 For steering, wait for a running update at the viewer before asserting that an unsupported adapter has no control. A prompt log alone can pass before negotiation finishes. Send idle and the steering reply together in both orders. Verify the adapter saw exactly one prompt and that only an injection confirmed before idle survives restart.
 
 When a scripted adapter shares a request log across restarts, wait for both `session/cancel` in the log and the viewer's ready state after Stop. An acknowledged Stop once left the previous test's cancellation in the next turn's request sequence. Check the exact sequence even when the adapter is slow to record cancellation.
