@@ -358,7 +358,15 @@ impl Hub {
                 d.suggestion_used(&id);
                 return Ok(());
             }
-            SetDraft { draft, draft_files } => {
+            SetDraft {
+                draft,
+                draft_files,
+                draft_generation,
+            } => {
+                if draft_generation.is_some_and(|generation| generation != t.meta.draft_generation)
+                {
+                    return Err("The submitted draft was already consumed.".into());
+                }
                 // SetDraft records an edit, even if debouncing coalesced an undo
                 // back to the suggestion's original text.
                 t.edit_draft(draft, draft_files)?;
@@ -437,6 +445,7 @@ impl Hub {
                 return target.receive_files(self, images, text, None).await;
             }
             Submit {
+                draft_generation,
                 expected_provider,
                 text,
                 draft_files,
@@ -475,6 +484,18 @@ impl Hub {
                     && (!t.meta.draft.trim().is_empty() || !t.outbox.images.is_empty())
                 {
                     return Err("The draft changed. Review it before sending a phrase.".into());
+                }
+                // submit checks a suggested draft's text alongside its ID and layout.
+                if draft_generation.is_some_and(|generation| {
+                    generation != t.meta.draft_generation
+                        || (suggested_draft_id.is_none()
+                            && empty_draft != Some(true)
+                            && text.trim() != t.meta.draft.trim())
+                }) {
+                    return Err(
+                        "This draft changed or was already sent. Review the current conversation."
+                            .into(),
+                    );
                 }
                 let ignored = t.chat.prediction.offered();
                 t.submit(self, text, links, attachment_ids, suggested_draft_id)

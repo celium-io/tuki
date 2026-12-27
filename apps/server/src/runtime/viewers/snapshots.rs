@@ -289,6 +289,7 @@ impl Hub {
             }
             summary["provider"] = json!(meta.provider);
             summary["draft"] = json!(meta.draft);
+            summary["draftGeneration"] = json!(meta.draft_generation);
             if thread.outbox.plan_revision != 0 {
                 summary["planRevision"] = json!(thread.outbox.plan_revision);
             }

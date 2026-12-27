@@ -15,11 +15,14 @@ export function useReply(reportError?: (cause: unknown) => void) {
     setError("");
     try {
       await reply();
+      // On a paired connection the reply can arrive well before the
+      // replacement view. Keep the card locked until that view removes it.
+      if (!host.platform?.phone) setPending(false);
     } catch (cause) {
       if (host.chats.getState().disconnected)
         setError("Delivery unconfirmed. Check the request after reconnecting.");
-      else (reportError ?? host.report)(cause);
-    } finally {
+      else if (reportError) reportError(cause);
+      else setError(String(cause));
       setPending(false);
     }
   }

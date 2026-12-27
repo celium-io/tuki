@@ -312,12 +312,16 @@ export const ExactPullRequest = meta.story({
 export const CheckingPullRequest = meta.story({
   render: () => <SuggestionEditor />,
   play: async ({ canvas, userEvent }) => {
-    const query = pullSearch()
-      .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValue(undefined);
+    const pending = new Promise(() => {});
+    const query = pullSearch().mockReturnValueOnce(pending).mockResolvedValue(undefined);
     const input = canvas.getByLabelText("Message");
     await userEvent.type(input, " #42");
     await expect(await canvas.findByText("Checking #42…")).toBeVisible();
+    await waitFor(() =>
+      expect(query).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: { type: "lookupPull", id: "42" } }),
+      ),
+    );
     await userEvent.keyboard("{Enter}");
     await expect(query).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -327,6 +331,12 @@ export const CheckingPullRequest = meta.story({
     await expect(input).toHaveValue("Review this #42");
     await expect(canvas.queryByRole("option")).toBeNull();
     await expect(input).not.toHaveAttribute("aria-activedescendant");
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Send message" })).toBeEnabled());
+
+    // Reopen the pending lookup for the visual check.
+    pullSearch().mockReturnValueOnce(pending);
+    await userEvent.keyboard("{End}");
+    await expect(await canvas.findByText("Checking #42…")).toBeVisible();
   },
 });
 export const ChangedPullRequest = meta.story({

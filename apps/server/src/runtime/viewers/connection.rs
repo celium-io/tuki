@@ -339,8 +339,9 @@ pub(super) async fn session(
                     }
                     _ => {}
                 }
-                let plan_append = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
-                    action: tuki_protocol::ThreadAction::AppendPlanComments { .. }, ..
+                let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
+                    action: tuki_protocol::ThreadAction::AppendPlanComments { .. }
+                        | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
                 }));
                 let result = match command {
                     Ok(command) => tokio::select! {
@@ -371,9 +372,9 @@ pub(super) async fn session(
                     continue;
                 }
                 let reply = match result {
-                    // Closing review enables typing. Publish the saved draft first
-                    // so an immediate edit cannot overwrite the appended notes.
-                    Ok(value) if plan_append => {
+                    // Publish the updated draft before enabling typing after review
+                    // or unlocking Send for the next generation.
+                    Ok(value) if publish_first => {
                         reply_after_view = Some(json!({"id":req["id"],"value":value}));
                         refresh = true;
                         continue;
