@@ -220,10 +220,13 @@ test("a finished thread and its manual tasks stay useful on the board", async ({
   await button("Start").click();
   await expect(input).toHaveValue("Draft guide");
   await expect(page.locator(".center .message.user")).toHaveCount(0);
+  await input.press("Enter");
+  await expect(page.getByText("Received: Draft guide", { exact: true })).toBeVisible();
   await page
     .getByRole("button", { name: /Project activity in / })
     .first()
     .click();
+  await expect(board.locator(".pa-recent")).toContainText("Draft guide");
   await publish.click();
   await button("Delete").click();
   await button("Delete task").click();

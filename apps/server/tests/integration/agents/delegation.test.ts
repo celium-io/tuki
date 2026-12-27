@@ -1363,3 +1363,42 @@ test("a v2 parent losing its automatic prompt acknowledgement grants no retry au
   }
   assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
 });
+
+test("a deleted owner cannot leave a permanent blocker on a different manual task", async (t) => {
+  const owner = await savedParent(t),
+    other = await savedParent(t);
+  const run = await launch(t, owner, "Check links");
+  await owner.call(t, "task_wait", { taskId: run.taskId });
+  const { root } = await other.client.request({ type: "projects" });
+  const scope = { threadId: other.threadId, root };
+  const graph = () => other.client.request({ type: "taskGraph", ...scope });
+  const edit = { type: "editWork", ...scope, ownerId: other.threadId } as const;
+  await other.client.request({
+    ...edit,
+    revision: (await graph()).revision,
+    edit: { action: "create", title: "Write release notes" },
+  });
+  const board = await graph();
+  const manual = board.tasks.find(
+    (item) => item.parentId === other.threadId && item.source === "manual",
+  )!;
+  await other.client.request({
+    ...scope,
+    type: "setTaskBlocker",
+    taskId: run.taskId,
+    blockerId: manual.taskId,
+    blocked: true,
+    revision: board.revision,
+  });
+  const remove = async () =>
+    other.client.request({
+      ...edit,
+      revision: (await graph()).revision,
+      edit: { action: "delete", taskId: manual.taskId },
+    });
+  await assert.rejects(remove(), /blocker/);
+  await owner.act({ type: "deleteThread" });
+  assert.ok(!(await graph()).tasks.some((item) => item.taskId === run.taskId));
+  await remove();
+  assert.ok(!(await graph()).tasks.some((item) => item.taskId === manual.taskId));
+});

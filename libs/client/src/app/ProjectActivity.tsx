@@ -154,7 +154,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
       !t.archived && !t.transient && !t.sideChat && primaryRoot(folders, t.workspace) === current,
   );
   const tasks = graph?.tasks ?? [];
-  const { byId, downstream, focus, impact, items } = useMemo(
+  const { byId, focus, impact, items } = useMemo(
     () => projectTasks(graph?.tasks ?? [], trace),
     [graph, trace],
   );
@@ -192,7 +192,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
             t.hasLocalTurn &&
             !t.busy &&
             !t.waiting &&
-            !t.parentId &&
+            !runs.has(t.id) &&
             !t.scheduleId &&
             !t.workflowRunId &&
             !groups.has(t.id),
@@ -619,11 +619,13 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       Depends on {byId.get(b)?.title ?? "Unavailable task"}
                     </button>
                   ))}
-                  {downstream.get(task.taskId)?.map((t) => (
-                    <button key={t.taskId} onClick={() => select(t.taskId)}>
-                      Blocks {name(t.parentId)} · {t.title}
-                    </button>
-                  ))}
+                  {tasks
+                    .filter((t) => t.blockers.includes(task.taskId))
+                    .map((t) => (
+                      <button key={t.taskId} onClick={() => select(t.taskId)}>
+                        Prerequisite for {name(t.parentId)} · {t.title}
+                      </button>
+                    ))}
                   {task.source !== "turn" &&
                     (mode === "links" ? (
                       <DependencyGraph

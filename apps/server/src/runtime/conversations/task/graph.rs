@@ -141,7 +141,7 @@ impl Data {
                     && t.entries
                         .iter()
                         .filter_map(|e| e.task.as_ref())
-                        .any(|r| linked(&r.blockers)))
+                        .any(|r| linked(&r.blockers) && self.threads.contains_key(&r.owner)))
         })
     }
 

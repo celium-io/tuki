@@ -242,7 +242,7 @@ function setupDependencies(fail = false, activity = false) {
         },
       };
     if (command.type === "editWork") {
-      if (fail) throw new Error("Stale change");
+      if (fail) throw new Error("Tasks changed. Refresh the project tasks and try again.");
       if (command.edit.action === "create")
         graph.tasks.push({
           taskId: "manual:1",
@@ -260,7 +260,7 @@ function setupDependencies(fail = false, activity = false) {
     }
     if (command.type === "taskGraph") return structuredClone(graph);
     if (command.type === "setTaskBlocker") {
-      if (fail) throw new Error("Stale change");
+      if (fail) throw new Error("Tasks changed. Refresh the project tasks and try again.");
       const task = graph.tasks.find((t) => t.taskId === command.taskId)!;
       task.blockers = command.blocked
         ? [...task.blockers, command.blockerId]
@@ -405,7 +405,9 @@ export const RejectedDependency = meta.story({
     await userEvent.click(
       await dialog.findByRole("button", { name: /Remove blocker Verify links/ }),
     );
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("Stale change");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Tasks changed. Refresh the project tasks and try again.",
+    );
     await expect(dialog.getByText("Pending")).toBeVisible();
     await expect(dialog.getByRole("button", { name: /Remove blocker Verify links/ })).toBeEnabled();
     await userEvent.click(dialog.getByRole("button", { name: /Add blocker for Publish/ }));
