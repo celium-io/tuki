@@ -299,7 +299,11 @@ fn workspace_allowed(
             action:
                 tuki_protocol::BoardAction::Read { .. } | tuki_protocol::BoardAction::Save { .. },
         } => thread_id == selected || watching == Some(thread_id.as_str()),
-        Cmd::SaveDocument { .. } | Cmd::CloseSideChat { .. } => true,
+        Cmd::ThreadImpact {
+            settle: Some(true), ..
+        }
+        | Cmd::SaveDocument { .. }
+        | Cmd::CloseSideChat { .. } => true,
         Cmd::NewThread {
             parent_id: Some(parent),
             ..

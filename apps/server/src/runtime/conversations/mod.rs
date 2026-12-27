@@ -5,6 +5,7 @@ pub(super) mod idle;
 mod lifecycle;
 pub(in crate::runtime) mod new_thread;
 mod search;
+mod settlement;
 pub(in crate::runtime) mod side_chat;
 use super::{
     Arc, Composer, Data, Duration, Hub, LabFeature, PathBuf, Result, Store, Value, Viewer,

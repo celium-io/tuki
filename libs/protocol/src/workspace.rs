@@ -710,6 +710,8 @@ pub enum WorkspaceCommand {
     },
     ThreadImpact {
         thread_id: String,
+        #[ts(optional)]
+        settle: Option<bool>,
     },
     Worktrees {
         #[ts(optional)]
@@ -1022,6 +1024,49 @@ pub struct ThreadImpact {
     pub remote_tasks: usize,
     pub subthreads: usize,
     pub checkout: Option<RetainedCheckout>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settlement: Option<Settlement>,
+}
+
+#[derive(Debug, Serialize, TS, Default)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct Settlement {
+    pub revision: String,
+    pub needs_review: bool,
+    pub tasks: Vec<SettlementTask>,
+    pub repositories: Vec<SettlementRepository>,
+    pub pulls: Vec<SettlementPull>,
+    pub unknown: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SettlementTask {
+    pub thread_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SettlementRepository {
+    pub thread_id: String,
+    pub dirty: Option<bool>,
+    pub ahead: Option<u32>,
+    pub target: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SettlementPull {
+    pub repo: String,
+    pub id: String,
+    pub title: String,
+    pub open: Option<bool>,
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -1194,6 +1239,8 @@ pub enum ThreadOrganization {
 pub enum ThreadAction {
     SetOrganization {
         revision: String,
+        #[ts(optional)]
+        review: Option<String>,
         state: ThreadOrganization,
     },
     SelectThread,

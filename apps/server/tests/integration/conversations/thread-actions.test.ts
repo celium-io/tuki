@@ -99,6 +99,52 @@ test("a ready subthread with a background job stays active when its parent moves
   assert.ok((await connect()).views[0].threads[child]?.archived);
 });
 
+test("a second viewer cannot reuse a settlement after the task list changes", async () => {
+  const editor = await connect();
+  const { root } = await editor.request({ type: "projects" });
+  const threadId = await editor.request({
+    type: "newThread",
+    parentId: null,
+    provider: "claude",
+    root,
+    draft: "Review routes",
+  });
+  const observer = await connect(threadId);
+  const scope = { threadId, root };
+  const inspect = async () => {
+    const { settlement } = await observer.request({ type: "threadImpact", threadId, settle: true });
+    assert.ok(settlement);
+    return settlement;
+  };
+  const settle = (review: string) =>
+    thread(observer, threadId).act({
+      type: "setOrganization",
+      revision: observer.views[0].threads[threadId]!.organizationRevision!,
+      review,
+      state: { type: "settled" },
+    });
+  const add = async (title: string) =>
+    editor.request({
+      type: "editWork",
+      ...scope,
+      ownerId: threadId,
+      revision: (await editor.request({ type: "taskGraph", ...scope })).revision,
+      edit: { action: "create", title },
+    });
+  const original = await inspect();
+  assert.deepEqual(original.repositories, []);
+  await add("Check the route");
+  await assert.rejects(settle(original.revision), /review/i);
+  const first = await inspect();
+  assert.deepEqual(first.tasks, [{ threadId, title: "Check the route" }]);
+  await add("Review the map");
+  await assert.rejects(settle(first.revision), /review/i);
+  await settle((await inspect()).revision);
+  const saved = (await connect(threadId)).views[0].threads[threadId]!;
+  assert.equal(saved.organization?.type, "settled");
+  assert.equal(saved.draft, "Review routes");
+});
+
 test("finished descendants follow only their parent's own organization changes", async (t) => {
   const viewer = await connect();
   const { root } = await viewer.request({ type: "projects" });

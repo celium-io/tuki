@@ -105,7 +105,38 @@ pub(super) async fn current(repo: &str, kind: GithubKind, id: &str) -> Result<Gi
     Ok(result)
 }
 
-pub(super) async fn lookup_pull(repo: &str, id: &str) -> Result<Option<GithubItem>> {
+pub(in crate::runtime) async fn branch_pulls(repo: &str, branch: &str) -> Result<Vec<GithubItem>> {
+    let owner = repo.split_once('/').ok_or(CHANGED)?.0;
+    let mut url = reqwest::Url::parse("https://github.com/")?;
+    url.query_pairs_mut()
+        .append_pair("head", &format!("{owner}:{branch}"));
+    let data = get(
+        repo,
+        &format!(
+            "pulls?state=open&per_page=100&{}",
+            url.query().ok_or(CHANGED)?
+        ),
+    )
+    .await?;
+    let rows = rows(&data)?;
+    if rows.len() >= 100 {
+        return Err(CHANGED.into());
+    }
+    rows.iter()
+        .map(|row| {
+            let pull = item(Pull, row)?;
+            if pull.state != "open"
+                || pull.branch != branch
+                || !text(&row["base"]["repo"]["full_name"]).eq_ignore_ascii_case(repo)
+            {
+                return Err(CHANGED.into());
+            }
+            Ok(pull)
+        })
+        .collect()
+}
+
+pub(in crate::runtime) async fn lookup_pull(repo: &str, id: &str) -> Result<Option<GithubItem>> {
     let data = get(repo, &path(Pull, id)?).await?;
     let pull = item(Pull, &data)?;
     if pull.id != id || !text(&data["base"]["repo"]["full_name"]).eq_ignore_ascii_case(repo) {

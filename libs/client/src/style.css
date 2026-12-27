@@ -822,6 +822,31 @@ kbd {
   padding: var(--gutter);
   outline: none;
 }
+.settle-dialog {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-height: 90dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.settle-evidence {
+  border-block: 1px solid var(--line);
+}
+.settle-evidence:empty {
+  display: none;
+}
+.settle-evidence p {
+  color: inherit;
+}
+.settle-evidence button {
+  white-space: normal;
+  text-align: start;
+}
+.settle-dialog .row {
+  justify-content: flex-end;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
 .thread-preview-empty {
   position: fixed;
   width: 0;

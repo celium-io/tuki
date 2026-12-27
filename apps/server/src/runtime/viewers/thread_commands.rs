@@ -69,7 +69,23 @@ impl Hub {
         ) {
             self.require_thread_folder(&id).await?;
         }
-        let mut d = self.data.lock().await;
+        let mut d = if let SetOrganization {
+            state: tuki_protocol::ThreadOrganization::Settled,
+            review,
+            ..
+        } = &action
+        {
+            let (data, impact) = self.settlement(&id, v.role.phone().is_some()).await?;
+            let current = impact.settlement.ok_or("Review this thread first.")?;
+            if (current.needs_review || review.is_some())
+                && review.as_ref() != Some(&current.revision)
+            {
+                return Err("Work changed or needs attention. Review this thread again.".into());
+            }
+            data
+        } else {
+            self.data.lock().await
+        };
         v.check_connected()?;
         if let ChangeProvider { provider } = &action {
             agent_tools::validate_provider(&d, provider)?;
@@ -376,7 +392,9 @@ impl Hub {
                 });
             }
             Pin { pinned } => return t.set_flag(store, "pinned", pinned).await,
-            SetOrganization { state, revision } => {
+            SetOrganization {
+                state, revision, ..
+            } => {
                 if revision != t.organization_revision {
                     return Err("Thread changed. Review it again.".into());
                 }

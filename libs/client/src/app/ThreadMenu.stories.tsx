@@ -131,6 +131,57 @@ export const ThreadMenu = meta.story({
       "aria-disabled",
       "true",
     );
+
+    request.mockResolvedValueOnce(settlement);
+    await userEvent.click(popup.getByRole("menuitem", { name: "Settle" }));
+    let dialog = within(await page.findByRole("dialog"));
+    await expect(await dialog.findByRole("button", { name: "Settle anyway" })).toBeEnabled();
+    await expect(dialog.getByRole("link", { name: "example/trails#42" })).toHaveAttribute(
+      "href",
+      "https://github.com/example/trails/pull/42",
+    );
+    await expect(dialog.getByText("Confirm the trail markers")).toBeVisible();
+    await expect(dialog.getByText(/2 commits outside/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Keep active" })).toHaveFocus();
+
+    await userEvent.click(dialog.getByRole("button", { name: "Keep active" }));
+    await expect(page.queryByRole("dialog")).toBeNull();
+    await userEvent.click(trigger);
+    request.mockRejectedValueOnce(new Error("Host offline"));
+    await userEvent.click(await page.findByRole("menuitem", { name: "Settle" }));
+    dialog = within(await page.findByRole("dialog"));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Host offline");
+    await expect(dialog.getByRole("button", { name: "Settle" })).toBeDisabled();
+    request.mockResolvedValueOnce({
+      ...settlement,
+      settlement: { ...settlement.settlement, unknown: true, pulls: [] },
+    });
+    const { threads } = useChats.getState();
+    useChats.setState({
+      threads: { ...threads, demo: { ...threads.demo!, worktreeBranch: "old-route" } },
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "Check again" }));
+    await expect(await dialog.findByText(/checks were unavailable/)).toBeVisible();
+    await expect(dialog.getByText("trails")).toBeVisible();
+    await expect(dialog.queryByText("old-route")).toBeNull();
+    useChats.setState({ threads });
+    request.mockRejectedValueOnce(new Error("Work changed"));
+    await userEvent.click(dialog.getByRole("button", { name: "Settle anyway" }));
+    await expect(request).toHaveBeenCalledWith(
+      threadCommand({
+        type: "setOrganization",
+        revision: "",
+        review: "review",
+        state: { type: "settled" },
+      }),
+    );
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Work changed");
+    await expect(dialog.getByRole("button", { name: "Settle anyway" })).toBeDisabled();
+
+    await userEvent.click(dialog.getByRole("button", { name: "Keep active" }));
+    await userEvent.click(trigger);
+    await expect(await page.findByRole("menuitem", { name: "Settle" })).toBeVisible();
+    request.mockResolvedValueOnce(settlement);
   },
 });
 export const BusyThreadMenu = meta.story({
@@ -317,6 +368,20 @@ export const RenameThread = meta.story({
   },
 });
 const emptyImpact = { tasks: 0, unfinished: 0, remoteTasks: 0, subthreads: 0, checkout: null };
+
+const settlement = {
+  ...emptyImpact,
+  tasks: 1,
+  unfinished: 1,
+  settlement: {
+    revision: "review",
+    needsReview: true,
+    unknown: false,
+    tasks: [{ threadId: "demo", title: "Confirm the trail markers" }],
+    pulls: [{ repo: "example/trails", id: "42", title: "Add trail map", open: true, base: "main" }],
+    repositories: [{ threadId: "demo", dirty: true, ahead: 2, target: "origin/main" }],
+  },
+};
 
 export const DeleteThread = meta.story({
   beforeEach() {

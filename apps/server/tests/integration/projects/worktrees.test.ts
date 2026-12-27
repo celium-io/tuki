@@ -27,6 +27,7 @@ import type {
 } from "@tuki/protocol";
 import {
   useServer,
+  profileDir,
   connect,
   latestChat,
   request,
@@ -108,6 +109,78 @@ test("a checkout used at startup explains why removal must wait for restart", as
   assert.ok(!ready.inUse && !ready.removalBlocker);
   await other.request({ ...remove, target: ready });
   assert.ok(!existsSync(workspace));
+});
+
+test("settling checks the actual checkout and refuses stale or missing reviews", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId, true);
+  const base = baseFor(await viewer.request({ type: "worktrees", ...source }));
+  const threadId = await request({
+    type: "createWorktree",
+    ...source,
+    base,
+    branch: "feature/review",
+    mode: "child",
+  });
+  const read = async () => savedThread((await connect(threadId)).views[0], threadId);
+  const { workspace: path, organizationRevision } = await read();
+  const inspect = async () => {
+    const { settlement } = await viewer.request({ type: "threadImpact", threadId, settle: true });
+    assert.ok(settlement, "Return the settlement review for the requested checkout");
+    return settlement;
+  };
+  const settle = (review?: string) =>
+    act(threadId, {
+      type: "setOrganization",
+      revision: organizationRevision!,
+      state: { type: "settled" },
+      review,
+    });
+  writeFileSync(join(path, "cache"), "ignored");
+  const clean = await inspect();
+  assert.equal(clean.needsReview, false);
+  for (const flag of ["assume-unchanged", "skip-worktree"]) {
+    git("-C", path, "update-index", "--" + flag, "tracked");
+    writeFileSync(join(path, "tracked"), "hidden edit");
+    assert.equal(git("-C", path, "status", "--porcelain"), "");
+    const hidden = await inspect();
+    assert.equal(hidden.repositories[0]?.dirty, null);
+    assert.equal(hidden.repositories[0]?.ahead, 0);
+    assert.equal(hidden.needsReview, true);
+    await assert.rejects(settle(clean.revision), /review/i);
+    assert.equal((await read()).organization, undefined);
+    assert.equal(readFileSync(join(path, "tracked"), "utf8"), "hidden edit");
+    git("-C", path, "update-index", "--no-" + flag, "tracked");
+    git("-C", path, "restore", "tracked");
+  }
+  const marker = join(path, ".git");
+  const metadata = readFileSync(marker);
+  unlinkSync(marker);
+  try {
+    const unavailable = await inspect();
+    assert.equal(unavailable.repositories[0]?.dirty, null);
+    assert.ok(unavailable.needsReview);
+  } finally {
+    writeFileSync(marker, metadata);
+  }
+  git("-C", path, "commit", "--allow-empty", "-qm", "Only on this branch");
+  const ahead = await inspect();
+  assert.deepEqual(ahead.repositories, [{ threadId, dirty: false, ahead: 1, target: "main" }]);
+  assert.equal(ahead.needsReview, true);
+  await assert.rejects(settle(), /review/i);
+  await assert.rejects(settle(clean.revision), /review/i);
+  writeFileSync(join(path, "draft.md"), "Keep me");
+  await assert.rejects(settle(ahead.revision), /review/i);
+  assert.equal((await read()).organization, undefined);
+  const dirty = await inspect();
+  assert.equal(dirty.repositories[0]?.dirty, true);
+  const head = git("-C", path, "rev-parse", "HEAD");
+  await settle(dirty.revision);
+  assert.equal((await read()).organization?.type, "settled");
+  assert.equal(git("-C", path, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(path, "draft.md"), "utf8"), "Keep me");
+  assert.equal(savedThread((await connect()).views[0], source.threadId).organization, undefined);
 });
 
 test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
@@ -194,7 +267,14 @@ const act = (threadId: string, action: ThreadAction) =>
   request({ type: "thread", threadId, action });
 async function open(root: string) {
   await request({ type: "addRoot", root });
-  const threadId = (await connect()).views[0].selected;
+  return selectFolder(root);
+}
+
+async function selectFolder(root: string) {
+  const { threads } = (await connect()).views[0];
+  const matches = Object.values(threads).filter((row) => row.workspace === root);
+  assert.equal(matches.length, 1, "Expected one initial thread in the test folder");
+  const threadId = matches[0]!.id;
   await act(threadId, { type: "selectThread" });
   return { root, threadId };
 }
@@ -346,6 +426,57 @@ test("isolated child uses reviewed commit and cwd, stale and unsafe removals fai
       ),
     ),
   );
+  writeFileSync(join(meta.workspace, "trail.md"), "Uncommitted");
+  const family = await other.request({
+    type: "threadImpact",
+    threadId: source.threadId,
+    settle: true,
+  });
+  assert.equal(
+    family.settlement?.repositories.find((row) => row.threadId === id)?.dirty,
+    true,
+    "Review a finished child checkout before moving its parent",
+  );
+  unlinkSync(join(meta.workspace, "trail.md"));
+  git("remote", "add", "origin", "git@github.com:example/project.git");
+  const parent = savedThread((await connect(source.threadId)).views[0], source.threadId);
+  const reviewed = await other.request({
+    type: "threadImpact",
+    threadId: source.threadId,
+    settle: true,
+  });
+  assert.ok(reviewed.settlement && !reviewed.settlement.unknown);
+  const hold = join(profileDir(), "hold-github-read");
+  const started = join(profileDir(), "reading-github");
+  const firstRoot = root < meta.workspace ? root : meta.workspace;
+  const laterBranch = firstRoot === root ? create.branch : "main";
+  writeFileSync(
+    hold,
+    "pulls?state=open&per_page=100&head=example%3A" + encodeURIComponent(laterBranch),
+  );
+  try {
+    const refused = assert.rejects(
+      thread(other, source.threadId).act({
+        type: "setOrganization",
+        state: { type: "settled" },
+        review: reviewed.settlement.revision,
+        revision: parent.organizationRevision!,
+      }),
+      /review/i,
+    );
+    await t.waitFor(() => assert.ok(existsSync(started)), { timeout: 10000 });
+    writeFileSync(join(firstRoot, "later.md"), "New work");
+    unlinkSync(hold);
+    await refused;
+    const current = (await connect(source.threadId)).views[0];
+    assert.equal(current.threads[source.threadId]?.organization, undefined);
+    assert.equal(current.threads[id]?.organization, undefined);
+  } finally {
+    if (existsSync(hold)) unlinkSync(hold);
+    if (existsSync(started)) unlinkSync(started);
+    rmSync(join(firstRoot, "later.md"), { force: true });
+    git("remote", "remove", "origin");
+  }
   assert.deepEqual(await child.request({ ...context, threadId: id }), { ...saved, applied: true });
   for (const text of [saved.instructions, saved.memory, saved.notes]) {
     assert.ok(!JSON.stringify(child.views).includes(text));
@@ -658,12 +789,16 @@ for (const via of ["Link folder", "project tool", "thread import"]) {
 
 test("opening a checkout cannot take ownership from a removed project", async (t) => {
   const { root, git } = repository(t);
-  const source = await open(root);
+  await request({ type: "addRoot", root });
   const path = join(root, "..", "saved");
   git("worktree", "add", "-q", "-b", "saved", path);
   const alias = [path, "..", basename(path)].join(sep);
   const previous = await open(alias);
+  const source = await selectFolder(root);
   const viewer = await connect(source.threadId);
+  assert.equal(viewer.views[0].selected, source.threadId);
+  assert.notEqual(source.threadId, previous.threadId);
+  const before = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
   const projectId = folder(viewer.views[0], alias).id;
   assert.ok(projectId);
   await viewer.request({
@@ -672,7 +807,8 @@ test("opening a checkout cannot take ownership from a removed project", async (t
     revision: viewer.views[0].resourceRevision,
   });
   const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
-  await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }));
+  assert.equal(target.path, before.path);
+  await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }), /changed/);
   git("-C", path, "branch", "-m", "renamed");
   await restartAfter(0);
   const other = await connect(source.threadId, true);
