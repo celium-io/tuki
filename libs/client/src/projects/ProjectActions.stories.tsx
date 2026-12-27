@@ -3,6 +3,7 @@ import type { ProjectActions as Catalog, WorkspaceCommand } from "@tuki/protocol
 import preview from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
 import { ProjectActions, type ActionTab } from "./ProjectActions";
+import { ManagedJobs } from "./ManagedJobs";
 import { useChats } from "../chat/state";
 import { usePreferences } from "../preferences/store";
 import { WorkspacePanel, TerminalPanel } from "../workspace";
@@ -279,28 +280,50 @@ export const RepositoryPicker = meta.story({
     await expect(query).toHaveBeenLastCalledWith(root, { type: "changes" }, undefined);
   },
 });
+const queuedCheck = {
+  id: "check",
+  label: "Check",
+  resource: "heavy",
+  running: false,
+  threadId: context.threadId,
+  workflowId: null,
+} as const;
 export const ActionTerminal = meta.story({
+  beforeEach() {
+    useChats.setState({ jobs: [queuedCheck] });
+  },
   render: () => (
-    <TerminalPanel
-      root={root}
-      action={{
-        root,
-        id: "sample",
-        label: "Check",
-        pending: [{ queued: true }],
-      }}
-      onClose={fn()}
-    />
+    <>
+      <ManagedJobs />
+      <TerminalPanel
+        root={root}
+        action={{
+          root,
+          id: "sample",
+          label: queuedCheck.label,
+          pending: [{ queued: true }],
+        }}
+        onClose={fn()}
+      />
+    </>
   ),
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole("button", { name: "Terminal Check" })).toBeVisible();
+    const jobs = within(canvas.getByRole("region", { name: "Jobs on this host" }));
+    await expect(jobs.getByRole("listitem")).toHaveTextContent(/Check.*Heavy.*Waiting/);
     await expect(await canvas.findByRole("status")).toHaveTextContent(
       /Waiting for capacity.*Kill terminal/,
     );
     emit?.({ queued: false });
+    useChats.setState({ jobs: [{ ...queuedCheck, running: true }] });
+    await expect(await jobs.findByText("Running")).toBeVisible();
     await waitFor(() => expect(canvas.queryByText(/Waiting for capacity/)).toBeNull());
     emit?.({ data: "trail-ready" });
     emit?.({ exitCode: 0 });
+    useChats.setState({ jobs: [] });
+    await waitFor(() =>
+      expect(canvas.queryByRole("region", { name: "Jobs on this host" })).toBeNull(),
+    );
     await waitFor(() =>
       expect(document.querySelector(".xterm-rows")).toHaveTextContent(
         /trail-ready.*Shell exited with code 0/,
