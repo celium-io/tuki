@@ -98,7 +98,7 @@ tasks:
   test-mutation-cache:
     command: "node --test .github/quality/mutation-cache.test.ts"
     toolchains: ["rust", "system"]
-    inputs: [".github/quality/mutation-cache.test.ts", ".github/quality/mutation-target.ts", "rust-toolchain.toml"]
+    inputs: [".github/quality/mutation-cache.test.ts", ".github/quality/mutation-target.ts", ".github/quality/clean.ts", "rust-toolchain.toml"]
   check:
     command: "node .github/quality/check.ts full"
     toolchains: ["system"]
@@ -383,6 +383,8 @@ tasks:
       - "mobile:test"
       - "e2e:run"
   format:
+    options:
+      cache: true
     command: prettier --check --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts
     toolchains: [node]
     inputs:
@@ -394,6 +396,8 @@ tasks:
       - "/pnpm-lock.yaml"
       - "/.gitignore"
   lint:
+    options:
+      cache: true
     command: oxlint --deny-warnings .github/quality .agents/skills/tuki-docs/scripts
     toolchains: [node]
     inputs:
@@ -405,6 +409,8 @@ tasks:
       - "/pnpm-lock.yaml"
       - "/.gitignore"
   typecheck:
+    options:
+      cache: true
     command: tsc --noEmit --project tsconfig.tools.json
     toolchains: [node]
     inputs:

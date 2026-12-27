@@ -40,4 +40,4 @@ Run these from the repository root with the [isolated environment](../../DEVELOP
 - The [linked hosts preview](../docs/src/content/docs/guides/headless.mdx#link-two-hosts) requires `TUKI_LINKED_HOSTS=1` on both servers. Invitations default to listing. Only `hosts invite --control` grants conversation and workspace access. Read invitations from a prompt or trusted pipe with `hosts link --stdin`. Never pass the link as an argument. The [startup journey](tests/journey.ts) checks two profiles, revocation and refusal of stale removals.
 - A second link operation could spend its administration deadline waiting behind a slow peer. Reject overlapping link changes before contacting the peer. Hold a connection before its greeting in the CLI journey, try an unlink and verify that the saved revision remains.
 
-Use `moon run cli:typecheck cli:lint-ts cli:format-ts` for the packaging script and CLI journeys.
+Use `moon run cli:typecheck cli:lint-ts cli:format-ts` for the packaging script and CLI journeys. These [static checks can resume](../../DEVELOPMENT.md#resuming-checks). Pass `--force` to rerun them.
