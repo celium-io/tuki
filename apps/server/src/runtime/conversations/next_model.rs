@@ -95,8 +95,25 @@ impl Thread {
             .is_some_and(|item| item.next_model.is_some())
     }
 
+    fn scheduled_prompt(&self) -> bool {
+        self.meta.fields["scheduleStatus"] == "running"
+            && self
+                .outbox
+                .queue
+                .front()
+                .is_some_and(|p| p.id == self.meta.id)
+    }
+
     pub(super) fn pause_model_change(&mut self) {
         self.chat.applying = None;
+        if self.scheduled_prompt() {
+            self.outbox_mut().queue.pop_front();
+            self.chat.paused = !self.outbox.queue.is_empty();
+            self.meta.fields["scheduleStatus"] = super::json!("failed");
+            self.release_after_run = true;
+            self.notice("The agent could not confirm the scheduled model. The prompt was not sent. Edit the scheduled task to choose another model.");
+            return;
+        }
         if self
             .outbox
             .queue
@@ -190,7 +207,9 @@ impl Thread {
                 return Ok(());
             }
             self.chat.applying = None;
-        } else if self.has_active_task() && self.validate_model(target).is_err() {
+        } else if (self.has_active_task() || self.scheduled_prompt())
+            && self.validate_model(target).is_err()
+        {
             // Save a terminal receipt with this configuration event. A missing
             // choice must never leave a delegated prompt waiting for a retry.
             self.pause_model_change();

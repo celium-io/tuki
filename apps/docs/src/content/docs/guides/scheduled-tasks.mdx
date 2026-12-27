@@ -7,16 +7,18 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. This feature is experimental. A task can change files while you’re away.
 
-1. Choose **Scheduled tasks** in the left sidebar, then **New task** in the main area. Name the task and choose a folder in a [named project](/guides/projects). Check the suggested agent or choose another.
+1. Choose **Scheduled tasks** in the left sidebar, then **New task** in the main area. Name the task and choose a folder in a [named project](/guides/projects). Check the agent and **Model**. Keep **Agent default** or pick a model the agent has reported. If only the default appears, start a session with that agent to check its models.
 2. Write a prompt that works on its own, such as “Review yesterday’s commits for missing tests. Don’t change any files.”
 3. Under **Repeat**, choose **Once**, **On selected days** or **At an interval**. For weekly tasks, pick the days and check the time zone. An interval can be 1 to 525,600 minutes, which is one year.
 4. Select **Create task** and check **Next**.
 
-<GuideShot src="/images/schedule.png" width={1382} height={1134} alt="On selected days is active for a code review at 9 AM every Monday through Friday." />
+<GuideShot src="/images/schedule.png" width={1382} height={1278} alt="On selected days is active for a code review at 9 AM every Monday through Friday." />
 
 For several steps, parallel agents or a human checkpoint, [create a workflow](/guides/workflows).
 
 ## Check a run
+
+Expand the task in the project sidebar to see runs by start time, newest first. A collapsed group still flags requests for attention. If the agent cannot confirm a selected model, that run fails without sending the prompt. Edit the task before the next run.
 
 Select **Last run** or **Needs approval** to open the thread. **Earlier runs** shows past results. **Run now** adds an extra run.
 
@@ -24,7 +26,7 @@ Keep [Tuki running](/desktop-and-web). When Tuki restarts, it combines missed ru
 
 ## Change or stop a task
 
-- **Edit** changes the prompt, agent or timing. A different project needs a new task.
+- **Edit** changes the prompt, agent, model or timing. A different project needs a new task.
 - **Pause** suspends future runs until you choose **Resume**.
 - **Delete** removes the schedule and keeps the conversations.
 - To stop a running task, open its thread and select **Stop**.
