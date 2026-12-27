@@ -56,6 +56,10 @@
   color: var(--accent);
   background: var(--soft-pink);
 }
+.workflow-count {
+  margin-inline-start: auto;
+}
+.workflow-count,
 .inbox-toggle b {
   font-variant-numeric: tabular-nums;
   color: var(--orange);

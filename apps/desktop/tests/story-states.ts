@@ -427,7 +427,15 @@ const required = new Map<string, string[]>([
   ],
   [
     "workspace-home--answered-elsewhere",
-    ["click", "toHaveBeenCalled", "toHaveLength", "toHaveTextContent"],
+    [
+      "toHaveTextContent",
+      "click",
+      "toBeUndefined",
+      "click",
+      "toHaveBeenCalled",
+      "toHaveLength",
+      "toHaveTextContent",
+    ],
   ],
   [
     "workspace-home--prompt-in-project",
