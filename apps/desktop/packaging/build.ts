@@ -45,6 +45,7 @@ const targets = {
   linux: Platform.LINUX.createTarget(["AppImage", "deb"], Arch.x64),
 };
 const require = createRequire(import.meta.url);
+const electronDist = join(dirname(require.resolve("electron/package.json")), "dist");
 const version = process.env.TUKI_VERSION || desktop.version;
 const { server, target } = release(version);
 
@@ -81,7 +82,7 @@ await build({
     artifactName: "Tuki-${version}-${os}-${arch}.${ext}",
     directories: { output: resolve("release") },
     electronVersion: desktop.devDependencies.electron,
-    electronDist: join(dirname(require.resolve("electron/package.json")), "dist"),
+    electronDist,
     downloadAlternateFFmpeg: true,
     electronFuses: { runAsNode: false },
     npmRebuild: false,
@@ -132,6 +133,11 @@ await build({
     mac: {
       icon,
       identity: "-",
+      // The unpacked Mac distribution keeps these files beside Electron.app.
+      extraResources: [
+        { from: join(electronDist, "LICENSE"), to: "LICENSE.electron.txt" },
+        { from: join(electronDist, "LICENSES.chromium.html"), to: "LICENSES.chromium.html" },
+      ],
       // A keychain name can also contain "-". Never use a discovered identity.
       async sign(options) {
         await sign({

@@ -118,6 +118,8 @@ When a build is needed, all three platforms package and smoke-test the same comm
 
 Keep the alternate FFmpeg library. Removing the DLL crashed the renderer before a plain page loaded on Windows. When updating Electron, match its Chromium version to the FFmpeg revision in Chromium’s DEPS, update the [source and library pins](packaging/ffmpeg.ts) and check the release’s alternate binaries before signing. From the repository root run `node apps/desktop/packaging/ffmpeg.ts` on Linux before packaging. The source upload must succeed before any preview binaries can be shared. Inspect the source archive for the applied Electron patches, build settings and LGPL text. Ship that archive alongside redistributed desktop downloads.
 
+On macOS, electron-builder copies only `Electron.app` from the unpacked distribution. That once left both license files outside the bundle. Keep them in `mac.extraResources` so they enter `Contents/Resources` before signing. The Mac package test compares both files in the signed app with the originals.
+
 Not done yet: Developer ID signing and notarization for macOS, Windows code signing, ARM builds for Windows and Linux, Intel Mac builds, automatic updates and build provenance attestations.
 
 ## Related docs

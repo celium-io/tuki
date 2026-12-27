@@ -61,6 +61,16 @@ if (process.platform === "darwin") {
   assert.equal(info.status, 0);
   assert.match(info.stderr, /^Signature=adhoc$/m);
 
+  const dist = join(
+    dirname(createRequire(import.meta.url).resolve("electron/package.json")),
+    "dist",
+  );
+  for (const [source, packaged] of [
+    ["LICENSE", "LICENSE.electron.txt"],
+    ["LICENSES.chromium.html", "LICENSES.chromium.html"],
+  ] as const)
+    execFileSync("/usr/bin/cmp", [join(dist, source), join(resources, packaged)]);
+
   // Inspect the signed bundles, independently of the signer's configuration.
   function entitlements(app: string) {
     const input = execFileSync("/usr/bin/codesign", ["-d", "--entitlements", "-", "--xml", app]);
