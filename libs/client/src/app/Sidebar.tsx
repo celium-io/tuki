@@ -280,9 +280,11 @@ function RunHistory({
   useLayoutEffect(() => {
     if (active) setExpanded(true);
   }, [active, selected]);
-  const approval = runs.some((run) => run.approval);
+  const approval = runs.some((run) => run.status === "waiting");
   const waiting = runs.some((run) => run.rows.some((row) => row.thread.waiting));
-  const busy = runs.some((run) => run.rows.some((row) => row.thread.busy));
+  const busy = runs.some(
+    (run) => run.status === "running" || run.rows.some((row) => row.thread.busy),
+  );
   const unread = runs.some((run) => run.rows.some((row) => row.thread.unread));
   return (
     <div className="automation-history">
@@ -308,10 +310,16 @@ function RunHistory({
           runs.map((run) => (
             <div className="automation-run" key={run.id}>
               <time>{new Date(run.started).toLocaleString()}</time>
-              {run.approval && (
+              {run.status === "waiting" ? (
                 <button className="text-action" onClick={() => onPage("workflows")}>
                   Review approval
                 </button>
+              ) : (
+                !run.rows.length && (
+                  <button className="text-action" onClick={() => onPage("workflows")}>
+                    View run · {run.status}
+                  </button>
+                )
               )}
               {run.rows.map(render)}
             </div>
@@ -383,6 +391,15 @@ export const Sidebar = memo(function Sidebar({
       groups.set(root, { root, title: titles[root] ?? basename(root), items: [] });
   for (const item of list)
     groups.get(owners.get(item.workspace) ?? item.workspace)?.items.push(item);
+  const projectFlows = new Map<string, typeof workflows>();
+  if (features.some((feature) => feature.id === "workflows")) {
+    for (const flow of workflows) {
+      const id = owners.get(flow.root) ?? flow.root;
+      const flows = projectFlows.get(id) ?? [];
+      flows.push(flow);
+      projectFlows.set(id, flows);
+    }
+  }
   const emptyArchive = !list.some((t) => t.archived);
   const section = (t: Thread) =>
     t.archived ? "archived" : t.waiting ? "active" : (t.organization?.type ?? "active");
@@ -457,7 +474,11 @@ export const Sidebar = memo(function Sidebar({
                 )}
               </div>
               <DisclosureBody open={!closed}>
-                {automationHistory(nestedThreads(rows), index).map((item) =>
+                {automationHistory(
+                  nestedThreads(rows),
+                  index,
+                  grouped ? undefined : projectFlows.get(id),
+                ).map((item) =>
                   "runs" in item ? (
                     <RunHistory
                       key={item.key}

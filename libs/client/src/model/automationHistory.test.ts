@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { Workflow } from "@tuki/protocol";
 import { test } from "node:test";
 import { automationIndex, automationHistory, type HistoryRow } from "./automationHistory.ts";
 
@@ -64,4 +65,48 @@ test("an expanded schedule shows outcomes, preserves renames and keeps replies w
     group.runs.map((run) => run.rows.map((row) => row.label ?? row.thread.title)),
     [["Completed", "Check again"], ["Follow up"]],
   );
+});
+
+test("a first-step approval joins older runs without inventing threads in other sections", () => {
+  const flow: Workflow = {
+    root: "demo",
+    id: "daily",
+    revision: "1",
+    enabled: true,
+    nextRunAt: null,
+    definition: {
+      name: "Daily",
+      trigger: { type: "manual" },
+      steps: [{ id: "check", run: { type: "approval", question: "Continue?" } }],
+    },
+    runs: [
+      {
+        id: "new",
+        source: "manual",
+        startedAt: 20,
+        status: "waiting",
+        steps: [{ id: "check", status: "waiting", tasks: [] }],
+      },
+      {
+        id: "old",
+        source: "manual",
+        startedAt: 10,
+        status: "rejected",
+        steps: [{ id: "check", status: "rejected", tasks: [] }],
+      },
+    ],
+  };
+  const index = automationIndex([], [flow]);
+  const rows = automationHistory([], index, [flow]);
+  assert.equal(rows.length, 1);
+  const group = rows[0]!;
+  assert.ok("runs" in group);
+  assert.deepEqual(
+    group.runs.map((r) => [r.started, r.status, r.rows.length]),
+    [
+      [20, "waiting", 0],
+      [10, "rejected", 0],
+    ],
+  );
+  assert.deepEqual(automationHistory([], index), []);
 });

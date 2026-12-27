@@ -1,8 +1,8 @@
-import type { ScheduledTask, Workflow } from "@tuki/protocol";
+import type { ScheduledTask, Workflow, WorkflowStatus } from "@tuki/protocol";
 import type { Thread } from "./model";
 
 export type HistoryRow = { thread: Thread; depth: number; label?: string };
-type Run = { id: string; started: number; rows: HistoryRow[]; approval: boolean };
+type Run = { id: string; started: number; rows: HistoryRow[]; status?: WorkflowStatus };
 export type History = { key: string; title: string; runs: Run[] };
 
 export function automationIndex(schedules: ScheduledTask[], workflows: Workflow[]) {
@@ -23,9 +23,22 @@ export function automationIndex(schedules: ScheduledTask[], workflows: Workflow[
 
 // Keep grouping local to each project and organization section. A run keeps
 // its own thread and ordinary subthreads, including after a template is removed.
-export function automationHistory(rows: HistoryRow[], index: ReturnType<typeof automationIndex>) {
+export function automationHistory(
+  rows: HistoryRow[],
+  index: ReturnType<typeof automationIndex>,
+  workflows: Workflow[] = [],
+) {
   const result: (HistoryRow | History)[] = [];
   const groups = new Map<string, History>();
+  function history(key: string, title: string) {
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, title, runs: [] };
+      groups.set(key, group);
+      result.push(group);
+    }
+    return group;
+  }
   const byRun = new Map<string, Run>();
   let parent: Run | undefined;
   const order = new Map<string, number>();
@@ -48,15 +61,12 @@ export function automationHistory(rows: HistoryRow[], index: ReturnType<typeof a
     const key = schedule
       ? "schedule:" + schedule
       : "workflow:" + (t.workflowId ?? known?.workflow.id ?? workflowRun);
-    let group = groups.get(key);
-    if (!group) {
-      const title = schedule
+    const group = history(
+      key,
+      schedule
         ? (index.names.get(schedule) ?? t.title)
-        : (t.workflowName ?? known?.workflow.definition.name ?? "Earlier workflow");
-      group = { key, title, runs: [] };
-      groups.set(key, group);
-      result.push(group);
-    }
+        : (t.workflowName ?? known?.workflow.definition.name ?? "Earlier workflow"),
+    );
     const id = workflowRun ?? t.id;
     parent = byRun.get(id);
     if (!parent) {
@@ -64,7 +74,7 @@ export function automationHistory(rows: HistoryRow[], index: ReturnType<typeof a
         id,
         started: t.scheduleStartedAt ?? t.workflowStartedAt ?? known?.run.startedAt ?? t.updated,
         rows: [],
-        approval: known?.run.status === "waiting",
+        status: known?.run.status,
       };
       byRun.set(id, parent);
       group.runs.push(parent);
@@ -82,6 +92,18 @@ export function automationHistory(rows: HistoryRow[], index: ReturnType<typeof a
       label = t.scheduleStatus[0]!.toUpperCase() + t.scheduleStatus.slice(1);
     }
     parent.rows.push({ ...row, label });
+  }
+  // Approval and project action steps can run before the first agent thread.
+  for (const flow of workflows) {
+    for (const run of flow.runs) {
+      if (byRun.has(run.id) || run.steps.some((step) => step.tasks.length)) continue;
+      history("workflow:" + flow.id, flow.definition.name).runs.push({
+        id: run.id,
+        started: run.startedAt,
+        status: run.status,
+        rows: [],
+      });
+    }
   }
   for (const run of byRun.values())
     run.rows.sort((a, b) => order.get(a.thread.id)! - order.get(b.thread.id)!);

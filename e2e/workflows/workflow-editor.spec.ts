@@ -98,6 +98,15 @@ for (const version of ["v1", "v2"]) {
       await expect(web.getByText("Discard this copy", { exact: true })).toHaveCount(0);
       await button(web, "Run now").click();
       await expect(desktop.getByText("Ready for review?", { exact: true })).toBeVisible();
+      await button(desktop, "Back to chat").click();
+      const history = desktop
+        .locator(".sidebar")
+        .getByRole("button", { name: /Cross-client review.*1 run/ });
+      await expect(history).toContainText("Needs approval", { timeout: 3000 });
+      await history.click();
+      const run = desktop.locator(".automation-run");
+      await expect(run.locator("time")).toHaveText(/\d/);
+      await run.getByRole("button", { name: "Review approval" }).click();
       await button(desktop, "Approve").click();
       await expect(web.locator(".workflow-steps li")).toHaveText(
         [
@@ -108,6 +117,9 @@ for (const version of ["v1", "v2"]) {
         ],
         { timeout: 30_000 },
       );
+      await expect(history).toContainText("1 run");
+      await expect(run).toHaveCount(1);
+      await expect(run.locator(".thread-name")).toHaveCount(2);
       await workspace.close();
       await open();
       await button(web, "Workflows").click();
