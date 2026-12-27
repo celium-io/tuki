@@ -41,7 +41,7 @@ impl Thread {
             && self.meta.fields["quotaPause"].is_null()
             && !self.meta.work.iter().any(|i| i.unfinished())
             && !self.has_active_task()
-            && !self.busy_including_scheduled_work()
+            && !self.schedule_active()
             && !self.needs_attention(false)
     }
 
@@ -76,7 +76,7 @@ impl Data {
                 continue;
             };
             if t.meta.fields["sideChat"] == true {
-                if t.busy_including_scheduled_work() || t.needs_attention(false) {
+                if t.schedule_active() || t.needs_attention(false) {
                     busy_sides.insert(parent);
                 }
             } else if t.meta.workspace == *root
@@ -137,7 +137,7 @@ impl Data {
         match state {
             Active => (),
             _ if t.needs_attention(false) => return Err("Answer the pending request first.".into()),
-            Settled if t.busy_including_scheduled_work() => {
+            Settled if t.schedule_active() => {
                 return Err("Wait for this thread to finish.".into());
             }
             Snoozed { until } if until <= now() || until > MAX_WAKE_TIME => {
@@ -249,12 +249,9 @@ impl Data {
             }
             ids.insert(side.id());
         }
-        if ids
-            .iter()
-            .any(|key| self.threads[key].busy_including_scheduled_work())
-        {
+        if ids.iter().any(|key| self.threads[key].schedule_active()) {
             return Err(
-                "Stop this turn and any running side chats before archiving or deleting.".into(),
+                "Stop this turn and any running side chats or background work before archiving or deleting.".into(),
             );
         }
         Ok(ids)
