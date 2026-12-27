@@ -23,6 +23,7 @@ import {
   type Page,
   type ElectronApplication,
 } from "@playwright/test";
+import { verifyFFmpeg } from "./ffmpeg.ts";
 import { existingServer } from "../src/main/launcher.ts";
 import desktop from "../package.json" with { type: "json" };
 
@@ -50,6 +51,8 @@ assert(platform, "No packaged smoke test for " + process.platform);
 // Run the distribution from an unrelated working directory without developer tools on PATH.
 const executablePath = resolve(process.argv[2] ?? platform.app);
 const resources = join(dirname(executablePath), platform.resources);
+// macOS signing changes the dylib. Its original bytes are checked in afterPack.
+if (process.platform !== "darwin") verifyFFmpeg(resources);
 const node = "runtime/node" + platform.exe;
 if (process.platform === "darwin") {
   const bundle = resolve(resources, "../..");
@@ -138,6 +141,21 @@ const run = (file: string, ...args: string[]) =>
   }).trim();
 const npm = (...args: string[]) =>
   run(node, join(resources, "runtime/node_modules/npm/bin/npm-cli.js"), ...args);
+assert.match(readFileSync(join(resources, "LICENSE"), "utf8"), /Apache License/);
+assert.match(readFileSync(join(resources, "runtime/LICENSE"), "utf8"), /Node.js/);
+assert.match(
+  readFileSync(join(resources, "runtime/node_modules/npm/LICENSE"), "utf8"),
+  /Artistic License/,
+);
+const notices = readFileSync(join(resources, "runtime/THIRD-PARTY-NOTICES.txt"), "utf8");
+for (const required of [
+  "FFmpeg-source.tar.gz",
+  "crates.io/api/v1/crates/option-ext/",
+  "@fontsource-variable/inter",
+  "react ",
+  "tokio ",
+])
+  assert.ok(notices.includes(required), required);
 assert.equal(npm("--version"), "11.20.0");
 assert.equal(existsSync(join(resources, "adapters")), false);
 const sample = "sample-" + crypto.randomUUID().slice(0, 8);
@@ -406,7 +424,13 @@ await launch(async (_app, page) => {
   await expect(projects(page).locator(".thread-name")).toHaveCount(3);
   await expect(composer(page)).toHaveValue(scratchDraft);
   assert.equal(await page.evaluate(() => sessionStorage.getItem("lastThread")), selected);
-  await expect(page.getByRole("button", { name: "Project actions" })).toHaveCount(0);
+  // The saved project still has a sidebar menu when the selected thread is in No Project.
+  await expect(
+    projects(page).getByRole("button", { name: "Project actions for Sample project", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: /^Project actions(?: for No Project)?$/ }),
+  ).toHaveCount(0);
 }, scratch);
 console.log(
   "Packaged desktop, web, opt-in agents, npm install, scripted turn, backup and No Project restart passed.",

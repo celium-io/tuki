@@ -1,3 +1,5 @@
+import { writeNotices } from "../../../libs/packaging/notices.ts";
+import { verifyFFmpeg } from "./ffmpeg.ts";
 import { copyModules, exe, node, npm, release, windows } from "../../../libs/packaging/index.ts";
 import { execFileSync } from "node:child_process";
 import {
@@ -44,7 +46,7 @@ const targets = {
 };
 const require = createRequire(import.meta.url);
 const version = process.env.TUKI_VERSION || desktop.version;
-const { server } = release(version);
+const { server, target } = release(version);
 
 using stage = mkdtempDisposableSync(join(tmpdir(), "tuki-package-"));
 const app = join(stage.path, "app");
@@ -80,6 +82,7 @@ await build({
     directories: { output: resolve("release") },
     electronVersion: desktop.devDependencies.electron,
     electronDist: join(dirname(require.resolve("electron/package.json")), "dist"),
+    downloadAlternateFFmpeg: true,
     electronFuses: { runAsNode: false },
     npmRebuild: false,
     publish: null,
@@ -95,6 +98,8 @@ await build({
     ],
     afterPack({ appOutDir, packager }) {
       const resources = packager.getResourcesDir(appOutDir);
+      verifyFFmpeg(resources);
+      writeNotices(resources, target, true);
       rmSync(join(resources, "default_app.asar"), { force: true });
       copyModules(npm, join(resources, "runtime/node_modules/npm"));
       if (windows) {

@@ -116,9 +116,13 @@ test("readers without a package are sent to a source build", async () => {
     guide("guides/headless"),
   ]);
   const source = quickstart.split("## Run from source")[1]?.split("\n### ")[0] ?? "";
-  for (const text of [readme, packages, source]) assert.match(text, /no public downloads yet/i);
+  for (const text of [readme, packages, source]) {
+    assert.ok(text.includes("https://github.com/yuvalb/tuki/releases"));
+    assert.doesNotMatch(text, /no public downloads yet/i);
+  }
   assert.ok(
-    packages.indexOf("/quickstart#run-from-source") < packages.indexOf("SHA256SUMS"),
+    packages.includes("/quickstart#run-from-source") &&
+      packages.indexOf("/quickstart#run-from-source") < packages.indexOf("## Check and install"),
     "Offer the source build before the package steps",
   );
   assert.equal(

@@ -106,7 +106,7 @@ test("nightlies compare the entire package against the last published preview", 
   });
   const build = (base: string, head: string) =>
     shouldPublish(
-      "workflow_run",
+      true,
       head,
       () =>
         JSON.stringify([

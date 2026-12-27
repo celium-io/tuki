@@ -26,7 +26,7 @@ Run these from the repository root with the [isolated environment](../../DEVELOP
 - [main.rs](src/main.rs) defines the command line. [host.rs](src/host.rs) manages process ownership and local requests. [network.rs](src/network.rs) validates origins and owns the foreground Tailscale Serve process.
 - [agents.rs](src/agents.rs) registers explicit executables or pinned npm adapters. Sign in through the agent itself.
 - [service.rs](src/service.rs) registers login startup. [update.rs](src/update.rs) checks the archive and swaps the stopped installation. The previous components stay in a backup directory.
-- [package.ts](package.ts) uses the [shared release steps](../../libs/packaging/README.md) to package matching binaries, Node, npm and the web assets. Build natively on each supported platform with tar on Windows or zip and unzip on Unix. Set `TUKI_VERSION` to stamp a preview.
+- [package.ts](package.ts) uses the [shared release steps](../../libs/packaging/README.md) to package matching binaries, Node, npm, web assets and third-party notices. Keep the notices under `runtime/` so the CLI updater replaces them with the bundled dependencies. Build natively on each supported platform with tar on Windows or zip and unzip on Unix. Set `TUKI_VERSION` to stamp a preview.
 
 ## Rules and pitfalls
 
