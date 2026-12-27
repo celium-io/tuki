@@ -112,8 +112,9 @@ struct Data {
     action_reviews: HashMap<String, project_actions::Review>,
     // Held from launch reservation until the worker reports a terminal state.
     remote_tasks: Vec<std::sync::Weak<RemoteTask>>,
-    // The process waiter owns each path until the command exits.
-    active_actions: Vec<std::sync::Weak<std::path::Path>>,
+    // Keep the registered root even if its alias changes. The process waiter
+    // owns the resolved directory until the command exits.
+    active_actions: Vec<(String, std::sync::Weak<std::path::Path>)>,
     removed: HashMap<String, projects::removal::Removed>,
     managed_worktrees: std::collections::HashSet<String>,
     removing_worktree: Option<String>,

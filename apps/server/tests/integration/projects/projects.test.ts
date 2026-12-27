@@ -6,17 +6,20 @@ import {
   mkdtempDisposableSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { test, type TestContext } from "node:test";
+import { serverTests } from "@tuki/testing/paths";
 import {
   useServer,
   type Snapshot,
   connect,
   primary,
   request,
+  requiredChat,
   restartAfter,
   thread,
 } from "@tuki/testing/workspace-rpc";
@@ -120,6 +123,80 @@ test("removing a project keeps files and history but pauses automation until exp
   assert.equal(restored.workflows.find((w) => w.id === flow.id)?.enabled, false);
   await assert.rejects(request(remove), /changed/);
   assert.ok((await snapshot()).projects.includes(root));
+});
+
+async function isolatedProfile(t: TestContext) {
+  const data = mkdtempDisposableSync(join(tmpdir(), "tuki-removal-"));
+  t.after(async () => {
+    await restartAfter(0);
+    data.remove();
+  });
+  await restartAfter(0, { dataDir: data.path });
+}
+
+test("project removal waits for background work after the foreground reply", async (t) => {
+  await isolatedProfile(t);
+  using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-background-"));
+  const log = join(dir.path, "trace");
+  const provider = "registry-claude-acp";
+  await request({
+    type: "saveAgent",
+    id: provider,
+    revision: null,
+    agent: {
+      name: "Claude example",
+      version: "1",
+      enabled: true,
+      command: [process.execPath, join(serverTests, "own-suggestions.ts"), log],
+    },
+  });
+  const { id } = await createThread(t, { type: "addRoot", root: dir.path, provider });
+  const observer = await connect(id);
+  const view = observer.views[0];
+  const projectId = folder(view).id;
+  assert.ok(projectId);
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  const finish = async (text: string, count: number) => {
+    await thread(primary, id).act({ type: "submit", text });
+    await t.waitFor(
+      () => {
+        const chat = requiredChat(observer, id);
+        assert.equal(chat.status, "ready");
+        assert.equal(chat.workState?.background.length ?? 0, count);
+      },
+      { timeout: 15000 },
+    );
+  };
+  writeFileSync(log + ".background", "");
+  await finish("Start", 1);
+  await assert.rejects(observer.request(remove), /Finish or stop/);
+  rmSync(log + ".background");
+  await finish("Finish", 0);
+  await observer.request(remove);
+  assert.ok(!(await snapshot()).projects.includes(dir.path));
+});
+
+test("linking a removed folder by alias cannot give it a second owner", async (t) => {
+  await isolatedProfile(t);
+  using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-linked-"));
+  const { id } = await createThread(t, { type: "addRoot", root: dir.path });
+  const original = folder(await snapshot(id));
+  assert.ok(original.id);
+  const source = await createThread(t, { type: "createProject", name: "Notes", git: false });
+  await request({ type: "preferences", changes: { labContexts: true } });
+  const view = await snapshot(source.id);
+  const projectId = folder(view).id;
+  assert.ok(projectId);
+  await request({ type: "removeProject", projectId: original.id, revision: view.resourceRevision });
+  const root = [dir.path, "..", basename(dir.path)].join(sep);
+  await assert.rejects(
+    request({ type: "linkFolder", projectId, threadId: source.id, root }),
+    /already belongs/,
+  );
+  await request({ type: "addRoot", root: dir.path });
+  const restored = await snapshot(id);
+  assert.deepEqual(folder(restored), original);
+  assert.ok(!restored.projects.includes(root));
 });
 
 test("fresh profiles, last archive and deletion each select a separate scratch folder", async (t) => {
@@ -361,7 +438,7 @@ test("managed names never choose paths, Git is opt-in and linking does not move 
   await request({ type: "preferences", changes: { labContexts: true } });
   await assert.rejects(request({ ...command, projectId: "another" }), /Select/);
   await request(command);
-  await assert.rejects(request(command), /already open/);
+  await assert.rejects(request(command), /already belongs/);
   const context = await request({ type: "projectContext", ...target });
   await assert.rejects(request({ ...command, root: context.directory }), /managed home/);
   await assert.rejects(request({ type: "addRoot", root: context.directory }), /managed home/);

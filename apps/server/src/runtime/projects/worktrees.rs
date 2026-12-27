@@ -378,10 +378,10 @@ impl Data {
     }
 
     pub(in crate::runtime) fn action_in_use(&self, directory: &Path) -> bool {
-        self.active_actions
-            .iter()
-            .filter_map(std::sync::Weak::upgrade)
-            .any(|path| path.starts_with(directory))
+        self.active_actions.iter().any(|(root, path)| {
+            path.upgrade()
+                .is_some_and(|path| Path::new(root) == directory || path.starts_with(directory))
+        })
     }
 
     pub(in crate::runtime) fn check_checkout_setup(

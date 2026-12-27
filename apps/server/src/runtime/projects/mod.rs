@@ -185,6 +185,13 @@ pub(super) async fn external_path(root: &str) -> Result<PathBuf> {
 }
 
 impl Data {
+    fn registered_roots(&self) -> impl Iterator<Item = &str> {
+        self.projects
+            .iter()
+            .map(String::as_str)
+            .chain(self.removed_roots())
+    }
+
     pub(super) fn folder(&self, root: &str) -> Option<&ProjectFolder> {
         self.folders.iter().find(|f| f.root == root)
     }
@@ -341,7 +348,9 @@ impl Hub {
         let roots = {
             let data = self.data.lock().await;
             data.require_lab(LabFeature::Contexts)?;
-            data.projects.clone()
+            data.registered_roots()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
         };
         let real = external_path(&root).await?;
         let (registered, duplicate) = tokio::task::spawn_blocking(move || {
@@ -358,11 +367,14 @@ impl Hub {
             .folder(source)
             .filter(|f| selected == thread && f.id.as_deref() == Some(project))
             .ok_or("Select this project's conversation first.")?;
-        if d.projects != registered {
+        if !d
+            .registered_roots()
+            .eq(registered.iter().map(String::as_str))
+        {
             return Err("Open folders changed. Choose the folder again.".into());
         }
         if duplicate || d.folder(&root).is_some() {
-            return Err("This folder is already open in a project.".into());
+            return Err("This folder already belongs to a project.".into());
         }
         let folder = ProjectFolder {
             root,
