@@ -194,26 +194,35 @@ test("project removal waits for background work after the foreground reply", asy
   assert.ok(!(await snapshot()).projects.includes(dir.path));
 });
 
-test("linking a removed folder by alias cannot give it a second owner", async (t) => {
+test("only opening the primary folder by alias restores a removed project", async (t) => {
   await isolatedProfile(t);
   using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-linked-"));
+  using linked = mkdtempDisposableSync(join(tmpdir(), "tuki-secondary-"));
   const { id } = await createThread(t, { type: "addRoot", root: dir.path });
   const original = folder(await snapshot(id));
   assert.ok(original.id);
-  const source = await createThread(t, { type: "createProject", name: "Notes", git: false });
   await request({ type: "preferences", changes: { labContexts: true } });
+  await request({ type: "linkFolder", projectId: original.id, threadId: id, root: linked.path });
+  const source = await createThread(t, { type: "createProject", name: "Notes", git: false });
   const view = await snapshot(source.id);
   const projectId = folder(view).id;
   assert.ok(projectId);
   await request({ type: "removeProject", projectId: original.id, revision: view.resourceRevision });
+  const secondary = [linked.path, "..", basename(linked.path)].join(sep);
+  await assert.rejects(request({ type: "addRoot", root: secondary }), /Reopen this project/);
   const root = [dir.path, "..", basename(dir.path)].join(sep);
   await assert.rejects(
     request({ type: "linkFolder", projectId, threadId: source.id, root }),
     /already belongs/,
   );
-  await request({ type: "addRoot", root: dir.path });
+  const observer = await connect();
+  await request({ type: "addRoot", root });
+  await t.waitFor(() => assert.ok(observer.views.some((v) => v.threads?.[id])));
+  await t.waitFor(() => assert.equal(primary.views.at(-1)?.selected, id));
   const restored = await snapshot(id);
   assert.deepEqual(folder(restored), original);
+  assert.equal(restored.projectFolders.find((f) => f.root === linked.path)?.id, original.id);
+  assert.ok(!restored.projects.includes(secondary));
   assert.ok(!restored.projects.includes(root));
 });
 

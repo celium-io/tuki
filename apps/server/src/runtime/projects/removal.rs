@@ -1,7 +1,10 @@
 //! A removed project stays in storage. Keep its objects outside live command
 //! lookups so stale viewers and the scheduler cannot start work in it.
 use crate::runtime::{Data, Hub, Result, Store, Thread, json, projects, uuid, workflows};
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 use tuki_protocol::{ProjectFolder, ScheduledTask, Workflow};
 
 pub(in crate::runtime) struct Removed {
@@ -159,7 +162,45 @@ impl Data {
     }
 }
 
+pub(in crate::runtime) async fn matching_root(
+    roots: Vec<String>,
+    real: PathBuf,
+) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || {
+        let mut matches = roots
+            .into_iter()
+            .filter(|p| dunce::canonicalize(p).is_ok_and(|path| path == real));
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err("Several projects use this folder. Choose the saved path.".into());
+        }
+        Ok(first)
+    })
+    .await?
+}
+
 impl Hub {
+    // Preserve the saved spelling and ID when a folder picker returns an alias.
+    pub(in crate::runtime) async fn resolve_external_root(
+        &self,
+        root: String,
+        real: PathBuf,
+    ) -> Result<(tokio::sync::MutexGuard<'_, Data>, String)> {
+        let data = self.data.lock().await;
+        if data.removed.is_empty() || data.folder(&root).is_some() || data.removed_folder(&root) {
+            return Ok((data, root));
+        }
+        let roots = data.removed_roots().map(str::to_owned).collect();
+        let revision = data.resource_revision.clone();
+        drop(data);
+        let saved = matching_root(roots, real).await?;
+        let data = self.data.lock().await;
+        if data.resource_revision != revision || data.folder(&root).is_some() {
+            return Err("Open folders changed. Choose the folder again.".into());
+        }
+        Ok((data, saved.unwrap_or(root)))
+    }
+
     pub(in crate::runtime) async fn remove_project(
         &self,
         project: &str,
