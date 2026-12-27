@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,18 +21,27 @@ import {
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
+  bumpVersion,
   CaptureUpdateAction,
   Excalidraw,
   exportToBlob,
   FONT_FAMILY,
   getSceneVersion,
+  newElementWith,
+  restoreElements,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
+import { plain, sameShape } from "./shapes";
 import type { Elements } from "./sketches";
 import "./editor.css";
 
-export type Board = Pick<ExcalidrawImperativeAPI, "updateScene">;
+export type Board = Pick<
+  ExcalidrawImperativeAPI,
+  "updateScene" | "getSceneElementsIncludingDeleted" | "scrollToContent"
+>;
+/** `changed` means the paste went in without its links, frames or attached data. */
+export type Refusal = "picture" | "changed" | "unsupported";
 
 const system = "(prefers-color-scheme: dark)";
 function subscribeTheme(update: () => void) {
@@ -72,7 +82,11 @@ const codes =
  * Some of those share drawings, and none can be closed behind this dialog.
  */
 function allowed(event: KeyboardEvent) {
-  if (!event.ctrlKey && !event.metaKey && !event.altKey) return event.key !== "?";
+  if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+    if ((event.target as Element).matches("input, textarea")) return true;
+    // A shared board cannot hold the frame that F draws.
+    return event.key !== "?" && (event.shiftKey || event.key.toLowerCase() !== "f");
+  }
   // Option changes the typed letter on a Mac. The editor matches these two by position.
   const style = event.altKey && ["KeyC", "KeyV"].includes(event.code);
   return keys.test(event.key) || codes.test(event.code) || style;
@@ -99,19 +113,48 @@ const drawingTools = [
 ] as const;
 type DrawingTool = (typeof drawingTools)[number][0];
 
+/**
+ * Shows another person's saved drawing in the open editor. Zoom, position and the
+ * undo steps for local edits stay, and Undo never removes the other person's work.
+ */
+function replaceDrawing(board: Board, elements: Elements) {
+  const current = new Map(board.getSceneElementsIncludingDeleted().map((e) => [e.id, e]));
+  const next = restoreElements(elements, null).map((shape) => {
+    const local = current.get(shape.id);
+    current.delete(shape.id);
+    if (!local) return shape;
+    if (!local.isDeleted && sameShape(local, shape)) return local;
+    // The editor ignores a change that does not raise the version it already has.
+    return bumpVersion({ ...shape }, Math.max(local.version, shape.version));
+  });
+  const removed = [...current.values()].map((shape) =>
+    shape.isDeleted ? shape : newElementWith(shape, { isDeleted: true }),
+  );
+  board.updateScene({
+    elements: [...next, ...removed],
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+}
+
 export function Editor({
   elements,
+  incoming,
   onChange,
+  onLoad,
   onReady,
   onRefuse,
   readOnly = false,
 }: {
   readOnly?: boolean;
   elements: Elements;
+  /** A newer drawing for the open editor. Only a new array replaces the canvas. */
+  incoming?: Elements;
   onChange: (elements: Elements) => void;
+  /** Reports the drawing as the editor completed it, before anyone edits it. */
+  onLoad?: (elements: Elements) => void;
   onReady: (board: Board) => void;
-  /** Someone dropped or pasted something other than shapes and text. */
-  onRefuse: () => void;
+  /** Someone dropped or pasted something the board cannot hold. */
+  onRefuse: (reason: Refusal) => void;
 }) {
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
   const [active, setActive] = useState<string>("selection");
@@ -120,8 +163,24 @@ export function Editor({
     frame.current?.querySelector<HTMLElement>(".excalidraw")?.focus();
   }
   const version = useRef<number>(undefined);
+  const applying = useRef(false);
+  const trimmed = useRef(false);
+  const shown = useRef(incoming);
   const board = useRef<ExcalidrawImperativeAPI>(undefined);
   const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!board.current || !incoming || shown.current === incoming) return;
+    shown.current = incoming;
+    applying.current = true;
+    try {
+      replaceDrawing(board.current, incoming);
+      const current = board.current.getSceneElementsIncludingDeleted();
+      version.current = getSceneVersion(current);
+      onLoad?.(current.filter((shape) => !shape.isDeleted));
+    } finally {
+      applying.current = false;
+    }
+  }, [incoming, onLoad]);
   return (
     <div
       ref={frame}
@@ -133,13 +192,13 @@ export function Editor({
         if (!pastesPicture(event)) return;
         event.preventDefault();
         event.stopPropagation();
-        onRefuse();
+        onRefuse("picture");
       }}
       onDropCapture={(event) => {
         // Files belong in the message. The editor would read them into the sketch.
         event.preventDefault();
         event.stopPropagation();
-        onRefuse();
+        onRefuse("picture");
       }}
     >
       {!readOnly && (
@@ -201,11 +260,26 @@ export function Editor({
           },
         }}
         onPaste={(data) => {
-          const image = data.files || data.elements?.some((item) => item.type === "image");
+          // Copied shapes always carry a list of files, usually an empty one.
+          const image =
+            Object.keys(data.files ?? {}).length > 0 ||
+            data.elements?.some((item) => item.type === "image");
           // A table would open the editor's chart dialog.
-          if (!image && !data.spreadsheet && !data.errorMessage) return true;
-          onRefuse();
-          return false;
+          if (image || data.spreadsheet || data.errorMessage) {
+            onRefuse("picture");
+            return false;
+          }
+          if (!data.elements) return true;
+          const kept = plain(data.elements);
+          if (kept.length === data.elements.length && kept.every((e, i) => e === data.elements![i]))
+            return true;
+          if (!kept.length) {
+            onRefuse("unsupported");
+            return false;
+          }
+          data.elements = kept;
+          trimmed.current = true;
+          return true;
         }}
         onLinkOpen={(_, event) => event.preventDefault()}
         onChange={(next, { zoom, activeTool }) => {
@@ -218,11 +292,16 @@ export function Editor({
           const current = getSceneVersion(next);
           const previous = version.current;
           version.current = current;
+          if (applying.current) return;
+          if (previous === undefined) onLoad?.(next.filter((element) => !element.isDeleted));
           // A sketch from a wide window starts zoomed out on a phone.
           if (previous === undefined && next.length)
             board.current?.scrollToContent(next, { fitToContent: true, animate: false });
-          if (previous !== undefined && previous !== current)
-            onChange(next.filter((element) => !element.isDeleted));
+          if (previous === undefined || previous === current) return;
+          onChange(next.filter((element) => !element.isDeleted));
+          // A change clears the last notice, so explain this paste after it lands.
+          if (trimmed.current) onRefuse("changed");
+          trimmed.current = false;
         }}
       />
     </div>
@@ -232,6 +311,31 @@ export function Editor({
 /** Clears the board as one step, so Undo brings the sketch back. */
 export function clearBoard(board: Board) {
   board.updateScene({ elements: [], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+}
+
+/** Selects one shape and brings it into view. */
+export function showShape(board: Board, id: string) {
+  const shape = board.getSceneElementsIncludingDeleted().find((e) => e.id === id && !e.isDeleted);
+  if (!shape) return;
+  board.updateScene({ appState: { selectedElementIds: { [id]: true } } });
+  board.scrollToContent(shape, { fitToContent: true, animate: false });
+}
+
+/** Removes what a shared board cannot hold, as one step that Undo reverses. */
+export function makePlain(board: Board) {
+  const current = board.getSceneElementsIncludingDeleted();
+  const kept = new Map(plain(current).map((shape) => [shape.id, shape]));
+  board.updateScene({
+    elements: current.map((shape) => {
+      const next = kept.get(shape.id);
+      if (shape.isDeleted || next === shape) return shape;
+      return newElementWith(
+        shape,
+        next ? { link: null, frameId: null, customData: undefined } : { isDeleted: true },
+      );
+    }),
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  });
 }
 
 /** Draws a picture on white, whatever the theme. It carries no editable copy of the sketch. */

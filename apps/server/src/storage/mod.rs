@@ -74,6 +74,8 @@ pub enum Operation {
     ReadBoard {
         thread: String,
     },
+    // Threads whose board has requests or linked readers.
+    SharedBoards,
     WriteBoard {
         thread: String,
         previous: Option<String>,

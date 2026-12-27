@@ -79,6 +79,9 @@ export interface State {
   openWorkflow?: import("./attention").WorkflowGate;
   workflows: import("@tuki/protocol").Workflow[];
   schedules: import("@tuki/protocol").ScheduledTask[];
+  pendingBoards?: import("@tuki/protocol").PendingBoard[];
+  /** The thread whose whiteboard access an Inbox row asked to open. */
+  openBoard?: string;
   projects: string[];
   jobs?: import("@tuki/protocol").ManagedJob[];
   resourceRevision?: string;

@@ -3,19 +3,26 @@ import { useState } from "react";
 import type { BoardAccess, BoardAction } from "@tuki/protocol";
 import { useChats } from "../chat/state";
 import { useHost } from "../host/host";
+import { findIssue, plain } from "./shapes";
 import type { Elements } from "./sketches";
-import type { useSharedBoard } from "./shared";
+import { lostText, type Shared, type SharedBoard } from "./shared";
 
 export function Sharing({
-  board,
+  server,
+  state,
   local,
   done,
 }: {
-  board: ReturnType<typeof useSharedBoard>;
+  server: SharedBoard;
+  state: Shared;
   local: Elements;
   done: () => void;
 }) {
-  const { view, run, busy, dirty, problem } = board;
+  const { status: view, busy, dirty, problem, lost } = state;
+  const { run } = server;
+  const [stopping, setStopping] = useState(false);
+  const issue = view?.state === "private" ? findIssue(local) : undefined;
+  const shared = view?.state === "owner" || view?.state === "shared";
   const links = useChats((s) => s.hosts?.linked);
   const [target, setTarget] = useState("");
   const owner = !!useHost().platform.manageHosts;
@@ -80,14 +87,16 @@ export function Sharing({
                     Save an editable copy on this server. Your private sketch stays separate. Agents
                     and other servers start with no access.
                   </p>
+                  {issue && <p role="alert">{issue.message}</p>}
                   <button
                     className="primary-btn"
                     type="button"
+                    disabled={issue && !issue.removable}
                     onClick={() =>
-                      void run({ type: "publish", elements: structuredClone([...local]) })
+                      void run({ type: "publish", elements: structuredClone([...plain(local)]) })
                     }
                   >
-                    Create shared board
+                    {issue?.removable ? "Create without these items" : "Create shared board"}
                   </button>
                   {options.length > 0 && (
                     <>
@@ -167,9 +176,7 @@ export function Sharing({
             )}
             {view?.state === "unavailable" && (
               <>
-                <p>
-                  Owner offline or access revoked. Reconnect to check again, or leave this board.
-                </p>
+                <p>{lostText[lost ?? "unknown"]}</p>
                 {owner && view.agent !== "off" && (
                   <button
                     type="button"
@@ -184,15 +191,18 @@ export function Sharing({
               </>
             )}
             {view?.state === "pending" && (
-              <p>Waiting for the board owner to approve this thread.</p>
+              <p>
+                Waiting for the board owner to approve this thread. You can close this. The
+                whiteboard shows the answer when you come back.
+              </p>
             )}
-            {view && board.shared && !owner && (
+            {view && shared && !owner && (
               <p>
                 {view.access === "edit" ? "You can edit this board." : "You can view this board."}{" "}
                 Manage access on the desktop app.
               </p>
             )}
-            {view && board.shared && owner && (
+            {view && shared && owner && (
               <label>
                 Agent in this thread
                 {access(
@@ -203,6 +213,34 @@ export function Sharing({
                 )}
               </label>
             )}
+            {view?.state === "owner" &&
+              owner &&
+              (view.requests.length > 0 || view.agent !== "off") &&
+              (stopping ? (
+                <div className="board-access">
+                  <p>
+                    Every linked thread and the agent in this thread lose access. The drawing stays
+                    on this server.
+                  </p>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => {
+                      setStopping(false);
+                      void run({ type: "stopSharing" });
+                    }}
+                  >
+                    Stop sharing
+                  </button>
+                  <button type="button" className="soft-btn" onClick={() => setStopping(false)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="soft-btn" onClick={() => setStopping(true)}>
+                  Stop sharing…
+                </button>
+              ))}
             {owner &&
               view &&
               (view.state === "pending" ||
@@ -219,9 +257,10 @@ export function Sharing({
           </fieldset>
           {busy && <p role="status">Updating…</p>}
           {problem && <p role="alert">{problem}</p>}
+          {!problem && lost === "connection" && <p role="alert">{lostText.connection}</p>}
           {problem && (
             <button type="button" className="soft-btn" onClick={() => void run({ type: "read" })}>
-              Try again
+              Check again
             </button>
           )}
         </Dialog.Content>

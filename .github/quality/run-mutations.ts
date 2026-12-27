@@ -147,6 +147,15 @@ exerciseNodeMutation({
   imports: ["src/platform/session.ts"],
 });
 
+const sketchImports = [
+  "src/host/host.ts",
+  "src/host/preferences.ts",
+  "src/model/activity.ts",
+  "src/model/home.ts",
+  "src/model/model.ts",
+  "src/platform/preferences.ts",
+  "src/platform/session.ts",
+];
 for (const change of [
   {
     name: "another window's newer sketch survives until someone chooses",
@@ -156,14 +165,14 @@ for (const change of [
   },
   {
     name: "a late save cannot bring back the sketch of a deleted thread",
-    from: "!dirty || (!threads[id] && !hiddenThreadIds?.has(id))",
-    to: "!dirty",
+    from: "if (!dirty || !threadExists(host, id)) return;",
+    to: "if (!dirty) return;",
     message: "a deleted thread must stay without a sketch",
   },
   {
     name: "a pending sketch save survives hiding its project",
-    from: "!threads[id] && !hiddenThreadIds?.has(id)",
-    to: "!threads[id]",
+    from: "!!threads[id] || !!hiddenThreadIds?.has(id)",
+    to: "!!threads[id]",
     message: "hiding a project must preserve a pending sketch edit",
   },
   {
@@ -174,8 +183,8 @@ for (const change of [
   },
   {
     name: "revoking a pairing clears only its direct and linked sketches",
-    from: "if (name.startsWith(own)) localStorage.removeItem(name);",
-    to: "if (name.startsWith(prefix)) localStorage.removeItem(name);",
+    from: "owned.some((own) => name.startsWith(own))",
+    to: "prefixes.some((own) => name.startsWith(own))",
     message: "Revocation must preserve another pairing",
   },
 ])
@@ -184,14 +193,53 @@ for (const change of [
     root: "libs/client",
     file: "src/whiteboard/sketches.ts",
     spec: "src/whiteboard/sketches.test.ts",
+    imports: sketchImports,
+    ...change,
+  });
+for (const change of [
+  {
+    name: "a save that meets a newer drawing becomes a conflict",
+    from: "if (untouched) return send(",
+    to: "if (elements) return send(",
+    message: "a retry must not replace a newer drawing",
+  },
+  {
+    name: "unsaved edits return after a restart and never hide a newer drawing",
+    from: "conflict: unsaved.drawing === view.drawing ? undefined : view,",
+    to: "",
+    message: "restored edits must not hide a newer drawing",
+  },
+  {
+    name: "unsaved edits open again while the owner's drawing cannot be read",
+    from: "if (state.open || !unsaved) return {};",
+    to: "if (unsaved || !unsaved) return {};",
+    message: "Unsaved edits must open while the owner is away",
+  },
+  {
+    name: "two windows keep their own unsaved edits",
+    file: "src/whiteboard/sketches.ts",
+    from: "stored.version !== known;",
+    to: "false;",
+    message: "One window must not replace the edits of another",
+  },
+  {
+    name: "windows that cannot store their edits leave the stored ones alone",
+    file: "src/whiteboard/sketches.ts",
+    from: "const written = other && !!open === !!stored.open;",
+    to: "const written = false;",
+    message: "Windows must not wake each other with the same edits",
+  },
+])
+  exerciseNodeMutation({
+    group: "whiteboard",
+    root: "libs/client",
+    file: "src/whiteboard/shared.ts",
+    spec: "src/whiteboard/shared.test.ts",
     imports: [
-      "src/host/host.ts",
-      "src/host/preferences.ts",
-      "src/model/activity.ts",
-      "src/model/home.ts",
-      "src/model/model.ts",
-      "src/platform/preferences.ts",
-      "src/platform/session.ts",
+      ...sketchImports,
+      "src/whiteboard/shapes.ts",
+      "src/whiteboard/shared.ts",
+      "src/whiteboard/sketches.ts",
     ],
     ...change,
   });
@@ -750,6 +798,24 @@ exerciseClientMutation({
   suite: "boards",
   pattern: "^two viewers joining one thread leave exactly one request across both owners$",
   messages: ["The losing join must not reach the other owner"],
+});
+
+exerciseClientMutation({
+  file: "runtime/boards.rs",
+  from: "return Err(EDIT.into());\n                }\n                if drawing(revision) != drawing(&self.version) {",
+  to: "return Err(EDIT.into());\n                }\n                if *revision != self.version {",
+  suite: "boards",
+  pattern: "^permission changes never refuse a drawing that is still open$",
+  messages: ["A permission change must not refuse an open drawing"],
+});
+
+exerciseClientMutation({
+  file: "runtime/boards.rs",
+  from: "ended != Some(g.link.as_str())",
+  to: "(ended.is_some() || g.link.is_empty())",
+  suite: "boards",
+  pattern: "^ending a link removes its board access and requests$",
+  messages: ["Ending a link must remove its access and keep another computer's request"],
 });
 
 exerciseClientMutation({
