@@ -16,6 +16,7 @@ pub(in crate::runtime) struct Frame {
 
 pub(in crate::runtime) struct Terminal {
     pid: Option<u32>,
+    pub(in crate::runtime) verification_interrupted: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(in crate::runtime) thread: Option<String>,
     master: Arc<std::sync::Mutex<Option<Box<dyn MasterPty + Send>>>>,
     writer: Box<dyn Write + Send>,
@@ -25,6 +26,7 @@ pub(in crate::runtime) struct Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         if self.master.lock().unwrap().is_some() {
+            self.interrupt_verification();
             let _ = self.killer.kill();
         }
     }
@@ -75,6 +77,12 @@ pub(in crate::runtime) struct Run {
 }
 
 impl Terminal {
+    fn interrupt_verification(&self) {
+        if let Some(flag) = &self.verification_interrupted {
+            flag.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
     pub(in crate::runtime) fn live_pid(&self) -> Option<u32> {
         self.master.lock().ok()?.as_ref()?;
         self.pid
@@ -179,6 +187,7 @@ fn start(
     Ok(Run {
         terminal: Terminal {
             pid,
+            verification_interrupted: None,
             thread: None,
             master,
             writer,
@@ -261,6 +270,7 @@ pub(in crate::runtime) struct PendingAction {
     pub ticket: crate::runtime::jobs::Ticket,
     pub action: String,
     pub grant: String,
+    pub verification: Option<tuki_protocol::VerificationTarget>,
     pub project: String,
     pub tracked: Option<String>,
     pub checkout: Option<tuki_protocol::WorktreeTarget>,
@@ -431,6 +441,9 @@ impl Viewer {
             }
             Write { id, data } => {
                 if let Some(pty) = self.terminals.get_mut(&id) {
+                    if data.contains(['\x03', '\x1c']) {
+                        pty.interrupt_verification();
+                    }
                     pty.writer.write_all(data.as_bytes())?;
                 }
             }

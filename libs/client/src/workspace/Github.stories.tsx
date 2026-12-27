@@ -56,6 +56,7 @@ const runs = [
   workflowRun("37", "Update the map", "skipped", 0, true),
 ];
 let pull = item;
+let linkRevision = "initial";
 const issue = { ...item, id: "7", title: "Workspace search", head: "", branch: "", base: "" };
 let issueBody: string | undefined;
 const root = "/projects/atlas";
@@ -158,6 +159,30 @@ const request = fn(async (cmd: WorkspaceCommand) => {
       if (cmd.action.kind === "run") return { item: run, checks: [], comments: [], body: "" };
       return {
         item: pull,
+        localChecks: [
+          {
+            repo,
+            id: "1",
+            linkRevision,
+            actionId: "check",
+            scope: "full",
+            commit: head,
+            checkout: "clean",
+            exit: "passed",
+            startedAt: Date.UTC(2026, 11, 4, 10),
+          },
+          {
+            repo,
+            id: "2",
+            linkRevision,
+            actionId: "search",
+            scope: "focused",
+            commit: "b".repeat(40),
+            checkout: "modified",
+            exit: "failed",
+            startedAt: Date.UTC(2026, 11, 4, 9),
+          },
+        ],
         checks: ["Tests · success"],
         comments: [],
         body: "Use a literal query.",
@@ -208,6 +233,7 @@ const meta = preview.meta({
     const previous = window.tuki;
     const state = useChats.getState();
     pull = item;
+    linkRevision = "initial";
     issueBody = undefined;
     resolved = false;
     incomplete = false;
@@ -811,8 +837,8 @@ export const LiveChecks = meta.story({
                 repo,
                 kind: "pull",
                 title: item.title,
-                revision: "initial",
-                watching: true,
+                revision: linkRevision,
+                watching: linkRevision === "initial",
                 status,
               },
             ],
@@ -827,6 +853,27 @@ export const LiveChecks = meta.story({
     await expect(await dialog.findByText(/1 pending/)).toBeVisible();
     update("checks passed");
     await expect(await dialog.findByText(/checks passed/)).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: /Fix search/ }));
+    await expect(await dialog.findByText("GitHub checks")).toBeVisible();
+    await expect(dialog.getByText("Local project actions")).toBeVisible();
+    await expect(dialog.getByText(/PR head .* Clean/)).toBeVisible();
+    await expect(dialog.getByText(/Stale .* Local changes/)).toBeVisible();
+    await expect(dialog.getByText(/Full suite .* Passed/)).toBeVisible();
+    linkRevision = "second";
+    update("open");
+    await expect(await dialog.findByRole("button", { name: "Watch checks" })).toBeVisible();
+    await expect(await dialog.findByText(/Full suite .* Passed/)).toBeVisible();
+    linkRevision = "initial";
+    update("checks passed");
+    await dialog.findByRole("button", { name: "Stop watching" });
+    await dialog.findByText(/Full suite .* Passed/);
+    pull = { ...item, head: "c".repeat(40) };
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh" }));
+    await expect(await dialog.findByText(/Stale .* Clean/)).toBeVisible();
+    await expect(dialog.getByText(/Full suite .* Exited 0/)).toBeVisible();
+    pull = item;
+    await userEvent.click(dialog.getByRole("button", { name: "Linked" }));
+    await dialog.findByRole("button", { name: /Fix search/ });
   },
 });
 

@@ -6,6 +6,7 @@ import type {
   ProjectAction,
   ProjectActions as Catalog,
   ProjectActionCommand,
+  VerificationScope,
   WorktreeTarget,
   WorktreeHook,
   WorkspaceCommand,
@@ -45,6 +46,14 @@ export function ProjectActions({
   const [edit, setEdit] = useState<ProjectAction>();
   const guard = useFormDiscard();
   const projects = useChats((s) => s.projects);
+  const links = useChats((s) => s.threads[threadId]?.githubLinks);
+  const pulls =
+    hook || checkout || trackedId
+      ? []
+      : (links ?? []).filter((l) => l.kind === "pull" && !l.trackedId);
+  const [linkRevision, setLinkRevision] = useState("");
+  const [extent, setExtent] = useState<VerificationScope>("focused");
+  const stale = !!linkRevision && !pulls.some((link) => link.revision === linkRevision);
   const tracked = usePreferences((s) => s.trackedRepositories[root]) ?? [];
   const scope = { type: "projectActions", root, threadId, checkout, trackedId } as const;
   const dismiss = useEffectEvent(close);
@@ -106,7 +115,13 @@ export function ProjectActions({
     try {
       await host.platform.remote.request({
         ...scope,
-        operation: { type: "run", id: action.id, revision, terminalId: id },
+        operation: {
+          type: "run",
+          id: action.id,
+          revision,
+          terminalId: id,
+          ...(linkRevision && { verification: { linkRevision, scope: extent } }),
+        },
       });
       started({
         id,
@@ -185,6 +200,48 @@ export function ProjectActions({
                     : "Add a local action or share an actions list in tuki.json at the project root."}
                 </p>
               )}
+              {!!actions?.length && (!!pulls.length || stale) && (
+                <fieldset disabled={blocked || !!edit}>
+                  <label>
+                    Record local result
+                    <select value={linkRevision} onChange={(e) => setLinkRevision(e.target.value)}>
+                      <option value="">Off</option>
+                      {stale && (
+                        <option disabled value={linkRevision}>
+                          Link changed
+                        </option>
+                      )}
+                      {pulls.map((link) => (
+                        <option key={link.revision} value={link.revision}>
+                          {link.repo} #{link.id} - {link.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {linkRevision && (
+                    <label>
+                      Check scope
+                      <select
+                        value={extent}
+                        onChange={(e) => setExtent(e.target.value === "full" ? "full" : "focused")}
+                      >
+                        <option value="focused">Focused check</option>
+                        <option value="full">Full suite</option>
+                      </select>
+                    </label>
+                  )}
+                  {stale ? (
+                    <p role="alert">Choose the pull request again or turn recording off.</p>
+                  ) : (
+                    linkRevision && (
+                      <p>
+                        Scope describes the command you choose below. It does not change what runs
+                        or update GitHub.
+                      </p>
+                    )
+                  )}
+                </fieldset>
+              )}
               <ul>
                 {actions?.map((action) => {
                   const local = catalog.local.includes(action);
@@ -232,7 +289,7 @@ export function ProjectActions({
                           <span className="spacer" />
                           <button
                             className="primary-btn"
-                            disabled={blocked || !trusted || !!edit}
+                            disabled={blocked || stale || !trusted || !!edit}
                             onClick={() => void run(action, revision)}
                           >
                             Run <bdi>{action.label}</bdi>
