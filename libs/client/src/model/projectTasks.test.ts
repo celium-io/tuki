@@ -41,6 +41,16 @@ test("an unavailable blocker still appears on the card without becoming a trace 
   assert.equal(result.impact, undefined);
   assert.deepEqual(result.items, visible);
 });
+test("only completed archived prerequisites clear their links", () => {
+  const open = task("publish", ["done", "cancelled", "missing"]);
+  assert.equal(
+    pendingBlockers(open, new Map(), {
+      done: { title: "Checked", status: "completed" },
+      cancelled: { title: "Cancelled", status: "cancelled" },
+    }),
+    2,
+  );
+});
 test("long chains are iterative and do not change the order of the server snapshot", () => {
   const tasks = Array.from({ length: 10000 }, (_, i) =>
     task(String(i), i ? [String(i - 1)] : []),

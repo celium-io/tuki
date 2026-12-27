@@ -53,8 +53,8 @@ impl Item {
         !matches!(self.stage, Stage::Completed | Stage::Cancelled)
     }
 
-    fn view(&self, t: &Thread) -> ProjectTask {
-        let status = match self.stage {
+    fn status(&self, t: &Thread) -> Status {
+        match self.stage {
             Stage::Completed => Status::Completed,
             Stage::Cancelled => Status::Cancelled,
             Stage::Interrupted => Status::Interrupted,
@@ -62,7 +62,10 @@ impl Item {
                 Status::Running
             }
             _ => Status::Waiting,
-        };
+        }
+    }
+
+    fn view(&self, t: &Thread) -> ProjectTask {
         ProjectTask {
             task_id: self.id.clone(),
             parent_id: t.id(),
@@ -70,7 +73,7 @@ impl Item {
             title: self.title.clone(),
             time: self.started.unwrap_or(self.created),
             created: Some(self.created),
-            status,
+            status: self.status(t),
             source: Some(self.source),
             stage: Some(self.stage),
             blockers: self.blockers.clone(),
@@ -121,15 +124,19 @@ impl Thread {
             .any(|i| i.id == id && i.run == self.active_task && i.source == Source::Agent)
     }
 
-    pub(super) fn append_work(&self, tasks: &mut Vec<ProjectTask>) {
+    pub(super) fn append_work<'a>(
+        &'a self,
+        tasks: &mut Vec<ProjectTask>,
+        hidden: &mut std::collections::HashMap<&'a str, (&'a str, Status)>,
+    ) {
         let archived = self.meta.fields["archived"] == true;
-        tasks.extend(
-            self.meta
-                .work
-                .iter()
-                .filter(|item| !archived || item.unfinished())
-                .map(|item| item.view(self)),
-        );
+        for item in &self.meta.work {
+            if archived && !item.unfinished() {
+                hidden.insert(&item.id, (&item.title, item.status(self)));
+            } else {
+                tasks.push(item.view(self));
+            }
+        }
         if archived {
             return;
         }

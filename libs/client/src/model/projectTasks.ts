@@ -1,4 +1,4 @@
-import type { ProjectTask } from "@tuki/protocol";
+import type { ProjectTask, TaskGraph } from "@tuki/protocol";
 
 export function projectTasks(tasks: ProjectTask[], trace: string) {
   const byId = new Map(tasks.map((t) => [t.taskId, t]));
@@ -39,10 +39,14 @@ export function projectTasks(tasks: ProjectTask[], trace: string) {
   return { byId, downstream, impact, focus, items };
 }
 
-export function pendingBlockers(task: ProjectTask, byId: Map<string, ProjectTask>) {
+export function pendingBlockers(
+  task: ProjectTask,
+  byId: Map<string, ProjectTask>,
+  archived?: TaskGraph["archivedBlockers"],
+) {
   return task.status === "completed" || task.status === "cancelled"
     ? 0
-    : task.blockers.filter((id) => byId.get(id)?.status !== "completed").length;
+    : task.blockers.filter((id) => (byId.get(id) ?? archived?.[id])?.status !== "completed").length;
 }
 
 // Cycle detection includes finished tasks even when the impact trace skips them.

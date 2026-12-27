@@ -20,7 +20,7 @@ export const taskLabels = {
   unavailable: "Unavailable",
 };
 
-export function taskState(task: ProjectTask) {
+export function taskState(task: Pick<ProjectTask, "stage" | "status">) {
   switch (task.stage) {
     case "pending":
       return "Pending";
@@ -228,7 +228,7 @@ export function DependencyGraph({
           const id = task.taskId;
           const archived = threads[task.parentId]?.archived;
           if (taskId && taskId !== id) return null;
-          const pending = pendingBlockers(task, byId);
+          const pending = pendingBlockers(task, byId, graph?.archivedBlockers);
           const options =
             editing === id
               ? blockerChoices(tasks, task).filter((t) => !threads[t.parentId]?.archived)
@@ -270,7 +270,8 @@ export function DependencyGraph({
                 )}
               </div>
               {task.blockers.map((b) => {
-                const blocker = byId.get(b);
+                const blocker = byId.get(b) ?? graph?.archivedBlockers?.[b];
+                const name = names.get(b) ?? blocker?.title ?? "Unavailable task";
                 return (
                   <div className="row task-edge" key={b}>
                     {blocker?.status === "completed" ? (
@@ -279,18 +280,13 @@ export function DependencyGraph({
                       <CircleDashed aria-hidden="true" />
                     )}
                     <div className="task-info">
-                      <bdi>{names.get(b) ?? "Unavailable task"}</bdi>
+                      <bdi>{name}</bdi>
                       <small>{blocker ? taskState(blocker) : taskLabels.unavailable}</small>
                     </div>
                     <button
                       className="icon"
                       title="Remove blocker"
-                      aria-label={
-                        "Remove blocker " +
-                        (names.get(b) ?? "Unavailable task") +
-                        " from " +
-                        names.get(id)
-                      }
+                      aria-label={"Remove blocker " + name + " from " + names.get(id)}
                       disabled={disabled || archived}
                       onClick={() => void change(task, b, false)}
                     >

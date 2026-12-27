@@ -20,8 +20,25 @@ test("a pending task survives archival and blocks deletion from another window",
   await web.getByRole("button", { name: "Create task" }).click();
   const card = board.getByRole("button", { name: /Review notes/ });
   await expect(card).toContainText("Pending");
+  await board.getByRole("button", { name: "Task", exact: true }).click();
+  await web.getByLabel("Task title").fill("Collect sources");
+  await web.getByRole("button", { name: "Create task" }).click();
+  const prerequisite = board.getByRole("button", { name: /^Collect sources/ });
+  await prerequisite.click();
+  const button = (name: string) => web.getByRole("button", { name, exact: true });
+  await button("Completed").click();
+  await button("Close task").click();
+  await expect(prerequisite).toContainText("Completed");
   await card.click();
   const detail = web.getByRole("dialog", { name: "Review notes" });
+  await button("Edit blockers").click();
+  await detail.getByRole("button", { name: /Add blocker for Review notes/ }).click();
+  await detail.getByLabel("Blocked by").selectOption({ index: 1 });
+  await button("Add").click();
+  await expect(
+    detail.getByRole("button", { name: /Remove blocker Collect sources/ }),
+  ).toBeVisible();
+  await button("Close dependencies").click();
   const edits = detail.getByRole("button", {
     name: /^(Start|Rename|Delete|Edit blockers|Completed)$/,
   });
@@ -44,9 +61,13 @@ test("a pending task survives archival and blocks deletion from another window",
   await web.reload();
   await activity.click();
   await expect(card).toContainText("Pending");
+  await expect(prerequisite).toHaveCount(0);
+  await expect(card).toHaveAttribute("data-blocked", "false");
+  await expect(card).toContainText("Depends on Collect sources");
   expect(readings).toBe(0);
   await board.getByRole("button", { name: "Restore", exact: true }).click();
   await expect.poll(() => readings).toBeGreaterThan(0);
+  await expect(prerequisite).toContainText("Completed");
   await card.click();
   await expect(edits).toHaveCount(5);
   await detail.getByRole("button", { name: "Close task" }).click();

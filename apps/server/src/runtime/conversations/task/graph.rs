@@ -4,8 +4,8 @@ use crate::runtime::{Data, delegation::task_thread};
 use crate::storage::Operation::SaveTaskBlockers;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
-use tuki_protocol::{ProjectTask, TaskGraph, TaskSource};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use tuki_protocol::{ArchivedBlocker, ProjectTask, TaskGraph, TaskSource};
 
 const CHANGED: &str = "Tasks changed. Refresh the project tasks and try again.";
 
@@ -34,6 +34,7 @@ impl Data {
             |path: &str| self.folder(path).and_then(|f| f.id.as_ref()) == Some(project);
         let delegated = agent && self.threads[selected].has_active_task();
         let mut tasks = Vec::new();
+        let mut hidden = HashMap::new();
         for child in self.threads.values() {
             if !in_project(&child.meta.workspace) || (delegated && child.meta.id != selected) {
                 continue;
@@ -43,7 +44,7 @@ impl Data {
                 && child.meta.fields["sideChat"] != true
                 && child.composer.is_none()
             {
-                child.append_work(&mut tasks);
+                child.append_work(&mut tasks, &mut hidden);
             }
             if delegated {
                 tasks.retain(|task| child.own_work(&task.task_id));
@@ -68,32 +69,39 @@ impl Data {
                     continue;
                 }
                 if !in_project(&parent.meta.workspace)
-                    || (if !agent && child.owns_active_task(&run.id) {
-                        self.task_link(&run.owner, &child.meta.id)
-                    } else {
+                    || (if agent {
                         self.task_target(&run.owner, &child.meta.id)
+                    } else {
+                        self.task_link(&run.owner, &child.meta.id)
                     })
                     .is_err()
                     || task_thread(&run.id)? != child.meta.id
                 {
                     continue;
                 }
+                let title = run
+                    .launch_title
+                    .as_deref()
+                    .or_else(|| child.meta.fields["title"].as_str())
+                    .unwrap_or("Task");
+                let status = child.task_display(entry, run).0;
+                if (parent.meta.fields["archived"] == true || child.meta.fields["archived"] == true)
+                    && !child.owns_active_task(&run.id)
+                {
+                    hidden.insert(&run.id, (title, status));
+                    continue;
+                }
                 tasks.push(ProjectTask {
                     task_id: run.id.clone(),
                     child_id: child.id(),
                     parent_id: run.owner.clone(),
-                    title: run
-                        .launch_title
-                        .as_deref()
-                        .or_else(|| child.meta.fields["title"].as_str())
-                        .unwrap_or("Task")
-                        .to_owned(),
+                    title: title.to_owned(),
                     time: run
                         .started
                         .or_else(|| entry.fields["time"].as_u64())
                         .unwrap_or_default(),
                     created: None,
-                    status: child.task_display(entry, run).0,
+                    status,
                     blockers: run.blockers.clone(),
                     source: Some(TaskSource::Delegation),
                     stage: None,
@@ -130,9 +138,29 @@ impl Data {
                 digest.update(nonce.as_bytes());
             }
         }
+        // Only send archived prerequisites linked from a visible card. A missing
+        // prerequisite counts as blocked, even if it was completed before archive.
+        let mut archived = BTreeMap::new();
+        if !hidden.is_empty() {
+            for id in tasks.iter().flat_map(|t| &t.blockers) {
+                if let Some((title, status)) = hidden.remove(id.as_str()) {
+                    archived.insert(
+                        id.clone(),
+                        ArchivedBlocker {
+                            title: title.to_owned(),
+                            status,
+                        },
+                    );
+                }
+            }
+        }
+        if !archived.is_empty() {
+            digest.update(serde_json::to_vec(&archived)?);
+        }
         Ok(TaskGraph {
             revision: URL_SAFE_NO_PAD.encode(digest.finalize()),
             tasks,
+            archived_blockers: (!archived.is_empty()).then_some(archived),
         })
     }
 

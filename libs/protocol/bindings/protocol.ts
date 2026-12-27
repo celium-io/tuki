@@ -32,6 +32,8 @@ export type AgentMessageRequest = { requestId: string, targetId: string, title: 
 
 export type AgentMessages = "off" | "onRequest" | "automatic";
 
+export type ArchivedBlocker = { title: string, status: DelegatedTaskStatus, };
+
 export type BoardAccess = "off" | "view" | "edit";
 
 export type BoardAction = { "type": "read", known?: string, } | { "type": "publish", elements: unknown[], } | { "type": "save", revision: string, elements: unknown[], } | { "type": "join", host: string, revision: string, thread: string, } | { "type": "grant", id: string, revision: string, access: BoardAccess, } | { "type": "agent", revision: string, access: BoardAccess, } | { "type": "leave", revision: string, };
@@ -527,7 +529,7 @@ export type StashedPrompt = { id: string, text: string, };
  */
 export type TabKind = "web" | "html";
 
-export type TaskGraph = { revision: string, tasks: Array<ProjectTask>, };
+export type TaskGraph = { revision: string, tasks: Array<ProjectTask>, archivedBlockers?: { [key in string]: ArchivedBlocker }, };
 
 export type TaskSource = "manual" | "agent" | "plan" | "delegation" | "turn";
 

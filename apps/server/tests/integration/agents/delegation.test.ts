@@ -94,6 +94,55 @@ test("archive preserves unfinished work and deletion checks the current tasks", 
   assert.equal((await snapshot(sibling.threadId)).threads[p.threadId], undefined);
 });
 
+test("archive keeps only linked prerequisite details on the viewer board", async (t) => {
+  const owner = await savedParent(t);
+  const other = await savedParent(t);
+  const { root } = await other.client.request({ type: "projects" });
+  const scope = { threadId: other.threadId, root };
+  const graph = () => other.client.request({ type: "taskGraph", ...scope });
+  const run = await launch(t, owner, "Check links");
+  await owner.call(t, "task_wait", { taskId: run.taskId });
+  const edit = async (ownerId: string, edit: import("@tuki/protocol").WorkEdit) =>
+    other.client.request({
+      type: "editWork",
+      ...scope,
+      ownerId,
+      revision: (await graph()).revision,
+      edit,
+    });
+  const create = async (ownerId: string, title: string) => {
+    await edit(ownerId, { action: "create", title });
+    return (await graph()).tasks.find((t) => t.parentId === ownerId && t.title === title)!.taskId;
+  };
+  const taskId = await create(other.threadId, "Publish");
+  const cancelled = await create(owner.threadId, "Check paths");
+  const unrelated = await create(owner.threadId, "Check spelling");
+  await edit(owner.threadId, { action: "update", taskId: cancelled, status: "cancelled" });
+  await edit(owner.threadId, { action: "update", taskId: unrelated, status: "completed" });
+  for (const blockerId of [cancelled, run.taskId]) {
+    await other.client.request({
+      type: "setTaskBlocker",
+      ...scope,
+      revision: (await graph()).revision,
+      taskId,
+      blockerId,
+      blocked: true,
+    });
+  }
+  const title = (await graph()).tasks.find((t) => t.taskId === run.taskId)!.title;
+  await owner.act({ type: "setArchived", archived: true });
+  const archived = await graph();
+  assert.deepEqual(archived.archivedBlockers, {
+    [run.taskId]: { title, status: "completed" },
+    [cancelled]: { title: "Check paths", status: "cancelled" },
+  });
+  assert.ok(!archived.tasks.some((t) => t.parentId === owner.threadId));
+  const list = await other.call(t, "tuki_tasks", { action: "list" });
+  assert.deepEqual(list.tasks.find((t: { taskId: string }) => t.taskId === taskId).blockers, []);
+  await owner.act({ type: "setArchived", archived: false });
+  assert.equal((await graph()).archivedBlockers, undefined);
+});
+
 test("archive keeps a waiting delegation visible without granting tools", async (t) => {
   const p = await savedParent(t);
   const sibling = await savedParent(t);

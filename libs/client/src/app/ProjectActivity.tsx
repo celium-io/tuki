@@ -159,6 +159,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     () => projectTasks(graph?.tasks ?? [], trace),
     [graph, trace],
   );
+  const blockerTitle = (id: string) =>
+    byId.get(id)?.title ?? graph?.archivedBlockers?.[id]?.title ?? "Unavailable task";
   const runs = new Map<string, number>();
   for (const item of tasks) {
     if (item.parentId !== item.childId) runs.set(item.childId, (runs.get(item.childId) ?? 0) + 1);
@@ -331,7 +333,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                 {list.map((t) => {
                   const time = elapsed(t, now);
                   const waited = waitedFor(t);
-                  const blocked = pendingBlockers(t, byId);
+                  const blocked = pendingBlockers(t, byId, graph?.archivedBlockers);
                   const state = taskState(t);
                   const Icon =
                     t.status === "completed"
@@ -339,9 +341,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       : blocked || t.status === "waiting"
                         ? PauseCircle
                         : CircleDashed;
-                  const links = t.blockers
-                    .map((b) => byId.get(b)?.title ?? "Unavailable task")
-                    .join(", ");
+                  const links = t.blockers.map(blockerTitle).join(", ");
                   return (
                     <button
                       key={t.taskId}
@@ -641,7 +641,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     ))}
                   {task.blockers.map((b) => (
                     <button key={b} disabled={!byId.has(b)} onClick={() => select(b)}>
-                      Depends on {byId.get(b)?.title ?? "Unavailable task"}
+                      Depends on {blockerTitle(b)}
                     </button>
                   ))}
                   {tasks

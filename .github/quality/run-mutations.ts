@@ -1317,8 +1317,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/task/graph.rs",
-  from: "if !agent && child.owns_active_task(&run.id)",
-  to: "if false",
+  from: "&& !child.owns_active_task(&run.id)",
+  to: "&& true",
   suite: "delegation",
   pattern: "^archive keeps a waiting delegation",
   messages: ["Show a waiting delegation after archiving its parent"],
