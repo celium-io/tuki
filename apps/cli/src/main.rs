@@ -62,8 +62,8 @@ enum Command {
     /// List or revoke paired devices.
     #[command(subcommand)]
     Devices(Device),
-    /// Manage links between computers on a private network.
-    #[command(subcommand, hide = true)]
+    /// Manage links between computers on a private network (preview, TUKI_LINKED_HOSTS=1).
+    #[command(subcommand)]
     Hosts(LinkedHost),
     /// List or register trusted project folders.
     #[command(subcommand)]
@@ -204,8 +204,130 @@ fn display(value: &Value, machine: bool) {
         if !value["origin"].is_null() {
             println!("Run tuki pair in another terminal to connect a trusted device.");
         }
+    } else if value["links"].is_array() && value["grants"].is_array() {
+        show_hosts(value);
+    } else if let Some(devices) = value["devices"].as_array() {
+        show_devices(devices);
+    } else if value["runtime"].is_boolean() && value["server"].is_object() {
+        show_doctor(value);
+    } else if let Some(projects) = value["projects"].as_array() {
+        println!("Projects ({})", projects.len());
+        for project in projects {
+            println!("  {}", label(project));
+        }
+    } else if let Some(agents) = value.as_array() {
+        println!("Agents ({})", agents.len());
+        for agent in agents {
+            let enabled = if agent["enabled"] == true {
+                "Enabled"
+            } else {
+                "Disabled"
+            };
+            println!(
+                "  {}  {}  {}  {enabled}",
+                label(&agent["id"]),
+                label(&agent["name"]),
+                label(&agent["version"])
+            );
+        }
     } else {
         println!("{}", serde_json::to_string_pretty(value).unwrap());
+    }
+}
+
+fn label(value: &Value) -> String {
+    value.as_str().unwrap_or_default().replace(
+        |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'),
+        " ",
+    )
+}
+
+fn access(row: &Value) -> &'static str {
+    if row["control"] == true {
+        "Control"
+    } else {
+        "View only"
+    }
+}
+
+fn show_hosts(value: &Value) {
+    println!(
+        "This computer  {}",
+        if value["name"].is_null() {
+            "Unnamed".to_owned()
+        } else {
+            label(&value["name"])
+        }
+    );
+    if value["unreachable"] == true {
+        println!("Removed here. Revoke access on the other computer when it is available.");
+    }
+    for (key, title) in [("links", "Outgoing links"), ("grants", "Incoming grants")] {
+        let Some(rows) = value[key].as_array() else {
+            continue;
+        };
+        println!("{title} ({})", rows.len());
+        for row in rows {
+            let name = label(&row["name"]);
+            let id = label(&row["id"]);
+            if key == "links" {
+                println!(
+                    "  {name}  {}  {}  {}\n    ID {id}  Revision {}",
+                    access(row),
+                    label(&row["status"]),
+                    label(&row["origin"]),
+                    label(&row["revision"])
+                );
+            } else {
+                let status = if row["connected"] == true {
+                    "Connected"
+                } else {
+                    "Offline"
+                };
+                println!("  {name}  {}  {status}  ID {id}", access(row));
+            }
+        }
+    }
+}
+
+fn show_devices(devices: &[Value]) {
+    println!("Paired devices ({})", devices.len());
+    for device in devices {
+        let access = if device["terminal"] == true {
+            "Workspace and terminal"
+        } else if device["workspace"] == true {
+            "Workspace"
+        } else {
+            "Companion"
+        };
+        println!(
+            "  {}  {access}  ID {}",
+            label(&device["name"]),
+            label(&device["id"])
+        );
+    }
+}
+
+fn show_doctor(value: &Value) {
+    println!("Tuki {}", label(&value["version"]));
+    println!("Profile  {}", label(&value["profile"]));
+    println!("Runtime  Available");
+    println!(
+        "Web app  {}",
+        if value["web"] == true {
+            "Available"
+        } else {
+            "Missing"
+        }
+    );
+    println!(
+        "Configured origin  {}",
+        value["configuredOrigin"].as_str().unwrap_or("Off")
+    );
+    if let Some(detail) = value["server"]["detail"].as_str() {
+        println!("Server  {detail}");
+    } else {
+        display(&value["server"], false);
     }
 }
 
