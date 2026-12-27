@@ -2,7 +2,8 @@ import { useState, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { MessageSquarePlus, Play } from "lucide-react";
+import type { ReplyList } from "./ReplySuggestions";
+import { MessageSquarePlus, Play, ListChecks } from "lucide-react";
 import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
@@ -51,6 +52,7 @@ function rehypeDirection() {
     for (const child of parent.children) {
       if (child.type !== "element") continue;
       const tag = child.tagName;
+      if (tag === "ol" && parent.type === "root") child.properties["data-suggestions"] = true;
       if (tag === "code" || tag === "pre") {
         child.properties.dir = "ltr";
       } else {
@@ -116,9 +118,11 @@ export default function Answer({
   match,
   onComment,
   planSource,
+  onSuggestions,
 }: {
   onComment?: (step: Step) => void;
   planSource?: PlanSource;
+  onSuggestions?: (items: ReplyList["items"]) => void;
   match?: SearchHit;
   text: string;
   onFile?: (path: string) => void;
@@ -128,6 +132,31 @@ export default function Answer({
   const [source, setSource] = useState<{ text: string; query: string }>();
   const components = useMemo(() => {
     const base = renderers(host, onFile);
+    if (onSuggestions && !streaming) {
+      base.ol = ({ node, children, start, className }) => {
+        const items = node?.properties["data-suggestions"]
+          ? node.children.flatMap((child) => {
+              if (child.type !== "element" || child.tagName !== "li" || !child.position) return [];
+              const { start, end } = child.position;
+              const original = text.slice(start.offset, end.offset).trim();
+              return /^\d{1,9}[.)]\s+\S/.test(original) ? [{ line: start.line, original }] : [];
+            })
+          : [];
+        return (
+          <>
+            <ol start={start} className={className}>
+              {children}
+            </ol>
+            {items.length > 0 && (
+              <button className="soft-btn reply-pick" onClick={() => onSuggestions(items)}>
+                <ListChecks />
+                Choose suggestions
+              </button>
+            )}
+          </>
+        );
+      };
+    }
     if (!onComment || planSource === undefined) return base;
     const source = planSource;
     // Use Markdown source offsets, including list markers and inline formatting.
@@ -170,7 +199,7 @@ export default function Answer({
       </p>
     );
     return base;
-  }, [host, onFile, onComment, planSource, text]);
+  }, [host, onFile, onComment, planSource, text, onSuggestions, streaming]);
   const content = useMemo(
     () => (
       <Markdown

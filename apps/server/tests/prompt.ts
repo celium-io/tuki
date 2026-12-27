@@ -450,6 +450,12 @@ for await (const line of createInterface({ input: process.stdin })) {
           ? "tuki_secret_01234567-89ab-cdef-0123-456789abcdef"
           : "user-" + (original + 1),
     });
+    if (text === "Suggest a route")
+      update({
+        sessionUpdate: "agent_message_chunk",
+        messageId: "routes",
+        content: { type: "text", text: "1. Follow the river\n2. Cross the bridge" },
+      });
     if (text === "inspect") {
       update({ sessionUpdate: "state_update", state: "running" });
       continue;

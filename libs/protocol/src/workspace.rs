@@ -417,6 +417,25 @@ pub struct MessageMatch {
     pub excerpt: String,
 }
 
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct SuggestionLaunch {
+    #[ts(type = "number")]
+    pub position: i64,
+    #[ts(type = "number")]
+    pub time: u64,
+    pub reply: String,
+    pub line: u32,
+    pub prompt: String,
+    pub root: String,
+    pub project_id: String,
+    pub provider: String,
+    pub revision: Option<String>,
+    pub model: Option<String>,
+    pub isolated: bool,
+}
+
 // Do not derive Debug on commands carrying credentials.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(
@@ -731,6 +750,10 @@ pub enum WorkspaceCommand {
         provider: String,
         #[ts(optional, type = "number")]
         handoff_position: Option<i64>,
+    },
+    LaunchSuggestion {
+        thread_id: String,
+        suggestion: SuggestionLaunch,
     },
     NewThread {
         root: String,

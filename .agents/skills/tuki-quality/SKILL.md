@@ -88,6 +88,8 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 
 Never lower a threshold, skip a selected check, loosen an assertion, add an exclusion or delete a test to get green. If a check is wrong, fix the check in its own commit with a test that shows why.
 
+The draft mutation once failed before running its baseline because a separate lookup test in the same file imported a missing transcript module. Node loads the entire file before filtering test names. Keep independent tests beside their modules. For a required runtime import, include it in the mutation's `imports`, the planner and Moon inputs. Run the affected mutation suite after moving a test and verify both the baseline and the intended failure.
+
 ## 4. Add a mutation case
 
 Add one when the change protects a critical operation: a write, a permission, an ordering or a privacy rule. Pick the helper in [`run-mutations.ts`](../../../.github/quality/run-mutations.ts) that matches where the assertion lives.

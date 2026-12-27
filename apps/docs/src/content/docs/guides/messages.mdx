@@ -121,6 +121,19 @@ Choose **Ran 2 commands** to see both completed commands. Running and failed com
 
 <GuideShot src="/images/commands.png" width={1008} height={260} alt="Two completed commands are grouped together. Compile failed and Watch changes remain visible separately." />
 
+## Start threads from a numbered reply
+
+Below a numbered list in a main thread, select **Choose suggestions**. Check the items you want, such as 1, 2 and 5. Each prompt starts with the original number and text. Add any context the new agent needs.
+
+1. Pick a project, agent and model for each prompt. By default the threads share the selected folder. On the host, choose **Isolated checkout** to start from the current Git commit without uncommitted changes.
+2. Check **Reviewed** on each draft. Editing it clears that check. Choose **Start 3 threads** to send all three prompts, or **Cancel** to discard the review.
+
+<GuideShot src="/images/reply-suggestions.png" width={1120} height={1296} alt="A numbered reply with the first prompt open for editing and its project, agent, model and Reviewed controls." caption="The original suggestion stays above the editable prompt. Unchecked items stay in the reply." />
+
+Your original draft stays put. Find the new conversations in the sidebar. **Created** means Tuki saved the thread and queued its prompt. If an agent cannot connect, open that thread to continue. For a creation error, correct the failed draft and choose **Retry failed**. You can only start each item once from the same reply.
+
+If the reply changes or someone starts the same item in another window, you can still copy your prompt before closing the review.
+
 ## Review a suggested follow-up
 
 When the draft is empty, a suggestion appears in place of the hint. Press **Tab** or click the **Tab** button to put it in your draft. Press **Esc** to dismiss it or start typing your own message. If there are several options, choose **More suggestions**. Review the text and files before sending.

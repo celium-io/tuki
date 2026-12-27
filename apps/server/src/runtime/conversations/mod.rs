@@ -30,6 +30,7 @@ mod quota;
 mod requests;
 pub(super) use queue::move_file;
 mod submission;
+mod suggestions;
 use crate::agent::submission::{Delivery, Pending, Receipt, Submission};
 use submission::Input;
 mod startup;
