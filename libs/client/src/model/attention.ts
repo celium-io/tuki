@@ -66,13 +66,24 @@ export type InboxItem = AttentionItem | OtherRequest;
 export function inboxItems(
   threads: Record<string, Thread> | undefined,
   workflows: Workflow[] | undefined,
-  active: string,
-  directory?: HostDirectory,
-  hidden?: ReadonlySet<string>,
-  original?: Record<string, Thread>,
+  {
+    active,
+    disconnected,
+    directory,
+    hidden,
+    original,
+  }: {
+    active: string;
+    disconnected?: boolean;
+    directory?: HostDirectory;
+    hidden?: ReadonlySet<string>;
+    original?: Record<string, Thread>;
+  },
 ) {
-  const connected = !active || directory?.linked.get(active)?.status === "connected";
-  const local = attentionItems(connected ? (threads ?? {}) : {}, workflows);
+  // The directory and the active viewer reconnect independently.
+  const connected =
+    !active || (!disconnected && directory?.linked.get(active)?.status === "connected");
+  const local = connected ? attentionItems(threads ?? {}, workflows) : attentionItems({});
   const items: InboxItem[] = local.items;
   const offline: string[] = [];
   if (!threads || !directory?.linked.size)
@@ -95,7 +106,10 @@ export function inboxItems(
       if (row.status === "offline" || row.status === "connecting") offline.push(row.name);
       continue;
     }
-    if (computer === active) continue;
+    if (computer === active) {
+      if (disconnected) offline.push(row.name);
+      continue;
+    }
     for (const [id, t] of row.threads) {
       if (!t.waiting || t.archived) continue;
       items.push({

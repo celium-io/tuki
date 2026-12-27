@@ -19,12 +19,20 @@ export function useInbox(
   const host = useHost();
   const switcher = useSwitcher();
   const home = switcher?.home ?? host;
+  const disconnected = useChats((s) => s.disconnected);
   const original = useStore(home.chats, (s) => (threads && host.id ? s.threads : undefined));
   const directory = useStore(home.chats, (s) => (threads && !s.disconnected ? s.hosts : undefined));
   const hidden = switcher?.hidden;
   return useMemo(
-    () => inboxItems(threads, workflows, host.id, directory, hidden, original),
-    [threads, workflows, host.id, directory, hidden, original],
+    () =>
+      inboxItems(threads, workflows, {
+        active: host.id,
+        disconnected,
+        directory,
+        hidden,
+        original,
+      }),
+    [threads, workflows, host.id, disconnected, directory, hidden, original],
   );
 }
 
