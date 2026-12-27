@@ -43,6 +43,7 @@ pub const SERVER_VERSION: &str = match option_env!("TUKI_BUILD_VERSION") {
 
 /// Shared configuration set by the launcher, never by a WebSocket client.
 pub struct AppState {
+    pub jobs: Arc<runtime::Jobs>,
     pub storage: Option<storage::Store>,
     pub client: Option<(String, String)>,
     /// Clients must present this in the WebSocket URL when set.
@@ -367,7 +368,7 @@ async fn adapter_launch(
     runtime::accounts::apply_profile(state.storage.as_ref(), provider, &mut env).await?;
     Ok(config.map(|command| agent::Launch {
         checkpoints: Default::default(),
-        processes: Default::default(),
+        processes: host::Processes::managed(state.jobs.clone(), None),
         claude: matches!(agent_id, "claude" | "registry-claude-acp"),
         suggestions: agent::Suggestions::On,
         command,

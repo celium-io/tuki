@@ -1,8 +1,23 @@
 import { HostName } from "../host/HostSwitcher";
-import { useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ServerMessage } from "@tuki/protocol";
 import { useChatActions } from "./store";
-import { formAnswer, parseSchema, precisionError, type Field } from "./questionForm";
+import {
+  formAnswer,
+  parseSchema,
+  precisionError,
+  questionProgress,
+  type Field,
+} from "./questionForm";
+import { useReply } from "./useReply";
+
+// Native forms omit empty names. Prefix every key so even an empty schema
+// property is submitted and cannot collide with a form method.
+function answers(form: HTMLFormElement) {
+  const data = new FormData();
+  for (const [key, value] of new FormData(form)) data.append(key.slice(1), value);
+  return data;
+}
 
 function secureHost(address?: string | null) {
   if (!address) return;
@@ -32,7 +47,7 @@ function QuestionField({
     <>
       {f.description && f.title && <small dir="auto">{f.title}</small>}
       <span>
-        <bdi dir="auto">{f.description || f.title || name}</bdi>
+        <bdi dir="auto">{f.description || f.title || name.slice(1) || "Question"}</bdi>
         {required && " *"}
       </span>
     </>
@@ -136,26 +151,62 @@ export function Question({
   request: Extract<ServerMessage, { type: "question" }>;
 }) {
   const { answer } = useChatActions();
-  const schema = request.schema ? parseSchema(request.schema) : { properties: {} };
+  const schema = useMemo(
+    () => (request.schema ? parseSchema(request.schema) : { properties: {} }),
+    [request.schema],
+  );
   const host = secureHost(request.url);
   const fields = Object.entries(schema?.properties ?? {});
   const [error, setError] = useState("");
+  const { send, notice, disabled } = useReply();
+  const form = useRef<HTMLFormElement>(null);
+  const [progress, setProgress] = useState({ total: 0, remaining: [] as string[] });
+  const [confirming, confirm] = useState(false);
+  useLayoutEffect(() => {
+    if (form.current && schema) setProgress(questionProgress(schema, answers(form.current)));
+  }, [schema]);
   const respond = (action: string, content: string | null = null) =>
-    onAnswer ? onAnswer(action, content) : answer(id, request.requestId, action, content);
+    void send(() =>
+      onAnswer ? onAnswer(action, content) : answer(id, request.requestId, action, content),
+    );
   return (
     <form
       className="approval question"
-      onInput={() => setError("")}
+      ref={form}
+      onChange={(event) => {
+        setError("");
+        confirm(false);
+        if (schema) setProgress(questionProgress(schema, answers(event.currentTarget)));
+      }}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!schema) return;
+        if (!schema || disabled) return;
         if (request.url) return respond("accept");
-        const data = new FormData(e.currentTarget);
+        const data = answers(e.currentTarget);
         const result = formAnswer(schema, data);
         if ("error" in result) setError(result.error);
         else if (fields.length && !Array.from(data.values()).some((value) => String(value).trim()))
           setError("Answer at least one question or choose Decline.");
-        else respond("accept", result.content);
+        else {
+          const next = questionProgress(schema, data);
+          const first = next.remaining[0];
+          if (
+            first !== undefined &&
+            !(confirming && (e.nativeEvent as SubmitEvent).submitter?.hasAttribute("data-skip"))
+          ) {
+            setProgress(next);
+            confirm(true);
+            const control = Array.from(e.currentTarget.elements).find(
+              (item) => item.getAttribute("name") === ":" + first,
+            );
+            (control?.closest("fieldset") ?? control?.closest("label") ?? control)?.scrollIntoView({
+              block: "start",
+            });
+            if (control instanceof HTMLElement) control.focus({ preventScroll: true });
+            return;
+          }
+          respond("accept", result.content);
+        }
       }}
     >
       <div className="request-body">
@@ -196,7 +247,7 @@ export function Question({
         {fields.map(([name, f]) => (
           <QuestionField
             key={name}
-            name={name}
+            name={":" + name}
             field={f}
             required={!!schema?.required?.includes(name)}
           />
@@ -204,16 +255,37 @@ export function Question({
       </div>
       {!schema && <p role="alert">{precisionError}</p>}
       {error && <p role="alert">{error}</p>}
+      {progress.total > 1 && (
+        <small role="status">
+          {progress.total - progress.remaining.length} of {progress.total} answered
+        </small>
+      )}
+      {notice && <small role="status">{notice}</small>}
       <div className="row">
-        <button type="button" className="soft-btn" onClick={() => respond("cancel")}>
+        <button
+          type="button"
+          disabled={disabled}
+          className="soft-btn"
+          onClick={() => respond("cancel")}
+        >
           Cancel
         </button>
-        <button type="button" className="soft-btn" onClick={() => respond("decline")}>
+        <button
+          type="button"
+          disabled={disabled}
+          className="soft-btn"
+          onClick={() => respond("decline")}
+        >
           Decline
         </button>
-        <button className="soft-btn approve" disabled={!schema}>
-          {request.url ? "Accept" : "Send answers"}
+        <button className="soft-btn approve" disabled={!schema || disabled}>
+          {request.url ? "Accept" : confirming ? "Review unanswered" : "Send answers"}
         </button>
+        {confirming && (
+          <button disabled={disabled} className="soft-btn" data-skip>
+            Skip {progress.remaining.length} and send
+          </button>
+        )}
       </div>
     </form>
   );
