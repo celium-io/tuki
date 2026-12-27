@@ -1,4 +1,5 @@
-import { useState } from "react";
+import type { WorkflowGate } from "../../model/attention";
+import { useState, useEffect, useRef } from "react";
 import { ArrowUpRight, Copy, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import type {
   WorkflowDefinition,
@@ -119,10 +120,12 @@ function RunSteps({
 }
 
 export function Workflows({
+  focus,
   onClose,
   request,
 }: {
   onClose: () => void;
+  focus?: WorkflowGate;
   request?: (command: WorkspaceCommand) => Promise<void>;
 }) {
   const host = useHost();
@@ -130,6 +133,10 @@ export function Workflows({
   const selected = useDefaultProject();
   const projectLabel = useProjectLabel();
   const [editor, setEditor] = useState<{ root: string; definition: WorkflowDefinition }>();
+  const activeGate = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus) activeGate.current?.focus();
+  }, [focus]);
   const [deleting, setDeleting] = useState<WorkflowTarget>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -144,7 +151,7 @@ export function Workflows({
     setPending(true);
     try {
       await (request ?? host.platform.remote.request)(command);
-      setEditor(undefined);
+      if (command.type === "createWorkflow") setEditor(undefined);
       setDeleting(undefined);
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
@@ -169,7 +176,7 @@ export function Workflows({
           </button>
         )}
       </div>
-      {editor ? (
+      {editor && (
         <WorkflowEditor
           initial={editor}
           pending={pending}
@@ -181,7 +188,8 @@ export function Workflows({
           }}
           save={(root, definition) => void submit({ type: "createWorkflow", root, definition })}
         />
-      ) : (
+      )}
+      {(!editor || focus) && (
         <section aria-label="Saved workflows">
           {!workflows.length && (
             <div className="schedule-empty">
@@ -194,6 +202,15 @@ export function Workflows({
             const target = { id, root, revision };
             const { trigger, steps } = definition;
             const run = runs[0];
+            // Keep an unfinished template mounted while reviewing an incoming request.
+            if (
+              editor &&
+              (id !== focus?.workflowId ||
+                run?.id !== focus.runId ||
+                run.status !== "waiting" ||
+                run.steps.at(-1)?.id !== focus.stepId)
+            )
+              return null;
             const active = run?.status === "running" || run?.status === "waiting";
             const step = run?.steps.at(-1);
             const gate = steps.find((s) => s.id === step?.id)?.run;
@@ -258,7 +275,17 @@ export function Workflows({
                       </p>
                     )}
                     {run.status === "waiting" && step && gate?.type === "approval" && (
-                      <div className="schedule-buttons workflow-gate">
+                      <div
+                        className="schedule-buttons workflow-gate"
+                        tabIndex={-1}
+                        ref={
+                          focus?.workflowId === id &&
+                          focus.runId === run.id &&
+                          focus.stepId === step.id
+                            ? activeGate
+                            : undefined
+                        }
+                      >
                         <span dir="auto">{gate.question}</span>
                         {[true, false].map((approve) => (
                           <button
@@ -296,62 +323,66 @@ export function Workflows({
                     )}
                   </div>
                 )}
-                <div className="schedule-buttons">
-                  {deleting?.id === id &&
-                  deleting.root === root &&
-                  deleting.revision === revision ? (
-                    <>
-                      <span>
-                        Delete this template and its run history? Conversations stay in chat.
-                      </span>
-                      <button disabled={pending} onClick={() => setDeleting(undefined)}>
-                        Cancel
-                      </button>
-                      <button
-                        disabled={pending || active}
-                        onClick={() => submit({ type: "deleteWorkflow", target: deleting })}
-                      >
-                        Confirm deletion
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {active ? (
-                        <button
-                          disabled={pending}
-                          onClick={() => submit({ type: "cancelWorkflow", target, runId: run.id })}
-                        >
-                          Cancel run
+                {!editor && (
+                  <div className="schedule-buttons">
+                    {deleting?.id === id &&
+                    deleting.root === root &&
+                    deleting.revision === revision ? (
+                      <>
+                        <span>
+                          Delete this template and its run history? Conversations stay in chat.
+                        </span>
+                        <button disabled={pending} onClick={() => setDeleting(undefined)}>
+                          Cancel
                         </button>
-                      ) : (
                         <button
-                          disabled={pending}
-                          onClick={() => submit({ type: "runWorkflow", target })}
+                          disabled={pending || active}
+                          onClick={() => submit({ type: "deleteWorkflow", target: deleting })}
                         >
-                          <Play />
-                          Run now
+                          Confirm deletion
                         </button>
-                      )}
-                      {automatic && !expired && (
-                        <button
-                          disabled={pending}
-                          onClick={() =>
-                            submit({ type: "setWorkflowEnabled", target, enabled: !enabled })
-                          }
-                        >
-                          {enabled ? "Pause trigger" : "Enable trigger"}
+                      </>
+                    ) : (
+                      <>
+                        {active ? (
+                          <button
+                            disabled={pending}
+                            onClick={() =>
+                              submit({ type: "cancelWorkflow", target, runId: run.id })
+                            }
+                          >
+                            Cancel run
+                          </button>
+                        ) : (
+                          <button
+                            disabled={pending}
+                            onClick={() => submit({ type: "runWorkflow", target })}
+                          >
+                            <Play />
+                            Run now
+                          </button>
+                        )}
+                        {automatic && !expired && (
+                          <button
+                            disabled={pending}
+                            onClick={() =>
+                              submit({ type: "setWorkflowEnabled", target, enabled: !enabled })
+                            }
+                          >
+                            {enabled ? "Pause trigger" : "Enable trigger"}
+                          </button>
+                        )}
+                        <button disabled={pending} onClick={() => edit(definition, root)}>
+                          <Copy />
+                          Use as template
                         </button>
-                      )}
-                      <button disabled={pending} onClick={() => edit(definition, root)}>
-                        <Copy />
-                        Use as template
-                      </button>
-                      <button disabled={pending || active} onClick={() => setDeleting(target)}>
-                        Delete
-                      </button>
-                    </>
-                  )}
-                </div>
+                        <button disabled={pending || active} onClick={() => setDeleting(target)}>
+                          Delete
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}

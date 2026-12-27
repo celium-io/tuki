@@ -170,7 +170,7 @@ export const AttentionInbox = meta.story({
 export const EmptyInbox = meta.story({
   render: () => <AttentionList items={[]} />,
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("status")).toHaveTextContent("No threads need attention.");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Nothing needs your attention.");
     await expect(canvas.queryByRole("button")).toBeNull();
   },
 });
@@ -276,11 +276,24 @@ export const SnoozedAndSettled = meta.story({
 });
 
 export const NoCommands = meta.story({
+  beforeEach: () =>
+    useChats.setState({
+      threads: {
+        map: { ...thread, workspace: "/release/trails", draft: "Review later", noHistory: true },
+        unused: { ...thread, id: "unused", title: "New thread", noHistory: true },
+      },
+    }),
   render: () => <Palette actions={[]} close={close} />,
   play: async ({ userEvent }) => {
     const ui = within(document.body);
     await expect(await ui.findByText(thread.title)).toBeVisible();
-    await userEvent.type(ui.getByRole("combobox"), "missing{Enter}");
+    await expect(ui.getByRole("option")).toHaveTextContent("Draft");
+    await expect(ui.queryByText("New thread")).toBeNull();
+    const search = ui.getByRole("combobox");
+    await userEvent.type(search, "release");
+    await expect(await ui.findByRole("status")).toHaveTextContent("No matches");
+    await userEvent.clear(search);
+    await userEvent.type(search, "missing{Enter}");
     await expect(await ui.findByRole("status")).toHaveTextContent("No matches");
     await expect(ui.queryByRole("listbox")).toBeNull();
     await expect(ui.queryByRole("option")).toBeNull();
