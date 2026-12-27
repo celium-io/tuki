@@ -16,7 +16,8 @@ import {
   Square,
   Activity,
 } from "lucide-react";
-import { AttentionList, waitingThreads } from "../app/AttentionList";
+import { attentionItems } from "../model/attention";
+import { AttentionList } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
@@ -339,7 +340,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
   const action = (next: Screen) => () => setScreen(next);
   const inChat = screen === "chat";
-  const waiting = threads ? waitingThreads(threads) : [];
+  const waiting = threads ? attentionItems(threads).items : [];
   const visible =
     threads && !inbox
       ? Object.values(threads)

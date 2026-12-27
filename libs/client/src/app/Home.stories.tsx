@@ -141,7 +141,7 @@ export const TurnedOff = meta.story({
 export const NoProjects = meta.story({
   beforeEach: () => useChats.setState({ projects: [], threads: {}, selected: "" }),
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.getByText("No threads need attention.")).toBeVisible();
+    await expect(canvas.getByText("Nothing needs your attention.")).toBeVisible();
     await expect(canvas.getByText("No threads are running.")).toBeVisible();
     await expect(canvas.getByText(/Threads you finish/)).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Project" })).toHaveDisplayValue(
@@ -242,6 +242,38 @@ export const PromptRejected = meta.story({
 
 export const AnsweredElsewhere = meta.story({
   play: async ({ canvas, userEvent }) => {
+    const workflows: import("@tuki/protocol").Workflow[] = [
+      {
+        id: "survey",
+        root,
+        revision: "one",
+        enabled: true,
+        nextRunAt: null,
+        definition: {
+          name: "Field survey",
+          trigger: { type: "manual" },
+          steps: [{ id: "publish", run: { type: "approval", question: "Share the map?" } }],
+        },
+        runs: [
+          {
+            id: "first",
+            source: "Manual",
+            startedAt: Date.now(),
+            status: "waiting",
+            steps: [{ id: "publish", status: "waiting", tasks: [] }],
+          },
+        ],
+      },
+    ];
+    useChats.setState({ workflows });
+    const workflow = await canvas.findByRole("button", { name: /Field survey.*Workflow approval/ });
+    await expect(workflow).toHaveTextContent("trails");
+    workflow.addEventListener("click", () => useChats.setState({ workflows: [] }), {
+      capture: true,
+      once: true,
+    });
+    await userEvent.click(workflow);
+    await expect(useChats.getState().openWorkflow).toBeUndefined();
     const row = canvas.getByRole("button", { name: /Approve the river crossing/ });
     // The other viewer's answer reaches this one before React removes the row.
     row.addEventListener(
