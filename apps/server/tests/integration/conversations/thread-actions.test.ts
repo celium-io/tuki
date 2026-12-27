@@ -37,9 +37,19 @@ test("a ready subthread with a background job stays active when its parent moves
   });
   const { act } = thread(primary, child);
   async function reply(text: string, background: number) {
+    const start = primary.views.length;
     await act({ type: "submit", text });
     await t.waitFor(
       () => {
+        assert.ok(
+          primary.views
+            .slice(start)
+            .some((v) =>
+              v.entries?.changed.some(
+                ([, e]) => e.type === "agent" && e.text === `Received: ${text}`,
+              ),
+            ),
+        );
         const chat = latestChat(primary, child);
         assert.equal(chat?.status, "ready");
         assert.equal(chat.workState?.background.length ?? 0, background);
@@ -62,7 +72,29 @@ test("a ready subthread with a background job stays active when its parent moves
   await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
   await assert.rejects(act({ type: "deleteThread" }), /background work/);
   rmSync(log + ".background");
-  await reply("Finish", 0);
+  for (const kind of ["terminal", "tool"]) {
+    await thread(owner, parent).act({ type: "setArchived", archived: false });
+    const flag = log + "." + kind;
+    writeFileSync(flag, "");
+    await reply(`Run ${kind}`, 0);
+    const running = (await connect(child)).views[0];
+    assert.ok(
+      running.entries.changed.some(
+        ([, e]) =>
+          e.type === "work" && e.kind === kind && !e.cancellable && e.status === "in_progress",
+      ),
+    );
+    await thread(owner, parent).act({ type: "setArchived", archived: true });
+    const active = (await connect(child)).views[0].threads;
+    assert.ok(active[parent]?.archived);
+    assert.ok(
+      active[child] && !active[child].archived,
+      `Keep a running ${kind} without a stop button`,
+    );
+    await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
+    await reply(`Finish ${kind}`, 0);
+    rmSync(flag);
+  }
   await act({ type: "setArchived", archived: true });
   assert.ok((await connect()).views[0].threads[child]?.archived);
 });
