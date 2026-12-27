@@ -41,6 +41,8 @@ A rejected terminal resize or write leaves the shell running. Report the error a
 
 Keep feature workflows beside their screens and keep the socket focused on connection lifetime, pending commands and delivery. Shared timing controls belong to both automation screens. Import them from [timing](../../../libs/client/src/automation/timing/TimingFields.tsx) so opening the workflow editor does not load the scheduled tasks screen. Keep reviewed dialog targets stable and dismiss them when the viewer changes thread or agent.
 
+Group automation by schedule and workflow IDs within each sidebar section. Names can repeat and workflow history keeps only 20 runs. Test older threads with no matching template, two workflows with the same name and a gate while collapsed. In [the automation journey](../../../e2e/workflows/workflow-editor.spec.ts), select a model, change agents and check that the old choice clears. Verify the saved choice and the exact requests before the prompt in the [schedule tests](../../../apps/server/tests/integration/workflows/schedules.test.ts).
+
 ## Choose the regression check
 
 Disabling the focused button during a save can leave keyboard focus behind the dialog. Keep a focus target inside the dialog while its controls are disabled. In [Changed Plan](../../../libs/client/src/chat/PlanReview.stories.tsx), hold the save across a reorder, check focus and use Tab to reach the confirmation.

@@ -17,12 +17,14 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
 ]} />
 
 1. Choose **Workflows** under **New thread** in the left sidebar, then **New workflow** in the main area. Select a folder in a [named project](/guides/projects) under **Project** and give the workflow a name.
-2. In **review**, read both prompts. The starter uses Claude Code and Codex. [Connect both agents](/agents/setup) or choose an enabled agent for each review and the **summary** step.
+2. In **review**, read both prompts. The starter prefers your project’s default agent and adds a second enabled agent when available. With one enabled agent, both reviews run in separate conversations with that agent. [Connect an agent](/agents/setup) if you have none enabled.
 3. Check **I reviewed the steps and destination project** and choose **Save template**. Automatic triggers start paused.
 4. Choose **Run now**. Open the numbered conversations to read each reply or handle an agent's permission request.
 5. Return to **Workflows**. At **Needs approval**, choose **Approve** to send both reviews for a summary or **Reject** to stop.
 
 <GuideShot src="/images/workflow.png" width={1110} height={930} alt="A saved workflow waiting at Needs approval with Approve and Reject buttons." caption="In this saved example the approval step is called publish. Check the question before approving the next step." />
+
+Expand the workflow in the project sidebar to see each run by time, with numbered agent conversations under each step. **Needs approval** stays visible when the group is collapsed. Choose **Review approval** to return to Workflows.
 
 Agents can spend credits and change files in the same folder. Review shared templates before running them. Keep secrets out of prompts. Workspace tools and browser control start off.
 
@@ -36,7 +38,7 @@ Open a step to edit it. Use the arrows to change the order. Each step waits for 
 
 Open **summary** in the starter. Under **Include replies from**, select `review` if it isn't already checked. The agent receives the successful replies from that step in order. If none are available, the summary fails before the agent starts.
 
-The starter uses Claude Code for the summary. This example uses Codex and a shorter prompt.
+The starter uses the first reviewer for the summary. This example uses Codex and a shorter prompt.
 
 <GuideShot src="/images/workflow-editor.png" width={1102} height={1078} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
 

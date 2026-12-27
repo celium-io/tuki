@@ -3,6 +3,7 @@ import preview from "../../../.storybook/preview";
 // The app loads these styles before the page. Equal rules depend on the order.
 import "../../preferences/preferences.css";
 import { Schedules } from "./Schedules";
+import { useModelPreviews } from "../../chat/modelPreviews";
 import { useChats } from "../../chat/store";
 import { usePreferences } from "../../preferences/store";
 
@@ -136,6 +137,26 @@ export const ProjectDefaults = meta.story({
     const linked = "D:/projects/shop-docs";
     const tree = "D:/worktrees/shop-test";
     const { overrides } = usePreferences.getState();
+    const previous = useModelPreviews.getState();
+    const options = [
+      {
+        id: "model",
+        name: "Model",
+        value: "small",
+        boolean: false,
+        choices: [{ id: "small", name: "Small" }],
+      },
+    ];
+    useModelPreviews.setState({
+      data: {
+        workspace: linked,
+        providers: {
+          claude: { revision: null, options },
+          codex: { revision: "outdated", options },
+        },
+      },
+    });
+
     try {
       usePreferences.setState({ overrides: { [root]: "codex", [tree]: "claude" } });
       useChats.setState({
@@ -150,9 +171,12 @@ export const ProjectDefaults = meta.story({
       await userEvent.click(create);
       await expect(canvas.getByLabelText("Project")).toHaveValue(linked);
       await expect(canvas.getByLabelText("Agent")).toHaveValue("codex");
+      await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
       await userEvent.selectOptions(canvas.getByLabelText("Project"), tree);
+      await expect(canvas.queryByRole("option", { name: "Small" })).toBeNull();
       await expect(canvas.getByLabelText("Agent")).toHaveValue("claude");
     } finally {
+      useModelPreviews.setState(previous, true);
       usePreferences.setState({ overrides });
     }
   },
@@ -193,7 +217,7 @@ export const ActiveRun = meta.story({
     });
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Needs approval" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: /Needs approval/ })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Run now" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Pause" })).toBeEnabled();
   },

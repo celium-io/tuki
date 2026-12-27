@@ -87,6 +87,12 @@ impl Thread {
     }
 }
 
+pub(in crate::runtime) fn valid_model(spec: &ScheduleSpec) -> bool {
+    spec.model.as_ref().is_none_or(|id| {
+        !id.trim().is_empty() && id.chars().count() <= 128 && !id.chars().any(char::is_control)
+    })
+}
+
 impl Data {
     fn previous_run_active(&self, task: &ScheduledTask) -> bool {
         task.last_thread_id
@@ -106,6 +112,9 @@ impl Data {
             || spec.prompt.len() > 32_000
         {
             return Err("Enter a task name up to 120 characters and a prompt up to 32 KB.".into());
+        }
+        if !valid_model(spec) {
+            return Err("Choose a valid model.".into());
         }
         agent_tools::validate_provider(self, &spec.provider)
     }
@@ -160,6 +169,7 @@ impl Hub {
                 let mut task = data.current_task(&id, &revision, scope)?;
                 if session.is_some() {
                     spec.provider.clone_from(&task.spec.provider);
+                    spec.model.clone_from(&task.spec.model);
                 }
                 data.validate_schedule(&spec, scope)?;
                 if task.spec.root != spec.root {
@@ -208,14 +218,18 @@ impl Hub {
                         "scheduleId": task.id, "scheduleStatus": "running", "scheduleStartedAt": now
                     }),
                 )?;
+                let run_id = thread.id();
                 thread
                     .outbox_mut()
                     .queue
                     .push_back(crate::runtime::conversations::QueuedPrompt {
                         queued_at: Some(crate::runtime::now()),
-                        next_model: None,
+                        next_model: spec.model.as_ref().map(|id| tuki_protocol::NextModel {
+                            model: id.clone(),
+                            effort: None,
+                        }),
                         revision: None,
-                        id: uuid(),
+                        id: run_id,
                         prompt: Prompt {
                             text: spec.prompt.clone(),
                             images: vec![],

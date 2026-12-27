@@ -1,6 +1,7 @@
 import { type Page, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 for (const version of ["v1", "v2"]) {
@@ -125,3 +126,92 @@ for (const version of ["v1", "v2"]) {
     },
   );
 }
+
+test("automation history groups timestamped runs and highlights approvals", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open("capabilities.ts", { TUKI_TEST_WORKFLOW_ACP: "v2" });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Settings").click();
+  for (const name of ["Scheduled tasks", "Workflows"])
+    await page.getByRole("switch", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await button("Scheduled tasks").click();
+  await button("New task").click();
+  await expect
+    .soft(page.getByRole("combobox", { name: "Model", exact: true }))
+    .toHaveValue("", { timeout: 1500 });
+  await page.getByLabel("Task name").fill("Trail check");
+  await page.getByLabel("Prompt", { exact: true }).fill("Check links");
+  await button("Create task").click();
+  for (let i = 1; i <= 2; i++) {
+    await button("Run now").click();
+    if (i === 2) await expect(page.getByText("Earlier runs (1)")).toBeVisible();
+    await expect(page.locator(".schedule-state > button")).toContainText("completed", {
+      timeout: 15000,
+    });
+  }
+  await expect
+    .soft(page.locator(".schedule-state > button"))
+    .toContainText(/completed · .+[0-9]/, { timeout: 1500 });
+  const sidebar = page.locator(".sidebar");
+  const group = sidebar.getByRole("button", { name: /Trail check.*2 runs/ });
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await group.click();
+  await expect(sidebar.locator(".automation-run > time")).toHaveCount(2);
+  await button("Workflows").click();
+  await button("New workflow").click();
+  await page.getByLabel("Workflow name").fill("Trail review");
+  await page.getByRole("checkbox", { name: /reviewed the steps/ }).check();
+  await button("Save template").click();
+  await button("Run now").click();
+  await expect(button("Approve")).toBeVisible({ timeout: 30000 });
+  const flow = sidebar.getByRole("button", { name: /Trail review.*1 run/ });
+  await expect(flow).toContainText("Needs approval");
+  await button("Approve").click();
+  await expect(page.locator(".workflow-steps")).toContainText(/summary.*succeeded/s, {
+    timeout: 30000,
+  });
+  await flow.click();
+  const steps = sidebar
+    .locator(".automation-run .thread-name")
+    .filter({ hasText: /review|summary/ });
+  await expect(steps).toHaveCount(3);
+  await expect(steps.first()).toContainText("review");
+  await expect(steps.last()).toContainText("summary");
+  await steps.last().click();
+  await expect(page.locator(".center .message.agent").last()).toContainText("Summarize");
+});
+
+test("schedule model follows the selected agent and survives reopening", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Review notes");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Review notes", { exact: true })).toBeVisible();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Settings").click();
+  await page.getByRole("switch", { name: "Scheduled tasks" }).click();
+  await page.keyboard.press("Escape");
+  await button("Scheduled tasks").click();
+  await button("New task").click();
+  const model = page.getByRole("combobox", { name: "Model", exact: true }),
+    agent = page.getByRole("combobox", { name: "Agent", exact: true });
+  await model.selectOption("other");
+  await agent.selectOption("codex");
+  await expect(model).toHaveValue("");
+  await agent.selectOption("claude");
+  await model.selectOption("other");
+  await page.getByLabel("Task name").fill("Weekly check");
+  await page.getByLabel("Prompt", { exact: true }).fill("Read notes");
+  await button("Create task").click();
+  await button("Edit").click();
+  await expect(model).toHaveValue("other");
+  await button("Cancel").click();
+  await button("Run now").click();
+  await expect(page.locator(".schedule-state > button")).toContainText("completed");
+});

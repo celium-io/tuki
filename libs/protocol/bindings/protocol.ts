@@ -478,7 +478,7 @@ export type ResourceSource = "thread" | "created" | "agent";
  */
 export type RunningServer = { pid: number, port: number, remotePort: number | null, launcherPid: number | null, token: string, clientToken: string, serverVersion: string, protocolVersion: number, };
 
-export type ScheduleSpec = { name: string, root: string, provider: string, prompt: string, timing: Timing, };
+export type ScheduleSpec = { model?: string, name: string, root: string, provider: string, prompt: string, timing: Timing, };
 
 export type ScheduledTask = { id: string, revision: string, spec: ScheduleSpec, enabled: boolean, nextRunAt: number | null, lastRunAt: number | null, lastThreadId: string | null, };
 
