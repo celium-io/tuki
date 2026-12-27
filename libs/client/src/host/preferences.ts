@@ -64,6 +64,7 @@ export function createPreferences(
           overrides,
           defaultBrowserAccess,
           defaultWorkspaceTools,
+          agentMessages,
         } = schema.parse({});
         return set({
           theme,
@@ -83,6 +84,7 @@ export function createPreferences(
           overrides,
           defaultBrowserAccess,
           defaultWorkspaceTools,
+          agentMessages,
         });
       }
       void remote.request({ type: "resetPreferences" }).catch(onError);
