@@ -3,6 +3,9 @@ import type { Host } from "../host/host";
 
 // Sketches stay on this device. Nothing here may send one to the server.
 const prefix = "tuki.whiteboard.";
+// Whether a thread last showed its shared board, and edits that are not saved there yet.
+const sharedPrefix = "tuki.sharedBoard.";
+const prefixes = [prefix, sharedPrefix];
 const abandoned = 30 * 24 * 60 * 60 * 1000;
 // A direct phone connection learns its public pairing ID in the first view.
 // A linked host already carries the ID of the phone that opened it.
@@ -12,13 +15,18 @@ export function bindSketchPairing(host: Host, id?: string) {
 }
 // Cleanup enumerates a prefix. Keep the entire pairing and host before
 // the separator so a local sweep cannot treat a linked key as a thread.
-const scope = (host: Host) => {
+const scope = (host: Host, prefix: string) => {
   const pairing = host.pairing ?? phones.get(host);
   if (pairing === null) throw new Error("Sketch storage needs a paired device.");
   if (pairing) return prefix + JSON.stringify([pairing, host.id]) + ":";
   return host.id ? prefix + host.id + ":" : prefix;
 };
-const key = (host: Host, id: string) => scope(host) + id;
+const key = (host: Host, id: string) => scope(host, prefix) + id;
+/** A late save must not bring back the drawing of a deleted thread. */
+function threadExists(host: Host, id: string) {
+  const { threads, hiddenThreadIds } = host.chats.getState();
+  return !!threads[id] || !!hiddenThreadIds?.has(id);
+}
 
 export type Elements = readonly ExcalidrawElement[];
 /** `changed` means another window wrote a newer version. `failed` means the browser refused. */
@@ -59,9 +67,7 @@ export function openSketch(host: Host, id: string, report: (problem?: Problem) =
   }
   function flush() {
     clearTimeout(timer);
-    // A late save must not bring back the sketch of a deleted thread.
-    const { threads, hiddenThreadIds } = host.chats.getState();
-    if (!dirty || (!threads[id] && !hiddenThreadIds?.has(id))) return;
+    if (!dirty || !threadExists(host, id)) return;
     const problem = write();
     report(problem);
     return problem;
@@ -92,9 +98,98 @@ export function openSketch(host: Host, id: string, report: (problem?: Problem) =
   };
 }
 
+interface SharedRecord {
+  /** Reopen the shared board instead of the private sketch. */
+  open?: boolean;
+  /** `drawing` identifies the saved version that these edits started from. */
+  unsaved?: { drawing: string; elements: Elements };
+  /** Changes each time a window stores `unsaved`. */
+  version?: string;
+}
+
+/** What this device remembers about a thread's shared board. */
+export function sharedRecord(host: Host, id: string, report: (problem?: Problem) => void) {
+  const key = () => scope(host, sharedPrefix) + id;
+  function load(): SharedRecord {
+    try {
+      return JSON.parse(localStorage.getItem(key()) ?? "{}") ?? {};
+    } catch {
+      return {};
+    }
+  }
+  let record = load();
+  // The edits this window opened or stored last.
+  let known = record.version;
+  let changes: SharedRecord = {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function flush() {
+    clearTimeout(timer);
+    if (!threadExists(host, id)) return;
+    const stored = load();
+    // Another window can have settled or replaced the edits that this one still shows.
+    if (record.unsaved && stored.version !== known)
+      changes = { unsaved: record.unsaved, ...changes };
+    if (!Object.keys(changes).length) return;
+    try {
+      const name = key();
+      const { open, unsaved } = { ...stored, ...changes };
+      // Another window can have written either field. Its edits stay until it settles them.
+      const other = "unsaved" in changes && !!stored.unsaved && stored.version !== known;
+      const next: SharedRecord = { open, unsaved: other ? stored.unsaved : unsaved };
+      if (next.unsaved)
+        next.version = "unsaved" in changes && !other ? crypto.randomUUID() : stored.version;
+      // Writing what is stored already would wake every other window, and each would answer.
+      const written = other && !!open === !!stored.open;
+      if (!written) {
+        if (next.open || next.unsaved)
+          localStorage.setItem(name, JSON.stringify({ ...next, updated: Date.now() }));
+        else localStorage.removeItem(name);
+      }
+      if (other && unsaved) {
+        changes = { unsaved };
+        return report("changed");
+      }
+      if ("unsaved" in changes && !other) known = next.version;
+      changes = {};
+      report();
+    } catch {
+      report("failed");
+    }
+  }
+  function change(next: SharedRecord) {
+    record = { ...record, ...next };
+    changes = { ...changes, ...next };
+  }
+  return {
+    get open() {
+      return !!record.open;
+    },
+    get unsaved() {
+      return record.unsaved;
+    },
+    remember(open: boolean) {
+      if (!!record.open === open) return;
+      change({ open });
+      flush();
+    },
+    keep(unsaved: SharedRecord["unsaved"]) {
+      if (!unsaved && !record.unsaved) return;
+      change({ unsaved });
+      clearTimeout(timer);
+      if (unsaved) timer = setTimeout(flush, 300);
+      else flush();
+    },
+    flush,
+    /** Another window changed this device's storage. */
+    changed({ key }: Pick<StorageEvent, "key">) {
+      if (record.unsaved && key?.startsWith(sharedPrefix) && key.endsWith(id)) flush();
+    },
+  };
+}
+
 export function deleteSketch(host: Host, id: string) {
   try {
-    localStorage.removeItem(key(host, id));
+    for (const prefix of prefixes) localStorage.removeItem(scope(host, prefix) + id);
   } catch {
     // Storage cleanup must not interrupt a thread update.
   }
@@ -103,9 +198,10 @@ export function deleteSketch(host: Host, id: string) {
 /** Removes sketches whose thread was deleted while this device was away. */
 export function sweepSketches(host: Host, exists: (id: string) => boolean) {
   try {
-    const own = scope(host);
+    const owned = prefixes.map((prefix) => scope(host, prefix));
     for (const name of Object.keys(localStorage)) {
-      const id = name.startsWith(own) ? name.slice(own.length) : "";
+      const own = owned.find((own) => name.startsWith(own));
+      const id = own ? name.slice(own.length) : "";
       // A colon marks another host's sketch.
       if (!id || id.includes(":") || exists(id)) continue;
       // A host can restore a backup. Keep recent work in case the thread returns.
@@ -129,10 +225,12 @@ export function forgetSketches(host?: Host) {
   const pairing = host && phones.get(host);
   if (host && !pairing) return;
   if (host) phones.set(host, null);
-  const own = pairing ? prefix + "[" + JSON.stringify(pairing) + "," : prefix;
+  const owned = prefixes.map((prefix) =>
+    pairing ? prefix + "[" + JSON.stringify(pairing) + "," : prefix,
+  );
   try {
     for (const name of Object.keys(localStorage))
-      if (name.startsWith(own)) localStorage.removeItem(name);
+      if (owned.some((own) => name.startsWith(own))) localStorage.removeItem(name);
   } catch {
     // Forgetting a computer continues without browser storage.
   }

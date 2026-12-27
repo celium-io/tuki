@@ -122,6 +122,7 @@ function fixture(state: BoardView["state"]) {
     state,
     agent: "off",
     revision: "one",
+    drawing: "one",
     access: state === "shared" ? "view" : state === "owner" ? "edit" : "off",
     requests: [],
     ...(state === "shared" || state === "owner" ? { elements: sketch().elements } : {}),
@@ -144,7 +145,14 @@ function fixture(state: BoardView["state"]) {
 export const BoardAccess = meta.story({
   beforeEach() {
     fixture("owner").requests = [
-      { id: "request", host: "Studio", thread: "north", title: "Route planner", access: "off" },
+      {
+        id: "request",
+        host: "Studio",
+        thread: "north",
+        title: "Route planner",
+        access: "off",
+        requested: 1,
+      },
     ];
   },
   play: async ({ canvas, userEvent }) => {
@@ -226,23 +234,24 @@ export const WaitingForAccess = meta.story({
   },
 });
 function OfflinePanel() {
-  const board = useSharedBoard("demo");
+  const { server, ...state } = useSharedBoard("demo");
   return (
     <>
-      <button type="button" onClick={() => void board.run({ type: "read" })}>
+      <button type="button" onClick={() => void server.refresh()}>
         Check access
       </button>
-      {board.view && <Sharing board={board} local={[]} done={board.reset} />}
+      {state.status && <Sharing server={server} state={state} local={[]} done={noop} />}
     </>
   );
 }
 export const OwnerOffline = meta.story({
   render: () => <OfflinePanel />,
   beforeEach() {
-    fixture("unavailable").agent = "edit";
+    Object.assign(fixture("unavailable"), { agent: "edit", lost: "offline" });
   },
   play: async (context) => {
     await context.userEvent.click(context.canvas.getByRole("button", { name: "Check access" }));
+    await expect(await page().findByText(/The board owner is offline/)).toBeVisible();
     await expect(
       await page().findByRole("button", { name: "Turn off agent access" }),
     ).toBeEnabled();
@@ -263,18 +272,241 @@ export const ReadOnlyBoard = meta.story({
     await expect(board.queryByRole("button", { name: "Rectangle" })).toBeNull();
   },
 });
+async function openShared(context: Play, label?: string) {
+  const board = await openBoard(context, label);
+  await context.userEvent.click(await board.findByRole("button", { name: "Open shared board" }));
+  // The editor names the zoom level once the shared drawing has loaded.
+  await board.findByRole("button", { name: /^Reset zoom, / });
+  await expect(board.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  return board;
+}
+/** Moves every shape one step, as a person would with the arrow keys. */
+async function moveShapes({ userEvent }: Play) {
+  document.querySelector<HTMLElement>(".excalidraw")!.focus();
+  // The editor selects everything with Command+A on a Mac.
+  const key = /Mac/.test(navigator.platform) ? "Meta" : "Control";
+  await userEvent.keyboard(`{${key}>}a{/${key}}{ArrowRight}`);
+  // The hand tool clears the selection and its style panel.
+  await userEvent.keyboard("h");
+}
+async function editShared(context: Play, label?: string) {
+  const board = await openShared(context, label);
+  await moveShapes(context);
+  await waitFor(() => expect(board.getByRole("button", { name: "Save changes" })).toBeEnabled());
+  return board;
+}
+/** Changes what the server answers from now on. It refuses a save from an older version. */
+function answer(view: Partial<BoardView>, problem = "Whiteboard changed. Read it again.") {
+  const { board } = window.tuki;
+  window.tuki.board = fn(async (thread, action) => {
+    if (action.type === "save") throw new Error(problem);
+    return { ...(await board!(thread, { type: "read" })), ...view };
+  });
+}
 export const SaveConflict = meta.story({
   beforeEach() {
     fixture("owner");
   },
   play: async (context) => {
+    const board = await editShared(context);
+    answer({ revision: "two", drawing: "two", elements: sketch("Harbor map").elements });
+    await context.userEvent.click(board.getByRole("button", { name: "Save changes" }));
+    const alert = await board.findByRole("alert");
+    await expect(alert).toHaveTextContent("Someone else saved a newer version");
+    await expect(board.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await expect(board.getByRole("button", { name: "Keep in private sketch" })).toBeEnabled();
+    await expect(board.getByRole("button", { name: "Discard mine and open latest" })).toBeEnabled();
+  },
+});
+export const KeepPrivateCopy = meta.story({
+  beforeEach() {
+    save();
+    fixture("owner");
+  },
+  play: async (context) => {
+    const board = await editShared(context, "Whiteboard, sketch saved");
+    const { userEvent } = context;
+    answer({ revision: "two", drawing: "two", elements: sketch("Harbor map").elements });
+    await userEvent.click(board.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(await board.findByRole("button", { name: "Keep in private sketch" }));
+    await expect(await board.findByText("Private on this device.")).toBeVisible();
+    // Eight private shapes stay in place, with the shared copy beside them.
+    const { elements } = JSON.parse(localStorage.getItem(saved)!);
+    await expect(elements).toHaveLength(16);
+    await expect(elements.slice(0, 8)).toMatchObject(sketch().elements.map(({ id }) => ({ id })));
+    await expect(board.queryByRole("alert")).toBeNull();
+  },
+});
+export const SaveFailed = meta.story({
+  beforeEach() {
+    fixture("owner");
+  },
+  play: async (context) => {
+    const board = await editShared(context);
+    answer({}, "The connection closed.");
+    await context.userEvent.click(board.getByRole("button", { name: "Save changes" }));
+    const alert = await board.findByRole("alert");
+    await expect(alert).toHaveTextContent("Could not save. The connection closed.");
+    await expect(board.getByRole("button", { name: "Rectangle" })).toBeEnabled();
+    const calls = () =>
+      (window.tuki.board as ReturnType<typeof fn>).mock.calls.filter(
+        ([, action]) => (action as { type: string }).type === "save",
+      );
+    await expect(calls()).toHaveLength(1);
+    await context.userEvent.click(board.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    await expect(await board.findByRole("button", { name: "Try again" })).toBeEnabled();
+  },
+});
+export const SharedStorageFull = meta.story({
+  beforeEach() {
+    fixture("owner");
+    const write = spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+    return () => write.mockRestore();
+  },
+  play: async (context) => {
+    const board = await editShared(context);
+    await expect(await board.findByRole("alert")).toHaveTextContent(
+      "Save your changes before you close this board",
+    );
+    await expect(board.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  },
+});
+/** Stores edits as another window of this device would. */
+const storeEdits = () =>
+  localStorage.setItem(
+    "tuki.sharedBoard.demo",
+    JSON.stringify({
+      open: true,
+      unsaved: { drawing: "one", elements: sketch("Harbor map").elements },
+      version: "other",
+      updated: 1,
+    }),
+  );
+export const UnsavedWhileOffline = meta.story({
+  beforeEach() {
+    fixture("unavailable").lost = "offline";
+    storeEdits();
+  },
+  play: async (context) => {
+    // The board reopens with the edits, although nobody can read the owner's drawing.
     const board = await openBoard(context);
-    await context.userEvent.click(board.getByRole("button", { name: "Share" }));
-    await context.userEvent.click(await page().findByRole("button", { name: "Done" }));
-    await context.userEvent.click(await board.findByRole("button", { name: "Clear" }));
-    await context.userEvent.click(await board.findByRole("button", { name: "Save changes" }));
-    await expect(await board.findByRole("alert")).toHaveTextContent("Whiteboard changed");
-    await expect(board.getByRole("button", { name: "Discard edits and reload" })).toBeEnabled();
+    await expect(await board.findByRole("alert")).toHaveTextContent(
+      "The board owner is offline. Tuki keeps trying to reconnect. Your changes are only on this device.",
+    );
+    await expect(board.getByRole("button", { name: "Copy my changes" })).toBeEnabled();
+    await expect(board.getByRole("button", { name: "Keep in private sketch" })).toBeEnabled();
+    await expect(board.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  },
+});
+export const OtherWindowUnsaved = meta.story({
+  beforeEach() {
+    fixture("owner");
+  },
+  play: async (context) => {
+    const board = await openShared(context);
+    storeEdits();
+    await moveShapes(context);
+    await expect(await board.findByRole("alert")).toHaveTextContent(
+      "Another window has unsaved changes on this board",
+    );
+    await expect(board.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    await expect(localStorage.getItem("tuki.sharedBoard.demo")).toContain("Harbor map");
+  },
+});
+export const UnsupportedShape = meta.story({
+  beforeEach() {
+    const view = fixture("owner");
+    view.elements = sketch().elements.map((shape) =>
+      shape.id === "route" ? { ...shape, link: "https://example.org" } : shape,
+    );
+  },
+  play: async (context) => {
+    const board = await editShared(context);
+    await context.userEvent.click(board.getByRole("button", { name: "Save changes" }));
+    await expect(await board.findByRole("alert")).toHaveTextContent(
+      /The rectangle at 29\d, 0 has a link/,
+    );
+    await expect(board.getByRole("button", { name: "Show shape" })).toBeEnabled();
+    await expect(window.tuki.board).not.toHaveBeenCalledWith(
+      "demo",
+      expect.objectContaining({ type: "save" }),
+    );
+    await expect(board.getByRole("button", { name: "Remove what can’t be shared" })).toBeEnabled();
+  },
+});
+export const OwnerAway = meta.story({
+  beforeEach() {
+    Object.assign(fixture("shared"), { access: "edit" });
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await context.userEvent.click(await board.findByRole("button", { name: "Open shared board" }));
+    await waitFor(() => expect(board.getByRole("button", { name: "Rectangle" })).toBeVisible());
+    answer({ state: "unavailable", access: "off", lost: "offline", elements: undefined });
+    await expect(
+      await board.findByText("Owner offline · View only", {}, { timeout: 8000 }),
+    ).toBeVisible();
+    // The last saved drawing stays, without tools that could not save.
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled();
+    await expect(board.queryByRole("button", { name: "Rectangle" })).toBeNull();
+  },
+});
+export const AccessEnded = meta.story({
+  beforeEach() {
+    save();
+    fixture("unavailable").lost = "ended";
+  },
+  play: async (context) => {
+    const board = await openBoard(context, "Whiteboard, sketch saved");
+    await context.userEvent.click(await board.findByRole("button", { name: "Open shared board" }));
+    await expect(await board.findByRole("alert")).toHaveTextContent("no longer has access");
+    await expect(board.getByRole("button", { name: "Attach to message" })).toBeDisabled();
+    await context.userEvent.click(board.getByRole("button", { name: "Private sketch" }));
+    await waitFor(() =>
+      expect(board.getByRole("button", { name: "Attach to message" })).toBeEnabled(),
+    );
+    await expect(board.getByRole("button", { name: "Open shared board" })).toBeEnabled();
+  },
+});
+export const AccessApproved = meta.story({
+  beforeEach() {
+    fixture("pending");
+  },
+  play: async (context) => {
+    const board = await openBoard(context);
+    await expect(await board.findByText(/Waiting for access/)).toBeVisible();
+    fixture("shared");
+    await expect(await board.findByText(/Access approved/, {}, { timeout: 8000 })).toBeVisible();
+    await expect(board.getByRole("button", { name: "Open shared board" })).toBeEnabled();
+  },
+});
+export const StopSharing = meta.story({
+  beforeEach() {
+    fixture("owner").requests = [
+      {
+        id: "request",
+        host: "Studio",
+        thread: "north",
+        title: "Route planner",
+        access: "edit",
+        requested: 1,
+      },
+    ];
+  },
+  play: async (context) => {
+    const { userEvent } = context;
+    const board = await openShared(context);
+    await userEvent.click(board.getByRole("button", { name: "Access" }));
+    await userEvent.click(await page().findByRole("button", { name: "Stop sharing…" }));
+    await expect(page().getByText(/Every linked thread and the agent/)).toBeVisible();
+    await expect(window.tuki.board).not.toHaveBeenCalledWith("demo", { type: "stopSharing" });
+    answer({ requests: [] });
+    await userEvent.click(page().getByRole("button", { name: "Stop sharing" }));
+    await expect(window.tuki.board).toHaveBeenCalledWith("demo", { type: "stopSharing" });
+    await waitFor(() => expect(page().queryByLabelText("Access for Route planner")).toBeNull());
   },
 });
 

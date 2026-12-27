@@ -35,7 +35,10 @@ pub(super) async fn call(hub: &Hub, c: &Caller, args: Value) -> Result<Value> {
         _ => (),
     }
     c.check_write(&*hub.data.lock().await)?;
-    if args["revision"] != view.revision {
+    if !args["revision"]
+        .as_str()
+        .is_some_and(|known| crate::runtime::boards::same_drawing(known, &view.revision))
+    {
         return Err(crate::runtime::boards::STALE.into());
     }
     let adding = action == "add";

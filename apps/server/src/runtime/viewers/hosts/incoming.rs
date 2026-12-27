@@ -84,36 +84,38 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
             if id != hosts.id {
                 return close(&mut ws, 4401, "Invalid host").await;
             }
-            let Ok(Some(grant)) = hosts.registry.login(secret).await else {
+            // Failing to check access says nothing about it.
+            let Ok(grant) = hosts.registry.login(secret).await else {
+                return;
+            };
+            // The guest sends both messages at once. Closing with one of them unread
+            // resets the connection, and the guest would take ended access for an outage.
+            let Ok(Some(Ok(Message::Text(body)))) =
+                timeout(Duration::from_secs(10), ws.recv()).await
+            else {
+                return;
+            };
+            let Some(grant) = grant else {
                 return close(&mut ws, 4401, "Unauthorized").await;
             };
             let result = async {
-                if !grant.control || *grant.revoked.borrow() {
-                    return None;
+                if !grant.control || *grant.revoked.borrow() || body.len() > 3 << 20 {
+                    return Some(HostReply::BoardDenied);
                 }
-                let Ok(Some(Ok(Message::Text(body)))) =
-                    timeout(Duration::from_secs(10), ws.recv()).await
-                else {
-                    return None;
+                let Ok(peer) = serde_json::from_str(&body) else {
+                    return Some(HostReply::BoardDenied);
                 };
-                if body.len() > 3 << 20 || *grant.revoked.borrow() {
-                    return None;
-                }
-                let peer = serde_json::from_str(&body).ok()?;
-                let host = hosts
-                    .registry
-                    .grants()
-                    .await
-                    .ok()?
-                    .into_iter()
-                    .find(|g| g.id == grant.id)?
-                    .name;
-                let response = hub.peer_board(&grant.id, host, peer, &grant.revoked).await;
-                if *grant.revoked.borrow() {
-                    return None;
-                }
+                let grants = hosts.registry.grants().await.ok()?;
+                let Some(host) = grants.into_iter().find(|g| g.id == grant.id) else {
+                    return Some(HostReply::BoardDenied);
+                };
+                let response = hub
+                    .peer_board(&grant.id, host.name, peer, &grant.revoked)
+                    .await;
                 Some(match response {
+                    _ if *grant.revoked.borrow() => HostReply::BoardDenied,
                     Ok(view) => HostReply::Board { view },
+                    Err(e) if e.is::<crate::runtime::boards::Lost>() => return None,
                     Err(e) if e.to_string() == crate::runtime::boards::STALE => {
                         HostReply::BoardStale
                     }
@@ -122,7 +124,9 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
             }
             .await;
             let _ = hosts.registry.leave(grant).await;
-            result.unwrap_or(HostReply::BoardDenied)
+            // Without an answer the guest keeps its drawing and tries again.
+            let Some(reply) = result else { return };
+            reply
         }
         Ok(HostRequest::Control {
             id,
@@ -168,7 +172,12 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
             }
         }
         Ok(HostRequest::Unlink { secret }) => match hosts.registry.forget(secret).await {
-            Ok(()) => HostReply::Unlinked,
+            Ok(ended) => {
+                if ended.is_some() {
+                    hub.end_board_links(ended.as_deref()).await;
+                }
+                HostReply::Unlinked
+            }
             Err(_) => return,
         },
         Ok(HostRequest::List { secret }) => {

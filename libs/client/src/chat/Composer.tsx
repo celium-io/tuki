@@ -335,12 +335,18 @@ export function Composer({
   const [account, setAccount] = useState(false);
   const [tools, setTools] = useState<{ id: string; hash?: string; panel?: PromptPanel }>();
   const open = tools?.id === id;
-  const [board, setBoard] = useState<string>();
+  const [board, setBoard] = useState<{ id: string; access?: boolean }>();
+  const requestedBoard = useChats((s) => s.openBoard === id);
+  useEffect(() => {
+    if (!requestedBoard) return;
+    host.chats.setState({ openBoard: undefined });
+    setBoard({ id, access: true });
+  }, [host, id, requestedBoard]);
   const attachMenu = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setTools((previous) => (previous?.id === id ? previous : undefined));
     setSharing(undefined);
-    setBoard((previous) => (previous === id ? previous : undefined));
+    setBoard((previous) => (previous?.id === id ? previous : undefined));
     if (secondary) return;
     function reviewLink() {
       const hash = location.hash;
@@ -741,7 +747,7 @@ export function Composer({
                     <ImagePlus />
                     Attach images, audio or documents
                   </Menu.Item>
-                  <WhiteboardItem id={id} open={() => setBoard(id)} />
+                  <WhiteboardItem id={id} open={() => setBoard({ id })} />
                   {capabilities.shareAttachments && !!images.length && !sharing && (
                     <Menu.Item
                       disabled={!canShare || !!reading.length}
@@ -854,10 +860,11 @@ export function Composer({
           </div>
         </div>
       </div>
-      {board === id && (
+      {board?.id === id && (
         <Whiteboard
           key={id}
           thread={thread}
+          access={board.access}
           attach={attach}
           close={() => setBoard(undefined)}
           returnFocus={() => attachMenu.current?.focus()}

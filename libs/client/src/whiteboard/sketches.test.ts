@@ -15,8 +15,15 @@ registerHooks({
     ),
 });
 const { createHost } = await import("../host/host.ts");
-const { bindSketchPairing, deleteSketch, forgetSketches, hasSketch, openSketch, sweepSketches } =
-  await import("./sketches.ts");
+const {
+  bindSketchPairing,
+  deleteSketch,
+  forgetSketches,
+  hasSketch,
+  openSketch,
+  sharedRecord,
+  sweepSketches,
+} = await import("./sketches.ts");
 
 const day = 24 * 60 * 60 * 1000;
 const shapes = (...ids: string[]) => ids.map((id) => ({ id })) as unknown as Elements;
@@ -239,6 +246,68 @@ test("forgetting a locked phone clears every sketch and nothing else", () => {
   storage["tuki.recentIcons"] = "[]";
   forgetSketches();
   assert.deepEqual(Object.keys(storage), ["tuki.recentIcons"]);
+});
+
+test("unsaved shared edits return on this device and leave with their thread", () => {
+  const names = () =>
+    Object.keys(storage)
+      .filter((name) => name.startsWith("tuki.sharedBoard."))
+      .sort();
+  const edited = (host: Host, id: string) => {
+    const record = sharedRecord(host, id, () => {});
+    record.remember(true);
+    record.keep({ drawing: "first", elements: shapes("box") });
+    record.flush();
+    return record;
+  };
+  edited(here, "map");
+  const again = sharedRecord(here, "map", () => {});
+  assert.equal(again.open, true);
+  assert.deepEqual(again.unsaved, { drawing: "first", elements: shapes("box") });
+  assert.equal(sharedRecord(orchard, "map", () => {}).open, false);
+  // Saving clears the edits. The thread still reopens its shared board.
+  again.keep(undefined);
+  assert.equal(sharedRecord(here, "map", () => {}).unsaved, undefined);
+  assert.equal(sharedRecord(here, "map", () => {}).open, true);
+  again.remember(false);
+  assert.deepEqual(names(), []);
+
+  const late = edited(here, "map");
+  edited(orchard, "map");
+  deleteSketch(here, "map");
+  assert.deepEqual(names(), ["tuki.sharedBoard.orchard:map"]);
+  late.keep({ drawing: "first", elements: shapes("late") });
+  here.chats.setState({ threads: {} });
+  late.flush();
+  assert.deepEqual(names(), ["tuki.sharedBoard.orchard:map"], "a deleted thread stays gone");
+  mock.timers.tick(31 * day);
+  sweepSketches(here, () => false);
+  assert.deepEqual(names(), ["tuki.sharedBoard.orchard:map"], "another host keeps its edits");
+  sweepSketches(orchard, () => false);
+  assert.deepEqual(names(), []);
+
+  const phone = createHost("", () => ({}) as never);
+  phone.chats.setState({ threads: orchard.chats.getState().threads });
+  bindSketchPairing(phone, "first");
+  edited(phone, "map");
+  edited(orchard, "map");
+  forgetSketches(phone);
+  assert.deepEqual(names(), ["tuki.sharedBoard.orchard:map"], "revocation clears one pairing");
+  forgetSketches();
+  assert.deepEqual(names(), []);
+});
+
+test("a full store reports unsaved shared edits and keeps them for the next attempt", () => {
+  const reports: (Problem | undefined)[] = [];
+  const record = sharedRecord(here, "map", (problem) => reports.push(problem));
+  full = true;
+  record.keep({ drawing: "first", elements: shapes("box") });
+  mock.timers.tick(300);
+  assert.deepEqual(reports, ["failed"]);
+  full = false;
+  record.flush();
+  assert.deepEqual(reports, ["failed", undefined]);
+  assert.deepEqual(sharedRecord(here, "map", () => {}).unsaved?.elements, shapes("box"));
 });
 
 test("blocked storage opens an empty board and never interrupts a thread update", () => {

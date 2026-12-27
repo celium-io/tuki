@@ -31,6 +31,8 @@ If your agent rejects a format, paste the relevant text or describe the image.
 
 Choose **Attach → Whiteboard** to draw boxes, arrows and labels. Each thread has its own sketch. If you choose **Clear** by mistake, press **Ctrl+Z** (**Cmd+Z** on macOS) before closing the board.
 
+Copy and paste shapes and text with the usual shortcuts, within a board or between two boards. The whiteboard leaves out links and frames. Attach pictures and tables to the message instead.
+
 <GuideShot src="/images/whiteboard.png" width={1624} height={1144} alt="A whiteboard with three labelled boxes joined by arrows, beside the drawing tools and below the Share and Attach to message buttons." />
 
 Choose **Attach to message** to add a picture of the sketch to your draft. Tuki never sends it for you. Check the message, then press **Send**.
@@ -61,18 +63,38 @@ Start in a saved thread on the desktop app. Choose **Attach → Whiteboard → S
 To work on the same board from another server, keep the original server online.
 
 1. On the receiving computer, use a [control link](/desktop-and-web#list-projects-from-another-computer) to the original server. Only do this with a computer you trust. Control links also allow prompts and approvals.
-2. Open the receiving thread on its own desktop app. Choose **Attach → Whiteboard → Share**, select the original server and thread, then choose **Request access**. The owner sees the requesting server and thread name.
-3. On the original board, open **Access**. Check the requesting server and thread. Choose **Can view** or **Can edit**. Repeat for each thread you want to include. Choose **Off** to revoke access.
+2. Open the receiving thread on its own desktop app. Choose **Attach → Whiteboard → Share**, select the original server and thread, then choose **Request access**. The owner sees the requesting server and thread name. The board tells you when access is approved. Choose **Open shared board**.
+3. On the original computer, choose the **Whiteboard request** in [**Inbox**](/guides/threads#review-requests-across-projects), or open the board and choose **Access**. Check the requesting server and thread. Choose **Can view** or **Can edit**. Repeat for each thread you want to include. Choose **Off** to revoke access.
 
-<GuideShot src="/images/whiteboard-access.png" width={920} height={464} alt="Route planner on Studio can edit the board. Agent in this thread is off." />
+<GuideShot src="/images/whiteboard-access.png" width={920} height={548} alt="Route planner on Studio can edit the board. Agent in this thread is off. Stop sharing is below." />
 
 To let an agent work on the board, enable [workspace tools](/agents/tools) and set **Agent in this thread** separately on each computer. The agent can read and export the drawing with **Can view**, or change shapes with **Can edit**. Treat drawing text as information you are sharing with the agent and its provider.
 
-Choose **Save changes** to update the shared board. Other viewers see saved edits when their board refreshes. If another editor saved first, attach a picture to keep your version before discarding your edits and reloading. Nothing sends automatically.
+Choose **Save changes** to update the shared board. Open boards pick up saved edits within a few seconds and keep your zoom and undo history. Nothing sends automatically.
 
 A shared board can hold up to 2,000 elements and 2 MiB of drawing data. If your sketch is too large, simplify it or attach a PNG instead. Up to 64 linked threads can have access or a pending request at once.
 
-To reopen the shared copy, choose **Whiteboard → Share → Done**. **Private sketch** returns to the original on this device. **Leave board** disconnects the receiving thread, even when the owner is offline. Rejoining requires approval again.
+**Whiteboard** reopens the board you used last in that thread. Switch with **Private sketch** and **Open shared board**.
+
+To end access for everyone, choose **Access → Stop sharing…** on the original computer. The drawing stays with its thread. Archiving that thread pauses access until you restore it. Deleting it deletes the board. **Leave board** disconnects one receiving thread, even when the owner is offline. Rejoining requires approval again.
+
+### Keep unsaved changes
+
+Your unsaved changes stay on this device until you save or discard them, even if you open another thread or restart Tuki. If a save fails, choose **Try again**. Tuki checks the owner’s drawing first and never replaces a newer one.
+
+<GuideShot src="/images/whiteboard-conflict.png" width={1620} height={296} alt="A notice says that someone else saved a newer version. The buttons copy the changes, keep them in the private sketch or discard them and open the latest version." />
+
+<details>
+<summary>If a shared board can’t be saved or opened</summary>
+
+- **Someone else saved a newer version.** Choose **Keep in private sketch** to add your version beside your private sketch, or **Copy my changes** to paste only your shapes. Then open the latest version and add them again. Tuki does not merge two drawings for you.
+- **A shape cannot be shared.** Choose **Show shape** to find it. Change or delete it, or choose **Remove what can’t be shared**.
+- **The board owner is offline.** The last saved drawing stays visible while the board is open. Unsaved changes return even after you reopen it. Tuki reconnects on its own, and you can save when the owner is back.
+- **This thread no longer has access.** The owner turned access off, archived or deleted the thread, or stopped sharing. Keep or copy any unsaved changes first. Then choose **Access → Leave board** and request access again.
+- **Another window has unsaved changes on this board.** This device stores the edits from one window at a time. Save yours before you close the board.
+- **Your browser’s storage is full or blocked.** Save before you close the board or open another thread, or your last changes are lost.
+
+</details>
 
 ## Share files with another thread
 

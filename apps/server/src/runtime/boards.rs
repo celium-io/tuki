@@ -1,16 +1,77 @@
 //! The owning thread stores one scene. A joining thread stores only its address
 //! and its own agent permission. Drawings never enter session or list snapshots.
-use super::{Arc, Hub, ReadBoard, Result, Value, WriteBoard, agent_tools::Caller, uuid};
+use super::{
+    Arc, Hub, ReadBoard, Result, SharedBoards, Value, WriteBoard, agent_tools::Caller, now, uuid,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use tuki_protocol::{
-    BoardAccess as Access, BoardAction as Action, BoardPeer, BoardPeerAction as Peer, BoardRequest,
-    BoardState as State, BoardView,
+    BoardAccess as Access, BoardAction as Action, BoardLoss as Loss, BoardPeer,
+    BoardPeerAction as Peer, BoardRequest, BoardState as State, BoardView, PendingBoard,
 };
 
 pub(super) const STALE: &str = "Whiteboard changed. Read it again before editing.";
 pub(super) const DENIED: &str = "Whiteboard access ended or unavailable.";
 const EDIT: &str = "This thread cannot edit this whiteboard.";
+const LINKED: usize = 64;
+const SHAPES: usize = 2000;
+const BYTES: usize = 2 * 1024 * 1024;
+const TEXT: usize = 32768;
+/// Permission changes and saves can interleave. Read the board again before giving up.
+const ATTEMPTS: usize = 8;
+
+/// The joined board cannot be opened. Other errors leave the board available.
+#[derive(Debug)]
+pub(super) struct Lost(pub Loss, pub &'static str);
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+impl std::error::Error for Lost {}
+/// The owner's own storage failed. That says nothing about access.
+const UNREADABLE: Lost = Lost(Loss::Offline, "The board owner cannot read this board.");
+
+/// Unanswered requests by owning thread, with the permission counter they belong to.
+type Requests = BTreeMap<String, (u64, Vec<BoardRequest>)>;
+#[derive(Default)]
+pub(super) struct BoardRequests(std::sync::Mutex<Requests>);
+impl BoardRequests {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Requests> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+// A version reads "<drawing>.<permission changes>". Boards saved by earlier
+// versions have no counter. A linked computer returns the whole version unread.
+fn drawing(version: &str) -> &str {
+    version.split_once('.').map_or(version, |(id, _)| id)
+}
+fn permissions(version: &str) -> u64 {
+    version
+        .split_once('.')
+        .and_then(|(_, count)| count.parse().ok())
+        .unwrap_or(0)
+}
+fn redrawn(version: &str) -> String {
+    format!("{}.{}", uuid(), permissions(version))
+}
+fn regranted(version: &str) -> String {
+    format!("{}.{}", drawing(version), permissions(version) + 1)
+}
+/// A joined board prefixes the owner's revision with its own.
+fn drawing_key(revision: &str) -> String {
+    revision
+        .split(':')
+        .map(drawing)
+        .collect::<Vec<_>>()
+        .join(":")
+}
+pub(super) fn same_drawing(a: &str, b: &str) -> bool {
+    drawing_key(a) == drawing_key(b)
+}
 
 #[derive(Serialize, Deserialize)]
 struct Board {
@@ -40,9 +101,11 @@ fn empty() -> BoardView {
     BoardView {
         state: State::Private,
         revision: String::new(),
+        drawing: String::new(),
         access: Access::Off,
         agent: Access::Off,
         requests: vec![],
+        lost: None,
         elements: None,
     }
 }
@@ -137,44 +200,86 @@ fn fields(e: &Value) -> bool {
     })
 }
 
-pub(super) fn validate(elements: &[Value]) -> Result<()> {
-    let mut ids = HashSet::new();
-    let valid = elements.len() <= 2000
-        && serde_json::to_vec(elements)?.len() <= 2 * 1024 * 1024
-        && elements.iter().all(|e| {
-            fields(e)
-                && matches!(
-                    e["type"].as_str(),
-                    Some(
-                        "rectangle"
-                            | "ellipse"
-                            | "diamond"
-                            | "line"
-                            | "arrow"
-                            | "freedraw"
-                            | "text"
-                    )
-                )
-                && e["id"]
-                    .as_str()
-                    .is_some_and(|s| !s.is_empty() && s.len() <= 128 && ids.insert(s))
-                && ["x", "y", "width", "height"]
-                    .iter()
-                    .all(|k| e[k].as_f64().is_some_and(|n| n.abs() <= 1_000_000.))
-                && e["isDeleted"] != true
-                && (e["type"] != "text" || e["text"].is_string())
-                && (!matches!(e["type"].as_str(), Some("arrow" | "line" | "freedraw"))
-                    || e["points"].is_array())
-                && (e["type"] != "freedraw" || e["pressures"].is_array())
-        });
-    if !valid
-        || elements.iter().any(|e| {
-            let mut safe = e.clone();
-            super::agent_tools::secrets::redact(&mut safe);
-            safe != *e
-        })
+/// What stops a shape from being shared, in words for the person who drew it.
+fn flaw(e: &Value) -> Option<&'static str> {
+    if !matches!(
+        e["type"].as_str(),
+        Some("rectangle" | "ellipse" | "diamond" | "line" | "arrow" | "freedraw" | "text")
+    ) {
+        return Some("cannot be shared. Shared boards hold shapes and text. Remove it to save.");
+    }
+    if !e["link"].is_null() {
+        return Some("has a link. Shared boards cannot hold links. Remove the link to save.");
+    }
+    if !e["frameId"].is_null() {
+        return Some("belongs to a frame. Shared boards cannot hold frames. Remove it to save.");
+    }
+    if ["text", "originalText"]
+        .iter()
+        .any(|k| e[k].as_str().is_some_and(|s| s.len() > TEXT))
     {
-        return Err("Invalid or oversized whiteboard.".into());
+        return Some("is too long. Split it into shorter texts to save.");
+    }
+    let complete = ["x", "y", "width", "height"]
+        .iter()
+        .all(|k| e[k].is_number())
+        && e["id"].is_string()
+        && e["isDeleted"] != true
+        && (e["type"] != "text" || e["text"].is_string())
+        && (!matches!(e["type"].as_str(), Some("arrow" | "line" | "freedraw"))
+            || e["points"].is_array())
+        && (e["type"] != "freedraw" || e["pressures"].is_array());
+    (!complete || !fields(e)).then_some("has invalid or oversized data. Draw it again to save.")
+}
+
+fn describe(e: &Value) -> String {
+    let kind = match e["type"].as_str() {
+        Some("freedraw") => "pencil stroke",
+        Some("magicframe") => "frame",
+        Some(
+            kind @ ("rectangle" | "ellipse" | "diamond" | "line" | "arrow" | "text" | "frame"
+            | "image"),
+        ) => kind,
+        _ => "item",
+    };
+    if let Some(text) = e["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+        let start: String = text.chars().take(40).collect();
+        return format!("The text “{start}”");
+    }
+    match (e["x"].as_f64(), e["y"].as_f64()) {
+        (Some(x), Some(y)) => format!("The {kind} at {x:.0}, {y:.0}"),
+        _ => format!("The {kind}"),
+    }
+}
+
+pub(super) fn validate(elements: &[Value]) -> Result<()> {
+    if elements.len() > SHAPES {
+        return Err(format!(
+            "This drawing has {} shapes. A shared board can hold up to {SHAPES}. Remove some to save.",
+            elements.len()
+        )
+        .into());
+    }
+    if serde_json::to_vec(elements)?.len() > BYTES {
+        return Err(
+            "This drawing is larger than 2 MiB. Remove some shapes or pencil strokes to save."
+                .into(),
+        );
+    }
+    let mut ids = HashSet::new();
+    for e in elements {
+        let mut safe = e.clone();
+        super::agent_tools::secrets::redact(&mut safe);
+        if safe != *e {
+            // Never repeat the text in an error.
+            return Err("A shape holds what looks like a secret. Remove it to save.".into());
+        }
+        if let Some(problem) = flaw(e) {
+            return Err(format!("{} {problem}", describe(e)).into());
+        }
+        if !e["id"].as_str().is_some_and(|id| ids.insert(id)) {
+            return Err("Two shapes have the same ID. Draw one of them again to save.".into());
+        }
     }
     Ok(())
 }
@@ -187,18 +292,149 @@ impl Board {
             content,
         }
     }
+
     fn local(&self, known: Option<&str>) -> Result<BoardView> {
         let Content::Local { elements, grants } = &self.content else {
             return Err(DENIED.into());
         };
+        let current = drawing(&self.version);
         Ok(BoardView {
             state: State::Owner,
             revision: self.version.clone(),
+            drawing: current.to_owned(),
             access: Access::Edit,
             agent: self.agent,
             requests: grants.iter().map(|g| g.request.clone()).collect(),
-            elements: (known != Some(&self.version)).then(|| elements.clone()),
+            lost: None,
+            elements: (known.map(drawing) != Some(current)).then(|| elements.clone()),
         })
+    }
+
+    fn joined(&self, mut view: BoardView) -> BoardView {
+        view.revision = format!("{}:{}", self.version, view.revision);
+        view.drawing = drawing_key(&view.revision);
+        view.agent = self.agent;
+        view
+    }
+
+    /// Apply one owner action. The permission counter guards a review and the
+    /// drawing guards a save, so neither can refuse the other.
+    fn change(&mut self, action: &Action) -> Result<()> {
+        let Content::Local { elements, grants } = &mut self.content else {
+            return Err(DENIED.into());
+        };
+        let current = permissions(&self.version);
+        // Ending access never waits for another review.
+        let reviewed = |revision: &str, access: Access| {
+            if access != Access::Off && permissions(revision) != current {
+                return Err(STALE);
+            }
+            Ok(())
+        };
+        match action {
+            Action::Grant {
+                id,
+                revision,
+                access,
+            } => {
+                let index = grants
+                    .iter()
+                    .position(|g| g.request.id == *id)
+                    .ok_or(DENIED)?;
+                reviewed(revision, *access)?;
+                if *access == Access::Off {
+                    grants.remove(index);
+                } else {
+                    grants[index].request.access = *access;
+                }
+            }
+            Action::Agent { revision, access } => {
+                reviewed(revision, *access)?;
+                self.agent = *access;
+            }
+            Action::StopSharing => {
+                grants.clear();
+                self.agent = Access::Off;
+            }
+            Action::Save {
+                revision,
+                elements: next,
+            } => {
+                if drawing(revision) != drawing(&self.version) {
+                    return Err(STALE.into());
+                }
+                validate(next)?;
+                elements.clone_from(next);
+                self.version = redrawn(&self.version);
+                return Ok(());
+            }
+            _ => return Err(STALE.into()),
+        }
+        self.version = regranted(&self.version);
+        Ok(())
+    }
+
+    /// Answer one linked thread. A changed version means the board must be stored.
+    fn answer(&mut self, link: &str, host: &str, peer: &BoardPeer) -> Result<Access> {
+        let Content::Local { elements, grants } = &mut self.content else {
+            return Err(DENIED.into());
+        };
+        let own = grants.iter().position(|g| {
+            g.link == link && g.request.thread == peer.thread && g.request.id == peer.id
+        });
+        match &peer.action {
+            Peer::Request { title } => {
+                if title.len() > 512
+                    || peer.thread.is_empty()
+                    || peer.thread.len() > 128
+                    || uuid::Uuid::parse_str(&peer.id).is_err()
+                    || grants.iter().any(|g| g.request.id == peer.id)
+                {
+                    return Err(DENIED.into());
+                }
+                // A lost acknowledgement or a local Leave must not strand a thread.
+                // A fresh request always needs fresh permission, even on the same link.
+                grants.retain(|g| g.link != link || g.request.thread != peer.thread);
+                if grants.len() >= LINKED {
+                    return Err(DENIED.into());
+                }
+                grants.push(Grant {
+                    link: link.to_owned(),
+                    request: BoardRequest {
+                        id: peer.id.clone(),
+                        host: host.to_owned(),
+                        title: title.clone(),
+                        thread: peer.thread.clone(),
+                        access: Access::Off,
+                        requested: now(),
+                    },
+                });
+                self.version = regranted(&self.version);
+                Ok(Access::Off)
+            }
+            Peer::Leave => {
+                grants.remove(own.ok_or(DENIED)?);
+                self.version = regranted(&self.version);
+                Ok(Access::Off)
+            }
+            Peer::Read { .. } => Ok(grants[own.ok_or(DENIED)?].request.access),
+            Peer::Save {
+                revision,
+                elements: next,
+            } => {
+                let access = grants[own.ok_or(DENIED)?].request.access;
+                if access != Access::Edit {
+                    return Err(EDIT.into());
+                }
+                if drawing(revision) != drawing(&self.version) {
+                    return Err(STALE.into());
+                }
+                validate(next)?;
+                elements.clone_from(next);
+                self.version = redrawn(&self.version);
+                Ok(access)
+            }
+        }
     }
 }
 
@@ -208,24 +444,35 @@ impl Hub {
             self.store.run(ReadBoard { thread: id.into() }).await?,
         )?)
     }
-    pub(super) async fn check_board_version(&self, thread: &str, expected: &str) -> Result<()> {
-        if self
-            .load_board(thread)
-            .await?
-            .is_none_or(|row| row.version != expected)
-        {
-            return Err(STALE.into());
-        }
-        Ok(())
+
+    /// An agent needs the exact permission it started with. A person's own
+    /// permission change must not refuse the drawing they are saving.
+    pub(super) async fn check_binding(
+        &self,
+        thread: &str,
+        expected: &str,
+        exact: bool,
+    ) -> Result<()> {
+        self.bound(thread, expected, exact).await.map(|_| ())
     }
+    async fn bound(&self, thread: &str, expected: &str, exact: bool) -> Result<Board> {
+        self.load_board(thread)
+            .await?
+            .filter(|row| {
+                row.version == expected || (!exact && drawing(&row.version) == drawing(expected))
+            })
+            .ok_or_else(|| STALE.into())
+    }
+
+    /// False means another change was stored first.
     async fn store_board(
         &self,
         id: &str,
         previous: Option<String>,
         row: Option<&Board>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let board = row.map(serde_json::to_value).transpose()?;
-        if self
+        let stored = self
             .store
             .run(WriteBoard {
                 thread: id.into(),
@@ -233,11 +480,142 @@ impl Hub {
                 board,
             })
             .await?
-            != true
-        {
-            return Err(STALE.into());
+            == true;
+        if stored && let Some(row) = row {
+            self.note_requests(id, row);
+        }
+        Ok(stored)
+    }
+
+    fn note_requests(&self, id: &str, row: &Board) {
+        let Content::Local { grants, .. } = &row.content else {
+            return;
+        };
+        let count = permissions(&row.version);
+        let mut requests = self.board_requests.lock();
+        // Two writes can arrive here in either order.
+        if requests.get(id).is_some_and(|(seen, _)| *seen >= count) {
+            return;
+        }
+        let open = grants
+            .iter()
+            .filter(|g| g.request.access == Access::Off)
+            .map(|g| g.request.clone())
+            .collect();
+        requests.insert(id.to_owned(), (count, open));
+        drop(requests);
+        self.notify();
+    }
+
+    pub(super) fn pending_boards(&self, visible: impl Fn(&str) -> bool) -> Vec<PendingBoard> {
+        self.board_requests
+            .lock()
+            .iter()
+            .filter(|(id, _)| visible(id))
+            .flat_map(|(id, (_, requests))| {
+                requests.iter().map(|r| PendingBoard {
+                    thread_id: id.clone(),
+                    id: r.id.clone(),
+                    host: r.host.clone(),
+                    title: r.title.clone(),
+                    requested: r.requested,
+                })
+            })
+            .collect()
+    }
+
+    /// Remove access that belonged to one ended link, or at startup to every link
+    /// that is gone, since a server can stop between ending a link and reaching its
+    /// boards. A running server names the link, so it never touches a request from
+    /// a link that started meanwhile. Every request checks its link again, so a
+    /// failure here never leaves access behind.
+    pub(super) async fn end_board_links(&self, ended: Option<&str>) {
+        if self.remove_ended_links(ended).await.is_err() {
+            tracing::warn!("could not remove whiteboard access for ended links");
+        }
+    }
+    async fn remove_ended_links(&self, ended: Option<&str>) -> Result<()> {
+        let live = match &self.hosts {
+            Some(hosts) if ended.is_none() => Some(hosts.granted().await?),
+            _ => None,
+        };
+        let threads: Vec<String> = serde_json::from_value(self.store.run(SharedBoards).await?)?;
+        for id in threads {
+            for _ in 0..ATTEMPTS {
+                // One damaged board must not keep access on the others.
+                let Ok(Some(mut row)) = self.load_board(&id).await else {
+                    break;
+                };
+                let Content::Local { grants, .. } = &mut row.content else {
+                    break;
+                };
+                let before = grants.len();
+                grants.retain(|g| {
+                    ended != Some(g.link.as_str())
+                        && live.as_ref().is_none_or(|live| live.contains(&g.link))
+                });
+                if grants.len() == before {
+                    self.note_requests(&id, &row);
+                    break;
+                }
+                let old = std::mem::take(&mut row.version);
+                row.version = regranted(&old);
+                if self.store_board(&id, Some(old), Some(&row)).await? {
+                    break;
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Count the linked threads that would lose this board. None without a board.
+    pub(super) async fn board_readers(&self, id: &str) -> Result<Option<usize>> {
+        Ok(self
+            .load_board(id)
+            .await?
+            .and_then(|row| match row.content {
+                Content::Local { grants, .. } => Some(
+                    grants
+                        .iter()
+                        .filter(|g| g.request.access != Access::Off)
+                        .count(),
+                ),
+                Content::Remote { .. } => None,
+            }))
+    }
+
+    /// Returns the thread title that a join request shows to the owner.
+    async fn authorize_board(
+        &self,
+        id: &str,
+        stored: Option<&Board>,
+        action: &Action,
+        caller: Option<&Caller>,
+    ) -> Result<String> {
+        let data = self.data.lock().await;
+        let t = data
+            .threads
+            .get(id)
+            .filter(|t| t.meta.fields["archived"] != true)
+            .ok_or(DENIED)?;
+        if let Some(c) = caller {
+            if c.id != id {
+                return Err(DENIED.into());
+            }
+            c.check(&data)?;
+            let permission = stored.ok_or(DENIED)?.agent;
+            match action {
+                Action::Read { .. } if permission != Access::Off => (),
+                Action::Save { .. } if permission == Access::Edit => c.check_write(&data)?,
+                _ => return Err(DENIED.into()),
+            }
+        }
+        Ok(t.meta.fields["title"]
+            .as_str()
+            .unwrap_or("Untitled")
+            .chars()
+            .take(120)
+            .collect())
     }
 
     pub(super) async fn board(
@@ -261,232 +639,193 @@ impl Hub {
         } else {
             None
         };
-        let stored = self.load_board(id).await?;
-        let writing = matches!(action, Action::Save { .. });
-        let title = {
-            let data = self.data.lock().await;
-            let t = data
-                .threads
-                .get(id)
-                .filter(|t| t.meta.fields["archived"] != true)
-                .ok_or(DENIED)?;
-            if let Some(c) = caller {
-                if c.id != id {
+        for _ in 0..ATTEMPTS {
+            let stored = self.load_board(id).await?;
+            let title = self
+                .authorize_board(id, stored.as_ref(), &action, caller)
+                .await?;
+            let Some(mut row) = stored else {
+                return self.open_board(id, title, action).await;
+            };
+            if matches!(row.content, Content::Remote { .. }) {
+                return self.joined_board(id, row, action, caller).await;
+            }
+            if let Action::Read { known } = &action {
+                return row.local(known.as_deref());
+            }
+            let old = row.version.clone();
+            row.change(&action)?;
+            let stored = if let Some(c) = caller {
+                let data = self.data.lock().await;
+                c.check_write(&data)?;
+                self.store_board(id, Some(old), Some(&row)).await?
+            } else {
+                self.store_board(id, Some(old), Some(&row)).await?
+            };
+            if stored {
+                let saved = matches!(action, Action::Save { .. });
+                return row.local(saved.then_some(row.version.as_str()));
+            }
+        }
+        Err(STALE.into())
+    }
+
+    async fn open_board(&self, id: &str, title: String, action: Action) -> Result<BoardView> {
+        match action {
+            Action::Read { .. } => Ok(empty()),
+            Action::Publish { elements } => {
+                validate(&elements)?;
+                let row = Board::new(Content::Local {
+                    elements,
+                    grants: vec![],
+                });
+                if !self.store_board(id, None, Some(&row)).await? {
+                    return Err(STALE.into());
+                }
+                row.local(None)
+            }
+            Action::Join {
+                host,
+                revision,
+                thread,
+            } => {
+                let request = uuid();
+                let peer = BoardPeer {
+                    owner: thread.clone(),
+                    thread: id.into(),
+                    id: request.clone(),
+                    action: Peer::Request { title },
+                };
+                let view = self
+                    .remote_board(&host, Some(&revision), peer, None, None)
+                    .await?;
+                if view.state != State::Pending {
                     return Err(DENIED.into());
                 }
-                c.check(&data)?;
-                let permission = stored.as_ref().ok_or(DENIED)?.agent;
-                match action {
-                    Action::Read { .. } if permission != Access::Off => (),
-                    Action::Save { .. } if permission == Access::Edit => c.check_write(&data)?,
-                    _ => return Err(DENIED.into()),
-                }
-            }
-            t.meta.fields["title"]
-                .as_str()
-                .unwrap_or("Untitled")
-                .chars()
-                .take(120)
-                .collect::<String>()
-        };
-        let Some(mut row) = stored else {
-            return match action {
-                Action::Read { .. } => Ok(empty()),
-                Action::Publish { elements } => {
-                    validate(&elements)?;
-                    let row = Board::new(Content::Local {
-                        elements,
-                        grants: vec![],
-                    });
-                    self.store_board(id, None, Some(&row)).await?;
-                    row.local(None)
-                }
-                Action::Join {
+                let row = Board::new(Content::Remote {
                     host,
-                    revision,
-                    thread,
-                } => {
-                    let request = uuid();
-                    let peer = BoardPeer {
-                        owner: thread.clone(),
-                        thread: id.into(),
-                        id: request.clone(),
-                        action: Peer::Request { title },
-                    };
-                    let mut view = self
-                        .remote_board(&host, Some(&revision), peer, None, None)
-                        .await?;
-                    if view.state != State::Pending {
-                        return Err(DENIED.into());
-                    }
-                    let row = Board::new(Content::Remote {
-                        host,
-                        owner: thread,
-                        id: request,
-                    });
-                    self.store_board(id, None, Some(&row)).await?;
-                    view.revision = format!("{}:{}", row.version, view.revision);
-                    Ok(view)
+                    owner: thread,
+                    id: request,
+                });
+                if !self.store_board(id, None, Some(&row)).await? {
+                    return Err(STALE.into());
                 }
-                _ => Err(STALE.into()),
-            };
-        };
-        let old = row.version.clone();
-        if let Action::Leave { revision } = &action {
-            let Content::Remote {
-                host,
-                owner,
-                id: request,
-            } = row.content
-            else {
-                return Err(STALE.into());
-            };
-            if revision.split(':').next() != Some(old.as_str()) {
-                return Err(STALE.into());
+                Ok(row.joined(view))
             }
-            self.store_board(id, Some(old), None).await?;
-            // Local access ends even if the owner is offline. A delayed withdrawal
-            // names this exact request and cannot revoke a later rejoin.
-            let peer = BoardPeer {
-                owner,
-                thread: id.into(),
-                id: request,
-                action: Peer::Leave,
-            };
-            let _ = self.remote_board(&host, None, peer, None, None).await;
-            return Ok(empty());
+            _ => Err(STALE.into()),
         }
-        if let Content::Remote {
+    }
+
+    async fn joined_board(
+        &self,
+        id: &str,
+        mut row: Board,
+        action: Action,
+        caller: Option<&Caller>,
+    ) -> Result<BoardView> {
+        let Content::Remote {
             host,
             owner,
             id: request,
         } = &row.content
-        {
-            let suffix = |s: &str| {
-                s.strip_prefix(&format!("{old}:"))
-                    .map(str::to_owned)
-                    .ok_or(STALE)
-            };
-            let mut set_agent = None;
-            let op = match action {
-                Action::Read { known } => Peer::Read {
-                    known: known.and_then(|s| suffix(&s).ok()).unwrap_or_default(),
-                },
-                Action::Save { revision, elements } => {
-                    validate(&elements)?;
-                    Peer::Save {
-                        revision: suffix(&revision)?,
-                        elements,
+        else {
+            return Err(DENIED.into());
+        };
+        let old = row.version.clone();
+        let peer = |action| BoardPeer {
+            owner: owner.clone(),
+            thread: id.into(),
+            id: request.clone(),
+            action,
+        };
+        // Joining again starts a new version, so an old revision cannot reach it.
+        let suffix = |revision: &str| {
+            revision
+                .split_once(':')
+                .filter(|(own, _)| drawing(own) == drawing(&old))
+                .map(|(_, rest)| rest.to_owned())
+                .ok_or(STALE)
+        };
+        let mut set_agent = None;
+        let op = match action {
+            Action::Leave { revision } => {
+                suffix(&revision)?;
+                let leave = peer(Peer::Leave);
+                for _ in 0..ATTEMPTS {
+                    let current = self.bound(id, &old, false).await?;
+                    if self.store_board(id, Some(current.version), None).await? {
+                        // Local access ends even if the owner is offline. A delayed
+                        // withdrawal names this request and cannot revoke a rejoin.
+                        let _ = self.remote_board(host, None, leave, None, None).await;
+                        return Ok(empty());
                     }
                 }
-                Action::Agent { revision, access } => {
-                    set_agent = Some((suffix(&revision)?, access));
-                    Peer::Read {
-                        known: String::new(),
-                    }
+                return Err(STALE.into());
+            }
+            Action::Read { known } => Peer::Read {
+                known: known.and_then(|s| suffix(&s).ok()).unwrap_or_default(),
+            },
+            Action::Save { revision, elements } => {
+                validate(&elements)?;
+                Peer::Save {
+                    revision: suffix(&revision)?,
+                    elements,
                 }
-                _ => return Err(DENIED.into()),
-            };
-            let peer = BoardPeer {
-                owner: owner.clone(),
-                thread: id.into(),
-                id: request.clone(),
-                action: op,
-            };
-            let reading = matches!(peer.action, Peer::Read { .. });
-            let mut view = match self
-                .remote_board(host, None, peer, caller, Some(&old))
-                .await
-            {
-                Ok(view) => view,
-                Err(_)
-                    if caller.is_none()
-                        && reading
-                        && set_agent
-                            .as_ref()
-                            .is_none_or(|(_, access)| *access == Access::Off) =>
-                {
-                    BoardView {
-                        state: State::Unavailable,
-                        revision: set_agent
-                            .as_ref()
-                            .map(|(r, _)| r.clone())
-                            .unwrap_or_default(),
-                        ..empty()
-                    }
-                }
-                Err(error) => return Err(error),
-            };
-            if let Some((revision, access)) = set_agent {
-                if access != Access::Off && revision != view.revision {
+            }
+            Action::Agent { revision, access } => {
+                let remote = suffix(&revision)?;
+                if access != Access::Off && !revision.starts_with(&format!("{old}:")) {
                     return Err(STALE.into());
                 }
-                if access != Access::Off && view.state != State::Shared {
+                set_agent = Some((remote, access));
+                Peer::Read {
+                    known: String::new(),
+                }
+            }
+            _ => return Err(DENIED.into()),
+        };
+        let reading = matches!(op, Peer::Read { .. });
+        let ending = set_agent
+            .as_ref()
+            .is_none_or(|(_, access)| *access == Access::Off);
+        let view = match self
+            .remote_board(host, None, peer(op), caller, Some(&old))
+            .await
+        {
+            Ok(view) => view,
+            Err(error) => match error.downcast_ref::<Lost>() {
+                Some(Lost(loss, _)) if caller.is_none() && reading && ending => BoardView {
+                    state: State::Unavailable,
+                    lost: Some(*loss),
+                    ..empty()
+                },
+                _ => return Err(error),
+            },
+        };
+        if let Some((revision, access)) = set_agent {
+            if access != Access::Off {
+                if permissions(&revision) != permissions(&view.revision) {
+                    return Err(STALE.into());
+                }
+                if view.state != State::Shared {
                     return Err(DENIED.into());
                 }
                 if access == Access::Edit && view.access != Access::Edit {
                     return Err(EDIT.into());
                 }
-                row.agent = access;
-                row.version = uuid();
-                self.store_board(id, Some(old), Some(&row)).await?;
-            } else {
-                self.check_board_version(id, &old).await?;
             }
-            if let Some(c) = caller {
-                c.check(&*self.data.lock().await)?;
+            row.agent = access;
+            row.version = regranted(&old);
+            if !self.store_board(id, Some(old), Some(&row)).await? {
+                return Err(STALE.into());
             }
-            view.revision = format!("{}:{}", row.version, view.revision);
-            view.agent = row.agent;
-            return Ok(view);
-        }
-        let Content::Local { elements, grants } = &mut row.content else {
-            unreachable!()
-        };
-        let expected = match action {
-            Action::Read { known } => return row.local(known.as_deref()),
-            Action::Grant {
-                id,
-                revision,
-                access,
-            } => {
-                let index = grants
-                    .iter()
-                    .position(|g| g.request.id == id)
-                    .ok_or(DENIED)?;
-                if access == Access::Off {
-                    grants.remove(index);
-                } else {
-                    grants[index].request.access = access;
-                }
-                revision
-            }
-            Action::Agent { revision, access } => {
-                row.agent = access;
-                revision
-            }
-            Action::Save {
-                revision,
-                elements: next,
-            } => {
-                validate(&next)?;
-                *elements = next;
-                revision
-            }
-            _ => return Err(STALE.into()),
-        };
-        if expected != old {
-            return Err(STALE.into());
-        }
-        row.version = uuid();
-        if let Some(c) = caller {
-            let data = self.data.lock().await;
-            c.check_write(&data)?;
-            self.store_board(id, Some(old), Some(&row)).await?;
         } else {
-            self.store_board(id, Some(old), Some(&row)).await?;
+            row = self.bound(id, &old, caller.is_some()).await?;
         }
-        row.local(writing.then_some(row.version.as_str()))
+        if let Some(c) = caller {
+            c.check(&*self.data.lock().await)?;
+        }
+        Ok(row.joined(view))
     }
 
     pub(super) async fn peer_board(
@@ -496,109 +835,129 @@ impl Hub {
         peer: BoardPeer,
         revoked: &super::watch::Receiver<bool>,
     ) -> Result<BoardView> {
-        let mut row = self.load_board(&peer.owner).await?.ok_or(DENIED)?;
-        let Content::Local { elements, grants } = &mut row.content else {
-            return Err(DENIED.into());
-        };
-        if !self
-            .data
-            .lock()
-            .await
-            .threads
-            .get(&peer.owner)
-            .is_some_and(|t| t.meta.fields["archived"] != true)
-            || *revoked.borrow()
-        {
-            return Err(DENIED.into());
-        }
-        let old = row.version.clone();
-        let mut changed = false;
-        let mut send = false;
-        let access = if let Peer::Request { title } = peer.action {
-            if title.len() > 512
-                || peer.thread.is_empty()
-                || peer.thread.len() > 128
-                || uuid::Uuid::parse_str(&peer.id).is_err()
-                || grants.iter().any(|g| g.request.id == peer.id)
+        for _ in 0..ATTEMPTS {
+            let mut row = self
+                .load_board(&peer.owner)
+                .await
+                .map_err(|_| UNREADABLE)?
+                .ok_or(DENIED)?;
+            if !self
+                .data
+                .lock()
+                .await
+                .threads
+                .get(&peer.owner)
+                .is_some_and(|t| t.meta.fields["archived"] != true)
             {
                 return Err(DENIED.into());
             }
-            // A lost acknowledgement or a local Leave must not strand a thread.
-            // A fresh request always needs fresh permission, even on the same link.
-            grants.retain(|g| g.link != link || g.request.thread != peer.thread);
-            if grants.len() >= 64 {
+            let old = row.version.clone();
+            let access = row.answer(link, &host, &peer)?;
+            if *revoked.borrow() {
                 return Err(DENIED.into());
             }
-            grants.push(Grant {
-                link: link.to_owned(),
-                request: BoardRequest {
-                    id: peer.id,
-                    host,
-                    title,
-                    thread: peer.thread,
-                    access: Access::Off,
-                },
-            });
-            changed = true;
-            Access::Off
-        } else if matches!(peer.action, Peer::Leave) {
-            let pos = grants
-                .iter()
-                .position(|g| {
-                    g.link == link && g.request.thread == peer.thread && g.request.id == peer.id
-                })
-                .ok_or(DENIED)?;
-            grants.remove(pos);
-            changed = true;
-            Access::Off
-        } else {
-            let grant = grants
-                .iter()
-                .find(|g| {
-                    g.link == link && g.request.thread == peer.thread && g.request.id == peer.id
-                })
-                .ok_or(DENIED)?;
-            let access = grant.request.access;
-            match peer.action {
-                Peer::Read { known } => send = known != old && access != Access::Off,
-                Peer::Save {
-                    revision,
-                    elements: next,
-                } => {
-                    if access != Access::Edit {
-                        return Err(EDIT.into());
-                    }
-                    if revision != old {
-                        return Err(STALE.into());
-                    }
-                    validate(&next)?;
-                    *elements = next;
-                    changed = true;
+            if row.version != old {
+                if !self
+                    .store_board(&peer.owner, Some(old.clone()), Some(&row))
+                    .await
+                    .map_err(|_| UNREADABLE)?
+                {
+                    continue;
                 }
-                Peer::Request { .. } | Peer::Leave => unreachable!(),
+                // The link can end between the check and the write.
+                if *revoked.borrow() {
+                    self.end_board_links(Some(link)).await;
+                    return Err(DENIED.into());
+                }
             }
-            access
-        };
-        if *revoked.borrow() {
-            return Err(DENIED.into());
+            let send = access != Access::Off
+                && matches!(&peer.action, Peer::Read { known } if *known != old);
+            let Content::Local { elements, .. } = row.content else {
+                return Err(DENIED.into());
+            };
+            return Ok(BoardView {
+                drawing: drawing(&row.version).to_owned(),
+                revision: row.version,
+                access,
+                state: if access == Access::Off {
+                    State::Pending
+                } else {
+                    State::Shared
+                },
+                elements: send.then_some(elements),
+                ..empty()
+            });
         }
-        if changed {
-            row.version = uuid();
-            self.store_board(&peer.owner, Some(old), Some(&row)).await?;
-        }
-        let Content::Local { elements, .. } = row.content else {
-            unreachable!()
+        Err(STALE.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn permission_changes_keep_the_drawing_of_old_and_new_boards() {
+        let old = "6f1c";
+        let granted = regranted(old);
+        assert_eq!(granted, "6f1c.1");
+        assert_eq!(regranted(&granted), "6f1c.2");
+        assert!(same_drawing(old, &granted));
+        let drawn = redrawn(&granted);
+        assert!(!same_drawing(&granted, &drawn));
+        assert_eq!(
+            permissions(&drawn),
+            1,
+            "A save must not hide a permission change"
+        );
+        assert!(same_drawing("a.4:b", "a:b.2"));
+        assert!(
+            !same_drawing("a:b", "c:b"),
+            "A new request needs its own revision"
+        );
+    }
+
+    #[test]
+    fn a_refused_drawing_names_the_shape_and_the_reason() {
+        let shape = |extra: Value| {
+            let mut e = json!({"id":"a","type":"rectangle","x":12,"y":40,"width":5,"height":5});
+            crate::runtime::merge(&mut e, &extra);
+            e
         };
-        Ok(BoardView {
-            revision: row.version,
-            access,
-            state: if access == Access::Off {
-                State::Pending
-            } else {
-                State::Shared
-            },
-            elements: send.then_some(elements),
-            ..empty()
-        })
+        let error = |elements: Vec<Value>| {
+            validate(&elements)
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default()
+        };
+        assert_eq!(error(vec![shape(json!({}))]), "");
+        for (extra, expected) in [
+            (
+                json!({"link":"https://example.org"}),
+                "The rectangle at 12, 40 has a link.",
+            ),
+            (
+                json!({"type":"frame"}),
+                "The frame at 12, 40 cannot be shared.",
+            ),
+            (json!({"frameId":"b"}), "belongs to a frame."),
+            // The limit counts bytes, as earlier versions do.
+            (
+                json!({"type":"text","text":"é".repeat(TEXT / 2 + 1)}),
+                "is too long.",
+            ),
+            (json!({"x":"left"}), "The rectangle has invalid"),
+        ] {
+            let message = error(vec![shape(extra)]);
+            assert!(message.contains(expected), "{message}");
+        }
+        let many = (0..=SHAPES).map(|i| shape(json!({"id":i.to_string()})));
+        assert!(error(many.collect()).contains("2001 shapes"));
+        assert!(error(vec![shape(json!({})), shape(json!({}))]).contains("same ID"));
+        let points = vec![json!([0.123_456_789, 0.123_456_789]); TEXT];
+        let strokes =
+            (0..3).map(|i| shape(json!({"id":i.to_string(),"type":"line","points":points})));
+        assert!(error(strokes.collect()).contains("2 MiB"));
     }
 }
