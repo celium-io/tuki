@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
-import { basename } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { openLinkedHost } from "@tuki/testing/linked-hosts";
 import { peer } from "@tuki/testing/paths";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
@@ -25,6 +26,26 @@ async function requestApproval(page: Page) {
   await button(page, "Send message").click();
   await expect(button(page, "Allow once")).toBeVisible();
 }
+
+test("Home distinguishes same-name projects in rows and choices", async ({ workspace }) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  for (const parent of ["east", "west"]) {
+    const path = join(workspace.dir, parent, "trails");
+    await mkdir(path, { recursive: true });
+    await desktop.evaluate((root) => window.tuki.remote.request({ type: "addRoot", root }), path);
+    await expect(desktop.locator(".center .crumb span").first()).toHaveAttribute("title", path);
+    await requestApproval(desktop);
+  }
+  await home(desktop).click();
+  const waiting = section(desktop, "Needs attention");
+  const choices = desktop.getByRole("combobox", { name: "Project", exact: true });
+  for (const suffix of ["east", "west"]) {
+    const label = "trails · " + suffix;
+    await expect(waiting.getByText(label, { exact: true })).toBeVisible({ timeout: 3000 });
+    await expect(choices.getByRole("option", { name: label, exact: true })).toHaveCount(1);
+  }
+});
 
 test("Home follows a request answered elsewhere and opens prompts unsent", async ({
   page: web,
