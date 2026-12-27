@@ -9,7 +9,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 > Draft a task for another agent to review my changes. Let me check it before you start.
 
-Choose **Review subthread draft**. Check the project and agent, edit the request, then send it. You can also [start a subthread yourself](/guides/side-chats#start-a-subthread).
+Select the task title marked **Review draft**. Check the project and agent, edit the request, then send it. You can also [start a subthread yourself](/guides/side-chats#start-a-subthread).
 
 ## Choose where the task runs
 
@@ -53,9 +53,17 @@ Open the parent’s **Thread details → Delegated tasks** in the desktop app or
 
 A child can ask the parent to answer a form. You can also answer in the child. The first valid answer closes the form. Handle approvals, sign-in and credentials yourself in the child.
 
-Completion starts another turn in the connected parent after your queued messages. If you switch models, the parent waits for confirmation. If the switch fails, choose a model again to resume. A group sends one notification when all started tasks finish. This can use provider credits. Stop the parent or revoke workspace access to prevent pending notifications.
+When all started tasks finish, Tuki checks which final results the parent received. If any remain, Tuki starts one more turn in the connected parent after your queued messages. Waiting for everyone can save that extra turn. A timeout or a partial wait covers only the results it returned. If you switch models, the parent waits for confirmation. If the switch fails, choose a model again to resume. While the parent waits for the result, it stays active if you archive a thread above it. An extra turn can use provider credits. Stop the parent or revoke workspace access to prevent pending notifications.
 
-Select **Running** or **Needs attention** to answer a request or choose **Stop**. When finished, choose **Open subthread**. Use **Thread menu → Copy last answer to parent draft** to bring back the text. Select the parent thread’s name in the path to return.
+If the parent cancels a task and gets **Cancelled** immediately, it already has the final result. If it gets **Stopping**, it can still receive a notice when the task stops.
+
+Select a task title in chat or in a completion notice to open its thread. Use **Delegated by** to return to the parent. If the parent was deleted, the link disappears.
+
+In **Conversation checkpoints**, choose **Fork here** at a checkpoint marked **After** a task notice to see that notice at the top of the new thread. A checkpoint marked **Before** leaves the notice out.
+
+Tuki doesn’t mark automatically started tasks unread when they start or finish successfully. You can still receive [finished-turn notifications](/guides/settings#get-notified-about-other-threads). Look for **Needs attention** when a task needs a response. Failed and interrupted tasks appear unread. Drafts awaiting review also start unread.
+
+Use **Thread menu → Copy last answer to parent draft** to bring back the text. Select the parent thread’s name in the path to return.
 
 <details>
 <summary>Why won't a task start?</summary>
@@ -72,7 +80,7 @@ Use up to 120 characters for the title and 32,000 for the task, just as you woul
 
 Restarting the source with linked hosts enabled restores the count for confirmed launches. It does not restore permission to prompt the parent. If you turn off remote execution, Tuki pauses result checks and keeps those slots reserved. Turn it back on and reconnect to check for completion, or unlink the computer to release its slots. Unlinking leaves work running on the other computer.
 
-While the session and link remain active, the parent receives a completion notice when it is idle. It can read the answer using the computer and task IDs. Answers stop at 32,000 bytes. If `truncated` is true, open the worker thread to read the rest. Check that thread directly if access ends or the launch reply is lost. Never repeat an uncertain start without checking the worker first.
+While the session and link remain active, an idle parent receives a completion notice only if it still needs the result. Select the computer and task name in the notice to open the thread. If the link is unavailable, check **Show hosts** and make sure the computer is connected with control access. The worker shows that the task came from a linked computer without sharing the parent’s title. The parent can read the answer using the computer and task IDs. Answers stop at 32,000 bytes. If `truncated` is true, open the worker thread to read the rest. Check that thread directly if access ends or the launch reply is lost. Never repeat an uncertain start without checking the worker first.
 
 ## Track task dependencies
 

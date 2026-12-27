@@ -6,10 +6,7 @@ impl Thread {
         let mut left = 24_000usize;
         let mut lines = vec![];
         for entry in self.entries.iter().rev() {
-            let Some(role @ ("user" | "agent")) = entry.fields["type"].as_str() else {
-                continue;
-            };
-            let Some(text) = entry.fields["text"].as_str() else {
+            let Some((role, text)) = entry.visible_message() else {
                 continue;
             };
             let prefix = role.len() + 2 + if lines.is_empty() { 0 } else { 2 };

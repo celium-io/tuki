@@ -139,6 +139,7 @@ export function AgentAccess() {
             worktrees, read threads, edit queues, send messages and attachments, read GitHub data
             and launch agents. GitHub changes and credential requests still need approval.
           </small>
+          <small>Your agent may still ask for approval to start a task or wait for results.</small>
           {thread && chat && (
             <small>
               {chat.workspaceTools

@@ -5,6 +5,8 @@ import { linkedText } from "../WebLink";
 import { revealMatch, type SearchHit } from "./revealMatch";
 import {
   ArrowUpRight,
+  GitBranch,
+  ShieldQuestion,
   ArrowRightLeft,
   CheckCircle2,
   ChevronRight,
@@ -23,7 +25,15 @@ import {
   XCircle,
 } from "lucide-react";
 import type { Visual } from "../platform/session";
-import { childMessages, imageUrl, inCurrentSession, promptParts, type Entry } from "./history";
+import {
+  delegationNotice,
+  wakeLabel,
+  childMessages,
+  imageUrl,
+  inCurrentSession,
+  promptParts,
+  type Entry,
+} from "./history";
 import { useChats, useChatActions } from "./store";
 import { useSwitcher } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
@@ -273,23 +283,70 @@ export function ToolCall({
   );
 }
 
-function DelegatedThread({ id }: { id: string }) {
+function TaskLink({ id, parent = false }: { id: string; parent?: boolean }) {
   const { selectThread } = useChatActions();
-  const child = useChats((s) => s.threads[id]);
-  if (!child) return <small>Subthread deleted</small>;
-  const label = child.waiting
-    ? "Needs attention"
-    : child.busy || child.running
-      ? "Running"
-      : !child.sessionId && child.draft
-        ? "Review subthread draft"
-        : "Open subthread";
+  const target = useChats((s) => s.threads[id]);
+  if (!target) return <span>{parent ? "Parent unavailable" : "Task unavailable"}</span>;
+  const title = <bdi>{target.title}</bdi>;
+  if (target.archived) return <span>{title} (unavailable)</span>;
   return (
-    <button className="soft-btn" onClick={() => void selectThread(id)}>
-      {label} / <bdi>{child.title}</bdi>
+    <button className="text-action" onClick={() => void selectThread(id)}>
+      {title}
+      <ArrowUpRight aria-hidden="true" />
     </button>
   );
 }
+
+function DelegatedThread({ entry }: { entry: Extract<Entry, { type: "delegation" }> }) {
+  const { selectThread } = useChatActions();
+  const child = useChats((s) => s.threads[entry.childId]);
+  const status = useChats((s) =>
+    entry.taskId
+      ? s.chats[entry.threadId]?.delegatedTasks?.find((t) => t.taskId === entry.taskId)?.status
+      : undefined,
+  );
+  if (!child) return <small>Subthread deleted</small>;
+  const state =
+    status ??
+    (child.waiting
+      ? "waiting"
+      : child.busy || child.running
+        ? "running"
+        : !child.sessionId && child.draft
+          ? "draft"
+          : "open");
+  const [label, Icon] = taskIcons[state];
+  return (
+    <button
+      className="soft-btn task-chip"
+      disabled={child.archived || state === "unavailable"}
+      title={label}
+      aria-label={child.title + ", " + label}
+      onClick={() => void selectThread(entry.childId)}
+    >
+      <Icon aria-hidden="true" />
+      <bdi>{child.title}</bdi>
+      {(state === "waiting" ||
+        state === "failed" ||
+        state === "draft" ||
+        state === "interrupted") && <small>{label}</small>}
+    </button>
+  );
+}
+const taskIcons = {
+  starting: ["Starting", Clock],
+  running: ["Running", LoaderCircle],
+  stopping: ["Stopping", Clock],
+  waiting: ["Needs attention", ShieldQuestion],
+  completed: ["Completed", CheckCircle2],
+  failed: ["Failed", XCircle],
+  cancelled: ["Cancelled", CircleSlash],
+  interrupted: ["Interrupted", TriangleAlert],
+  unavailable: ["Unavailable", CircleSlash],
+  draft: ["Review draft", GitBranch],
+  open: ["Open subthread", ArrowUpRight],
+} as const;
+
 function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }) {
   const current = useHost();
   const switcher = useSwitcher();
@@ -525,7 +582,7 @@ export const Message = memo(function Message({
       );
     }
     case "delegation":
-      return <DelegatedThread id={entry.childId} />;
+      return <DelegatedThread entry={entry} />;
     case "thought":
     case "activity":
       return (
@@ -565,9 +622,24 @@ export const Message = memo(function Message({
         </div>
       );
     case "notice":
-      if (entry.remoteThread) return <RemoteThreadLink {...entry.remoteThread} />;
-      if (entry.text === "Stopped" && !entry.resumeId)
-        return <small className="stopped">Stopped</small>;
+      // Directions contain user text, even when it matches an older system notice.
+      if (!entry.steered) {
+        if (entry.linkedTask || entry.text === "Task from a linked computer")
+          return <div className="task-origin">Delegated from a linked computer</div>;
+        if (entry.taskParent || entry.text.startsWith("Task from thread "))
+          return (
+            <div className="task-origin">
+              <span>Delegated by</span>
+              <TaskLink
+                parent
+                id={entry.taskParent ?? entry.text.slice("Task from thread ".length)}
+              />
+            </div>
+          );
+        if (entry.remoteThread) return <RemoteThreadLink {...entry.remoteThread} />;
+        if (entry.text === "Stopped" && !entry.resumeId)
+          return <small className="stopped">Stopped</small>;
+      }
       return (
         <div className="notice">
           {entry.steered ? <CheckCircle2 /> : <TriangleAlert />}
@@ -585,6 +657,19 @@ export const Message = memo(function Message({
     case "visual":
       return <InlineVisual {...entry} />;
     default:
+      if (entry.type === "user" && delegationNotice(entry))
+        return (
+          <div className="task-wake">
+            <span>{wakeLabel(entry)}</span>
+            {entry.wakeChildren?.map((id) =>
+              entry.wakeHost != null ? (
+                <RemoteThreadLink key={id} host={entry.wakeHost} threadId={id} />
+              ) : (
+                <TaskLink key={id} id={id} />
+              ),
+            )}
+          </div>
+        );
       return (
         <article
           data-position={entry.position}

@@ -85,9 +85,16 @@ type ChildTranscriptItem = SavedMetadata &
   Pick<ChildMessage, "text" | "attachments"> &
   (Pick<ChildMessage, "messageId" | "role"> | { messageId?: never; role?: never });
 type Content =
-  | ({ type: "user"; continuation?: boolean } & Prompt)
+  | ({
+      type: "user";
+      continuation?: boolean;
+      wakeId?: string;
+      delegationNotice?: "question" | "completion";
+      wakeChildren?: string[];
+      wakeHost?: string;
+    } & Prompt)
   | ({ type: "agent" } & Prompt)
-  | { type: "delegation"; childId: string; title: string }
+  | { type: "delegation"; taskId?: string; childId: string; title: string }
   | ({ type: "thought" } & Prompt)
   | Extract<ServerMessage, { type: "activity" | "media" | "extension" }>
   | (Extract<ServerMessage, { type: "work" }> & { declinedPlan?: string; childPlan?: boolean })
@@ -100,6 +107,8 @@ type Content =
   | {
       type: "notice";
       text: string;
+      taskParent?: string;
+      linkedTask?: boolean;
       remoteThread?: { host: string; threadId: string };
       resumeId?: string;
       steered?: boolean;
@@ -114,6 +123,13 @@ export type Entry = Saved<Content> & {
   position: number;
   time: number;
 };
+
+// Restored history has a notice kind but no live delivery receipt.
+export function delegationNotice(entry: Entry) {
+  if (entry.type !== "user") return;
+  if (entry.wakeId) return entry.wakeId.startsWith("question:") ? "question" : "completion";
+  return entry.delegationNotice;
+}
 
 export function hasDraft(thread: Thread) {
   return !!(thread.draft.trim() || thread.hasAttachments || thread.draftFiles?.length);

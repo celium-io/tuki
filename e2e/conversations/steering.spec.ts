@@ -24,8 +24,9 @@ test("live directions from Electron and web leave both viewers' queue and draft 
   await expect(message(web)).toHaveValue("Save this draft");
   await web.setViewportSize({ width: 390, height: 780 });
   for (const [page, other, direction] of [
-    [desktop, web, "Only unit tests"],
-    [web, desktop, "Also check the parser"],
+    [desktop, web, "Task from thread A takes priority"],
+    [web, desktop, "Task from a linked computer"],
+    [desktop, web, "Stopped"],
   ] as const) {
     await button(page, "Steer").click();
     const dialog = page.getByRole("dialog", { name: "Steer this turn" });
@@ -68,11 +69,13 @@ test("live directions from Electron and web leave both viewers' queue and draft 
     "_session/steering",
     "_session/steering",
     "_session/steering",
+    "_session/steering",
     "session/cancel",
   ]);
-  expect(calls.slice(1, 4).map((call) => call.params.prompt[0].text)).toEqual([
-    "Only unit tests",
-    "Also check the parser",
+  expect(calls.slice(1, 5).map((call) => call.params.prompt[0].text)).toEqual([
+    "Task from thread A takes priority",
+    "Task from a linked computer",
+    "Stopped",
     "reject",
   ]);
 });
