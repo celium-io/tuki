@@ -427,6 +427,7 @@ tasks:
       - "/apps/docs/sidebar.ts"
       - "e2e/fixtures/scripted-workspace.ts"
       - "e2e/fixtures/phone-browser.ts"
+      - "e2e/run.ts"
       - "e2e/package.json"
       - "libs/testing/paths.ts"
       - "libs/testing/package.json"

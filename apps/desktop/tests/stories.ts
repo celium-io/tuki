@@ -156,7 +156,8 @@ const url =
 
 try {
   // Each next() claims one whole story synchronously. Keep recording serial.
-  const parallel = availableParallelism() >= 6 && process.env.TUKI_UPDATE_VISUALS !== "1";
+  const parallel =
+    availableParallelism() >= (process.env.CI ? 4 : 6) && process.env.TUKI_UPDATE_VISUALS !== "1";
   const results = await Promise.allSettled(
     parallel ? [runStories(true), runStories(false)] : [runStories(true)],
   );
