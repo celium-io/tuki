@@ -16,6 +16,27 @@ fn mask(text: &mut String) {
 }
 
 impl Thread {
+    pub(in crate::runtime) fn ends_user_turn(&self, event: &Event) -> bool {
+        if self.meta.fields["pendingSession"]["type"] == "import" {
+            return false;
+        }
+        match (self.chat.status, event) {
+            (ThreadStatus::Working, Event::TurnEnded { stop_reason }) => {
+                !self.chat.automated_turn
+                    && !matches!(stop_reason.as_str(), "cancelled" | "canceled")
+            }
+            (ThreadStatus::Working, Event::Error { .. }) => !self.chat.automated_turn,
+            (ThreadStatus::Starting, Event::Error { .. }) => {
+                self.outbox.queue.front().is_some_and(|queued| {
+                    !self.owns_active_task(&queued.id)
+                        && self.meta.fields["scheduleStatus"] != "running"
+                        && !self.running_workflow()
+                })
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn running_workflow(&self) -> bool {
         self.meta.fields["workflowRunId"]
             .as_str()
@@ -394,6 +415,7 @@ impl Thread {
                 message: mut outcome,
             } => {
                 mask(&mut outcome);
+                self.cancel_open_tools(false);
                 self.reconcile_work(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
                 self.message_approval = None;

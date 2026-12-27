@@ -194,6 +194,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, { configOptions: [modeOption(params.value)] });
   }
   if (method === "session/new" || method === "session/load" || method === "session/fork") {
+    if (method === "session/new" && existsSync(join(params.cwd, ".fail-connect"))) {
+      writeFileSync(join(params.cwd, ".connecting"), "");
+      while (existsSync(join(params.cwd, ".fail-connect"))) await delay(10);
+      process.exit(1);
+    }
     if (method === "session/new" && existsSync(join(params.cwd, ".hold-session"))) continue;
     if (method === "session/fork") sessionId = (params.cursorId ?? "fork") + "-" + params.sessionId;
     if (method === "session/load") {
@@ -219,10 +224,19 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
     update({
       sessionUpdate: "available_commands_update",
-      availableCommands: [
-        { name: "review", description: "Review local changes" },
-        { name: "$explain", description: "Explain code" },
-      ],
+      availableCommands: process.env.TUKI_TEST_COMPLETIONS
+        ? [
+            { name: "handoff", description: "compact context" },
+            { name: "precompact", description: "contains" },
+            { name: "compact-all", description: "prefix" },
+            { name: "compact", description: "exact" },
+            { name: "$first", description: "explain" },
+            { name: "$explain", description: "explain" },
+          ]
+        : [
+            { name: "review", description: "Review local changes" },
+            { name: "$explain", description: "Explain code" },
+          ],
     });
   }
   if (method === "session/prompt") {
@@ -246,6 +260,21 @@ for await (const line of createInterface({ input: process.stdin })) {
         anchor: { type: "user_message", messageId, position: "after" },
         capabilities: { fork: {} },
       });
+    }
+    if (text === "hold command" || text === "crash command") {
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "busy",
+        title: "Check files",
+        kind: "execute",
+        status: "in_progress",
+      });
+      pending = id;
+      if (text === "crash command") {
+        while (existsSync(join(cwd, ".hold-follow-up"))) await delay(10);
+        process.exit(1);
+      }
+      continue;
     }
     if (text === "report context guidance") {
       say(

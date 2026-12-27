@@ -107,6 +107,7 @@ const HostProjects = memo(function HostProjects({
                     {t.sideChat && "Side chat · "}
                     {t.title || "New thread"}
                   </bdi>
+                  {t.unread && <i aria-label="Unread" />}
                   <small>
                     {label && <span>{label}</span>}
                     {time}
@@ -118,6 +119,7 @@ const HostProjects = memo(function HostProjects({
                     {t.sideChat && "Side chat · "}
                     {t.title || "New thread"}
                   </bdi>
+                  {t.unread && <i aria-label="Unread" />}
                   <small>
                     {label && <span>{label}</span>}
                     {time}

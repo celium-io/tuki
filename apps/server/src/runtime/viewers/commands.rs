@@ -934,6 +934,33 @@ impl Hub {
                 self.notify();
                 return Ok(json!(id));
             }
+            Cmd::VisibleThreads { main, side } => {
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                let connection = Arc::downgrade(&v.connection);
+                d.visible
+                    .retain(|(other, _)| other.strong_count() > 0 && !other.ptr_eq(&connection));
+                let mut visible = Vec::new();
+                // A delayed report must never mark another selection as read.
+                for id in main
+                    .filter(|id| id == &v.selected)
+                    .into_iter()
+                    .chain(side.filter(|id| Some(id) == v.watching.as_ref()))
+                {
+                    let Some(t) = d.threads.get_mut(&id) else {
+                        continue;
+                    };
+                    if t.meta.fields["unread"] == true {
+                        t.set_flag(store, "unread", false).await?;
+                        self.notify();
+                    }
+                    visible.push(id);
+                }
+                if !visible.is_empty() {
+                    d.visible.push((connection, visible));
+                }
+                return Ok(Value::Null);
+            }
             Cmd::WatchThread { thread_id } => {
                 if let Some(id) = &thread_id {
                     let mut d = self.data.lock().await;
