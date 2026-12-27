@@ -747,6 +747,54 @@ for (const automatic of [true, false]) {
   );
 }
 
+test("an interrupted subthread stays available for recovery when its parent moves", async (t) => {
+  const w = await start(t);
+  await w.command({ type: "preferences", changes: { autoResume: false } });
+  await w.request({ type: "setDraft", draft: "Parent" });
+  const owner = await w.otherViewer();
+  const parent = owner.initial.selected;
+  owner.close();
+  const child = await w.command({
+    type: "newThread",
+    provider: "claude",
+    root: w.workspace,
+    parentId: parent,
+    draft: "First turn",
+  });
+  assert.ok(typeof child === "string");
+  await w.open(child);
+  await w.submit("First turn");
+  await w.wait((c) => c.status === "ready" && w.users().length === 1);
+  await w.submit("inspect");
+  await w.wait(() => w.users()[1]?.[0] === "user-2");
+  await w.crash();
+  await w.open(parent);
+  const before = await w.otherViewer(child);
+  before.close();
+  const warning = before.initial.entries.changed.find(
+    ([, e]) => e.type === "notice" && e.resumeId,
+  )?.[1];
+  assert.ok(warning?.type === "notice" && warning.resumeId);
+  assert.ok(before.initial.threads[child]?.hasLocalTurn);
+  assert.equal(before.initial.outbox.queue.length, 0);
+  await w.request({
+    type: "setOrganization",
+    state: { type: "settled" },
+    revision: before.initial.threads[parent]!.organizationRevision!,
+  });
+  await w.request({ type: "setArchived", archived: true });
+  const after = await w.otherViewer(child);
+  after.close();
+  const rows = after.initial.threads;
+  assert.ok(rows[parent]?.archived);
+  assert.ok(rows[child] && !rows[child].archived, "Keep the interrupted child available to resume");
+  assert.equal(rows[child].organization, undefined);
+  await w.open(child);
+  await w.request({ type: "resumeInterrupted", resumeId: warning.resumeId });
+  await w.wait((c) => c.status === "ready" && w.users().length === 3);
+  assert.match(w.requests()[2].prompt[0].text, /Inspect the workspace/);
+});
+
 test("a missing working folder keeps an interrupted turn available for manual recovery", async (t) => {
   const project = mkdtempDisposableSync(join(tmpdir(), "tuki-recovery-"));
   t.after(() => project.remove());

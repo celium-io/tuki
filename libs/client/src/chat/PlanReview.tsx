@@ -5,7 +5,15 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createStore, useStore } from "zustand";
 import { perHost, useHost } from "../host/host";
 import { inCurrentSession, type Entry, type Thread } from "./history";
-import { planAt, planFeedback, samePlan, steps, type PlanComment, type Step } from "./planComments";
+import {
+  planAt,
+  planFeedback,
+  samePlan,
+  planQuote,
+  planLabel,
+  type PlanComment,
+  type Step,
+} from "./planComments";
 import { useChats } from "./state";
 
 type Note = PlanComment & { id: string; revision: number };
@@ -19,7 +27,19 @@ const empty: Review = { notes: [] };
 // the chat and the pending batch with this viewer, including across navigation.
 const reviewsFor = perHost(() => createStore(() => new Map<string, Review>()));
 
-function currentStep(thread: Thread, entries: Entry[], { plan }: PlanComment) {
+function currentStep(thread: Thread, entries: Entry[], note: PlanComment, requestId?: string) {
+  if ("quote" in note) {
+    const { source } = note;
+    if (typeof source === "string") return source === requestId;
+    const current = planAt(entries, source.position);
+    return (
+      !!source.planVersion &&
+      inCurrentSession(thread, source) &&
+      current?.type === "work" &&
+      current.planVersion === source.planVersion
+    );
+  }
+  const { plan } = note;
   return (
     !!plan.planVersion &&
     inCurrentSession(thread, plan) &&
@@ -37,8 +57,11 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const origin = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const selected = useChats((s) => s.selected === id);
+  const requestId = useChats((s) => s.chats[id]?.permissions[0]?.requestId);
   const reviewing = open === "review";
-  const stale = reviewing ? notes.filter((note) => !currentStep(thread, entries, note)) : [];
+  const stale = reviewing
+    ? notes.filter((note) => !currentStep(thread, entries, note, requestId))
+    : [];
   const confirmed = stale.every((note) => accepted.includes(note));
   const blocked = saving || !confirmed || thread.archived;
   useLayoutEffect(() => {
@@ -69,14 +92,19 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       update({ notes, error: "Review up to 256 comments at a time." });
       return;
     }
-    const comments = notes.map<SavedComment>((note) => ({
-      id: note.id,
-      revision: note.revision,
-      source: accepted.includes(note)
-        ? { type: "reviewed" }
-        : { type: "current", position: note.plan.position, version: note.plan.planVersion! },
-      feedback: planFeedback(note),
-    }));
+    const comments = notes.map<SavedComment>((note) => {
+      const source = "quote" in note ? note.source : note.plan;
+      return {
+        id: note.id,
+        revision: note.revision,
+        source: accepted.includes(note)
+          ? { type: "reviewed" }
+          : typeof source === "string"
+            ? { type: "pending", id: source }
+            : { type: "current", position: source.position, version: source.planVersion! },
+        feedback: planFeedback(note),
+      };
+    });
     if (comments.some(({ feedback }) => new TextEncoder().encode(feedback).length > 32000)) {
       update({ notes, error: "Shorten the comment to fit the message." });
       return;
@@ -100,7 +128,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         update({ notes, error: "Check this thread and its draft before trying again." });
         return;
       }
-      if (notes.some((note) => !accepted.includes(note) && !currentStep(current, latest, note))) {
+      if (
+        notes.some(
+          (note) =>
+            !accepted.includes(note) &&
+            !currentStep(current, latest, note, state.chats[id]?.permissions[0]?.requestId),
+        )
+      ) {
         update({ notes });
         return;
       }
@@ -166,7 +200,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                 <Dialog.Description>
                   {reviewing
                     ? "Add these quotes and comments to your message. You decide when to send it."
-                    : "Plan step " + (open.index + 1)}
+                    : planLabel(open)}
                 </Dialog.Description>
                 {reviewing ? (
                   <>
@@ -175,7 +209,11 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                         <button
                           className="ws-action"
                           disabled={saving}
-                          aria-label={"Remove comment on step " + (note.index + 1)}
+                          aria-label={
+                            "Remove comment on " +
+                            ("quote" in note ? "plan line " : "step ") +
+                            (note.index + 1)
+                          }
                           onClick={() => {
                             update({ notes: notes.filter((item) => item !== note) });
                             if (notes.length === 1) close();
@@ -183,8 +221,8 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                         >
                           <Trash2 size={15} />
                         </button>
-                        <small>Plan step {note.index + 1}</small>
-                        <code dir="auto">{steps(note.plan)[note.index]!.content}</code>
+                        <small>{planLabel(note)}</small>
+                        <code dir="auto">{planQuote(note)}</code>
                         <div dir="auto">{note.comment}</div>
                         {stale.includes(note) && <p>This plan changed or is no longer visible.</p>}
                       </div>
@@ -233,7 +271,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                       close();
                     }}
                   >
-                    <code dir="auto">{steps(open.plan)[open.index]!.content}</code>
+                    <code dir="auto">{planQuote(open)}</code>
                     <textarea
                       name="comment"
                       aria-label="Comment"
