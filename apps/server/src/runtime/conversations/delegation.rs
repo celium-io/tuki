@@ -228,13 +228,22 @@ impl Data {
     // An isolated child is outside ordinary workspace scope. Only its originating
     // thread can access its receipts and follow up across the checkout boundary.
     pub(in crate::runtime) fn task_target(&self, owner: &str, id: &str) -> Result<&Thread> {
+        let child = self.task_link(owner, id)?;
+        if self.threads[owner].meta.fields["archived"] == true
+            || child.meta.fields["archived"] == true
+        {
+            return Err("Unknown task thread in this project.".into());
+        }
+        Ok(child)
+    }
+
+    // A board may show a live receipt without granting access to the archived session.
+    pub(super) fn task_link(&self, owner: &str, id: &str) -> Result<&Thread> {
         let parent = self.threads.get(owner).ok_or("Unknown parent.")?;
         let child = self.threads.get(id).ok_or("Unknown task thread.")?;
         self.check(&parent.meta.workspace)?;
         self.check(&child.meta.workspace)?;
-        if parent.meta.fields["archived"] == true
-            || child.meta.fields["archived"] == true
-            || child.meta.fields["sideChat"] == true
+        if child.meta.fields["sideChat"] == true
             || (child.meta.workspace != parent.meta.workspace
                 && !(self.managed_worktrees.contains(&child.meta.workspace)
                     && child.meta.fields["isolatedTask"] == true

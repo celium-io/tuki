@@ -49,8 +49,12 @@ impl Item {
         self.stage = stage;
     }
 
-    fn view(&self, t: &Thread) -> ProjectTask {
-        let status = match self.stage {
+    pub(super) fn unfinished(&self) -> bool {
+        !matches!(self.stage, Stage::Completed | Stage::Cancelled)
+    }
+
+    fn status(&self, t: &Thread) -> Status {
+        match self.stage {
             Stage::Completed => Status::Completed,
             Stage::Cancelled => Status::Cancelled,
             Stage::Interrupted => Status::Interrupted,
@@ -58,7 +62,10 @@ impl Item {
                 Status::Running
             }
             _ => Status::Waiting,
-        };
+        }
+    }
+
+    fn view(&self, t: &Thread) -> ProjectTask {
         ProjectTask {
             task_id: self.id.clone(),
             parent_id: t.id(),
@@ -66,7 +73,7 @@ impl Item {
             title: self.title.clone(),
             time: self.started.unwrap_or(self.created),
             created: Some(self.created),
-            status,
+            status: self.status(t),
             source: Some(self.source),
             stage: Some(self.stage),
             blockers: self.blockers.clone(),
@@ -117,8 +124,22 @@ impl Thread {
             .any(|i| i.id == id && i.run == self.active_task && i.source == Source::Agent)
     }
 
-    pub(super) fn append_work(&self, tasks: &mut Vec<ProjectTask>) {
-        tasks.extend(self.meta.work.iter().map(|item| item.view(self)));
+    pub(super) fn append_work<'a>(
+        &'a self,
+        tasks: &mut Vec<ProjectTask>,
+        hidden: &mut std::collections::HashMap<&'a str, (&'a str, Status)>,
+    ) {
+        let archived = self.meta.fields["archived"] == true;
+        for item in &self.meta.work {
+            if archived && !item.unfinished() {
+                hidden.insert(&item.id, (&item.title, item.status(self)));
+            } else {
+                tasks.push(item.view(self));
+            }
+        }
+        if archived {
+            return;
+        }
         if self.has_active_task()
             || self.meta.work.iter().any(|i| {
                 i.source != Source::Manual && matches!(i.stage, Stage::Running | Stage::Waiting)
@@ -294,7 +315,10 @@ impl Thread {
                     || (!agent
                         && item.source == Source::Agent
                         && !matches!(status, Stage::Completed | Stage::Cancelled))
-                    || item.source == Source::Plan
+                    || (item.source == Source::Plan
+                        && (agent
+                            || self.busy()
+                            || !matches!(status, Stage::Completed | Stage::Cancelled)))
                     || matches!(status, Stage::Review | Stage::Interrupted)
                 {
                     return Err("Cannot update this task.".into());
