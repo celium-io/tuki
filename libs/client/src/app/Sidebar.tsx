@@ -1,5 +1,4 @@
-import { attentionItems } from "../model/attention";
-import { AttentionList } from "./AttentionList";
+import { AttentionList, useInbox } from "./AttentionList";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -289,7 +288,8 @@ export const Sidebar = memo(function Sidebar({
   const [expanded, setExpanded] = useState<string>();
   const [inbox, setInbox] = useState(false);
   const workflows = useChats((s) => s.workflows);
-  const { items: waiting, workflowCount } = attentionItems(threads, workflows);
+  const requests = useInbox(threads, workflows);
+  const { items: waiting, workflowCount } = requests;
   const list = Object.values(threads)
     .filter((t) => !t.transient && !t.sideChat)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
@@ -484,11 +484,7 @@ export const Sidebar = memo(function Sidebar({
           <IconButton icon={FolderOpen} title="Open project" run={onOpenProject} />
         )}
       </div>
-      {inbox ? (
-        <AttentionList items={waiting} onOpen={onChat} />
-      ) : (
-        projectList("active", "Projects")
-      )}
+      {inbox ? <AttentionList {...requests} onOpen={onChat} /> : projectList("active", "Projects")}
       {!inbox && (
         <div className="archive-section">
           {emptyArchive && expanded === "archived" && projectList("archived", "Archived")}

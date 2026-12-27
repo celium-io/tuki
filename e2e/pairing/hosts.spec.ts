@@ -306,6 +306,87 @@ for (const via of ["thread", "picker"]) {
   });
 }
 
+test("Inbox follows a linked request across access changes and reconnects", async ({
+  workspace,
+  context,
+  page,
+}) => {
+  const studio = await openLinkedHost("studio", workspace.dir);
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 640 });
+  try {
+    const { desktop, close } = await openPhone(
+      { open: (script, env) => workspace.open(script, { ...env, TUKI_LINKED_HOSTS: "1" }) },
+      phone,
+    );
+    try {
+      const threadId = studio.owner.views[0].selected;
+      await studio.owner.request({
+        type: "thread",
+        threadId,
+        action: { type: "submit", text: "approval" },
+      });
+      const viewers = [desktop, page, phone];
+      const inbox = (client: typeof page) =>
+        client.getByRole("region", { name: "Needs attention" });
+      const link = async (control: boolean) => {
+        await button(desktop, "Settings").click();
+        if (control) {
+          await button(desktop, "Unlink").click();
+          await button(desktop, "Confirm unlink").click();
+          await expect(button(desktop, "Unlink")).toHaveCount(0);
+        }
+        const { invitation } = await studio.manage({
+          action: control ? "inviteControl" : "invite",
+        });
+        await desktop
+          .getByLabel("Private host link")
+          .fill(invitation!.replace("https://studio.example.org", studio.remote));
+        await button(desktop, "Link host").click();
+        await expect(button(desktop, "Unlink")).toBeVisible();
+        await desktop.getByRole("button", { name: /Back to chat/ }).click();
+      };
+      await link(false);
+      await button(phone, "Threads").click();
+      for (const client of viewers) {
+        await expect(
+          client.locator(".linked-thread").filter({ hasText: "Needs attention" }),
+        ).toBeVisible();
+        await button(client, "Inbox 1").click();
+        await expect(inbox(client)).toContainText("studio");
+        await expect(inbox(client)).toContainText("View only");
+        await expect(inbox(client).getByRole("button")).toHaveCount(0);
+        await button(client, "Inbox 1").click();
+      }
+      await link(true);
+      for (const client of viewers) {
+        await button(client, "Inbox 1").click();
+        await inbox(client)
+          .getByRole("button", { name: /approval.*studio/i })
+          .click();
+        await expect(client.locator(".approval-host")).toContainText("studio");
+        await expect(button(client, "Allow once")).toBeVisible();
+      }
+      await expect(button(desktop, "Inbox 1")).toBeVisible();
+      await desktop.getByLabel("Active host").selectOption({ index: 0 });
+      await button(desktop, "Inbox 1").click();
+      await button(phone, "Allow once").click();
+      await expect(inbox(desktop)).toContainText("Nothing needs your attention.");
+      await expect(button(desktop, "Inbox")).toBeVisible();
+      await studio.stop();
+      await expect(inbox(desktop)).toContainText(/offline.*studio/i);
+      await expect(button(desktop, "Inbox")).toBeVisible();
+      await studio.start();
+      await expect(inbox(desktop)).not.toContainText(/offline/i);
+    } finally {
+      await close();
+    }
+  } finally {
+    await phone.close();
+    await studio.dispose();
+  }
+});
+
 test("switching hosts leaves drafts and pending approvals on their own computer", async ({
   workspace,
   context,
