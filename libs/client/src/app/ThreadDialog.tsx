@@ -102,9 +102,15 @@ export function ThreadDialog({ selection, close }: { selection: Selection; close
                 )}
                 {impact.subthreads > 0 && (
                   <p>
-                    {impact.subthreads}{" "}
-                    {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
-                    separately.
+                    {deleting ? (
+                      <>
+                        {impact.subthreads}{" "}
+                        {impact.subthreads === 1 ? "subthread stays" : "subthreads stay"} available
+                        separately.
+                      </>
+                    ) : (
+                      "Finished subthreads move with this thread. Running threads, drafts and requests for your attention stay where they are."
+                    )}
                   </p>
                 )}
                 {impact.checkout && (

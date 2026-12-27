@@ -54,7 +54,7 @@ impl Hub {
         let mut d = self.data.lock().await;
         v.check_connected()?;
         let scratch = if matches!(action, SetArchived { archived: true } | DeleteThread)
-            && d.needs_replacement(&id)
+            && d.needs_replacement(&id, matches!(action, SetArchived { archived: true }))
             && d.threads.contains_key(&id)
         {
             drop(d);
@@ -338,7 +338,7 @@ impl Hub {
                 if revision != t.organization_revision {
                     return Err("Thread changed. Review it again.".into());
                 }
-                return t.organize(store, state).await;
+                return d.organize(store, &id, state).await;
             }
             SetSetup { setup, .. } => return t.set_setup(store, Some(setup)).await,
             ClearSetup { .. } => return t.set_setup(store, None).await,

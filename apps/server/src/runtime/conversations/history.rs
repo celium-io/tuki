@@ -1,7 +1,9 @@
 //! Changes that affect more than one conversation.
 use crate::runtime::{
-    ArchiveThreads, Data, Remove, Result, Store, Thread, Viewer, json, now, string, uuid,
+    ArchiveThreads, Data, OrganizeThreads, Remove, Result, Store, Thread, Viewer, json, now,
+    string, uuid,
 };
+use std::collections::{HashMap, HashSet};
 
 // Largest millisecond timestamp that a JavaScript Date can display.
 pub(in crate::runtime) const MAX_WAKE_TIME: u64 = 8_640_000_000_000_000;
@@ -24,41 +26,23 @@ impl Thread {
     pub(in crate::runtime) fn clear_organization(&mut self) {
         if let Some(fields) = self.meta.fields.as_object_mut() {
             fields.remove("organization");
+            fields.remove("organizedWith");
         }
     }
 
-    pub(in crate::runtime) async fn organize(
-        &mut self,
-        store: &Store,
-        state: tuki_protocol::ThreadOrganization,
-    ) -> Result<()> {
-        use tuki_protocol::ThreadOrganization::*;
-        if self.composer.is_some()
-            || self.meta.fields["archived"] == true
-            || self.meta.fields["sideChat"] == true
-        {
-            return Err("Choose a saved, active thread.".into());
-        }
-        let previous = self.meta.fields.clone();
-        match state {
-            Active => self.clear_organization(),
-            _ if self.needs_attention(false) => {
-                return Err("Answer the pending request first.".into());
-            }
-            Settled if self.busy_including_scheduled_work() => {
-                return Err("Wait for this thread to finish.".into());
-            }
-            Snoozed { until } if until <= now() || until > MAX_WAKE_TIME => {
-                return Err("Choose a future wake time.".into());
-            }
-            _ => self.meta.fields["organization"] = json!(state),
-        }
-        if let Err(error) = self.save(store).await {
-            self.meta.fields = previous;
-            return Err(error);
-        }
-        self.organization_revision = uuid();
-        Ok(())
+    fn finished_child(&self) -> bool {
+        self.composer.is_none()
+            && self.meta.fields["hasLocalTurn"] == true
+            && self.meta.draft.is_empty()
+            && self.meta.draft_files.is_empty()
+            && self.outbox.images.is_empty()
+            && self.outbox.pending.is_none()
+            && self.outbox.queue.is_empty()
+            && self.meta.fields["quotaPause"].is_null()
+            && !self.meta.work.iter().any(|i| i.unfinished())
+            && !self.has_active_task()
+            && !self.busy_including_scheduled_work()
+            && !self.needs_attention(false)
     }
 
     pub(in crate::runtime) async fn set_flag(
@@ -79,31 +63,209 @@ impl Thread {
 }
 
 impl Data {
-    fn family(&self, id: &str) -> Result<Vec<String>> {
-        let root = &self.threads.get(id).ok_or("Unknown thread")?.meta.workspace;
-        self.threads
-            .values()
-            .filter(|t| {
-                t.meta.id == id
-                    || (t.meta.fields["sideChat"] == true && t.meta.fields["parentId"] == id)
-            })
-            .map(|t| {
-                if &t.meta.workspace != root {
-                    return Err("Side chat belongs to another project.".into());
+    // Only follow the parent that moved this row. A manual change clears that link.
+    fn descendants(&self, id: &str, archive: bool, undo: bool, local: bool) -> Vec<String> {
+        let Some(source) = self.threads.get(id) else {
+            return vec![];
+        };
+        let mut children = HashMap::<&str, Vec<&Thread>>::new();
+        let mut busy_sides = HashSet::new();
+        let root = &source.meta.workspace;
+        for t in self.threads.values() {
+            let Some(parent) = t.meta.fields["parentId"].as_str() else {
+                continue;
+            };
+            if t.meta.fields["sideChat"] == true {
+                if t.busy_including_scheduled_work() || t.needs_attention(false) {
+                    busy_sides.insert(parent);
                 }
-                if t.busy_including_scheduled_work() {
-                    return Err(
-                        "Stop this turn and any running side chats before archiving or deleting."
-                            .into(),
-                    );
+            } else if t.meta.workspace == *root
+                || (!local
+                    && self.primary_folder(root).is_some()
+                    && self.primary_folder(root) == self.primary_folder(&t.meta.workspace))
+            {
+                children.entry(parent).or_default().push(t);
+            }
+        }
+        let mut pending = vec![id];
+        let mut result = Vec::new();
+        while let Some(parent) = pending.pop() {
+            for child in children.remove(parent).unwrap_or_default() {
+                let fields = &child.meta.fields;
+                let linked = fields[if archive {
+                    "archivedWith"
+                } else {
+                    "organizedWith"
+                }] == parent;
+                if child.meta.id == id || busy_sides.contains(child.meta.id.as_str()) {
+                    continue;
                 }
-                Ok(t.id())
-            })
-            .collect()
+                if undo {
+                    if !linked
+                        || (archive && fields["archived"] != true)
+                        || (!archive && fields["archived"] == true)
+                    {
+                        continue;
+                    }
+                } else if fields["archived"] == true
+                    || !child.finished_child()
+                    || (!archive && !fields["organization"].is_null() && !linked)
+                {
+                    continue;
+                }
+                pending.push(&child.meta.id);
+                result.push(child.id());
+            }
+        }
+        result
     }
 
-    pub(in crate::runtime) fn needs_replacement(&self, id: &str) -> bool {
-        !self.visible_threads().any(|t| t.meta.id != id)
+    pub(in crate::runtime) async fn organize(
+        &mut self,
+        store: &Store,
+        id: &str,
+        state: tuki_protocol::ThreadOrganization,
+    ) -> Result<()> {
+        use tuki_protocol::ThreadOrganization::*;
+        let t = self.thread(id)?;
+        if t.composer.is_some()
+            || t.meta.fields["archived"] == true
+            || t.meta.fields["sideChat"] == true
+        {
+            return Err("Choose a saved, active thread.".into());
+        }
+        match state {
+            Active => (),
+            _ if t.needs_attention(false) => return Err("Answer the pending request first.".into()),
+            Settled if t.busy_including_scheduled_work() => {
+                return Err("Wait for this thread to finish.".into());
+            }
+            Snoozed { until } if until <= now() || until > MAX_WAKE_TIME => {
+                return Err("Choose a future wake time.".into());
+            }
+            _ => (),
+        }
+        let active = state == Active;
+        let mut ids = self.descendants(id, false, active, false);
+        ids.push(id.to_owned());
+        let changes: Vec<_> = ids
+            .iter()
+            .map(|key| {
+                let parent = (!active && key != id)
+                    .then(|| self.threads[key].meta.fields["parentId"].clone());
+                (key.clone(), parent)
+            })
+            .collect();
+        self.save_organization(store, changes, state).await
+    }
+
+    // A new turn may already have reopened a parent inside Thread::add.
+    // Reconcile those links and all due snoozes in one transaction.
+    pub(in crate::runtime) async fn wake_threads(
+        &mut self,
+        store: &Store,
+        now: u64,
+    ) -> Result<bool> {
+        let mut links = HashMap::<&str, Vec<&str>>::new();
+        let mut pending = Vec::new();
+        for t in self.threads.values() {
+            let fields = &t.meta.fields;
+            let state = &fields["organization"];
+            if state.is_null() || fields["archived"] == true {
+                continue;
+            }
+            let id = t.meta.id.as_str();
+            if state["until"].as_u64().is_some_and(|at| at <= now) || t.needs_attention(false) {
+                pending.push(id);
+            } else if let Some(parent) = fields["organizedWith"].as_str()
+                && fields["parentId"] == parent
+                && let Some(owner) = self.threads.get(parent)
+            {
+                if owner.meta.fields["organization"].is_null() {
+                    pending.push(id);
+                } else {
+                    links.entry(parent).or_default().push(id);
+                }
+            }
+        }
+        if pending.is_empty() {
+            return Ok(false);
+        }
+        let mut changes = vec![];
+        while let Some(id) = pending.pop() {
+            changes.push((id.to_owned(), None));
+            pending.extend(links.remove(id).unwrap_or_default());
+        }
+        self.save_organization(store, changes, tuki_protocol::ThreadOrganization::Active)
+            .await?;
+        Ok(true)
+    }
+
+    async fn save_organization(
+        &mut self,
+        store: &Store,
+        changes: Vec<(String, Option<serde_json::Value>)>,
+        state: tuki_protocol::ThreadOrganization,
+    ) -> Result<()> {
+        let active = state == tuki_protocol::ThreadOrganization::Active;
+        store
+            .run(OrganizeThreads {
+                changes: changes.clone(),
+                state: (!active).then(|| json!(state)),
+            })
+            .await?;
+        for (key, parent) in changes {
+            let t = self.thread(&key)?;
+            t.clear_organization();
+            if !active {
+                t.meta.fields["organization"] = json!(state);
+            }
+            if let Some(parent) = parent {
+                t.meta.fields["organizedWith"] = parent;
+            }
+            t.organization_revision = uuid();
+        }
+        Ok(())
+    }
+
+    fn family(&self, id: &str, change: &Change, local: bool) -> Result<HashSet<String>> {
+        let mut ids = HashSet::from([id.to_owned()]);
+        if let Change::Archive(archived) = change {
+            ids.extend(self.descendants(id, true, !archived, local));
+        }
+        for side in self
+            .threads
+            .values()
+            .filter(|t| t.meta.fields["sideChat"] == true)
+        {
+            let Some(owner) = side.meta.fields["parentId"]
+                .as_str()
+                .filter(|p| ids.contains(*p))
+            else {
+                continue;
+            };
+            if side.meta.workspace != self.threads[owner].meta.workspace {
+                return Err("Side chat belongs to another project.".into());
+            }
+            ids.insert(side.id());
+        }
+        if ids
+            .iter()
+            .any(|key| self.threads[key].busy_including_scheduled_work())
+        {
+            return Err(
+                "Stop this turn and any running side chats before archiving or deleting.".into(),
+            );
+        }
+        Ok(ids)
+    }
+
+    pub(in crate::runtime) fn needs_replacement(&self, id: &str, archive: bool) -> bool {
+        let mut ids = HashSet::from([id.to_owned()]);
+        if archive {
+            ids.extend(self.descendants(id, true, false, false));
+        }
+        !self.visible_threads().any(|t| !ids.contains(&t.meta.id))
     }
 
     // Keep the last visible conversation until the replacement is durable.
@@ -123,11 +285,13 @@ impl Data {
         }
         let workspace = t.meta.workspace.clone();
         let parent = t.meta.fields["parentId"].as_str().map(str::to_owned);
-        let ids = self.family(id)?;
+        let ids = self.family(id, &change, viewer.is_none())?;
         if matches!(change, Change::Delete) && self.thread_impact(id)?.unfinished > 0 {
             return Err("Complete or cancel unfinished tasks before deleting this thread.".into());
         }
-        let next = if self.needs_replacement(id) && !matches!(change, Change::Archive(false)) {
+        let next = if !self.visible_threads().any(|t| !ids.contains(&t.meta.id))
+            && !matches!(change, Change::Archive(false))
+        {
             let folder = scratch.ok_or("Missing scratch folder.")?;
             self.check_removal(&folder.root)?;
             let thread = self.compose_thread(folder.root.clone(), None, json!({}))?;
@@ -142,7 +306,8 @@ impl Data {
             Change::Archive(archived) => {
                 store
                     .run(ArchiveThreads {
-                        ids: ids.clone(),
+                        ids: ids.iter().cloned().collect(),
+                        owner: id.to_owned(),
                         archived,
                         replacement,
                     })
@@ -151,6 +316,11 @@ impl Data {
                     let t = self.thread(key)?;
                     t.disconnect();
                     t.meta.fields["archived"] = json!(archived);
+                    if archived && key != id && t.meta.fields["sideChat"] != true {
+                        t.meta.fields["archivedWith"] = t.meta.fields["parentId"].clone();
+                    } else if let Some(fields) = t.meta.fields.as_object_mut() {
+                        fields.remove("archivedWith");
+                    }
                     if archived && t.meta.fields["quotaPause"].is_object() {
                         t.clear_interruption();
                     }
@@ -160,7 +330,7 @@ impl Data {
             Change::Delete => {
                 store
                     .run(Remove {
-                        ids: ids.clone(),
+                        ids: ids.iter().cloned().collect(),
                         parent: parent.clone(),
                         replacement,
                     })
@@ -171,9 +341,13 @@ impl Data {
                 for other in self.threads.values_mut() {
                     if other.meta.fields["parentId"]
                         .as_str()
-                        .is_some_and(|p| ids.iter().any(|key| key == p))
+                        .is_some_and(|p| ids.contains(p))
                     {
                         other.meta.fields["parentId"] = json!(parent);
+                        if let Some(fields) = other.meta.fields.as_object_mut() {
+                            fields.remove("organizedWith");
+                            fields.remove("archivedWith");
+                        }
                     }
                 }
             }

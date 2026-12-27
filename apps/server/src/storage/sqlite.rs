@@ -576,12 +576,29 @@ impl Storage for Sqlite {
                 put_outbox(&tx, &outbox)?;
                 tx.commit()?;
             }
-            ArchiveThreads { ids, archived, replacement } => {
+            OrganizeThreads { changes, state } => {
+                let tx = db.transaction()?;
+                for (id,parent) in changes {
+                    tx.execute(
+                        "UPDATE threads SET data=json_patch(json_remove(data,'$.organization'),?1) WHERE id=?2",
+                        params![json!({"organization":state,"organizedWith":parent}).to_string(),id],
+                    )?;
+                }
+                tx.commit()?;
+            }
+            ArchiveThreads { ids, owner, archived, replacement } => {
                 let tx = db.transaction()?;
                 for id in ids {
                     tx.execute(
-                        "UPDATE threads SET data=json_set(CASE WHEN ?1 AND json_type(data,'$.quotaPause')='object' THEN json_remove(data,'$.quotaPause','$.resumeSession') ELSE data END,'$.archived',json(?2)) WHERE id=?3",
-                        params![archived, archived.to_string(), id],
+                        "UPDATE threads SET data=json_patch(
+                             CASE WHEN ?1 AND json_type(data,'$.quotaPause')='object'
+                                  THEN json_remove(data,'$.quotaPause','$.resumeSession')
+                                  ELSE data END,
+                             json_object('archived',json(?2),'archivedWith',
+                                 CASE WHEN ?1 AND id<>?4 AND json_extract(data,'$.sideChat') IS NOT 1
+                                      THEN json_extract(data,'$.parentId') END)
+                         ) WHERE id=?3",
+                        params![archived, archived.to_string(), id, owner],
                     )?;
                 }
                 if let Some((folder, thread)) = replacement {
@@ -592,7 +609,7 @@ impl Storage for Sqlite {
             Remove { ids, parent, replacement } => {
                 let tx = db.transaction()?;
                 for id in ids {
-                    tx.execute("UPDATE threads SET data=json_patch(data,json_object('parentId',?)) WHERE json_extract(data,'$.parentId')=?",params![parent,id])?;
+                    tx.execute("UPDATE threads SET data=json_patch(json_remove(data,'$.organizedWith','$.archivedWith'),json_object('parentId',?)) WHERE json_extract(data,'$.parentId')=?",params![parent,id])?;
                     tx.execute("DELETE FROM threads WHERE id=?", [id])?;
                 }
                 if let Some((folder, thread)) = replacement {
@@ -675,6 +692,7 @@ mod tests {
         for op in [
             ArchiveThreads {
                 ids: vec!["first".into()],
+                owner: "first".into(),
                 archived: true,
                 replacement: collision.clone(),
             },

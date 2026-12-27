@@ -13,6 +13,104 @@ import {
 
 useServer();
 
+test("finished descendants follow only their parent's own organization changes", async (t) => {
+  const viewer = await connect();
+  const { root } = await viewer.request({ type: "projects" });
+  async function create(parentId: string | null, text: string) {
+    const id = await viewer.request({
+      type: "newThread",
+      provider: "claude",
+      parentId,
+      root,
+      draft: text,
+    });
+    if (text !== "Draft") {
+      await thread(viewer, id).act({ type: "submit", text });
+      await t.waitFor(
+        () => {
+          const latest = viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id];
+          assert.ok(text === "approval" ? latest?.waiting : latest?.hasLocalTurn && !latest.busy);
+        },
+        { timeout: 15000 },
+      );
+    }
+    return id;
+  }
+  const parent = await create(null, "Main");
+  const child = await create(parent, "Finished");
+  const grandchild = await create(child, "Also finished");
+  const linked = await create(parent, "Reopen me");
+  const pending = await create(parent, "Needs more work");
+  const scope = { root, threadId: pending };
+  await viewer.request({
+    type: "editWork",
+    ...scope,
+    ownerId: pending,
+    revision: (await viewer.request({ type: "taskGraph", ...scope })).revision,
+    edit: { action: "create", title: "Still pending" },
+  });
+  const waiting = await create(parent, "approval");
+  const draft = await create(parent, "Draft");
+  const read = async () => (await connect(parent)).views[0].threads;
+  async function organize(id: string, state: import("@tuki/protocol").ThreadOrganization) {
+    const owner = await connect(id);
+    await thread(owner, id).act({
+      type: "setOrganization",
+      state,
+      revision: owner.views[0].threads[id]!.organizationRevision!,
+    });
+  }
+  await organize(parent, { type: "settled" });
+  const settled = await read();
+  assert.equal(
+    settled[child]?.organization?.type,
+    "settled",
+    "Settle the finished child with its parent",
+  );
+  assert.equal(settled[grandchild]?.organization?.type, "settled");
+  assert.ok(settled[waiting]?.waiting && !settled[waiting]?.organization);
+  assert.equal(settled[draft]?.organization, undefined);
+  assert.equal(settled[pending]?.organization, undefined, "Keep unfinished work visible");
+  await thread(viewer, waiting).act({ type: "stop" });
+  await organize(child, { type: "active" });
+  await organize(child, { type: "snoozed", until: Date.now() + 900000 });
+  await restartAfter(0);
+  await organize(parent, { type: "active" });
+  assert.equal((await read())[child]?.organization?.type, "snoozed");
+  await organize(child, { type: "active" });
+  const snooze = { type: "snoozed", until: Date.now() + 900000 } as const;
+  await organize(parent, snooze);
+  assert.deepEqual((await read())[child]?.organization, snooze);
+  await organize(parent, { type: "active" });
+  assert.equal((await read())[child]?.organization, undefined);
+  const archive = async (id: string, archived: boolean) =>
+    thread(await connect(id), id).act({ type: "setArchived", archived });
+  await archive(parent, true);
+  const hidden = await read();
+  assert.ok(hidden[child]?.archived && hidden[grandchild]?.archived);
+  assert.ok(!hidden[draft]?.archived && !hidden[pending]?.archived);
+  assert.ok(hidden[linked]?.archived);
+  await archive(child, false);
+  await archive(child, true);
+  await restartAfter(0);
+  await archive(parent, false);
+  const restored = await read();
+  assert.equal(restored[child]?.archived, true);
+  assert.ok(!restored[linked]?.archived);
+  await organize(parent, { type: "settled" });
+  const observer = await connect(parent);
+  assert.equal(observer.views[0].threads[linked]?.organization?.type, "settled");
+  await thread(observer, parent).act({ type: "submit", text: "Resume" });
+  await t.waitFor(
+    () =>
+      assert.equal(
+        observer.views.findLast((v) => v.threads?.[linked])?.threads?.[linked]?.organization,
+        undefined,
+      ),
+    { timeout: 5000 },
+  );
+});
+
 test("returning a child answer replaces the parent's suggested prompt layout", async (t) => {
   const client = await connect();
   const { root } = await client.request({ type: "projects" });

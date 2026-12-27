@@ -38,6 +38,10 @@ struct Summary {
     unread: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     organization: Option<tuki_protocol::ThreadOrganization>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    organized_with: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archived_with: Option<String>,
     #[serde(default)]
     custom_title: bool,
     #[serde(default)]
@@ -466,6 +470,12 @@ impl Backup {
                 }
                 if until <= now() {
                     summary.organization = None;
+                    summary.organized_with = None;
+                }
+            }
+            for link in [&summary.organized_with, &summary.archived_with] {
+                if link.is_some() && link != &summary.parent_id {
+                    return Err("Invalid organization parent".into());
                 }
             }
             if let Some(proposal) = &summary.worktree_proposal {

@@ -269,19 +269,8 @@ impl Hub {
                     let mut data = hub.data.lock().await;
                     let now = now();
                     hub.resume_due_quotas(&mut data, now).await;
-                    for thread in data.threads.values_mut() {
-                        let state = &thread.meta.fields["organization"];
-                        if !state.is_null()
-                            && thread.meta.fields["archived"] != true
-                            && (state["until"].as_u64().is_some_and(|at| at <= now)
-                                || thread.needs_attention(false))
-                            && thread
-                                .organize(&hub.store, tuki_protocol::ThreadOrganization::Active)
-                                .await
-                                .is_ok()
-                        {
-                            hub.notify();
-                        }
+                    if data.wake_threads(&hub.store, now).await.unwrap_or(false) {
+                        hub.notify();
                     }
                     if !data.lab_enabled(LabFeature::ScheduledTasks) {
                         continue;
