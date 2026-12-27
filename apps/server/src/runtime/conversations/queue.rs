@@ -5,7 +5,7 @@ use super::{
 use crate::session::file_position;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
-use tuki_protocol::{DraftFile, DraftInsertion, PlanCommentSource};
+use tuki_protocol::{DraftFile, DraftInsertion, FailureKind, PlanCommentSource};
 
 struct Wake<'a> {
     id: &'a str,
@@ -1116,7 +1116,8 @@ impl Thread {
     }
 
     /// Hold a message that the agent refused until someone signs in.
-    /// An accepted message has an ID and never returns to the queue.
+    /// An accepted message has an ID and never returns to the queue. Neither does
+    /// one with an open receipt, because the agent may already have it.
     pub(super) async fn requeue_refused(
         &mut self,
         store: &Store,
@@ -1127,11 +1128,15 @@ impl Thread {
             .iter()
             .rev()
             .find(|e| e.fields["type"] == "user")
-            .filter(|e| e.fields["messageId"].is_null())
+            .filter(|e| e.fields["messageId"].is_null() && self.outbox.pending.is_none())
             .map(|e| e.position)
         else {
             return Ok(false);
         };
+        self.set_failure(
+            FailureKind::SignIn,
+            "This agent needs you to sign in before it can answer. Sign in, then resume the queue.",
+        );
         // Another agent can take the message while no session has seen one.
         if new_session
             && self

@@ -61,11 +61,13 @@ Trust normally ends when the server restarts or you make a commit. Allow unatten
 2. Choose **Allow unattended runs** and read the warning.
 3. Choose **Trust future code and allow**. The action shows **unattended runs allowed**.
 
-<GuideShot src="/images/unattended-runs.png" width={1120} height={1536} alt="A warning below the Check action says that you also trust future code it runs, with Cancel and Trust future code and allow." />
+<GuideShot src="/images/unattended-runs.png" width={1120} height={1576} alt="A warning below the Check action says that you also trust future code it runs, with Cancel and Trust future code and allow." />
 
 **You also trust future code this command runs.** If an agent or a teammate changes a script it calls, the next workflow runs the new version without asking.
 
-Tuki asks for a new review if the command, branch or checkout folder changes. Running the action yourself still needs **Trust command** after a restart. Choose **Stop unattended runs** or **Revoke trust** to end the permission. [Backups](/guides/backups) leave it out.
+If the command, branch or checkout folder changes, workflows stop using the action and it shows **unattended runs need review**. Review it and allow unattended runs again, or change it back.
+
+Running the action yourself still needs **Trust command** after a restart. Choose **Stop unattended runs** or **Revoke trust** to end the permission. [Backups](/guides/backups) leave it out.
 
 ## Record a local check
 

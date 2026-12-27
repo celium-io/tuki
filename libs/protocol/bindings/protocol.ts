@@ -451,7 +451,12 @@ trusted: Array<string>,
  * Workflows may run these after a restart or a commit, until the
  * approved definition, branch or checkout changes.
  */
-unattended: Array<string>, conflict?: string, 
+unattended: Array<string>, 
+/**
+ * Approved earlier with another command, branch or checkout. Workflows
+ * cannot run these until someone reviews them or that state returns.
+ */
+unattendedChanged: Array<string>, conflict?: string, 
 /**
  * Why tuki.json supplies no actions. Local actions remain available.
  */

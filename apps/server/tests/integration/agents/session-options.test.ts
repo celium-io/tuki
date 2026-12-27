@@ -41,11 +41,7 @@ async function prepare(scenario: string) {
   const { root } = await request({ type: "projects" });
   const dataDir = join(root, scenario);
   mkdirSync(dataDir);
-  const options = {
-    dataDir,
-    codexScript: "session-options.ts",
-    codexFlag: scenario,
-  };
+  const options = { dataDir, codexScript: "session-options.ts", codexFlag: scenario };
   await restartAfter(0, options);
   const threadId = primary.views[0].selected;
   const { act } = thread(primary, threadId);
@@ -103,13 +99,9 @@ test("v1 legacy mode waits for the empty acknowledgement before applying a chang
   const value = (id: string) =>
     latestChat(viewer, threadId)?.options.find((o) => o.id === id)?.value;
   await act({ type: "connect" });
-  await t.waitFor(() => assert.equal(value("mode"), "plan"), {
-    timeout: 15000,
-  });
+  await t.waitFor(() => assert.equal(value("mode"), "plan"), { timeout: 15000 });
   await act({ type: "setOption", configId: "fast", value: "true" });
-  await t.waitFor(() => assert.equal(value("fast"), "true"), {
-    timeout: 15000,
-  });
+  await t.waitFor(() => assert.equal(value("fast"), "true"), { timeout: 15000 });
   assert.equal(value("mode"), "plan", "Legacy approvals survive a settings refresh");
   const hold = join(root, "hold");
   writeFileSync(hold, "");
@@ -120,20 +112,14 @@ test("v1 legacy mode waits for the empty acknowledgement before applying a chang
       assert.equal(requiredChat(viewer, threadId).commands[0]?.name, "holding"),
     );
     await assert.rejects(
-      thread(viewer, threadId).act({
-        type: "setOption",
-        configId: "mode",
-        value: "plan",
-      }),
+      thread(viewer, threadId).act({ type: "setOption", configId: "mode", value: "plan" }),
       /approval mode change is pending/,
     );
     assert.equal(value("mode"), "plan");
   } finally {
     unlinkSync(hold);
   }
-  await t.waitFor(() => assert.equal(value("mode"), "project-review"), {
-    timeout: 15000,
-  });
+  await t.waitFor(() => assert.equal(value("mode"), "project-review"), { timeout: 15000 });
   assert.equal(value("fast"), "true", "A mode acknowledgement keeps the latest settings");
   const mode = (modeId: string) => ({
     method: "session/set_mode",
@@ -143,29 +129,18 @@ test("v1 legacy mode waits for the empty acknowledgement before applying a chang
     mode("plan"),
     {
       method: "session/set_config_option",
-      params: {
-        sessionId: "fixture",
-        configId: "fast",
-        type: "boolean",
-        value: true,
-      },
+      params: { sessionId: "fixture", configId: "fast", type: "boolean", value: true },
     },
     mode("project-review"),
   ]);
   await act({ type: "submit", text: "Update options" });
-  await t.waitFor(() => assert.equal(value("model"), "plus"), {
-    timeout: 15000,
-  });
+  await t.waitFor(() => assert.equal(value("model"), "plus"), { timeout: 15000 });
   assert.equal(value("mode"), "plan", "Live settings keep the agent's latest legacy mode");
   assert.equal(value("fast"), "true");
   await t.waitFor(() => assert.equal(requiredChat(viewer, threadId).status, "ready"));
   const revision = requiredChat(viewer, threadId).approvalRevision;
   assert.ok(revision);
-  const full = {
-    type: "confirmApproval",
-    value: "agent-full-access",
-    revision,
-  } as const;
+  const full = { type: "confirmApproval", value: "agent-full-access", revision } as const;
   await assert.rejects(
     act({ type: "setOption", configId: "mode", value: full.value }),
     /Confirm full access/,
@@ -180,9 +155,7 @@ test("v1 legacy mode waits for the empty acknowledgement before applying a chang
   await act({ type: "disconnect" });
   await t.waitFor(() => assert.equal(requiredChat(viewer, threadId).status, "idle"));
   await act({ type: "connect" });
-  await t.waitFor(() => assert.equal(value("mode"), "plan"), {
-    timeout: 15000,
-  });
+  await t.waitFor(() => assert.equal(value("mode"), "plan"), { timeout: 15000 });
   assert.deepEqual(trace().at(-1), mode("plan"));
   assert.equal(trace().at(-2).method, "session/load");
   assert.equal(trace().at(-2).sessionId, "fixture");
@@ -196,9 +169,7 @@ for (const version of ["v1", "v2"]) {
     async (t) => {
       const { command, threadId, trace } = await prepare(version + "-masked");
       await request({ type: "preloadModels", threadId, provider: "codex" });
-      await t.waitFor(() => assert.equal(trace().length, 1), {
-        timeout: 15000,
-      });
+      await t.waitFor(() => assert.equal(trace().length, 1), { timeout: 15000 });
       await assert.rejects(request(command), /Could not preview/);
       assert.equal(trace().length, 2);
       assert.deepEqual((await connect(threadId)).views[0].modelPreviews.providers, {});
@@ -246,17 +217,13 @@ for (const version of ["v1", "v2"]) {
       assert.ok(enabled?.revision);
       revision = enabled.revision;
       await request(read);
-      await t.waitFor(() => assert.equal(trace().length, 2), {
-        timeout: 15000,
-      });
+      await t.waitFor(() => assert.equal(trace().length, 2), { timeout: 15000 });
     } finally {
       unlinkSync(hold);
     }
     const current = () =>
       observer.views.findLast((view) => view.modelPreviews)?.modelPreviews?.providers[id];
-    await t.waitFor(() => assert.equal(current()?.revision, revision), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(current()?.revision, revision), { timeout: 15000 });
     assert.equal(
       observer.views.some((view) => view.modelPreviews?.providers[id]?.revision === agent.revision),
       false,
@@ -275,11 +242,7 @@ for (const version of ["v1", "v2"]) {
     async (t) => {
       const { act, root, threadId, trace, command } = await prepare(version + "-catalog");
       const observer = await connect(threadId, true);
-      const read = {
-        type: "preloadModels",
-        threadId,
-        provider: "codex",
-      } as const;
+      const read = { type: "preloadModels", threadId, provider: "codex" } as const;
       await assert.rejects(request({ ...read, threadId: "other" }), /Select this thread/);
       await assert.rejects(
         observer.request({ ...read, provider: "registry-disabled" }),
@@ -415,10 +378,7 @@ for (const version of ["v1", "v2"]) {
       });
       await t.waitFor(() => assert.notEqual(sender.views.at(-1)!.selected, threadId));
       const from = thread(sender, sender.views.at(-1)!.selected);
-      await from.act({
-        type: "attachImages",
-        images: [{ mimeType: "image/png", data: "QUJD" }],
-      });
+      await from.act({ type: "attachImages", images: [{ mimeType: "image/png", data: "QUJD" }] });
       const source = (await connect(from.threadId)).views[0].outbox.images;
       const copy = {
         type: "sendAttachments" as const,
@@ -440,9 +400,7 @@ for (const version of ["v1", "v2"]) {
           handoff: false,
           model: "retired",
         });
-        await t.waitFor(() => assert.equal(trace()[0]?.method, "session/new"), {
-          timeout: 15000,
-        });
+        await t.waitFor(() => assert.equal(trace()[0]?.method, "session/new"), { timeout: 15000 });
         await assert.rejects(sendCopy, /model availability/);
         unlinkSync(holdStart);
         await t.waitFor(() => {
@@ -486,9 +444,7 @@ for (const version of ["v1", "v2"]) {
       const chat = () => requiredChat(observer, threadId);
       const selected = () => chat().options.find((o) => o.id === "model")?.value;
       await act({ type: "connect" });
-      await t.waitFor(() => assert.equal(selected(), "basic"), {
-        timeout: 15000,
-      });
+      await t.waitFor(() => assert.equal(selected(), "basic"), { timeout: 15000 });
       await act({ type: "setOption", configId: "model", value: "plus" });
       await t.waitFor(() => {
         assert.equal(trace()[1]?.params.value, "plus");
@@ -551,17 +507,11 @@ for (const version of ["v1", "v2"]) {
       await t.waitFor(() => assert.equal(mode(), "plan"), { timeout: 15000 });
       const revision = chat().approvalRevision;
       assert.ok(revision);
-      await act({
-        type: "confirmApproval",
-        value: "bypassPermissions",
-        revision,
-      });
+      await act({ type: "confirmApproval", value: "bypassPermissions", revision });
       await t.waitFor(() => assert.equal(mode(), "bypassPermissions"));
       const before = viewer.views.length;
       await act({ type: "setOption", configId: "model", value: "plus" });
-      await t.waitFor(() => assert.equal(mode(), undefined), {
-        timeout: 15000,
-      });
+      await t.waitFor(() => assert.equal(mode(), undefined), { timeout: 15000 });
       assert.equal(chat().status, "idle", "Missing mode must stop a full-access session");
       const changes = viewer.views.slice(before);
       assert.ok(
@@ -609,9 +559,7 @@ for (const version of ["v1", "v2"]) {
     const mode = () => chat().options.find((option) => option.id === "mode");
     const value = version === "v2" ? "full-access" : "danger-full-access";
     await act({ type: "connect" });
-    await t.waitFor(() => assert.equal(mode()?.value, "plan"), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(mode()?.value, "plan"), { timeout: 15000 });
     assert.deepEqual(
       mode()?.choices.map((c) => c.id),
       ["plan", value, "custom-review", "default"],
@@ -644,9 +592,7 @@ for (const version of ["v1", "v2"]) {
     } finally {
       unlinkSync(hold);
     }
-    await t.waitFor(() => assert.equal(mode()?.value, value), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(mode()?.value, value), { timeout: 15000 });
     assert.equal(chat().pendingMode, undefined);
     assert.notEqual(chat().approvalRevision, revision);
     await assert.rejects(other.act(confirm), /Review approvals/);
@@ -779,9 +725,7 @@ for (const version of ["v1", "v2"]) {
       } finally {
         unlinkSync(hold);
       }
-      await t.waitFor(() => assert.equal(chat().paused, true), {
-        timeout: 15000,
-      });
+      await t.waitFor(() => assert.equal(chat().paused, true), { timeout: 15000 });
       db.exec("DROP TRIGGER reject_dispatch");
       const snapshot = (await connect(threadId)).views[0];
       assert.equal(snapshot.chat.status, "ready");
@@ -859,9 +803,7 @@ for (const version of ["v1", "v2"]) {
     } finally {
       unlinkSync(hold);
     }
-    await t.waitFor(() => assert.equal(chat().status, "ready"), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(chat().status, "ready"), { timeout: 15000 });
     assert.equal(
       chat().options.some((o) => o.id === "model"),
       false,
@@ -922,12 +864,7 @@ for (const version of ["v1", "v2"]) {
           assert.equal(snapshot.chat.nextModel, undefined);
           if (reordered) {
             const order = snapshot.outbox.queue.map((q) => q.id);
-            await act({
-              type: "moveQueued",
-              id: order[1]!,
-              beforeId: order[0]!,
-              order,
-            });
+            await act({ type: "moveQueued", id: order[1]!, beforeId: order[0]!, order });
           } else
             assert.deepEqual(
               snapshot.outbox.queue.map((q) => [q.text, q.nextModel]),
@@ -1006,15 +943,9 @@ for (const version of ["v1", "v2"]) {
     const option = (id: string) =>
       latestChat(viewer, threadId)?.options.find((o) => o.id === id)?.value;
     await act({ type: "connect" });
-    await t.waitFor(() => assert.equal(option("mode"), "plan"), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(option("mode"), "plan"), { timeout: 15000 });
     const hold = join(root, "hold");
-    const change: ThreadAction = {
-      type: "setOption",
-      configId: "mode",
-      value: "custom-review",
-    };
+    const change: ThreadAction = { type: "setOption", configId: "mode", value: "custom-review" };
     const fast = (value: string) => act({ type: "setOption", configId: "fast", value });
     writeFileSync(hold, "");
     try {
@@ -1045,9 +976,7 @@ for (const version of ["v1", "v2"]) {
     } finally {
       unlinkSync(hold);
     }
-    await t.waitFor(() => assert.equal(trace().length, 6), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(trace().length, 6), { timeout: 15000 });
     assert.deepEqual(
       trace()
         .slice(1)
@@ -1055,9 +984,7 @@ for (const version of ["v1", "v2"]) {
       Array(5).fill("fast"),
     );
     await thread(viewer, threadId).act(change);
-    await t.waitFor(() => assert.equal(option("mode"), "custom-review"), {
-      timeout: 15000,
-    });
+    await t.waitFor(() => assert.equal(option("mode"), "custom-review"), { timeout: 15000 });
     assert.equal(option("fast"), "true");
     assert.equal(trace().length, 7);
     assert.equal(trace()[6].params.configId, "mode");
@@ -1081,21 +1008,13 @@ for (const version of ["v1", "v2"]) {
         timeout: 15000,
       });
       await assert.rejects(
-        act({
-          type: "setOption",
-          configId: "mode",
-          value: "bypassPermissions",
-        }),
+        act({ type: "setOption", configId: "mode", value: "bypassPermissions" }),
         /Confirm full access/,
       );
       const hold = join(root, "hold");
       writeFileSync(hold, "");
       try {
-        await act({
-          type: "setOption",
-          configId: "mode",
-          value: "custom-review",
-        });
+        await act({ type: "setOption", configId: "mode", value: "custom-review" });
         await t.waitFor(() => assert.equal(trace()[1]?.method, "session/set_config_option"), {
           timeout: 15000,
         });
@@ -1106,11 +1025,7 @@ for (const version of ["v1", "v2"]) {
           assert.equal(mode(latestChat(viewer, threadId)), "plan");
         }
         await assert.rejects(
-          thread(viewer, threadId).act({
-            type: "setOption",
-            configId: "mode",
-            value: "default",
-          }),
+          thread(viewer, threadId).act({ type: "setOption", configId: "mode", value: "default" }),
           /approval mode change is pending/,
         );
       } finally {
@@ -1167,11 +1082,7 @@ for (const version of ["v1", "v2"]) {
     await assert.rejects(save(), /Turn this conversation into a project/);
     assert.deepEqual(trace(), []);
     assert.deepEqual((await connect(threadId)).views[0].threads[threadId]?.setup?.directories, []);
-    await request({
-      type: "promoteScratch",
-      threadId: scratch,
-      name: "Outline",
-    });
+    await request({ type: "promoteScratch", threadId: scratch, name: "Outline" });
     await preview();
     assert.deepEqual(
       trace().map((call) => [call.method, call.additionalDirectories]),
@@ -1239,10 +1150,7 @@ for (const version of ["v1", "v2"]) {
       // The original dialog is still current. An unrelated write must not
       // persist anything from the failed edit.
       await second.request({ ...command, target });
-      await thread(second, threadId).act({
-        type: "setDraft",
-        draft: "Unrelated",
-      });
+      await thread(second, threadId).act({ type: "setDraft", draft: "Unrelated" });
       await restartAfter(0, options);
       const reopened = await connect(threadId);
       check(reopened.views[0]);
@@ -1272,10 +1180,7 @@ for (const version of ["v1", "v2"]) {
       mkdirSync(extra);
       await rejectUnauthenticated(command);
       await assert.rejects(
-        request({
-          ...command,
-          target: { ...command.target, provider: "claude" },
-        }),
+        request({ ...command, target: { ...command.target, provider: "claude" } }),
         /agent changed/,
       );
       await assert.rejects(request({ ...command, handoffPosition: 5 }), /agent changed/);
@@ -1295,10 +1200,7 @@ for (const version of ["v1", "v2"]) {
       }
       assert.deepEqual(trace(), []);
       const second = await connect(threadId, true);
-      const preview: SessionPreview = await second.request({
-        ...command,
-        directories: [extra],
-      });
+      const preview: SessionPreview = await second.request({ ...command, directories: [extra] });
       assert.deepEqual(
         preview.options.map((o) => o.id),
         ["fast", "model", "mode"],
@@ -1370,10 +1272,7 @@ for (const version of ["v1", "v2"]) {
         await t.waitFor(() => assert.equal(trace()[0]?.method, "session/options"), {
           timeout: 10000,
         });
-        await thread(web, threadId).act({
-          type: "changeProvider",
-          provider: "claude",
-        });
+        await thread(web, threadId).act({ type: "changeProvider", provider: "claude" });
       } finally {
         unlinkSync(hold);
       }
@@ -1400,13 +1299,7 @@ test("an agent's rejected provider switch leaves the original setup target usabl
   await act({ type: "clearSetup", target: command.target });
   const target = await setupTarget(threadId);
   const owner = await connect(threadId);
-  await owner.request({
-    type: "newThread",
-    root,
-    provider: "claude",
-    draft: "",
-    parentId: null,
-  });
+  await owner.request({ type: "newThread", root, provider: "claude", draft: "", parentId: null });
   const ready = () =>
     owner.views.find((view) => view.selected !== threadId && view.chat?.workspaceTools);
   await t.waitFor(() => assert.ok(ready()), { timeout: 15000 });
@@ -1480,11 +1373,7 @@ test("a stale setup cannot overwrite, clear, or preview new choices and unsafe m
     ],
   ]) {
     await assert.rejects(
-      act({
-        type: "setSetup",
-        target,
-        setup: { ...setup, initial: JSON.stringify(options) },
-      }),
+      act({ type: "setSetup", target, setup: { ...setup, initial: JSON.stringify(options) } }),
       /Check initial/,
     );
   }

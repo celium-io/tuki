@@ -514,19 +514,23 @@ impl Thread {
                     });
                 }
                 if failed {
-                    let starting = stage == Stage::Starting;
-                    if starting || kind == FailureKind::SignIn {
-                        self.set_failure(kind, &outcome);
-                    }
-                    let refused = kind == FailureKind::SignIn && stage == Stage::Unanswered;
                     let new_session = self.chat.new_session;
                     self.disconnect();
-                    if stage == Stage::Unanswered && self.clearing() {
+                    let sign_in = kind == FailureKind::SignIn;
+                    let unanswered = stage == Stage::Unanswered;
+                    if unanswered && kind == FailureKind::Rejected && self.clearing() {
                         self.offer_new_thread();
-                    } else if !(starting
-                        || refused && self.requeue_refused(store, new_session).await?)
+                    } else if !(unanswered
+                        && sign_in
+                        && self.requeue_refused(store, new_session).await?)
                     {
-                        self.recover_or_notice(store, &outcome).await?;
+                        let starting = stage == Stage::Starting;
+                        if starting || sign_in {
+                            self.set_failure(kind, &outcome);
+                        }
+                        if !starting {
+                            self.recover_or_notice(store, &outcome).await?;
+                        }
                     }
                 } else if !normal {
                     self.recover_delivery();
@@ -534,7 +538,10 @@ impl Thread {
                         self.pause_for_quota(at, rejected);
                     } else if outcome == "cancelled" {
                         self.notice("Stopped");
-                    } else if stage == Stage::Unanswered && self.clearing() {
+                    } else if stage == Stage::Unanswered
+                        && matches!(outcome.as_str(), "error" | "refusal")
+                        && self.clearing()
+                    {
                         self.offer_new_thread();
                     } else {
                         self.notice(&ended(&outcome, stage == Stage::Partial));

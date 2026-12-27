@@ -90,6 +90,12 @@ fn request_error(mut error: Error, prompt_session: Option<&str>) -> Error {
 }
 
 fn resume_failed(error: Error) -> Error {
+    // An agent that closed has its own explanation.
+    if agent_client_protocol::is_connection_terminated(&error)
+        || agent_client_protocol::is_incoming_transport_closed(&error)
+    {
+        return error;
+    }
     Error::new(
         error.code,
         format!(

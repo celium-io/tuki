@@ -108,6 +108,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     appendFileSync(log, JSON.stringify(params) + "\n");
     if (mode() === "signin-prompt") fail(-32000);
     else if (mode() === "reject") fail(-32602);
+    else if (mode() === "exit") process.exit(3);
+    else if (mode() === "silent") turn = id;
     else if (mode() === "compact") {
       // Compacting sends the first answer again before the summary.
       const compacting = params.prompt[0].text === "/compact";

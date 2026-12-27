@@ -24,6 +24,7 @@ const catalog: Catalog = {
   local: [],
   trusted: [],
   unattended: [],
+  unattendedChanged: [],
 };
 const request = fn(async (command: WorkspaceCommand) => {
   if (command.type !== "projectActions") return;
@@ -291,6 +292,33 @@ export const AllowUnattendedRuns = meta.story({
       operation: { type: "unattended", revision: "third", id: "check", allowed: false },
     });
     await userEvent.click(await dialog.findByRole("button", { name: "Allow unattended runs" }));
+  },
+});
+export const UnattendedRunsNeedReview = meta.story({
+  beforeEach() {
+    const changed = { ...catalog, unattendedChanged: ["check"] };
+    request
+      .mockResolvedValueOnce(changed)
+      .mockResolvedValueOnce({ ...changed, revision: "second", trusted: ["check"] })
+      // Keep both choices on screen for the visual check.
+      .mockResolvedValueOnce({ ...changed, revision: "second", trusted: ["check"] });
+  },
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByText(/unattended runs need review/)).toBeVisible();
+    // An earlier approval can end without trusting the changed command first.
+    await expect(dialog.queryByRole("button", { name: "Allow unattended runs" })).toBeNull();
+    await expect(dialog.getByRole("button", { name: "Stop unattended runs" })).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Trust command" }));
+    await expect(
+      await dialog.findByRole("button", { name: "Allow unattended runs" }),
+    ).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Stop unattended runs" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: { type: "unattended", revision: "second", id: "check", allowed: false },
+    });
   },
 });
 export const RunReviewed = meta.story({

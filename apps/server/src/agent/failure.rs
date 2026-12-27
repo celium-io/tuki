@@ -26,6 +26,16 @@ pub(super) fn initialize(error: Error) -> Error {
     }
 }
 
+/// The SDK reports the process exit code only in its own error's data. An
+/// agent's reply never carries data this far, because `request_error` drops it.
+fn exited(error: &Error) -> bool {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.as_str())
+        .is_some_and(|text| text.starts_with("Process exited with"))
+}
+
 /// Describe a failure without the stage it happened in. The conversation adds that.
 pub(crate) fn message(error: &Error) -> ServerMessage {
     let code = i32::from(error.code);
@@ -33,6 +43,7 @@ pub(crate) fn message(error: &Error) -> ServerMessage {
         (FailureKind::SignIn, SIGN_IN.into())
     } else if agent_client_protocol::is_connection_terminated(error)
         || agent_client_protocol::is_incoming_transport_closed(error)
+        || exited(error)
     {
         (FailureKind::Stopped, DISCONNECTED.into())
     } else {
@@ -79,6 +90,16 @@ mod tests {
         let (kind, text, _) = read(super::super::resume_failed(refused));
         assert_eq!(kind, FailureKind::SignIn);
         assert_eq!(text, SIGN_IN);
+    }
+
+    #[test]
+    fn only_the_sdk_can_report_that_the_agent_exited() {
+        let error = || Error::internal_error().data("Process exited with exit code: 3: private");
+        let (kind, text, _) = read(error());
+        assert_eq!(kind, FailureKind::Stopped);
+        assert_eq!(text, DISCONNECTED);
+        let (kind, ..) = read(super::super::request_error(error(), None));
+        assert_eq!(kind, FailureKind::Rejected);
     }
 
     #[test]

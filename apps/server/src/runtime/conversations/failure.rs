@@ -154,8 +154,13 @@ impl Thread {
                 "name": &name[..name.floor_char_boundary(256)],
             })
         });
+        let known = self.chat.options.iter().any(|o| o.id == "mode");
+        // Settings can arrive before the mode does. Keep the earlier one until then.
+        if mode.is_none() && !known {
+            return;
+        }
         let last = self.meta.fields["lastMode"].take();
-        if !self.chat.configured
+        if !known
             && let Some(mode) = &mode
             && last.is_object()
             && last["id"] != mode["id"]
@@ -228,6 +233,60 @@ mod tests {
                 .explain(Stage::Unanswered)
                 .contains("changed some files")
         );
+    }
+
+    #[test]
+    fn a_mode_that_arrives_late_is_still_compared_once() -> Result<()> {
+        let option = |id: &str, value: &str| {
+            serde_json::from_value(
+                json!({"boolean":false,"id":id,"name":id,"value":value,"choices":[]}),
+            )
+        };
+        let mut thread = Thread::new(
+            json!({"id":"t","workspace":"project","provider":"claude",
+                "lastMode":{"id":"acceptEdits","name":"Accept Edits"}}),
+            vec![],
+            Value::Null,
+        )?;
+        let model = vec![option("model", "large")?];
+        let full = |mode| Ok::<_, serde_json::Error>(vec![option("mode", mode)?]);
+        for options in [model, full("default")?, full("plan")?] {
+            thread.note_mode(&options);
+            thread.chat.options = options;
+            thread.chat.configured = true;
+        }
+        assert_eq!(thread.entries.len(), 1);
+        assert!(
+            thread.entries[0].fields["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("from Accept Edits to default"))
+        );
+        assert_eq!(thread.meta.fields["lastMode"]["id"], "plan");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_message_with_an_open_receipt_never_returns_to_the_queue() -> Result<()> {
+        let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
+            ":memory:",
+        ))?);
+        let mut thread = Thread::new(
+            json!({"id":"t","workspace":"project","provider":"claude","sessionId":"session"}),
+            vec![],
+            Value::Null,
+        )?;
+        thread.add(json!({"type":"user","text":"Review the build"}));
+        thread.outbox.pending = Some(serde_json::from_value(json!({
+            "position":thread.entries[0].position,"key":"pending","session":"session","digest":vec![0;32]
+        }))?);
+        assert!(!thread.requeue_refused(&store, false).await?);
+        assert!(thread.outbox.queue.is_empty());
+        assert_eq!(thread.entries.len(), 1);
+        assert!(thread.meta.fields["agentFailure"].is_null());
+        thread.outbox.pending = None;
+        assert!(thread.requeue_refused(&store, false).await?);
+        assert_eq!(thread.outbox.queue.len(), 1);
+        Ok(())
     }
 
     #[test]

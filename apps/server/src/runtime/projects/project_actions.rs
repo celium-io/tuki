@@ -320,12 +320,16 @@ impl Data {
         };
         let grants = self.unattended(root);
         let mut unattended = Vec::new();
+        let mut unattended_changed = Vec::new();
         for (own, list) in [(true, &shared), (false, &local)] {
             for action in list {
-                if let Some(grant) = grants.get(&action.id)
-                    && grant.scope == grant_scope(&files.scope, own, action)?
-                {
+                let Some(grant) = grants.get(&action.id) else {
+                    continue;
+                };
+                if grant.scope == grant_scope(&files.scope, own, action)? {
                     unattended.push(action.id.clone());
+                } else {
+                    unattended_changed.push(action.id.clone());
                 }
             }
         }
@@ -355,6 +359,7 @@ impl Data {
             local,
             trusted: review.trusted.keys().cloned().collect(),
             unattended,
+            unattended_changed,
         })
     }
 }
@@ -644,7 +649,14 @@ impl Hub {
             });
         };
         if admitted.as_ref().is_some_and(|(_, token)| *token != grant) {
-            return Err(CHANGED.into());
+            return Err(match caller {
+                Caller::Viewer(..) => CHANGED.into(),
+                Caller::Workflow(_) => Blocked(format!(
+                    "The approval for ‘{}’ changed before it could start. Review it in Project actions, then run the workflow again.",
+                    action.label
+                ))
+                .into(),
+            });
         }
         if owner.is_some_and(|o| o.checkout.is_some()) && action.hook != Some(WorktreeHook::Cleanup)
         {

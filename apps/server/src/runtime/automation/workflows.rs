@@ -6,7 +6,7 @@ use crate::runtime::{
 };
 use std::collections::HashSet;
 use tuki_protocol::{
-    Workflow, WorkflowAction, WorkflowCheckpoint, WorkflowCondition, WorkflowDefinition,
+    Timing, Workflow, WorkflowAction, WorkflowCheckpoint, WorkflowCondition, WorkflowDefinition,
     WorkflowRun, WorkflowStatus::*, WorkflowTarget, WorkflowTask, WorkflowTrigger,
 };
 
@@ -38,9 +38,16 @@ pub(in crate::runtime) fn active(flow: &Workflow) -> bool {
 }
 
 /// Turn off an automatic trigger and keep the reason until someone decides what
-/// happens next. A run started by hand from a manual workflow paused nothing.
+/// happens next. A one-time trigger is already off while its own run works. Any
+/// other trigger that is off was turned off by a person, so nothing paused it.
 fn pause(flow: &mut Workflow, reason: &str) {
-    let automatic = flow.enabled || flow.runs.first().is_some_and(|r| r.source != "Manual");
+    let once = matches!(
+        flow.definition.trigger,
+        WorkflowTrigger::Schedule {
+            timing: Timing::Once { .. }
+        }
+    );
+    let automatic = flow.enabled || once && flow.runs.first().is_some_and(|r| r.source != "Manual");
     flow.enabled = false;
     flow.next_run_at = None;
     if automatic {

@@ -72,12 +72,27 @@ for (const mode of ["incompatible", "unsupported"])
     assert.match(failure(w)!.text, /does not work with this version of Tuki\. Update/);
   });
 
+const closed = {
+  kind: "stopped",
+  text: "The agent closed before it was ready. Check that it is installed and up to date in Settings > Agent Providers, then try again.",
+};
+
 test("an agent that closes during startup points to its settings", async (t) => {
   const w = await failing(t, "exit");
   await w.submit("Review the build");
   await queued(w);
-  assert.match(failure(w)!.text, /could not start|closed before it was ready/);
-  assert.match(failure(w)!.text, /Settings > Agent Providers/);
+  assert.deepEqual(failure(w), closed);
+});
+
+test("an agent that closes while reopening a conversation says so", async (t) => {
+  const w = await failing(t, "ok");
+  await w.submit("First");
+  await w.wait((c) => c.status === "ready" && w.entries().some((e) => e.type === "agent"));
+  w.set("mode", "exit");
+  await w.request({ type: "disconnect" });
+  await w.submit("Second");
+  await queued(w);
+  assert.deepEqual(failure(w), closed);
 });
 
 for (const [mode, version] of [
@@ -90,7 +105,13 @@ for (const [mode, version] of [
     await w.submit("Review the build");
     await queued(w);
     await t.waitFor(() => assert.equal(failure(w)?.kind, "signIn"));
-    assert.match(failure(w)!.text, /sign in/i);
+    // The message is already queued, so nobody should send it again.
+    assert.equal(
+      failure(w)!.text,
+      mode === "signin"
+        ? "This agent needs you to sign in before it can answer."
+        : "This agent needs you to sign in before it can answer. Sign in, then resume the queue.",
+    );
     await retry(w);
     assert.ok(notices(w).length <= 1, "Repeated attempts must not fill the transcript");
     // Checking the account without signing in proves nothing.
@@ -308,14 +329,32 @@ test("a reconnect that resets the approval mode says so and never restores it", 
   assert.equal(notices(w).length, 1);
 });
 
-test("a refused /clear offers a new thread", async (t) => {
-  const w = await failing(t, "reject");
-  await w.submit("/clear");
-  await w.wait(() => notices(w).length);
-  const [notice] = w.entries().filter((e) => e.type === "notice");
-  assert.match(notice!.text!, /cannot clear a conversation in Tuki\. Start a new thread/);
-  assert.equal((notice as { newThread?: boolean }).newThread, true);
-});
+for (const [mode, expected] of [
+  ["reject", /cannot clear a conversation in Tuki\. Start a new thread/],
+  ["signin-prompt", /needs you to sign in\. Your message is first in the paused queue/],
+  ["exit", /stopped unexpectedly before it answered\. Check Changes/],
+  ["silent", /did not stop when asked, so Tuki ended it/],
+] as const)
+  test(`/clear offers a new thread only when the agent refuses it (${mode})`, async (t) => {
+    const w = await failing(t, "ok");
+    await w.submit("First");
+    await w.wait((c) => c.status === "ready" && w.entries().some((e) => e.type === "agent"));
+    w.set("mode", mode);
+    await w.submit("/clear");
+    if (mode === "silent") {
+      await t.waitFor(() => assert.equal(w.requests().length, 2));
+      await w.request({ type: "stop" });
+    }
+    await w.wait(() => notices(w).length);
+    const [notice] = w.entries().filter((e) => e.type === "notice");
+    assert.match(notice!.text!, expected);
+    assert.equal(!!(notice as { newThread?: boolean }).newThread, mode === "reject");
+    if (mode === "signin-prompt")
+      assert.deepEqual(
+        (await queued(w)).queue.map((q) => q.text),
+        ["/clear"],
+      );
+  });
 
 test("compacting never repeats an earlier answer", async (t) => {
   const w = await failing(t, "compact");

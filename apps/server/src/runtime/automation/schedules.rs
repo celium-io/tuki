@@ -114,11 +114,13 @@ impl Data {
     }
 
     /// Runs that still use a slot. One that waits for a person can wait all night,
-    /// so it does not hold back the rest.
+    /// so it does not hold back the rest. Neither does a message someone sends
+    /// after the run.
     fn working_schedules(&self) -> usize {
         self.threads
             .values()
             .filter(|t| t.live.is_some() && t.meta.fields["scheduleId"].is_string())
+            .filter(|t| t.release_after_run || t.meta.fields["scheduleStatus"] == "running")
             .filter(|t| t.schedule_active() && !t.needs_attention(false))
             .count()
     }

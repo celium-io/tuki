@@ -1681,9 +1681,19 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/automation/schedules.rs",
+  from: '.filter(|t| t.release_after_run || t.meta.fields["scheduleStatus"] == "running")',
+  to: ".filter(|t| t.release_after_run || true)",
+  suite: "workflows",
+  spec: schedules,
+  pattern: "^missed tasks start four at a time",
+  messages: ["Follow-up messages must not delay scheduled tasks"],
+});
+
+exerciseClientMutation({
   file: "runtime/projects/project_actions.rs",
-  from: "&& grant.scope == grant_scope(&files.scope, own, action)?",
-  to: "&& grant_scope(&files.scope, own, action).is_ok()",
+  from: "if grant.scope == grant_scope(&files.scope, own, action)? {",
+  to: "if grant_scope(&files.scope, own, action).is_ok() {",
   suite: "workflows",
   spec: workflowActions,
   pattern: "^an unattended action survives a restart and a commit",

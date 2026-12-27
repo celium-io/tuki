@@ -331,6 +331,12 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
       root,
       operation: { type: "inspect" },
     },
+    {
+      type: "projectActions",
+      threadId: viewer.views[0].selected,
+      root,
+      operation: { type: "unattended", revision: "old", id: "check", allowed: true },
+    },
     { type: "thread", threadId: viewer.views[0].selected, action: { type: "deleteThread" } },
   ] satisfies WorkspaceCommand[])
     await assert.rejects(viewer.request(forbidden), /unavailable/);

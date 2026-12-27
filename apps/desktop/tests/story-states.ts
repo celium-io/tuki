@@ -162,6 +162,18 @@ const required = new Map<string, string[]>([
   ],
   ["workspace-workflows--paused-one-time-run", ["toBeNull", "toBeEnabled", "toBeEnabled"]],
   [
+    "workspace-project-actions--unattended-runs-need-review",
+    [
+      "toBeVisible",
+      "toBeNull",
+      "toBeEnabled",
+      "click",
+      "toBeEnabled",
+      "click",
+      "toHaveBeenLastCalledWith",
+    ],
+  ],
+  [
     "workspace-project-actions--allow-unattended-runs",
     [
       "toBeNull",

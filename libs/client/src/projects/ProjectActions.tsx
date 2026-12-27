@@ -256,6 +256,7 @@ export function ProjectActions({
                   const local = catalog.local.includes(action);
                   const trusted = catalog.trusted.includes(action.id);
                   const unattended = catalog.unattended.includes(action.id);
+                  const changed = catalog.unattendedChanged.includes(action.id);
                   const allow = (allowed: boolean) =>
                     change({ type: "unattended", revision, id: action.id, allowed });
                   return (
@@ -267,6 +268,7 @@ export function ProjectActions({
                           {action.resource && " · " + action.resource}
                           {action.hook && " · " + action.hook}
                           {unattended && " · unattended runs allowed"}
+                          {changed && " · unattended runs need review"}
                         </span>
                         <small>ID · {action.id}</small>
                         <code dir="ltr">{action.command}</code>
@@ -281,14 +283,23 @@ export function ProjectActions({
                           >
                             {trusted ? "Revoke trust" : "Trust command"}
                           </button>
-                          {!checkout && (unattended || trusted) && (
+                          {!checkout && trusted && !unattended && (
                             <button
                               className="soft-btn"
-                              aria-expanded={unattended ? undefined : allowing === action.id}
-                              disabled={busy || !!edit || (!unattended && blocked)}
-                              onClick={() => (unattended ? allow(false) : setAllowing(action.id))}
+                              aria-expanded={allowing === action.id}
+                              disabled={blocked || !!edit}
+                              onClick={() => setAllowing(action.id)}
                             >
-                              {unattended ? "Stop unattended runs" : "Allow unattended runs"}
+                              Allow unattended runs
+                            </button>
+                          )}
+                          {!checkout && (unattended || changed) && (
+                            <button
+                              className="soft-btn"
+                              disabled={busy || !!edit}
+                              onClick={() => allow(false)}
+                            >
+                              Stop unattended runs
                             </button>
                           )}
                           {local && !hook && (
@@ -331,8 +342,9 @@ export function ProjectActions({
                               teammate changes a script this command calls, the new version runs.
                             </p>
                             <p>
-                              Tuki asks again if this command, the branch or the checkout changes.
-                              Running it yourself still needs a review after a restart.
+                              Workflows stop using it if this command, the branch or the checkout
+                              changes, until you review it or change it back. Running it yourself
+                              still needs a review after a restart.
                             </p>
                             <div className="row">
                               <button
