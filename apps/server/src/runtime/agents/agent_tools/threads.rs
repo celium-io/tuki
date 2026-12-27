@@ -406,13 +406,7 @@ pub(super) async fn call(
                 json!({"threadId":thread_id,"provider":t.meta.provider,"options":options(t).collect::<Vec<_>>()}),
             )
         }
-        TaskStatus { task_id } => {
-            let result = d.task_status(owner, &task_id)?;
-            if finished(&result) {
-                d.thread(owner)?.received_result(&task_id);
-            }
-            Ok(result)
-        }
+        TaskStatus { task_id } => d.task_reply(owner, &task_id),
         TaskCancel { task_id } => {
             let id = task_thread(&task_id)?;
             d.task_status(owner, &task_id)?;
@@ -420,7 +414,7 @@ pub(super) async fn call(
             t.cancel_task(owner, &task_id)?;
             t.save(&hub.store).await?;
             hub.notify();
-            t.task_status(owner, &task_id)
+            d.task_reply(owner, &task_id)
         }
         TukiRemoteHosts {}
         | TukiRunRemote(_)

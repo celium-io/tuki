@@ -943,7 +943,8 @@ test("delegation returns the right turn, preserves drafts and scopes task owners
   await assert.rejects(parentAction(handoff), /delegated tasks/);
   assert.ok((await call(t, "tuki_thread_interrupt", { threadId, taskId: blocked.taskId })).error);
   assert.ok((await stranger.call(t, "task_cancel", { taskId: blocked.taskId })).error);
-  await call(t, "task_cancel", { taskId: blocked.taskId });
+  const cancellation = await call(t, "task_cancel", { taskId: blocked.taskId });
+  assert.equal(cancellation.status, "stopping");
   // The child can stop before the parent processes its completion notice.
   await t.waitFor(
     () => {

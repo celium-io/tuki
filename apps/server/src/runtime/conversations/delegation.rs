@@ -251,6 +251,16 @@ impl Data {
             .task_status(owner, id)
     }
 
+    // Only a final reply to the parent counts as delivery. Watchers and
+    // authorization checks also read task_status without returning it.
+    pub(in crate::runtime) fn task_reply(&mut self, owner: &str, id: &str) -> Result<Value> {
+        let status = self.task_status(owner, id)?;
+        if finished(&status) {
+            self.thread(owner)?.received_result(id);
+        }
+        Ok(status)
+    }
+
     // The durable link (parent transcript or workflow checkpoint) supplies
     // both IDs. Never look up the latest run in a child as a substitute.
     pub(in crate::runtime) fn group_member(
@@ -601,11 +611,8 @@ impl Hub {
             let expired = Instant::now() >= deadline;
             match &selection {
                 Selection::Task(id) => {
-                    let status = d.task_status(owner, id)?;
+                    let status = d.task_reply(owner, id)?;
                     if finished(&status) || status["question"].is_object() || expired {
-                        if finished(&status) {
-                            d.thread(owner)?.received_result(id);
-                        }
                         return Ok(status);
                     }
                 }

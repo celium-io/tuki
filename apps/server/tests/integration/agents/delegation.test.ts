@@ -1051,6 +1051,33 @@ test("groups suppress the wake only after the parent receives every final result
   assert.deepEqual(await wakes(p.threadId), []);
 });
 
+test("final cancellation replies during startup leave no extra completion turn", async (t) => {
+  const p = await parent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const gate = join(root, ".hold-session");
+  writeFileSync(gate, "");
+  try {
+    const { tasks } = await p.call(t, "delegate_tasks", {
+      tasks: [
+        { title: "First", task: "Check the map" },
+        { title: "Second", task: "Check the route" },
+      ],
+    });
+    const [first, second] = tasks;
+    const cancel = await p.call(t, "task_cancel", { taskId: first.taskId });
+    assert.equal(cancel.status, "cancelled");
+    const interrupt = await p.call(t, "tuki_thread_interrupt", {
+      threadId: second.threadId,
+      taskId: second.taskId,
+    });
+    assert.equal(interrupt.status, "cancelled");
+    await p.call(t, "orchestrator_capabilities");
+    assert.deepEqual(await wakes(p.threadId), []);
+  } finally {
+    unlinkSync(gate);
+  }
+});
+
 test("a partial group wait or timeout leaves one wake for unread results", async (t) => {
   for (const read of ["any", "timeout", "task_status", "tuki_thread_read"]) {
     const p = await parent(t);
