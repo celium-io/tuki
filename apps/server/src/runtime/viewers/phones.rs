@@ -344,6 +344,10 @@ fn workspace_allowed(
 pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command: &Cmd) -> bool {
     use ThreadAction::*;
     match command {
+        Cmd::LaunchSuggestion {
+            thread_id,
+            suggestion,
+        } => thread_id == selected && !suggestion.isolated,
         Cmd::LoadProfile { thread_id, .. } => thread_id == selected || watched == Some(thread_id),
         Cmd::Ping
         | Cmd::Projects

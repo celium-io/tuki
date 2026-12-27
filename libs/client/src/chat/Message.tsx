@@ -1,4 +1,5 @@
-import { Fragment, lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
+import type { ReplyList } from "./ReplySuggestions";
+import { useCallback, Fragment, lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
 import { CopyButton, preview } from "./MessageActions";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { linkedText } from "../WebLink";
@@ -488,6 +489,7 @@ function ResumeButton({ threadId, resumeId }: { threadId: string; resumeId: stri
 
 export const Message = memo(function Message({
   entry,
+  onSuggestions,
   onComment,
   linked,
   onFile,
@@ -496,6 +498,7 @@ export const Message = memo(function Message({
   streaming,
 }: {
   entry: Entry;
+  onSuggestions?: (list: ReplyList) => void;
   onComment?: (step: Step) => void;
   linked?: Work;
   onFile?: (path: string) => void;
@@ -505,6 +508,12 @@ export const Message = memo(function Message({
 }) {
   const host = useHost();
   const providerName = useProviderName();
+  const choose = useCallback(
+    (items: ReplyList["items"]) => {
+      if (entry.type === "agent") onSuggestions?.({ entry, items });
+    },
+    [entry, onSuggestions],
+  );
   if (
     entry.type === "plan" ||
     (entry.type === "activity" && entry.planEntries?.length && !entry.owner)
@@ -686,7 +695,13 @@ export const Message = memo(function Message({
                 </div>
               }
             >
-              <Answer text={entry.text} onFile={onFile} streaming={streaming} match={match} />
+              <Answer
+                text={entry.text}
+                onSuggestions={onSuggestions && !entry.suggestionsChanged ? choose : undefined}
+                onFile={onFile}
+                streaming={streaming}
+                match={match}
+              />
             </Suspense>
           ) : entry.continuation ? (
             <details className="agent-detail" open={match ? true : undefined}>

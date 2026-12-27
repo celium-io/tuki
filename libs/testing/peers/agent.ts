@@ -276,6 +276,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       continue;
     }
+    if (text === "Suggest five improvements for the map") {
+      say(
+        "Here are five ideas for the map.\n\n1. Add bike routes\n2. Show nearby parks\n3. Highlight hills\n4. Mark water stops\n5. Save favorite walks",
+      );
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
     if (text === "report context guidance") {
       say(
         "Context guidance: " +

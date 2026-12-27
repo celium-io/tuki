@@ -54,6 +54,11 @@ const fixtures: Record<string, Fixture> = {
     crop: ".plan-review",
     margin: 0,
   },
+  "reply-suggestions": {
+    story: "chat-reply-suggestions--review",
+    crop: ".reply-review",
+    margin: 0,
+  },
   "prompt-shortcuts": {
     story: "workspace-client--first-prompt",
     crop: ".composer, .popup",

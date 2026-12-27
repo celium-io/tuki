@@ -1,6 +1,7 @@
+import { entryAt } from "../model/transcript.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planAt, planFeedback, samePlan, type Plan } from "./planComments.ts";
+import { planFeedback, samePlan, type Plan } from "./planComments.ts";
 
 const step = { content: "Check\nroutes", priority: "high", status: "pending" };
 const map = { ...step, content: "Update map" };
@@ -18,9 +19,9 @@ const original: Plan = {
 
 test("a paged or rewound transcript can have gaps between plan positions", () => {
   const entries = [{ ...original, position: 1 }, original, { ...original, position: 8 }];
-  for (const entry of entries) assert.equal(planAt(entries, entry.position), entry);
-  for (const missing of [0, 3, 6, 11]) assert.equal(planAt(entries, missing), undefined);
-  assert.equal(planAt([], 4), undefined);
+  for (const entry of entries) assert.equal(entryAt(entries, entry.position), entry);
+  for (const missing of [0, 3, 6, 11]) assert.equal(entryAt(entries, missing), undefined);
+  assert.equal(entryAt([], 4), undefined);
 });
 
 test("only the same ordered plan can keep comments current across progress updates", () => {
