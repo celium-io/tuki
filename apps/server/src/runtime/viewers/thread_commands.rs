@@ -53,18 +53,6 @@ impl Hub {
         let store = &self.store;
         let mut d = self.data.lock().await;
         v.check_connected()?;
-        let scratch = if matches!(action, SetArchived { archived: true } | DeleteThread)
-            && d.needs_replacement(&id, matches!(action, SetArchived { archived: true }))
-            && d.threads.contains_key(&id)
-        {
-            drop(d);
-            let folder = projects::scratch_folder().await?;
-            d = self.data.lock().await;
-            v.check_connected()?;
-            Some(folder)
-        } else {
-            None
-        };
         if let ChangeProvider { provider } = &action {
             agent_tools::validate_provider(&d, provider)?;
             d.check_provider_change(&id)?;
@@ -241,21 +229,36 @@ impl Hub {
                 }
                 return t.set_flag(store, "unread", false).await;
             }
-            SetArchived { archived } => {
-                return d
-                    .change_history(
-                        store,
-                        Some(v),
-                        &id,
-                        history::Change::Archive(archived),
-                        scratch,
-                    )
-                    .await;
-            }
-            DeleteThread => {
-                return d
-                    .change_history(store, Some(v), &id, history::Change::Delete, scratch)
-                    .await;
+            SetArchived { .. } | DeleteThread => {
+                let change = if let SetArchived { archived } = action {
+                    history::Change::Archive(archived)
+                } else {
+                    history::Change::Delete
+                };
+                if !d.needs_replacement(&id, &change) {
+                    return d.change_history(store, Some(v), &id, change, None).await;
+                }
+                drop(d);
+                let folder = projects::scratch_folder().await?;
+                let root = folder.root.clone();
+                let mut d = self.data.lock().await;
+                let result = async {
+                    v.check_connected()?;
+                    let t = d.thread(&id)?;
+                    t.require_owner(&v.connection)?;
+                    if handoff_position != t.handoff_position() {
+                        return Err("The agent changed. Review this thread and try again.".into());
+                    }
+                    d.change_history(store, Some(v), &id, change, Some(folder))
+                        .await
+                }
+                .await;
+                // A job or another viewer can keep a thread active during folder creation.
+                if d.folder(&root).is_none() {
+                    drop(d);
+                    let _ = tokio::fs::remove_dir(root).await;
+                }
+                return result;
             }
             ReturnToParent { child_id } => {
                 d.append_answer(&id, &child_id)?;
