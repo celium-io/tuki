@@ -89,7 +89,8 @@ type Content =
   | ({ type: "agent" } & Prompt)
   | { type: "delegation"; taskId?: string; childId: string; title: string }
   | ({ type: "thought" } & Prompt)
-  | Extract<ServerMessage, { type: "activity" | "media" | "work" | "extension" }>
+  | Extract<ServerMessage, { type: "activity" | "media" | "extension" }>
+  | (Extract<ServerMessage, { type: "work" }> & { declinedPlan?: string; childPlan?: boolean })
   | (Extract<ServerMessage, { type: "subagent" }> & {
       messages?: ChildTranscriptItem[];
       // Transcripts saved before child messages had individual identities.

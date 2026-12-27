@@ -18,6 +18,13 @@ impl super::Entry {
     // to this row without making progress-only updates invalidate a review.
     pub(in crate::runtime) fn plan_version(&self) -> Option<String> {
         let row = &self.fields;
+        if row["type"] == "work" && row["kind"] == "tool" && row["childPlan"] != true {
+            let plan = row.get("declinedPlan")?.as_str()?;
+            let identity = (self.position, &row["time"], &row["owner"], &row["id"], plan);
+            return Some(
+                URL_SAFE_NO_PAD.encode(Sha256::digest(serde_json::to_vec(&identity).ok()?)),
+            );
+        }
         let steps = match row["type"].as_str()? {
             "plan" => &row["entries"],
             "activity" if row["owner"].is_null() => &row["planEntries"],
@@ -105,17 +112,28 @@ impl Thread {
                         .into(),
                 );
             }
-            if let PlanCommentSource::Current { position, version } = comment.source {
-                let current = versions.entry(position).or_insert_with(|| {
-                    let rows = &self.entries[self.session_start()..];
-                    let index = rows
-                        .binary_search_by_key(&position, |row| row.position)
-                        .ok()?;
-                    rows[index].plan_version()
-                });
-                if current.as_ref() != Some(&version) {
-                    return Err("The plan changed. Review the original steps again.".into());
+            let valid = match comment.source {
+                PlanCommentSource::Reviewed => true,
+                PlanCommentSource::Pending { id } => self.chat.permissions.iter().any(|p| {
+                    p.request_id == id
+                        && p.owner.is_none()
+                        && p.fields["type"] == "permission"
+                        && p.fields["presentation"] == "markdown"
+                }),
+                PlanCommentSource::Current { position, version } => {
+                    let current = versions.entry(position).or_insert_with(|| {
+                        let rows = &self.entries[self.session_start()..];
+                        let index = rows
+                            .binary_search_by_key(&position, |row| row.position)
+                            .ok()?;
+                        rows[index].plan_version()
+                    });
+
+                    current.as_ref() == Some(&version)
                 }
+            };
+            if !valid {
+                return Err("The plan changed. Review the original steps again.".into());
             }
             receipts.push((id, digest));
             fresh.push(comment.feedback);
