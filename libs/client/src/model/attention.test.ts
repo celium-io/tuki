@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { inboxItems } from "./attention.ts";
+import { patchHosts } from "./linkedHosts.ts";
+
+const request = {
+  id: "one",
+  title: "Local",
+  workspace: "/trails",
+  provider: "codex",
+  updated: 1,
+  draft: "",
+  waiting: true,
+  busy: true,
+  unread: false,
+  pinned: false,
+  archived: false,
+  sideChat: false,
+};
+const local = { one: request };
+const studio = {
+  origin: "https://studio.example",
+  status: "connected" as const,
+  name: "Studio",
+  control: "revision",
+  threads: {
+    one: { ...request, title: "Shared", updated: 2 },
+    archived: { ...request, archived: true },
+  },
+};
+const directory = patchHosts(undefined, { name: "Desk", linked: { studio } });
+
+test("Inbox keeps identical IDs on different computers separate and uses the active viewer once", () => {
+  const before = inboxItems(local, [], { active: "", directory });
+  assert.deepEqual(
+    before.items.map((t) => t.title),
+    ["Shared", "Local"],
+  );
+  assert.equal(before.currentName, "Desk");
+  const switched = inboxItems({ one: { ...request, title: "Live", updated: 3 } }, [], {
+    active: "studio",
+    directory,
+    original: local,
+  });
+  assert.equal(switched.currentName, "Studio");
+  assert.deepEqual(
+    switched.items.map((t) => t.title),
+    ["Live", "Local"],
+  );
+  assert.deepEqual(
+    switched.items.map((t) => ("computer" in t ? t.computer : null)),
+    [null, ""],
+  );
+  assert.deepEqual(
+    inboxItems({}, [], { active: "studio", directory, original: local }).items.map((t) => t.title),
+    ["Local"],
+  );
+});
+
+test("a disconnected active viewer hides its cached request but keeps the original computer live", () => {
+  const inbox = inboxItems(local, [], {
+    active: "studio",
+    disconnected: true,
+    directory,
+    original: local,
+  });
+  assert.deepEqual(inbox.offline, ["Studio"]);
+  assert.deepEqual(
+    inbox.items.map((t) => t.title),
+    ["Local"],
+  );
+  assert.equal("computer" in inbox.items[0]! && inbox.items[0].computer, "");
+});
+
+test("Inbox omits hidden and ended links and never counts cached offline requests", () => {
+  const hidden = new Set(["studio"]);
+  assert.deepEqual(inboxItems({}, [], { active: "", directory, hidden }).items, []);
+  for (const status of ["offline", "connecting", "ended", "replaced", "update"] as const) {
+    const stale = patchHosts(directory, { linked: { studio: { origin: studio.origin, status } } });
+    const inbox = inboxItems({}, [], { active: "", directory: stale });
+    assert.deepEqual(inbox.items, []);
+    assert.deepEqual(
+      inbox.offline,
+      status === "offline" || status === "connecting" ? ["Studio"] : [],
+    );
+    assert.deepEqual(inboxItems({}, [], { active: "", directory: stale, hidden }).offline, []);
+    assert.deepEqual(inboxItems(local, [], { active: "studio", directory: stale }).items, []);
+  }
+});
