@@ -348,7 +348,7 @@ impl Data {
 
 impl Hub {
     pub(super) async fn link_folder(
-        &self,
+        self: &Arc<Self>,
         selected: &str,
         thread: &str,
         project: &str,
@@ -386,12 +386,14 @@ impl Hub {
             return Err("This folder already belongs to a project.".into());
         }
         let folder = ProjectFolder {
-            root,
+            root: root.clone(),
             kind: Kind::Linked,
             primary: false,
             ..parent.clone()
         };
-        d.register(&self.store, folder, None).await
+        d.register(&self.store, folder, None).await?;
+        self.refresh_worktree_branches(&d, Some(&root));
+        Ok(())
     }
 
     pub(super) async fn promote_scratch(

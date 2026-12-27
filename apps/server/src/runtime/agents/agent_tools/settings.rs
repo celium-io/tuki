@@ -249,6 +249,7 @@ pub(super) async fn call(
                 return Err("Project is already registered.".into());
             }
             d.register_external(&hub.store, root.clone()).await?;
+            hub.refresh_worktree_branches(&d, Some(&root));
             hub.notify();
             return Ok(project(&d, &d.preferences, &root));
         }

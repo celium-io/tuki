@@ -578,6 +578,55 @@ test("a legacy checkout with another linked folder cannot be removed from disk",
   assert.ok(existsSync(linked));
 });
 
+for (const via of ["Link folder", "project tool", "thread import"]) {
+  test(`an existing worktree registered by ${via} shows its branch without a restart`, async (t) => {
+    const { root, git } = repository(t);
+    const { threadId } = await open(root);
+    const observer = await connect(threadId);
+    const checkout = join(root, "..", "topic");
+    git("worktree", "add", "-q", "-b", "topic", checkout);
+    if (via === "Link folder") {
+      const projectId = folder(observer.views[0], root).id;
+      assert.ok(projectId);
+      await request({ type: "preferences", changes: { labContexts: true } });
+      await request({ type: "linkFolder", threadId, projectId, root: checkout });
+    } else if (via === "project tool") {
+      const { grant, call } = await agent(t, threadId);
+      await grant(true);
+      assert.equal((await call("tuki_project_create", { root: checkout })).root, checkout);
+    } else {
+      await request({
+        type: "importThread",
+        data: {
+          thread: {
+            id: crypto.randomUUID(),
+            workspace: checkout,
+            provider: "codex",
+            title: "Imported",
+          },
+          entries: [],
+          usage: [],
+        },
+      });
+    }
+    const id = await request({
+      type: "newThread",
+      root: checkout,
+      provider: null,
+      parentId: null,
+      draft: "Review",
+    });
+    await t.waitFor(
+      () =>
+        assert.equal(
+          observer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+          "topic",
+        ),
+      { timeout: 10000 },
+    );
+  });
+}
+
 test("opening a checkout cannot take ownership from a removed project", async (t) => {
   const { root, git } = repository(t);
   const source = await open(root);
