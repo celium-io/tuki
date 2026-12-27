@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempDisposableSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -40,7 +40,15 @@ const roots = new Set<string>();
 
 export function createRpcProfile(directory = tmpdir()) {
   // Windows can spell TEMP as an 8.3 alias. Context discovery checks the full path.
-  return mkdtempDisposableSync(join(realpathSync.native(directory), "tuki-rpc-"));
+  const path = mkdtempSync(join(realpathSync.native(directory), "tuki-rpc-"));
+  let removed = false;
+  function remove() {
+    if (removed) return;
+    // A Windows process can briefly hold its working directory after the server exits.
+    rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+    removed = true;
+  }
+  return { path, remove, [Symbol.dispose]: remove };
 }
 
 export function useServer() {

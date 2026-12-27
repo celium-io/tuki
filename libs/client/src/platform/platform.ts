@@ -88,6 +88,7 @@ export interface Platform {
     origin: string | null;
     devices: { id: string; name: string }[];
     pair?: string;
+    revoked?: boolean;
   }>;
   notifications?: {
     supported(): Promise<boolean>;

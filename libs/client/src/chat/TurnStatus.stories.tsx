@@ -23,6 +23,26 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+const label = "Review `routes.js` " + "before merging ".repeat(10);
+export const CheckpointExcerpt = meta.story({
+  render: () => (
+    <Checkpoints
+      thread={thread}
+      chat={{
+        ...chat,
+        entries: [{ ...chat.entries[0]!, type: "user", text: label, messageId: "a" }],
+      }}
+      close={noop}
+    />
+  ),
+  play: async () => {
+    const dialog = within(document.body);
+    await expect(
+      await dialog.findByText(/^Review routes[.]js (before merging )*before( merging)?…$/),
+    ).toBeVisible();
+  },
+});
+
 export const Timeline = meta.story({
   render: function TimelineDialog() {
     const current = useChats((s) => s.chats.demo);
@@ -31,12 +51,22 @@ export const Timeline = meta.story({
   play: async ({ userEvent }) => {
     const dialog = within(document.body);
     const forkOnly = { ...chat, cursors: chat.cursors?.map((c) => ({ ...c, rewind: false })) };
-    useChats.setState({ chats: { demo: forkOnly } });
+    useChats.setState({
+      chats: {
+        demo: {
+          ...forkOnly,
+          entries: [{ ...chat.entries[0]!, type: "user", text: label, messageId: "a" }],
+        },
+      },
+    });
     await expect(
       await dialog.findByText("Fork creates a subthread. Project files stay as they are."),
     ).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Fork here" })).toBeEnabled();
     await expect(dialog.queryByRole("button", { name: "Rewind here" })).toBeNull();
+    await expect(
+      dialog.getByText(/^Review routes[.]js (before merging )*before( merging)?…$/),
+    ).toBeVisible();
     useChats.setState({ chats: { demo: chat } });
     await userEvent.click(await dialog.findByRole("button", { name: "Rewind here" }));
     await userEvent.click(dialog.getByRole("button", { name: "Confirm rewind" }));

@@ -838,7 +838,7 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/phones/devices.rs",
-  from: "PhoneAction::Revoke { id } => d.revoke(&id)?,",
+  from: 'PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),',
   to: "PhoneAction::Revoke { .. } => (),",
   suite: "phones",
   pattern: "^revocation disconnects only the selected phone and persists after restart$",
@@ -1327,8 +1327,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/task/graph.rs",
-  from: "if !agent && child.owns_active_task(&run.id)",
-  to: "if false",
+  from: "&& !child.owns_active_task(&run.id)",
+  to: "&& true",
   suite: "delegation",
   pattern: "^archive keeps a waiting delegation",
   messages: ["Show a waiting delegation after archiving its parent"],
@@ -1344,7 +1344,7 @@ exerciseClientMutation({
 });
 exerciseClientMutation({
   file: "runtime/conversations/history.rs",
-  from: "self.thread_impact(id)?.unfinished > 0",
+  from: "impact.unfinished > 0",
   to: "false",
   suite: "delegation",
   pattern: "^archive preserves unfinished",

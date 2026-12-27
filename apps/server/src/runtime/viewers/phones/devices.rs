@@ -199,12 +199,12 @@ impl Devices {
             .subscribe()
     }
 
-    fn revoke(&mut self, id: &str) -> Result<()> {
-        self.db.execute("DELETE FROM phones WHERE id = ?1", [id])?;
+    fn revoke(&mut self, id: &str) -> Result<bool> {
+        let removed = self.db.execute("DELETE FROM phones WHERE id = ?1", [id])?;
         if let Some(sessions) = self.sessions.remove(id) {
             sessions.send_replace(true);
         }
-        Ok(())
+        Ok(removed != 0)
     }
 
     fn find(&self, token: &str, browser: bool) -> Result<Option<Device>> {
@@ -234,13 +234,16 @@ pub(in crate::runtime) async fn manage_saved(action: PhoneAction) -> Result<Valu
         _ => return Err("Enable phone access on the host first.".into()),
     };
     tokio::task::spawn_blocking(move || {
-        let empty = json!({"origin":null, "devices":[]});
+        let mut reply = json!({"origin":null, "devices":[]});
+        if revoke.is_some() {
+            reply["revoked"] = json!(false);
+        }
         let Some(dir) = &crate::paths::get().data else {
-            return Ok(empty);
+            return Ok(reply);
         };
         let path = dir.join("phones.sqlite3");
         if !path.try_exists()? {
-            return Ok(empty);
+            return Ok(reply);
         }
         let db = Connection::open_with_flags(
             path,
@@ -248,9 +251,10 @@ pub(in crate::runtime) async fn manage_saved(action: PhoneAction) -> Result<Valu
         )?;
         let mut saved = Devices::new(db)?;
         if let Some(id) = revoke {
-            saved.revoke(&id)?;
+            reply["revoked"] = json!(saved.revoke(&id)?);
         }
-        Ok(json!({"origin":null, "devices":saved.list()?}))
+        reply["devices"] = Value::Array(saved.list()?);
+        Ok(reply)
     })
     .await?
 }
@@ -304,7 +308,7 @@ impl Registry {
                     });
                     reply["pair"] = json!(pair);
                 }
-                PhoneAction::Revoke { id } => d.revoke(&id)?,
+                PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),
                 PhoneAction::Forget => return Err("Only phones can disconnect themselves.".into()),
             }
             reply["devices"] = Value::Array(d.list()?);
