@@ -26,7 +26,18 @@ test("a pending task survives archival and blocks deletion from another window",
   await desktop.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(board.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
   await expect(card).toContainText("Pending");
+  let readings = 0;
+  web.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      if (typeof payload === "string" && payload.includes('"hostResources"')) readings++;
+    });
+  });
+  await web.reload();
+  await activity.click();
+  await expect(card).toContainText("Pending");
+  expect(readings).toBe(0);
   await board.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect.poll(() => readings).toBeGreaterThan(0);
   await openThreadActions(desktop, "Prepare notes");
   await desktop.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = desktop.getByRole("dialog");

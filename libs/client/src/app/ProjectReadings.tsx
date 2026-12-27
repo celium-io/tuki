@@ -4,11 +4,11 @@ import { ChevronRight } from "lucide-react";
 import type { HostResources, ResourceReading } from "@tuki/protocol";
 
 type Sample = { time: number; value: HostResources };
-export function useReadings(threadId: string, root: string, offline: boolean) {
+export function useReadings(threadId: string, root: string, paused: boolean) {
   const host = useHost();
   const [samples, setSamples] = useState<Sample[]>([]);
   useEffect(() => {
-    if (offline) {
+    if (paused) {
       setSamples([]);
       return;
     }
@@ -38,7 +38,7 @@ export function useReadings(threadId: string, root: string, offline: boolean) {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [host, offline, root, threadId]);
+  }, [host, paused, root, threadId]);
   return samples;
 }
 const pct = (v: number | null | undefined) => (v == null ? "—" : Math.round(v * 10) / 10 + "%");
