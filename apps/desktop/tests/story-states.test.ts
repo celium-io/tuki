@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
+test("stale revocation checks both the notice and the updated list", () => {
+  for (const id of [
+    "preferences-phones--already-revoked",
+    "preferences-linked-hosts--already-revoked",
+  ]) {
+    assert.throws(
+      () => checkStoryAssertions(id, ["click", "click", "toHaveTextContent"]),
+      /toBeNull/,
+    );
+  }
+});
+
 test("board access needs an assertion on the grant sent for the selected thread", () => {
   const steps = ["click", "toHaveValue", "selectOptions", "toHaveBeenCalledWith"];
   checkStoryAssertions("workspace-whiteboard--board-access", steps);
