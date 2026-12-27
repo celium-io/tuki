@@ -459,7 +459,7 @@ export const LinkedComputers = meta.story({
       },
     });
     for (const inbox of [false, true]) {
-      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
+      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 3" }));
       request.mockClear();
       await userEvent.click(await canvas.findByRole("button", { name: /^Ridge notes/ }));
       await userEvent.click(canvas.getByRole("button", { name: /^Trail map/ }));
@@ -467,7 +467,7 @@ export const LinkedComputers = meta.story({
         request.mock.calls.map(([cmd]) => (cmd as { threadId: string }).threadId),
       ).toEqual(["ridge", "maps"]);
       await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
-      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
+      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 3" }));
     }
     useChats.setState({ threads: original });
     await expect(canvas.getByText("Winter route")).toBeVisible();

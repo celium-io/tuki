@@ -184,6 +184,19 @@ test("host switching needs a verified destination and control needs explicit con
   }
 });
 
+test("linked Inbox checks names, view-only access and the offline computer", () => {
+  const id = "workspace-navigation--linked-inbox";
+  const rows = [
+    "click",
+    "toHaveTextContent",
+    "toHaveTextContent",
+    "toBeVisible",
+    "toHaveTextContent",
+  ];
+  checkStoryAssertions(id, [...rows, "toHaveTextContent", "toBeNull"]);
+  assert.throws(() => checkStoryAssertions(id, [...rows, "toBeNull"]), /toHaveTextContent/);
+});
+
 test("unlink and revoke each check the request, removal and surviving neighbor", () => {
   const id = "preferences-linked-hosts--remove-access";
   const remove = ["click", "click", "toHaveBeenLastCalledWith", "toBeNull"];

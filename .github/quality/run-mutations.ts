@@ -1007,6 +1007,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/agents/agent_tools/threads/message.rs",
+  from: 'AgentMessages::Off => return Err("Agent messages are off on this host.".into()),',
+  to: "AgentMessages::Off => {},",
+  suite: "agent-tools",
+  pattern: "^agent messages need one live review",
+  messages: ["Off must refuse a follow-up before it starts a turn"],
+});
+
+exerciseClientMutation({
   file: "runtime/agents/agent_tools/threads.rs",
   from: "action == Organization::Pin)",
   to: "false)",

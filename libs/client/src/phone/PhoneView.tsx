@@ -16,8 +16,7 @@ import {
   Square,
   Activity,
 } from "lucide-react";
-import { attentionItems } from "../model/attention";
-import { AttentionList } from "../app/AttentionList";
+import { AttentionList, useInbox } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
@@ -307,6 +306,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
   const threads = useChats((s) => (screen === "threads" ? s.threads : undefined));
+  const requests = useInbox(threads);
   const projects = useChats((s) => s.projects);
   const projectFolders = useChats((s) => s.projectFolders);
   const error = useChats((s) => s.error);
@@ -347,7 +347,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
   const action = (next: Screen) => () => setScreen(next);
   const inChat = screen === "chat";
-  const waiting = threads ? attentionItems(threads).items : [];
+  const waiting = requests.items;
   const visible =
     threads && !inbox
       ? Object.values(threads)
@@ -440,7 +440,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
           </div>
           {inbox ? (
             <AttentionList
-              items={waiting}
+              {...requests}
               onOpen={(id) => {
                 if (id === selected) setScreen("chat");
               }}
