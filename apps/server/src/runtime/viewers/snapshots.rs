@@ -36,6 +36,7 @@ impl Data {
 pub(in crate::runtime) struct Previous {
     main: Transcript,
     side: Transcript,
+    jobs_revision: Option<u64>,
     resource_revision: Option<String>,
     task_signal: Option<u64>,
     hosts: Option<super::hosts::Sent>,
@@ -100,6 +101,30 @@ fn changed<T: Clone + PartialEq>(previous: &mut Option<T>, next: T) -> Option<T>
     Some(next)
 }
 
+impl Viewer {
+    // Navigation normally discards an empty composer. An approved action still
+    // needs its project and checkout identity until it starts or is cancelled.
+    pub(super) fn release_idle_composers(&mut self, data: &mut Data) {
+        self.held_composers.retain(|id| {
+            if *id == self.selected {
+                return false;
+            }
+            if self.pending_actions.values().any(|a| a.thread == *id) {
+                return true;
+            }
+            if data
+                .threads
+                .get(id)
+                .and_then(|t| t.composer.as_ref())
+                .is_some_and(|c| c.owned_by(&Arc::downgrade(&self.connection)))
+            {
+                data.discard_composer(id);
+            }
+            false
+        });
+    }
+}
+
 impl Hub {
     pub(in crate::runtime) async fn view(
         self: &Arc<Self>,
@@ -113,7 +138,7 @@ impl Hub {
                 .and_then(|t| t.composer.as_ref())
                 .is_some_and(|c| c.owned_by(&Arc::downgrade(&v.connection)))
             {
-                d.discard_composer(old);
+                v.held_composers.push(old.clone());
             }
             if let Some(owner) = d
                 .threads
@@ -129,6 +154,7 @@ impl Hub {
                 }
             }
         }
+        v.release_idle_composers(&mut d);
         if !d.threads.contains_key(&v.selected) {
             let previous = v
                 .previous
@@ -157,6 +183,7 @@ impl Hub {
             ..Default::default()
         };
         if !phone {
+            view.jobs = self.app.jobs.patch(&mut prev.jobs_revision);
             view.resource_revision =
                 changed(&mut prev.resource_revision, d.resource_revision.clone());
             if prev.model_generation != d.models.generation

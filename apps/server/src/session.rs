@@ -208,9 +208,11 @@ impl Session {
                 return Some(ServerMessage::Withdraw { request_id });
             }
             let pending = self.updates.outstanding().next().is_some()
+                || self.host.waiting()
                 || self.host.outstanding().next().is_some()
                 || self.children.values().any(|c| {
                     c.updates.outstanding().next().is_some()
+                        || c.host.waiting()
                         || c.host.outstanding().next().is_some()
                 });
             let event = if !self.finishing_load
