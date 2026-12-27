@@ -177,6 +177,19 @@ const required = new Map<string, string[]>([
     ],
   ],
   [
+    "chat-message--remote-thread",
+    [
+      "toBeVisible",
+      "toBeNull",
+      "toBeVisible",
+      "toHaveLength",
+      "toBeNull",
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledWith",
+    ],
+  ],
+  [
     "hosts-remote-thread--computer",
     ["toBeDisabled", "toBeDisabled", "toBeNull", "selectOptions", "type", "toBeEnabled"],
   ],
