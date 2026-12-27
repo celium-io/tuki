@@ -211,6 +211,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let browser = Browser::new(launch.browser_host);
     let state = Arc::new(AppState {
+        jobs: Default::default(),
         storage: storage.clone(),
         client: storage.as_ref().map(|_| (origin.clone(), public.clone())),
         token: launch.token,

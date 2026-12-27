@@ -42,6 +42,7 @@ function TerminalSession({
   const term = useRef<Terminal>(null);
   const search = useRef<SearchAddon>(null);
   const [generation, setGeneration] = useState(0);
+  const [queued, setQueued] = useState(false);
   const [exited, setExited] = useState(false);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
@@ -105,6 +106,11 @@ function TerminalSession({
       return true;
     });
     const receive = (event: TerminalEvent) => {
+      if ("queued" in event) {
+        terminal.options.disableStdin = event.queued;
+        setQueued(event.queued);
+        return;
+      }
       if ("preview" in event) {
         if (openLinks) void browser.open(event.preview).catch(host.report);
         return;
@@ -114,6 +120,7 @@ function TerminalSession({
       } else {
         terminal.options.disableStdin = true;
         terminal.writeln("\r\n" + (event.error || "Shell exited with code " + event.exitCode));
+        setQueued(false);
         setExited(true);
       }
     };
@@ -225,6 +232,11 @@ function TerminalSession({
           <Minus size={16} />
         </button>
       </div>
+      {queued && (
+        <div className="ws-toolbar" role="status">
+          Waiting for capacity. Choose Kill terminal to cancel.
+        </div>
+      )}
       {finding && (
         <div className="ws-toolbar ws-term-find">
           <input
