@@ -370,7 +370,7 @@ export type NextModel = { model: string, effort?: string, };
  */
 export type PermissionOption = { id: string, name: string, kind: string, };
 
-export type PermissionPresentation = "command" | "patch" | "markdown";
+export type PermissionPresentation = "command" | "patch" | "markdown" | "tool";
 
 export type PhoneAction = { "action": "list" } | { "action": "pair" } | { "action": "pairWorkspace", terminal: boolean, } | { "action": "revoke", id: string, } | { "action": "forget" };
 

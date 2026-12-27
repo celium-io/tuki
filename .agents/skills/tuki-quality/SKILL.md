@@ -18,6 +18,7 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 | --- | --- | --- |
 | Rust server and protocol | `apps/server/tests/*.rs` and tests in each crate | `moon run server:test --force` for the server, `moon run protocol:test --force` for the protocol and `moon run server:test-browser --force` for Chromium |
 | Shared state, delivery, tools | `apps/server/tests/integration/<area>/` with two real viewers | `moon run server:integration-conversations --force`, or the task for that area |
+| Scripted agents | A display journey passed while the adapter read tools initialized only by `session/new` without checking that it had arrived. Assert session state before handling a prompt or reply. | Run `moon run server:typecheck e2e:typecheck --force` and the affected journey. The end-to-end project alone does not type-check the adapter. |
 | Phone pairing through the web host | `apps/web/tests/integration/` | `moon run web:integration --force` |
 | Shared client logic | `*.test.ts` beside the module in `libs/client/src` | `moon run client:test --force` |
 | Electron and browser workflows | `e2e/<area>/`, or `apps/desktop/tests/<area>/` for Electron only | `moon run e2e:run --force` |

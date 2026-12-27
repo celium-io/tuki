@@ -928,6 +928,29 @@ button.attachment:hover {
   overflow-y: auto;
   padding: 2px;
 }
+.approval-fields {
+  margin: 8px 0;
+}
+.approval-fields > div {
+  display: grid;
+  grid-template-columns: minmax(64px, 25%) minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+}
+.approval-fields dt {
+  color: var(--muted);
+}
+.approval-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  user-select: text;
+}
+.approval .request-body details > summary {
+  padding-block: 6px;
+  cursor: pointer;
+}
 .approval .request-body > pre {
   max-height: none;
   overflow: visible;

@@ -20,6 +20,11 @@ test("command, patch and plan approvals retain the action and the result", async
   for (const viewer of [desktop, web]) {
     const card = viewer.getByRole("group", { name: "Approval required" });
     await expect(card.getByRole("region", { name: "Proposed changes" })).toContainText("+new");
+    await expect(card.getByText("modify src/guide.md", { exact: true })).toBeInViewport();
+    await expect(card.getByText("+new", { exact: true }).first()).toBeInViewport();
+    await card.getByText("Full patch").click();
+    await expect(card.locator("details pre")).toContainText("diff --git");
+    await card.getByText("Full patch").click();
     await expect(card.getByRole("button", { name: "Allow once" })).toBeInViewport({ ratio: 1 });
     await expect(viewer.getByText("echo Hello", { exact: true })).toHaveCount(1);
     await expect(viewer.locator(".tool-row")).toHaveCount(1);
@@ -54,6 +59,20 @@ test("command, patch and plan approvals retain the action and the result", async
     );
   }
   await desktop.getByRole("button", { name: "No, keep planning" }).click();
+  const card = web.getByRole("group", { name: "Approval required" });
+  await expect(card.getByText("Preview HTML", { exact: true })).toBeVisible();
+  await expect(card.getByText("Build report", { exact: true })).toBeVisible();
+  await expect(card.locator("h1")).toHaveCount(0);
+  await card.getByText("Full input").click();
+  await expect(card.locator("details pre").last()).toContainText("32 checks");
+  await card.getByRole("button", { name: "Allow once" }).click();
+  await expect(card.getByText("Review action", { exact: true })).toBeVisible();
+  await expect(card.getByText("mcp__sample__publish", { exact: true })).toBeVisible();
+  await expect(card.getByText("post", { exact: true })).toBeVisible();
+  await expect(card.getByText("sample: publish", { exact: true })).toBeVisible();
+  await expect(card.getByText("example.org", { exact: true })).toBeVisible();
+  await expect(card.getByText(/"public": true/).first()).toBeVisible();
+  await card.getByRole("button", { name: "Allow once" }).click();
   for (const viewer of [desktop, web])
     await expect(viewer.getByText("Stopped", { exact: true })).toBeVisible();
 });

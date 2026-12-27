@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useMemo } from "react";
+import { patchSummary, toolDetail } from "./approvalDetail";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { HostName } from "../host/HostSwitcher";
 import { useReply } from "./useReply";
@@ -10,12 +11,19 @@ const Answer = lazy(() => import("./Answer"));
 type Request = Extract<ServerMessage, { type: "permission" }>;
 export function Approval({
   request,
+  workspace = "",
   onAnswer,
 }: {
   request: Request;
+  workspace?: string;
   onAnswer: (id: string | null) => void | Promise<unknown>;
 }) {
   const { send, notice, disabled } = useReply();
+  const tool = useMemo(() => toolDetail(request), [request]);
+  const patch = useMemo(
+    () => (request.presentation === "patch" ? patchSummary(request.detail, workspace) : undefined),
+    [request.presentation, request.detail, workspace],
+  );
   return (
     <section className="approval" role="group" aria-label="Approval required">
       <div className="request-body">
@@ -31,10 +39,51 @@ export function Approval({
           · <span role="status">Waiting for approval</span>
         </small>
         <strong>
-          <ShieldQuestion aria-hidden /> <bdi>{request.title || "Approval required"}</bdi>
+          <ShieldQuestion aria-hidden />{" "}
+          <bdi>{tool?.title || request.title || "Approval required"}</bdi>
         </strong>
-        {request.presentation === "patch" ? (
-          <PatchExcerpt label="Proposed changes" text={request.detail} />
+        {tool ? (
+          <>
+            <small dir="ltr">{tool.name}</small>
+            {tool.title !== request.title &&
+              request.title &&
+              request.title !== tool.name.replace(/^mcp__([^_]+)__/, "$1: ") && (
+                <div dir="auto">{request.title}</div>
+              )}
+            {tool.callTitle && <div dir="auto">{tool.callTitle}</div>}
+            {tool.description && <p dir="auto">{tool.description}</p>}
+            <dl className="approval-fields">
+              {tool.fields.map(({ key, text, source }) => (
+                <div key={key}>
+                  <dt dir="auto">{key}</dt>
+                  <dd dir="ltr">
+                    {source ? (
+                      <details open={text.length <= 256}>
+                        <summary>HTML source ({text.length} characters)</summary>
+                        <pre>{text}</pre>
+                      </details>
+                    ) : (
+                      text
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <details>
+              <summary>Full input</summary>
+              <pre dir="ltr">{request.detail}</pre>
+            </details>
+          </>
+        ) : patch !== undefined ? (
+          <>
+            <PatchExcerpt label="Proposed changes" text={patch} />
+            {patch !== request.detail && (
+              <details>
+                <summary>Full patch</summary>
+                <pre dir="ltr">{request.detail}</pre>
+              </details>
+            )}
+          </>
         ) : request.presentation === "markdown" ? (
           <Suspense fallback={<pre>{request.detail}</pre>}>
             <Answer text={request.detail} />
