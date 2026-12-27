@@ -167,6 +167,9 @@ pub enum WorkspacePage {
 #[serde(untagged, deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum TerminalEvent {
+    Queued {
+        queued: bool,
+    },
     Data {
         data: String,
     },
@@ -201,6 +204,7 @@ mod tests {
         }
         for event in [
             json!({"data":"ok"}),
+            json!({"queued":true}),
             json!({"preview":"page"}),
             json!({"exitCode":0}),
         ] {

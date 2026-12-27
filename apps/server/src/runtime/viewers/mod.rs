@@ -4,7 +4,7 @@ pub(super) mod connection;
 pub(in crate::runtime) mod hosts;
 pub(in crate::runtime) mod phones;
 pub(in crate::runtime) mod push;
-mod resources;
+pub(super) mod resources;
 pub(in crate::runtime) mod snapshots;
 mod thread_commands;
 use super::{Arc, HashMap, mpsc, terminal};
@@ -13,6 +13,7 @@ pub(super) struct Viewer {
     comparison: Option<PendingReply>,
     remote: Option<PendingReply>,
     pub(super) connection: Arc<()>,
+    pub(super) pending_actions: HashMap<String, terminal::PendingAction>,
     pub(super) terminals: HashMap<String, terminal::Terminal>,
     pub(super) logins: HashMap<String, terminal::Login>,
     steering: Option<crate::agent::steering::Confirmation>,
@@ -36,6 +37,7 @@ impl Viewer {
             connection: Arc::new(()),
             output,
             terminals: HashMap::new(),
+            pending_actions: HashMap::new(),
             logins: HashMap::new(),
             account: None,
             steering: None,

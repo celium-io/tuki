@@ -75,6 +75,7 @@ export interface State {
   workflows: import("@tuki/protocol").Workflow[];
   schedules: import("@tuki/protocol").ScheduledTask[];
   projects: string[];
+  jobs?: import("@tuki/protocol").ManagedJob[];
   resourceRevision?: string;
   taskGraphRevision?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];

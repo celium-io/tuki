@@ -168,6 +168,35 @@ pub(super) async fn session(
         }
         if refresh {
             updates.borrow_and_update();
+            for (id, pending) in &mut viewer.pending_actions {
+                if !pending.announced {
+                    pending.announced = true;
+                    let packet = crate::runtime::terminal::Frame {
+                        terminal: id.clone(),
+                        generation: String::new(),
+                        event: tuki_protocol::TerminalEvent::Queued { queued: true },
+                    };
+                    if !send(&mut ws, packet).await {
+                        return;
+                    }
+                }
+            }
+            // Complete checkout validation before handling another command on this
+            // socket. A suspended validation can hold the very lock that command needs.
+            while let Some(id) = viewer
+                .pending_actions
+                .iter_mut()
+                .find_map(|(id, pending)| pending.ticket.admitted().then(|| id.clone()))
+            {
+                let pending = viewer.pending_actions.remove(&id).expect("pending action");
+                let size = pending.size;
+                let thread = pending.thread.clone();
+                let result = h.resume_action(&id, pending).await;
+                let packet = viewer.finish_action(id, thread, size, result);
+                if !send(&mut ws, packet).await {
+                    return;
+                }
+            }
             let view = h.view(&mut viewer).await;
             if viewer.role.phone().is_some_and(phones::Grant::invalid) {
                 continue;

@@ -362,6 +362,16 @@ const fixtures: Record<string, Fixture> = {
     margin: 0,
   },
   commands: { story: "workspace-client--command-group", crop: ".transcript", width: 510 },
+  "managed-jobs": {
+    story: "workspace-project-actions--review",
+    crop: ".dialog.project-actions",
+    width: 760,
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Refresh project actions" }).click();
+      await page.getByText("Measure rendering").waitFor();
+      await page.getByRole("button", { name: "Run Check" }).waitFor();
+    },
+  },
   "project-actions": {
     story: "workspace-project-actions--review",
     crop: ".dialog.project-actions",

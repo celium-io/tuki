@@ -74,7 +74,7 @@ function receiptState(entry: Entry) {
 
 // The socket fixture owns the disposable workspace and removes all its projects on exit.
 type Action = Pick<ProjectAction, "id" | "label" | "command"> &
-  Partial<Pick<ProjectAction, "hook" | "preview">>;
+  Partial<Pick<ProjectAction, "hook" | "preview" | "resource">>;
 async function project(t: TestContext, actions: Action[], useAlias = false) {
   const workspace = await request({ type: "projects" });
   const path = mkdtempSync(join(workspace.root, "action project "));
@@ -401,8 +401,18 @@ test("cancel and restart preserve the exact action claim without replaying or ad
       ? "for ($i = 0; ($i -lt 600) -and !(Test-Path release); $i++) { Start-Sleep -Milliseconds 50 }"
       : 'i=0; while ! test -f release && test "$i" -lt 300; do sleep 0.1; i=$((i+1)); done';
   const { root, trust, web } = await project(t, [
-    { id: "hold", label: "Hold", command: `echo started >> claims; ${hold}` },
-    { id: "next", label: "Next", command: "echo unexpected > next" },
+    {
+      id: "hold",
+      label: "Hold",
+      resource: "performance",
+      command: `echo started >> claims; ${hold}`,
+    },
+    {
+      id: "next",
+      label: "Next",
+      resource: "heavy",
+      command: "echo unexpected > next",
+    },
   ]);
   const claims = join(root, "claims");
   await trust("hold", "next");
@@ -421,6 +431,23 @@ test("cancel and restart preserve the exact action claim without replaying or ad
       );
     const started = await run(flow);
     await waitForClaim(latestRun(started).id, 0);
+    const queued = await run(await create(root, [step("next")]));
+    const jobs = () => web.views.findLast((v) => v.jobs)?.jobs;
+    await t.waitFor(() =>
+      assert.deepEqual(
+        jobs()?.map((j) => [j.label, j.running]),
+        [
+          ["Hold", true],
+          ["Next", false],
+        ],
+      ),
+    );
+    const stopped = await web.request({
+      type: "cancelWorkflow",
+      target: key(current(queued.id, web)),
+      runId: latestRun(queued).id,
+    });
+    await t.waitFor(() => assert.equal(jobs()?.length, 1));
     const first = current(flow.id, web);
     const before = readFileSync(claims);
     const cancel = {
@@ -435,7 +462,11 @@ test("cancel and restart preserve the exact action claim without replaying or ad
     await assert.rejects(web.request(cancel), /changed/i);
     await waitForClaim(latestRun(next).id, before.length);
     const recorded = readFileSync(claims);
+    await run(stopped);
+    await t.waitFor(() => assert.equal(jobs()?.length, 2));
     await restartAfter(0);
+    assert.deepEqual(primary.views[0].jobs, []);
+    assert.equal(latestRun(current(queued.id)).status, "interrupted");
     const saved = current(flow.id);
     assert.deepEqual(
       saved.runs.map((r) => [r.id, r.status, r.steps.length, r.steps[0]?.status]),

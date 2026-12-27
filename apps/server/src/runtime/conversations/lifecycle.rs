@@ -94,7 +94,7 @@ impl Thread {
         let app = hub.app.clone();
         let mut shutdown = hub.app.shutdown.clone();
         let checkpoints = self.checkpoints.clone();
-        self.processes = Default::default();
+        self.processes = crate::host::Processes::managed(hub.app.jobs.clone(), Some(id.clone()));
         let processes = self.processes.clone();
         tokio::spawn(async move {
             let prepared = prepare(&app, params).await;
