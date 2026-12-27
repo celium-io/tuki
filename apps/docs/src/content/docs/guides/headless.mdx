@@ -118,7 +118,7 @@ Linux uses a systemd user service. To keep it running after logout, ask your adm
 
 If you built the CLI from source, replace its folder.
 
-1. In your checkout, run `git pull`. Repeat [Install dependencies](/quickstart#install-dependencies) from `moon setup`, then run `moon run cli:package`.
+1. In your checkout, run `git pull`. Repeat [Install dependencies](/quickstart#install-dependencies) without `git clone` and the line after it, then run `moon run cli:package`.
 2. Finish work and stop every host using this CLI copy. If you installed the service, run `tuki service stop`.
 3. Rename the CLI folder to keep it as a backup. Extract the new ZIP to the original location.
 4. Start the host again and run `tuki status`. To go back, stop the host and restore the renamed folder.
