@@ -31,7 +31,11 @@ function fork(phone: boolean) {
   };
   useChats.setState({
     chats: { demo: { ...chat, entries: [] } },
-    threads: { ...threads, source, demo: { ...thread, parentId: source.id, forkOrigin } },
+    threads: {
+      ...threads,
+      source,
+      demo: { ...thread, parentId: source.id, forkOrigin, noHistory: true },
+    },
   });
 }
 
