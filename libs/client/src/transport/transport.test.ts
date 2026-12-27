@@ -143,7 +143,8 @@ test("paired viewers keep the same restrictions with browser and native authenti
     assert.ok(!paired.capabilities.editRepository);
     assert.ok(!paired.capabilities.previewHtml);
     assert.ok(!paired.capabilities.controlSessions);
-    assert.equal(paired.openExternal, undefined);
+    assert.equal(typeof paired.openExternal, "function");
+    assert.equal(paired.capabilities.openLinks, undefined);
     assert.equal(paired.manageHosts, undefined);
   }
 });
@@ -3008,3 +3009,190 @@ async function linkedPhone(t: TestContext, pairing = "phone", browserEnded?: () 
   await session.ready;
   return { api, session, peer, view, target, share, home };
 }
+
+async function openDraftPhone() {
+  const owner = createHost("", (): Platform => api);
+  const api = platform(
+    async () => ({ url: "mock", token: "test" }),
+    undefined,
+    { cookie: true, closed: () => {} },
+    owner,
+  );
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  function open(draftGeneration: number) {
+    const socket = currentSocket();
+    socket.open();
+    socket.receive({
+      view: {
+        selected: "id",
+        remoteAccess: { id: "phone" },
+        threads: { id: { id: "id", draft: "", draftGeneration } },
+        chat: {},
+        outbox: { queue: [], images: [] },
+      },
+    });
+    return socket;
+  }
+  const ws = open(3);
+  await start;
+  return { api, owner, ws, open };
+}
+
+test("a paired save clears the warning and the tab copy only for the acknowledged edit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { api, owner, ws } = await openDraftPhone();
+  function save(text: string) {
+    api.remote.setDraft("id", text);
+    t.mock.timers.tick(200);
+    assert.equal(ws.last.command?.action?.draft, text);
+    return ws.last.id;
+  }
+  const key = "tuki.unsavedDrafts";
+  ws.receive({ id: save("first"), error: "Save failed" });
+  await tick();
+  assert.match(sessionStorage.getItem(key)!, /first/);
+  const earlier = save("second");
+  const current = save("latest");
+  ws.receive({ id: earlier, value: null });
+  await tick();
+  assert.equal(owner.chats.getState().error, "Save failed");
+  assert.match(sessionStorage.getItem(key)!, /latest/);
+  ws.receive({ id: current, value: null });
+  await tick();
+  assert.equal(owner.chats.getState().error, undefined);
+  assert.equal(sessionStorage.getItem(key), null);
+});
+
+test("a consumed generation removes only the submitted edit and revocation erases unsaved text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const newer of [false, true]) {
+    const { owner, ws, open } = await openDraftPhone();
+    const actions = chatActions(owner);
+    actions.setDraft("id", "original");
+    const sent = actions.submit(owner.chats.getState().threads.id!, "original");
+    assert.equal(ws.last.command?.action?.type, "submit");
+    assert.deepEqual(
+      ws.sent.at(-2)?.command?.action,
+      { type: "setDraft", draft: "original", draftGeneration: 3 },
+      "Guard the first save before Send",
+    );
+    if (newer) actions.setDraft("id", "a newer edit");
+    ws.close();
+    await sent;
+    t.mock.timers.tick(250);
+    await tick();
+    const restored = open(4);
+    assert.equal(owner.chats.getState().threads.id?.draft, newer ? "a newer edit" : "");
+    assert.deepEqual(
+      restored.sent.slice(1).map((p) => p.command?.action?.type),
+      newer ? ["setDraft"] : [],
+    );
+    actions.setDraft("id", "private edit");
+    assert.match(sessionStorage.getItem("tuki.unsavedDrafts")!, /private edit/);
+    restored.onclose?.({ code: 4401 });
+    assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+  }
+});
+
+test("incoming views cannot hide a broken outgoing phone connection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const before = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  Object.defineProperty(globalThis, "document", { value: doc, configurable: true });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, "document", before);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+  const api = platform(async () => ({ url: "mock", token: "test" }), undefined, {
+    cookie: true,
+    closed: () => {},
+  });
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  const view = {
+    selected: "log",
+    threads: { log: { draft: "" } },
+    chat: {},
+    outbox: { images: [], queue: [] },
+  };
+  ws.receive({ view });
+  await start;
+  for (let second = 0; second < 5; second++) {
+    ws.receive({ view });
+    t.mock.timers.tick(1000);
+  }
+  assert.equal(ws.last.command?.type, "ping");
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  t.mock.timers.tick(30000);
+  assert.equal(ws.sent.length, 2);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  for (let second = 0; second < 8; second++) {
+    ws.receive({ view });
+    t.mock.timers.tick(1000);
+  }
+  assert.equal(ws.readyState, 3);
+  assert.equal(useChats.getState().disconnected, true);
+});
+
+for (const submit of [false, true])
+  test(
+    submit
+      ? "a send lost upstream keeps unsaved changes when another device sends the older draft"
+      : "a lost edit acknowledgement cannot restore the draft another phone sent",
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const owner = createHost("", (): Platform => api);
+      const api = platform(
+        async () => ({ url: "mock", token: "test" }),
+        undefined,
+        { cookie: true, closed: () => {} },
+        owner,
+      );
+      setWindow({ tuki: api });
+      const start = api.remote.start();
+      await tick();
+      function connectPhone(generation: number) {
+        const ws = currentSocket();
+        ws.open();
+        ws.receive({
+          view: {
+            selected: "id",
+            threads: {
+              id: { id: "id", draft: generation ? "" : "review", draftGeneration: generation },
+            },
+            remoteAccess: { id: "phone" },
+            chat: {},
+            outbox: { queue: [], images: [] },
+          },
+        });
+        return ws;
+      }
+      const ws = connectPhone(0);
+      await start;
+      chatActions(owner).setDraft("id", "review the park");
+      t.mock.timers.tick(200);
+      assert.equal(ws.last.command?.action?.type, "setDraft");
+      const sent =
+        submit && chatActions(owner).submit(owner.chats.getState().threads.id!, "review the park");
+      if (submit) assert.equal(ws.last.command?.action?.type, "submit");
+      ws.close();
+      await sent;
+      t.mock.timers.tick(250);
+      await tick();
+      const next = connectPhone(1);
+      assert.equal(owner.chats.getState().threads.id?.draft, "");
+      assert.equal(next.sent.length, 1);
+      assert.deepEqual(owner.chats.getState().recoveredDrafts, ["review the park"]);
+      next.onclose?.({ code: 4401 });
+      assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+    },
+  );

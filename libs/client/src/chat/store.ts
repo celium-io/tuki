@@ -354,6 +354,7 @@ export const chatActions = perHost((host: Host) => {
   ) {
     return requestAction(thread, {
       type: "submit",
+      draftGeneration: thread.draftGeneration,
       emptyDraft,
       expectedProvider: thread.provider,
       nextModel: host.chats.getState().chats[thread.id]?.nextModel,

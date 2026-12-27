@@ -75,6 +75,7 @@ export const localCapabilities = {
 } as const;
 
 export interface Platform {
+  phone?: boolean;
   capabilities: Partial<typeof localCapabilities>;
   pairedHost?: { origin: string; forget: () => Promise<void> };
   board?: (
@@ -161,6 +162,7 @@ export interface Platform {
   remote: {
     start(): Promise<void>;
     resume?(): void;
+    dismissRecovered?(value: string): void;
     setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
     syncDraft(threadId: string): Promise<void>;
     request<T = void>(command: import("@tuki/protocol").WorkspaceCommand): Promise<T>;

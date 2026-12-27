@@ -35,7 +35,7 @@ function readAttachment(file: File) {
 
 // Local file reads can outlive the selected composer. Serialize batches per
 // thread, including the server acknowledgement, so a second paste stays second.
-type Batch = { id: string; files: File[]; done: Promise<boolean> };
+type Batch = { id: string; files: File[]; done: Promise<boolean>; interrupted?: boolean };
 const readsFor = perHost(() => createStore<{ batches: Batch[] }>(() => ({ batches: [] })));
 const useReads = hostStore(readsFor);
 
@@ -50,9 +50,16 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
   const reads = readsFor(host);
   const batches = useReads((state) => state.batches);
   const reading = useMemo(
-    () => batches.filter((batch) => batch.id === id).flatMap((batch) => batch.files),
+    () =>
+      batches
+        .filter((batch) => batch.id === id && !batch.interrupted)
+        .flatMap((batch) => batch.files),
     [batches, id],
   );
+  function remove(batch: Batch) {
+    reads.setState((s) => ({ batches: s.batches.filter((b) => b !== batch) }));
+  }
+  const interrupted = batches.filter((b) => b.id === id && b.interrupted);
   /** Refuse invalid batches immediately. Accepted batches resolve after the server replies. */
   function attach(list: FileList | File[], caret?: number, before?: string) {
     const files = Array.from(list);
@@ -91,15 +98,43 @@ export function useAttachments(thread: Thread, images: Conversation["images"]) {
           host.report(error);
           return false;
         })
+        .then((ok) => {
+          if (!ok && host.platform.phone && host.chats.getState().disconnected) {
+            batch.interrupted = true;
+            reads.setState((s) => ({ batches: [...s.batches] }));
+          }
+          return ok;
+        })
         .finally(() => {
           paste?.release();
-          reads.setState((s) => ({ batches: s.batches.filter((b) => b !== batch) }));
+          if (!batch.interrupted) remove(batch);
         }),
     };
     reads.setState((s) => ({ batches: [...s.batches, batch] }));
     return batch.done;
   }
-  return { reading, attach };
+  const recovery = interrupted.map((batch, index) => (
+    <div className="attachment-recovery" key={index}>
+      <small>
+        Upload interrupted. Check for <bdi>{batch.files.map((file) => file.name).join(", ")}</bdi>{" "}
+        before retrying. Retrying adds the file at the end.
+      </small>
+      <button
+        className="soft-btn"
+        disabled={host.chats.getState().disconnected}
+        onClick={() => {
+          remove(batch);
+          if (!attach(batch.files)) reads.setState((s) => ({ batches: [...s.batches, batch] }));
+        }}
+      >
+        Retry attachment
+      </button>
+      <button className="soft-btn" onClick={() => remove(batch)}>
+        Dismiss
+      </button>
+    </div>
+  ));
+  return { reading, attach, recovery };
 }
 
 // Reuse the thumbnail data URLs during typing and streaming.

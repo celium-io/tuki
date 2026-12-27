@@ -244,7 +244,7 @@ export async function startPhone(options: Options) {
       root.render(createElement(options.workspace));
       return;
     }
-    root.render(createElement(Phone, { forget, origin, companion: options.companion }));
+    root.render(createElement(Phone, { browser, forget, origin, companion: options.companion }));
     options.onPaired?.((token, platform) => {
       if (!active || generation !== attempt) return;
       void api.remote

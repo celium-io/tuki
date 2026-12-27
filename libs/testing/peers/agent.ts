@@ -714,6 +714,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       say("Session " + sessionId);
     } else if (
       text === "approval" ||
+      text === "long approval" ||
       text === "hold checklist" ||
       text === "manage queue" ||
       text === "approval without input"
@@ -725,19 +726,26 @@ for await (const line of createInterface({ input: process.stdin })) {
         params: {
           sessionId,
           toolCall:
-            text === "approval without input"
+            text === "long approval"
               ? {
-                  toolCallId: "missing-input",
-                  title: "Run",
+                  toolCallId: "long",
                   kind: "execute",
-                  rawOutput: { command: "output only" },
-                  locations: [{ path: "/work/file", line: 3 }],
+                  title: "Run",
+                  rawInput: { command: "echo " + "sample ".repeat(112) + "; end-marker" },
                 }
-              : {
-                  toolCallId: "read",
-                  title: "Read index.html",
-                  rawInput: { path: "index.html" },
-                },
+              : text === "approval without input"
+                ? {
+                    toolCallId: "missing-input",
+                    title: "Run",
+                    kind: "execute",
+                    rawOutput: { command: "output only" },
+                    locations: [{ path: "/work/file", line: 3 }],
+                  }
+                : {
+                    toolCallId: "read",
+                    title: "Read index.html",
+                    rawInput: { path: "index.html" },
+                  },
           options: [
             { optionId: "once", name: "Allow once", kind: "allow_once" },
             { optionId: "deny", name: "Deny", kind: "reject_once" },

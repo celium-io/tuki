@@ -142,6 +142,16 @@
 .composer-panels > .approval:has(> .request-body) {
   min-height: min(140px, 35dvh);
 }
+.attachment-recovery {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.attachment-recovery small {
+  flex-basis: 100%;
+}
 .composer-frame {
   flex: none;
 }
@@ -399,6 +409,11 @@ button.attachment:hover {
   .quota-actions button {
     min-height: 44px;
   }
+}
+details.queued pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .queued .row {
   color: var(--muted);

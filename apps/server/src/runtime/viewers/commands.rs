@@ -845,6 +845,7 @@ impl Hub {
                 }
                 d.apply_new_chat_access(&v.selected)?;
             }
+            Cmd::Ping => return Ok(Value::Null),
             Cmd::Projects => {
                 let d = self.data.lock().await;
                 let root = if crate::paths::get().workspace.is_some()

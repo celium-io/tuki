@@ -7,7 +7,7 @@ import { localHost, useHost, type Host } from "./host/host";
 
 // Links open on this device, whichever host the text came from.
 export function canOpenWebLinks() {
-  return localHost.platform.capabilities.openLinks;
+  return localHost.platform.capabilities.openLinks || !!localHost.platform.openExternal;
 }
 
 export function openWebLink(
@@ -19,7 +19,7 @@ export function openWebLink(
   const { report } = host;
   const url = webLink(value);
   if (!url || !canOpenWebLinks()) return;
-  if (!external && !host.id) {
+  if (!external && !host.id && localHost.platform.capabilities.openLinks) {
     onSidebar?.();
     return void browser.open(url).catch(report);
   }
@@ -48,7 +48,7 @@ export function LinkMenu({
       {target && (
         <Menu.Portal>
           <Menu.Content className="popup" aria-label="Open link">
-            {!host.id && (
+            {!host.id && localHost.platform.capabilities.openLinks && (
               <Menu.Item onSelect={() => openWebLink(host, target, false, onSidebar)}>
                 Open in sidebar browser
               </Menu.Item>
