@@ -9,6 +9,12 @@ use tuki_protocol::{
     ThreadImpact, ThreadOrganization,
 };
 
+struct Comparison {
+    repo: String,
+    branch: String,
+    base: Option<String>,
+}
+
 #[derive(Default)]
 struct Review {
     evidence: Settlement,
@@ -162,15 +168,30 @@ impl Review {
                 }),
             }
         }
-        for (root, (thread_id, managed)) in std::mem::take(&mut self.roots) {
+        // Finish every network read before sampling any checkout. A slow child
+        // lookup must not leave its parent's earlier status valid for confirmation.
+        let roots = std::mem::take(&mut self.roots);
+        let mut comparisons = BTreeMap::new();
+        for (root, (_, managed)) in &roots {
+            match timeout_at(deadline, self.branch_base(root, *managed)).await {
+                Ok(Ok(Some(comparison))) => {
+                    comparisons.insert(root.clone(), comparison);
+                }
+                Ok(Ok(None)) => (),
+                _ => self.evidence.unknown = true,
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(6);
+        for (root, (thread_id, managed)) in roots {
             let path = Path::new(&root);
+            let comparison = comparisons.remove(&root);
             let mut row = SettlementRepository {
                 thread_id,
                 dirty: None,
                 ahead: None,
                 target: None,
             };
-            match timeout_at(deadline, self.checkout(path, managed, &mut row)).await {
+            match timeout_at(deadline, self.checkout(path, managed, comparison, &mut row)).await {
                 Ok(Ok(false)) => continue,
                 Ok(Ok(true)) => (),
                 _ => self.evidence.unknown = true,
@@ -179,44 +200,74 @@ impl Review {
         }
     }
 
-    async fn checkout(
-        &mut self,
-        path: &Path,
-        managed: bool,
-        row: &mut SettlementRepository,
-    ) -> Result<bool> {
+    async fn is_repository(path: &Path, managed: bool) -> Result<bool> {
         if !tokio::fs::metadata(path).await?.is_dir() {
             return Err("Missing folder".into());
         }
         if managed && !tokio::fs::try_exists(path.join(".git")).await? {
             return Err("Missing worktree metadata".into());
         }
-        let mut found = false;
         for parent in path.ancestors() {
             if tokio::fs::try_exists(parent.join(".git")).await? {
-                found = true;
-                break;
+                return Ok(true);
             }
         }
-        if !found {
+        Ok(false)
+    }
+
+    async fn branch_base(&mut self, root: &str, managed: bool) -> Result<Option<Comparison>> {
+        let path = Path::new(root);
+        if !Self::is_repository(path, managed).await? {
+            return Ok(None);
+        }
+        let Ok(repo) = github::origin(root).await else {
+            return Ok(None);
+        };
+        let reference = git(path, &["symbolic-ref", "--quiet", "HEAD"]).await?;
+        let branch = reference
+            .trim()
+            .strip_prefix("refs/heads/")
+            .ok_or("Missing branch")?;
+        let mut base = None;
+        let items = timeout(Duration::from_secs(3), github::branch_pulls(&repo, branch)).await??;
+        for item in items {
+            if base.as_ref().is_some_and(|name| name != &item.base) {
+                self.evidence.unknown = true;
+            }
+            base = Some(item.base.clone());
+            self.record(repo.clone(), item);
+        }
+        Ok(Some(Comparison {
+            repo,
+            branch: branch.to_owned(),
+            base,
+        }))
+    }
+
+    async fn checkout(
+        &mut self,
+        path: &Path,
+        managed: bool,
+        comparison: Option<Comparison>,
+        row: &mut SettlementRepository,
+    ) -> Result<bool> {
+        if !Self::is_repository(path, managed).await? {
             return Ok(false);
         }
         let root = path.to_str().ok_or("Unknown path")?;
-        let read_status = || {
-            git(
-                path,
-                &[
-                    "--no-lazy-fetch",
-                    "status",
-                    "--porcelain=v2",
-                    "--branch",
-                    "-z",
-                    "--untracked-files=all",
-                    "--ignore-submodules=none",
-                ],
-            )
-        };
-        let status = read_status().await?;
+        let status = git(
+            path,
+            &[
+                "--no-lazy-fetch",
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+            ],
+        )
+        .await?;
         self.digest.update(status.as_bytes());
         row.dirty = Some(
             status
@@ -227,32 +278,18 @@ impl Review {
             .split('\0')
             .find_map(|line| line.strip_prefix("# branch.head "))
             .ok_or("Missing branch")?;
-        let mut base = None;
-        if let Ok(repo) = github::origin(root).await {
-            self.digest.update(repo.as_bytes());
-            if branch == "(detached)" {
-                self.evidence.unknown = true;
-            } else {
-                match timeout(Duration::from_secs(3), github::branch_pulls(&repo, branch)).await {
-                    Ok(Ok(items)) => {
-                        for item in items {
-                            if base.as_ref().is_some_and(|name| name != &item.base) {
-                                self.evidence.unknown = true;
-                            }
-                            base = Some(item.base.clone());
-                            self.record(repo.clone(), item);
-                        }
-                    }
-                    _ => self.evidence.unknown = true,
-                }
-                if github::origin(root).await? != repo || read_status().await? != status {
-                    row.dirty = None;
-                    return Err("Checkout changed during review.".into());
-                }
+        let base = if let Some(checked) = comparison {
+            if branch != checked.branch || github::origin(root).await? != checked.repo {
+                return Err("Checkout changed during review.".into());
             }
-        } else if !git(path, &["remote"]).await?.is_empty() {
-            self.evidence.unknown = true;
-        }
+            self.digest.update(checked.repo.as_bytes());
+            checked.base
+        } else {
+            if !git(path, &["remote"]).await?.is_empty() {
+                self.evidence.unknown = true;
+            }
+            None
+        };
         let default = git(
             path,
             &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],

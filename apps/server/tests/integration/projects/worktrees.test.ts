@@ -27,6 +27,7 @@ import type {
 } from "@tuki/protocol";
 import {
   useServer,
+  profileDir,
   connect,
   latestChat,
   request,
@@ -416,6 +417,45 @@ test("isolated child uses reviewed commit and cwd, stale and unsafe removals fai
     "Review a finished child checkout before moving its parent",
   );
   unlinkSync(join(meta.workspace, "trail.md"));
+  git("remote", "add", "origin", "git@github.com:example/project.git");
+  const parent = savedThread((await connect(source.threadId)).views[0], source.threadId);
+  const reviewed = await other.request({
+    type: "threadImpact",
+    threadId: source.threadId,
+    settle: true,
+  });
+  assert.ok(reviewed.settlement && !reviewed.settlement.unknown);
+  const hold = join(profileDir(), "hold-github-read");
+  const started = join(profileDir(), "reading-github");
+  const firstRoot = root < meta.workspace ? root : meta.workspace;
+  const laterBranch = firstRoot === root ? create.branch : "main";
+  writeFileSync(
+    hold,
+    "pulls?state=open&per_page=100&head=example%3A" + encodeURIComponent(laterBranch),
+  );
+  try {
+    const refused = assert.rejects(
+      thread(other, source.threadId).act({
+        type: "setOrganization",
+        state: { type: "settled" },
+        review: reviewed.settlement.revision,
+        revision: parent.organizationRevision!,
+      }),
+      /review/i,
+    );
+    await t.waitFor(() => assert.ok(existsSync(started)), { timeout: 10000 });
+    writeFileSync(join(firstRoot, "later.md"), "New work");
+    unlinkSync(hold);
+    await refused;
+    const current = (await connect(source.threadId)).views[0];
+    assert.equal(current.threads[source.threadId]?.organization, undefined);
+    assert.equal(current.threads[id]?.organization, undefined);
+  } finally {
+    if (existsSync(hold)) unlinkSync(hold);
+    if (existsSync(started)) unlinkSync(started);
+    rmSync(join(firstRoot, "later.md"), { force: true });
+    git("remote", "remove", "origin");
+  }
   assert.deepEqual(await child.request({ ...context, threadId: id }), { ...saved, applied: true });
   for (const text of [saved.instructions, saved.memory, saved.notes]) {
     assert.ok(!JSON.stringify(child.views).includes(text));
