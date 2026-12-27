@@ -501,7 +501,7 @@ export type RunningServer = { pid: number, port: number, remotePort: number | nu
 
 export type ScheduleSpec = { model?: string, name: string, root: string, provider: string, prompt: string, timing: Timing, };
 
-export type ScheduledTask = { id: string, revision: string, spec: ScheduleSpec, enabled: boolean, nextRunAt: number | null, lastRunAt: number | null, lastThreadId: string | null, };
+export type ScheduledTask = { id: string, revision: string, editRevision?: string, spec: ScheduleSpec, enabled: boolean, nextRunAt: number | null, lastRunAt: number | null, lastThreadId: string | null, };
 
 /**
  * Public metadata only. A credential never appears in a workspace snapshot.

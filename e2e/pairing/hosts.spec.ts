@@ -140,6 +140,9 @@ test("create remote threads from desktop and web in separate checkouts", async (
       await client.keyboard.insertText(task);
       expect(await name.inputValue()).toBe(title);
       expect(await message.inputValue()).toBe(task);
+      await message.press("Escape");
+      await button(client, "Keep editing").click();
+      expect(await message.inputValue()).toBe(task);
       await dialog.getByRole("button", { name: "Start thread" }).click();
       await expect(dialog.getByRole("button", { name: "Open thread" })).toBeEnabled();
       await dialog.getByRole("button", { name: "Close" }).click();

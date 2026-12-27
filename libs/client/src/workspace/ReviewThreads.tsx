@@ -1,3 +1,4 @@
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useState } from "react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import type {
@@ -27,6 +28,7 @@ export function LineComment({
   review: (change: GithubWrite) => void;
   refreshRequired: boolean;
 }) {
+  const guard = useDiscard(!!draft?.body, true);
   const target = draft?.target;
   if (!changes && !target) return null;
   const lines = changes?.lines ?? [];
@@ -39,6 +41,7 @@ export function LineComment({
   );
   return (
     <section aria-label="New line discussion">
+      {guard.dialog}
       {changes &&
         (lines.length ? (
           <label>
@@ -82,7 +85,7 @@ export function LineComment({
             />
           </label>
           <div className="gh-tools">
-            <button className="soft-btn" onClick={() => setDraft()}>
+            <button className="soft-btn" onClick={() => guard.confirm(() => setDraft())}>
               Cancel comment
             </button>
             <button
@@ -103,23 +106,49 @@ export function LineComment({
 
 // Reloading a pull after a successful post unmounts all of its discussions.
 // Keep other replies in the panel, scoped to the comment the user read.
-export function useReviewReplies(repo: string | undefined) {
-  const [drafts, setDrafts] = useState(() => new Map<string, { target: Target; text: string }>());
+const useReplies = editorDrafts<Map<string, { target: Target; text: string }>>();
+export function useReviewReplies(repo: string | undefined, scope = "") {
+  const [drafts = new Map<string, { target: Target; text: string }>(), write, read] = useReplies(
+    JSON.stringify([scope, repo]),
+  );
+  const [active, setActive] = useState<string>();
   const key = (target: Target) =>
-    JSON.stringify([repo, target.id, target.head, target.threadId, target.updatedAt]);
+    JSON.stringify([
+      target.id,
+      target.head,
+      target.threadId,
+      target.updatedAt,
+      target.path,
+      target.originalBody,
+    ]);
   return {
+    earlier({ item, reviewThreads }: GithubDetail) {
+      return Array.from(drafts.values()).flatMap(({ target, text }) => {
+        if (target.id !== item.id) return [];
+        const thread = reviewThreads?.find((t) => t.id === target.threadId);
+        if (
+          item.state === "open" &&
+          thread &&
+          target.head === item.head &&
+          thread.updatedAt === target.updatedAt &&
+          target.path === thread.path &&
+          target.originalBody === thread.comments[0]?.body
+        )
+          return [];
+        return [{ text, discard: () => this.set(target) }];
+      });
+    },
     get(target: Target) {
-      const draft = drafts.get(key(target));
-      if (draft?.target.path === target.path && draft.target.originalBody === target.originalBody)
-        return draft.text;
+      if (active === key(target) && !drafts.has(active)) return "";
+      return drafts.get(key(target))?.text;
     },
     set(target: Target, text?: string) {
-      setDrafts((previous) => {
-        const next = new Map(previous);
-        if (text === undefined) next.delete(key(target));
-        else next.set(key(target), { target, text });
-        return next;
-      });
+      const next = new Map(read());
+      if (text === undefined && next.get(key(target)) !== drafts.get(key(target))) return;
+      setActive(text === "" ? key(target) : undefined);
+      if (!text) next.delete(key(target));
+      else next.set(key(target), { target, text });
+      write(next.size ? next : undefined);
     },
   };
 }
@@ -175,6 +204,7 @@ function Discussion({
     head: item.head,
   };
   const reply = replies.get(target);
+  const guard = useDiscard(!!reply, true);
   const [open, setOpen] = useState(reply !== undefined);
   const line = thread.line ?? thread.originalLine;
   return (
@@ -235,7 +265,8 @@ function Discussion({
               />
             </label>
             <div className="gh-tools">
-              <button className="soft-btn" onClick={() => replies.set(target)}>
+              {guard.dialog}
+              <button className="soft-btn" onClick={() => guard.confirm(() => replies.set(target))}>
                 Cancel reply
               </button>
               <button

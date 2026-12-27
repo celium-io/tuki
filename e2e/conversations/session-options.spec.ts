@@ -760,6 +760,9 @@ for (const version of ["v1", "v2"]) {
         .getByRole("group", { name: "Fast responses" })
         .getByRole("button", { name: "Fast", exact: true })
         .click();
+      await editor.keyboard.press("Escape");
+      await editor.getByRole("button", { name: "Keep editing" }).click();
+      await expect(form.getByRole("combobox", { name: "Model" })).toHaveValue("plus");
       await form.getByRole("button", { name: "Save session setup" }).click();
       await expect(form).toHaveCount(0);
       expect((await trace()).map((r) => r.method)).toEqual([

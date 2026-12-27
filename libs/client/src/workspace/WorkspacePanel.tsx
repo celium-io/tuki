@@ -20,7 +20,13 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import {
+  closeSearchPanel,
+  searchPanelOpen,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from "@codemirror/search";
 import { EditorState, StateEffect, Text } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
@@ -37,6 +43,7 @@ import { patchView, useDiffReview } from "./DiffReview";
 import { reviewOrder, type Diff } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import type { ChangedLine } from "./diffComments";
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 
 export interface WorkspacePanelProps {
@@ -62,6 +69,7 @@ function CodeView({
   line,
   editor,
   editable = false,
+  changed,
   patch = false,
   comment,
 }: {
@@ -70,19 +78,26 @@ function CodeView({
   line?: number;
   editor: RefObject<EditorView | null>;
   editable?: boolean;
+  changed?: (dirty: boolean) => void;
   patch?: boolean;
   comment?: (line: ChangedLine) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const doc = patch ? Text.of(text.split(/\r?\n/)) : undefined;
+    const initial = doc ?? Text.of(text.split(/\r?\n/));
     const view = new EditorView({
       parent: host.current!,
-      doc: doc ?? text,
+      doc: initial,
       extensions: [
         EditorState.readOnly.of(!editable),
         EditorView.editable.of(editable),
         editable ? [history(), keymap.of(historyKeymap)] : [],
+        changed
+          ? EditorView.updateListener.of((update) => {
+              if (update.docChanged) changed(!update.state.doc.eq(initial));
+            })
+          : [],
         EditorView.contentAttributes.of({
           tabindex: "0",
           "aria-label": editable ? "Edit file contents" : "File contents",
@@ -114,7 +129,7 @@ function CodeView({
       editor.current = null;
       view.destroy();
     };
-  }, [filename, line, text, editor, editable, comment, patch]);
+  }, [filename, line, text, editor, editable, comment, patch, changed]);
 
   return <div className="ws-editor" ref={host} />;
 }
@@ -133,6 +148,8 @@ function EditDocument({
   const host = useHost();
   const editor = useRef<EditorView>(null);
   const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const guard = useDiscard(open && dirty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const separator = useMemo(() => {
@@ -169,7 +186,12 @@ function EditDocument({
       onOpenChange={(value) => {
         if (saving) return;
         setError("");
-        setOpen(value);
+        if (value) setOpen(true);
+        else
+          guard.confirm(() => {
+            setDirty(false);
+            setOpen(false);
+          });
       }}
     >
       <Dialog.Trigger className="ws-action" aria-label="Edit file" title="Edit file">
@@ -179,6 +201,14 @@ function EditDocument({
         <Dialog.Overlay className="shade" />
         <Dialog.Content
           className="dialog ws-edit"
+          onEscapeKeyDown={(event) => {
+            const view = editor.current;
+            if (view && searchPanelOpen(view.state)) {
+              event.preventDefault();
+              closeSearchPanel(view);
+              view.focus();
+            }
+          }}
           onInteractOutside={(e) => e.preventDefault()}
           onKeyDown={(e) => {
             e.stopPropagation();
@@ -188,10 +218,11 @@ function EditDocument({
             }
           }}
         >
+          {guard.dialog}
           <Dialog.Title>Edit file</Dialog.Title>
           <Dialog.Description>{path}</Dialog.Description>
           <div className="ws-edit-body" inert={saving}>
-            <CodeView text={text} filename={path} editor={editor} editable />
+            <CodeView text={text} filename={path} editor={editor} editable changed={setDirty} />
           </div>
           {error && <p role="alert">{error}</p>}
           <div className="row">
@@ -250,6 +281,7 @@ export default function WorkspacePanel(props: WorkspacePanelProps) {
   );
 }
 
+const useCommitDraft = editorDrafts<string>();
 function WorkspaceContents({
   repository,
   picker,
@@ -277,7 +309,10 @@ function WorkspaceContents({
   const [reviewFiles, setReviewFiles] = useState<Diff[]>([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(saved?.filter ?? "");
-  const [message, setMessage] = useState("");
+  const [message = "", writeMessage] = useCommitDraft(
+    JSON.stringify([threadId, root, repository?.id]),
+  );
+  const setMessage = (text: string) => writeMessage(text || undefined);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const editor = useRef<EditorView>(null);
@@ -339,7 +374,7 @@ function WorkspaceContents({
       await host.platform.workspace.git(root, action, repository);
       navigate({ type: "changes" });
       if (action.type === "commit") {
-        setMessage("");
+        writeMessage(undefined, message);
         setNotice({ text: "Created local commit." });
       } else {
         setNotice({

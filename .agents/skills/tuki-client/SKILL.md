@@ -57,6 +57,16 @@ Requiring an agent for the review starter blocked all new workflows on hosts wit
 
 For the project board, keep creation order separate from elapsed time. Starting a pending task changed its timestamp and moved its card. In [the board journey](../../../e2e/conversations/delegated-tasks.spec.ts), start the first of two tasks and check both positions. A completed task keeps its links. Use all links to exclude cycles, including paths through finished tasks, and only unresolved work for warning counts. Check the server rejection too, since an archived task can hide a path from the viewer.
 
+## Protect unfinished edits
+
+Panel changes unmount editors. Keep resumable text in the viewer, scoped to the host and the exact item. For forms that cannot resume, use the [discard guard](../../../libs/client/src/host/editorDrafts.tsx) on every dismissal. Compare against the original values so reverting an edit closes without a prompt. Let the innermost control handle Escape first. Clear only the submitted draft when a save finishes. Hold the reply and type again after reopening the form in the [project display test](../../../e2e/settings/project-display.spec.ts). Never cache secret inputs or retry a write automatically.
+
+Exercise a dirty and an unchanged dismissal, reopening and switching targets in the [editor journeys](../../../e2e/conversations/editor-drafts.spec.ts). For [automation](../../../e2e/workflows/automation-drafts.spec.ts), compare two viewers. A run advances the schedule revision to prevent replay, while the edit revision survives until the configuration changes.
+
+Follow dismissal through the next action. The [Home approval](../../../e2e/conversations/home.spec.ts) and [paired file](../../../e2e/pairing/workspace.spec.ts) tests once clicked Cancel and tried to navigate behind a confirmation. Check that Keep editing preserves the rejected text and that Discard changes closes the editor before continuing.
+
+When refreshing requires leaving a rejected form, keep the edits available for comparison. Follow the instructions in the [GitHub issue test](../../../e2e/conversations/github-history.spec.ts) and check the earlier draft separately from the refreshed issue. For the commit message journey, use a 1024 px window and close Changes before selecting another thread. At this width the panel hides the project sidebar.
+
 ## Choose the regression check
 
 An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Hold a comment until another viewer declines the plan. Validate the request or saved row on the server before appending and reserve reviewed quotes for explicit confirmation. Deliver a failure update and reload to verify the plan without live permission controls.

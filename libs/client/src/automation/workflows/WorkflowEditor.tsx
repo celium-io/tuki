@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { editorDrafts, useDiscard } from "../../host/editorDrafts";
+import { useLayoutEffect, useEffect, useId, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -326,23 +327,42 @@ type EditorProps = {
   save: (root: string, definition: WorkflowDefinition) => void;
 };
 
+export const useWorkflowDraft = editorDrafts<{
+  initial: EditorProps["initial"];
+  root: string;
+  draft: WorkflowDefinition;
+  raw?: string;
+  invalidId?: string;
+  open: number;
+}>();
 export function WorkflowEditor({ initial, pending, error, clearError, cancel, save }: EditorProps) {
   const projects = useProjectChoices();
   const installed = useAgents((s) => s.all);
-  const [root, setRoot] = useState(initial.root);
+  const [saved, write] = useWorkflowDraft("editor");
+  const [root, setRoot] = useState(saved?.root ?? initial.root);
   const projectLabel = useProjectLabel();
   const preferredProvider = useProjectProvider();
   const preferred = preferredProvider(root);
   const defaultProvider = installed.some((a) => a.enabled && a.id === preferred)
     ? preferred
     : (installed.find((a) => a.enabled)?.id ?? preferred);
-  const [draft, setDraft] = useState(initial.definition);
+  const [draft, setDraft] = useState(saved?.draft ?? initial.definition);
   // A row keeps its focus when its editable ID or its position changes.
-  const [rowKeys, setRowKeys] = useState(() => initial.definition.steps.map((_, i) => i));
-  const [raw, setRaw] = useState<string>();
-  const [invalidId, setInvalidId] = useState<string>();
-  const [open, setOpen] = useState(0);
+  const [rowKeys, setRowKeys] = useState(() => draft.steps.map((_, i) => i));
+  const [raw, setRaw] = useState(saved?.raw);
+  const [invalidId, setInvalidId] = useState(saved?.invalidId);
+  const [open, setOpen] = useState(saved?.open ?? 0);
   const [reviewed, setReviewed] = useState(false);
+  const dirty =
+    root !== initial.root ||
+    invalidId !== undefined ||
+    JSON.stringify(draft) !== JSON.stringify(initial.definition) ||
+    (raw !== undefined && raw !== JSON.stringify(initial.definition, null, 2));
+  useLayoutEffect(() => {
+    write(dirty ? { initial, root, draft, raw, invalidId, open } : undefined);
+  }, [dirty, initial, root, draft, raw, invalidId, open, write]);
+  const guard = useDiscard(dirty, true);
+  const dismiss = () => guard.confirm(cancel);
   const visual = raw === undefined;
   const { steps, trigger } = draft;
   const selected = steps[open];
@@ -401,6 +421,13 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
   return (
     <form
       className="schedule-form workflow-editor"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!pending) dismiss();
+        }
+      }}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -413,6 +440,7 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
         save(root, definition);
       }}
     >
+      {guard.dialog}
       <fieldset disabled={pending}>
         <div className="workflow-editor-bar">
           <h2>Workflow template</h2>
@@ -696,10 +724,12 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
               <button
                 className="workflow-revert"
                 type="button"
-                onClick={() => {
-                  resetReview();
-                  setRaw(undefined);
-                }}
+                onClick={() =>
+                  guard.confirm(() => {
+                    resetReview();
+                    setRaw(undefined);
+                  })
+                }
               >
                 Discard JSON edits
               </button>
@@ -752,7 +782,7 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
           I reviewed the steps and destination project.
         </label>
         <div className="schedule-buttons">
-          <button type="button" onClick={cancel}>
+          <button type="button" onClick={dismiss}>
             Cancel
           </button>
           <button className="schedule-primary" disabled={!!issue || !reviewed}>
