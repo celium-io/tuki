@@ -837,7 +837,7 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/phones/devices.rs",
-  from: "PhoneAction::Revoke { id } => d.revoke(&id)?,",
+  from: 'PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),',
   to: "PhoneAction::Revoke { .. } => (),",
   suite: "phones",
   pattern: "^revocation disconnects only the selected phone and persists after restart$",
