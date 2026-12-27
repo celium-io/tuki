@@ -833,6 +833,13 @@ const required = new Map<string, string[]>([
       "toHaveValue",
     ],
   ],
+  [
+    "workspace-files-and-changes--discard-review",
+    ["toBeEnabled", "click", "toBeVisible", "toBeEnabled"],
+  ],
+  ["workspace-files-and-changes--create-file", ["click", "toBeDisabled", "type", "toBeEnabled"]],
+  ["workspace-files-and-changes--read-only-encoding", ["toBeVisible", "toBeNull"]],
+  ["workspace-repository--fast-forward", ["click", "toBeVisible", "toBeEnabled"]],
   ...Array.from(confirmations.keys(), (id): [string, string[]] => [id, ["click", "toBeEnabled"]]),
   [
     "workspace-agent-accounts--incompatible-update",
@@ -1587,6 +1594,17 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Stage src/test.ts")).toBeEnabled();
     case "workspace-client--disconnect-workspace-failed":
       return expect(alert).toContainText("Revoke this device on the host.");
+    case "workspace-files-and-changes--discard-review":
+      return expect(button("Discard changes")).toBeEnabled();
+    case "workspace-files-and-changes--create-file":
+      await expect(page.getByLabel("File name")).toHaveValue("garden.md");
+      return expect(button("Create file")).toBeEnabled();
+    case "workspace-files-and-changes--read-only-encoding":
+      await expect(page.getByText(/not UTF-8/)).toBeVisible();
+      return expect(button("Edit file")).toHaveCount(0);
+    case "workspace-repository--fast-forward":
+      await expect(page.getByText(/3 behind/)).toBeVisible();
+      return expect(button("Pull")).toBeEnabled();
     case "workspace-files-and-changes--save-file":
       return expect(page.getByLabel("File contents", { exact: true })).toContainText("Updated");
     case "workspace-files-and-changes--stale-file":

@@ -11,6 +11,14 @@ Press **Ctrl+P** to find a file by name or **Ctrl+Shift+E** to browse folders. A
 
 Press **Ctrl+F** to find text. **Attach file** adds a [reference](/guides/attachments#reference-a-project-file) to your draft. On the host, **Preview HTML** opens an [offline preview](/guides/previews).
 
+## Create, rename or delete a file
+
+On the host, open a folder in **Files** and choose **New file**. Enter a name and choose **Create file**. Tuki opens the empty file. To change its name in the same folder, choose **Rename file**.
+
+<GuideShot src="/images/new-file.png" width={952} height={476} alt="The Create file dialog shows the destination folder and a new file named garden.md." />
+
+To remove an open file, choose **Delete file**, check its path and choose **Move to Trash**. To recover it, look in the host’s Trash or Recycle Bin before it empties. If Tuki cannot use Trash, it stops. Use your file manager for folders, links and files over 128 MiB.
+
 ## Edit a file
 
 In **Files**, select a text file and choose **Edit file**. Make your changes, then choose **Save changes** or press **Ctrl+S** (**Cmd+S** on macOS). **Escape** closes Find first. If you have edits, **Cancel** or **Escape** lets you choose **Keep editing** or **Discard changes**. Saving changes the file on the host, including when you use a [paired workspace browser](/guides/headless#pair-a-device).
@@ -29,7 +37,7 @@ In **Changes**, open a file and check **Viewed** after reading its diff. Choose 
 
 <GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of two diffs is viewed and Next unread is available." />
 
-Reopen **Changes** in the same app profile or browser at the same address. Tuki checks saved marks before counting them. If a diff changes, it becomes unread again. Choose **Refresh** to check for edits while the panel is open.
+Reopen **Changes** in the same app profile or browser at the same address. Tuki checks saved marks before counting them. If a diff changes, it becomes unread again. Files and Changes refresh after a tool or turn finishes in the folder and when you return to the window. Choose **Refresh** to check sooner. If the text uses another encoding, open it in an editor that supports that encoding.
 
 Clear **Viewed** to revisit a file. Marks stay on this device. They never stage files, approve actions or post a GitHub review.
 
@@ -60,13 +68,23 @@ On the host, open the conversation where the edit happened. In **Changes**, sele
 
 Tuki keeps the latest eligible edit for up to eight files in this thread until the server stops. An agent must have asked Tuki to replace an existing Git-tracked text file up to 64 KiB. Shell commands, direct edits by the agent and new files don’t create checkpoints. If a file, its staged version or the checkout changes, Tuki can refuse the restore. Review the current diff before continuing.
 
+## Discard a working change
+
+On the host, select the undo arrow beside one file under **Changes** or **Untracked**. Check the path and choose **Discard changes**.
+
+<GuideShot src="/images/discard-file.png" width={952} height={448} alt="Discard changes explains that routes.txt will go to Trash and its staged version will return." />
+
+- For a tracked file, Tuki restores the staged copy, or the last commit if you staged nothing. Staged changes stay intact. This also restores a file you deleted.
+- For an untracked file, Tuki moves the file to Trash. Git has no earlier copy.
+- Recover a discarded working copy from the host’s Trash or Recycle Bin. Save the restored file under a different name first if you want to keep both versions.
+
 ## Commit a reviewed change
 
 Open a Git repository in a [named project](/guides/projects). **Changes** is unavailable in **No Project**.
 
-1. Press **Ctrl+Shift+G**. If you [track several repositories](/guides/project-actions#track-another-repository), select the folder first. Check the branch and select each file to see its changes.
-2. Select **+** to stage a file or **−** to unstage it without losing edits. Git commits everything under **Staged**, even filtered files.
-3. [Run your tests](/guides/terminal), enter a **Commit message** and choose **Commit staged**. Check the file list, then **Confirm commit**.
+1. Press **Ctrl+Shift+G**. For a folder without Git, choose **Initialize Git** and confirm the folder. If you [track several repositories](/guides/project-actions#track-another-repository), select the folder first. Check the branch and select each file to see its changes.
+2. Select **+** to stage a file or **−** to unstage it without losing edits. On the host, **Stage all** includes untracked files and **Unstage all** keeps your edits. Both include files hidden by the filter. Git commits everything under **Staged**.
+3. [Run your tests](/guides/terminal), enter a **Commit message** of up to 8,000 characters and choose **Commit staged**. Check the file list, then **Confirm commit**.
 
 You can switch to **Files** or another thread while writing a commit message. Return to the same thread and repository in this window to finish it.
 
@@ -77,5 +95,9 @@ You can switch to **Files** or another thread while writing a commit message. Re
 ## If Tuki blocks the commit
 
 Open the repository root, clear filters and select **Refresh**. Run `git status` to check for conflicts. If a Git hook failed, fix the reported problem and review the staged files again.
+
+A commit or push can run for up to 15 minutes. Use **Cancel Git operation** to stop waiting and request a stop. Check the branch and remote before retrying. The change might already have completed.
+
+Only the local window requesting a commit or push receives an excerpt of Git’s error output. Tuki hides common credential patterns and limits the excerpt to 10 lines and 2,000 characters. Hooks can print other private information. Check the message before sharing it.
 
 In a paired workspace, use the selected project’s repository. Use Tuki on the host to manage other repositories or push a branch.

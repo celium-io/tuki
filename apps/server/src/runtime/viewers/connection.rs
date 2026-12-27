@@ -162,6 +162,10 @@ pub(super) async fn session(
     let mut refresh = true;
     let mut reply_after_view: Option<Value> = None;
     let mut steering_id = None;
+    // Dropping the set on disconnect aborts the child and its Git process group.
+    let mut git_tasks = tokio::task::JoinSet::new();
+    let mut git_job: Option<(Value, String)> = None;
+    use tuki_protocol::{GitAction, GitOperation, RepositoryAction, WorkspaceCommand as Cmd};
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
     let mut boards = tokio::task::JoinSet::new();
@@ -280,6 +284,16 @@ pub(super) async fn session(
                 };
                 if !send(&mut ws, reply).await { break }
             }
+            Some(result) = git_tasks.join_next() => {
+                let (id, _) = git_job.take().expect("pending Git action");
+                if viewer.check_connected().is_err() { continue; }
+                let reply = match result {
+                    Ok(Ok(value)) => json!({"id":id,"value":value}),
+                    Ok(Err(message)) => json!({"id":id,"error":message}),
+                    Err(_) => json!({"id":id,"error":"Git stopped. Check the repository before retrying."}),
+                };
+                if !send(&mut ws, reply).await { break }
+            }
             Some(packet) = frames.recv() => {
                 if viewer.check_connected().is_err() { continue; }
                 let Some(terminal) = viewer.terminals.get(&packet.terminal) else {continue};
@@ -301,6 +315,44 @@ pub(super) async fn session(
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
                 let command = serde_json::from_value(req["command"].take());
+                // A cancellable action belongs only to the requesting socket. Keep receiving
+                // commands while Git runs, including revocation and a matching cancellation.
+                match &command {
+                    Ok(Cmd::CancelGit { job }) if git_job.as_ref().is_some_and(|(_, key)| key == job) => {
+                        let (id, _) = git_job.take().expect("pending Git action");
+                        git_tasks.shutdown().await;
+                        let cancelled = json!({"id":id,"error":"Git cancelled. Check the repository before retrying."});
+                        if !send(&mut ws, cancelled).await || !send(&mut ws, json!({"id":req["id"],"value":null})).await {
+                            break;
+                        }
+                        continue;
+                    }
+                    Ok(Cmd::Git { .. } | Cmd::Repository { .. }) if git_job.is_some() => {
+                        let busy = json!({"id":req["id"],"error":"Wait for Git to finish or cancel the running operation."});
+                        if !send(&mut ws, busy).await { break }
+                        continue;
+                    }
+                    Ok(Cmd::Git { action: GitAction::Commit { job: Some(job), .. }, .. }
+                        | Cmd::Repository { action: RepositoryAction::Update {
+                            operation: GitOperation::Push { job: Some(job), .. }, ..
+                        }, .. }) => {
+                        if uuid::Uuid::parse_str(job).is_err() {
+                            if !send(&mut ws, json!({"id":req["id"],"error":"Invalid Git operation ID."})).await { break }
+                            continue;
+                        }
+                        git_job = Some((req["id"].take(), job.clone()));
+                        let action = command.expect("parsed Git action");
+                        let mut caller = Viewer::new(viewer.role.clone(), viewer.output.clone(), viewer.selected.clone(), None);
+                        let hub = h.clone();
+                        // Other commands on this socket may also need the checkout lock.
+                        // Drive Git independently so it can finish and release the lock.
+                        git_tasks.spawn(async move {
+                            hub.command(&mut caller, action).await.map_err(|e| e.to_string())
+                        });
+                        continue;
+                    }
+                    _ => {}
+                }
                 let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
                     action: tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..

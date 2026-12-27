@@ -231,6 +231,14 @@ if (args[3] === "graphql") {
   assert.ok(path);
   const project =
     path === "repos/example/moved/issues/7" && method === "GET" ? "example/moved" : repo;
+  if (path === "repos/" + repo) {
+    console.log(JSON.stringify({ default_branch: "trunk" }));
+    process.exit(0);
+  }
+  if (path.endsWith("/git/ref/heads/unpublished")) {
+    console.error("gh: Not Found (HTTP 404)");
+    process.exit(1);
+  }
   assert.ok(path.startsWith("repos/" + project + "/"));
   const endpoint = path.slice(("repos/" + project + "/").length);
   if (method !== "GET") {

@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useWorkspaceRefresh } from "./useWorkspaceRefresh";
+import { useGitJob } from "./useGitJob";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   ArrowLeft,
   Check,
@@ -10,6 +13,10 @@ import {
   GitBranch,
   Paperclip,
   Pencil,
+  TextCursorInput,
+  Plus,
+  Trash2,
+  Undo2,
   Quote,
   Play,
   RefreshCw,
@@ -83,6 +90,14 @@ function CodeView({
   comment?: (line: ChangedLine) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const location = useRef<{
+    file: string;
+    top: number;
+    left: number;
+    anchor: number;
+    head: number;
+    focused: boolean;
+  }>(undefined);
   useEffect(() => {
     const doc = patch ? Text.of(text.split(/\r?\n/)) : undefined;
     const initial = doc ?? Text.of(text.split(/\r?\n/));
@@ -110,7 +125,18 @@ function CodeView({
     });
     editor.current = view;
     if (editable) view.focus();
-    if (line && line <= view.state.doc.lines) {
+    const previous = location.current;
+    if (previous?.file === filename && !editable) {
+      const limit = view.state.doc.length;
+      view.dispatch({
+        selection: {
+          anchor: Math.min(previous.anchor, limit),
+          head: Math.min(previous.head, limit),
+        },
+      });
+      if (previous.focused) view.focus();
+      view.scrollDOM.scrollTo(previous.left, previous.top);
+    } else if (line && line <= view.state.doc.lines) {
       const position = view.state.doc.line(line).from;
       view.dispatch({
         selection: { anchor: position },
@@ -126,6 +152,14 @@ function CodeView({
       })
       .catch((error) => console.warn("Syntax highlighting unavailable", error));
     return () => {
+      location.current = {
+        file: filename,
+        top: view.scrollDOM.scrollTop,
+        left: view.scrollDOM.scrollLeft,
+        anchor: view.state.selection.main.anchor,
+        head: view.state.selection.main.head,
+        focused: view.hasFocus,
+      };
       editor.current = null;
       view.destroy();
     };
@@ -137,17 +171,22 @@ function CodeView({
 function EditDocument({
   root,
   path,
-  text,
+  text: latest,
   saved,
+  warning,
 }: {
   root: string;
   path: string;
   text: string;
   saved: () => void;
+  warning?: string;
 }) {
   const host = useHost();
   const editor = useRef<EditorView>(null);
-  const [open, setOpen] = useState(false);
+  const [base, setBase] = useState<string>();
+  const open = base !== undefined;
+  const text = base ?? latest;
+  const stale = open && (base !== latest || !!warning);
   const [dirty, setDirty] = useState(false);
   const guard = useDiscard(open && dirty);
   const [saving, setSaving] = useState(false);
@@ -157,12 +196,12 @@ function EditDocument({
     if (!text.includes("\r")) return "\n";
     return /\r(?!\n)|(?<!\r)\n/.test(text) ? undefined : "\r\n";
   }, [text]);
-  if (!separator) return null;
+  if (!separator || (!open && warning)) return null;
   async function save() {
-    if (!editor.current || saving) return;
+    if (!editor.current || saving || stale) return;
     const doc = editor.current.state.doc;
     const next = doc.sliceString(0, doc.length, separator);
-    if (next === text) return setOpen(false);
+    if (next === text) return setBase(undefined);
     setSaving(true);
     setError("");
     try {
@@ -173,6 +212,8 @@ function EditDocument({
         expected: text,
         text: next,
       });
+      setDirty(false);
+      setBase(undefined);
       saved();
     } catch (reason) {
       setError(errorText(reason));
@@ -186,11 +227,11 @@ function EditDocument({
       onOpenChange={(value) => {
         if (saving) return;
         setError("");
-        if (value) setOpen(true);
+        if (value) setBase(latest);
         else
           guard.confirm(() => {
             setDirty(false);
-            setOpen(false);
+            setBase(undefined);
           });
       }}
     >
@@ -224,12 +265,16 @@ function EditDocument({
           <div className="ws-edit-body" inert={saving}>
             <CodeView text={text} filename={path} editor={editor} editable changed={setDirty} />
           </div>
-          {error && <p role="alert">{error}</p>}
+          {stale ? (
+            <p role="alert">The file changed on disk. Copy your draft before reopening the file.</p>
+          ) : (
+            error && <p role="alert">{error}</p>
+          )}
           <div className="row">
             <Dialog.Close className="soft-btn" disabled={saving}>
               Cancel
             </Dialog.Close>
-            <button className="primary-btn" disabled={saving} onClick={() => void save()}>
+            <button className="primary-btn" disabled={saving || stale} onClick={() => void save()}>
               {saving ? "Saving…" : "Save changes"}
             </button>
           </div>
@@ -309,12 +354,28 @@ function WorkspaceContents({
   const [reviewFiles, setReviewFiles] = useState<Diff[]>([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(saved?.filter ?? "");
-  const [message = "", writeMessage] = useCommitDraft(
-    JSON.stringify([threadId, root, repository?.id]),
-  );
+  const commitKey = JSON.stringify([threadId, root, repository?.id]);
+  const [message = "", writeMessage] = useCommitDraft(commitKey);
   const setMessage = (text: string) => writeMessage(text || undefined);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [refresh, reload] = useWorkspaceRefresh(root);
+  const list = useRef<HTMLDivElement>(null);
+  const focusRow = useRef<{ top: number; index: number } | undefined>(undefined);
+  const [operation, setOperation] = useState<{
+    type: "create" | "rename" | "delete" | "discard" | "initialize";
+    path: string;
+    version?: string;
+    tracked?: boolean;
+    deleted?: boolean;
+  }>();
+  const [name, setName] = useState("");
+  const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const job = useGitJob(tab === "changes" ? commitKey : undefined, (result) => {
+    setNotice(result);
+    reload();
+  });
+  const busy = working || (tab === "changes" && job.running);
   const editor = useRef<EditorView>(null);
   useEffect(() => {
     let current = true;
@@ -322,6 +383,7 @@ function WorkspaceContents({
       .query(root, query, repository)
       .then((result) => {
         if (!current) return;
+        setError("");
         setPage(result);
         if (result.type === "changes") setReviewFiles(reviewOrder(result.changes));
         if (tab !== "files") return;
@@ -338,7 +400,7 @@ function WorkspaceContents({
     return () => {
       current = false;
     };
-  }, [root, query, tab, target?.path, target?.line, repository]);
+  }, [root, query, tab, target?.path, target?.line, repository, refresh]);
 
   const active =
     query.type === "document" ? (page?.type === "document" ? page.path : query.path) : undefined;
@@ -358,7 +420,13 @@ function WorkspaceContents({
 
   function navigate(next: WorkspaceQuery) {
     setNotice(undefined);
-    if (tab === "changes" || (next.type === "files" && next.path !== folder)) setFilter("");
+    if (next.type === "files" && next.path !== folder) setFilter("");
+    if (query.type === "changes" && next.type === "document" && list.current) {
+      const index = rows.findIndex(
+        (r) => !("group" in r) && r.path === next.path && r.revision === next.revision,
+      );
+      focusRow.current = { top: list.current.scrollTop, index };
+    }
     setPage(undefined);
     setError("");
     setQuery(next);
@@ -371,18 +439,38 @@ function WorkspaceContents({
       text: action.type === "commit" ? "Committing…" : "Updating the index…",
     });
     try {
-      await host.platform.workspace.git(root, action, repository);
-      navigate({ type: "changes" });
+      const key = document.activeElement?.closest<HTMLElement>(".ws-change")?.dataset.index;
+      if (key !== undefined && list.current)
+        focusRow.current = { top: list.current.scrollTop, index: Number(key) };
       if (action.type === "commit") {
-        writeMessage(undefined, message);
-        setNotice({ text: "Created local commit." });
-      } else {
+        const id = job.start();
+        try {
+          await host.platform.workspace.git(root, { ...action, job: id }, repository);
+          writeMessage(undefined, message);
+          job.finish({ text: "Created local commit." });
+        } catch (reason) {
+          job.finish({ text: errorText(reason), error: true });
+        }
+        return;
+      }
+      await host.platform.workspace.git(root, action, repository);
+      if (query.type !== "changes") navigate({ type: "changes" });
+      else reload();
+      if (action.type === "stageAll" || action.type === "unstageAll") {
+        setNotice({
+          text:
+            (action.type === "stageAll" ? "Staged " : "Unstaged ") +
+            action.paths.length +
+            " files.",
+        });
+      } else if (action.type === "stage" || action.type === "unstage") {
         setNotice({
           text: (action.type === "stage" ? "Staged " : "Unstaged ") + action.path,
         });
       }
     } catch (reason) {
       setNotice({ text: errorText(reason), error: true });
+      reload();
     } finally {
       setBusy(false);
     }
@@ -400,9 +488,173 @@ function WorkspaceContents({
   );
   const matches = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
   const entries = page?.type === "files" ? page.entries.filter((entry) => matches(entry.name)) : [];
-  const changes =
-    page?.type === "changes" ? page.changes.filter((entry) => matches(entry.path)) : [];
 
+  const rows = useMemo(() => {
+    const items = page?.type === "changes" ? page.changes : [];
+    const needle = filter.trim().toLowerCase();
+    return (["working", "staged", "untracked"] as const).flatMap((group) => {
+      const filtered = items.filter(
+        (item) => item.revision === group && item.path.toLowerCase().includes(needle),
+      );
+      return filtered.length ? [{ group, count: filtered.length }, ...filtered] : [];
+    });
+  }, [page, filter]);
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => list.current,
+    estimateSize: () => 34,
+    overscan: 8,
+    enabled: rows.length > 100,
+  });
+  useLayoutEffect(() => {
+    const node = list.current,
+      focus = focusRow.current;
+    if (!node || !focus || page?.type !== "changes") return;
+    focusRow.current = undefined;
+    node.scrollTop = focus.top;
+    const buttons = Array.from(
+      node.querySelectorAll<HTMLButtonElement>(".ws-change .ws-action[data-index]"),
+    );
+    const next = buttons.find((b) => Number(b.dataset.index) >= focus.index) ?? buttons.at(-1);
+    (next ?? node.parentElement?.querySelector<HTMLInputElement>(".ws-filter input"))?.focus({
+      preventScroll: true,
+    });
+  }, [page]);
+  function row(index: number) {
+    const item = rows[index]!;
+    if ("group" in item)
+      return (
+        <h3 key={item.group}>
+          {labels[item.group]} <span>{item.count}</span>
+        </h3>
+      );
+    const { revision: group, path: file, status } = item;
+    const split = file.lastIndexOf("/") + 1;
+    return (
+      <div className="ws-change" data-index={index} key={group + ":" + file}>
+        <button
+          disabled={busy || (!browseProject && group === "untracked")}
+          className="ws-row"
+          title={file}
+          onClick={() => navigate({ type: "document", path: file, revision: group })}
+        >
+          <span className="ws-status" data-status={status}>
+            {status}
+          </span>
+          <span className="ws-path">
+            {split > 0 && <span className="ws-parent">{file.slice(0, split)}</span>}
+            <bdi>{file.slice(split)}</bdi>
+          </span>
+          {progress.viewed(item) && <Check size={14} role="img" aria-label="Viewed" />}
+        </button>
+        {manageHost && group !== "staged" && status !== "U" && (
+          <button
+            className="ws-action"
+            disabled={busy}
+            title={"Discard changes to " + file}
+            aria-label={"Discard changes to " + file}
+            onClick={() => void prepare("discard", file)}
+          >
+            <Undo2 size={14} />
+          </button>
+        )}
+        {editRepository && status !== "U" && (
+          <StageButton {...item} index={index} run={run} busy={busy} />
+        )}
+      </div>
+    );
+  }
+  async function prepare(type: NonNullable<typeof operation>["type"], file: string) {
+    setFailure("");
+    setName(type === "rename" ? (file.split("/").at(-1) ?? "") : "");
+    setBusy(true);
+    try {
+      if (type === "discard") {
+        const review = await host.platform.remote.request<{
+          version: string;
+          tracked: boolean;
+          deleted: boolean;
+        }>({
+          type: "git",
+          root,
+          target: repository,
+          action: { type: "reviewDiscard", path: file },
+        });
+        setOperation({ type, path: file, ...review });
+      } else if (type === "delete" || type === "rename") {
+        const version = await host.platform.remote.request<string>({
+          type: "file",
+          root,
+          action: { type: "review", path: file },
+        });
+        setOperation({ type, path: file, version });
+      } else setOperation({ type, path: file });
+    } catch (e) {
+      setNotice({ text: errorText(e), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function confirm() {
+    if (!operation || busy) return;
+    const { type, path: file, version } = operation;
+    setBusy(true);
+    setFailure("");
+    try {
+      if (type === "initialize") {
+        await host.platform.remote.request({
+          type: "repository",
+          root,
+          target: repository,
+          action: { type: "initialize" },
+        });
+      } else if (type === "discard") {
+        await host.platform.remote.request({
+          type: "git",
+          root,
+          target: repository,
+          action: { type: "discard", path: file, version: version! },
+        });
+      } else {
+        const to =
+          (type === "create"
+            ? file
+              ? file + "/"
+              : ""
+            : file.slice(0, file.lastIndexOf("/") + 1)) + name;
+        await host.platform.remote.request({
+          type: "file",
+          root,
+          action:
+            type === "create"
+              ? { type, path: to }
+              : type === "rename"
+                ? { type, path: file, to, version: version! }
+                : { type, path: file, version: version! },
+        });
+        if (type !== "create") setTabs((prev) => prev.filter((t) => t.path !== file));
+        if (type === "delete")
+          navigate({ type: "files", path: file.split("/").slice(0, -1).join("/") });
+        else navigate({ type: "document", path: to });
+      }
+      setOperation(undefined);
+      setNotice(undefined);
+      reload();
+    } catch (e) {
+      setFailure(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const actionLabel =
+    operation &&
+    {
+      create: "Create file",
+      rename: "Rename file",
+      delete: "Move to Trash",
+      discard: "Discard changes",
+      initialize: "Initialize Git",
+    }[operation.type];
   function back() {
     if (revision) return navigate({ type: "changes" });
     if (query.type === "document") return navigate({ type: "files", path: folder ?? "" });
@@ -424,6 +676,67 @@ function WorkspaceContents({
   return (
     <section className="ws-panel" aria-label={tab === "changes" ? "Git changes" : "Project files"}>
       {picker}
+      {operation && (
+        <Dialog.Root
+          open
+          onOpenChange={(value) => {
+            if (!busy && !value) setOperation(undefined);
+          }}
+        >
+          <Dialog.Portal>
+            <Dialog.Overlay className="shade" />
+            <Dialog.Content
+              className="dialog ws-confirm"
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              <Dialog.Title>{actionLabel}</Dialog.Title>
+              <Dialog.Description>{operation.path || root}</Dialog.Description>
+              {operation.type === "discard" && (
+                <p>
+                  {operation.deleted
+                    ? "Restore the deleted file from the index."
+                    : operation.tracked
+                      ? "Move the working copy to Trash and restore the staged version. Staged changes stay intact."
+                      : "This file is untracked. Move it to Trash."}
+                </p>
+              )}
+              {operation.type === "delete" && (
+                <p>
+                  Recover this file from the host computer’s Trash until it is emptied. Staged
+                  changes stay intact.
+                </p>
+              )}
+              {operation.type === "initialize" && (
+                <p>Create a Git repository here. No files will be staged.</p>
+              )}
+              {(operation.type === "create" || operation.type === "rename") && (
+                <label>
+                  File name
+                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+                </label>
+              )}
+              {failure && <p role="alert">{failure}</p>}
+              <div className="row">
+                <Dialog.Close className="soft-btn" disabled={busy}>
+                  Cancel
+                </Dialog.Close>
+                <button
+                  className="primary-btn"
+                  disabled={
+                    busy ||
+                    ((operation.type === "create" || operation.type === "rename") &&
+                      (!name.trim() || /[\\/]/.test(name)))
+                  }
+                  onClick={() => void confirm()}
+                >
+                  {actionLabel}
+                </button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
+      {tab === "changes" && job.controls}
       {tab === "files" && tabs.length > 0 && (
         <nav className="ws-file-tabs" aria-label="Open files">
           <button
@@ -487,13 +800,44 @@ function WorkspaceContents({
         {editRepository && revision && page?.type === "document" && (!patch || page.text) && (
           <StageButton path={path} revision={revision} run={run} busy={busy} />
         )}
+        {manageHost && tab === "files" && page?.type === "files" && (
+          <button
+            className="ws-action"
+            aria-label="New file"
+            title="New file"
+            onClick={() => void prepare("create", path)}
+          >
+            <Plus size={16} />
+          </button>
+        )}
+        {manageHost && tab === "files" && query.type === "document" && (page || error) && (
+          <>
+            <button
+              className="ws-action"
+              aria-label="Rename file"
+              title="Rename file"
+              onClick={() => void prepare("rename", path)}
+            >
+              <TextCursorInput size={15} />
+            </button>
+            <button
+              className="ws-action"
+              aria-label="Delete file"
+              title="Delete file"
+              onClick={() => void prepare("delete", path)}
+            >
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
         {editDocument && tab === "files" && page?.type === "document" && (
           <EditDocument
+            warning={page.warning || error}
             root={root}
             path={page.path}
             text={page.text}
             saved={() => {
-              navigate({ ...query });
+              reload();
               setNotice({ text: "Saved " + page.path });
             }}
           />
@@ -581,7 +925,7 @@ function WorkspaceContents({
             root={root}
             disabled={busy || !!error}
             restored={(path) => {
-              navigate({ type: "changes" });
+              reload();
               setNotice({ text: "Restored " + path });
             }}
           />
@@ -602,7 +946,7 @@ function WorkspaceContents({
             busy={busy || (!page && !error)}
             cloneOnly={!!error}
             changed={(text) => {
-              navigate({ type: "changes" });
+              reload();
               setNotice({ text });
             }}
           />
@@ -614,12 +958,25 @@ function WorkspaceContents({
           title="Refresh"
           onClick={() => {
             if (patch) progress.invalidate();
-            navigate({ ...query });
+            setNotice(undefined);
+            reload();
           }}
         >
           <RefreshCw size={14} />
         </button>
       </div>
+      {manageHost &&
+        error === "This folder is not a Git repository." &&
+        query.type === "changes" && (
+          <button className="soft-btn" onClick={() => void prepare("initialize", "")}>
+            Initialize Git
+          </button>
+        )}
+      {page?.type === "document" && page.warning && (
+        <p className="ws-message" role="status">
+          {page.warning}
+        </p>
+      )}
       {progress.controls}
       {tab === "changes" && review.controls}
       {notice && (
@@ -637,7 +994,9 @@ function WorkspaceContents({
         </p>
       ) : page.type === "document" ? (
         patch && !page.text ? (
-          <p className="ws-message">No differences left in this file.</p>
+          page.warning ? null : (
+            <p className="ws-message">No differences left in this file.</p>
+          )
         ) : (
           <CodeView
             text={page.text}
@@ -650,8 +1009,29 @@ function WorkspaceContents({
         )
       ) : (
         <>
-          {editRepository && page.type === "changes" && (
+          {editRepository && page.type === "changes" && page.changes.length > 0 && (
             <Commit page={page} message={message} setMessage={setMessage} busy={busy} run={run} />
+          )}
+          {manageHost && page.type === "changes" && !page.blocked && page.changes.length > 0 && (
+            <div className="ws-bulk">
+              {(["stageAll", "unstageAll"] as const).map((type) => {
+                const paths = page.changes
+                  .filter((item) => (item.revision === "staged") === (type === "unstageAll"))
+                  .map((item) => item.path);
+                return (
+                  paths.length > 0 && (
+                    <button
+                      className="soft-btn"
+                      key={type}
+                      disabled={busy}
+                      onClick={() => void run({ type, paths })}
+                    >
+                      {type === "stageAll" ? "Stage all" : "Unstage all"} ({paths.length})
+                    </button>
+                  )
+                );
+              })}
+            </div>
           )}
           <label className="ws-filter">
             <Search size={14} />
@@ -664,7 +1044,7 @@ function WorkspaceContents({
               onChange={(event) => setFilter(event.target.value)}
             />
           </label>
-          <div className="ws-list">
+          <div className="ws-list" ref={list}>
             {page.type === "files" &&
               entries.map(({ name, directory }) => {
                 const file = page.path ? page.path + "/" + name : name;
@@ -688,53 +1068,36 @@ function WorkspaceContents({
                   </button>
                 );
               })}
-            {page.type === "changes" &&
-              (["working", "staged", "untracked"] as const).map((group) => {
-                const files = changes.filter((change) => change.revision === group);
-                return (
-                  files.length > 0 && (
-                    <div key={group}>
-                      <h3>
-                        {labels[group]} <span>{files.length}</span>
-                      </h3>
-                      {files.map((change) => (
-                        <div className="ws-change" key={change.path}>
-                          <button
-                            disabled={busy || (!browseProject && group === "untracked")}
-                            className="ws-row"
-                            title={change.path}
-                            onClick={() =>
-                              navigate({
-                                type: "document",
-                                path: change.path,
-                                revision: change.revision,
-                              })
-                            }
-                          >
-                            <span className="ws-status" data-status={change.status}>
-                              {change.status}
-                            </span>
-                            <span className="ws-ellipsis">{change.path}</span>
-                            {progress.viewed(change) && (
-                              <Check size={14} role="img" aria-label="Viewed" />
-                            )}
-                          </button>
-                          {editRepository && change.status !== "U" && (
-                            <StageButton {...change} run={run} busy={busy} />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )
-                );
-              })}
-            {!entries.length && !changes.length && (
+            {rows.length > 100 ? (
+              <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
+                {virtual.getVirtualItems().map((item) => (
+                  <div
+                    key={item.key}
+                    data-index={item.index}
+                    ref={virtual.measureElement}
+                    style={{
+                      position: "absolute",
+                      width: "100%",
+                      top: 0,
+                      transform: "translateY(" + item.start + "px)",
+                    }}
+                  >
+                    {row(item.index)}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              rows.map((_, i) => row(i))
+            )}
+            {!entries.length && !rows.length && (
               <p className="ws-message">
-                {filter
-                  ? "No matching files."
-                  : page.type === "changes"
-                    ? "No local changes."
-                    : "This folder is empty."}
+                {page.type === "changes" && page.blocked && !page.changes.length
+                  ? page.blocked
+                  : filter
+                    ? "No matching files."
+                    : page.type === "changes"
+                      ? "No local changes."
+                      : "This folder is empty."}
               </p>
             )}
           </div>

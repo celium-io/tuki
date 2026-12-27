@@ -8,6 +8,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+trash.workspace = true
+process-wrap.workspace = true
 sysinfo.workspace = true
 jiff.workspace = true
 icu_casemap.workspace = true

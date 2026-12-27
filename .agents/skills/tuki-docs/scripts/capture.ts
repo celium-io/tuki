@@ -148,7 +148,14 @@ const fixtures: Record<string, Fixture> = {
     padding: "20px",
   },
   "find-command": { story: "workspace-client--search-commands", crop: "[role=dialog]", width: 510 },
-  changes: { story: "workspace-client--changes", crop: ".ws-panel", width: 440, height: 370 },
+  "discard-file": {
+    story: "workspace-files-and-changes--discard-review",
+    crop: ".dialog",
+    width: 540,
+  },
+  "new-file": { story: "workspace-files-and-changes--create-file", crop: ".dialog", width: 540 },
+  "pull-branch": { story: "workspace-repository--fast-forward", crop: ".dialog", width: 540 },
+  changes: { story: "workspace-client--changes", crop: ".ws-panel", width: 440, height: 428 },
   "review-progress": {
     story: "workspace-files-and-changes--review-progress",
     crop: ".ws-panel",

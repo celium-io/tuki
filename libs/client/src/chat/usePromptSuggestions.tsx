@@ -5,6 +5,7 @@ import type { usePromptEditor } from "./usePromptEditor";
 import { commandText, type Thread } from "./history";
 import { useChats, type Conversation, useChatActions } from "./store";
 import type { WorkspacePage } from "../platform/workspace";
+import { usePathSearch } from "../workspace/usePathSearch";
 import { useHost, type Host } from "../host/host";
 
 type Paths = Extract<WorkspacePage, { type: "paths" }>;
@@ -191,6 +192,7 @@ export function usePromptSuggestions(
     };
   }, [workspace, id, mention]);
   const result = files?.workspace === workspace ? files : undefined;
+  const found = usePathSearch(workspace, mention ? result?.page : undefined, needle);
   const matches: Match[] = [];
   if (mention && result && !result.pending) {
     for (const t of Object.values(threads ?? {})) {
@@ -226,7 +228,7 @@ export function usePromptSuggestions(
     }
   }
   if (mention) {
-    for (const path of result?.page?.paths ?? []) {
+    for (const path of found?.paths ?? []) {
       const normalized = path.replaceAll("\\", "/");
       if (!normalized.toLowerCase().includes(needle)) continue;
       const split = normalized.lastIndexOf("/") + 1;
@@ -466,9 +468,7 @@ export function usePromptSuggestions(
         </div>
         {active < 0 && <small role="status">{empty}</small>}
         {active >= 0 && checked?.error && <small role="status">{checked.error}</small>}
-        {mention && result?.page?.truncated && (
-          <small>Partial list · Browse all folders in Files</small>
-        )}
+        {mention && found?.truncated && <small>Partial list · Browse all folders in Files</small>}
       </div>
     ),
   };

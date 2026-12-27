@@ -1,3 +1,4 @@
+import { useGitJob } from "./useGitJob";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowDownToLine, ArrowUpFromLine, GitBranch, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -22,6 +23,7 @@ type Section = (typeof sections)[number];
 type Review = { action: RepositoryAction; label: string; detail: string };
 const outcomes: Record<GitOperation["type"], string> = {
   fetch: "Fetched remote branches.",
+  pull: "Updated the branch from its upstream.",
   push: "Pushed the branch and set its upstream.",
   createBranch: "Created and switched to the new branch.",
   renameBranch: "Renamed the current branch.",
@@ -85,6 +87,7 @@ function RepositoryActions({
   done: (text: string) => void;
 }) {
   const host = useHost();
+  const job = useGitJob();
   const [section, setSection] = useState<Section>(cloneOnly ? "Clone" : "Sync");
   const [info, setInfo] = useState<RepositoryInfo>();
   const [review, setReview] = useState<Review>();
@@ -119,7 +122,10 @@ function RepositoryActions({
           type: "repository",
           root,
           target,
-          action: review.action,
+          action:
+            review.action.type === "update" && review.action.operation.type === "push"
+              ? { ...review.action, operation: { ...review.action.operation, job: job.start() } }
+              : review.action,
         });
         if (folder) {
           setCheckout(folder);
@@ -129,15 +135,22 @@ function RepositoryActions({
         }
       }
     } catch (reason) {
+      if (
+        review?.action.type === "update" &&
+        ["push", "pull"].includes(review.action.operation.type)
+      )
+        setRefresh((n) => n + 1);
       setError(reason instanceof Error ? reason.message : "Git action failed.");
       setReview(undefined);
     } finally {
+      job.finish();
       setRunning(false);
     }
   }
 
   return (
     <>
+      {running && job.controls}
       {(checkout || review) && (
         <>
           <div className="ws-commit-details">
@@ -328,6 +341,14 @@ function Manage({
         <strong>
           {current} · {head?.slice(0, 10) ?? "No commits"}
         </strong>
+        {info.upstream && (
+          <p>
+            {info.upstream} ·{" "}
+            {info.ahead === undefined
+              ? "Fetch to check status"
+              : info.ahead + " ahead · " + info.behind + " behind"}
+          </p>
+        )}
         {remotePicker}
         {!remote ? (
           <p>Add a remote in Remotes to fetch or publish this branch.</p>
@@ -338,7 +359,30 @@ function Manage({
               <p>Push to {remote.push ?? "an unsupported address"}</p>
             )}
             {!branch || !head ? <p>Push requires a local branch with a commit.</p> : null}
-            <div className="row">
+            {dirty && info.upstream?.startsWith(selected + "/") && (
+              <small>Commit or stash local changes before pulling.</small>
+            )}
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              {info.upstream?.startsWith(selected + "/") && (
+                <button
+                  className="soft-btn"
+                  disabled={dirty || !remote.fetch || !branch || !head}
+                  onClick={() =>
+                    change(
+                      { type: "pull", remote: selected },
+                      "Pull",
+                      "Fetch " +
+                        info.upstream +
+                        " and fast-forward " +
+                        current +
+                        ". This updates the files in this checkout and stops if the branches have diverged.",
+                    )
+                  }
+                >
+                  Pull
+                </button>
+              )}
+
               <button
                 className="soft-btn"
                 disabled={!remote.fetch}
@@ -377,7 +421,10 @@ function Manage({
       <>
         <strong>Current branch · {current}</strong>
         {dirty && (
-          <p>Commit or stash local changes and untracked files before switching branches.</p>
+          <p>
+            Create a branch from the current commit to keep your changes. Commit or stash them
+            before switching to another commit.
+          </p>
         )}
         {target && (
           <>
@@ -456,7 +503,7 @@ function Manage({
           </button>
           <button
             className="primary-btn"
-            disabled={!name || !from || dirty}
+            disabled={!name || !from || (dirty && from !== "HEAD")}
             onClick={() =>
               change(
                 { type: "createBranch", name, from },
