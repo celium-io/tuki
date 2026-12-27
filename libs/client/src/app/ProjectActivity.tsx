@@ -130,7 +130,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [owner, setOwner] = useState(threadId);
   const [title, setTitle] = useState("");
   const [now, setNow] = useState(Date.now);
-  const samples = useReadings(threadId, root, !!offline);
+  const samples = useReadings(threadId, root, !!offline || !!threads[threadId]?.archived);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);

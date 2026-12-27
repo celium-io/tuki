@@ -11,7 +11,7 @@ import type { TerminalEvent } from "../platform/workspace";
 import { setInstalled } from "../agents/agents";
 import { createHost, hostKey, localHost, reportTo, type Host } from "../host/host";
 import { legacyPreferences, schema as preferencesSchema } from "../platform/preferences";
-import { notifyThread } from "./notifications";
+import { notifyThread, notifyWorkflows } from "./notifications";
 import { webDictation } from "../chat/dictation";
 import { bindSketchPairing, deleteSketch, sweepSketches } from "../whiteboard/sketches";
 
@@ -225,6 +225,8 @@ export function platform(
       changes.projects = projects;
       changes.projectFolders = undefined;
     }
+    if (ready && !limited && host === localHost && view.workflows)
+      notifyWorkflows(native?.notifications, state.workflows, view.workflows);
     if (view.workflows || !ready) changes.workflows = view.workflows ?? [];
     if (view.schedules || !ready) changes.schedules = view.schedules ?? [];
     const error = view.error ?? unsaved;
