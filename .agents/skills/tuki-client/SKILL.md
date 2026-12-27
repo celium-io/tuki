@@ -59,6 +59,8 @@ Panel changes unmount editors. Keep resumable text in the viewer, scoped to the 
 
 Exercise a dirty and an unchanged dismissal, reopening and switching targets in the [editor journeys](../../../e2e/conversations/editor-drafts.spec.ts). For [automation](../../../e2e/workflows/automation-drafts.spec.ts), compare two viewers. A run advances the schedule revision to prevent replay, while the edit revision survives until the configuration changes.
 
+Follow dismissal through the next action. The [Home approval](../../../e2e/conversations/home.spec.ts) and [paired file](../../../e2e/pairing/workspace.spec.ts) tests once clicked Cancel and tried to navigate behind a confirmation. Check that Keep editing preserves the rejected text and that Discard changes closes the editor before continuing.
+
 ## Choose the regression check
 
 An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Hold a comment until another viewer declines the plan. Validate the request or saved row on the server before appending and reserve reviewed quotes for explicit confirmation. Deliver a failure update and reload to verify the plan without live permission controls.

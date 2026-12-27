@@ -452,6 +452,8 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
   await expect(gate(desktop, "Map")).toBeFocused();
   await expect(name).toHaveValue("Keep my template");
   await button(desktop, "Cancel").click();
+  await button(desktop, "Discard changes").click();
+  await expect(name).toHaveCount(0);
   await home(desktop).click();
   await requests.getByRole("button", { name: /Trail/ }).click();
   await expect(gate(desktop, "Trail")).toBeFocused();
