@@ -94,6 +94,7 @@ for (const version of ["v1", "v2"]) {
       await expect(web.getByText("echo checked", { exact: true })).toBeVisible();
       await expect(web.getByText(/choose Trust command/)).toBeVisible();
       await button(web, "Cancel").click();
+      await button(web, "Discard changes").click();
       await expect(web.getByText(definition.name, { exact: true })).toBeVisible();
       await expect(web.getByText("Discard this copy", { exact: true })).toHaveCount(0);
       await button(web, "Run now").click();

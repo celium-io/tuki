@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { expect, fireEvent, fn, waitFor } from "storybook/test";
+import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
 import type { Workflow } from "@tuki/protocol";
 import preview from "../../../.storybook/preview";
 import { Workflows } from "./Workflows";
@@ -399,6 +399,9 @@ export const InvalidImport = meta.story({
     await expect(canvas.getByRole("button", { name: "Save template" })).toBeDisabled();
     await expect(canvas.getByRole("checkbox", { name: /reviewed the steps/ })).not.toBeChecked();
     await userEvent.click(canvas.getByRole("button", { name: "Discard JSON edits" }));
+    await userEvent.click(
+      await within(document.body).findByRole("button", { name: "Discard changes" }),
+    );
     await expect(canvas.getByLabelText("Workflow name")).toHaveValue(workflow.definition.name);
     await expect(canvas.getByRole("button", { name: "Save template" })).toBeDisabled();
     await expect(args.request).not.toHaveBeenCalled();

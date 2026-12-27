@@ -1,3 +1,4 @@
+import { useDiscard } from "../host/editorDrafts";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useHost } from "../host/host";
@@ -6,6 +7,7 @@ export function ProjectDialog({ threadId, close }: { threadId?: string; close: (
   const host = useHost();
   const [name, setName] = useState("");
   const [git, setGit] = useState(false);
+  const guard = useDiscard(!!name || git);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   async function create() {
@@ -27,10 +29,11 @@ export function ProjectDialog({ threadId, close }: { threadId?: string; close: (
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open && !pending) close();
+        if (!open && !pending) guard.confirm(close);
       }}
     >
       <Dialog.Portal>
+        {guard.dialog}
         <Dialog.Overlay className="shade" />
         <Dialog.Content className="dialog">
           <Dialog.Title>{threadId ? "Turn into project" : "New project"}</Dialog.Title>

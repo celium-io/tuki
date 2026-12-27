@@ -1,3 +1,4 @@
+import { useFormDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteChoices } from "@tuki/protocol";
@@ -12,6 +13,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
   const switcher = useSwitcher();
   const computers = [...(switcher?.directory?.linked ?? [])].filter(([, row]) => row.control);
   const [target, choose] = useState("");
+  const guard = useFormDiscard();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [receipt, show] = useState<{
@@ -115,10 +117,11 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) guard.confirm(close);
       }}
     >
       <Dialog.Portal>
+        {guard.dialog}
         <Dialog.Overlay className="shade" />
         <Dialog.Content className="dialog remote-thread">
           <Dialog.Title>{receipt ? "Remote thread created" : "New remote thread"}</Dialog.Title>
@@ -165,6 +168,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
             </>
           ) : (
             <form
+              {...guard.form}
               onSubmit={(event) => {
                 event.preventDefault();
                 void launch(event.currentTarget);

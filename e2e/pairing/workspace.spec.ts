@@ -87,6 +87,8 @@ test("a paired workspace edits and stages a project file, reconnects and loses a
     };
     await edit(page, "Discard");
     await button(page, "Cancel").click();
+    await button(page, "Discard changes").click();
+    await expect(page.getByLabel("Edit file contents")).toHaveCount(0);
     expect(await readFile(file, "utf8")).toBe("North trail\r\n");
     await edit(page, "River trail");
     await button(page, "Save changes").click();
@@ -102,6 +104,10 @@ test("a paired workspace edits and stages a project file, reconnects and loses a
     await expect(page.getByRole("dialog").getByRole("alert")).toContainText(/changed/i);
     await expect(page.getByLabel("Edit file contents")).toContainText("Older route");
     await button(page, "Cancel").click();
+    await button(page, "Keep editing").click();
+    await expect(page.getByLabel("Edit file contents")).toContainText("Older route");
+    await button(page, "Cancel").click();
+    await button(page, "Discard changes").click();
     await button(page, "Changes").click();
     await expect(button(page, "GitHub")).toHaveCount(0);
     await expect(button(page, "Repository")).toHaveCount(0);

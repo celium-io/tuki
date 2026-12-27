@@ -63,8 +63,10 @@ test("turning off Scheduled tasks hides and pauses tasks but leaves an active th
   const paused = restored.schedules[0];
   assert.ok(paused);
   assert.notEqual(paused.revision, running.revision);
+  const { editRevision, ...lastRun } = running;
+  assert.equal(editRevision, revision);
   assert.deepEqual(restored.schedules, [
-    { ...running, enabled: false, nextRunAt: null, revision: paused.revision },
+    { ...lastRun, enabled: false, nextRunAt: null, revision: paused.revision },
   ]);
   assert.equal(restored.threads[threadId]?.scheduleStatus, "stopped");
   await assert.rejects(web.request({ type: "runSchedule", ...key }), /changed/);
@@ -171,7 +173,19 @@ test("schedules belong to the server, never replay a stale run and keep viewer s
   assert.equal(current.schedules[0]?.enabled, false);
   assert.equal(current.threads[launched.lastThreadId]?.scheduleStartedAt, launched.lastRunAt);
   assert.equal(Object.values(current.threads).filter((t) => t.scheduleId === task.id).length, 1);
-  await request({ type: "deleteSchedule", ...key(launched) });
+  const update = {
+    type: "updateSchedule",
+    ...key(edited),
+    spec: { ...spec, prompt: "while running" },
+  } as const;
+  const saved: ScheduledTask = await request(update);
+  assert.equal(saved.lastRunAt, launched.lastRunAt);
+  assert.equal(saved.lastThreadId, launched.lastThreadId);
+  assert.equal(saved.nextRunAt, launched.nextRunAt);
+  assert.equal(saved.enabled, false);
+  await assert.rejects(second.request({ ...update, spec }), /changed/);
+  assert.equal((await connect()).views[0].schedules[0]?.spec.prompt, "while running");
+  await request({ type: "deleteSchedule", ...key(saved) });
   await assert.rejects(second.request(run), /no longer exists/);
   await wait(second, (v) => v.schedules?.length === 0 && second.views.indexOf(v) > 0);
   assert.ok((await connect()).views[0].threads[launched.lastThreadId]);
