@@ -226,6 +226,18 @@ const required = new Map<string, string[]>([
     ["click", "toBeVisible", "type", "toBeNull", "toBeVisible", "clear", "toBeVisible"],
   ],
   [
+    "workspace-navigation--linked-inbox",
+    [
+      "click",
+      "toHaveTextContent",
+      "toHaveTextContent",
+      "toBeVisible",
+      "toHaveTextContent",
+      "toHaveTextContent",
+      "toBeNull",
+    ],
+  ],
+  [
     "workspace-navigation--linked-computers",
     [
       "toHaveTextContent",

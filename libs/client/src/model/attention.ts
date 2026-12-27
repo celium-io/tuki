@@ -1,4 +1,5 @@
 import type { Workflow } from "@tuki/protocol";
+import type { HostDirectory } from "./linkedHosts";
 import type { Thread } from "./model";
 
 export interface WorkflowGate {
@@ -38,12 +39,77 @@ export function isWaiting(workflows: Workflow[], gate: WorkflowGate) {
 
 export type AttentionItem = Thread | ReturnType<typeof waitingWorkflows>[number];
 
+function waitingThreads(threads: Record<string, Thread>) {
+  return Object.values(threads).filter((t) => t.waiting && !t.archived && !t.transient);
+}
+
 export function attentionItems(threads: Record<string, Thread>, workflows: Workflow[] = []) {
   const approvals = waitingWorkflows(workflows);
-  const items: AttentionItem[] = Object.values(threads).filter(
-    (t) => t.waiting && !t.archived && !t.transient,
-  );
+  const items: AttentionItem[] = waitingThreads(threads);
   items.push(...approvals);
   items.sort((a, b) => b.updated - a.updated);
   return { items, workflowCount: approvals.length };
+}
+
+interface OtherRequest {
+  computer: string;
+  name: string;
+  control?: string;
+  id: string;
+  title: string;
+  updated: number;
+  sideChat?: boolean;
+}
+
+export type InboxItem = AttentionItem | OtherRequest;
+
+export function inboxItems(
+  threads: Record<string, Thread> | undefined,
+  workflows: Workflow[] | undefined,
+  active: string,
+  directory?: HostDirectory,
+  hidden?: ReadonlySet<string>,
+  original?: Record<string, Thread>,
+) {
+  const connected = !active || directory?.linked.get(active)?.status === "connected";
+  const local = attentionItems(connected ? (threads ?? {}) : {}, workflows);
+  const items: InboxItem[] = local.items;
+  const offline: string[] = [];
+  if (!threads || !directory?.linked.size)
+    return { items, offline, workflowCount: local.workflowCount };
+  if (active && original) {
+    for (const t of waitingThreads(original)) {
+      items.push({
+        computer: "",
+        name: directory.name || "Original host",
+        id: t.id,
+        title: t.title,
+        updated: t.updated,
+        sideChat: t.sideChat,
+      });
+    }
+  }
+  for (const [computer, row] of directory.linked) {
+    if (hidden?.has(computer)) continue;
+    if (row.status !== "connected") {
+      if (row.status === "offline" || row.status === "connecting") offline.push(row.name);
+      continue;
+    }
+    if (computer === active) continue;
+    for (const [id, t] of row.threads) {
+      if (!t.waiting || t.archived) continue;
+      items.push({
+        computer,
+        name: row.name,
+        control: row.control,
+        id,
+        title: t.title,
+        updated: t.updated,
+        sideChat: t.sideChat,
+      });
+    }
+  }
+  items.sort((a, b) => b.updated - a.updated);
+  const currentName = active ? directory.linked.get(active)?.name : directory.name;
+  return { items, offline, currentName, workflowCount: local.workflowCount };
 }

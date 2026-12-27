@@ -80,6 +80,26 @@ export const LinkedComputers = meta.story({
   },
 });
 
+export const LinkedInbox = meta.story({
+  beforeEach() {
+    useChats.setState({
+      hosts: sampleHosts(thread.id, thread.workspace),
+      threads: { map: { ...thread, waiting: true } },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
+    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
+    await expect(list.getByRole("button")).toHaveTextContent("Check crossings");
+    await expect(list.getByRole("button")).toHaveTextContent("Desk");
+    await expect(list.getByText("Survey the east trail")).toBeVisible();
+    await expect(list.getByText("Studio").parentElement).toHaveTextContent("View only");
+    await expect(list.getByRole("status")).toHaveTextContent("Offline · Cabin");
+    await expect(list.queryByText("Winter route")).toBeNull();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
 export const NoLinkedComputers = meta.story({
   render: () => (
     <nav aria-label="Projects">
