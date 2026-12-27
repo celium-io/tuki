@@ -25,14 +25,16 @@ const choices = {
 };
 let settings: Record<string, string> = { ...started };
 const configOptions = () =>
-  Object.entries(choices).map(([configId, values]) => ({
-    configId,
-    name: configId,
-    type: "select",
-    category: configId,
-    currentValue: settings[configId],
-    options: values.map((value) => ({ value, name: value })),
-  }));
+  Object.entries(choices)
+    .filter(([key]) => key !== "mode" || !existsSync(log + ".model-only"))
+    .map(([configId, values]) => ({
+      configId,
+      name: configId,
+      type: "select",
+      category: configId,
+      currentValue: settings[configId],
+      options: values.map((value) => ({ value, name: value })),
+    }));
 
 const set = ({ configId, value }: { configId: string; value: string | { value: string } }) => {
   // A stuck mode keeps the value the process started with.
@@ -45,8 +47,15 @@ const set = ({ configId, value }: { configId: string; value: string | { value: s
 let offered = false;
 let predicting = false;
 let open = false;
+let changed = false;
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
+  // Hold the post-resume report until the next request crosses the wire.
+  // A client that sends the prompt first has already used the wrong mode.
+  if (changed) {
+    changed = false;
+    update("config_option_update", { configOptions: configOptions() });
+  }
   const reply = (result: unknown) => send({ id, result });
   const fail = (message: string) => send({ id, error: { code: -32603, message } });
   if (method === "initialize") {
@@ -82,14 +91,18 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ sessionId: "own", configOptions: configOptions(), availableCommands: [] });
     if (event === "resume" && existsSync(log + ".changed")) {
       settings.mode = "default";
-      update("config_option_update", { configOptions: configOptions() });
+      changed = true;
     }
   } else if (method === "session/close") {
     record("close");
     open = false;
     reply({});
   } else if (method === "session/set_config_option") {
-    record("set");
+    record("set", { params });
+    if (existsSync(log + ".refused")) {
+      fail("Cannot confirm this setting");
+      continue;
+    }
     set(params);
     // The real adapter announces every change as well.
     update("config_option_update", { configOptions: configOptions() });

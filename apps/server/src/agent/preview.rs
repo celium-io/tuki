@@ -853,7 +853,7 @@ async fn drive(
         if !resumed {
             return Err(super::unsafe_mode());
         }
-        reopen::verify(expected, &initial)?;
+        reopen::confirm_idle(&cx, &id, expected, &mut initial).await?;
     }
     request.session_id = id.clone();
     let mut reopen = reopen::Reopen {
@@ -862,6 +862,7 @@ async fn drive(
         saved: resumed,
     };
     let mut expected_settings = launch.idle_settings;
+    let mut changed_on_resume = false;
     let mut settings = initial.clone();
     let mut skills = HashSet::new();
     let emit = async |msg| {
@@ -1065,6 +1066,11 @@ async fn drive(
                     v::SessionUpdate::ReplayComplete(_) => {}
                     v::SessionUpdate::ConfigOptionUpdate(c) if root => {
                         settings = root_options(c.config_options)?;
+                        // Reapplying a mode may send a second update restoring it.
+                        // Keep the earlier mismatch until the prompt is held.
+                        if let Some(expected) = &expected_settings {
+                            changed_on_resume |= reopen::verify(expected, &settings).is_err();
+                        }
                         emit(Msg::Config { options: settings.clone(), confirmed_config: None, confirmed_mode: None }).await?;
                     }
                     _ => forward(n, &id, &events, &mut work, true).await?,
@@ -1097,12 +1103,12 @@ async fn drive(
                     // Notifications can change settings between the resume reply
                     // and the first queued prompt. Never send under a different mode.
                     if let Some(expected) = expected_settings.take()
-                        && let Err(error) = reopen::verify(&expected, &settings)
+                        && (changed_on_resume || reopen::verify(&expected, &settings).is_err())
                     {
                         if let Some(s) = submission {
                             s.record(Receipt::ChangedSettings(s.position)).await?;
                         }
-                        return Err(error);
+                        return Err(super::unsafe_mode());
                     }
                     if !supports_prompt(caps.prompt.as_ref(), &blocks) {
                         if let Some(s) = submission {

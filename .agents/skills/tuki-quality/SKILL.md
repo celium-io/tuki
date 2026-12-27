@@ -27,6 +27,8 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
 
+For idle reconnects, a resume reply alone once let a prompt run under a changed approval mode. In the [prediction tests](../../../apps/server/tests/integration/conversations/predictions.test.ts), hold the adapter’s settings update until the next request. Check that live confirmation precedes the prompt, a mismatch leaves the exact message paused even if the mode changes back, and a retry uses the original settings.
+
 ## 2. Run the gates
 
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).

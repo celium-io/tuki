@@ -608,11 +608,21 @@ async function claude(t: TestContext) {
   };
 }
 
-for (const scenario of ["normal", "stuck", "no-options", "changed"]) {
+for (const scenario of [
+  "normal",
+  "stuck",
+  "no-options",
+  "changed",
+  "refused",
+  "model-only",
+  "reset-effort",
+]) {
   test(
     "idle agent release checks the session before sending, on reconnect: " + scenario,
     async (t) => {
       const chat = await claude(t);
+      const modelOnly = scenario === "model-only" || scenario === "reset-effort";
+      if (modelOnly) writeFileSync(chat.own + ".model-only", "");
       const review = () => request({ type: "reviewIdleAgents" });
       const local = await connect(chat.threadId, true);
       await assert.rejects(local.request({ type: "reviewIdleAgents" }), /profile owner/);
@@ -620,7 +630,8 @@ for (const scenario of ["normal", "stuck", "no-options", "changed"]) {
       await chat.act({ type: "setBrowserAccess", enabled: true });
       await chat.finish("first");
       await chat.set("model", "small");
-      await chat.set("mode", "plan");
+      if (!modelOnly) await chat.set("mode", "plan");
+      if (scenario === "reset-effort") await chat.set("effort", "low");
       assert.deepEqual((await review()).threads, []);
       const { root } = await chat.client.request({ type: "projects" });
       const other = await chat.client.request({
@@ -654,12 +665,17 @@ for (const scenario of ["normal", "stuck", "no-options", "changed"]) {
       const next = await connect(chat.threadId);
       t.after(() => next.close());
       assert.equal(requiredChat(next, chat.threadId).browserAccess, false);
-      if (scenario !== "normal") writeFileSync(chat.own + "." + scenario, "");
+      const heldOnResume = scenario !== "normal" && scenario !== "model-only";
+      if (heldOnResume && !modelOnly) writeFileSync(chat.own + "." + scenario, "");
       await thread(next, chat.threadId).act({ type: "submit", text: "second" });
       await t.waitFor(() => assert.ok(chat.rows().some((r) => r.event === "resume")), wait);
-      if (scenario !== "normal") {
-        await t.waitFor(() => assert.equal(requiredChat(next, chat.threadId).status, "idle"), wait);
-        assert.equal(chat.prompted().length, 1);
+      if (heldOnResume) {
+        await t.waitFor(() => {
+          const stopped = requiredChat(next, chat.threadId).status === "idle";
+          assert.ok(stopped || chat.prompted().length > 1);
+        }, wait);
+        assert.equal(chat.prompted().length, 1, "never send under unconfirmed settings");
+        assert.equal(requiredChat(next, chat.threadId).status, "idle");
         const held = await connect(chat.threadId);
         assert.equal(held.views[0].outbox.queue[0]?.text, "second");
         assert.equal(held.views[0].chat.paused, true);
@@ -681,10 +697,22 @@ for (const scenario of ["normal", "stuck", "no-options", "changed"]) {
         }
       } else {
         await t.waitFor(() => assert.equal(chat.prompted().length, 2), wait);
+        const rows = chat.rows();
+        const resumed = rows.slice(rows.findIndex((r) => r.event === "resume"));
+        assert.deepEqual(
+          resumed.map((r) => r.event),
+          ["resume", "set", "prompt"],
+        );
+        assert.deepEqual(resumed[1]?.params, {
+          sessionId: "own",
+          configId: modelOnly ? "model" : "mode",
+          type: "id",
+          value: modelOnly ? "small" : "plan",
+        });
         assert.deepEqual(chat.prompted()[1]?.settings, {
           model: "small",
           effort: "medium",
-          mode: "plan",
+          mode: modelOnly ? "default" : "plan",
         });
       }
     },

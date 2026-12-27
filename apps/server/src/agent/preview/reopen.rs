@@ -113,3 +113,39 @@ pub(super) fn verify(settings: &[ConfigOption], options: &[ConfigOption]) -> Res
     }
     Ok(())
 }
+
+// A resume reply can race a settings update from the newly opened agent.
+// Confirm the live session before releasing the queue. Prefer the mode, since
+// selecting a model again can reset dependent settings such as effort.
+pub(super) async fn confirm_idle(
+    cx: &Connection,
+    id: &v::SessionId,
+    expected: &[ConfigOption],
+    initial: &mut Vec<ConfigOption>,
+) -> Result<(), Error> {
+    verify(expected, initial)?;
+    let Some(option) = ["mode", "model"]
+        .into_iter()
+        .find_map(|key| expected.iter().find(|o| o.id == key))
+    else {
+        return Ok(());
+    };
+    let confirmed = super::set_config(
+        cx,
+        id,
+        option.id.clone(),
+        option.value.clone(),
+        option.boolean,
+    )
+    .await?
+    .ok_or_else(super::super::unsafe_mode)?;
+    verify(expected, &confirmed)?;
+    if initial
+        .iter()
+        .any(|o| value(&confirmed, &o.id) != Some(&o.value))
+    {
+        return Err(super::super::unsafe_mode());
+    }
+    *initial = confirmed;
+    Ok(())
+}
