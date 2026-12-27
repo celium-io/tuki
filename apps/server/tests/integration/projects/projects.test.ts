@@ -182,6 +182,29 @@ test("removed projects still count toward the saved automation limits", async (t
   assert.equal(restored.workflows.length, 64);
 });
 
+test("removing a project waits for another viewer's first draft through reconnect", async (t) => {
+  await isolatedProfile(t);
+  const view = await snapshot();
+  const { root, id: projectId } = folder(view);
+  assert.ok(projectId);
+  const open = { type: "newThread", root, provider: null, draft: "", parentId: null } as const;
+  const writer = await connect();
+  const id = await writer.request(open);
+  await t.waitFor(() => assert.ok(writer.views.some((v) => v.threads?.[id]?.transient)));
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  await assert.rejects(request(remove), /new thread/i);
+  writer.close();
+  await assert.rejects(request(remove), /new thread/i);
+  const again = await connect(id);
+  await thread(again, id).act({ type: "setDraft", draft: "First words" });
+  await request({ ...remove, revision: (await snapshot()).resourceRevision });
+  await request({ type: "addRoot", root });
+  assert.equal((await snapshot(id)).threads[id]?.draft, "First words");
+  await request(open);
+  await request({ ...remove, revision: (await snapshot()).resourceRevision });
+  assert.ok(!(await snapshot()).projects.includes(root));
+});
+
 test("two viewers removing the last project leave one replacement folder", async (t) => {
   const profile = await isolatedProfile(t);
   const other = await connect();

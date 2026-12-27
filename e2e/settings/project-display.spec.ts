@@ -24,7 +24,29 @@ test("removing and reopening a project updates Settings in both windows", async 
   await expect(dialog).toContainText(workspace.dir);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(name(page)).toHaveValue("Lake trails");
+  const threadId = await desktop.evaluate(
+    (root) =>
+      window.tuki.remote.request<string>({
+        type: "newThread",
+        root,
+        provider: null,
+        draft: "",
+        parentId: null,
+      }),
+    workspace.dir,
+  );
   await remove.click();
+  await dialog.getByRole("button", { name: "Remove project" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Another window has a new thread");
+  await desktop.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({
+        type: "thread",
+        threadId,
+        action: { type: "setDraft", draft: "First words" },
+      }),
+    threadId,
+  );
   await dialog.getByRole("button", { name: "Remove project" }).click();
   for (const viewer of [desktop, page]) {
     await expect(name(viewer)).toHaveCount(0);
