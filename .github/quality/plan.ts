@@ -111,6 +111,10 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
 const readme =
   /^(?:(?:apps\/(?:cli|desktop|docs|mobile|server(?:\/notifications)?|web|website)\/|libs\/(?:client|packaging|protocol|testing)\/|e2e\/)?README|DEVELOPMENT)\.md$/;
 const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme)\/SKILL\.md$/;
+const guidance =
+  /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
+const docsTool =
+  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace|check-preview)\.ts$/;
 const ruleTest =
   /^\.github\/quality\/(?:boundaries|check|plan|repository\/(?:coverage|documentation|guidance|moon|workflows))\.test\.ts$/;
 const source =
@@ -139,19 +143,19 @@ function covered(path: string, has: HasTask) {
   const browser = has("e2e:run");
   const stories = has("desktop:test-storybook") && has("desktop:coverage-ui");
   const storyBuilds = has("client:build-storybook") && has("client:build-storybook-coverage");
-  if (skill.test(path))
+  const tooling = ["root:format", "root:lint", "root:typecheck"].every(has);
+  if (docsTool.test(path))
     return (
-      coverage &&
-      has("root:test-repository") &&
-      (!/tuki-(?:client|moon)\//.test(path) || has("root:test-quality"))
+      tooling &&
+      (!path.endsWith("/check-preview.ts") ||
+        (has("docs:performance") && has("website:performance")))
     );
+  if (skill.test(path) || guidance.test(path)) {
+    const quality = path === "AGENTS.md" || /tuki-(?:client|moon)\//.test(path);
+    return coverage && has("root:test-repository") && (!quality || has("root:test-quality"));
+  }
   if (ruleTest.test(path))
-    return (
-      coverage &&
-      has("root:test-repository") &&
-      has("root:test-quality") &&
-      ["root:format", "root:lint", "root:typecheck"].every(has)
-    );
+    return coverage && has("root:test-repository") && has("root:test-quality") && tooling;
   if (site.test(path))
     return has("website:check") && has("website:build") && has("website:performance");
   if (guide.test(path)) {
@@ -302,6 +306,12 @@ function affectedTasks(paths: string[], cwd: string) {
     "RUNNER_OS",
     "RUNNER_ARCH",
     "TUKI_CHECK_RUNTIME",
+    "TUKI_MOBILE_PUSH",
+    "TUKI_COVERAGE",
+    "TUKI_VERSION",
+    "ANDROID_HOME",
+    "JAVA_HOME",
+    "DEVELOPER_DIR",
   ])
     delete env[key];
   const { tasks }: { tasks: Record<string, { files?: string[] }> } = JSON.parse(
@@ -334,8 +344,7 @@ const rustTests = new Set([
 function nonShippingPath(path: string) {
   return (
     readme.test(path) ||
-    /^(AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY)\.md$/.test(path) ||
-    path === ".github/pull_request_template.md" ||
+    guidance.test(path) ||
     guide.test(path) ||
     site.test(path) ||
     mobile.test(path) ||
@@ -409,18 +418,25 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       if (readme.test(path)) continue;
       // These inputs require all tests but cannot change untracked client
       // tooling. Check every path before permitting archive reuse.
-      if (
-        /^(?:libs\/protocol\/(?:src\/.+\.rs|bindings\/.+\.ts)|AGENTS\.md|CLAUDE\.md|\.github\/pull_request_template\.md)$/.test(
-          path,
-        )
-      ) {
+      if (/^libs\/protocol\/(?:src\/.+\.rs|bindings\/.+\.ts)$/.test(path)) {
         shared = path;
         continue;
       }
       if (
-        ![source, testSource, storybook, web, mobile, native, guide, site, skill, ruleTest].some(
-          (pattern) => pattern.test(path),
-        )
+        ![
+          source,
+          testSource,
+          storybook,
+          web,
+          mobile,
+          native,
+          guide,
+          site,
+          skill,
+          guidance,
+          docsTool,
+          ruleTest,
+        ].some((pattern) => pattern.test(path))
       )
         return full("shared or unclassified input " + JSON.stringify(path));
       paths.push(path);

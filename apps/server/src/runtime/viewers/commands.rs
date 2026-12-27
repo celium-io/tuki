@@ -156,7 +156,14 @@ impl Hub {
                 {
                     return Err("Tasks changed. Refresh the project tasks and try again.".into());
                 }
-                if let tuki_protocol::WorkEdit::Create { title } = &mut edit {
+                if let tuki_protocol::WorkEdit::Delete { task_id } = &edit
+                    && data.used_as_blocker(task_id)
+                {
+                    return Err("Remove this task as a blocker before deleting it.".into());
+                }
+                if let tuki_protocol::WorkEdit::Create { title }
+                | tuki_protocol::WorkEdit::Rename { title, .. } = &mut edit
+                {
                     agent_tools::secrets::redact_text(title, 0, &mut 0);
                 }
                 data.thread(&owner_id)?

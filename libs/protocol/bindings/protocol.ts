@@ -298,7 +298,7 @@ export type HostResources = { host: ResourceReading, totalMemory: number, gpu: n
  * A name comes from the owner or a private address. Sharing requires that
  * address. If unlinking reports an unreachable host, its grant remains there.
  */
-export type HostSettings = { name?: string, origin?: string, links: Array<HostLink>, grants: Array<HostGrant>, invitation?: string, unreachable?: boolean, };
+export type HostSettings = { name?: string, origin?: string, links: Array<HostLink>, grants: Array<HostGrant>, invitation?: string, unreachable?: boolean, revoked?: boolean, };
 
 export type HostStatus = "connecting" | "connected" | "offline" | "ended" | "replaced" | "update";
 
@@ -442,7 +442,7 @@ export type ProjectResource = { revision: string, category: ResourceCategory, ta
 /**
  * Stable identities belong to individual runs or work items, never list offsets.
  */
-export type ProjectTask = { taskId: string, childId: string, parentId: string, title: string, time: number, status: DelegatedTaskStatus, blockers: Array<string>, source?: TaskSource, stage?: WorkStatus, finished?: number, waitedMs?: number, };
+export type ProjectTask = { taskId: string, childId: string, parentId: string, title: string, time: number, created?: number, status: DelegatedTaskStatus, blockers: Array<string>, source?: TaskSource, stage?: WorkStatus, finished?: number, waitedMs?: number, };
 
 export type Prompt = { text: string, images?: Array<PromptImage>, fileOffsets?: Array<number>, links?: Array<string>, layout?: unknown[], };
 
@@ -564,7 +564,7 @@ export type ViewerHandshake = { token: string, target?: HostTarget | null, selec
 
 export type ViewerSelection = { target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, };
 
-export type WorkEdit = { "action": "create", title: string, } | { "action": "update", taskId: string, status: WorkStatus, };
+export type WorkEdit = { "action": "create", title: string, } | { "action": "rename", taskId: string, title: string, } | { "action": "delete", taskId: string, } | { "action": "update", taskId: string, status: WorkStatus, };
 
 export type WorkStatus = "pending" | "running" | "waiting" | "completed" | "cancelled" | "review" | "interrupted";
 
