@@ -193,6 +193,25 @@ impl Thread {
                     return;
                 }
             }
+            "planDeclined" => {
+                if let Some(i) = self.last_in_session(|e| {
+                    e["type"] == "work"
+                        && e["kind"] == "tool"
+                        && e["owner"] == m["owner"]
+                        && e["id"] == m["id"]
+                }) {
+                    self.entries[i].fields["declinedPlan"] = m["text"].take();
+                    self.dirty.push(i);
+                } else {
+                    // Some adapters send only the permission, without an initial tool update.
+                    self.add(
+                        json!({"type":"work","kind":"tool","owner":m["owner"],"id":m["id"],
+                        "title":"Plan","status":"declined","declinedPlan":m["text"],
+                        "text":"","attachments":[],"cancellable":false}),
+                    );
+                }
+                return;
+            }
             "work" => {
                 let key = json!([m["owner"], m["kind"], m["id"]]);
                 let live = array(&mut self.chat.fields["liveWork"]);
@@ -297,6 +316,31 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_matching_tool_keeps_the_declined_plan_across_updates() {
+        let mut thread = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"claude"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let failure = |owner: &str| {
+            json!({"type":"work","owner":owner,"kind":"tool","id":"plan",
+            "title":"Approve Plan","status":"failed","text":"Details","attachments":[],"cancellable":false})
+        };
+        thread.content(failure("child"), false);
+        thread.content(
+            json!({"type":"planDeclined","owner":"main","id":"plan","text":"# Review"}),
+            false,
+        );
+        thread.content(failure("main"), false);
+        assert_eq!(thread.entries.len(), 2);
+        assert!(thread.entries[0].fields.get("declinedPlan").is_none());
+        assert_eq!(thread.entries[0].fields["status"], "failed");
+        assert_eq!(thread.entries[1].fields["declinedPlan"], "# Review");
+        assert_eq!(thread.entries[1].fields["text"], "Details");
+    }
 
     #[test]
     fn checklist_replacement_keeps_only_current_steps_for_review() {

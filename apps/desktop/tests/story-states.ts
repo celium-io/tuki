@@ -148,7 +148,10 @@ const required = new Map<string, string[]>([
       "toBeVisible",
     ],
   ],
-  ["workspace-client--plan-approval", ["toBeVisible", "toHaveLength"]],
+  [
+    "workspace-client--plan-approval",
+    ["toBeVisible", "toHaveLength", "click", "toHaveBeenCalledWith", "toBeNull", "toBeVisible"],
+  ],
   [
     "workspace-client--incomplete-approval",
     ["toBeNull", "toBeEnabled", "toBeVisible", "toBeDisabled"],

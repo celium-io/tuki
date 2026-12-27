@@ -85,7 +85,14 @@ impl QuestionReply {
     }
 }
 
+struct PendingPlan {
+    owner: String,
+    id: String,
+    text: String,
+}
+
 struct Pending {
+    plan: Option<PendingPlan>,
     choices: Vec<acp::PermissionOption>,
     reply: PermissionReply,
 }
@@ -399,6 +406,13 @@ impl Updates {
                 "No safe permission choice was available. Request declined.",
             );
         }
+        let plan = (!truncated
+            && presentation == Some(tuki_protocol::PermissionPresentation::Markdown))
+        .then(|| PendingPlan {
+            owner: request.session_id.to_string(),
+            id: call.tool_call_id.to_string(),
+            text: detail.clone(),
+        });
         let message = ServerMessage::Permission {
             presentation: presentation.filter(|_| !truncated),
             tool_id: Some(call.tool_call_id.to_string()),
@@ -420,6 +434,7 @@ impl Updates {
         self.pending.insert(
             request_id,
             Pending {
+                plan,
                 choices: request.options,
                 reply,
             },
@@ -435,27 +450,39 @@ impl Updates {
             pending.remove();
             return None;
         }
+        let mut rejected = false;
         let outcome = match choice {
-            Some(value)
-                if pending
+            Some(value) => {
+                let Some(option) = pending
                     .get()
                     .choices
                     .iter()
-                    .any(|option| *option.option_id.0 == value) =>
-            {
+                    .find(|option| *option.option_id.0 == value)
+                else {
+                    return Some(crate::session::notice("Invalid permission option."));
+                };
+                rejected = matches!(
+                    option.kind,
+                    acp::PermissionOptionKind::RejectOnce | acp::PermissionOptionKind::RejectAlways
+                );
                 acp::RequestPermissionOutcome::Selected(acp::SelectedPermissionOutcome::new(value))
-            }
-            Some(_) => {
-                return Some(crate::session::notice("Invalid permission option."));
             }
             None => acp::RequestPermissionOutcome::Cancelled,
         };
-        pending
-            .remove()
+        let pending = pending.remove();
+        if pending
             .reply
             .respond(acp::RequestPermissionResponse::new(outcome))
-            .err()
-            .map(|_| crate::session::notice("The agent closed this request."))
+            .is_err()
+        {
+            return Some(crate::session::notice("The agent closed this request."));
+        }
+        // Only an explicit, delivered decision distinguishes a declined plan
+        // from an ordinary failed tool with the same name.
+        pending
+            .plan
+            .filter(|_| rejected)
+            .map(|PendingPlan { owner, id, text }| ServerMessage::PlanDeclined { owner, id, text })
     }
 
     pub fn question(

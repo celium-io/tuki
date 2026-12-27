@@ -469,6 +469,24 @@ export const Message = memo(function Message({
   }
   switch (entry.type) {
     case "work": {
+      if (entry.declinedPlan)
+        return (
+          <section className="declined-plan">
+            <strong>Plan declined</strong>
+            <Suspense fallback={<pre>{entry.declinedPlan}</pre>}>
+              <Answer text={entry.declinedPlan} onComment={onComment} planSource={entry} />
+            </Suspense>
+            {(entry.text || entry.attachments.length > 0) && (
+              <details>
+                <summary>Agent details</summary>
+                <ToolOutput text={entry.text} />
+                {entry.attachments.map((file, i) => (
+                  <Attachment key={i} file={file} />
+                ))}
+              </details>
+            )}
+          </section>
+        );
       const terminal = linked?.kind === "terminal" ? linked : entry;
       const tool = terminal === entry ? linked : entry;
       return (

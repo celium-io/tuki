@@ -58,7 +58,27 @@ test("command, patch and plan approvals retain the action and the result", async
       "-old",
     );
   }
+  await web.getByRole("button", { name: "Comment on plan line 3" }).click();
+  await web.getByRole("dialog").getByLabel("Comment").fill("Include the phone.");
+  await web.getByRole("button", { name: "Add comment" }).click();
+  await web.getByRole("button", { name: "Review comments (1)" }).click();
+  await web.getByRole("button", { name: "Add to draft" }).click();
+  await expect(input).toHaveValue("Plan line 3\n> 2. Test\nInclude the phone.");
+  await expect(web.locator(".message.user")).toHaveCount(1);
+  await web.getByRole("button", { name: "Comment on plan line 5" }).click();
+  await expect(web.getByRole("dialog").getByText("Check **both** devices.")).toBeVisible();
+  await web.getByRole("dialog").getByLabel("Comment").fill("Check offline too.");
+  await web.getByRole("button", { name: "Add comment" }).click();
+  await web.getByRole("button", { name: "Review comments (1)" }).click();
   await desktop.getByRole("button", { name: "No, keep planning" }).click();
+  await expect(web.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+  await web
+    .getByRole("checkbox", { name: "Include the original steps from the earlier plan" })
+    .check();
+  await web.getByRole("button", { name: "Add to draft" }).click();
+  await expect(input).toHaveValue(
+    /Plan line 5\n> Check \*\*both\*\* devices\.\nCheck offline too\.$/,
+  );
   const card = web.getByRole("group", { name: "Approval required" });
   await expect(card.getByText("Preview HTML", { exact: true })).toBeVisible();
   await expect(card.getByText("Build report", { exact: true })).toBeVisible();
@@ -73,6 +93,19 @@ test("command, patch and plan approvals retain the action and the result", async
   await expect(card.getByText("example.org", { exact: true })).toBeVisible();
   await expect(card.getByText(/"public": true/).first()).toBeVisible();
   await card.getByRole("button", { name: "Allow once" }).click();
-  for (const viewer of [desktop, web])
+  for (const viewer of [desktop, web]) {
     await expect(viewer.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(viewer.getByText("Plan declined", { exact: true })).toBeVisible();
+    await expect(viewer.getByRole("heading", { name: "Next steps" })).toBeVisible();
+    await expect(viewer.getByText("Internal rejection details")).not.toBeVisible();
+    await expect(viewer.getByRole("button", { name: "Comment on plan line 3" })).toBeVisible();
+  }
+  await web.reload();
+  await expect(web.getByText("Plan declined", { exact: true })).toBeVisible();
+  await expect(web.getByRole("heading", { name: "Next steps" })).toBeVisible();
+  await expect(web.getByRole("button", { name: "No, keep planning" })).toHaveCount(0);
+  await web.getByText("Agent details", { exact: true }).click();
+  await expect(web.locator(".declined-plan details")).toContainText("Internal rejection details");
+  await web.getByRole("button", { name: "Comment on plan line 3" }).click();
+  await expect(web.getByRole("dialog").getByText("2. Test")).toBeVisible();
 });

@@ -281,6 +281,7 @@ function InterruptedTask({
 }
 
 interface Props {
+  onComment?: (step: import("./planComments").Step) => void;
   welcome?: boolean;
   visible?: boolean;
   modelPicker?: PickerVisibility;
@@ -297,6 +298,7 @@ function focusSidePrompt(input: HTMLTextAreaElement | null) {
 }
 
 export function Composer({
+  onComment,
   welcome,
   visible = true,
   modelPicker,
@@ -459,6 +461,7 @@ export function Composer({
             key={request.requestId}
             request={request}
             workspace={thread.workspace}
+            onComment={onComment}
             onAnswer={(option) => respond(id, request.requestId, option)}
           />
         )}

@@ -768,7 +768,33 @@ button.attachment:hover {
 .plan li[data-status="completed"] > svg {
   color: var(--lime);
 }
-.plan .icon {
+.declined-plan {
+  margin-block: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow-wrap: anywhere;
+}
+.declined-plan > strong,
+.declined-plan summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.declined-plan summary {
+  cursor: pointer;
+}
+.prose :is(li, p):has(> .plan-comment) {
+  position: relative;
+  padding-inline-end: 34px;
+  min-height: 30px;
+}
+.prose .plan-comment {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+}
+.plan .icon,
+.prose .plan-comment {
   flex: none;
   width: 26px;
   height: 26px;
@@ -796,7 +822,12 @@ button.attachment:hover {
   accent-color: var(--accent);
 }
 @media (pointer: coarse) {
-  .plan .icon {
+  .prose :is(li, p):has(> .plan-comment) {
+    padding-inline-end: 48px;
+    min-height: 44px;
+  }
+  .plan .icon,
+  .prose .plan-comment {
     width: 44px;
     height: 44px;
   }

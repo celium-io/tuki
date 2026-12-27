@@ -1,7 +1,20 @@
 import type { Entry } from "../model/model";
 
 export type Plan = Extract<Entry, { type: "plan" | "activity" }>;
-export type Step = { plan: Plan; index: number };
+export type PlanSource = string | Extract<Entry, { type: "work" }>;
+export type Step =
+  | { plan: Plan; index: number }
+  | {
+      quote: string;
+      index: number;
+      source: PlanSource;
+    };
+export function planLabel(step: Step) {
+  return ("quote" in step ? "Plan line " : "Plan step ") + (step.index + 1);
+}
+export function planQuote(step: Step) {
+  return "quote" in step ? step.quote : steps(step.plan)[step.index]!.content;
+}
 export type PlanComment = Step & { comment: string };
 
 export function steps(plan: Plan) {
@@ -50,7 +63,7 @@ export function samePlan(original: Plan, current: Entry | undefined) {
   );
 }
 
-export function planFeedback({ plan, index, comment }: PlanComment) {
-  const quote = steps(plan)[index]!.content.replace(/\r\n?|\n/g, "\n> ");
-  return "Plan step " + (index + 1) + "\n> " + quote + "\n" + comment;
+export function planFeedback(note: PlanComment) {
+  const quote = planQuote(note).replace(/\r\n?|\n/g, "\n> ");
+  return planLabel(note) + "\n> " + quote + "\n" + note.comment;
 }

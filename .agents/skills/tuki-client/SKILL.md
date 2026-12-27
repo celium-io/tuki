@@ -43,6 +43,8 @@ Keep feature workflows beside their screens and keep the socket focused on conne
 
 ## Choose the regression check
 
+An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Decline from the other viewer, deliver a failure update and reload to verify the plan without live permission controls.
+
 Raw tool envelopes and repeated Git headers once pushed the action below the approval viewport. Only summarize a host-tagged tool request. Keep unknown inputs visible and preserve the original detail. In the [display journey](../../../e2e/conversations/display.spec.ts), check the first changed line inside the card, expand the full patch, and verify that HTML stays inert. The scripted agent must use the session's working directory for project files because its process can start elsewhere.
 
 An enabled approval once appeared to accept an offline tap because the reconnect banner suppressed the request error. Disable replies on the owning host while offline and distinguish a lost reply from a decision that never left. In the [phone tests](../../../e2e/pairing/phone.spec.ts), disconnect with an approval open, reconnect and answer from the other viewer. Check the agent's answer. A form can also scroll past a second question. Count a choice and its custom text together and verify the actual partial answer only after an explicit skip.

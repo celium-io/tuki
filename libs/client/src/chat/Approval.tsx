@@ -13,9 +13,11 @@ export function Approval({
   request,
   workspace = "",
   onAnswer,
+  onComment,
 }: {
   request: Request;
   workspace?: string;
+  onComment?: (step: import("./planComments").Step) => void;
   onAnswer: (id: string | null) => void | Promise<unknown>;
 }) {
   const { send, notice, disabled } = useReply();
@@ -86,7 +88,11 @@ export function Approval({
           </>
         ) : request.presentation === "markdown" ? (
           <Suspense fallback={<pre>{request.detail}</pre>}>
-            <Answer text={request.detail} />
+            <Answer
+              text={request.detail}
+              onComment={request.owner ? undefined : onComment}
+              planSource={request.requestId}
+            />
           </Suspense>
         ) : (
           request.detail && <pre dir="ltr">{request.detail}</pre>
