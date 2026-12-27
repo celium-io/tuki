@@ -409,6 +409,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             open_links_externally: None,
             default_browser_access: None,
             default_workspace_tools: None,
+            agent_messages: None,
             theme: None,
             font_size: None,
             send_key: None,
