@@ -1,7 +1,7 @@
 //! Workspace-scoped agent access. No viewer selection, draft or approval is borrowed.
 use super::{Arc, Caller, Data, Hub, Result, Thread, Value, json, string, tool, validate_provider};
 use crate::runtime::delegation::{
-    Contract, Launch, Selection, Task, WaitMode, check_target, start, task_thread,
+    Contract, Launch, Selection, Task, WaitMode, check_target, finished, start, task_thread,
 };
 use serde::Deserialize;
 use tuki_protocol::{ConfigOption, ThreadStatus};
@@ -127,12 +127,18 @@ async fn launch(hub: &Arc<Hub>, caller: &Caller, items: Vec<Launch>, batch: bool
         let mut group = hub
             .launch_group(&caller.id, items, |d| caller.check_write(d))
             .await?;
-        let ids = group
+        let ids: Vec<String> = group
             .tasks
             .iter()
             .filter_map(|r| r["taskId"].as_str().map(str::to_owned))
             .collect();
-        hub.watch_tasks(caller, ids, batch.then(|| group.group_id.clone()));
+        let watch = hub
+            .data
+            .lock()
+            .await
+            .thread(&caller.id)?
+            .track_results(ids.iter().cloned());
+        hub.watch_tasks(caller, ids, watch, batch.then(|| group.group_id.clone()));
         if batch {
             return Ok(json!(group));
         }
@@ -204,7 +210,12 @@ pub(super) async fn call(
         TukiRemoteResult { host, task_id } => {
             caller.check_write(&*hub.data.lock().await)?;
             let result = hub.remote_result(&caller.id, &host, &task_id).await?;
-            caller.check_write(&*hub.data.lock().await)?;
+            let mut data = hub.data.lock().await;
+            caller.check_write(&data)?;
+            if finished(&result) {
+                data.thread(&caller.id)?
+                    .received_result(&format!("{host}:{task_id}"));
+            }
             return Ok(result);
         }
         TukiThreadSend(send) => return send.run(hub, caller).await,
@@ -265,11 +276,15 @@ pub(super) async fn call(
             thread_id,
             limit,
             before,
-        } => Ok(history::read(
-            target(&mut d, &root, &thread_id)?,
-            limit,
-            before,
-        )),
+        } => {
+            let (page, results) =
+                history::read(target(&mut d, &root, &thread_id)?, owner, limit, before);
+            let parent = d.thread(owner)?;
+            for id in results {
+                parent.received_result(&id);
+            }
+            Ok(page)
+        }
         OrchestratorCapabilities {} => Ok(capabilities(hub, &d, source)),
         TaskAnswer {
             task_id,
@@ -391,7 +406,7 @@ pub(super) async fn call(
                 json!({"threadId":thread_id,"provider":t.meta.provider,"options":options(t).collect::<Vec<_>>()}),
             )
         }
-        TaskStatus { task_id } => d.task_status(owner, &task_id),
+        TaskStatus { task_id } => d.task_reply(owner, &task_id),
         TaskCancel { task_id } => {
             let id = task_thread(&task_id)?;
             d.task_status(owner, &task_id)?;
@@ -399,7 +414,7 @@ pub(super) async fn call(
             t.cancel_task(owner, &task_id)?;
             t.save(&hub.store).await?;
             hub.notify();
-            t.task_status(owner, &task_id)
+            d.task_reply(owner, &task_id)
         }
         TukiRemoteHosts {}
         | TukiRunRemote(_)

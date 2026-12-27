@@ -13,6 +13,41 @@ pub(in crate::runtime) enum Change {
     Delete,
 }
 
+impl super::Entry {
+    fn fork_excerpt(&self) -> Option<String> {
+        if self.is_delegation_notice() {
+            let question = self.fields["wakeId"].as_str().map_or_else(
+                || self.fields["delegationNotice"] == "question",
+                |id| id.starts_with("question:"),
+            );
+            if question {
+                return Some("A delegated task needs input".into());
+            }
+            return Some(
+                match self.fields["wakeChildren"].as_array().map_or(0, Vec::len) {
+                    0 => "Delegated work finished".into(),
+                    1 => "1 delegated task finished".into(),
+                    n => format!("{n} delegated tasks finished"),
+                },
+            );
+        }
+        let (_, text) = self.visible_message()?;
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let mut chars = text.chars();
+        let mut label: String = chars.by_ref().take(120).collect();
+        if chars.next().is_some() {
+            if let Some(end) = label.rfind(char::is_whitespace) {
+                label.truncate(end);
+            }
+            label.push('…');
+        }
+        Some(label)
+    }
+}
+
 impl Thread {
     pub(in crate::runtime) fn needs_attention(&self, phone: bool) -> bool {
         self.meta.fields["quotaPause"]["scheduled"] == false
@@ -46,6 +81,7 @@ impl Thread {
             || !self.meta.fields["quotaPause"].is_null()
             || self.meta.work.iter().any(|i| i.unfinished())
             || self.has_active_task()
+            || self.has_pending_results()
     }
 
     fn finished_child(&self) -> bool {
@@ -494,24 +530,7 @@ impl Data {
                     entry.position < pos || (!before && entry.position == pos)
                 })
             })
-            .filter(|entry| matches!(entry.fields["type"].as_str(), Some("user" | "agent")))
-            .find_map(|entry| {
-                entry.fields["text"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-            })
-            .map(|text| {
-                let mut chars = text.chars();
-                let mut label: String = chars.by_ref().take(120).collect();
-                if chars.next().is_some() {
-                    if let Some(end) = label.rfind(char::is_whitespace) {
-                        label.truncate(end);
-                    }
-                    label.push('…');
-                }
-                label
-            });
+            .find_map(super::Entry::fork_excerpt);
         let root = t.meta.workspace.clone();
         let provider = t.meta.provider.clone();
         let extra = json!({
@@ -535,6 +554,40 @@ impl Data {
 
 #[cfg(test)]
 use crate::runtime::{Threads, Value};
+#[test]
+fn fork_excerpts_label_live_and_restored_delegation_notices() -> Result<()> {
+    for (mut fields, expected) in [
+        (
+            json!({"wakeId":"question:request"}),
+            "A delegated task needs input",
+        ),
+        (
+            json!({"delegationNotice":"question"}),
+            "A delegated task needs input",
+        ),
+        (
+            json!({"wakeId":"remote:run","wakeChildren":["a"]}),
+            "1 delegated task finished",
+        ),
+        (
+            json!({"wakeId":"group","wakeChildren":["a","b"]}),
+            "2 delegated tasks finished",
+        ),
+        (
+            json!({"delegationNotice":"completion"}),
+            "Delegated work finished",
+        ),
+        (json!({}), "A normal message"),
+    ] {
+        fields["type"] = json!("user");
+        fields["position"] = json!(1);
+        fields["text"] = json!("A normal message");
+        let entry: super::Entry = serde_json::from_value(fields)?;
+        assert_eq!(entry.fork_excerpt().as_deref(), Some(expected));
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn archive_and_restore_reject_a_side_chat_in_another_project() -> Result<()> {
     for archived in [false, true] {

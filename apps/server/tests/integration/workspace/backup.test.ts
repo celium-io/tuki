@@ -266,12 +266,21 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
     assert.ok(
       v.entries.changed.some(([, e]) => "text" in e && e.text === "Received: original history"),
     );
+    const notice = v.entries.changed.find(([, e]) => "delegationNotice" in e)?.[1];
+    assert.ok(notice?.type === "user", "keep the question notice at its original turn");
+    assert.equal(notice.text, "A delegated task needs input");
+    assert.deepEqual("wakeChildren" in notice && notice.wakeChildren, [worker.threadId]);
   }
   await assert.rejects(
     request({ type: "runSchedule", id: task.id, revision: task.revision }),
     /changed/,
   );
   const restoredWorker = await connect(worker.threadId);
+  assert.ok(
+    restoredWorker.views[0].entries.changed.some(
+      ([, e]) => e.type === "notice" && "taskParent" in e && e.taskParent === id,
+    ),
+  );
   for (const view of [primary.views[0], restoredWorker.views[0]]) {
     assert.equal(view.chat.interruptedTask, undefined);
     assert.equal(view.chat.uncertainPrompt, undefined);

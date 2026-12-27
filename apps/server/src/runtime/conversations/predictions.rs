@@ -134,6 +134,7 @@ pub(in crate::runtime) fn typed(entry: &Value) -> bool {
         && entry["continuation"] != true
         && entry["taskId"].is_null()
         && entry["wakeId"].is_null()
+        && entry["delegationNotice"].is_null()
 }
 
 fn first(text: &str, limit: usize) -> &str {
@@ -464,6 +465,7 @@ mod tests {
             {"type":"user","text":"first"},
             {"type":"user","text":"automatic","taskId":"task"},
             {"type":"user","text":"woken","wakeId":"wake"},
+            {"type":"user","text":"restored notice","delegationNotice":"completion"},
             {"type":"user","text":"resumed","continuation":true},
             {"type":"user","text":"scheduled","automated":true},
             {"type":"user","text":"second"},
@@ -482,6 +484,7 @@ mod tests {
             "old reply",
             "automatic",
             "woken",
+            "restored notice",
             "resumed",
             "scheduled",
             "private thought",

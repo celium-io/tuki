@@ -1,4 +1,4 @@
-import type { Thread } from "../model/model";
+import { delegationNotice, type Thread } from "../model/model";
 import type { Conversation } from "../model/state";
 import type { Provider } from "../platform/session";
 import type {
@@ -296,6 +296,7 @@ export const chatActions = perHost((host: Host) => {
       if (
         !entry ||
         (entry.type !== "user" && entry.type !== "agent") ||
+        delegationNotice(entry) ||
         !entry.text.includes(excerpt)
       ) {
         report("This message changed. Search again.");

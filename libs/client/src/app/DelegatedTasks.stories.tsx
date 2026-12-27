@@ -74,7 +74,7 @@ export const DelegatedTasks = meta.story({
               title: "Check links",
               model: "pine",
               status: "completed",
-              preview: "All 18 links work.",
+              preview: "**All 18** `links` work.",
             },
           ],
         },
@@ -91,7 +91,7 @@ export const DelegatedTasks = meta.story({
       }),
     ).toBeEnabled();
     await expect(
-      tasks.getByRole("button", { name: /Check links.*Completed.*pine.*18 links work/ }),
+      await tasks.findByRole("button", { name: /Check links.*Completed.*pine.*18 links work/ }),
     ).toBeVisible();
     await expect(canvas.queryByText("Related threads")).toBeNull();
     const native = canvas.getByRole("region", { name: "Provider subagents" });

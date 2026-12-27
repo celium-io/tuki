@@ -408,15 +408,28 @@ async fn wake_claim_is_durable_before_dispatch_and_duplicate_notifications_do_no
     parent.live = Some(tx);
     parent.chat.status = ThreadStatus::Ready;
     parent
-        .wake(&store, "completion:first", "first".into())
+        .wake(
+            &store,
+            "completion:first",
+            "first".into(),
+            vec!["child".into()],
+            None,
+        )
         .await?;
     let mut saved = reopen(&store, "parent").await?;
     assert_eq!(saved.entries[0].fields["wakeId"], "completion:first");
+    assert_eq!(saved.entries[0].fields["wakeChildren"], json!(["child"]));
     assert!(matches!(rx.try_recv()?,Input::Prompt{prompt,retry:None,..} if prompt.text=="first"));
     saved.live = parent.live.take();
     saved.chat.status = ThreadStatus::Ready;
     saved
-        .wake(&store, "completion:first", "duplicate".into())
+        .wake(
+            &store,
+            "completion:first",
+            "duplicate".into(),
+            vec!["child".into()],
+            None,
+        )
         .await?;
     assert!(rx.try_recv().is_err());
     assert_eq!(saved.entries.len(), 1);

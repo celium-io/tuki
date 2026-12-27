@@ -9,7 +9,7 @@ test("review an isolated worktree proposal and reconnect to the child checkout",
   git("commit", "-qm", "base");
   await send("delegate isolated");
   await expect(page.getByText("Draft ready", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Review subthread draft.*Review changes/ }).click();
+  await button("Review changes, Review draft").click();
   await expect(button("Send message")).toBeDisabled();
   await button("Choose worktree").click();
   await expect(page.getByLabel("New branch", { exact: true })).toHaveValue("review/changes");
