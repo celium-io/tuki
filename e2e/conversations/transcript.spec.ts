@@ -382,6 +382,57 @@ test("Local sends follow attachments and bring a scrolled reader back", async ({
   }
 });
 
+test("A resize that clamps the end keeps following unless the reader scrolls", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  const scroll = page.locator(".transcript-scroll");
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  const gap = () => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  // Saving an attachment shrinks, grows and shrinks the viewport. Shrink it
+  // again in the growing frame, before the browser reports the clamped end.
+  // Return the distance from the end when that report arrives.
+  const resize = (scrollUp: number) =>
+    scroll.evaluate(async (el, scrollUp) => {
+      const box = el.parentElement!;
+      const settle = async () => {
+        for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+      };
+      box.style.paddingBottom = "36px";
+      await settle();
+      const reported = new Promise<number>((done) =>
+        el.addEventListener(
+          "scroll",
+          () => done(el.scrollHeight - el.clientHeight - el.scrollTop),
+          { capture: true, once: true },
+        ),
+      );
+      const grown = new ResizeObserver(() => {
+        grown.disconnect();
+        box.style.paddingBottom = "36px";
+        if (scrollUp) el.scrollBy(0, -scrollUp);
+      });
+      grown.observe(el);
+      box.style.paddingBottom = "";
+      const distance = await reported;
+      await settle();
+      return distance;
+    }, scrollUp);
+  expect(await resize(0)).toBeGreaterThan(30);
+  expect(await gap()).toBeLessThan(2);
+  await expect(jump).toHaveCount(0);
+  expect(await resize(600)).toBeGreaterThan(600);
+  expect(await gap()).toBeGreaterThan(500);
+  await expect(jump).toBeVisible();
+});
+
 test("Sending from a search result follows the delayed reply", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const id = await seed(page, workspace.dir);
@@ -461,7 +512,9 @@ test("Adding a line to 10,000 messages stays fast with 300 sidebar threads", asy
       });
     }
   }, workspace.dir);
-  expect(await page.locator(".thread-line").count()).toBeGreaterThanOrEqual(301);
+  // The last replies arrive before their sidebar updates. Wait for every import,
+  // the long thread and the one that was open at the start.
+  await expect(page.locator(".thread-line")).toHaveCount(302);
   const large = await measure();
   console.log({ small, large });
   expect(large).toBeLessThan(4 + 3 * small);
