@@ -148,6 +148,9 @@ export const ProjectChoice = meta.story({
     request.mockClear();
     await userEvent.click(trigger);
     const menu = await page.findByRole("menu", projectMenu);
+    await expect(canvas.getByText("Trails · park")).toBeVisible();
+    await expect(canvas.getByText("Trails · projects")).toBeVisible();
+    await expect(within(menu).getByText("D:/park/trails")).toBeVisible();
     await expect(within(menu).queryByText(projectMenu.name)).toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());

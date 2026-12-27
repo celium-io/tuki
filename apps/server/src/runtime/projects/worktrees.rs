@@ -696,16 +696,16 @@ pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
 
 // A checkout can already belong to an independent project or use an alias.
 // A .git file also occurs in submodules, so confirm against Git's linked rows.
-pub(in crate::runtime) async fn linked_branch(root: &str) -> Option<String> {
+pub(in crate::runtime) async fn checkout_branch(root: &str, registered: bool) -> Option<String> {
     let path = Path::new(root);
-    if !tokio::fs::metadata(path.join(".git")).await.ok()?.is_file() {
+    if !registered && !tokio::fs::metadata(path.join(".git")).await.ok()?.is_file() {
         return None;
     }
     let row = checkouts(path)
         .await
         .ok()?
         .into_iter()
-        .skip(1)
+        .skip(usize::from(!registered))
         .find(|r| r.current)?;
     Some(row.target.branch.unwrap_or_else(|| "Detached HEAD".into()))
 }
@@ -819,14 +819,17 @@ impl Hub {
     }
 
     pub(in crate::runtime) async fn refresh_branch(&self, root: &str) {
-        let previous = {
+        let (previous, registered) = {
             let d = self.data.lock().await;
-            if d.folder(root).is_none() {
+            let Some(folder) = d.folder(root) else {
                 return;
-            }
-            d.worktree_branches.get(root).cloned()
+            };
+            (
+                d.worktree_branches.get(root).cloned(),
+                folder.kind == tuki_protocol::ProjectFolderKind::Worktree,
+            )
         };
-        let Some(branch) = linked_branch(root).await else {
+        let Some(branch) = checkout_branch(root, registered).await else {
             return;
         };
         let mut d = self.data.lock().await;
@@ -844,18 +847,27 @@ impl Hub {
         source.validate(self).await?;
         let mut list = inventory(Path::new(root)).await?;
         let (_, resolved) = self.resolved_projects().await?;
+        // Git lists physical paths. A registered project may use a junction,
+        // a short name or a path containing "..". Keep its original identity.
+        let mut branches = HashMap::new();
+        for row in &list.checkouts {
+            if let Ok(dir) = tokio::fs::canonicalize(&row.target.path).await {
+                branches.insert(dir, row.target.branch.as_deref().unwrap_or("Detached HEAD"));
+            }
+        }
         {
             let mut d = self.data.lock().await;
             list.can_move_draft = can_move(d.source(source)?);
-            for row in &mut list.checkouts {
-                let path = &row.target.path;
-                let branch = row.target.branch.as_deref().unwrap_or("Detached HEAD");
-                if d.is_worktree(path)
-                    && d.worktree_branches.get(path).map(String::as_str) != Some(branch)
+            for (root, saved) in &mut d.worktree_branches {
+                if let Some(&branch) = resolved.get(root).and_then(|dir| branches.get(dir))
+                    && saved != branch
                 {
-                    d.worktree_branches.insert(path.clone(), branch.into());
+                    *saved = branch.into();
                     self.notify();
                 }
+            }
+            for row in &mut list.checkouts {
+                let path = &row.target.path;
                 row.managed = d.managed_worktrees.contains(path);
                 let dependency = d
                     .check_checkout_setup(path, &resolved)

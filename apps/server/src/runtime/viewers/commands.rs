@@ -139,7 +139,8 @@ impl Hub {
                         .workspace;
                     (root.clone(), data.is_worktree(root))
                 };
-                let status = if checkout || worktrees::linked_branch(&root).await.is_some() {
+                let status = if checkout || worktrees::checkout_branch(&root, false).await.is_some()
+                {
                     Some(tuki_protocol::RetainedCheckout {
                         dirty: worktrees::has_local_files(&root).await.ok(),
                     })

@@ -35,6 +35,7 @@ export function projectChoices({
 export function projectLabels(
   folders: ProjectFolder[] | undefined,
   titles: Record<string, string>,
+  mode: "name" | "distinct" = "distinct",
 ) {
   const byRoot = new Map(folders?.map((f) => [f.root, f]));
   const primary = new Map<string, string>();
@@ -42,6 +43,7 @@ export function projectLabels(
   for (const f of folders ?? []) {
     if (!f.primary || !f.id) continue;
     primary.set(f.id, f.root);
+    if (mode === "name") continue;
     const title = titles[f.root] ?? f.name;
     const roots = groups.get(title);
     if (roots) roots.push(f.root);

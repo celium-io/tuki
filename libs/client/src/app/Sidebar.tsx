@@ -438,7 +438,7 @@ export const Sidebar = memo(function Sidebar({
   const revision = useChats((s) => s.resourceRevision);
   const projects = useChats((s) => s.projects);
   const features = useEnabledFeatures();
-  const projectLabel = useProjectLabel();
+  const projectLabel = useProjectLabel("distinct");
   const icons = usePreferences((s) => s.projectIcons);
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);

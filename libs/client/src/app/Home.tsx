@@ -49,7 +49,7 @@ function NewPrompt() {
   const projects = useProjectChoices();
   const current = useChats((s) => s.threads[s.selected]?.workspace);
   const disconnected = useChats((s) => s.disconnected);
-  const label = useProjectLabel();
+  const label = useProjectLabel("distinct");
   const icon = useProjectIcon();
   const sendKey = useViewerPreferences((s) => s.sendKey);
   // A project can be closed on another device after it was chosen here.

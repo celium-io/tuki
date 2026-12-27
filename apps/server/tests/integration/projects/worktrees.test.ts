@@ -611,6 +611,32 @@ test("opening a checkout cannot take ownership from a removed project", async (t
   assert.ok(!restored.projects.includes(path));
 });
 
+test("the main checkout opened from a linked folder keeps its branch after restart", async (t) => {
+  const { root, git } = repository(t);
+  const linked = join(root, "..", "linked");
+  git("worktree", "add", "-q", "-b", "linked", linked);
+  const source = await open(linked);
+  const viewer = await connect(source.threadId, true);
+  const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "main");
+  await viewer.request({ type: "openWorktree", ...source, target });
+  const id = await t.waitFor(() => {
+    const opened = viewer.views.findLast(
+      (v) => v.selected && v.selected !== source.threadId,
+    )?.selected;
+    assert.ok(opened);
+    return opened;
+  });
+  assert.equal((await connect(id)).views[0].threads[id]?.worktreeBranch, "main");
+  await restartAfter(0);
+  const reopened = await connect(source.threadId, true);
+  await t.waitFor(() =>
+    assert.equal(
+      reopened.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+      "main",
+    ),
+  );
+});
+
 test("opening a checkout preserves an existing project, or joins its source without taking ownership", async (t) => {
   const { root, git } = repository(t);
   const source = await open(root);
@@ -654,6 +680,14 @@ test("opening a checkout preserves an existing project, or joins its source with
     threadId: source.threadId,
     action: { type: "selectThread" },
   });
+  git("-C", registered, "branch", "-m", "renamed");
+  await viewer.request({ type: "worktrees", ...source });
+  await t.waitFor(() =>
+    assert.equal(
+      viewer.views.findLast((v) => v.threads?.[attached])?.threads?.[attached]?.worktreeBranch,
+      "renamed",
+    ),
+  );
   const joined = await openTarget("foreign");
   await restartAfter(0);
   const reopened = await connect(source.threadId, true);
@@ -664,7 +698,7 @@ test("opening a checkout preserves an existing project, or joins its source with
   await t.waitFor(
     () => {
       for (const [id, branch] of [
-        [attached, "registered"],
+        [attached, "renamed"],
         [joined, "foreign"],
       ] as const) {
         assert.equal(

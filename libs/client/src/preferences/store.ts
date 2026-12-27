@@ -29,10 +29,11 @@ export function useProjectProvider() {
   return (root: string) => overrides[root] ?? overrides[primaryRoot(folders, root)] ?? provider;
 }
 
-export function useProjectLabel() {
+// The chat switcher already presents the full path below duplicate names.
+export function useProjectLabel(mode: "name" | "distinct" = "name") {
   const titles = usePreferences((s) => s.projectTitles);
   const folders = useChats((s) => s.projectFolders);
-  return useMemo(() => projectLabels(folders, titles), [folders, titles]);
+  return useMemo(() => projectLabels(folders, titles, mode), [folders, titles, mode]);
 }
 
 export function useProjectIcon() {

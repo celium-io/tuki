@@ -198,7 +198,7 @@ function CheckoutDialog({
                           onChange={(e) => setMode(e.target.value as WorktreeMode)}
                         >
                           <option value="child">New subthread</option>
-                          <option value="continue">New subthread with recent conversation</option>
+                          <option value="continue">Subthread with recent messages</option>
                           <option value="moveDraft" disabled={!list.canMoveDraft}>
                             Move this unsent draft
                           </option>
