@@ -342,7 +342,8 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
   const chat = useChats((s) => s.chats[selected]);
   const threads = useChats((s) => (screen === "threads" ? s.threads : undefined));
   const requests = useInbox(threads);
-  usePhoneBack(browser, screen === "forget" ? 2 : screen !== "chat" || finding ? 1 : 0);
+  const screenDepth = screen === "forget" ? 2 : screen === "chat" ? 0 : 1;
+  usePhoneBack(browser, screenDepth + (finding ? 1 : 0));
   const projects = useChats((s) => s.projects);
   const projectFolders = useChats((s) => s.projectFolders);
   const error = useChats((s) => s.error);
