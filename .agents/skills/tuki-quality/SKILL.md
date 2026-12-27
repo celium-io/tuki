@@ -27,6 +27,8 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
 
+For steering, wait for a running update at the viewer before asserting that an unsupported adapter has no control. A prompt log alone can pass before negotiation finishes. Send idle and the steering reply together in both orders. Verify the adapter saw exactly one prompt and that only an injection confirmed before idle survives restart.
+
 ## 2. Run the gates
 
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).

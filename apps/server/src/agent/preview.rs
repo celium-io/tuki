@@ -1,5 +1,6 @@
 //! ACP v2 preview. A prompt acknowledgement does not end foreground work.
 mod account;
+mod directions;
 use account::account;
 mod management;
 use super::submission::{self, Receipt};
@@ -210,6 +211,7 @@ async fn forward(
 }
 
 struct Connection {
+    incoming: mpsc::UnboundedSender<Incoming>,
     peer: ConnectionTo<Agent>,
     scope: super::RequestScope,
     relay: super::McpRelay,
@@ -424,6 +426,7 @@ enum Incoming {
     Update(Box<v::UpdateSessionNotification>),
     Usage(Box<Event>),
     RewindResponse,
+    Direction(String, Result<super::steering::Outcome, Error>),
 }
 
 fn rewind_error() -> Error {
@@ -441,6 +444,7 @@ pub(super) async fn run(
     events: mpsc::Sender<Event>,
 ) -> Result<Option<(Launch, mpsc::Receiver<Command>, mpsc::Receiver<String>)>, Error> {
     let (tx, rx) = mpsc::unbounded_channel();
+    let incoming = tx.clone();
     let approvals = events.clone();
     let relay_endpoint = super::McpRelay::default();
     let bridge = relay_endpoint.clone();
@@ -581,6 +585,7 @@ pub(super) async fn run(
                     drive(
                         Connection {
                             peer: cx,
+                            incoming,
                             scope,
                             relay: relay_endpoint,
                         },
@@ -681,6 +686,7 @@ async fn drive(
             .await
             .map_err(Error::into_internal_error);
     }
+    let steering = super::steering::supported_v2(&agent);
     let agent = agent.capabilities;
     let providers = agent.providers.is_some();
     let caps = agent.session.ok_or_else(Error::invalid_params)?;
@@ -864,7 +870,9 @@ async fn drive(
             while let Some(n) = rx.recv().await {
                 let n = match n {
                     Incoming::Update(n) => *n,
-                    Incoming::RewindResponse => return Err(rewind_error()),
+                    Incoming::RewindResponse | Incoming::Direction(..) => {
+                        return Err(rewind_error());
+                    }
                     Incoming::Usage(e) => {
                         events.send(*e).await.map_err(Error::into_internal_error)?;
                         continue;
@@ -913,6 +921,7 @@ async fn drive(
     emit(commands(available, &mut skills, enabled)).await?;
     let mut cancelled: Option<oneshot::Receiver<()>> = None;
     let mut active = false;
+    let mut directions = directions::Directions::default();
     let mut retry_deadline = None;
     let mut rewind = None;
     let mut rewind_request = None;
@@ -931,6 +940,7 @@ async fn drive(
     };
     loop {
         let waiting = receipt.is_some();
+        directions.offer().await?;
         tokio::select! {
             biased;
             _ = tokio::time::sleep_until(stop_deadline), if stopping => {
@@ -958,11 +968,17 @@ async fn drive(
                 submission::acknowledge(result, submission.as_ref()).await?;
                 // An agent may replay only the receipt for a duplicate. Do not
                 // release queued work until it also reports foreground idle.
-                if !active && submission.is_some_and(|s| s.retry.is_some()) {
+                if !active && submission.as_ref().is_some_and(|s| s.retry.is_some()) {
                     retry_deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(5));
+                }
+                // The receipt may precede or follow running. Never grant steering
+                // for agent-initiated work, replay, or an unresolved retry.
+                if steering && cancelled.is_some() && let Some(s) = submission.filter(|s| s.retry.is_none()) {
+                    directions.owner = Some(s);
                 }
             }
             stopped = async { cancelled.as_mut().expect("live signal").await }, if cancelled.is_some() => {
+                directions = Default::default();
                 cancelled = None;
                 if stopped.is_ok() {
                     if let Some((_, Some(s))) = receipt.take() {
@@ -975,6 +991,10 @@ async fn drive(
             Some(incoming) = deferred.next(&mut rx, waiting) => {
                 let n = match incoming {
                     Incoming::Update(n) => *n,
+                    Incoming::Direction(key, result) => {
+                        directions.confirm(key, result).await?;
+                        continue;
+                    }
                     Incoming::RewindResponse => {
                         if rewind.is_some() {
                             return Err(rewind_error());
@@ -1009,6 +1029,7 @@ async fn drive(
                     }
                     v::SessionUpdate::StateUpdate(state) if root => {
                         retry_deadline = None;
+                        directions.state(&state);
                         if !active && !stopping && cancelled.is_none() && !matches!(state, v::StateUpdate::Idle(_)) {
                             let (stop, signal) = oneshot::channel();
                             cancelled = Some(signal);
@@ -1057,6 +1078,9 @@ async fn drive(
                     }
                     _ => forward(n, &id, &events, &mut work, true).await?,
                 }
+            }
+            input = directions.next(), if directions.waiting() => {
+                directions.send(&cx, &id, input)?;
             }
             // Drive the request alongside notifications. Only the ordered
             // response above can release work after the history change.
@@ -1110,6 +1134,7 @@ async fn drive(
                     }
                     let request = v::PromptRequest::new(id.clone(), prompt);
                     let request = submission::prepare(request, submission.as_ref()).await?;
+                    directions = Default::default();
                     cancelled = Some(signal);
                     receipt = Some((Box::pin(cx.scoped_request(request, Some(&id.0))), submission));
                 }

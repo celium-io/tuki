@@ -1,4 +1,4 @@
-//! The v1 extension is safe only when an idle agent leaves the input unconsumed.
+//! The steering extension is safe only when an idle agent leaves the input unconsumed.
 //! A second v2 prompt may start a new turn, even after a local liveness check.
 use super::{
     Connection, Duration, acp, oneshot,
@@ -6,7 +6,7 @@ use super::{
     timeout,
 };
 use agent_client_protocol::{
-    Error, JsonRpcRequest, JsonRpcResponse, RequestCancellationHandle, v1::PreparedRequest,
+    Error, JsonRpcRequest, JsonRpcResponse, RequestCancellationHandle, v1::PreparedRequest, v2,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -48,7 +48,7 @@ pub(super) fn supported(init: &acp::InitializeResponse) -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
 #[request(method = "_session/steering", response = Outcome)]
 #[serde(rename_all = "camelCase")]
-struct Steer {
+pub(super) struct Steer {
     session_id: acp::SessionId,
     prompt: Vec<acp::ContentBlock>,
     #[serde(rename = "_meta")]
@@ -56,11 +56,11 @@ struct Steer {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
-struct Outcome {
-    outcome: String,
+pub(super) struct Outcome {
+    pub(super) outcome: String,
 }
 
-struct CancelPending(RequestCancellationHandle);
+pub(super) struct CancelPending(pub(super) RequestCancellationHandle);
 
 impl Drop for CancelPending {
     fn drop(&mut self) {
@@ -88,6 +88,25 @@ pub(super) async fn ordered<T: Send + 'static>(
     Ok((result, release))
 }
 
+pub(super) fn supported_v2(init: &v2::schema::InitializeResponse) -> bool {
+    init.info.name == "@agentclientprotocol/codex-acp"
+        && init
+            .meta
+            .as_ref()
+            .is_some_and(|m| m.get("steering").is_some_and(|s| s["supported"] == true))
+        && semver::Version::parse(&init.info.version).is_ok_and(|version| {
+            version.pre.is_empty() && version >= semver::Version::new(2, 18, 0)
+        })
+}
+
+pub(super) fn request(id: acp::SessionId, text: String) -> Steer {
+    Steer {
+        session_id: id,
+        prompt: vec![acp::ContentBlock::Text(acp::TextContent::new(text))],
+        meta: json!({"steering":{"idleBehavior":"promptRequired"}}),
+    }
+}
+
 pub(super) async fn serve(cx: &Connection, id: &acp::SessionId, submission: Option<&Submission>) {
     if let Some(submission) = submission {
         let mut turn = uuid::Uuid::new_v4().to_string();
@@ -104,13 +123,7 @@ pub(super) async fn serve(cx: &Connection, id: &acp::SessionId, submission: Opti
             if input.reply.is_closed() {
                 continue;
             }
-            let request = Steer {
-                session_id: id.clone(),
-                prompt: vec![acp::ContentBlock::Text(acp::TextContent::new(
-                    input.text.clone(),
-                ))],
-                meta: json!({"steering":{"idleBehavior":"promptRequired"}}),
-            };
+            let request = request(id.clone(), input.text.clone());
             // Keep the parent prompt's elicitation scope active during this call.
             let reply = ordered(cx.peer.prepare_request(request));
             match timeout(Duration::from_secs(10), reply).await {
