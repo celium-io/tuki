@@ -25,7 +25,7 @@ Tuki runs coding agents on your computer. Review changes beside the chat, then p
 
 ## Install
 
-Follow the [quickstart](https://docs.tuki.run/quickstart#run-from-source) or [build from source](#build-from-source) below. There are no public downloads yet. To host Tuki on a machine without a display, [run the CLI and pair a browser or phone](https://docs.tuki.run/guides/headless).
+Check [GitHub Releases](https://github.com/yuvalb/tuki/releases) for the latest nightly. [Verify and install a preview](https://docs.tuki.run/nightly) or [build from source](#build-from-source). To host Tuki on a machine without a display, [run the CLI and pair a browser or phone](https://docs.tuki.run/guides/headless).
 
 Tuki opens your first chat in **No Project**. [Choose an agent](https://docs.tuki.run/agents/setup) and [start a conversation](https://docs.tuki.run/quickstart#your-first-chat). Choose **Open project** when you want to work in a folder you trust.
 

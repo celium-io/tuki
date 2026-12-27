@@ -101,7 +101,7 @@ export function release(version: string, cli = false) {
       }
     }
   }
-  return { server, program };
+  return { server, program, target: host.rust };
 }
 
 // electron-builder's regular resource filters skip nested node_modules. Copy

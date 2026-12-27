@@ -1,5 +1,6 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempDisposableSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -22,5 +23,20 @@ test("the extracted CLI works without Electron", { timeout: 120000 }, async () =
       cwd: dir.path,
     });
   else execFileSync("unzip", ["-q", archive], { cwd: dir.path });
+  assert.match(readFileSync(join(dir.path, "LICENSE"), "utf8"), /Apache License/);
+  assert.match(readFileSync(join(dir.path, "runtime/LICENSE"), "utf8"), /Node.js/);
+  assert.match(
+    readFileSync(join(dir.path, "runtime/node_modules/npm/LICENSE"), "utf8"),
+    /Artistic License/,
+  );
+  const notices = readFileSync(join(dir.path, "runtime/THIRD-PARTY-NOTICES.txt"), "utf8");
+  for (const required of [
+    "crates.io/api/v1/crates/option-ext/",
+    "@fontsource-variable/inter",
+    "react ",
+    "tokio ",
+  ])
+    assert.ok(notices.includes(required), required);
+  assert.doesNotMatch(notices, /FFmpeg-source/);
   await exercise(join(dir.path, exe));
 });
