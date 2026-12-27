@@ -1,6 +1,84 @@
 import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { openThreadActions } from "../fixtures/desktop.ts";
+
+test("a pending task survives archival and blocks deletion from another window", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Prepare notes");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Prepare notes", { exact: true })).toBeVisible();
+  const board = web.getByRole("region", { name: "Project activity" });
+  const activity = web.getByRole("button", { name: /Project activity in / }).first();
+  await activity.click();
+  await board.getByRole("button", { name: "Task", exact: true }).click();
+  await web.getByLabel("Task title").fill("Review notes");
+  await web.getByRole("button", { name: "Create task" }).click();
+  const card = board.getByRole("button", { name: /Review notes/ });
+  await expect(card).toContainText("Pending");
+  await board.getByRole("button", { name: "Task", exact: true }).click();
+  await web.getByLabel("Task title").fill("Collect sources");
+  await web.getByRole("button", { name: "Create task" }).click();
+  const prerequisite = board.getByRole("button", { name: /^Collect sources/ });
+  await prerequisite.click();
+  const button = (name: string) => web.getByRole("button", { name, exact: true });
+  await button("Completed").click();
+  await button("Close task").click();
+  await expect(prerequisite).toContainText("Completed");
+  await card.click();
+  const detail = web.getByRole("dialog", { name: "Review notes" });
+  await button("Edit blockers").click();
+  await detail.getByRole("button", { name: /Add blocker for Review notes/ }).click();
+  await detail.getByLabel("Blocked by").selectOption({ index: 1 });
+  await button("Add").click();
+  await expect(
+    detail.getByRole("button", { name: /Remove blocker Collect sources/ }),
+  ).toBeVisible();
+  await button("Close dependencies").click();
+  const edits = detail.getByRole("button", {
+    name: /^(Start|Rename|Delete|Edit blockers|Completed)$/,
+  });
+  await expect(edits).toHaveCount(5);
+  await openThreadActions(desktop, "Prepare notes");
+  await desktop.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(desktop.getByRole("dialog")).toContainText("1 unfinished");
+  await desktop.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "Restore thread" })).toBeVisible();
+  await expect(edits).toHaveCount(0);
+  await detail.getByRole("button", { name: "Close task" }).click();
+  await expect(board.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
+  await expect(card).toContainText("Pending");
+  let readings = 0;
+  web.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      if (typeof payload === "string" && payload.includes('"hostResources"')) readings++;
+    });
+  });
+  await web.reload();
+  await activity.click();
+  await expect(card).toContainText("Pending");
+  await expect(prerequisite).toHaveCount(0);
+  await expect(card).toHaveAttribute("data-blocked", "false");
+  await expect(card).toContainText("Depends on Collect sources");
+  expect(readings).toBe(0);
+  await board.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect.poll(() => readings).toBeGreaterThan(0);
+  await expect(prerequisite).toContainText("Completed");
+  await card.click();
+  await expect(edits).toHaveCount(5);
+  await detail.getByRole("button", { name: "Close task" }).click();
+  await openThreadActions(desktop, "Prepare notes");
+  await desktop.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = desktop.getByRole("dialog");
+  await expect(dialog).toContainText("1 unfinished");
+  await expect(dialog.getByRole("button", { name: "Delete" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toContainText("Pending");
+});
 
 test("the browser releases a single agent follow-up from the desktop", async ({
   workspace,

@@ -316,9 +316,9 @@ export const chatActions = perHost((host: Host) => {
     });
   }
 
-  const setArchived = (id: string, archived: boolean) =>
+  const setArchived = (id: string | Thread, archived: boolean) =>
     action(id, { type: "setArchived", archived });
-  const deleteThread = (id: string) => action(id, { type: "deleteThread" });
+  const deleteThread = (id: Thread) => action(id, { type: "deleteThread" });
   const returnToParent = (id: string, childId: string) =>
     action(id, { type: "returnToParent", childId });
   function messageLinks(id: string, text: string, offsets: number[] = []) {

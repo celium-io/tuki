@@ -181,7 +181,14 @@ const ThreadItem = memo(function ThreadItem({
                 ))}
               </>
             )}
-            <Menu.Item disabled={working} onSelect={() => void setArchived(t.id, !t.archived)}>
+            <Menu.Item
+              disabled={working}
+              onSelect={() => {
+                if (t.archived || !host.platform.capabilities.manageHost)
+                  void setArchived(t.id, !t.archived);
+                else onEdit({ type: "archive", thread: t });
+              }}
+            >
               {t.archived ? <ArchiveRestore /> : <Archive />}
               {t.archived ? "Restore" : "Archive"}
             </Menu.Item>
@@ -327,7 +334,8 @@ export const Sidebar = memo(function Sidebar({
           const closed = folded.includes(key);
           const active =
             items.find((t) => t.id === selectedThread && !t.archived) ??
-            items.find((t) => !t.archived);
+            items.find((t) => !t.archived) ??
+            items[0];
           return (
             <section key={key}>
               <div className="project">

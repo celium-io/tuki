@@ -116,7 +116,7 @@ function Arrows({ items }: { items: ProjectTask[] }) {
 
 export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: () => void }) {
   const host = useHost();
-  const { revealThread, subthread } = useChatActions();
+  const { revealThread, subthread, setArchived } = useChatActions();
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
   const label = useProjectLabel();
@@ -138,7 +138,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [owner, setOwner] = useState(threadId);
   const [title, setTitle] = useState("");
   const [now, setNow] = useState(Date.now);
-  const samples = useReadings(threadId, root, !!offline);
+  const samples = useReadings(threadId, root, !!offline || !!threads[threadId]?.archived);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
@@ -159,6 +159,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     () => projectTasks(graph?.tasks ?? [], trace),
     [graph, trace],
   );
+  const blockerTitle = (id: string) =>
+    byId.get(id)?.title ?? graph?.archivedBlockers?.[id]?.title ?? "Unavailable task";
   const runs = new Map<string, number>();
   for (const item of tasks) {
     if (item.parentId !== item.childId) runs.set(item.childId, (runs.get(item.childId) ?? 0) + 1);
@@ -201,6 +203,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         .sort((a, b) => b.updated - a.updated);
   const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
   const task = byId.get(selected);
+  const archived = task && threads[task.parentId]?.archived;
   const ownerThread = task && threads[task.childId];
   const stale = (mode === "delete" || mode === "rename") && revision !== graph?.revision;
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
@@ -293,6 +296,15 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   <MessageSquare />
                   <strong dir="auto">{name(id)}</strong>
                 </button>
+                {threads[id]?.archived && (
+                  <button
+                    disabled={disabled}
+                    className="text-action"
+                    onClick={() => void setArchived(id, false)}
+                  >
+                    Restore
+                  </button>
+                )}
                 {prs(id).map((l) => (
                   <button
                     className="pa-pr"
@@ -321,7 +333,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                 {list.map((t) => {
                   const time = elapsed(t, now);
                   const waited = waitedFor(t);
-                  const blocked = pendingBlockers(t, byId);
+                  const blocked = pendingBlockers(t, byId, graph?.archivedBlockers);
                   const state = taskState(t);
                   const Icon =
                     t.status === "completed"
@@ -329,9 +341,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       : blocked || t.status === "waiting"
                         ? PauseCircle
                         : CircleDashed;
-                  const links = t.blockers
-                    .map((b) => byId.get(b)?.title ?? "Unavailable task")
-                    .join(", ");
+                  const links = t.blockers.map(blockerTitle).join(", ");
                   return (
                     <button
                       key={t.taskId}
@@ -501,35 +511,48 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       The turn ended without a final task update. Check the result in the thread.
                     </p>
                   )}
-                  {(task.source === "manual" || task.source === "agent") && (
-                    <div className="pa-controls">
-                      {stages
-                        .filter(
-                          (s) =>
-                            task.source === "manual" ||
-                            s.value === "completed" ||
-                            s.value === "cancelled",
-                        )
-                        .map((s) => (
-                          <button
-                            className="soft-btn"
-                            key={s.value}
-                            aria-pressed={task.stage === s.value}
-                            disabled={disabled || s.value === task.stage}
-                            onClick={() =>
-                              void edit(task.childId, {
-                                action: "update",
-                                taskId: task.taskId,
-                                status: s.value,
-                              })
-                            }
-                          >
-                            {s.label}
-                          </button>
-                        ))}
-                    </div>
+                  {archived ? (
+                    <button
+                      className="soft-btn"
+                      disabled={disabled}
+                      onClick={() => void setArchived(task.parentId, false)}
+                    >
+                      Restore thread
+                    </button>
+                  ) : (
+                    (task.source === "manual" ||
+                      task.source === "agent" ||
+                      (task.source === "plan" && !threads[task.childId]?.busy)) && (
+                      <div className="pa-controls">
+                        {stages
+                          .filter(
+                            (s) =>
+                              task.source === "manual" ||
+                              s.value === "completed" ||
+                              s.value === "cancelled",
+                          )
+                          .map((s) => (
+                            <button
+                              className="soft-btn"
+                              key={s.value}
+                              aria-pressed={task.stage === s.value}
+                              disabled={disabled || s.value === task.stage}
+                              onClick={() =>
+                                void edit(task.childId, {
+                                  action: "update",
+                                  taskId: task.taskId,
+                                  status: s.value,
+                                })
+                              }
+                            >
+                              {s.label}
+                            </button>
+                          ))}
+                      </div>
+                    )
                   )}
-                  {task.source === "manual" &&
+                  {!archived &&
+                    task.source === "manual" &&
                     (mode === "delete" || mode === "rename" ? (
                       <form
                         onSubmit={async (e) => {
@@ -618,7 +641,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     ))}
                   {task.blockers.map((b) => (
                     <button key={b} disabled={!byId.has(b)} onClick={() => select(b)}>
-                      Depends on {byId.get(b)?.title ?? "Unavailable task"}
+                      Depends on {blockerTitle(b)}
                     </button>
                   ))}
                   {tasks
@@ -628,7 +651,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                         Prerequisite for {name(t.parentId)} · {t.title}
                       </button>
                     ))}
-                  {task.source !== "turn" &&
+                  {!archived &&
+                    task.source !== "turn" &&
                     (mode === "links" ? (
                       <DependencyGraph
                         key={task.taskId}
