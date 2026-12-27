@@ -110,7 +110,14 @@ export const MessageReview = meta.story({
     const dialog = within(await within(document.body).findByRole("dialog"));
     await expect(dialog.getByText(review.message)).toBeVisible();
     await expect(dialog.getByText(review.attachments[0]!)).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "Send once" }));
+    const send = dialog.getByRole("button", { name: "Send once" });
+    linked.chats.setState({ disconnected: true });
+    await waitFor(() => expect(send).toBeDisabled());
+    await expect(dialog.getByRole("button", { name: "Decline" })).toBeDisabled();
+    await expect(linkedRequest).not.toHaveBeenCalled();
+    linked.chats.setState({ disconnected: false });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
     await expect(linkedRequest).toHaveBeenCalledExactlyOnceWith({
       type: "answerAgentMessage",
       threadId: thread.id,

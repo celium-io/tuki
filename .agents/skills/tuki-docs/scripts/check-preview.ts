@@ -414,6 +414,7 @@ const illustratedSections: Record<string, string[]> = {
     "try-experimental-features-in-lab",
     "agent-access-and-speech",
   ],
+  "guides/project-actions": ["manage-builds-and-tests"],
   "guides/workflows": ["run-two-reviews-in-parallel", "build-your-own-steps"],
   "guides/phone": [
     "pair-your-phone",

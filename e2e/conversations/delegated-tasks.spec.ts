@@ -6,6 +6,13 @@ test("the browser releases a single agent follow-up from the desktop", async ({
   workspace,
   page: web,
 }) => {
+  let offline = false;
+  let drop = () => {};
+  await web.routeWebSocket("**/client", (socket) => {
+    if (offline) return void socket.close();
+    socket.connectToServer();
+    drop = () => void socket.close();
+  });
   const desktop = await workspace.open(peer);
   const input = desktop.getByRole("textbox", { name: "Message", exact: true });
   async function send(text: string) {
@@ -59,7 +66,16 @@ test("the browser releases a single agent follow-up from the desktop", async ({
   const preview = web.getByRole("status", { name: "Recent threads", includeHidden: true });
   await expect(preview).toBeEmpty();
   await web.keyboard.up("Control");
-  await dialog.getByRole("button", { name: "Send once" }).click();
+  const approve = dialog.getByRole("button", { name: "Send once" });
+  offline = true;
+  drop();
+  await expect(approve).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Decline" })).toBeDisabled();
+  await expect(dialog).toContainText("Wait for reconnection");
+  offline = false;
+  await expect(approve).toBeEnabled();
+  await expect(desktop.getByRole("button", review)).toBeVisible();
+  await approve.click();
   await expect(desktop.getByRole("button", review)).toHaveCount(0);
   await expect(web.getByRole("button", review)).toHaveCount(0);
   await tasks

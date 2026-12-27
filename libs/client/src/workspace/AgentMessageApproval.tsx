@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState } from "react";
 import type { AgentMessageRequest } from "@tuki/protocol";
+import { useReply } from "../chat/useReply";
 import { useHost } from "../host/host";
 import "./agent-message.css";
 
@@ -12,22 +13,21 @@ export function AgentMessageApproval({
   request: AgentMessageRequest;
 }) {
   const host = useHost();
-  const [busy, setBusy] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState("");
-  async function answer(approve: boolean) {
-    setBusy(true);
-    setError("");
-    try {
+  const { send, disabled, notice } = useReply((cause) => setError(String(cause)));
+  function answer(approve: boolean) {
+    if (answered) return;
+    void send(async () => {
+      setError("");
       await host.platform.remote.request({
         type: "answerAgentMessage",
         threadId,
         requestId: request.requestId,
         approve,
       });
-    } catch (e) {
-      setError(String(e));
-      setBusy(false);
-    }
+      setAnswered(true);
+    });
   }
   return (
     <div className="error-strip">
@@ -67,12 +67,20 @@ export function AgentMessageApproval({
                 </details>
               )}
             </div>
-            {error && <div role="alert">{error}</div>}
+            {notice ? <div role="status">{notice}</div> : error && <div role="alert">{error}</div>}
             <div className="message-review-actions">
-              <button className="soft-btn" disabled={busy} onClick={() => void answer(false)}>
+              <button
+                className="soft-btn"
+                disabled={disabled || answered}
+                onClick={() => answer(false)}
+              >
                 Decline
               </button>
-              <button className="primary-btn" disabled={busy} onClick={() => void answer(true)}>
+              <button
+                className="primary-btn"
+                disabled={disabled || answered}
+                onClick={() => answer(true)}
+              >
                 Send once
               </button>
             </div>

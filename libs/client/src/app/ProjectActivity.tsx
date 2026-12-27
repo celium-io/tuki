@@ -22,6 +22,7 @@ import { useHost } from "../host/host";
 import { useProjectLabel } from "../preferences/store";
 import { TaskDependencies, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
+import { ManagedJobs } from "../projects/ManagedJobs";
 import "./project-activity.css";
 
 type Scope = { threadId: string; root: string };
@@ -373,6 +374,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           Links never start or pause work.
         </small>
       )}
+      <ManagedJobs />
       <ProjectResourcesPanel samples={samples} />
       <Dialog.Root
         open={creating || !!task}

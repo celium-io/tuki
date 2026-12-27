@@ -1,7 +1,49 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
-import { formAnswer, parseSchema } from "./questionForm.ts";
+import { formAnswer, parseSchema, questionProgress } from "./questionForm.ts";
+
+test("a custom answer or a note belongs to its choice, other optional fields stay separate", () => {
+  const schema = {
+    properties: {
+      question_0: { type: "string", oneOf: [{ const: "a", title: "A" }] },
+      question_0_custom: { type: "string" },
+      question_1: { type: "array", items: { enum: ["b"] } },
+      question_1_custom: { type: "string" },
+      detail_custom: { type: "string" },
+    },
+  };
+  const data = new FormData();
+  data.set("question_0_custom", "A note");
+  data.set("question_1_custom", "  ");
+  assert.deepEqual(questionProgress(schema, data), {
+    total: 3,
+    remaining: ["question_1", "detail_custom"],
+  });
+  assert.deepEqual(formAnswer(schema, data), { content: '{"question_0_custom":"A note"}' });
+  data.set("question_0", "a");
+  data.set("question_1", "b");
+  assert.deepEqual(questionProgress(schema, data), { total: 3, remaining: ["detail_custom"] });
+});
+
+test("an independent choice with a custom suffix still needs explicit review", () => {
+  const data = new FormData();
+  data.set("question_0", "Spring");
+  for (const options of [
+    { enum: ["Hill"] },
+    { oneOf: [{ const: "Hill", title: "Hill" }] },
+    { anyOf: [{ const: "Hill", title: "Hill" }] },
+  ]) {
+    const properties = {
+      question_0: { type: "string", enum: ["Spring"] },
+      question_0_custom: { type: "string", ...options },
+    };
+    assert.deepEqual(questionProgress({ properties }, data), {
+      total: 2,
+      remaining: ["question_0_custom"],
+    });
+  }
+});
 
 function formError(...args: Parameters<typeof formAnswer>) {
   const answer = formAnswer(...args);
