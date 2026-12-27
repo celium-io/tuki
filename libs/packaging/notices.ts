@@ -70,16 +70,21 @@ export function writeNotices(folder: string, target: string, desktop: boolean) {
     if (seen.has(item.path)) return;
     seen.add(item.path);
     const { name, version, license } = JSON.parse(text(join(item.path, "package.json")));
-    // Windows speech libraries have separate notices in the speech folder.
-    if (
-      !name.startsWith("@tuki/") &&
-      !["sherpa-onnx-node", "@fugood/node-whisper-win32-x64-vulkan"].includes(name)
-    ) {
-      add(name, version, item.path, license);
-    }
-    if (name === "sherpa-onnx-node") return;
-    for (const dep of Object.values({ ...item.dependencies, ...item.optionalDependencies }))
+    if (!name.startsWith("@tuki/")) add(name, version, item.path, license);
+    for (const [dependency, dep] of Object.entries({
+      ...item.dependencies,
+      ...item.optionalDependencies,
+    })) {
+      // pnpm lists Windows speech packages even when it skipped installation.
+      // The Windows packager copies these trees with their own notices.
+      if (
+        name === "@tuki/desktop" &&
+        (dependency === "sherpa-onnx-node" ||
+          dependency === "@fugood/node-whisper-win32-x64-vulkan")
+      )
+        continue;
       visit(dep);
+    }
   }
   const projects: Module[] = JSON.parse(
     run("pnpm", [

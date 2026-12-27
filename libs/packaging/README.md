@@ -25,6 +25,7 @@ Run these from the repository root. The library has no tasks of its own.
 - Call it from an app's own directory, as Moon does. It finds the repository two levels above the working directory.
 - `release()` fails if a binary contains the repository or home directory path. On Windows it also fails if the binary needs the Visual C++ Redistributable. Fix the build flags and keep both checks.
 - [Dependency notices](notices.ts) follow the production pnpm and Cargo graphs. Some archives omit upstream license files. Review their exact terms before adding an exception. Check `runtime/THIRD-PARTY-NOTICES.txt` in the extracted CLI and desktop resources, including the versioned MPL source link. Run both package tests after a dependency update.
+- pnpm can list a Windows speech dependency on Linux even when its package folder is absent. Reading its manifest once broke packaging. Exclude the desktop’s two separately packaged speech trees before opening their manifests. Keep other missing manifests fatal. The desktop package test checks the versioned Windows notices and the absence of the speech folder on other platforms.
 - Add a step here only when both downloads need it. Keep installer and archive details in the owning app.
 
 ## Related docs

@@ -197,9 +197,9 @@ const address = registry.address();
 assert.ok(address && typeof address !== "string");
 env.npm_config_registry = "http://127.0.0.1:" + address.port + "/";
 
+const speech = join(resources, "speech");
 if (process.platform === "win32") {
   // The speech process loads this native module from outside the app archive.
-  const speech = join(resources, "speech");
   const { version, OfflineRecognizer } = createRequire(join(speech, "engine.js"))(
     "sherpa-onnx-node",
   );
@@ -211,12 +211,13 @@ if (process.platform === "win32") {
     createRequire(join(speech, "engine.js"))(whisper + "/package.json").version,
     desktop.optionalDependencies[whisper],
   );
-  for (const file of [
-    "NOTICES.txt",
-    "onnxruntime-notices.txt",
-    join("node_modules", whisper, "index.node"),
-  ])
-    assert.ok(existsSync(join(speech, file)), file);
+  const speechNotices = readFileSync(join(speech, "NOTICES.txt"), "utf8");
+  assert.ok(speechNotices.includes("sherpa-onnx " + version));
+  assert.ok(speechNotices.includes("whisper.node " + desktop.optionalDependencies[whisper]));
+  assert.ok(readFileSync(join(speech, "onnxruntime-notices.txt"), "utf8").trim());
+  assert.ok(existsSync(join(speech, "node_modules", whisper, "index.node")));
+} else {
+  assert.equal(existsSync(speech), false, "Speech binaries ship only on Windows");
 }
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
