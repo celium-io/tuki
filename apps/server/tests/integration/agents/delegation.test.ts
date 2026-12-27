@@ -165,7 +165,22 @@ test("archive keeps a waiting delegation visible without granting tools", async 
   await worker.ready();
 });
 
-async function parent(t: TestContext, project?: string) {
+test("archiving an ancestor leaves a subthread waiting on its delegation active", async (t) => {
+  const ancestor = await savedParent(t);
+  const owner = await parent(t, undefined, ancestor.threadId);
+  const child = await launch(t, owner);
+  const worker = await pending(t, child.threadId);
+  await ancestor.act({ type: "setArchived", archived: true });
+  const { threads } = await snapshot(owner.threadId);
+  assert.ok(threads[ancestor.threadId]?.archived);
+  const summary = threads[owner.threadId];
+  assert.ok(summary && !summary.archived);
+  await worker.accept();
+  await worker.ready();
+  await waitForResult(t, owner, child.taskId);
+});
+
+async function parent(t: TestContext, project?: string, parentId: string | null = null) {
   const client = await connect();
   const { root } = await client.request({ type: "projects" });
   await client.request({
@@ -173,7 +188,7 @@ async function parent(t: TestContext, project?: string) {
     root: project ?? root,
     provider: "claude",
     draft: "",
-    parentId: null,
+    parentId,
   });
   const ready = () =>
     client.views.find((v) => v.selected !== client.views[0].selected && v.chat?.workspaceTools);
@@ -199,6 +214,28 @@ const wakes = async (id: string) =>
       return entry;
     });
 
+async function waitForResult(t: TestContext, p: ReturnType<typeof thread>, taskId: string) {
+  await t.waitFor(
+    () =>
+      assert.ok(
+        p.client.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) =>
+              e.threadId === p.threadId &&
+              e.type === "agent" &&
+              e.text.includes("Received: Tuki delegation") &&
+              e.text.includes(taskId),
+          ),
+        ),
+      ),
+    { timeout: 5000 },
+  );
+  const deliveries = await wakes(p.threadId);
+  assert.equal(deliveries.length, 1);
+  assert.ok(deliveries[0]?.text.includes(taskId));
+  return deliveries;
+}
+
 test("a completed child wakes its idle parent once without using the viewer's draft", async (t) => {
   const p = await parent(t);
   const child = await p.call(t, "delegate_task", {
@@ -209,24 +246,7 @@ test("a completed child wakes its idle parent once without using the viewer's dr
   const worker = await pending(t, child.threadId);
   await p.act({ type: "setDraft", draft: "unfinished" });
   await worker.accept();
-  await t.waitFor(
-    () =>
-      assert.ok(
-        p.client.views.some((v) =>
-          v.entries?.changed.some(
-            ([, e]) =>
-              e.threadId === p.threadId &&
-              e.type === "agent" &&
-              e.text.includes("Received: Tuki delegation") &&
-              e.text.includes(child.taskId),
-          ),
-        ),
-      ),
-    { timeout: 5000 },
-  );
-  const deliveries = await wakes(p.threadId);
-  assert.equal(deliveries.length, 1);
-  assert.ok(deliveries[0]?.text.includes(child.taskId));
+  const deliveries = await waitForResult(t, p, child.taskId);
   assert.equal((await snapshot(p.threadId)).threads[p.threadId]?.draft, "unfinished");
   await restartAfter(0);
   assert.deepEqual(await wakes(p.threadId), deliveries);

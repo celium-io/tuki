@@ -190,6 +190,16 @@ impl Default for Jobs {
 }
 
 impl Jobs {
+    pub(super) fn thread_ids(&self) -> std::collections::HashSet<String> {
+        self.state
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .filter_map(|entry| entry.job.thread_id.clone())
+            .collect()
+    }
+
     fn publish(&self, state: &mut State) {
         state.revision += 1;
         self.changed.send_modify(|seq| *seq += 1);

@@ -34,6 +34,7 @@ const shards = [
   ...clients,
 ];
 
+export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
 export const promptRewind = "apps/server/tests/integration/conversations/prompt-rewind.test.ts";
 
@@ -120,6 +121,7 @@ const inputs = new Map<string, string[]>([
   ["apps/web/host.ts", ["web-host"]],
   ["apps/web/host.test.ts", ["web-host"]],
   ["apps/server/tests/integration/conversations/prompt-harness.ts", ["prompt"]],
+  [threadActions, ["delegation"]],
   [promptRecovery, ["prompt"]],
   [promptRewind, ["prompt"]],
   ...clients.flat().map((name): [string, string[]] => [integrationSuites[name]!, [name]]),

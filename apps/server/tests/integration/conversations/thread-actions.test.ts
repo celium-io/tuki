@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempDisposableSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ThreadAction, WorkspaceCommand } from "@tuki/protocol";
 import {
   useServer,
@@ -12,6 +15,220 @@ import {
 } from "@tuki/testing/workspace-rpc";
 
 useServer();
+
+test("a ready subthread with a background job stays active when its parent moves", async (t) => {
+  const data = mkdtempDisposableSync(join(tmpdir(), "tuki-running-child-"));
+  t.after(async () => {
+    await restartAfter(0);
+    data.remove();
+  });
+  const log = join(data.path, "trace");
+  await restartAfter(0, { dataDir: data.path, codexScript: "own-suggestions.ts", codexFlag: log });
+  const { root } = await primary.request({ type: "projects" });
+  const parent = primary.views[0].selected;
+  await thread(primary, parent).act({ type: "setDraft", draft: "Parent" });
+  const owner = await connect(parent);
+  const child = await primary.request({
+    type: "newThread",
+    provider: "codex",
+    root,
+    parentId: parent,
+    draft: "Start",
+  });
+  const { act } = thread(primary, child);
+  async function reply(text: string, background: number) {
+    const start = primary.views.length;
+    await act({ type: "submit", text });
+    await t.waitFor(
+      () => {
+        assert.ok(
+          primary.views
+            .slice(start)
+            .some((v) =>
+              v.entries?.changed.some(
+                ([, e]) => e.type === "agent" && e.text === `Received: ${text}`,
+              ),
+            ),
+        );
+        const chat = latestChat(primary, child);
+        assert.equal(chat?.status, "ready");
+        assert.equal(chat.workState?.background.length ?? 0, background);
+      },
+      { timeout: 15000 },
+    );
+  }
+  writeFileSync(log + ".background", "");
+  await reply("Start", 1);
+  await thread(owner, parent).act({
+    type: "setOrganization",
+    revision: owner.views[0].threads[parent]!.organizationRevision!,
+    state: { type: "settled" },
+  });
+  assert.equal((await connect(child)).views[0].threads[child]?.organization, undefined);
+  await thread(owner, parent).act({ type: "setArchived", archived: true });
+  const view = (await connect(child)).views[0];
+  assert.ok(view.threads[parent]?.archived);
+  assert.ok(view.threads[child] && !view.threads[child].archived);
+  await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
+  await assert.rejects(act({ type: "deleteThread" }), /background work/);
+  rmSync(log + ".background");
+  for (const kind of ["terminal", "tool"]) {
+    await thread(owner, parent).act({ type: "setArchived", archived: false });
+    const flag = log + "." + kind;
+    writeFileSync(flag, "");
+    await reply(`Run ${kind}`, 0);
+    const running = (await connect(child)).views[0];
+    assert.ok(
+      running.entries.changed.some(
+        ([, e]) =>
+          e.type === "work" && e.kind === kind && !e.cancellable && e.status === "in_progress",
+      ),
+    );
+    await thread(owner, parent).act({ type: "setArchived", archived: true });
+    const active = (await connect(child)).views[0].threads;
+    assert.ok(active[parent]?.archived);
+    assert.ok(
+      active[child] && !active[child].archived,
+      `Keep a running ${kind} without a stop button`,
+    );
+    await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
+    await reply(`Finish ${kind}`, 0);
+    rmSync(flag);
+  }
+  await act({ type: "setArchived", archived: true });
+  assert.ok((await connect()).views[0].threads[child]?.archived);
+});
+
+test("finished descendants follow only their parent's own organization changes", async (t) => {
+  const viewer = await connect();
+  const { root } = await viewer.request({ type: "projects" });
+  async function create(parentId: string | null, text: string) {
+    const id = await viewer.request({
+      type: "newThread",
+      provider: "claude",
+      parentId,
+      root,
+      draft: text,
+    });
+    if (text !== "Draft") {
+      await thread(viewer, id).act({ type: "submit", text });
+      await t.waitFor(
+        () => {
+          const latest = viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id];
+          assert.ok(text === "approval" ? latest?.waiting : latest?.hasLocalTurn && !latest.busy);
+        },
+        { timeout: 15000 },
+      );
+    }
+    return id;
+  }
+  const parent = await create(null, "Main");
+  const child = await create(parent, "Finished");
+  const grandchild = await create(child, "Also finished");
+  const withSide = await create(parent, "Finished in the main chat");
+  const side = await viewer.request({
+    type: "newSideChat",
+    parentId: withSide,
+    draft: "Still writing",
+    command: null,
+  });
+  const linked = await create(parent, "Reopen me");
+  const pending = await create(parent, "Needs more work");
+  const scope = { root, threadId: pending };
+  await viewer.request({
+    type: "editWork",
+    ...scope,
+    ownerId: pending,
+    revision: (await viewer.request({ type: "taskGraph", ...scope })).revision,
+    edit: { action: "create", title: "Still pending" },
+  });
+  const waiting = await create(parent, "approval");
+  const draft = await create(parent, "Draft");
+  const read = async () => (await connect(parent)).views[0].threads;
+  async function organize(id: string, state: import("@tuki/protocol").ThreadOrganization) {
+    const owner = await connect(id);
+    await thread(owner, id).act({
+      type: "setOrganization",
+      state,
+      revision: owner.views[0].threads[id]!.organizationRevision!,
+    });
+  }
+  await organize(parent, { type: "settled" });
+  const settled = await read();
+  assert.equal(
+    settled[child]?.organization?.type,
+    "settled",
+    "Settle the finished child with its parent",
+  );
+  assert.equal(settled[grandchild]?.organization?.type, "settled");
+  assert.ok(settled[waiting]?.waiting && !settled[waiting]?.organization);
+  assert.equal(settled[draft]?.organization, undefined);
+  assert.equal(settled[withSide]?.organization, undefined, "Keep the side draft accessible");
+  assert.equal(settled[pending]?.organization, undefined, "Keep unfinished work visible");
+  await thread(viewer, waiting).act({ type: "stop" });
+  await organize(child, { type: "active" });
+  await organize(child, { type: "snoozed", until: Date.now() + 900000 });
+  await restartAfter(0);
+  await organize(parent, { type: "active" });
+  assert.equal((await read())[child]?.organization?.type, "snoozed");
+  await organize(child, { type: "active" });
+  const snooze = { type: "snoozed", until: Date.now() + 900000 } as const;
+  await organize(parent, snooze);
+  assert.deepEqual((await read())[child]?.organization, snooze);
+  assert.equal((await read())[withSide]?.organization, undefined);
+  await organize(parent, { type: "active" });
+  assert.equal((await read())[child]?.organization, undefined);
+  const archive = async (id: string, archived: boolean) =>
+    thread(await connect(id), id).act({ type: "setArchived", archived });
+  const reminder = { type: "snoozed", until: Date.now() + 2000 } as const;
+  await organize(linked, reminder);
+  await organize(parent, { type: "settled" });
+  await archive(parent, true);
+  const watching = await connect(linked);
+  const archived = watching.views[0].threads;
+  assert.ok(archived[parent]?.archived && archived[child]?.archived);
+  assert.ok(!archived[linked]?.archived, "Keep a separate reminder outside the archive");
+  assert.deepEqual(archived[linked]?.organization, reminder);
+  await t.waitFor(
+    () => {
+      const awake = watching.views.findLast((v) => v.threads?.[linked])?.threads?.[linked];
+      assert.ok(awake && !awake.organization && !awake.archived);
+    },
+    { timeout: 6000 },
+  );
+  assert.ok((await read())[parent]?.archived);
+  await archive(parent, false);
+  await organize(parent, { type: "active" });
+  await archive(parent, true);
+  const hidden = await read();
+  assert.ok(hidden[child]?.archived && hidden[grandchild]?.archived);
+  assert.ok(!hidden[draft]?.archived && !hidden[pending]?.archived);
+  assert.ok(!hidden[withSide]?.archived && !hidden[side]?.archived);
+  const editing = await connect(withSide);
+  await editing.request({ type: "watchThread", threadId: side });
+  await t.waitFor(() => assert.ok(editing.views.some((v) => v.side?.selected === side)));
+  assert.equal(editing.views[0].threads[side]?.draft, "Still writing");
+  assert.ok(hidden[linked]?.archived);
+  await archive(child, false);
+  await archive(child, true);
+  await restartAfter(0);
+  await archive(parent, false);
+  const restored = await read();
+  assert.equal(restored[child]?.archived, true);
+  assert.ok(!restored[linked]?.archived);
+  await organize(parent, { type: "settled" });
+  const observer = await connect(parent);
+  assert.equal(observer.views[0].threads[linked]?.organization?.type, "settled");
+  await thread(observer, parent).act({ type: "submit", text: "Resume" });
+  await t.waitFor(
+    () =>
+      assert.equal(
+        observer.views.findLast((v) => v.threads?.[linked])?.threads?.[linked]?.organization,
+        undefined,
+      ),
+    { timeout: 5000 },
+  );
+});
 
 test("returning a child answer replaces the parent's suggested prompt layout", async (t) => {
   const client = await connect();
