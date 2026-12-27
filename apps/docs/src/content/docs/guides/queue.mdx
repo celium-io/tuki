@@ -35,7 +35,9 @@ While the agent works, choose **Steer** beside **Stop**. Type a short correction
 
 <GuideShot src="/images/steering.png" width={952} height={588} alt="The Steer dialog holds a short direction and keeps the existing draft separate." />
 
-**Steer** only appears for a running turn when the agent supports live directions and no approval or question is waiting. Tuki supports this on ACP v1 with Codex ACP 2.4.0 or later and Claude Agent ACP 0.117.0 or later. If it's unavailable, choose **Queue message** to send a follow-up after the turn.
+**Steer** only appears for a running turn when the agent supports live directions and no approval or question is waiting. Tuki tries ACP v2 first. On v2, Codex ACP 2.18.0 or later can offer **Steer**. Claude Agent ACP 0.120.1 on v2 can start another turn if your direction arrives late, so Tuki keeps **Steer** hidden. Choose **Queue message** for a follow-up after the turn.
+
+On ACP v1, Codex ACP 2.4.0 or later and Claude Agent ACP 0.117.0 or later can offer **Steer**.
 
 If the turn ends first, copy your direction before closing the dialog. Tuki never queues it automatically. If delivery is uncertain, check the conversation and changed files before sending again.
 

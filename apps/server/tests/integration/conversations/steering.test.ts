@@ -53,6 +53,21 @@ async function open(t: TestContext, codexFlag = "--v1", remotePort?: number) {
   return client;
 }
 
+async function stop(t: TestContext, id: string, viewer = primary) {
+  const before = requests().length;
+  await thread(viewer, id).act({ type: "stop" });
+  // Stop can return before the adapter writes to the log shared across restarts.
+  await t.waitFor(() => {
+    assert.equal(latestChat(viewer, id)?.status, "ready");
+    assert.deepEqual(
+      requests()
+        .slice(before)
+        .map((r) => r.method),
+      ["session/cancel"],
+    );
+  });
+}
+
 test("ACP v1 steering targets one live turn, preserves the queue, attachment and draft and survives reopening", async (t) => {
   const start = requests().length;
   const { act, actRaw, threadId: id } = await open(t);
@@ -117,9 +132,8 @@ test("ACP v1 steering targets one live turn, preserves the queue, attachment and
     /could not be confirmed/,
   );
   await t.waitFor(() => assert.equal(requests().at(-1)?.params.prompt[0].text, "hold"));
-  await act({ type: "stop" });
+  await stop(t, id);
   await held;
-  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
   assert.equal(turn(), undefined);
   await restartAfter(0, setup);
   const restored = (await connect(id)).views[0];
@@ -131,7 +145,7 @@ test("ACP v1 steering targets one live turn, preserves the queue, attachment and
 
 test("a paired viewer can steer only its selected live turn, and an old grant cannot steer a reloaded session", async (t) => {
   const port = await freePort();
-  const { act, threadId: id } = await open(t, "--v1", port);
+  const { threadId: id } = await open(t, "--v1", port);
   const url = "ws://127.0.0.1:" + port + "/client";
   const { pair } = await primary.request({ type: "phones", action: "pair" });
   const device = await exchange(url, pair);
@@ -147,13 +161,14 @@ test("a paired viewer can steer only its selected live turn, and an old grant ca
   await assert.rejects(thread(phone, "unselected").act(action), /unavailable on a paired phone/);
   await thread(phone, id).act(action);
   assert.equal(requests().length, calls + 1);
-  await act({ type: "stop" });
-  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
+  await stop(t, id);
   await restartAfter(0, setup);
   const viewer = await connect(id);
   const saved = thread(viewer, id);
   await saved.act({ type: "submit", text: "Continue reviewing" });
-  await t.waitFor(() => assert.ok(latestChat(viewer, id)?.steeringTurn), { timeout: 15000 });
+  await t.waitFor(() => assert.ok(latestChat(viewer, id)?.steeringTurn), {
+    timeout: 15000,
+  });
   await assert.rejects(saved.act(action), /no longer available/);
   const fresh = latestChat(viewer, id)!.steeringTurn!;
   await saved.act({ ...action, turnId: fresh, text: "Review touch targets" });
@@ -163,36 +178,41 @@ test("a paired viewer can steer only its selected live turn, and an old grant ca
       .map((r) => r.method),
     ["_session/steering", "session/cancel", "session/prompt", "_session/steering"],
   );
-  await saved.act({ type: "stop" });
+  await stop(t, id, viewer);
 });
 
-for (const text of ["inject first", "finish first"]) {
-  test("a single write preserves steering and turn result order, " + text, async (t) => {
-    const { act, threadId } = await open(t);
-    await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
-    const turnId = latestChat(primary, threadId)!.steeringTurn!;
-    const count = requests().length;
-    const reply = act({ type: "steer", turnId, text });
-    if (text === "inject first") await reply;
-    else await assert.rejects(reply, /could not be confirmed/);
-    await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
-    assert.deepEqual(
-      requests()
-        .slice(count)
-        .map((r) => r.method),
-      ["_session/steering"],
+for (const mode of ["--v1", "--v2-codex"]) {
+  for (const text of ["inject first", "finish first"]) {
+    test(
+      "a single write preserves steering and turn result order, " + mode + " " + text,
+      async (t) => {
+        const { act, threadId } = await open(t, mode);
+        await t.waitFor(() => assert.ok(latestChat(primary, threadId)?.steeringTurn));
+        const turnId = latestChat(primary, threadId)!.steeringTurn!;
+        const count = requests().length;
+        const reply = act({ type: "steer", turnId, text });
+        if (text === "inject first") await reply;
+        else await assert.rejects(reply, /could not be confirmed/);
+        await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
+        assert.deepEqual(
+          requests()
+            .slice(count)
+            .map((r) => r.method),
+          ["_session/steering"],
+        );
+        await restartAfter(0, setup);
+        const restored = (await connect(threadId)).views[0];
+        assert.equal(restored.chat.steeringTurn, undefined);
+        assert.deepEqual(restored.outbox.queue, []);
+        assert.deepEqual(
+          restored.entries.changed.flatMap(([, e]) =>
+            e.type === "notice" && e.steered ? [e.text] : [],
+          ),
+          text === "inject first" ? [text] : [],
+        );
+      },
     );
-    await restartAfter(0, setup);
-    const restored = (await connect(threadId)).views[0];
-    assert.equal(restored.chat.steeringTurn, undefined);
-    assert.deepEqual(restored.outbox.queue, []);
-    assert.deepEqual(
-      restored.entries.changed.flatMap(([, e]) =>
-        e.type === "notice" && e.steered ? [e.text] : [],
-      ),
-      text === "inject first" ? [text] : [],
-    );
-  });
+  }
 }
 
 test("a late response cannot acknowledge a direction on the next queued turn", async (t) => {
@@ -219,7 +239,7 @@ test("a late response cannot acknowledge a direction on the next queued turn", a
       .map((r) => r.method),
     ["_session/steering", "session/prompt", "_session/steering"],
   );
-  await act({ type: "stop" });
+  await stop(t, threadId);
 });
 
 test("a malformed steering result never shows success or leaks the response", async (t) => {
@@ -234,12 +254,86 @@ test("a malformed steering result never shows success or leaks the response", as
   assert.equal(snapshot.chat.status, "working");
   assert.equal(snapshot.chat.steeringTurn, undefined);
   assert.doesNotMatch(JSON.stringify(snapshot), /private adapter data|malformed/);
-  await act({ type: "stop" });
+  await stop(t, threadId);
 });
 
-for (const mode of ["--old", "--disabled", "--v2"]) {
+test("Codex v2 only steers an active turn and keeps idle refusals out of the transcript", async (t) => {
+  const start = requests().length;
+  const { act, threadId: id } = await open(t, "--v2-codex");
+  const turn = () => latestChat(primary, id)?.steeringTurn;
+  await t.waitFor(() => assert.ok(turn()));
+  const action = {
+    type: "steer",
+    turnId: turn()!,
+    text: "Check tests only",
+  } as const;
+  await assert.rejects(act({ ...action, text: "reject" }), /did not accept/);
+  await t.waitFor(() => assert.equal(turn(), action.turnId));
+  await act(action);
+  await t.waitFor(() => {
+    assert.ok(
+      primary.views.some(
+        (v) =>
+          v.selected === id &&
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text.includes("Review now covers Check tests only"),
+          ),
+      ),
+    );
+    assert.ok(turn() && turn() !== action.turnId);
+  });
+  await assert.rejects(act(action), /no longer available/);
+  const view = (await connect(id)).views[0];
+  assert.deepEqual(
+    view.entries.changed
+      .filter(([, e]) => e.type === "notice" && e.steered)
+      .map(([, e]) => "text" in e && e.text),
+    [action.text],
+  );
+  assert.equal(view.entries.changed.filter(([, e]) => e.type === "user").length, 1);
+  assert.deepEqual(
+    requests()
+      .slice(start)
+      .map((r) => r.method),
+    ["session/prompt", "_session/steering", "_session/steering"],
+  );
+  const held = assert.rejects(
+    act({ ...action, turnId: turn()!, text: "hold" }),
+    /could not be confirmed/,
+  );
+  await t.waitFor(() => assert.equal(requests().at(-1)?.params.prompt[0].text, "hold"));
+  await stop(t, id);
+  await held;
+  assert.equal(turn(), undefined);
+  assert.equal(
+    requests()
+      .slice(start)
+      .filter((r) => r.method === "session/prompt").length,
+    1,
+  );
+});
+
+for (const mode of [
+  "--old",
+  "--disabled",
+  "--v2",
+  "--v2-claude",
+  "--v2-codex-disabled",
+  "--v2-codex-missing",
+]) {
   test("steering stays unavailable with " + mode, async (t) => {
     const { act, threadId } = await open(t, mode);
+    await t.waitFor(() =>
+      assert.ok(
+        primary.views.some(
+          (v) =>
+            v.selected === threadId &&
+            v.entries?.changed.some(
+              ([, e]) => e.type === "agent" && e.text.includes("Review in progress"),
+            ),
+        ),
+      ),
+    );
     const snapshot = (await connect(threadId)).views[0];
     assert.equal(snapshot.chat.status, "working");
     assert.equal(snapshot.chat.steeringTurn, undefined);
@@ -248,7 +342,6 @@ for (const mode of ["--old", "--disabled", "--v2"]) {
       /no longer available/,
     );
     assert.equal(requests().at(-1)?.method, "session/prompt");
-    await act({ type: "stop" });
-    await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
+    await stop(t, threadId);
   });
 }
