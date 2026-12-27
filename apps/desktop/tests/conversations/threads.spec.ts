@@ -33,6 +33,12 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await row.press("Shift+F10");
   await check();
   await expect(row).toBeFocused({ timeout: 2000 });
+  await page.keyboard.press("Tab");
+  const more = button("Actions for Review the route");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Enter");
+  await check();
+  await expect(more).toBeFocused({ timeout: 2000 });
   const project = page
     .locator(".project > button:first-child")
     .filter({ hasText: "workspace" })
