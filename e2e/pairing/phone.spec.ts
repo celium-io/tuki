@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { shownPath, test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
@@ -8,6 +8,45 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 // A failure report only describes the desktop page. A trace also shows the phone.
 test.use({ ignoreHTTPSErrors: true, trace: "retain-on-failure" });
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+
+test("a paired phone reads the open chat and shows unseen replies on the thread list", async ({
+  workspace,
+  page,
+}) => {
+  const { desktop, close } = await openPhone(workspace, page);
+  const gate = join(workspace.dir, ".hold-follow-up");
+  try {
+    await writeFile(gate, "");
+    await prompt(desktop).fill("delayed follow-up");
+    await prompt(desktop).press("Enter");
+    await expect(page.locator(".composer .stop")).toBeVisible();
+    await button(desktop, "Settings").click();
+    await expect(button(desktop, "Pair a phone")).toBeVisible();
+    await rm(gate);
+    await expect(page.getByText("Received: delayed follow-up")).toBeVisible();
+    await button(page, "Threads").click();
+    const row = page.locator(".phone-threads button").filter({ hasText: "delayed follow-up" });
+    await expect(row).toBeVisible();
+    await expect(row.getByLabel("Unread")).toHaveCount(0);
+    await row.click();
+    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    await writeFile(gate, "");
+    await prompt(desktop).fill("delayed follow-up");
+    await prompt(desktop).press("Enter");
+    await expect(page.locator(".composer .stop")).toBeVisible();
+    await button(desktop, "Settings").click();
+    await button(page, "Threads").click();
+    await expect(row).toContainText("Working");
+    await rm(gate);
+    await expect(row.getByLabel("Unread")).toBeVisible();
+    await row.click();
+    await expect(page.getByText("Received: delayed follow-up")).toHaveCount(2);
+    await button(page, "Threads").click();
+    await expect(row.getByLabel("Unread")).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
 
 test("a disconnected phone cannot answer a pending approval", async ({ workspace, page }) => {
   let offline = false;

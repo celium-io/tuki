@@ -341,6 +341,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         Cmd::Ping
         | Cmd::Projects
         | Cmd::Agents
+        | Cmd::VisibleThreads { .. }
         | Cmd::WatchThread { .. }
         | Cmd::LoadHistory { .. }
         | Cmd::RegisterPush { .. }

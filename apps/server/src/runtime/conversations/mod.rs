@@ -369,6 +369,7 @@ impl Thread {
         };
         thread.expire_tasks();
         thread.recover_work();
+        thread.cancel_open_tools(true);
         thread.has_receipts = thread.entries.iter().any(|e| e.task.is_some());
         if thread.has_receipts || !thread.meta.work.is_empty() {
             thread.task_revision = Some(uuid());
@@ -580,6 +581,7 @@ impl Thread {
     }
 
     pub fn disconnect(&mut self) {
+        self.cancel_open_tools(true);
         self.processes = Default::default();
         self.reconcile_work(true);
         self.profile.finish(true);
@@ -1150,6 +1152,7 @@ mod tests {
         );
         assert_eq!(reopened.entries.len(), 2);
         assert_eq!(reopened.entries[1].fields["text"], "Hello");
+        assert_eq!(reopened.entries[1].fields["status"], "cancelled");
         assert!(reopened.chat.fields["liveWork"].is_null());
         let mut replacement = snapshot;
         replacement["images"] = json!([]);

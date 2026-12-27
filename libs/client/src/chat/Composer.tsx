@@ -282,6 +282,8 @@ function InterruptedTask({
 }
 
 interface Props {
+  onSent?: () => void;
+  replacePrompt?: React.Ref<(text: string) => void>;
   onComment?: (step: import("./planComments").Step) => void;
   welcome?: boolean;
   visible?: boolean;
@@ -299,6 +301,8 @@ function focusSidePrompt(input: HTMLTextAreaElement | null) {
 }
 
 export function Composer({
+  onSent,
+  replacePrompt,
   onComment,
   welcome,
   visible = true,
@@ -321,7 +325,7 @@ export function Composer({
   const inputId = secondary ? "side-prompt" : "prompt";
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
-  const editor = usePromptEditor(thread, images, inputId);
+  const editor = usePromptEditor(thread, images, inputId, replacePrompt);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
   const [sharing, setSharing] = useState<string[]>();
@@ -355,13 +359,7 @@ export function Composer({
         { name: "btw", description: "Ask in a side chat", hint: "" },
       ]
     : chat.commands;
-  const suggestions = usePromptSuggestions(
-    thread,
-    commands,
-    inputId,
-    !!onSideChat,
-    editor.projection,
-  );
+  const suggestions = usePromptSuggestions(thread, commands, inputId, !!onSideChat, editor);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLDivElement>(null);
@@ -402,6 +400,7 @@ export function Composer({
   function send() {
     if (!canSend || sending) return;
     setSending(true);
+    suggestions.dismiss();
     const side =
       !chat.suggestedDraftId && onSideChat && /^\/(?:side|btw)(?:\s+|$)/.exec(draft.trim());
     const sendingPrompt =
@@ -412,7 +411,9 @@ export function Composer({
             thread.draftFiles?.length ? draft : draft.trim(),
             images.map((image) => image.id),
             chat.suggestedDraftId,
-          );
+          ).then((accepted) => {
+            if (accepted) onSent?.();
+          });
     void sendingPrompt.finally(() => {
       setSending(false);
     });
@@ -425,9 +426,13 @@ export function Composer({
     }
     if (sending) return;
     setSending(true);
-    void submit(thread, text, [], undefined, true).finally(() => {
-      setSending(false);
-    });
+    void submit(thread, text, [], undefined, true)
+      .then((accepted) => {
+        if (accepted) onSent?.();
+      })
+      .finally(() => {
+        setSending(false);
+      });
   }
   return (
     <div className="composer-area">
@@ -580,7 +585,6 @@ export function Composer({
               aria-label={secondary ? "Side message" : "Message"}
               autoFocus={!secondary}
               ref={secondary ? focusSidePrompt : undefined}
-              value={editor.value}
               aria-description={
                 prediction
                   ? "Press Tab to review the suggestion or Escape to dismiss it."
@@ -599,7 +603,10 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
-                const edit = editor.change(event.currentTarget);
+                const edit = editor.change(
+                  event.currentTarget,
+                  (event.nativeEvent as InputEvent).inputType,
+                );
                 const draft = edit.draft;
                 if ((event.nativeEvent as InputEvent).isComposing) suggestions.dismiss();
                 else suggestions.update(edit);
@@ -659,7 +666,7 @@ export function Composer({
                 if ((phoneInput || sendKey === "mod-enter") && !(event.ctrlKey || event.metaKey))
                   return;
                 event.preventDefault();
-                send();
+                if (!event.repeat) send();
               }}
             />
             {editor.decoration}

@@ -230,11 +230,7 @@
   background: var(--surface);
   border-radius: var(--control-radius);
 }
-.settings-results:has(
-    > :is(.prefs-section, .prefs-reset):not([hidden]),
-    > div:not([hidden]) > .prefs-section
-  )
-  .settings-empty {
+.settings-results > :not([hidden]) ~ .settings-empty {
   display: none;
 }
 .settings-empty {

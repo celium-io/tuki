@@ -278,6 +278,8 @@ pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub builtin_providers: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub supports_visibility: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub model_previews: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]

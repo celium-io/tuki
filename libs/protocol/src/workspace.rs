@@ -682,6 +682,10 @@ pub enum WorkspaceCommand {
         command: Option<String>,
     },
     Ping,
+    VisibleThreads {
+        main: Option<String>,
+        side: Option<String>,
+    },
     WatchThread {
         thread_id: Option<String>,
     },

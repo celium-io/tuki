@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { GithubItem, GithubPullMatch } from "@tuki/protocol";
 import { GitPullRequest, FileText, MessageSquare, Slash, Sparkles } from "lucide-react";
+import type { usePromptEditor } from "./usePromptEditor";
 import { commandText, type Thread } from "./history";
-import type { promptText } from "./promptText";
 import { useChats, type Conversation, useChatActions } from "./store";
 import type { WorkspacePage } from "../platform/workspace";
 import { useHost, type Host } from "../host/host";
@@ -40,10 +40,10 @@ export function usePromptSuggestions(
   commands: Conversation["commands"],
   inputId: string,
   sideChats: boolean,
-  editor: ReturnType<typeof promptText>,
+  { projection: editor, complete }: ReturnType<typeof usePromptEditor>,
 ) {
   const host = useHost();
-  const { returnToParent, setDraft } = useChatActions();
+  const { returnToParent } = useChatActions();
   const { id, workspace, draft } = thread;
   const [cursor, setCursor] = useState<{ id: string; text: string; end: number }>();
   const [index, setIndex] = useState(0);
@@ -260,7 +260,13 @@ export function usePromptSuggestions(
         matches.push({ label, detail: c.description || c.hint || "", value: label });
     }
   }
-  if (needle)
+  if (needle && !mention && !pull) {
+    const rank = (item: Match) => {
+      const name = item.label.slice(1).toLowerCase();
+      return name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2 : 3;
+    };
+    matches.sort((a, b) => rank(a) - rank(b));
+  } else if (needle)
     matches.sort(
       (a, b) =>
         Number(b.label.toLowerCase().startsWith(needle)) -
@@ -321,10 +327,9 @@ export function usePromptSuggestions(
       .replace(mention ? /^[^\s"@]*/ : pull ? /^\d*/ : /^[\w.:-]*/, "");
     const text = item.value && !/^\s/.test(after) ? item.value + " " : item.value;
     const next = editor.value.slice(0, start) + text + after + editor.value.slice(boundary);
-    const edit = editor.edit(next, start + text.length, start);
+    if (!input || input.value !== editor.value) return dismiss();
+    complete(input, start, boundary - after.length, text);
     dismiss();
-    const from = editor.plain(start);
-    setDraft(id, edit.draft, edit.files, { start: from, caret: from + text.length });
     if (item.child) void returnToParent(id, item.child);
     const position = start + text.length + Number(!!item.value && /^\s/.test(after));
     requestAnimationFrame(() => {
@@ -354,10 +359,10 @@ export function usePromptSuggestions(
     if (event.key === "Escape") {
       dismiss();
       if (event.currentTarget === searchBox.current) document.getElementById(inputId)?.focus();
-    } else if (active < 0) {
-      if (event.key !== "Enter") return false;
-    } else if (event.key === "Tab" || event.key === "Enter") void insert(matches[active]!);
-    else if (event.key === "ArrowUp" || event.key === "ArrowDown")
+    } else if (active < 0) return false;
+    else if (event.key === "Tab" || event.key === "Enter") {
+      if (!event.repeat) void insert(matches[active]!);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown")
       setIndex((active + matches.length + (event.key === "ArrowUp" ? -1 : 1)) % matches.length);
     else return false;
     event.preventDefault();

@@ -200,7 +200,10 @@ export function platform(
       changes.hosts = view.hosts
         ? patchHosts(ready ? state.hosts : undefined, view.hosts)
         : undefined;
-    if (!ready) changes.disconnected = false;
+    if (!ready) {
+      changes.disconnected = false;
+      changes.supportsVisibility = view.supportsVisibility === true;
+    }
     let hidden = ready ? state.hiddenThreadIds : undefined;
     if (view.hiddenThreadIds) hidden = new Set(view.hiddenThreadIds);
     if (!ready || view.hiddenThreadIds) changes.hiddenThreadIds = hidden;

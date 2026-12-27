@@ -352,7 +352,7 @@ export const chatActions = perHost((host: Host) => {
     suggestedDraftId?: string,
     emptyDraft?: true,
   ) {
-    return action(thread, {
+    return requestAction(thread, {
       type: "submit",
       draftGeneration: thread.draftGeneration,
       emptyDraft,
@@ -367,7 +367,13 @@ export const chatActions = perHost((host: Host) => {
         thread.draftFiles?.map((file) => file.at),
       ),
       attachmentIds,
-    });
+    }).then(
+      () => true,
+      (error: unknown) => {
+        report(error);
+        return false;
+      },
+    );
   }
   const chooseSuggestion = (thread: Thread, id: string) =>
     action(thread, { type: "useSuggestion", id });
