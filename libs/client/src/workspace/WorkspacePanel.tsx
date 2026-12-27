@@ -919,7 +919,7 @@ function WorkspaceContents({
             root={root}
             disabled={busy || !!error}
             restored={(path) => {
-              navigate({ type: "changes" });
+              reload();
               setNotice({ text: "Restored " + path });
             }}
           />
@@ -952,7 +952,8 @@ function WorkspaceContents({
           title="Refresh"
           onClick={() => {
             if (patch) progress.invalidate();
-            navigate({ ...query });
+            setNotice(undefined);
+            reload();
           }}
         >
           <RefreshCw size={14} />

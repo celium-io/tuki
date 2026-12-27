@@ -7,7 +7,7 @@ import { peer } from "@tuki/testing/paths";
 
 for (const client of ["web", "desktop"]) {
   test(
-    client + " refreshes after tools and focus without replacing unsaved edits",
+    client + " refreshes after tools, turns and focus without replacing unsaved edits",
     async ({ workspace, page: web }) => {
       const root = workspace.dir;
       execFileSync("git", ["init", "-q", "-b", "main", root], { windowsHide: true });
@@ -25,9 +25,11 @@ for (const client of ["web", "desktop"]) {
       await button("Send message").click();
       try {
         await expect(button("Stage notes.txt")).toBeVisible({ timeout: 4000 });
+        await writeFile(join(root, "turn.txt"), "outside the tool");
       } finally {
         await unlink(join(root, ".hold-edit"));
       }
+      await expect(button("Stage turn.txt")).toBeVisible({ timeout: 4000 });
       await button("Files").click();
       await button("notes.txt").click();
       const file = p.getByLabel("File contents", { exact: true });
@@ -97,9 +99,19 @@ for (const client of ["web", "desktop"]) {
       const list = panel.locator(".ws-list");
       await panel.getByRole("button", { name: "Stage .gitignore" }).waitFor();
 
-      await expect
-        .soft(panel.getByText("garden.txt", { exact: true }))
-        .toBeVisible({ timeout: 1500 });
+      await panel.evaluate((el) => {
+        el.style.width = "310px";
+      });
+      const basename = panel.getByText("garden.txt", { exact: true });
+      await expect(basename).toBeVisible();
+      expect(
+        await basename.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth &&
+            el.getBoundingClientRect().right <=
+              el.closest(".ws-list")!.getBoundingClientRect().right,
+        ),
+      ).toBe(true);
       expect.soft(await panel.locator(".ws-change").count()).toBeLessThan(100);
       const filter = panel.getByPlaceholder("Filter changes");
       await filter.fill("note-");
@@ -124,7 +136,6 @@ for (const client of ["web", "desktop"]) {
       await panel.getByRole("button", { name: name!, exact: true }).press("Enter");
       await expect(panel.getByRole("status").filter({ hasText: "Staged note-" })).toBeVisible();
       await expect(filter).toHaveValue("note-");
-      expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(800);
       expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(800);
       await expect
         .poll(() => p.evaluate(() => document.activeElement?.ariaLabel))
