@@ -50,6 +50,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/standalone.rs` | Standalone loopback settings and discovery of an existing profile owner |
 | `src/paths.rs` | Profile, managed files, workspace and Node paths shared across the server |
 | `src/lib.rs` | HTTP and WebSocket routes |
+| `src/app_definition.rs` | Validate built-in views and record fields. Revisions keep each view ID bound to the same collection. Restoring a layout retains newer optional fields in the schema. |
 | `src/runtime/mod.rs`, `src/runtime/startup.rs` | Share one state owner and restore profiles before opening listeners |
 | `src/runtime/viewers/` | Authenticate connections, dispatch viewer and thread commands and publish snapshots |
 | `src/runtime/conversations/` | Manage threads, adapter lifecycle, events, queues, transcript, continuation and handoff |

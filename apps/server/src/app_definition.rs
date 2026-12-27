@@ -1,0 +1,396 @@
+//! A closed data format for built-in views. This module neither executes actions
+//! nor grants access. Callers must authorize records and resolve asset IDs.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashSet;
+
+#[cfg(test)]
+mod tests;
+
+const MAX_BYTES: usize = 256 * 1024;
+const MAX_RECORD_BYTES: usize = 16 * 1024;
+const MAX_FIELDS: usize = 64;
+const MAX_GROUPS: usize = 16;
+
+/// Construct only by parsing and validating the entire document.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Definition(Document);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    format: u8,
+    name: String,
+    collections: Vec<Collection>,
+    views: Vec<View>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Collection {
+    id: String,
+    fields: Vec<Field>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Field {
+    id: String,
+    label: String,
+    required: bool,
+    kind: Kind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+enum Kind {
+    Text {},
+    Integer {},
+    Boolean {},
+    Money { currency: String },
+    Image {},
+    References { collection: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct View {
+    id: String,
+    collection: String,
+    layout: Layout,
+    fields: Vec<String>,
+    actions: Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Layout {
+    Table,
+    List,
+    Gallery,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+enum Action {
+    Create {},
+    Edit {},
+    Toggle { field: String },
+}
+
+/// Locations use indices so that errors never repeat submitted values.
+#[derive(Debug, PartialEq)]
+pub struct Invalid {
+    pub location: String,
+    pub reason: &'static str,
+}
+
+fn invalid(location: impl Into<String>, reason: &'static str) -> Invalid {
+    Invalid {
+        location: location.into(),
+        reason,
+    }
+}
+
+fn identifier(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+}
+
+fn label(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= 80 && !name.contains(char::is_control)
+}
+
+impl Collection {
+    fn field(&self, id: &str) -> Option<&Field> {
+        self.fields.iter().find(|f| f.id == id)
+    }
+}
+
+impl Definition {
+    pub fn parse(bytes: &[u8]) -> Result<Self, Invalid> {
+        if bytes.len() > MAX_BYTES {
+            return Err(invalid("definition", "too large"));
+        }
+        let doc: Document = serde_json::from_slice(bytes).map_err(|e| {
+            invalid(
+                format!("line {}, column {}", e.line(), e.column()),
+                "invalid definition syntax or property",
+            )
+        })?;
+        let candidate = Self(doc);
+        candidate.validate()?;
+        // Serde also reads structs from positional arrays and unit variants
+        // from objects. Require the named JSON shape at every level. Decode
+        // the typed document first so duplicate keys cannot be collapsed.
+        let shape = serde_json::to_value(&candidate).expect("serializable definition");
+        if !serde_json::from_slice::<Value>(bytes).is_ok_and(|input| input == shape) {
+            return Err(invalid("definition", "unexpected JSON shape"));
+        }
+        Ok(candidate)
+    }
+
+    fn collection(&self, id: &str) -> Option<&Collection> {
+        self.0.collections.iter().find(|c| c.id == id)
+    }
+
+    fn validate(&self) -> Result<(), Invalid> {
+        let doc = &self.0;
+        if doc.format != 1 {
+            return Err(invalid("format", "unsupported version"));
+        }
+        if !label(&doc.name) {
+            return Err(invalid("name", "invalid label"));
+        }
+        if !(1..=MAX_GROUPS).contains(&doc.collections.len()) {
+            return Err(invalid("collections", "expected 1 to 16 collections"));
+        }
+        if !(1..=MAX_GROUPS).contains(&doc.views.len()) {
+            return Err(invalid("views", "expected 1 to 16 views"));
+        }
+        let mut ids = HashSet::new();
+        for (i, c) in doc.collections.iter().enumerate() {
+            let path = format!("collections[{i}]");
+            if !identifier(&c.id) || !ids.insert(&c.id) {
+                return Err(invalid(format!("{path}.id"), "invalid or duplicate ID"));
+            }
+            if !(1..=MAX_FIELDS).contains(&c.fields.len()) {
+                return Err(invalid(format!("{path}.fields"), "expected 1 to 64 fields"));
+            }
+            let mut fields = HashSet::new();
+            for (j, f) in c.fields.iter().enumerate() {
+                let path = format!("{path}.fields[{j}]");
+                if !identifier(&f.id) || !fields.insert(&f.id) {
+                    return Err(invalid(format!("{path}.id"), "invalid or duplicate ID"));
+                }
+                if !label(&f.label) {
+                    return Err(invalid(format!("{path}.label"), "invalid label"));
+                }
+                match &f.kind {
+                    Kind::References { collection } if self.collection(collection).is_none() => {
+                        return Err(invalid(
+                            format!("{path}.kind.collection"),
+                            "unknown collection",
+                        ));
+                    }
+                    Kind::Money { currency }
+                        if currency.len() != 3
+                            || !currency.bytes().all(|c| c.is_ascii_uppercase()) =>
+                    {
+                        return Err(invalid(
+                            format!("{path}.kind.currency"),
+                            "expected three uppercase letters",
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut views = HashSet::new();
+        for (i, v) in doc.views.iter().enumerate() {
+            let path = format!("views[{i}]");
+            if !identifier(&v.id) || !views.insert(&v.id) {
+                return Err(invalid(format!("{path}.id"), "invalid or duplicate ID"));
+            }
+            let c = self
+                .collection(&v.collection)
+                .ok_or_else(|| invalid(format!("{path}.collection"), "unknown collection"))?;
+            v.validate(c, &path)?;
+        }
+        Ok(())
+    }
+
+    /// A failed candidate cannot replace the caller's last valid draft.
+    pub fn revise(&self, bytes: &[u8]) -> Result<Self, Invalid> {
+        let next = Self::parse(bytes)?;
+        self.check_successor(&next)?;
+        Ok(next)
+    }
+
+    fn check_successor(&self, next: &Self) -> Result<(), Invalid> {
+        if self.0.collections.len() != next.0.collections.len() {
+            return Err(invalid("collections", "collection membership changed"));
+        }
+        for (i, c) in self.0.collections.iter().enumerate() {
+            let path = format!("collections[{i}]");
+            let new = next
+                .collection(&c.id)
+                .ok_or_else(|| invalid(&path, "missing collection"))?;
+            for (j, f) in c.fields.iter().enumerate() {
+                if new
+                    .field(&f.id)
+                    .is_none_or(|n| n.kind != f.kind || n.required != f.required)
+                {
+                    return Err(invalid(
+                        format!("{path}.fields[{j}]"),
+                        "stored field removed or changed",
+                    ));
+                }
+            }
+            if new
+                .fields
+                .iter()
+                .any(|f| f.required && c.field(&f.id).is_none())
+            {
+                return Err(invalid(path, "new fields must be optional"));
+            }
+        }
+        if self.0.views.len() != next.0.views.len() {
+            return Err(invalid("views", "view membership changed"));
+        }
+        for (i, v) in self.0.views.iter().enumerate() {
+            if !next
+                .0
+                .views
+                .iter()
+                .any(|n| n.id == v.id && n.collection == v.collection)
+            {
+                return Err(invalid(
+                    format!("views[{i}]"),
+                    "view removed or target changed",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Restore presentation, retaining the schema needed to read newer records.
+    /// The caller supplies a historical revision of the same app.
+    pub fn restore(&self, earlier: &Self) -> Result<Self, Invalid> {
+        earlier.check_successor(self)?;
+        let mut restored = earlier.clone();
+        for group in &mut restored.0.collections {
+            let current = self.collection(&group.id).expect("compatible collection");
+            for field in &current.fields {
+                if group.field(&field.id).is_none() {
+                    group.fields.push(field.clone());
+                }
+            }
+        }
+        // Combining old labels with newer fields can exceed the byte limit
+        // even though both inputs fit independently.
+        if serde_json::to_vec(&restored)
+            .expect("serializable definition")
+            .len()
+            > MAX_BYTES
+        {
+            return Err(invalid("definition", "too large"));
+        }
+        Ok(restored)
+    }
+
+    /// Return cells in display order. An absent optional value remains unknown.
+    pub fn project<'a>(
+        &'a self,
+        view_id: &str,
+        record: &'a Value,
+    ) -> Result<Vec<Cell<'a>>, Invalid> {
+        let v = self
+            .0
+            .views
+            .iter()
+            .find(|v| v.id == view_id)
+            .ok_or_else(|| invalid("view", "unknown view"))?;
+        let c = self.collection(&v.collection).expect("validated view");
+        let object = record
+            .as_object()
+            .ok_or_else(|| invalid("record", "expected object"))?;
+        if object.keys().any(|key| c.field(key).is_none()) {
+            return Err(invalid("record", "unknown field"));
+        }
+        for (i, f) in c.fields.iter().enumerate() {
+            if !object
+                .get(&f.id)
+                .map_or(!f.required, |value| f.kind.accepts(value))
+            {
+                return Err(invalid(format!("fields[{i}]"), "missing or invalid value"));
+            }
+        }
+        // Stop writing at the limit even if many fields contain long ID lists.
+        if serde_json::to_writer(&mut [0; MAX_RECORD_BYTES][..], record).is_err() {
+            return Err(invalid("record", "too large"));
+        }
+        Ok(v.fields
+            .iter()
+            .map(|id| Cell {
+                id,
+                value: object.get(id),
+            })
+            .collect())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Cell<'a> {
+    pub id: &'a str,
+    pub value: Option<&'a Value>,
+}
+
+impl Kind {
+    fn accepts(&self, value: &Value) -> bool {
+        match self {
+            Self::Text {} => value.as_str().is_some_and(|s| s.len() <= MAX_RECORD_BYTES),
+            Self::Integer {} | Self::Money { .. } => value.is_i64(),
+            Self::Boolean {} => value.is_boolean(),
+            Self::Image {} => value.as_str().is_some_and(identifier),
+            Self::References { .. } => {
+                let mut seen = HashSet::new();
+                value.as_array().is_some_and(|ids| {
+                    ids.len() <= MAX_RECORD_BYTES / 4
+                        && ids
+                            .iter()
+                            .all(|v| v.as_str().is_some_and(|s| identifier(s) && seen.insert(s)))
+                })
+            }
+        }
+    }
+}
+
+impl View {
+    fn validate(&self, c: &Collection, path: &str) -> Result<(), Invalid> {
+        if self.fields.is_empty() {
+            return Err(invalid(format!("{path}.fields"), "empty view"));
+        }
+        let mut visible = HashSet::new();
+        let mut image = false;
+        for (i, id) in self.fields.iter().enumerate() {
+            let Some(field) = c.field(id).filter(|_| visible.insert(id)) else {
+                return Err(invalid(
+                    format!("{path}.fields[{i}]"),
+                    "unknown or duplicate field",
+                ));
+            };
+            image |= matches!(field.kind, Kind::Image {});
+        }
+        if self.layout == Layout::Gallery && !image {
+            return Err(invalid(
+                format!("{path}.layout"),
+                "gallery requires a visible image",
+            ));
+        }
+        let mut actions = HashSet::new();
+        for (i, action) in self.actions.iter().enumerate() {
+            let valid = match action {
+                Action::Toggle { field } => {
+                    visible.contains(field)
+                        && matches!(c.field(field).map(|f| &f.kind), Some(Kind::Boolean {}))
+                }
+                Action::Create {} => c
+                    .fields
+                    .iter()
+                    .all(|f| !f.required || visible.contains(&f.id)),
+                Action::Edit {} => true,
+            };
+            if !valid || !actions.insert(action) {
+                return Err(invalid(
+                    format!("{path}.actions[{i}]"),
+                    "invalid or duplicate action",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
