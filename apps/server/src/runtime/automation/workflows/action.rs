@@ -2,11 +2,11 @@
 //! text, trust grant or preview. Only the process outcome enters its history.
 use super::{
     Arc, Data, Duration, Failed, Hub, Interrupted, Result, Running, Succeeded, Workflow,
-    WorkflowAction, WorkflowTrigger, github, project_actions,
+    WorkflowAction, WorkflowTrigger, github,
 };
 
 pub(in crate::runtime) struct ActionRun {
-    flow: String,
+    pub(in crate::runtime) flow: String,
     run: String,
     step: String,
     action: String,
@@ -77,11 +77,7 @@ impl ActionRun {
             let mut changed = hub.changed.subscribe();
             let mut shutdown = hub.app.shutdown.clone();
             let outcome = match hub
-                .run_project_action(
-                    &self.root,
-                    &self.action,
-                    project_actions::Caller::Workflow(&self),
-                )
+                .run_project_action(&self.root, &self.action, &self)
                 .await
             {
                 Err(_) => Err(
