@@ -834,6 +834,36 @@ pub struct FindMatches {
     pub count: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PageDialogKind {
+    Alert,
+    Confirm,
+    Prompt,
+    BeforeUnload,
+}
+
+/// A website request pending in one tab. A reply is valid only for this ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserDialog {
+    pub id: String,
+    pub origin: String,
+    pub kind: PageDialogKind,
+    pub message: String,
+    pub default_prompt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum BlockedTransfer {
+    Download { id: String },
+    Upload { id: String },
+}
+
 /// One browser tab as clients display it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -850,6 +880,15 @@ pub struct BrowserTab {
     pub can_go_forward: bool,
     pub agent_owned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub desktop_visible: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub blocked_transfer: Option<BlockedTransfer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dialog: Option<BrowserDialog>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub matches: Option<FindMatches>,
 }
 
@@ -861,6 +900,33 @@ pub struct BrowserState {
     pub host: BrowserHost,
     pub active_id: Option<String>,
     pub tabs: Vec<BrowserTab>,
+}
+
+/// A transient control on a streamed page, scoped to the requesting viewer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PagePicker {
+    Select {
+        options: Vec<PageOption>,
+        selected: i32,
+    },
+    Date {
+        value: String,
+        min: String,
+        max: String,
+        step: String,
+    },
+    Color {
+        value: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PageOption {
+    pub label: String,
+    pub disabled: bool,
 }
 
 /// A pointer event for a streamed tab, in CSS pixels of the page viewport.
@@ -924,8 +990,20 @@ pub enum BrowserCommand {
     Close {
         id: String,
     },
-    Activate {
+    /// Copy only the selection of the page the viewer is watching.
+    Selection {
         id: String,
+    },
+    Choose {
+        id: String,
+        picker: String,
+        value: String,
+    },
+    AnswerDialog {
+        id: String,
+        dialog_id: String,
+        accept: bool,
+        prompt_text: String,
     },
     /// Search the page. Omit `forward` to start over after the text changes.
     Find {
@@ -966,12 +1044,12 @@ pub enum BrowserCommand {
         action: MouseAction,
         x: f64,
         y: f64,
-        /// `none`, `left`, `middle` or `right`.
+        // `none`, `left`, `middle` or `right`.
         button: String,
-        /// Pressed buttons as a DOM `MouseEvent.buttons` bit mask.
+        // Pressed buttons as a DOM `MouseEvent.buttons` bit mask.
         buttons: u32,
         click_count: u32,
-        /// Alt 1, Ctrl 2, Meta 4, Shift 8.
+        // Alt 1, Ctrl 2, Meta 4, Shift 8.
         modifiers: u32,
         delta_x: f64,
         delta_y: f64,
@@ -1022,6 +1100,11 @@ pub struct BrowserShot {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum BrowserEvent {
+    Picker {
+        tab: String,
+        picker: String,
+        control: PagePicker,
+    },
     Comparison {
         id: u32,
         shot: BrowserShot,

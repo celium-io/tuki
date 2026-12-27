@@ -16,7 +16,14 @@ export function installVisuals(win: BrowserWindow) {
   host.ipc.handle("visual:create", (event, html) => {
     if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
     const url = "tuki-visual://" + randomUUID() + "/";
-    documents.set(url, z.string().max(2_097_152).parse(html));
+    // A 2 MiB visual plus the client's inline link handler.
+    documents.set(
+      url,
+      z
+        .string()
+        .max(2_097_152 + 1024)
+        .parse(html),
+    );
     return url;
   });
   host.ipc.handle("visual:release", (event, url) => {

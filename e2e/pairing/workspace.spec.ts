@@ -267,6 +267,95 @@ test("desktop can revoke a paired workspace after restarting with remote access 
   ).toEqual([]);
 });
 
+test("Ctrl+V pastes on the viewer and a short drop keeps the program running", async ({
+  workspace,
+  context,
+}) => {
+  const project = join(workspace.dir, "summer");
+  await mkdir(project);
+  await writeFile(
+    join(project, "echo.cjs"),
+    [
+      "process.stdin.setRawMode(true)",
+      "process.stdout.write('\\x1b[2J\\x1b[H')",
+      "process.stdin.on('data', data => console.log('received ' + data.toString('hex')))",
+      "console.log('Ready for keys')",
+    ].join("\n"),
+  );
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await desktop.evaluate(
+      (root) => window.tuki.remote.request({ type: "addRoot", root }),
+      project,
+    );
+    await page.addInitScript(() => {
+      const sockets = new Set<WebSocket>();
+      let offline = false;
+      window.WebSocket = class extends WebSocket {
+        constructor(...args: ConstructorParameters<typeof WebSocket>) {
+          super(...args);
+          sockets.add(this);
+          this.addEventListener("close", () => sockets.delete(this));
+          if (offline) this.close();
+        }
+      };
+      window.addEventListener("break-connection", () => {
+        offline = true;
+        for (const socket of sockets) socket.close();
+      });
+      window.addEventListener("restore-connection", () => {
+        offline = false;
+      });
+    });
+    await pair(desktop, page, true);
+    await button(page, "Terminal").click();
+    const input = page.locator(".xterm-helper-textarea").first();
+    const output = page.locator(".xterm-rows").first();
+    await input.focus();
+    await page.keyboard.type("node echo.cjs");
+    await page.keyboard.press("Enter");
+    await expect(output).toContainText("Ready for keys");
+    // Synthetic events exercise xterm without consulting the operating system clipboard.
+    const paste = () =>
+      input.evaluate((element) => {
+        const key = new KeyboardEvent("keydown", {
+          key: "v",
+          code: "KeyV",
+          keyCode: 86,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        if (!element.dispatchEvent(key)) return false;
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "abc");
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+        return true;
+      });
+    expect(await paste()).toBe(true);
+    await expect(output).toContainText("received 616263");
+    await expect(output).not.toContainText("received 16");
+    await page.evaluate(() => window.dispatchEvent(new Event("break-connection")));
+    const reconnecting = page.getByText("Reconnecting to shell…");
+    await expect(reconnecting).toBeVisible();
+    const shell = page.locator(".ws-terminal").first();
+    await shell.screenshot({ path: test.info().outputPath("reconnecting.png") });
+    await page.evaluate(() => window.dispatchEvent(new Event("restore-connection")));
+    await expect(reconnecting).toBeHidden();
+    await expect(output).not.toContainText("Disconnected from the Tuki host.");
+    await input.focus();
+    await page.keyboard.type("x");
+    await expect(output).toContainText("received 78");
+    await shell.screenshot({ path: test.info().outputPath("resumed.png") });
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
 test("workspace terminal requires an explicit grant and disconnecting removes that grant", async ({
   workspace,
   context,

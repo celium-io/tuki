@@ -389,3 +389,75 @@
     display: none;
   }
 }
+
+/* Native child views sit above the renderer. A collapsed slot tells the host
+   to hide only that view, keeping browser tools and drafts mounted. */
+body:has(
+    dialog[open],
+    .dialog,
+    .popup,
+    [aria-modal="true"],
+    [role="menu"],
+    [role="dialog"],
+    [role="alertdialog"],
+    [role="listbox"],
+    [data-radix-popper-content-wrapper],
+    :popover-open
+  )
+  .bp-frame:not(.bp-stream) {
+  display: none;
+}
+.bp-select[data-agent="true"] .agent-icon {
+  color: var(--orange);
+  width: 14px;
+  height: 14px;
+}
+.bp-size-note {
+  color: var(--muted);
+  padding: 4px 10px;
+}
+.bp-stage {
+  position: relative;
+}
+.bp-picker {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  width: min(300px, 95%);
+  max-height: 95%;
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 6px 24px #0002;
+}
+.bp-picker > div {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.bp-picker :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+}
+.bp-picker option {
+  padding: 6px;
+}
+.bp-picker button,
+.bp-error button.bp-render {
+  padding: 6px 10px;
+}
+.bp-error {
+  flex-wrap: wrap;
+}

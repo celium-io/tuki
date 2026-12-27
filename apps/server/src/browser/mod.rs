@@ -8,6 +8,7 @@ mod automation;
 pub(crate) use automation::{Action, action_schema};
 pub mod cdp;
 mod chromium;
+mod dialogs;
 mod events;
 mod input;
 mod interaction;
@@ -16,7 +17,7 @@ pub mod socket;
 mod stream;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
@@ -73,13 +74,13 @@ struct Tab {
     id: String,
     /// CDP session: the tab ID for desktop tabs, an attach session for headless ones.
     session: String,
-    target: Option<String>,
-    context: Option<String>,
+    target: Option<HeadlessTarget>,
     kind: TabKind,
     html: Option<String>,
     owner: Option<String>,
     title: String,
     url: String,
+    navigation: u64,
     loading: bool,
     error: Option<String>,
     can_go_back: bool,
@@ -88,7 +89,10 @@ struct Tab {
     frame: Option<String>,
     world: Option<i64>,
     dialog: Option<automation::DialogReply>,
+    pending_dialog: Option<tuki_protocol::BrowserDialog>,
     recording: Option<recording::Recording>,
+    desktop_visible: bool,
+    blocked_transfer: Option<tuki_protocol::BlockedTransfer>,
     mobile: bool,
     viewport_lock: Arc<tokio::sync::Mutex<()>>,
     /// Screencast frames received, to tell whether a snapshot is still current.
@@ -96,6 +100,10 @@ struct Tab {
 }
 
 impl Tab {
+    fn invalidate_navigation(&mut self) {
+        self.navigation = self.navigation.wrapping_add(1);
+    }
+
     fn view(&self) -> BrowserTab {
         BrowserTab {
             id: self.id.clone(),
@@ -107,6 +115,9 @@ impl Tab {
             can_go_back: self.can_go_back,
             can_go_forward: self.can_go_forward,
             agent_owned: self.owner.is_some(),
+            desktop_visible: self.desktop_visible.then_some(true),
+            blocked_transfer: self.blocked_transfer.clone(),
+            dialog: self.pending_dialog.clone(),
             matches: self.matches,
         }
     }
@@ -116,7 +127,6 @@ impl Tab {
 struct Tabs {
     order: Vec<String>,
     tabs: HashMap<String, Tab>,
-    active: Option<String>,
     watchers: HashMap<String, usize>,
 }
 
@@ -126,9 +136,44 @@ impl Tabs {
     }
 }
 
+/// Open and opening tabs own their storage, even while attaching a target.
+/// Disposal always goes to the connection that allocated it.
+struct BrowserContext {
+    id: String,
+    cdp: Cdp,
+    generation: u64,
+}
+
+impl Drop for BrowserContext {
+    fn drop(&mut self) {
+        self.cdp.send(
+            None,
+            "Target.disposeBrowserContext",
+            json!({ "browserContextId": self.id }),
+        );
+    }
+}
+
+struct HeadlessTarget {
+    id: String,
+    context: Arc<BrowserContext>,
+    detached: bool,
+}
+
+impl Drop for HeadlessTarget {
+    fn drop(&mut self) {
+        if !self.detached {
+            self.context
+                .cdp
+                .send(None, "Target.closeTarget", json!({ "targetId": self.id }));
+        }
+    }
+}
+
 struct Host {
     cdp: Cdp,
-    contexts: HashMap<String, String>,
+    contexts: HashMap<String, Weak<BrowserContext>>,
+    personal: Option<Arc<BrowserContext>>,
     process: Option<chromium::Process>,
 }
 
@@ -201,7 +246,11 @@ impl Browser {
     fn publish(&self, tabs: &Tabs) {
         let state = BrowserState {
             host: self.0.kind,
-            active_id: tabs.active.clone(),
+            active_id: tabs
+                .order
+                .iter()
+                .find(|id| tabs.tabs.get(*id).is_some_and(|tab| tab.owner.is_none()))
+                .cloned(),
             tabs: tabs
                 .order
                 .iter()
@@ -273,6 +322,7 @@ impl Browser {
         state.active = Some(Host {
             cdp: cdp.clone(),
             contexts: HashMap::new(),
+            personal: None,
             process: Some(process),
         });
         *self.0.live.lock().expect("lock poisoned") = Some(cdp.clone());
@@ -298,6 +348,7 @@ impl Browser {
         state.active = Some(Host {
             cdp: cdp.clone(),
             contexts: HashMap::new(),
+            personal: None,
             process: None,
         });
         *self.0.live.lock().expect("lock poisoned") = Some(cdp.clone());
@@ -337,29 +388,81 @@ impl Browser {
         Some(host)
     }
 
-    async fn context(&self, generation: u64, key: &str) -> Result<String, String> {
+    async fn context(&self, generation: u64, key: &str) -> Result<Arc<BrowserContext>, String> {
         let mut host = self.0.host.lock().await;
         if host.generation != generation {
             return Err("The browser was replaced.".into());
         }
         let host = host.active.as_mut().ok_or("The browser is not running.")?;
-        if let Some(context) = host.contexts.get(key) {
-            return Ok(context.clone());
+        host.contexts
+            .retain(|_, context| context.strong_count() > 0);
+        if let Some(context) = host.contexts.get(key).and_then(Weak::upgrade) {
+            return Ok(context);
         }
-        let result = host
-            .cdp
+        // Receive the allocated ID even if the caller cancels mid-request.
+        // Dropping the unclaimed task result then releases the resource.
+        let cdp = host.cdp.clone();
+        let context = tokio::spawn(async move {
+            let result = cdp
+                .call(
+                    None,
+                    "Target.createBrowserContext",
+                    json!({"disposeOnDetach":true}),
+                )
+                .await?;
+            let id = result["browserContextId"]
+                .as_str()
+                .ok_or("No browser context")?
+                .to_owned();
+            Ok::<_, String>(Arc::new(BrowserContext {
+                id,
+                cdp,
+                generation,
+            }))
+        })
+        .await
+        .map_err(|_| "Could not create browser storage.")??;
+        host.cdp
             .call(
                 None,
-                "Target.createBrowserContext",
-                json!({ "disposeOnDetach": false }),
+                "Browser.setDownloadBehavior",
+                json!({"behavior":"deny","eventsEnabled":true,"browserContextId":context.id}),
             )
             .await?;
-        let context = result["browserContextId"]
-            .as_str()
-            .ok_or("No browser context")?
-            .to_owned();
-        host.contexts.insert(key.to_owned(), context.clone());
+        if key == "personal" {
+            host.personal = Some(context.clone());
+        }
+        host.contexts
+            .insert(key.to_owned(), Arc::downgrade(&context));
         Ok(context)
+    }
+
+    async fn new_target(
+        &self,
+        generation: u64,
+        context_key: &str,
+    ) -> Result<HeadlessTarget, String> {
+        let context = self.context(generation, context_key).await?;
+        tokio::spawn(async move {
+            let id = context
+                .cdp
+                .call(
+                    None,
+                    "Target.createTarget",
+                    json!({ "url": "about:blank", "browserContextId": context.id }),
+                )
+                .await?["targetId"]
+                .as_str()
+                .ok_or("No target")?
+                .to_owned();
+            Ok::<_, String>(HeadlessTarget {
+                id,
+                context,
+                detached: false,
+            })
+        })
+        .await
+        .map_err(|_| "Could not create a browser tab.")?
     }
 
     async fn create(
@@ -368,6 +471,7 @@ impl Browser {
         title: String,
         html: Option<String>,
         owner: Option<String>,
+        popup: Option<(HeadlessTarget, String)>,
     ) -> Result<String, String> {
         if self.tabs().tabs.len() >= MAX_TABS {
             return Err("Close a tab before opening another one.".into());
@@ -380,7 +484,8 @@ impl Browser {
             (TabKind::Web, Some(owner)) => format!("agent:{owner}"),
             (TabKind::Web, None) => "personal".to_owned(),
         };
-        let (session, target, context) = match self.0.kind {
+        let opening_url = popup.as_ref().map(|(_, url)| url.clone());
+        let (session, target) = match self.0.kind {
             BrowserHost::Desktop => {
                 cdp.call(
                     None,
@@ -388,37 +493,38 @@ impl Browser {
                     json!({ "tabId": id, "kind": kind, "context": context_key, "html": html }),
                 )
                 .await?;
-                (id.clone(), None, None)
+                (id.clone(), None)
             }
             BrowserHost::Headless => {
-                let context = self.context(generation, &context_key).await?;
-                let target = cdp
-                    .call(
-                        None,
-                        "Target.createTarget",
-                        json!({ "url": "about:blank", "browserContextId": context }),
-                    )
-                    .await?["targetId"]
-                    .as_str()
-                    .ok_or("No target")?
-                    .to_owned();
+                let target = match popup {
+                    Some((target, _)) => target,
+                    None => self.new_target(generation, &context_key).await?,
+                };
+                if target.context.generation != generation {
+                    return Err("The browser was replaced.".into());
+                }
                 let session = cdp
                     .call(
                         None,
                         "Target.attachToTarget",
-                        json!({ "targetId": target, "flatten": true }),
+                        json!({ "targetId": target.id, "flatten": true }),
                     )
                     .await?["sessionId"]
                     .as_str()
                     .ok_or("No session")?
                     .to_owned();
                 // Set the tab up before viewers see it, so their viewport wins.
-                if let Err(error) = prepare(&cdp, &session, kind).await {
-                    cdp.send(None, "Target.closeTarget", json!({ "targetId": target }));
-                    return Err(error);
-                }
-                (session, Some(target), Some(context_key))
+                prepare(&cdp, &session, kind).await?;
+                (session, Some(target))
             }
+        };
+        // An adopted popup may have finished navigating before Page.enable.
+        // Seed its frame before publication so downloads and hash changes can
+        // be attributed immediately. Later frameNavigated events replace it.
+        let frame = if opening_url.is_some() {
+            Some(main_frame_id(&cdp, &session).await?)
+        } else {
+            None
         };
         {
             let state = self.0.host.lock().await;
@@ -432,28 +538,30 @@ impl Browser {
                     id: id.clone(),
                     session: session.clone(),
                     target,
-                    context,
                     kind,
                     html,
                     owner,
                     title,
-                    url: String::new(),
+                    url: opening_url.unwrap_or_default(),
+                    navigation: 0,
                     loading: false,
                     error: None,
                     can_go_back: false,
                     can_go_forward: false,
                     matches: None,
-                    frame: None,
+                    frame,
                     world: None,
                     dialog: None,
+                    pending_dialog: None,
                     recording: None,
+                    desktop_visible: false,
+                    blocked_transfer: None,
                     mobile: false,
                     viewport_lock: Arc::default(),
                     frames: 0,
                 },
             );
             tabs.order.push(id.clone());
-            tabs.active = Some(id.clone());
             self.publish(&tabs);
         }
         let prepared = async {
@@ -499,7 +607,7 @@ impl Browser {
             .and_then(|u| u.split("//").nth(1)?.split('/').next())
             .unwrap_or("New tab")
             .to_owned();
-        let id = self.create(TabKind::Web, title, None, owner).await?;
+        let id = self.create(TabKind::Web, title, None, owner, None).await?;
         if let Some(url) = url {
             self.navigate(&id, &url).await?;
         }
@@ -520,7 +628,8 @@ impl Browser {
             .map(|t| t.trim().chars().take(256).collect::<String>())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| "HTML preview".into());
-        self.create(TabKind::Html, title, Some(html), owner).await
+        self.create(TabKind::Html, title, Some(html), owner, None)
+            .await
     }
 
     pub fn owns(&self, id: &str, owner: &str) -> bool {
@@ -539,11 +648,15 @@ impl Browser {
     pub async fn navigate(&self, id: &str, url: &str) -> Result<(), String> {
         let url =
             web_url(url).ok_or("Use an HTTP or HTTPS address without embedded credentials.")?;
-        {
+        let (cdp, session) = self.session(id).await?;
+        let (navigation, previous_url) = {
             let mut tabs = self.tabs();
             let tab = tabs.tabs.get_mut(id).ok_or("This tab has been closed.")?;
             if tab.kind != TabKind::Web {
                 return Err("Open a web tab to navigate.".into());
+            }
+            if tab.pending_dialog.is_some() {
+                return Err("Answer the website message first.".into());
             }
             if tab.url.is_empty() {
                 tab.url.clone_from(&url);
@@ -551,16 +664,26 @@ impl Browser {
             tab.error = None;
             // Readers wait for this until Chromium reports the load has stopped.
             tab.loading = true;
+            tab.invalidate_navigation();
+            let started = (tab.navigation, tab.url.clone());
             self.publish(&tabs);
-        }
-        let (cdp, session) = self.session(id).await?;
+            started
+        };
         // Page.navigate answers only once the response commits, which a slow server can
         // hold off indefinitely. Report failures from the background like a browser does.
         let browser = self.clone();
         let id = id.to_owned();
         tokio::spawn(async move {
-            let result = cdp
-                .call(Some(&session), "Page.navigate", json!({ "url": url }))
+            if browser
+                .tabs()
+                .tabs
+                .get(&id)
+                .is_none_or(|tab| tab.navigation != navigation)
+            {
+                return;
+            }
+            let result = browser
+                .navigation_call(&cdp, &session, "Page.navigate", json!({ "url": url }))
                 .await;
             let error = match result {
                 Ok(result) => result["errorText"].as_str().map(str::to_owned),
@@ -569,6 +692,11 @@ impl Browser {
             if let Some(error) = error.filter(|e| !e.is_empty() && e != "net::ERR_ABORTED") {
                 let message = format!("This page could not be loaded ({error}).");
                 browser.update(&id, |tab| {
+                    // Stay, another navigation or a committed redirect can
+                    // overtake an earlier response from the page host.
+                    if tab.navigation != navigation || tab.url != previous_url {
+                        return;
+                    }
                     tab.loading = false;
                     tab.url = url;
                     tab.error = Some(message);
@@ -580,6 +708,12 @@ impl Browser {
 
     async fn history_step(&self, id: &str, step: i64) -> Result<(), String> {
         let (cdp, session) = self.session(id).await?;
+        let navigation = self
+            .tabs()
+            .tabs
+            .get(id)
+            .ok_or("This tab has been closed.")?
+            .navigation;
         let history = cdp
             .call(Some(&session), "Page.getNavigationHistory", json!({}))
             .await?;
@@ -588,8 +722,17 @@ impl Browser {
             .ok()
             .and_then(|i| history["entries"].get(i))
             .ok_or("There is no page to go to.")?;
-        cdp.call(
-            Some(&session),
+        {
+            let mut tabs = self.tabs();
+            let tab = tabs.tabs.get_mut(id).ok_or("This tab has been closed.")?;
+            if tab.navigation != navigation || tab.pending_dialog.is_some() {
+                return Err("The page changed. Try again.".into());
+            }
+            tab.invalidate_navigation();
+        }
+        self.navigation_call(
+            &cdp,
+            &session,
             "Page.navigateToHistoryEntry",
             json!({ "entryId": entry["id"] }),
         )
@@ -616,68 +759,29 @@ impl Browser {
             return self.navigate(id, &url).await;
         }
         let (cdp, session) = self.session(id).await?;
-        cdp.call(Some(&session), "Page.reload", json!({}))
+        self.update(id, Tab::invalidate_navigation);
+        self.navigation_call(&cdp, &session, "Page.reload", json!({}))
             .await
             .map(drop)
     }
 
     pub async fn stop(&self, id: &str) -> Result<(), String> {
         let (cdp, session) = self.session(id).await?;
+        self.update(id, |tab| {
+            tab.invalidate_navigation();
+            tab.loading = false;
+        });
         cdp.call(Some(&session), "Page.stopLoading", json!({}))
             .await
             .map(drop)
     }
 
-    pub fn activate(&self, id: &str) -> Result<(), String> {
-        let mut tabs = self.tabs();
-        if !tabs.tabs.contains_key(id) {
-            return Err("This tab has been closed.".into());
-        }
-        tabs.active = Some(id.to_owned());
-        self.publish(&tabs);
-        Ok(())
-    }
-
     pub async fn close(&self, id: &str) {
-        let tab = {
-            let tabs = self.tabs();
-            tabs.tabs
-                .get(id)
-                .map(|tab| (tab.target.clone(), tab.context.clone()))
-        };
-        let Some((target, context)) = tab else { return };
-        self.forget(id);
-        let Some(cdp) = self.cdp_now() else { return };
-        match target {
-            Some(target) => {
-                cdp.send(None, "Target.closeTarget", json!({ "targetId": target }));
-                let shared = context.as_deref().is_some_and(|key| {
-                    key == "personal"
-                        || self
-                            .tabs()
-                            .tabs
-                            .values()
-                            .any(|t| t.context.as_deref() == Some(key))
-                });
-                if let (Some(key), false) = (context, shared) {
-                    let removed = self
-                        .0
-                        .host
-                        .lock()
-                        .await
-                        .active
-                        .as_mut()
-                        .and_then(|h| h.contexts.remove(&key));
-                    if let Some(context) = removed {
-                        cdp.send(
-                            None,
-                            "Target.disposeBrowserContext",
-                            json!({ "browserContextId": context }),
-                        );
-                    }
-                }
-            }
-            None => cdp.send(None, "Tuki.closeTab", json!({ "tabId": id })),
+        if self.forget(id)
+            && self.kind() == BrowserHost::Desktop
+            && let Some(cdp) = self.cdp_now()
+        {
+            cdp.send(None, "Tuki.closeTab", json!({ "tabId": id }));
         }
     }
 }
@@ -737,6 +841,15 @@ fn frame(id: &str, width: &Value, height: &Value, jpeg: &[u8]) -> Option<Frame> 
         id: id.into(),
         message: Arc::new(message),
     })
+}
+
+async fn main_frame_id(cdp: &Cdp, session: &str) -> Result<String, String> {
+    Ok(cdp
+        .call(Some(session), "Page.getFrameTree", json!({}))
+        .await?["frameTree"]["frame"]["id"]
+        .as_str()
+        .ok_or("The page has no frame.")?
+        .to_owned())
 }
 
 /// Enables what a headless tab needs: page events, crash reports, its default

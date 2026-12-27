@@ -1,8 +1,19 @@
 import type { ReplyList } from "./ReplySuggestions";
-import { useCallback, Fragment, lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  Fragment,
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CopyButton, preview } from "./MessageActions";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
-import { linkedText } from "../WebLink";
+import { canOpenWebLinks, linkedText, WebLink } from "../WebLink";
+import { webLink } from "../platform/webLink";
 import { revealMatch, type SearchHit } from "./revealMatch";
 import {
   ArrowUpRight,
@@ -23,6 +34,7 @@ import {
   Play,
   TriangleAlert,
   Wrench,
+  X,
   XCircle,
 } from "lucide-react";
 import type { Visual } from "../platform/session";
@@ -43,6 +55,24 @@ import { steps, type Step } from "./planComments";
 
 const Answer = lazy(() => import("./Answer"));
 
+// Runs only in the sandboxed copy. Let local anchors work without navigating
+// the frame to a document blocked by the parent's content security policy.
+const visualLinks = `<script>
+{
+  const follow = event => {
+    if (event.defaultPrevented || event.button > 1) return;
+    const link = event.composedPath().find(node => node.matches?.("a[href], area[href]"));
+    if (!link) return;
+    const url = link.getAttribute("href").trim();
+    if (url.startsWith("#")) return;
+    event.preventDefault();
+    if (event.isTrusted) parent.postMessage({type:"visualLink",url}, "*");
+  };
+  addEventListener("click", follow);
+  addEventListener("auxclick", follow);
+}
+</script>`;
+
 export function InlineVisual({ html, title }: Visual) {
   const host = useHost();
   const [url, setUrl] = useState<string>();
@@ -52,7 +82,7 @@ export function InlineVisual({ html, title }: Visual) {
     let disposed = false;
     let current: string | undefined;
     void host.platform
-      .visual(html)
+      .visual(html + visualLinks)
       .then((next) => {
         if (disposed) void host.platform.releaseVisual(next);
         else {
@@ -113,17 +143,53 @@ export function VisualCard({
       {!onOpen || source ? (
         <pre tabIndex={0}>{html}</pre>
       ) : (
-        url && (
-          <iframe
-            loading="lazy"
-            title={title}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            src={url}
-          />
-        )
+        url && <VisualFrame key={url} title={title} url={url} />
       )}
     </section>
+  );
+}
+
+function VisualFrame({ title, url }: { title: string; url: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [link, setLink] = useState<string>();
+  useEffect(() => {
+    function receive(event: MessageEvent) {
+      // The document can post its own messages. Never open a link on its behalf.
+      if (
+        event.origin !== "null" ||
+        !frame.current ||
+        event.source !== frame.current.contentWindow ||
+        document.activeElement !== frame.current ||
+        event.data?.type !== "visualLink" ||
+        !canOpenWebLinks()
+      )
+        return;
+      const target = event.data.url;
+      setLink(typeof target === "string" && target.length <= 16384 ? webLink(target) : undefined);
+    }
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
+  return (
+    <>
+      {link && (
+        <div className="code-header visual-link">
+          Open link
+          <WebLink href={link}>{link}</WebLink>
+          <button className="icon" aria-label="Dismiss link" onClick={() => setLink(undefined)}>
+            <X />
+          </button>
+        </div>
+      )}
+      <iframe
+        ref={frame}
+        loading="lazy"
+        title={title}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        src={url}
+      />
+    </>
   );
 }
 

@@ -6,9 +6,41 @@ impl Browser {
         let browser = self.clone();
         let cdp = cdp.clone();
         tokio::spawn(async move {
+            let mut popups = HashMap::new();
             loop {
                 match events.recv().await {
                     Ok(event) if event.method == cdp::CLOSED => break,
+                    Ok(event)
+                        if event.method == "Target.targetCreated"
+                            || event.method == "Target.targetInfoChanged" =>
+                    {
+                        // The first target event often has no URL. Keep Chromium's
+                        // target and attach once, without requesting the link again.
+                        let info = &event.params["targetInfo"];
+                        let Some(id) = info["targetId"].as_str() else {
+                            continue;
+                        };
+                        if event.method == "Target.targetCreated"
+                            && info["type"] == "page"
+                            && let Some(opener) = info["openerId"].as_str()
+                        {
+                            if popups.len() >= MAX_TABS {
+                                cdp.send(None, "Target.closeTarget", json!({"targetId":id}));
+                                continue;
+                            }
+                            popups.insert(id.to_owned(), opener.to_owned());
+                        }
+                        if let Some(url) = info["url"].as_str().filter(|url| !url.is_empty())
+                            && let Some(opener) = popups.remove(id)
+                        {
+                            browser.adopt_popup(&cdp, &opener, id, url);
+                        }
+                    }
+                    Ok(event) if event.method == "Target.targetDestroyed" => {
+                        if let Some(id) = event.params["targetId"].as_str() {
+                            popups.remove(id);
+                        }
+                    }
                     Ok(event) => browser.handle(&cdp, &event),
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
                         tracing::warn!(skipped, "browser events dropped");
@@ -33,8 +65,10 @@ impl Browser {
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
                     tab.frame = frame["id"].as_str().map(str::to_owned);
+                    tab.blocked_transfer = None;
                     tab.world = None;
                     tab.dialog = None;
+                    tab.pending_dialog = None;
                     tab.matches = None;
                     if url.starts_with("chrome-error://") {
                         tab.error
@@ -84,12 +118,13 @@ impl Browser {
                     self.refresh(id);
                 }
             }
-            "Page.javascriptDialogOpening" => {
-                let reply = session
-                    .and_then(|s| self.tabs().by_session(s)?.dialog.take())
-                    .and_then(|dialog| dialog.respond(text("message")))
-                    .unwrap_or_else(|| json!({ "accept": false }));
-                cdp.send(session, "Page.handleJavaScriptDialog", reply);
+            "Page.javascriptDialogOpening" | "Tuki.dialog" => {
+                if let Some(session) = session {
+                    self.open_dialog(cdp, session, params);
+                }
+            }
+            "Page.javascriptDialogClosed" => {
+                self.on_session(session, |tab| tab.pending_dialog = None);
             }
             "Page.screencastFrame" => {
                 cdp.send(
@@ -112,42 +147,52 @@ impl Browser {
             "Fetch.requestPaused" => self.serve_preview(cdp, session, params),
             "Inspector.targetCrashed" => {
                 self.on_session(session, |tab| {
+                    tab.pending_dialog = None;
                     tab.loading = false;
                     tab.error = Some("This tab stopped. Reload to try again.".into());
                 });
             }
             "Target.detachedFromTarget" => {
-                let gone = self
-                    .tabs()
-                    .by_session(text("sessionId"))
-                    .map(|tab| tab.id.clone());
+                let gone = self.tabs().by_session(text("sessionId")).map(|tab| {
+                    if let Some(target) = &mut tab.target {
+                        target.detached = true;
+                    }
+                    tab.id.clone()
+                });
                 if let Some(id) = gone {
                     self.forget(&id);
                 }
             }
-            "Target.targetCreated" => {
-                let info = &params["targetInfo"];
-                let opener = info["openerId"].as_str();
-                let Some(opener) = opener.and_then(|o| {
-                    let tabs = self.tabs();
-                    tabs.tabs
-                        .values()
-                        .find(|t| t.target.as_deref() == Some(o))
-                        .map(|t| t.id.clone())
-                }) else {
-                    return;
-                };
-                cdp.send(
-                    None,
-                    "Target.closeTarget",
-                    json!({ "targetId": info["targetId"] }),
-                );
-                self.popup(&opener, info["url"].as_str().unwrap_or_default());
+            "Tuki.visibility" => {
+                self.on_session(session, |tab| {
+                    tab.desktop_visible = params["visible"] == true;
+                    if tab.desktop_visible {
+                        tab.mobile = false;
+                    }
+                });
+            }
+            "Tuki.download" | "Browser.downloadWillBegin" | "Page.fileChooserOpened" => {
+                let mut tabs = self.tabs();
+                if let Some(tab) = tabs.tabs.values_mut().find(|tab| match session {
+                    Some(id) => tab.session == id,
+                    None => tab.frame.as_deref() == Some(text("frameId")),
+                }) {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    tab.blocked_transfer = Some(if event.method == "Page.fileChooserOpened" {
+                        tuki_protocol::BlockedTransfer::Upload { id }
+                    } else {
+                        tuki_protocol::BlockedTransfer::Download { id }
+                    });
+                    self.publish(&tabs);
+                }
             }
             // Desktop relay events.
             "Tuki.popup" => self.popup(text("tabId"), text("url")),
-            "Tuki.tabClosed" => self.forget(text("tabId")),
+            "Tuki.tabClosed" => {
+                self.forget(text("tabId"));
+            }
             "Tuki.crashed" => self.update(text("tabId"), |tab| {
+                tab.pending_dialog = None;
                 tab.loading = false;
                 tab.error = Some("This tab stopped. Reload to try again.".into());
             }),
@@ -164,7 +209,40 @@ impl Browser {
         Some(id)
     }
 
-    /// Opens a page's popup as a tab of its own, like the desktop browser does.
+    fn adopt_popup(&self, cdp: &Cdp, opener: &str, id: &str, url: &str) {
+        let source = self.tabs().tabs.values().find_map(|tab| {
+            let target = tab.target.as_ref()?;
+            (tab.kind == TabKind::Web && target.id == opener)
+                .then(|| (tab.owner.clone(), target.context.clone()))
+        });
+        let (Some((owner, context)), Some(url)) = (source, web_url(url)) else {
+            cdp.send(None, "Target.closeTarget", json!({"targetId":id}));
+            return;
+        };
+        let target = HeadlessTarget {
+            id: id.into(),
+            context,
+            detached: false,
+        };
+        let browser = self.clone();
+        tokio::spawn(async move {
+            match browser
+                .create(
+                    TabKind::Web,
+                    "New tab".into(),
+                    None,
+                    owner,
+                    Some((target, url)),
+                )
+                .await
+            {
+                Ok(id) => browser.refresh(id),
+                Err(error) => tracing::debug!(%error, "popup blocked"),
+            }
+        });
+    }
+
+    /// Desktop denies the native popup and forwards its requested address.
     fn popup(&self, opener: &str, url: &str) {
         let Some(url) = web_url(url) else { return };
         let owner = {
@@ -265,22 +343,96 @@ impl Browser {
         }
     }
 
-    /// Removes a tab whose page is already gone.
-    pub(super) fn forget(&self, id: &str) {
+    /// Drop the target and its storage before viewers can observe the removal.
+    pub(super) fn forget(&self, id: &str) -> bool {
         let mut tabs = self.tabs();
         if tabs.tabs.remove(id).is_none() {
-            return;
+            return false;
         }
-        let index = tabs.order.iter().position(|t| t == id).unwrap_or(0);
         tabs.order.retain(|t| t != id);
         tabs.watchers.remove(id);
-        if tabs.active.as_deref() == Some(id) {
-            tabs.active = tabs
-                .order
-                .get(index)
-                .or(tabs.order.get(index.wrapping_sub(1)))
-                .cloned();
-        }
         self.publish(&tabs);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    fn command(raw: String, method: &str) -> Value {
+        let cmd: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(cmd["method"], method);
+        cmd
+    }
+
+    async fn agent_tab() -> (Browser, Cdp, UnboundedReceiver<String>, String) {
+        let browser = Browser::new(BrowserHost::Headless);
+        let (cdp, _, mut out) = browser.attach_desktop().await.unwrap();
+        let opening = tokio::spawn({
+            let browser = browser.clone();
+            async move { browser.open(None, Some("agent".into())).await }
+        });
+        for (method, result) in [
+            (
+                "Target.createBrowserContext",
+                json!({"browserContextId":"first"}),
+            ),
+            ("Browser.setDownloadBehavior", json!({})),
+            ("Target.createTarget", json!({"targetId":"page"})),
+            ("Target.attachToTarget", json!({"sessionId":"session"})),
+            ("Page.enable", json!({})),
+            ("Inspector.enable", json!({})),
+            ("Emulation.setDeviceMetricsOverride", json!({})),
+        ] {
+            let cmd = command(out.recv().await.unwrap(), method);
+            cdp.receive(&json!({"id":cmd["id"],"result":result}).to_string());
+        }
+        let tab = opening.await.unwrap().unwrap();
+        (browser, cdp, out, tab)
+    }
+
+    #[tokio::test]
+    async fn final_detach_retires_agent_storage_before_publishing_removal() {
+        let (browser, cdp, mut out, _) = agent_tab().await;
+        browser.handle(
+            &cdp,
+            &Event {
+                method: "Target.detachedFromTarget".into(),
+                params: json!({"sessionId":"session"}),
+                session: None,
+            },
+        );
+        assert!(browser.list().tabs.is_empty());
+        // No yield between observing the new state and checking retirement.
+        let dispose = command(out.try_recv().unwrap(), "Target.disposeBrowserContext");
+        assert_eq!(dispose["params"]["browserContextId"], "first");
+        let open = browser.open(None, Some("agent".into()));
+        tokio::select! {
+            _ = open => panic!("opened without a fresh context"),
+            msg = out.recv() => { command(msg.unwrap(), "Target.createBrowserContext"); }
+        }
+    }
+
+    #[tokio::test]
+    async fn opening_tab_keeps_storage_until_cancellation() {
+        let (browser, cdp, mut out, tab) = agent_tab().await;
+        let opening = tokio::spawn({
+            let browser = browser.clone();
+            async move { browser.open(None, Some("agent".into())).await }
+        });
+        let create = command(out.recv().await.unwrap(), "Target.createTarget");
+        assert_eq!(create["params"]["browserContextId"], "first");
+        browser.close(&tab).await;
+        command(out.try_recv().unwrap(), "Target.closeTarget");
+        assert!(out.try_recv().is_err(), "disposed while opening");
+        cdp.receive(&json!({"id":create["id"],"result":{"targetId":"second"}}).to_string());
+        command(out.recv().await.unwrap(), "Target.attachToTarget");
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        let close = command(out.try_recv().unwrap(), "Target.closeTarget");
+        assert_eq!(close["params"]["targetId"], "second");
+        command(out.try_recv().unwrap(), "Target.disposeBrowserContext");
     }
 }

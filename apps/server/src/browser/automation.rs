@@ -14,7 +14,7 @@ pub(crate) fn action_schema(tab_id: &Value) -> Value {
         "properties":{
             "tabId":tab_id,
             "action":{"type":"string","enum":[
-                "navigate", "back", "forward", "reload", "activate", "close",
+                "navigate", "back", "forward", "reload", "close",
                 "click", "fill", "wait", "hover", "drag", "press", "scroll",
                 "upload", "dialog", "evaluate", "resize", "appearance", "recordingStart", "recordingStop"
             ]},
@@ -53,7 +53,6 @@ pub(crate) enum Action {
     Back,
     Forward,
     Reload,
-    Activate,
     Close,
     Click {
         r#ref: String,
@@ -139,7 +138,6 @@ impl Browser {
             Back => self.back(id).await?,
             Forward => self.forward(id).await?,
             Reload => self.reload(id).await?,
-            Activate => self.activate(id)?,
             Close => self.close(id).await,
             Click { r#ref } => self.click(id, &r#ref).await?,
             Fill { r#ref, value } => {
@@ -205,24 +203,6 @@ impl Browser {
                     return Err("Use at most 4 KiB of dialog text.".into());
                 }
                 self.ready(id).await?;
-                if self.0.kind == BrowserHost::Desktop {
-                    // The relay must beat Electron's automatic dismissal. A late revocation
-                    // can only disarm the reply it belongs to.
-                    let (cdp, session) = self.session(id).await?;
-                    let key = uuid::Uuid::new_v4().to_string();
-                    let mut permission = access;
-                    let params = json!({"id":key,"message":message,"accept":accept,"promptText":prompt_text.unwrap_or_default()});
-                    let relay = cdp.clone();
-                    let tab = session.clone();
-                    let reply = cdp.call(Some(&session), "Tuki.armDialog", params);
-                    tokio::spawn(async move {
-                        let _ = tokio::time::timeout(Duration::from_secs(15), permission.changed())
-                            .await;
-                        relay.send(Some(&tab), "Tuki.disarmDialog", json!({"id":key}));
-                    });
-                    reply.await?;
-                    return Ok(Value::Null);
-                }
                 let mut tabs = self.tabs();
                 let tab = tabs.tabs.get_mut(id).ok_or("This tab has been closed.")?;
                 tab.dialog = Some(DialogReply {
@@ -237,7 +217,8 @@ impl Browser {
                 if !(200..=3840).contains(&width) || !(200..=2160).contains(&height) {
                     return Err("Use a width of 200–3840 and height of 200–2160.".into());
                 }
-                self.set_viewport(id, width, height, 1., false).await?;
+                self.set_viewport(id, width, height, 1., false, false)
+                    .await?;
             }
             Appearance { scheme } => {
                 let features = match scheme.as_str() {

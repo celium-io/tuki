@@ -855,21 +855,14 @@ function ConnectedWorkspace({
                 ) : side === "timeline" ? (
                   <Timeline key={selected} threadId={selected} onJump={jumpToEntry} />
                 ) : side === "browser" ? (
-                  !page &&
-                  !palette &&
-                  !worktrees &&
-                  !projectActions &&
-                  !projectDialog &&
-                  !selection && (
-                    <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
-                      <BrowserPanel
-                        key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
-                        attachments={chat.images}
-                        onCapture={(...images) => attachImages(thread, images)}
-                        onClose={() => setSide(undefined)}
-                      />
-                    </Suspense>
-                  )
+                  <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
+                    <BrowserPanel
+                      key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
+                      attachments={chat.images}
+                      onCapture={(...images) => attachImages(thread, images)}
+                      onClose={() => setSide(undefined)}
+                    />
+                  </Suspense>
                 ) : terminal ? (
                   <div
                     className="terminal-host"

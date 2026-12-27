@@ -604,3 +604,49 @@ export const ComparisonPending = meta.story({
     await expect(args.onCapture).not.toHaveBeenCalled();
   },
 });
+
+export const BackgroundAgent = meta.story({
+  beforeEach() {
+    browser.list = async () => ({
+      ...state,
+      tabs: [tab, { ...tab, id: "report", agentOwned: true, title: "Draft report" }],
+    });
+  },
+  play: async ({ canvas }) => {
+    await checkFrame(await canvas.findByLabelText("Page"));
+    await expect(canvas.getByRole("button", { name: "Draft report" })).toHaveAccessibleDescription(
+      "Agent tab",
+    );
+    await expect(canvas.getByRole("button", { name: tab.title })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  },
+});
+export const DesktopSize = meta.story({
+  beforeEach() {
+    browser.list = async () => ({
+      ...state,
+      host: "desktop",
+      tabs: [{ ...tab, desktopVisible: true }],
+    });
+  },
+  play: async ({ canvas }) => {
+    await checkFrame(await canvas.findByLabelText("Page"));
+    await expect(canvas.getByRole("button", { name: "Use phone width" })).toBeDisabled();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Desktop controls");
+  },
+});
+export const DownloadBlocked = meta.story({
+  beforeEach() {
+    browser.list = async () => ({
+      ...state,
+      tabs: [{ ...tab, blockedTransfer: { kind: "download", id: "one" } }],
+    });
+  },
+  play: async ({ canvas }) => {
+    await checkFrame(await canvas.findByLabelText("Page"));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Downloads are blocked");
+    await expect(canvas.getByRole("button", { name: "Open in external browser" })).toBeEnabled();
+  },
+});

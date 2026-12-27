@@ -1,6 +1,7 @@
 import { expect, fn } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { VisualCard } from "./Message";
+import { localCapabilities } from "../platform/platform";
 
 // Storybook runs outside Electron. The fixture supplies its own sandbox URL.
 const html = `<!doctype html>
@@ -43,5 +44,38 @@ export const Source = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "View source" }));
     await expect(canvas.getByText(/<!doctype html>/)).toBeVisible();
+  },
+});
+
+export const LinkConfirmation = meta.story({
+  beforeEach() {
+    const previous = window.tuki;
+    Object.assign(window, { tuki: { capabilities: localCapabilities } });
+    return () => {
+      Object.assign(window, { tuki: previous });
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const frame = canvas.getByTitle<HTMLIFrameElement>("Test progress");
+    const url = "https://example.org/checks";
+    const show = () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          origin: "null",
+          data: { type: "visualLink", url },
+        }),
+      );
+    frame.focus();
+    show();
+    await userEvent.click(await canvas.findByRole("button", { name: "Dismiss link" }));
+    await expect(canvas.queryByRole("link", { name: url })).toBeNull();
+    frame.focus();
+    show();
+    const link = await canvas.findByRole("link", { name: url });
+    await expect(link).toHaveAttribute("href", url);
+    frame.blur();
+    await expect(frame).not.toHaveFocus();
+    await expect(link).toBeVisible();
   },
 });

@@ -86,6 +86,12 @@ pub enum GitAction {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum TerminalCommand {
+    Resume {
+        id: String,
+        key: String,
+        cols: u16,
+        rows: u16,
+    },
     Open {
         id: String,
         root: String,

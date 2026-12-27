@@ -77,7 +77,29 @@ async fn handle(
     };
     match command {
         // A following Watch must take its first frame at the requested size.
-        viewport @ Viewport { .. } => done(run(browser, viewport).await),
+        Viewport {
+            id: tab,
+            width,
+            height,
+            scale,
+            mobile,
+        } => {
+            // A page can ask a question before its first paint. Chromium then
+            // stalls viewport changes until this same socket answers it. The
+            // client measures again when it returns from the question.
+            let mut changes = browser.changes();
+            let interrupted = changes.wait_for(|state| {
+                state
+                    .tabs
+                    .iter()
+                    .find(|item| item.id == tab)
+                    .is_none_or(|item| item.dialog.is_some())
+            });
+            tokio::select! {
+                _ = interrupted => done(Ok(None)),
+                result = browser.viewport(&tab, width, height, scale, mobile) => done(result.map(|()| None)),
+            }
+        }
         Watch { id: tab } => {
             if *watching != tab {
                 if let Some(old) = watching.take() {
@@ -90,6 +112,15 @@ async fn handle(
             }
             done(Ok(None));
         }
+        Mouse { id: ref tab, .. }
+        | Key { id: ref tab, .. }
+        | InsertText { id: ref tab, .. }
+        | Selection { id: ref tab }
+        | Choose { id: ref tab, .. }
+            if watching.as_ref() != Some(tab) =>
+        {
+            done(Err("The page is no longer visible.".into()))
+        }
         Mouse {
             id: tab,
             action,
@@ -101,20 +132,29 @@ async fn handle(
             modifiers,
             delta_x,
             delta_y,
-        } => browser.mouse(
-            &tab,
-            MouseInput {
-                action,
-                x,
-                y,
-                button,
-                buttons,
-                click_count,
-                modifiers,
-                delta_x,
-                delta_y,
-            },
-        ),
+        } => {
+            if action == super::MouseAction::Down
+                && button == "left"
+                && let Some(event) = browser.picker(&tab, Some((x, y))).await
+            {
+                let _ = replies.send(event);
+                return;
+            }
+            browser.mouse(
+                &tab,
+                MouseInput {
+                    action,
+                    x,
+                    y,
+                    button,
+                    buttons,
+                    click_count,
+                    modifiers,
+                    delta_x,
+                    delta_y,
+                },
+            )
+        }
         Key {
             id: tab,
             action,
@@ -123,19 +163,27 @@ async fn handle(
             key_code,
             modifiers,
             text,
-        } => browser.key(
-            &tab,
-            KeyInput {
-                action,
-                key,
-                code,
-                key_code,
-                modifiers,
-                text,
-            },
-        ),
+        } => {
+            if action == super::KeyAction::Down
+                && matches!(key.as_str(), "Enter" | " " | "F4")
+                && let Some(event) = browser.picker(&tab, None).await
+            {
+                let _ = replies.send(event);
+                return;
+            }
+            browser.key(
+                &tab,
+                KeyInput {
+                    action,
+                    key,
+                    code,
+                    key_code,
+                    modifiers,
+                    text,
+                },
+            )
+        }
         InsertText { id: tab, text } => browser.insert_text(&tab, &text),
-        Activate { id: tab } => done(browser.activate(&tab).map(|()| None)),
         Source { id: tab } => done(browser.source(&tab).map(Some)),
         CaptureComparison { id: tab } => {
             let browser = browser.clone();
@@ -178,25 +226,41 @@ async fn run(browser: &Browser, command: BrowserCommand) -> Result<Option<String
         Forward { id } => none(browser.forward(&id).await),
         Reload { id } => none(browser.reload(&id).await),
         Stop { id } => none(browser.stop(&id).await),
-        Close { id } => {
-            browser.close(&id).await;
+        AnswerDialog {
+            id,
+            dialog_id,
+            accept,
+            prompt_text,
+        } => none(
+            browser
+                .answer_dialog(&id, &dialog_id, accept, prompt_text)
+                .await,
+        ),
+        Close { id } => none(browser.request_close(&id).await),
+        Find { id, text, forward } => none(browser.find(&id, &text, forward).await),
+        Selection { id } => browser
+            .run_current(&id, &serde_json::json!({"type":"selection"}))
+            .await
+            .map(|v| v.as_str().map(String::from)),
+        Choose { id, picker, value } => {
+            if picker.len() > 64 || value.len() > 64 {
+                return Err("Invalid choice.".into());
+            }
+            browser
+                .run_current(
+                    &id,
+                    &serde_json::json!({"type":"choose","picker":picker,"value":value}),
+                )
+                .await?;
             Ok(None)
         }
-        Find { id, text, forward } => none(browser.find(&id, &text, forward).await),
         Capture { id } => browser.screenshot(&id).await.map(Some),
-        Viewport {
-            id,
-            width,
-            height,
-            scale,
-            mobile,
-        } => none(browser.viewport(&id, width, height, scale, mobile).await),
-        Watch { .. }
+        Viewport { .. }
+        | Watch { .. }
         | CaptureComparison { .. }
         | Mouse { .. }
         | Key { .. }
         | InsertText { .. }
-        | Activate { .. }
         | Source { .. } => Ok(None),
     }
 }
@@ -210,14 +274,12 @@ pub async fn serve_host(mut socket: WebSocket, browser: Browser) {
     loop {
         tokio::select! {
             Some(text) = outgoing.recv() => {
-                tracing::trace!(message = %text.chars().take(300).collect::<String>(), "to desktop");
                 if socket.send(Message::Text(text.into())).await.is_err() {
                     break;
                 }
             }
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    tracing::trace!(message = %text.chars().take(300).collect::<String>(), "from desktop");
                     cdp.receive(&text);
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,

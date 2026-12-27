@@ -38,6 +38,12 @@ test("bare ports are local and search text is not an address", () => {
 test("only user input expands shorthand addresses", () => {
   for (const [input, url] of [
     [" localhost:5173 ", "http://localhost:5173/"],
+    ["work.localhost:9000", "http://work.localhost:9000/"],
+    ["192.168.0.10:9545", "http://192.168.0.10:9545/"],
+    ["10.0.0.1", "http://10.0.0.1/"],
+    ["172.31.255.255", "http://172.31.255.255/"],
+    ["172.32.0.1", "https://172.32.0.1/"],
+    ["10.0.0.1.example.org", "https://10.0.0.1.example.org/"],
     ["localhost/path?a=1", "http://localhost/path?a=1"],
     ["127.0.0.1:8787/api", "http://127.0.0.1:8787/api"],
     ["[::1]:3000", "http://[::1]:3000/"],
