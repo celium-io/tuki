@@ -922,6 +922,13 @@ button.attachment:hover {
   max-height: none;
   overflow: visible;
 }
+.approval > small[role="status"] {
+  flex: none;
+  padding: 6px 2px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 550;
+}
 .request-body > strong {
   margin-block: 5px;
 }
