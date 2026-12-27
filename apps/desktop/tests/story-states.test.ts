@@ -852,6 +852,10 @@ test("phone stories cannot silently switch to desktop checks", () => {
   assert.throws(
     () =>
       checkStoryAssertions("workspace-phone--conversation", [
+        "toBeNull",
+        "click",
+        "toHaveBeenCalledExactlyOnceWith",
+        "toBeVisible",
         "toHaveBeenCalledWith",
         "toHaveBeenCalled",
         "toBeVisible",

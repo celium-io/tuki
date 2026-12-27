@@ -1001,6 +1001,24 @@ export const Conversation = meta.story({
     const other = { ...thread, id: "bike", title: "Bike route", busy: true };
     flushSync(() => useChats.setState({ threads: { ...threads, maps: selected, bike: other } }));
     await expect(title).not.toHaveBeenCalled();
+    await userEvent.click(button("Thread options"));
+    await expect(canvas.queryByRole("button", { name: "Previous thread" })).toBeNull();
+    await userEvent.click(button("Back to chat"));
+    await userEvent.click(button("Threads"));
+    await userEvent.click(canvas.getByRole("button", { name: /^Bike route/ }));
+    useChats.setState({ selected: "bike", chats: { ...chats, bike: chats.maps! } });
+    await expect(await canvas.findByRole("button", { name: "Thread options" })).toBeVisible();
+    await userEvent.click(button("Thread options"));
+    request.mockClear();
+    await userEvent.click(button("Previous thread"));
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "thread",
+      threadId: "maps",
+      action: { type: "selectThread" },
+      handoffPosition: undefined,
+    });
+    useChats.setState({ selected: "maps", chats });
+    await expect(await canvas.findByText("Trail map")).toBeVisible();
     await userEvent.click(button("Threads"));
     await expect(canvas.getByText("Bike route")).toBeVisible();
     await expect(canvas.queryByText("Winter route")).toBeNull();
