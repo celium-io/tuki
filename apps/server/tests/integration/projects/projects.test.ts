@@ -120,9 +120,11 @@ test("removing a project keeps files and history but pauses automation until exp
   await t.waitFor(() =>
     assert.ok(primary.views.some((v) => v.threads?.[id] === null && v.selected !== id)),
   );
+  assert.ok(primary.views.find((v) => v.threads?.[id] === null)?.hiddenThreadIds?.includes(id));
   await restartAfter(0);
   const hidden = await snapshot();
   assert.ok(!hidden.projects.includes(root), "Keep removed project hidden across restart");
+  assert.ok(hidden.hiddenThreadIds?.includes(id));
   assert.equal(hidden.threads[id], undefined);
   assert.ok(!hidden.schedules.some((s) => s.id === task.id));
   assert.ok(!hidden.workflows.some((w) => w.id === flow.id));
@@ -137,6 +139,8 @@ test("removing a project keeps files and history but pauses automation until exp
     ),
   );
   const restored = await snapshot(id);
+  const reopened = observer.views.find((v) => v.threads?.[id]);
+  assert.ok(reopened?.hiddenThreadIds && !reopened.hiddenThreadIds.includes(id));
   assert.equal(folder(restored).id, projectId);
   const paused = restored.schedules.find((s) => s.id === task.id);
   assert.equal(paused?.spec.model, "plus");

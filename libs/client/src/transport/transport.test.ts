@@ -248,6 +248,15 @@ test("a deleted thread takes its sketch along on the host that deleted it", asyn
     assert.deepEqual(kept(), ["map", "guide", "orchard:map"]);
     socket.receive({ view: { selected: "map", threads: { map: { draft: "Edited" } } } });
     assert.deepEqual(kept(), ["map", "guide", "orchard:map"]);
+    socket.receive({
+      view: { selected: "guide", threads: { map: null }, hiddenThreadIds: ["map"] },
+    });
+    assert.deepEqual(
+      kept(),
+      ["map", "guide", "orchard:map"],
+      "Removing a project keeps the sketch",
+    );
+    socket.receive({ view: { selected: "map", threads, hiddenThreadIds: [] } });
     socket.receive({ view: { selected: "guide", threads: { map: null } } });
     assert.deepEqual(kept(), ["guide", "orchard:map"]);
   } finally {
@@ -1161,6 +1170,41 @@ test("text in a composer discarded while offline moves to the replacement or is 
     }
     currentSocket().close();
   }
+});
+
+test("hiding a project holds unsaved text for the original thread across reconnect", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  setWindow({ tuki: platform(async () => ({ url: "mock", token: "test" })) });
+  const start = window.tuki.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  const threads = { id: { id: "id", draft: "saved" } };
+  const chat = { chat: {}, outbox: { images: [], queue: [] } };
+  ws.receive({ view: { selected: "id", threads, ...chat } });
+  await start;
+  setDraft("id", "still typing");
+  const other = { other: { id: "other", draft: "", transient: true } };
+  const hidden = { selected: "other", hiddenThreadIds: ["id"], ...chat };
+  ws.receive({ view: { ...hidden, threads: { id: null, ...other } } });
+  assert.equal(useChats.getState().threads.other?.draft, "");
+  assert.match(useChats.getState().error ?? "", /Reopen the removed project/);
+  t.mock.timers.tick(250);
+  assert.equal(ws.sent.length, 1);
+  ws.close();
+  t.mock.timers.tick(500);
+  await tick();
+  const again = currentSocket();
+  again.open();
+  again.receive({ view: { ...hidden, threads: other } });
+  assert.equal(again.sent.length, 1);
+  again.receive({ view: { selected: "id", threads, hiddenThreadIds: [], ...chat } });
+  assert.equal(displayedThread().draft, "still typing");
+  assert.equal(useChats.getState().error, undefined);
+  assert.equal(again.last.command?.threadId, "id");
+  assert.equal(again.last.command?.action?.draft, "still typing");
+  again.receive({ id: again.last.id, value: null });
+  await tick();
 });
 
 test("offline edits survive a failed send and reconnect without resubmitting", async (t) => {

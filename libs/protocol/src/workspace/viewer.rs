@@ -283,7 +283,10 @@ pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "unknown")]
     pub agents: Option<Value>,
-    // A null summary removes the thread.
+    // A hidden project keeps its threads. Viewers retain local edits for these IDs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden_thread_ids: Option<Vec<String>>,
+    // A null summary removes the thread from the visible set.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "Record<string, unknown>")]
     pub threads: Option<std::collections::BTreeMap<String, Option<Value>>>,

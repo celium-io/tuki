@@ -42,6 +42,7 @@ pub(in crate::runtime) struct Previous {
     hosts: Option<super::hosts::Sent>,
     projects: Option<Vec<String>>,
     folders: Option<Vec<ProjectFolder>>,
+    hidden_thread_ids: Option<Vec<String>>,
     schedules: Option<Vec<ScheduledTask>>,
     agents: Option<Value>,
     preferences: Option<Value>,
@@ -182,6 +183,12 @@ impl Hub {
             },
             ..Default::default()
         };
+        // Only removing and reopening folders changes which durable threads are hidden.
+        if view.project_folders.is_some() {
+            let mut ids: Vec<_> = d.removed_threads().map(Thread::id).collect();
+            ids.sort_unstable();
+            view.hidden_thread_ids = changed(&mut prev.hidden_thread_ids, ids);
+        }
         if !phone {
             view.jobs = self.app.jobs.patch(&mut prev.jobs_revision);
             view.resource_revision =
