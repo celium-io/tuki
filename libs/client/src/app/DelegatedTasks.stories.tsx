@@ -16,7 +16,7 @@ import { useSidePanel, ThreadDetails } from "./SidePanel";
 import { ProjectResourcesPanel, ThreadReading } from "./ProjectReadings";
 import { App } from "./App";
 import { ProjectActivity } from "./ProjectActivity";
-import { TaskDependencies } from "./TaskDependencies";
+import { DependencyGraph, TaskDependencies, useTaskGraph } from "./TaskDependencies";
 
 const meta = preview.meta({
   title: "Workspace/Client",
@@ -370,6 +370,50 @@ export const ProjectDependencies = meta.story({
       blocked: true,
     });
     await expect(dialog.getByRole("button", { name: /Remove blocker Verify links/ })).toBeEnabled();
+  },
+});
+
+function InlineBlockers() {
+  const scope = { threadId: thread.id, root: thread.workspace };
+  const state = useTaskGraph(scope);
+  return (
+    <div className="dialog pa-detail">
+      <DependencyGraph {...scope} state={state} taskId="roles:1" onClose={fn()} />
+    </div>
+  );
+}
+
+export const TaskBlockerChoices = meta.story({
+  tags: ["phone"],
+  render: () => <InlineBlockers />,
+  beforeEach() {
+    setupDependencies(false, true);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Add blocker for Check roles/ }),
+    );
+    const choices = canvas.getByRole("combobox", { name: "Blocked by" });
+    // Check route permissions depends on Check roles directly, Publish the guide indirectly.
+    await expect(
+      within(choices).queryByRole("option", { name: /Check route permissions/ }),
+    ).toBeNull();
+    await expect(within(choices).queryByRole("option", { name: /Publish the guide/ })).toBeNull();
+    await userEvent.selectOptions(choices, "links:1");
+    await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "setTaskBlocker",
+      threadId: thread.id,
+      root: thread.workspace,
+      revision: "first",
+      taskId: "roles:1",
+      blockerId: "links:1",
+      blocked: true,
+    });
+    await expect(
+      await canvas.findByRole("button", { name: /Remove blocker Verify links/ }),
+    ).toBeEnabled();
+    await expect(canvas.queryByText(/Blocked by/)).toBeNull();
   },
 });
 
