@@ -36,9 +36,14 @@ export function questionProgress(schema: Schema, data: FormData) {
   function companion(name: string) {
     const field = properties[name];
     const other = name + "_custom";
+    const custom = properties[other];
     return /^question_\d+$/.test(name) &&
-      (field?.oneOf || field?.enum || field?.items) &&
-      properties[other]?.type === "string" &&
+      (field?.oneOf || field?.anyOf || field?.enum || field?.items) &&
+      custom?.type === "string" &&
+      !custom.enum &&
+      !custom.oneOf &&
+      !custom.anyOf &&
+      !custom.format &&
       !required?.includes(other)
       ? other
       : undefined;

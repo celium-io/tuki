@@ -26,6 +26,25 @@ test("a custom answer or a note belongs to its choice, other optional fields sta
   assert.deepEqual(questionProgress(schema, data), { total: 3, remaining: ["detail_custom"] });
 });
 
+test("an independent choice with a custom suffix still needs explicit review", () => {
+  const data = new FormData();
+  data.set("question_0", "Spring");
+  for (const options of [
+    { enum: ["Hill"] },
+    { oneOf: [{ const: "Hill", title: "Hill" }] },
+    { anyOf: [{ const: "Hill", title: "Hill" }] },
+  ]) {
+    const properties = {
+      question_0: { type: "string", enum: ["Spring"] },
+      question_0_custom: { type: "string", ...options },
+    };
+    assert.deepEqual(questionProgress({ properties }, data), {
+      total: 2,
+      remaining: ["question_0_custom"],
+    });
+  }
+});
+
 function formError(...args: Parameters<typeof formAnswer>) {
   const answer = formAnswer(...args);
   assert.ok("error" in answer);
