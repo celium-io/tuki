@@ -48,6 +48,8 @@ interface Replies {
   trackRepository: TrackedRepository[];
   untrackRepository: TrackedRepository[];
   agents: InstalledAgent[];
+  reviewIdleAgents: import("@tuki/protocol").IdleAgentReview;
+  disconnectIdleAgents: null;
   saveAgent: InstalledAgent[];
   enable: InstalledAgent[];
   uninstallAgent: InstalledAgent[];

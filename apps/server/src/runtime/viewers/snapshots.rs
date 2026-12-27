@@ -382,6 +382,9 @@ impl Hub {
             .collect();
         d.predictions.viewing(&v.connection, open.clone());
         for id in &open {
+            if let Some(t) = d.threads.get_mut(id) {
+                t.reset_idle_timer();
+            }
             self.predict(&mut d, id);
         }
         view

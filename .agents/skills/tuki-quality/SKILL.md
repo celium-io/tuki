@@ -14,6 +14,8 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 3. Write the assertion against the effect, not the acknowledgement. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
 4. Reproduce the bug first at the boundary where it is observable. For agent and shared state flows, use the scripted adapter through the real WebSocket. Keep the failing output locally. A test that passed before the fix proves nothing.
 
+When testing thread removal, distinguish live work from permission to stop it. An idle foreground reply once let a parent archive a child with a running terminal or tool because the agent offered no cancellation and omitted the background list. In [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), send each in-progress update without a cancel grant. Archive the parent, check the child from another viewer and finish the work before archiving the child. In the [transcript tests](../../../apps/server/src/runtime/conversations/transcript.rs), verify that replay and disconnection leave no live work.
+
 | Area | Typical check | Focused rerun |
 | --- | --- | --- |
 | Rust server and protocol | `apps/server/tests/*.rs` and tests in each crate | `moon run server:test --force` for the server, `moon run protocol:test --force` for the protocol and `moon run server:test-browser --force` for Chromium |
@@ -27,6 +29,10 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 | READMEs, skills, Moon and workflows | `.github/quality/repository/*.test.ts` | `moon run root:test-repository --force` |
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
+
+For idle reconnects, a resume reply alone once let a prompt run under a changed approval mode. In the [prediction tests](../../../apps/server/tests/integration/conversations/predictions.test.ts), hold the adapter’s settings update until the next request. Check that live confirmation precedes the prompt, a mismatch leaves the exact message paused even if the mode changes back, and a retry uses the original settings.
+
+After a successful reconnect or retry, wait for the viewer to receive the new answer and return to Ready before disconnecting. The adapter once logged a prompt while the turn was still busy, so teardown left the agent connected and the next test could not replace it. Delay the scripted reply after logging the prompt and run the model-only and effort-reset cases together to check the ordering.
 
 ## 2. Run the gates
 
