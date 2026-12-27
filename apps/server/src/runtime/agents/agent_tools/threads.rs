@@ -197,7 +197,13 @@ pub(super) async fn call(
             return hub.remote_hosts();
         }
         TukiRunRemote(run) => {
-            let receipt = hub.run_remote(&caller.id, *run, Some(caller)).await?;
+            let receipt = hub
+                .run_remote(
+                    &caller.id,
+                    *run,
+                    crate::runtime::hosts::RemoteOrigin::Agent(caller),
+                )
+                .await?;
             caller.check_write(&*hub.data.lock().await)?;
             return Ok(receipt);
         }

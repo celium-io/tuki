@@ -759,10 +759,7 @@ impl Thread {
             && self.meta.fields["githubLinks"]
                 .as_array()
                 .is_none_or(Vec::is_empty)
-            && !self
-                .entries
-                .iter()
-                .any(|e| e.fields["type"] == "user" || e.fields["remoteThread"].is_object())
+            && !self.entries.iter().any(|e| e.fields["type"] == "user")
         {
             return Ok(());
         }

@@ -1217,6 +1217,63 @@ async function remotePair(t: TestContext) {
   return { desk, studio, origin, git, source, worker };
 }
 
+test("remote execution retains a blank origin while the worker is registering a thread", async (t) => {
+  const { source, worker, desk, studio, git } = await remotePair(t);
+  const { invitation } = await worker.manage({ action: "inviteControl" });
+  const {
+    links: [link],
+  } = await source.manage({
+    action: "link",
+    invitation: invitation!.replace("https://studio.example.org", worker.remote),
+  });
+  assert.ok(link);
+  await t.waitFor(
+    () => assert.equal(linkedHosts(source.owner.views)[link.id]?.status, "connected"),
+    wait,
+  );
+  const empty = {
+    type: "newThread",
+    root: desk,
+    provider: "claude",
+    draft: "",
+    parentId: null,
+  } as const;
+  const parent = await source.owner.request(empty);
+  using db = new DatabaseSync(join(worker.profile, "tuki.sqlite3"), { timeout: 5000 });
+  db.exec("BEGIN IMMEDIATE");
+  const launch = source.owner.request({
+    type: "runRemote",
+    threadId: parent,
+    run: {
+      host: link.id,
+      branch: "pending",
+      provider: "claude",
+      title: "Review",
+      message: "approval",
+    },
+  });
+  try {
+    await t.waitFor(() => assert.ok(git(studio, "branch", "--list", "pending")), wait);
+    const next = await source.owner.request(empty);
+    await t.waitFor(() => assert.ok(latestChat(source.owner, next)), wait);
+  } finally {
+    db.exec("ROLLBACK");
+  }
+  const receipt = await launch;
+  await source.stop();
+  await source.start();
+  const reopened = await source.openOwner(parent);
+  try {
+    assert.equal(reopened.views[0].selected, parent);
+    const links = reopened.views[0].entries?.changed.flatMap(([, e]) =>
+      e.type === "notice" && e.remoteThread ? [e.remoteThread] : [],
+    );
+    assert.deepEqual(links, [{ host: link.id, threadId: receipt.threadId }]);
+  } finally {
+    await reopened.close();
+  }
+});
+
 test("remote execution rolls back the worker's Git branch when registration fails", async (t) => {
   const { source, worker, studio, git, desk } = await remotePair(t);
   git(studio, "config", "core.precomposeunicode", "true");

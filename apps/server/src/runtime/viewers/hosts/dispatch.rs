@@ -23,6 +23,11 @@ struct Target {
     removed: watch::Receiver<()>,
 }
 
+pub(in crate::runtime) enum RemoteOrigin<'a> {
+    Viewer(&'a Arc<()>),
+    Agent(&'a Caller),
+}
+
 struct Launch<'a> {
     hub: &'a Hub,
     caller: Option<&'a Caller>,
@@ -238,8 +243,12 @@ impl Hub {
         self: &Arc<Self>,
         owner: &str,
         run: RemoteRun,
-        caller: Option<&Caller>,
+        origin: RemoteOrigin<'_>,
     ) -> Result<Value> {
+        let caller = match origin {
+            RemoteOrigin::Viewer(_) => None,
+            RemoteOrigin::Agent(caller) => Some(caller),
+        };
         validate(&run)?;
         let links = self.targets(&run.host)?;
         let source = |d: &Data| -> Result<String> {
@@ -293,6 +302,13 @@ impl Hub {
             let mut d = self.data.lock().await;
             if source(&d)? != root {
                 return Err("Project changed.".into());
+            }
+            // Selecting another thread discards a private empty composer. Keep it
+            // once this launch can create work that outlives the requesting viewer.
+            if let RemoteOrigin::Viewer(connection) = origin {
+                d.thread(owner)?
+                    .retain_composer(&self.store, connection)
+                    .await?;
             }
             d.reserve_remote(self, owner)
         };

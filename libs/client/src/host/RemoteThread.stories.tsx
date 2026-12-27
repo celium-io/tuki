@@ -19,6 +19,7 @@ const request = fn(async ({ type }: { type: string }) =>
         status: "running",
       },
 );
+let home: ReturnType<typeof createHost>;
 const meta = preview.meta({
   title: "Hosts/Remote thread",
   component: RemoteThread,
@@ -28,7 +29,7 @@ const meta = preview.meta({
   },
   args: { thread: { ...thread, workspace: "/trails" }, close: fn() },
   render(args) {
-    const home = createHost(
+    home = createHost(
       "",
       () => ({ capabilities: { manageHost: true }, remote: { request } }) as unknown as Platform,
     );
@@ -85,6 +86,29 @@ export const Requirements = meta.story({
     await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
     await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
     await userEvent.type(dialog.getByLabelText("Task"), "Build the trail guide.");
+    await userEvent.click(dialog.getByRole("button", { name: "Enter IDs manually" }));
+    await expect(dialog.getByLabelText("Model ID")).toHaveValue("medium");
+    await expect(dialog.getByLabelText("Required tools")).toHaveValue("xcodebuild");
+    await userEvent.click(dialog.getByRole("button", { name: "Use available choices" }));
+    const hosts = home.chats.getState().hosts!;
+    request.mockResolvedValueOnce({ agents: { claude: [], codex: ["small"] }, tools: ["git"] });
+    home.chats.setState({
+      hosts: patchHosts(hosts, {
+        linked: {
+          cabin: {
+            origin: "https://cabin.example",
+            status: "connected",
+            control: "second",
+          },
+        },
+      }),
+    });
+    await expect(await dialog.findByText(/Some choices are no longer available/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Start thread" })).toBeDisabled();
+    home.chats.setState({ hosts });
+    await expect(await dialog.findByRole("option", { name: "medium" })).toBeDefined();
+    await expect(dialog.getByLabelText("Model")).toHaveValue("medium");
+    await expect(dialog.getByRole("checkbox", { name: "xcodebuild" })).toBeChecked();
     request.mockRejectedValueOnce(new Error("No eligible computer."));
     await userEvent.click(dialog.getByRole("button", { name: "Start thread" }));
     await expect(request).toHaveBeenCalledWith({

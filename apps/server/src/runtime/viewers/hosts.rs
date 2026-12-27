@@ -1,6 +1,7 @@
 //! Links between hosts. Each direction is a separate grant, so linking to a
 //! host never lets it read this one. A list connection cannot send commands.
 mod dispatch;
+pub(in crate::runtime) use dispatch::RemoteOrigin;
 mod execution;
 mod incoming;
 pub(in crate::runtime) use execution::enabled;

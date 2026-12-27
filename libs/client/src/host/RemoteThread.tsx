@@ -33,11 +33,18 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
   const [report, setReport] = useState<{ revision: string; choices?: RemoteChoices }>();
   const [manual, setManual] = useState(false);
   const [agent, setAgent] = useState("");
+  const [model, setModel] = useState("");
+  const [tools, setTools] = useState("");
+  const required = [...new Set(tools.trim().split(/[, ]+/).filter(Boolean))];
   const lookup = useRef(Promise.resolve());
   const loading = connected && report?.revision !== revision;
   const choices = connected && !loading ? report?.choices : undefined;
   const suggested = choices && !manual;
-  const models = suggested ? choices.agents[agent] : undefined;
+  const models =
+    suggested && Object.hasOwn(choices.agents, agent) ? choices.agents[agent] : undefined;
+  const missingModel = !!model && !models?.includes(model);
+  const unavailable =
+    !!suggested && (!models || missingModel || required.some((id) => !choices.tools.includes(id)));
   useEffect(() => {
     if (!connected || receipt) return;
     let current = true;
@@ -53,13 +60,18 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
         if (!current) return;
         const preferred = thread.provider.split("~")[0]!;
         setAgent(
-          Object.hasOwn(result.agents, preferred)
-            ? preferred
-            : (Object.keys(result.agents)[0] ?? ""),
+          (previous) =>
+            previous ||
+            (Object.hasOwn(result.agents, preferred)
+              ? preferred
+              : (Object.keys(result.agents)[0] ?? "")),
         );
         setReport({ revision, choices: result });
       } catch {
-        if (current) setReport({ revision });
+        if (current) {
+          setAgent((previous) => previous || thread.provider.split("~")[0]!);
+          setReport({ revision });
+        }
       }
     });
     return () => {
@@ -68,7 +80,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
   }, [connected, host, receipt, revision, target, thread.id, thread.provider]);
   const worker = receipt && switcher?.directory?.linked.get(receipt.host);
   async function launch(form: HTMLFormElement) {
-    if (pending || loading || !connected) return;
+    if (pending || loading || !connected || unavailable) return;
     const data = new FormData(form);
     const field = (name: string) => String(data.get(name) ?? "").trim();
     setPending(true);
@@ -87,12 +99,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
             model: field("model") || undefined,
             os: field("os") || undefined,
             minMemoryMb: Number(field("memory")) || undefined,
-            tools:
-              suggested && data.has("tools")
-                ? data.getAll("tools").map(String)
-                : field("tools")
-                  ? field("tools").split(/[, ]+/)
-                  : undefined,
+            tools: target === "auto" && required.length ? required : undefined,
           },
         }),
       );
@@ -173,6 +180,8 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                       choose(event.target.value);
                       setReport(undefined);
                       setAgent("");
+                      setModel("");
+                      setTools("");
                       setError("");
                       setManual(false);
                     }}
@@ -228,8 +237,16 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                                 name="provider"
                                 required
                                 value={agent}
-                                onChange={(event) => setAgent(event.target.value)}
+                                onChange={(event) => {
+                                  setAgent(event.target.value);
+                                  setModel("");
+                                }}
                               >
+                                {!models && (
+                                  <option disabled value={agent}>
+                                    {agent} (unavailable)
+                                  </option>
+                                )}
                                 {Object.keys(choices.agents).map((id) => (
                                   <option key={id} value={id}>
                                     {providerName(id, [])}
@@ -239,7 +256,16 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                             </label>
                             <label>
                               Model
-                              <select name="model" key={agent}>
+                              <select
+                                name="model"
+                                value={model}
+                                onChange={(event) => setModel(event.target.value)}
+                              >
+                                {missingModel && (
+                                  <option value={model} disabled>
+                                    {model} (unavailable)
+                                  </option>
+                                )}
                                 <option value="">Agent default</option>
                                 {models?.map((id) => (
                                   <option key={id}>{id}</option>
@@ -251,10 +277,24 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                             <fieldset>
                               <legend>Required tools</legend>
                               <div className="remote-tools">
-                                {choices.tools.map((tool) => (
+                                {[...new Set([...choices.tools, ...required])].map((tool) => (
                                   <label key={tool}>
-                                    <input type="checkbox" name="tools" value={tool} />
+                                    <input
+                                      type="checkbox"
+                                      name="tools"
+                                      value={tool}
+                                      checked={required.includes(tool)}
+                                      onChange={(event) =>
+                                        setTools(
+                                          (event.target.checked
+                                            ? [...required, tool]
+                                            : required.filter((id) => id !== tool)
+                                          ).join(", "),
+                                        )
+                                      }
+                                    />
                                     {tool}
+                                    {!choices.tools.includes(tool) && " (unavailable)"}
                                   </label>
                                 ))}
                               </div>
@@ -276,21 +316,37 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                               <input
                                 name="provider"
                                 required
-                                defaultValue={agent || thread.provider.split("~")[0]}
+                                value={agent}
+                                onChange={(event) => setAgent(event.target.value)}
                               />
                             </label>
                             <label>
                               Model ID
-                              <input name="model" placeholder="Agent default" />
+                              <input
+                                name="model"
+                                placeholder="Agent default"
+                                value={model}
+                                onChange={(event) => setModel(event.target.value)}
+                              />
                             </label>
                           </div>
                           {target === "auto" && (
                             <label>
                               Required tools
-                              <input name="tools" placeholder="git, cargo, node" />
+                              <input
+                                name="tools"
+                                placeholder="git, cargo, node"
+                                value={tools}
+                                onChange={(event) => setTools(event.target.value)}
+                              />
                             </label>
                           )}
                         </>
+                      )}
+                      {unavailable && (
+                        <small role="alert">
+                          Some choices are no longer available. Review them or enter IDs manually.
+                        </small>
                       )}
                       {choices && (
                         <button
@@ -334,7 +390,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                 <button
                   type="submit"
                   className="primary-btn"
-                  disabled={!connected || pending || loading}
+                  disabled={!connected || pending || loading || unavailable}
                 >
                   {pending ? "Starting..." : "Start thread"}
                 </button>

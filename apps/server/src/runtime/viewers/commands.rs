@@ -88,8 +88,14 @@ impl Hub {
                     return Err("A remote request is in progress.".into());
                 }
                 let hub = self.clone();
+                let connection = v.connection.clone();
                 v.remote = Some(Box::pin(async move {
-                    hub.run_remote(&thread_id, run, None).await
+                    hub.run_remote(
+                        &thread_id,
+                        run,
+                        super::hosts::RemoteOrigin::Viewer(&connection),
+                    )
+                    .await
                 }));
                 return Ok(Value::Null);
             }
