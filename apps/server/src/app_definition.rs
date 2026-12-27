@@ -86,6 +86,14 @@ pub struct Invalid {
     pub reason: &'static str,
 }
 
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.location, self.reason)
+    }
+}
+
+impl std::error::Error for Invalid {}
+
 fn invalid(location: impl Into<String>, reason: &'static str) -> Invalid {
     Invalid {
         location: location.into(),
@@ -111,6 +119,10 @@ impl Collection {
 }
 
 impl Definition {
+    pub fn name(&self) -> &str {
+        &self.0.name
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, Invalid> {
         if bytes.len() > MAX_BYTES {
             return Err(invalid("definition", "too large"));

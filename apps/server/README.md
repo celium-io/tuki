@@ -81,12 +81,15 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/browser/` | The shared browser engine over CDP, with native desktop tabs or headless Chromium |
 | `src/mcp.rs` | Per-thread MCP endpoint for browser, visual, workspace and handoff tools |
 | `src/storage/` | Domain storage operations, SQLite implementation and migrations |
+| [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
 | `tests/websocket.rs`, `tests/websocket/` | End-to-end protocol checks against a real listener |
 | `tests/*.ts`, `tests/proxy/` | Scripted ACP peers and the proxy relay that the WebSocket tests launch |
 | [`tests/integration/`](tests/integration) | WebSocket and scripted ACP scenarios with test-only Node dependencies |
 | `tests/browser.rs` | Ignored-by-default Chromium tests run by `server:test-browser` |
 
 ## Rules and pitfalls
+
+- A draft edit advances the app revision even when the published version stays the same. Check the [two-editor and interrupted publish tests](src/storage/sqlite/apps/tests.rs) before changing either counter. App storage is internal and profile archives do not yet include these tables.
 
 - Keep archive framing, file checks, command arguments and reporting in [backups.rs](src/backups.rs). The [snapshot records](src/snapshot.rs) connect the workspace validator to [SQLite](src/storage/sqlite/backup.rs). The database owns a consistent read and the restore transaction. Test the portable data, a damaged archive and rollback with the backup tests. Keep [external project creation](src/project.rs) independent of the database so registration and migration agree.
 
