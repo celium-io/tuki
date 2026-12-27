@@ -279,6 +279,8 @@ pub struct WorkspacePatch<Row> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedules: Option<Vec<ScheduledTask>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_boards: Option<Vec<super::PendingBoard>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub builtin_providers: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supports_visibility: Option<bool>,

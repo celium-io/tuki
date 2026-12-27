@@ -189,8 +189,9 @@ impl Hub {
         caller: Option<&crate::runtime::agent_tools::Caller>,
         binding: Option<&str>,
     ) -> Result<tuki_protocol::BoardView> {
-        use crate::runtime::boards::{DENIED, STALE, validate};
-        const CONTROL: &str = "A current control link is required.";
+        use crate::runtime::boards::{DENIED, Lost, STALE, validate};
+        use tuki_protocol::BoardLoss as Loss;
+        const CONTROL: Lost = Lost(Loss::Unlinked, "A current control link is required.");
         let hosts = self.hosts.as_ref().ok_or(CONTROL)?;
         let (saved, mut lifetime) = {
             let live = hosts.live();
@@ -202,9 +203,9 @@ impl Hub {
             (link.saved.clone(), link.lifetime.subscribe())
         };
         let call = async {
-            let (mut ws, hello) = dial(&saved.origin, 3 << 20).await.map_err(explain)?;
+            let (mut ws, hello) = dial(&saved.origin, 3 << 20).await.map_err(lost)?;
             if hello.id != host {
-                return Err(DENIED.into());
+                return Err(Lost(Loss::Ended, DENIED).into());
             }
             let login = HostRequest::Board {
                 id: hello.id,
@@ -212,9 +213,10 @@ impl Hub {
             };
             send(&mut ws, Message::text(serde_json::to_string(&login)?))
                 .await
-                .map_err(explain)?;
+                .map_err(lost)?;
             if let Some(version) = binding {
-                self.check_board_version(&peer.thread, version).await?;
+                self.check_binding(&peer.thread, version, caller.is_some())
+                    .await?;
             }
             if let Some(c) = caller {
                 let data = self.data.lock().await;
@@ -224,28 +226,48 @@ impl Hub {
                     c.check(&data)?
                 }
             }
-            send(&mut ws, Message::text(serde_json::to_string(&peer)?))
-                .await
-                .map_err(explain)?;
-            match receive::<_, HostReply>(&mut ws).await.map_err(explain)? {
+            // An owner that ended access can close first. Its reason is still readable.
+            let _ = send(&mut ws, Message::text(serde_json::to_string(&peer)?)).await;
+            match receive::<_, HostReply>(&mut ws).await.map_err(lost)? {
                 HostReply::Board { mut view } => {
-                    if let Some(elements) = &view.elements {
-                        validate(elements)?
+                    if let Some(elements) = &view.elements
+                        && validate(elements).is_err()
+                    {
+                        return Err(Lost(
+                            Loss::Update,
+                            "This version of Tuki cannot open the board. Update Tuki on both computers.",
+                        )
+                        .into());
                     }
                     view.requests.clear();
                     view.agent = tuki_protocol::BoardAccess::Off;
                     Ok(view)
                 }
                 HostReply::BoardStale => Err(STALE.into()),
-                _ => Err("Whiteboard access denied. Check edit permission on the owner.".into()),
+                _ => Err(Lost(
+                    Loss::Ended,
+                    "Whiteboard access denied. Check edit permission on the owner.",
+                )
+                .into()),
             }
         };
         tokio::select! {
             biased;
-            _=lifetime.changed()=>Err(DENIED.into()),
-            result=timeout(PATIENCE,call)=>result.map_err(|_|"Whiteboard owner is offline. Read again before editing.")?,
+            _=lifetime.changed()=>Err(Lost(Loss::Unlinked, DENIED).into()),
+            result=timeout(PATIENCE,call)=>result.map_err(|_|Lost(Loss::Offline, "The board owner is offline."))?,
         }
     }
+}
+
+/// A board outlives a dropped connection, so its reader needs to know what to wait for.
+fn lost(status: HostStatus) -> crate::runtime::boards::Lost {
+    use tuki_protocol::BoardLoss as Loss;
+    let (loss, message) = match status {
+        HostStatus::Ended => (Loss::Ended, "The owner ended this computer's access."),
+        HostStatus::Update => (Loss::Update, "Update Tuki on both computers."),
+        _ => (Loss::Offline, explain(status)),
+    };
+    crate::runtime::boards::Lost(loss, message)
 }
 
 fn explain(status: HostStatus) -> &'static str {

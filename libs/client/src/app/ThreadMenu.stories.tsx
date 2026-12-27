@@ -416,6 +416,32 @@ export const UnfinishedTasks = meta.story({
     await expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
   },
 });
+export const DeleteSharedBoard = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...emptyImpact, boardReaders: 2 });
+  },
+  render: () => <ThreadDialog selection={{ thread, type: "delete" }} close={noop} />,
+  play: async () => {
+    const dialog = await within(document.body).findByRole("dialog");
+    await expect(await within(dialog).findByText(/shared whiteboard is deleted/)).toHaveTextContent(
+      "2 linked threads lose access to it.",
+    );
+    await expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
+  },
+});
+export const ArchiveSharedBoard = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...emptyImpact, boardReaders: 1 });
+  },
+  render: () => <ThreadDialog selection={{ thread, type: "archive" }} close={noop} />,
+  play: async () => {
+    const dialog = await within(document.body).findByRole("dialog");
+    await expect(await within(dialog).findByText(/1 linked thread loses access/)).toHaveTextContent(
+      "until you restore this thread",
+    );
+    await expect(within(dialog).getByRole("button", { name: "Archive" })).toBeEnabled();
+  },
+});
 export const KeepCheckout = meta.story({
   beforeEach() {
     request.mockResolvedValueOnce({ ...emptyImpact, checkout: { dirty: true } });

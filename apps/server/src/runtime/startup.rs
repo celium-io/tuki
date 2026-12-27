@@ -203,6 +203,7 @@ pub async fn routes(
         } else {
             None
         },
+        board_requests: Default::default(),
         token,
     });
     let admin = Router::new()
@@ -233,6 +234,7 @@ pub async fn routes(
     hub.start_context_sync();
     hub.start_github_watches();
     hub.start_idle_checks();
+    hub.end_board_links(None).await;
     hub.start_links().await?;
     let remote = phone_endpoint.map(|endpoint| endpoint.routes(hub.clone()));
     let local = Router::new()

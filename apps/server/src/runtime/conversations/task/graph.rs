@@ -164,6 +164,14 @@ impl Data {
         })
     }
 
+    pub(in crate::runtime) fn side_chats(&self, id: &str) -> Vec<String> {
+        self.threads
+            .values()
+            .filter(|t| t.meta.fields["sideChat"] == true && t.meta.fields["parentId"] == id)
+            .map(|t| t.meta.id.clone())
+            .collect()
+    }
+
     pub(in crate::runtime) fn thread_impact(
         &self,
         id: &str,
@@ -224,6 +232,7 @@ impl Data {
             subthreads,
             checkout: None,
             settlement: None,
+            board_readers: None,
         })
     }
 

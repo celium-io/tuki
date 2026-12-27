@@ -86,6 +86,12 @@ impl Hosts {
         })
     }
 
+    /// The incoming links that still exist. Board access names one of these.
+    pub(in crate::runtime) async fn granted(&self) -> Result<std::collections::HashSet<String>> {
+        let grants = self.registry.grants().await?;
+        Ok(grants.into_iter().map(|grant| grant.id).collect())
+    }
+
     fn live(&self) -> MutexGuard<'_, Live> {
         self.live
             .lock()
@@ -230,7 +236,10 @@ impl Hub {
                     unreachable = Some(true);
                 }
             }
-            HostAction::Revoke { id } => revoked = Some(hosts.registry.revoke(id).await?),
+            HostAction::Revoke { id } => {
+                revoked = Some(hosts.registry.revoke(id.clone()).await?);
+                self.end_board_links(Some(&id)).await;
+            }
             HostAction::Rename { name } => {
                 if !phones::valid_name(&name) {
                     return Err("Choose a short host name.".into());
