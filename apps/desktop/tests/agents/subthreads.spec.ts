@@ -56,7 +56,7 @@ test("an agent can propose a child task and the user can return its answer", asy
   await send("delegate");
   await expect(page.getByText("Draft ready")).toBeVisible();
   await prompt().fill("Original draft");
-  await button("Review subthread draft / Review changes").click();
+  await button("Review changes, Review draft").click();
   await expect(prompt()).toHaveValue("Check project files");
   await prompt().press("Enter");
   await expect(page.getByText("Received: Check project files")).toBeVisible();
