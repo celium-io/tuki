@@ -1,3 +1,4 @@
+import { useDiscard } from "../host/editorDrafts";
 import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
@@ -20,11 +21,15 @@ function PhraseForm({
   phrase,
   draft,
   free,
+  onDirty,
+  confirm,
   onDone,
 }: {
   phrase?: PinnedPhrase;
   draft: string;
   free: number[];
+  onDirty: (dirty: boolean) => void;
+  confirm: (discard: () => void) => void;
   onDone: () => void;
 }) {
   const host = useHost();
@@ -38,7 +43,12 @@ function PhraseForm({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const change = (edit: Partial<PhraseContent>) => setContent({ ...content, ...edit });
+  const [initial] = useState(content);
+  function change(edit: Partial<PhraseContent>) {
+    const next = { ...content, ...edit };
+    setContent(next);
+    onDirty(JSON.stringify(initial) !== JSON.stringify(next));
+  }
   async function save() {
     setSaving(true);
     setError("");
@@ -57,6 +67,7 @@ function PhraseForm({
   }
   return (
     <form
+      inert={saving}
       onSubmit={(event) => {
         event.preventDefault();
         // The composer is an ancestor in React even though this form is in a portal.
@@ -105,7 +116,7 @@ function PhraseForm({
         <button className="primary-btn" disabled={saving || !content.text.trim()}>
           {phrase ? "Save phrase" : "Pin phrase"}
         </button>
-        <button type="button" className="text-action" onClick={onDone}>
+        <button type="button" className="text-action" onClick={() => confirm(onDone)}>
           Cancel
         </button>
       </div>
@@ -113,7 +124,17 @@ function PhraseForm({
   );
 }
 
-function PhraseManager({ phrases, draft }: { phrases: PinnedPhrase[]; draft: string }) {
+function PhraseManager({
+  phrases,
+  draft,
+  onDirty,
+  confirm,
+}: {
+  phrases: PinnedPhrase[];
+  draft: string;
+  onDirty: (dirty: boolean) => void;
+  confirm: (discard: () => void) => void;
+}) {
   const host = useHost();
   const [editing, setEditing] = useState<PinnedPhrase | "new" | undefined>(
     phrases.length ? undefined : "new",
@@ -156,7 +177,12 @@ function PhraseManager({ phrases, draft }: { phrases: PinnedPhrase[]; draft: str
           phrase={current}
           draft={draft}
           free={free}
-          onDone={() => setEditing(undefined)}
+          onDirty={onDirty}
+          confirm={confirm}
+          onDone={() => {
+            onDirty(false);
+            setEditing(undefined);
+          }}
         />
       ) : (
         <>
@@ -209,6 +235,9 @@ function PhraseManager({ phrases, draft }: { phrases: PinnedPhrase[]; draft: str
 
 export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: string) => void }) {
   const host = useHost();
+  const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const guard = useDiscard(dirty);
   const enabled = usePreferences((s) => s.labPinnedPhrases);
   const phrases = usePreferences((s) => s.pinnedPhrases);
   const { editPhrases, browseProject } = host.platform.capabilities;
@@ -238,7 +267,17 @@ export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: s
         </div>
       )}
       {editPhrases && (
-        <Popover.Root>
+        <Popover.Root
+          open={open}
+          onOpenChange={(next) => {
+            if (next) setOpen(true);
+            else
+              guard.confirm(() => {
+                setDirty(false);
+                setOpen(false);
+              });
+          }}
+        >
           <Popover.Trigger
             aria-label={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
             title={phrases.length ? "Manage pinned phrases" : "Pin a phrase"}
@@ -254,7 +293,13 @@ export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: s
               sideOffset={8}
               collisionPadding={10}
             >
-              <PhraseManager phrases={phrases} draft={draft} />
+              {guard.dialog}
+              <PhraseManager
+                phrases={phrases}
+                draft={draft}
+                onDirty={setDirty}
+                confirm={guard.confirm}
+              />
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>

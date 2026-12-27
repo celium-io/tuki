@@ -395,6 +395,7 @@ impl Data {
                 paused.enabled = false;
                 paused.next_run_at = None;
                 paused.revision = uuid();
+                paused.edit_revision = None;
                 tasks.push(paused);
             }
         }

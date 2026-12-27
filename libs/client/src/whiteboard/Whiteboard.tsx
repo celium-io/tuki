@@ -223,7 +223,15 @@ export function Whiteboard({
               type="button"
               className="soft-btn"
               disabled={!editor || empty || attaching || locked || sharing}
-              onClick={() => board.current && editor && editor.clearBoard(board.current)}
+              onClick={(event) => {
+                if (board.current && editor) {
+                  editor.clearBoard(board.current);
+                  event.currentTarget
+                    .closest(".whiteboard")
+                    ?.querySelector<HTMLElement>(".excalidraw")
+                    ?.focus();
+                }
+              }}
             >
               Clear
             </button>

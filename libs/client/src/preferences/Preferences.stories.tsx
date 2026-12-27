@@ -388,6 +388,9 @@ export const ProjectDisplayRejected = meta.story({
     const name = canvas.getByRole("textbox", { name: "Display name" });
     await userEvent.type(name, "Temporary");
     await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(
+      await within(document.body).findByRole("button", { name: "Discard changes" }),
+    );
     await expect(name).toHaveValue("");
     await expect(window.tuki.remote.request).not.toHaveBeenCalled();
     await userEvent.type(name, "Field maps");

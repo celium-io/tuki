@@ -212,6 +212,7 @@ test("a reviewer starts and resolves one discussion without changing a neighbor"
       await expect(dialog.locator("summary").filter({ hasText: body })).toHaveCount(1);
       await expect(editor).toHaveValue(body);
       await button(page, "Cancel comment").click();
+      await button(page, "Discard changes").click();
     }
     const row = (text: string) =>
       dialog.locator("details").filter({ has: page.locator("summary", { hasText: text }) });
@@ -271,6 +272,7 @@ test("review replies stay on their discussion even when another starts on the sa
     await first.getByRole("button", { name: "Reply" }).click();
     await first.getByLabel("Reply to discussion").fill("Do not send.");
     await first.getByRole("button", { name: "Cancel reply" }).click();
+    await button(page, "Discard changes").click();
     await first.getByRole("button", { name: "Reply" }).click();
     await expect(first.getByLabel("Reply to discussion")).toHaveValue("");
     await first.getByLabel("Reply to discussion").fill("Keep this draft.");
@@ -312,6 +314,14 @@ test("review replies stay on their discussion even when another starts on the sa
         body: "Please add a regression test.",
       },
     });
+    const closed = join(workspace.dir, "pull-closed");
+    writeFileSync(closed, "");
+    await button(page, "Refresh").click();
+    await expect(dialog.getByText(/^closed .*eve/)).toBeVisible();
+    await expect(dialog.getByLabel("Earlier draft")).toHaveValue("Keep this draft.");
+    unlinkSync(closed);
+    await button(page, "Refresh").click();
+    await expect(first.getByLabel("Reply to discussion")).toHaveValue("Keep this draft.");
     await message.fill("Only for this commit.");
     writeFileSync(join(workspace.dir, "head"), (page === desktop ? "b" : "c").repeat(40));
     await button(page, "Refresh").click();
@@ -373,6 +383,27 @@ test("Actions filters workflow history and opens the latest failed attempt", asy
   }
 });
 
+test("refreshing a rejected issue draft keeps the text for review", async ({ workspace }) => {
+  const page = await openProject(workspace);
+  await button(page, "Changes").click();
+  await button(page, "GitHub").click();
+  await button(page, "Issues").click();
+  const panel = page.getByRole("dialog", { name: "GitHub" });
+  await panel.getByRole("button", { name: /Workspace search/ }).click();
+  await button(page, "Draft thread").click();
+  await panel.getByLabel("Description").fill("Keep these notes");
+  writeFileSync(join(workspace.dir, "issue-edited"), "");
+  await button(page, "Open draft").click();
+  await expect(panel.getByRole("alert")).toContainText(/changed/i);
+  await expect(panel.getByLabel("Description")).toHaveValue("Keep these notes");
+  await button(page, "Cancel").click();
+  await button(page, "Refresh").click();
+  await expect(panel.getByText("Handle quotes")).toBeVisible();
+  await expect(panel.getByLabel("Earlier draft")).toHaveValue(/Keep these notes/);
+  await button(page, "Draft thread").click();
+  await expect(panel.getByLabel("Description")).toHaveValue("Handle quotes");
+});
+
 for (const surface of ["desktop", "web"]) {
   test("issue draft opens unsent in " + surface, async ({ workspace, page: web }) => {
     const desktop = await openProject(workspace);
@@ -415,12 +446,17 @@ for (const surface of ["desktop", "web"]) {
     await expect(button(other, "Open draft")).toBeDisabled();
     await expect(second.getByLabel("Description")).toHaveValue("Keep these notes");
     await expect(second.getByRole("status")).toContainText("already linked");
-    await button(other, "Cancel").click();
+    if (surface === "desktop") {
+      await button(other, "Cancel").click();
+      await button(other, "Discard changes").click();
+    }
     await button(other, "Close GitHub").click();
     await expect(input(other)).toHaveValue("Keep my work");
     await button(other, "GitHub").click();
     await button(other, "Issues").click();
     await second.getByRole("button", { name: /Workspace search/ }).click();
+    if (surface === "web")
+      await expect(second.getByLabel("Earlier draft")).toHaveValue(/Keep these notes/);
     await button(other, "Open linked thread").click();
     await expect(input(other)).toHaveValue("Keep the new draft too");
   });

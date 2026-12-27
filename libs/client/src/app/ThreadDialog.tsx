@@ -1,3 +1,4 @@
+import { useDiscard } from "../host/editorDrafts";
 import { useEffect, useState } from "react";
 import type { ThreadImpact } from "@tuki/protocol";
 import { useHost } from "../host/host";
@@ -32,6 +33,7 @@ export function ThreadDialog({ selection, close }: { selection: Selection; close
       .join(","),
   );
   const [title, setTitle] = useState(thread.title);
+  const guard = useDiscard(renaming && title !== thread.title);
   const [impact, setImpact] = useState<ThreadImpact>();
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -64,10 +66,11 @@ export function ThreadDialog({ selection, close }: { selection: Selection; close
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) guard.confirm(close);
       }}
     >
       <Dialog.Portal>
+        {guard.dialog}
         <Dialog.Overlay className="shade" />
         <Dialog.Content className="dialog">
           <Dialog.Title>{renaming ? "Rename thread" : label + " this thread?"}</Dialog.Title>

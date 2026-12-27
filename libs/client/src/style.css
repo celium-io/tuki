@@ -801,6 +801,12 @@ kbd {
   color: var(--muted);
   font-size: 11px;
 }
+.discard-changes.dialog {
+  z-index: 102;
+}
+.shade.discard-shade {
+  z-index: 101;
+}
 .shade {
   position: fixed;
   inset: 0;

@@ -1,3 +1,4 @@
+import { useFormDiscard } from "../host/editorDrafts";
 import { useEffect, useMemo, useState } from "react";
 import { InitialOptions, parseInitial } from "./InitialOptions";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -211,6 +212,7 @@ export function SessionSetup({
 }) {
   const { setSetup } = useChatActions();
   const [initialText, setInitial] = useState(thread.setup?.initial ?? "");
+  const guard = useFormDiscard(initialText);
   const [saving, setSaving] = useState(false);
   const [folders, setFolders] = useState(thread.setup?.directories ?? []);
   const projects = useChats((s) => s.projects);
@@ -220,17 +222,20 @@ export function SessionSetup({
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !saving) guard.confirm(close);
       }}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
         <Dialog.Content className="dialog agent-sessions">
+          {guard.dialog}
           <Dialog.Title>Session setup</Dialog.Title>
           <Dialog.Description>
             Optional settings for this thread. The agent must support your selections.
           </Dialog.Description>
           <form
+            {...guard.form}
+            inert={saving}
             className="question"
             onSubmit={(e) => {
               e.preventDefault();

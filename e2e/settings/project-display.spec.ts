@@ -133,6 +133,7 @@ for (const client of ["Electron", "web"]) {
     await rocket.check();
     await expect(select).toBeDisabled();
     await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+    await editor.getByRole("button", { name: "Discard changes" }).click();
     await expect(name).toHaveValue("");
     await expect(folder).toBeChecked();
     await expect(select).toBeEnabled();
@@ -190,3 +191,57 @@ for (const client of ["Electron", "web"]) {
     await checkDisplay(original);
   });
 }
+
+test("a late display save preserves typing after reopening Settings", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  const held = await page.evaluateHandle(() => {
+    const remote = window.tuki.remote,
+      original = remote.request;
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>(),
+      done = Promise.withResolvers<void>();
+    remote.request = async (command) => {
+      if (command.type === "setProjectDisplay") {
+        ready.resolve();
+        await release.promise;
+        try {
+          return await original(command);
+        } finally {
+          done.resolve();
+        }
+      }
+      return original(command);
+    };
+    return {
+      ready: ready.promise,
+      resume() {
+        remote.request = original;
+        release.resolve();
+        return done.promise;
+      },
+    };
+  });
+  const name = page.getByRole("textbox", { name: "Display name" });
+  const settings = () => page.keyboard.press("Control+Comma");
+  await desktop.keyboard.press("Control+Comma");
+  await settings();
+  await name.fill("Map");
+  await page
+    .getByRole("region", { name: "Projects" })
+    .getByRole("button", { name: "Save changes" })
+    .click();
+  await held.evaluate((g) => g.ready);
+  await page.keyboard.press("Escape");
+  await settings();
+  await name.fill("Map details");
+  const rocket = page.getByRole("radio", { name: "Rocket" });
+  await rocket.check();
+  await held.evaluate((g) => g.resume());
+  await held.dispose();
+  await expect(desktop.getByRole("textbox", { name: "Display name" })).toHaveValue("Map");
+  await expect(name).toHaveValue("Map details");
+  await expect(rocket).toBeChecked();
+});

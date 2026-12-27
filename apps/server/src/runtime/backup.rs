@@ -574,6 +574,7 @@ impl Backup {
             task.enabled = false;
             task.next_run_at = None;
             task.revision = uuid();
+            task.edit_revision = None;
             task.spec.provider = agent_of(&task.spec.provider).to_owned();
         }
         let mut prefs = db.execute(Operation::Preferences)?;

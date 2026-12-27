@@ -128,13 +128,21 @@ impl Data {
         agent_tools::validate_provider(self, &spec.provider)
     }
 
-    fn current_task(&self, id: &str, revision: &str, scope: Option<&str>) -> Result<ScheduledTask> {
+    fn current_task(
+        &self,
+        id: &str,
+        revision: &str,
+        scope: Option<&str>,
+        editing: bool,
+    ) -> Result<ScheduledTask> {
         let task = self
             .schedules
             .get(id)
             .filter(|task| scope.is_none_or(|root| task.spec.root == root))
             .ok_or("This schedule no longer exists.")?;
-        if task.revision != revision {
+        if task.revision != revision
+            && !(editing && task.edit_revision.as_deref() == Some(revision))
+        {
             return Err(
                 "This schedule has changed. Review the current version and try again.".into(),
             );
@@ -167,6 +175,7 @@ impl Hub {
                 ScheduledTask {
                     id: uuid(),
                     revision: String::new(),
+                    edit_revision: None,
                     next_run_at: Some(next(&spec.timing, now)?),
                     spec,
                     enabled: true,
@@ -175,7 +184,7 @@ impl Hub {
                 }
             }
             Change::Update(id, revision, mut spec) => {
-                let mut task = data.current_task(&id, &revision, scope)?;
+                let mut task = data.current_task(&id, &revision, scope, true)?;
                 if session.is_some() {
                     spec.provider.clone_from(&task.spec.provider);
                     spec.model.clone_from(&task.spec.model);
@@ -192,7 +201,7 @@ impl Hub {
                 task
             }
             Change::Enable(id, revision, enabled) => {
-                let mut task = data.current_task(&id, &revision, scope)?;
+                let mut task = data.current_task(&id, &revision, scope, false)?;
                 if task.enabled == enabled {
                     return Ok(json!(task));
                 }
@@ -206,14 +215,14 @@ impl Hub {
                 task
             }
             Change::Delete(id, revision) => {
-                data.current_task(&id, &revision, scope)?;
+                data.current_task(&id, &revision, scope, false)?;
                 self.store.run(DeleteSchedule { id: id.clone() }).await?;
                 data.schedules.remove(&id);
                 self.notify();
                 return Ok(Value::Null);
             }
             Change::Run(id, revision) => {
-                let mut task = data.current_task(&id, &revision, scope)?;
+                let mut task = data.current_task(&id, &revision, scope, false)?;
                 data.validate_schedule(&task.spec, scope)?;
                 if data.previous_run_active(&task) {
                     return Err("The previous run is still active.".into());
@@ -257,6 +266,13 @@ impl Hub {
                 task
             }
         };
+        // A repeated run, delete or pause still requires the exact latest revision.
+        if run.is_some() {
+            task.edit_revision
+                .get_or_insert_with(|| task.revision.clone());
+        } else {
+            task.edit_revision = None;
+        }
         task.revision = uuid();
         self.store
             .run(SaveSchedule {

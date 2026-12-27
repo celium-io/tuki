@@ -1,3 +1,6 @@
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
+const useName = editorDrafts<string>();
+const useIcon = editorDrafts<string>();
 import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { useChatActions } from "../chat/store";
 import { Folder } from "lucide-react";
@@ -94,20 +97,21 @@ function ProjectDisplay({
   const savedTitle = titles[project.root] ?? "";
   const savedIcon = usePreferences((s) => s.projectIcons[project.root] ?? "");
   const offline = useChats((s) => s.disconnected);
-  const [name, setName] = useState<string>();
-  const [icon, setIcon] = useState<string>();
+  const [name, setName] = useName(project.id);
+  const [icon, setIcon] = useIcon(project.id);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const title = (name ?? savedTitle).trim();
   const chosen = icon ?? savedIcon;
   const changed = title !== savedTitle || chosen !== savedIcon;
+  const guard = useDiscard(changed, true);
   const choices =
     savedIcon && !icons.some(([value]) => value === savedIcon)
       ? [...icons, [savedIcon, "Saved icon " + savedIcon] as const]
       : icons;
   function cancel() {
-    setName(undefined);
-    setIcon(undefined);
+    setName(undefined, name);
+    setIcon(undefined, icon);
     setError("");
   }
   async function save() {
@@ -191,6 +195,7 @@ function ProjectDisplay({
       </div>
       {error && <p role="alert">{error}</p>}
       {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
+      {guard.dialog}
       <div className="row">
         {revision && host.platform.capabilities.manageHost && !changed && (
           <button
@@ -203,7 +208,12 @@ function ProjectDisplay({
           </button>
         )}
         {changed && (
-          <button className="soft-btn" type="button" disabled={saving} onClick={cancel}>
+          <button
+            className="soft-btn"
+            type="button"
+            disabled={saving}
+            onClick={() => guard.confirm(cancel)}
+          >
             Cancel
           </button>
         )}
