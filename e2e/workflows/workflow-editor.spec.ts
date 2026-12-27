@@ -98,7 +98,12 @@ for (const version of ["v1", "v2"]) {
       await expect(web.getByText("Discard this copy", { exact: true })).toHaveCount(0);
       await button(web, "Run now").click();
       await expect(desktop.getByText("Ready for review?", { exact: true })).toBeVisible();
-      await button(desktop, "Back to chat").click();
+      if (version === "v2") {
+        await button(desktop, "New workflow").click();
+        await desktop.getByLabel("Workflow name").fill("Draft to keep");
+      } else {
+        await button(desktop, "Back to chat").click();
+      }
       const history = desktop
         .locator(".sidebar")
         .getByRole("button", { name: /Cross-client review.*1 run/ });
@@ -107,6 +112,9 @@ for (const version of ["v1", "v2"]) {
       const run = desktop.locator(".automation-run");
       await expect(run.locator("time")).toHaveText(/\d/);
       await run.getByRole("button", { name: "Review approval" }).click();
+      await expect(desktop.locator(".workflow-gate")).toBeFocused();
+      if (version === "v2")
+        await expect(desktop.getByLabel("Workflow name")).toHaveValue("Draft to keep");
       await button(desktop, "Approve").click();
       await expect(web.locator(".workflow-steps li")).toHaveText(
         [

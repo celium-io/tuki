@@ -1,3 +1,5 @@
+import type { Workflow } from "@tuki/protocol";
+import { isWaiting, waitingWorkflows } from "../model/attention";
 import type { Thread } from "../model/model";
 import type { Platform } from "../platform/platform";
 
@@ -32,6 +34,20 @@ export function threadAlert(
     next.organization?.type !== "snoozed"
   )
     return "completed";
+}
+
+export function notifyWorkflows(
+  native: Platform["notifications"],
+  previous: Workflow[],
+  next: Workflow[],
+) {
+  if (!native || !["attention", "all"].includes(alertMode())) return;
+  for (const { gate } of waitingWorkflows(next)) {
+    if (isWaiting(previous, gate)) continue;
+    void native.show(gate, "workflow").catch(() => {
+      /* The window may already be closed. */
+    });
+  }
 }
 
 export function notifyThread(

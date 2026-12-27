@@ -1,10 +1,11 @@
-import { AttentionList, waitingThreads } from "./AttentionList";
 import {
   automationHistory,
   automationIndex,
   type History,
   type HistoryRow,
 } from "../model/automationHistory";
+import { attentionItems, type WorkflowGate } from "../model/attention";
+import { AttentionList, openWorkflowApproval } from "./AttentionList";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -265,22 +266,26 @@ function nestedThreads(items: Thread[]) {
 
 function RunHistory({
   history,
+  gates,
   selected,
   onPage,
   render,
 }: {
   history: History;
+  gates: ReadonlyMap<string, WorkflowGate>;
   selected: string;
   onPage: SidebarProps["onPage"];
   render: (row: HistoryRow) => ReactNode;
 }) {
+  const host = useHost();
   const { runs, title } = history;
   const active = runs.some((run) => run.rows.some((row) => row.thread.id === selected));
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => {
     if (active) setExpanded(true);
   }, [active, selected]);
-  const approval = runs.some((run) => run.status === "waiting");
+  const pending = runs.find((run) => run.status === "waiting");
+  const approval = pending && gates.get(pending.id);
   const waiting = runs.some((run) => run.rows.some((row) => row.thread.waiting));
   const busy = runs.some(
     (run) => run.status === "running" || run.rows.some((row) => row.thread.busy),
@@ -310,8 +315,11 @@ function RunHistory({
           runs.map((run) => (
             <div className="automation-run" key={run.id}>
               <time>{new Date(run.started).toLocaleString()}</time>
-              {run.status === "waiting" ? (
-                <button className="text-action" onClick={() => onPage("workflows")}>
+              {approval?.runId === run.id ? (
+                <button
+                  className="text-action"
+                  onClick={() => openWorkflowApproval(host, approval)}
+                >
                   Review approval
                 </button>
               ) : (
@@ -370,7 +378,9 @@ export const Sidebar = memo(function Sidebar({
   const [folded, setFolded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>();
   const [inbox, setInbox] = useState(false);
-  const waiting = waitingThreads(threads);
+  const { items: waiting, workflowCount } = attentionItems(threads, workflows);
+  const gates = new Map<string, WorkflowGate>();
+  for (const item of waiting) if ("gate" in item) gates.set(item.gate.runId, item.gate);
   const list = Object.values(threads)
     .filter((t) => !t.transient && !t.sideChat)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
@@ -483,6 +493,7 @@ export const Sidebar = memo(function Sidebar({
                     <RunHistory
                       key={item.key}
                       history={item}
+                      gates={gates}
                       selected={selectedThread}
                       onPage={onPage}
                       render={renderRow}
@@ -555,6 +566,9 @@ export const Sidebar = memo(function Sidebar({
           >
             <Icon />
             {title}
+            {id === "workflows" && workflowCount > 0 && (
+              <b className="workflow-count">{workflowCount}</b>
+            )}
           </button>
         ))}
         <button data-tooltip="Search threads and commands" onClick={onSearch}>
@@ -567,7 +581,7 @@ export const Sidebar = memo(function Sidebar({
         <button
           className="text-action inbox-toggle"
           aria-pressed={inbox}
-          data-tooltip="Show threads that need attention"
+          data-tooltip="Show requests that need attention"
           onClick={() => setInbox(!inbox)}
         >
           Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
