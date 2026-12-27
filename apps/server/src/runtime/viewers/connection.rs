@@ -161,6 +161,10 @@ pub(super) async fn session(
     let mut steering_id = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
+    // Only monitor this viewer's open folder. A disconnected drive must not
+    // block the socket or build up filesystem requests.
+    let mut folder_check: Option<tokio::task::JoinHandle<()>> = None;
+    let mut check_folder = tokio::time::interval(Duration::from_secs(5));
     'session: while !*shutdown.borrow() {
         if viewer.role.phone().is_some_and(phones::Grant::invalid) {
             close(&mut ws, 4401, "Device access ended").await;
@@ -218,6 +222,15 @@ pub(super) async fn session(
                 break;
             },
             _ = updates.changed() => refresh = true,
+            _ = check_folder.tick() => {
+                if folder_check.as_ref().is_none_or(|task| task.is_finished()) {
+                    let hub = Arc::clone(&h);
+                    let id = viewer.selected.clone();
+                    folder_check = Some(tokio::spawn(async move {
+                        let _ = hub.require_thread_folder(&id).await;
+                    }));
+                }
+            }
             // Continue streaming updates and handling Stop while awaiting the
             // adapter. Never acknowledge a direction just for sending it.
             confirmation = async { viewer.steering.as_mut().expect("pending direction").await }, if steering_id.is_some() => {
@@ -320,6 +333,9 @@ pub(super) async fn session(
                 if !send(&mut ws, reply).await { break }
             }
         }
+    }
+    if let Some(task) = folder_check {
+        task.abort();
     }
     viewer.pending_actions.clear();
     if !viewer.held_composers.is_empty() {

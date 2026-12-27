@@ -825,6 +825,9 @@ impl Hub {
     }
 
     pub(in crate::runtime) async fn refresh_branch(&self, root: &str) {
+        if self.require_folder(root).await.is_err() {
+            return;
+        }
         let (previous, registered) = {
             let d = self.data.lock().await;
             let Some(folder) = d.folder(root) else {

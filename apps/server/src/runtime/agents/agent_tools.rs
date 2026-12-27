@@ -510,7 +510,12 @@ mod tests {
         thread.chat.paused = false;
         let session = json!({"type":"session","sessionId":"one","resumed":false,"canList":false,"canTitle":false,"canFork":false});
         thread.receive_json(store, session).await.unwrap();
+        // Match Hub::receive. The queued prompt cannot leave before the session is saved.
+        assert_eq!(thread.chat.status, ThreadStatus::Ready);
+        assert!(rx.is_empty());
+        thread.save(store).await.unwrap();
         assert_eq!(thread.chat.status, ThreadStatus::Working);
+        assert_eq!(rx.len(), 1);
         let caller = Caller {
             id: id.clone(),
             generation: thread.generation,

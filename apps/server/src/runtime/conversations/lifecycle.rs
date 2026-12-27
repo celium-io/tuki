@@ -104,7 +104,9 @@ impl Thread {
             let Ok((Some(mut launch), access, mut tools)) = prepared else {
                 let message = match failure {
                     Some(
-                        status @ (axum::http::StatusCode::GONE | axum::http::StatusCode::CONFLICT),
+                        status @ (axum::http::StatusCode::GONE
+                        | axum::http::StatusCode::CONFLICT
+                        | axum::http::StatusCode::FAILED_DEPENDENCY),
                     ) => crate::unavailable(status),
                     _ => "Enable this agent in Settings > Agent Providers first.",
                 };
@@ -112,9 +114,9 @@ impl Thread {
                     message: message.into(),
                 };
                 if let Some(hub) = weak.upgrade()
-                    && let Err(e) = hub.receive(&id, generation, error).await
+                    && hub.receive(&id, generation, error).await.is_err()
                 {
-                    tracing::error!(%e,"could not record startup failure");
+                    tracing::error!("could not record startup failure");
                 }
                 return;
             };
@@ -122,8 +124,8 @@ impl Thread {
                 let Some(hub) = weak.upgrade() else { return };
                 let Ok((rules, guide)) = hub.project_instructions(&id, generation).await else {
                     let error = ServerMessage::Error {message:"Could not read project instructions. Review the Project section in Contexts.".into()};
-                    if let Err(e) = hub.receive(&id, generation, error).await {
-                        tracing::error!(%e,"could not record project instructions failure");
+                    if hub.receive(&id, generation, error).await.is_err() {
+                        tracing::error!("could not record project instructions failure");
                     }
                     return;
                 };
@@ -155,6 +157,7 @@ impl Thread {
                 ));
             }
             let (receipts, mut delivery) = mpsc::channel::<Delivery>(1);
+            let root = launch.cwd.clone();
             let mut config = Some(launch);
             let mut session = None;
             let mut prompted = None;
@@ -225,12 +228,23 @@ impl Thread {
                                         agent.suggest(data.agent_suggestions());
                                     }
                                 }
-                                let submission = Submission { position, retry, receipts: receipts.clone() };
-                                let reply = agent.prompt(prompt, history, Some(submission));
+                                // A queued prompt can outlive the folder even in a connected session.
+                                let available = crate::project::available(&root).await;
+                                let receipt = if available || retry.is_some() {
+                                    Receipt::NotSent
+                                } else {
+                                    Receipt::UnavailableFolder(position)
+                                };
+                                let reply = if available {
+                                    let submission = Submission { position, retry, receipts: receipts.clone() };
+                                    agent.prompt(prompt, history, Some(submission))
+                                } else {
+                                    Some(ServerMessage::Error { message: crate::project::UNAVAILABLE.into() })
+                                };
                                 if reply.is_some() {
                                     let Some(hub) = weak.upgrade() else { break };
-                                    if hub.record_prompt(&id, generation, Receipt::NotSent).await.is_err() {
-                                        break;
+                                    if hub.record_prompt(&id, generation, receipt).await.is_err() {
+                                        tracing::error!("could not record unsent prompt");
                                     }
                                 } else {
                                     prompted = Some(std::time::Instant::now());
@@ -251,6 +265,7 @@ impl Thread {
                 if private_setup
                     && let ServerMessage::Error { message } = &mut event
                     && message != REOPEN_FOLDERS
+                    && message != crate::project::UNAVAILABLE
                 {
                     *message = if message.ends_with(crate::agent::NO_INSTRUCTIONS) {
                         crate::agent::NO_INSTRUCTIONS.into()
@@ -268,22 +283,22 @@ impl Thread {
                 {
                     tracing::debug!(%provider, %id, elapsed_ms = sent.elapsed().as_millis(), "first reply text after prompt");
                 }
-                if let Err(e) = hub.receive(&id, generation, event).await {
-                    tracing::error!(%e,"could not record agent event");
-                    // This adapter loop is exiting. A partial turn can no longer
-                    // finish, but a settled receipt can still be saved by the scheduler.
+                if hub.receive(&id, generation, event).await.is_err() {
+                    tracing::error!("could not record agent event");
+                    // No more events will arrive from this adapter. Leave all
+                    // queued work paused and retain the partial answer for the
+                    // next successful save, including edits to an existing row.
                     let mut data = hub.data.lock().await;
                     if let Some(thread) = data.threads.get(&id)
                         && thread.generation == generation
-                        && (thread.running_workflow()
-                            || !thread.chat.pending_session_changes.is_empty())
                     {
                         data.interrupt_session_changes(&id);
                         if let Some(thread) = data.threads.get_mut(&id) {
                             thread.disconnect();
+                            thread.report_failed_save();
                         }
-                        hub.notify();
                     }
+                    hub.notify();
                     break;
                 }
                 if closed {

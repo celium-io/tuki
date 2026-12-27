@@ -260,6 +260,9 @@ type Prepared = (
 async fn prepare(state: &AppState, params: WsParams) -> Result<Prepared, StatusCode> {
     let provider = params.provider.as_deref().unwrap_or("claude");
     let cwd = params.workspace.unwrap_or_else(|| state.workspace.clone());
+    if !project::available(&cwd).await {
+        return Err(StatusCode::FAILED_DEPENDENCY);
+    }
     let mut config = adapter_launch(state, provider, cwd).await?;
     if let Some(launch) = config.as_mut() {
         launch.resume = params.session_id;
@@ -276,6 +279,7 @@ async fn prepare(state: &AppState, params: WsParams) -> Result<Prepared, StatusC
 fn unavailable(status: StatusCode) -> &'static str {
     match status {
         StatusCode::GONE => runtime::accounts::MISSING_FOLDER,
+        StatusCode::FAILED_DEPENDENCY => project::UNAVAILABLE,
         StatusCode::CONFLICT => {
             "Another account uses this folder. Check the agent’s profile settings."
         }

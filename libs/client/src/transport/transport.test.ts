@@ -1117,11 +1117,13 @@ test("text typed before a new thread opens follows it only from a discarded comp
   open("first", { first: { id: "first", draft: "", transient: true } });
   await start;
 
+  void connect("first");
+  await tick();
+  const starting = ws.last;
+  assert.equal(starting.command?.action?.type, "connect");
   setDraft("first", "Lake");
   t.mock.timers.tick(200);
   const late = ws.last;
-  void connect("first");
-  const starting = ws.last;
   open("second", { first: null, second: { id: "second", draft: "", transient: true } });
   assert.equal(draft("second"), "Lake", "Keep text typed while the new thread was opening");
   ws.receive({ id: late.id, error: "Unknown thread" });
@@ -1149,6 +1151,10 @@ test("text typed before a new thread opens follows it only from a discarded comp
   await tick();
   assert.match(String(useChats.getState().error), /Cannot save/);
   void connect("second");
+  assert.equal(ws.last.command?.action?.type, "setDraft");
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.equal(ws.last.command?.action?.type, "connect");
   ws.receive({ id: ws.last.id, error: "Cannot start" });
   await tick();
   assert.match(String(useChats.getState().error), /Cannot start/);
@@ -1235,6 +1241,59 @@ test("hiding a project holds unsaved text for the original thread across reconne
   assert.equal(again.last.command?.action?.draft, "still typing");
   again.receive({ id: again.last.id, value: null });
   await tick();
+});
+
+test("a draft save clears only its own warning after the latest edit is safe", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { remote } = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: { remote } });
+  const start = remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft: "" } },
+      chat: {},
+      outbox: { images: [], queue: [] },
+      entries: { length: 0, changed: [] },
+    },
+  });
+  await start;
+  function save(thread: string, value: string) {
+    remote.setDraft(thread, value);
+    t.mock.timers.tick(200);
+    assert.equal(ws.last.command?.action?.draft, value);
+    return ws.last.id;
+  }
+  const warning =
+    "Could not save your draft. Keep this window open and edit the draft to try again.";
+  const first = save("id", "first");
+  const preparing = connect("id");
+  assert.equal(ws.last.id, first, "A second write during startup could hide the save failure");
+  ws.receive({ id: first, error: warning });
+  await preparing;
+  assert.equal(ws.last.id, first, "Do not start a session after the save failed");
+  await tick();
+  assert.equal(useChats.getState().error, warning);
+  ws.receive({ id: save("other", "second"), value: null });
+  await tick();
+  assert.equal(useChats.getState().error, warning);
+  const old = save("id", "third");
+  const current = save("id", "fourth");
+  ws.receive({ id: old, value: null });
+  await tick();
+  assert.equal(useChats.getState().error, warning);
+  ws.receive({ id: current, value: null });
+  await tick();
+  assert.equal(useChats.getState().error, undefined);
+  ws.receive({ id: save("id", "fifth"), error: warning });
+  await tick();
+  localHost.report("An unrelated failure");
+  ws.receive({ id: save("id", "sixth"), value: null });
+  await tick();
+  assert.equal(useChats.getState().error, "An unrelated failure");
 });
 
 test("offline edits survive a failed send and reconnect without resubmitting", async (t) => {
@@ -2887,35 +2946,65 @@ async function linkedPhone(t: TestContext, pairing = "phone", browserEnded?: () 
   return { api, session, peer, view, target, share, home };
 }
 
+async function openDraftPhone() {
+  const owner = createHost("", (): Platform => api);
+  const api = platform(
+    async () => ({ url: "mock", token: "test" }),
+    undefined,
+    { cookie: true, closed: () => {} },
+    owner,
+  );
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  function open(draftGeneration: number) {
+    const socket = currentSocket();
+    socket.open();
+    socket.receive({
+      view: {
+        selected: "id",
+        remoteAccess: { id: "phone" },
+        threads: { id: { id: "id", draft: "", draftGeneration } },
+        chat: {},
+        outbox: { queue: [], images: [] },
+      },
+    });
+    return socket;
+  }
+  const ws = open(3);
+  await start;
+  return { api, owner, ws, open };
+}
+
+test("a paired save clears the warning and the tab copy only for the acknowledged edit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { api, owner, ws } = await openDraftPhone();
+  function save(text: string) {
+    api.remote.setDraft("id", text);
+    t.mock.timers.tick(200);
+    assert.equal(ws.last.command?.action?.draft, text);
+    return ws.last.id;
+  }
+  const key = "tuki.unsavedDrafts";
+  ws.receive({ id: save("first"), error: "Save failed" });
+  await tick();
+  assert.match(sessionStorage.getItem(key)!, /first/);
+  const earlier = save("second");
+  const current = save("latest");
+  ws.receive({ id: earlier, value: null });
+  await tick();
+  assert.equal(owner.chats.getState().error, "Save failed");
+  assert.match(sessionStorage.getItem(key)!, /latest/);
+  ws.receive({ id: current, value: null });
+  await tick();
+  assert.equal(owner.chats.getState().error, undefined);
+  assert.equal(sessionStorage.getItem(key), null);
+});
+
 test("a consumed generation removes only the submitted edit and revocation erases unsaved text", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const newer of [false, true]) {
-    const owner = createHost("", (): Platform => api);
-    const api = platform(
-      async () => ({ url: "mock", token: "test" }),
-      undefined,
-      { cookie: true, closed: () => {} },
-      owner,
-    );
-    setWindow({ tuki: api });
-    const start = api.remote.start();
-    await tick();
-    function open(draftGeneration: number) {
-      const socket = currentSocket();
-      socket.open();
-      socket.receive({
-        view: {
-          selected: "id",
-          remoteAccess: { id: "phone" },
-          threads: { id: { id: "id", draft: "", draftGeneration } },
-          chat: {},
-          outbox: { queue: [], images: [] },
-        },
-      });
-      return socket;
-    }
-    const ws = open(3);
-    await start;
+    const { owner, ws, open } = await openDraftPhone();
     const actions = chatActions(owner);
     actions.setDraft("id", "original");
     const sent = actions.submit(owner.chats.getState().threads.id!, "original");

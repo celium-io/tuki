@@ -43,6 +43,12 @@ By default, desktop and web keep the folders below in `~/.tuki` in your home fol
 
 When you upgrade, Tuki keeps existing folders and worktrees in place. Each previously registered folder starts as a separate project. Opening or linking a folder leaves its files where they are.
 
+## If Tuki cannot open a profile
+
+A large history can take time to open. Tuki keeps waiting while it reads more conversations. If startup stops, check the profile path in the message. Check free space and write access to that folder. If a newer version created the profile, update Tuki.
+
+If Tuki cannot read the database or a conversation, keep the original folder intact. Choose **Open profile folder** to find the daily copies in `backups`. Open Tuki with a separate profile and [restore a backup](/guides/backups#restore-into-a-new-profile) into a new folder.
+
 ## Protect the profile
 
 Keep it outside your projects. **tuki.sqlite3** stores unencrypted history, attachments and workflows. Keep **running.json** and the private web link secret. If you enable [phone access](/guides/phone), protect **phones.sqlite3** too. It holds device records and optional notification addresses.

@@ -256,6 +256,16 @@ export const ProjectGroups = meta.story({
     const nav = within(canvas.getByRole("navigation", { name: "Projects" }));
     await expect(nav.getByRole("button", { name: "No Project" })).toBeVisible();
     await expect(nav.getByText("Review cart")).toBeVisible();
+    useChats.setState({ unavailableFolders: new Set(["D:/worktrees/cart"]) });
+    await expect(await nav.findByText("Folder unavailable")).toHaveAttribute(
+      "title",
+      "D:/worktrees/cart",
+    );
+    await expect(nav.getByRole("button", { name: /^Review cart/ })).toHaveTextContent(
+      "Folder unavailable",
+    );
+    useChats.setState({ unavailableFolders: new Set() });
+    await waitFor(() => expect(nav.queryByText("Folder unavailable")).toBeNull());
     await userEvent.click(nav.getByRole("button", { name: "Atlas" }));
     await waitFor(() => expect(nav.queryByText("Review cart")).toBeNull());
     await expect(nav.getByText(thread.title)).toBeVisible();

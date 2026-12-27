@@ -1,26 +1,30 @@
 //! Versioned, logical workspace snapshots. Only the host process can select paths.
 //! No SQLite file, SQL, executable or archive path is accepted from the backup.
 use crate::runtime::preferences;
-use crate::snapshot::Backup;
+use crate::snapshot::{Backup, Conversation, Family};
 use crate::storage::{
-    Result,
+    Operation, Result, Storage,
     sqlite::backup::{open_snapshot, restore_database},
 };
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::path::Path;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
-    path::PathBuf,
+    io::{BufRead, BufReader, ErrorKind, Read, Seek, Write},
+    path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
-const MAX_BYTES: u64 = 256 * 1024 * 1024;
+const LEGACY_LIMIT: u64 = 256 * 1024 * 1024;
+// Bound one untrusted record, never the combined length of the history.
+const RECORD_LIMIT: u64 = 512 * 1024 * 1024;
+const STREAM_MAGIC: &str = "TUKI-BACKUP 3 ";
 pub(crate) const MAGIC: &str = "TUKI-BACKUP 2 ";
+#[cfg(test)]
 pub(crate) const LEGACY_MAGIC: &str = "TUKI-BACKUP 1 ";
 
+#[cfg(test)]
 pub(crate) fn snapshot(dir: &Path) -> Result<Backup> {
     Backup::capture(&mut open_snapshot(dir)?)
 }
@@ -29,40 +33,184 @@ pub(crate) fn digest(data: &[u8]) -> String {
     BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(data))
 }
 
-fn report(backup: &Backup, hash: &str) -> Value {
-    json!({
-        "digest":hash, "created":backup.created, "projects":backup.projects,
-        "threads":backup.conversations.len(), "schedules":backup.schedules.len(),
-        "queued":backup.conversations.iter().filter_map(|c| c.outbox["queue"].as_array()).map(Vec::len).sum::<usize>(),
-        "entries":backup.conversations.iter().map(|c| c.entries.len()).sum::<usize>(),
-    })
+#[derive(Debug)]
+struct Public(&'static str);
+impl std::fmt::Display for Public {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Public {}
+const TOO_LARGE: Public = Public(
+    "One thread or the workspace settings exceed 512 MiB. Keep the original profile and contact support.",
+);
+const DAMAGED: Public = Public("This backup is damaged or incomplete. Choose another copy.");
+const CHANGED: Public = Public("The file changed. Select it again before continuing.");
+
+#[derive(Default)]
+struct Counts {
+    threads: usize,
+    queued: usize,
+    entries: usize,
 }
 
-pub(crate) fn export(dir: &Path, path: &Path) -> Result<Value> {
-    let backup = snapshot(dir)?;
-    let data = backup.encode()?;
-    // A user may have pasted the current private link into a draft. Fail closed
-    // instead of exporting or silently editing it. No descriptor fields are copied.
+impl Counts {
+    fn add(&mut self, c: &Conversation) {
+        self.threads += 1;
+        self.queued += c.outbox["queue"].as_array().map_or(0, Vec::len);
+        self.entries += c.entries.len();
+    }
+
+    fn report(&self, backup: &Backup, hash: &str) -> Value {
+        json!({
+            "digest":hash, "created":backup.created, "projects":backup.projects,
+            "threads":self.threads, "schedules":backup.schedules.len(),
+            "queued":self.queued, "entries":self.entries,
+        })
+    }
+}
+
+// V3 hashes the count, one line per conversation and the final workspace metadata.
+// JSON escapes embedded newlines. Keep small archives readable by v2 clients.
+fn write_backup(dir: &Path, file: &mut File) -> Result<String> {
+    let mut db = open_snapshot(dir)?;
+    let mut backup = Backup::metadata(&mut db)?;
+    let threads: Vec<Value> = serde_json::from_value(db.execute(Operation::Threads)?)?;
+    let mut family = Family::default();
     let descriptor = dir.join("running.json");
-    if descriptor.try_exists()? {
-        let live: Value = serde_json::from_slice(&fs::read(descriptor)?)?;
-        let text = std::str::from_utf8(&data)?;
+    let live: Value = if descriptor.try_exists()? {
+        serde_json::from_slice(&fs::read(descriptor)?)?
+    } else {
+        Value::Null
+    };
+    // A live private link may have been pasted into any draft or message.
+    let check = |bytes: &[u8]| -> Result<()> {
+        let text = std::str::from_utf8(bytes)?;
         for key in ["token", "clientToken", "web"] {
             if live[key]
                 .as_str()
                 .is_some_and(|token| !token.is_empty() && text.contains(token))
             {
-                return Err("Remove private connection credentials from the workspace".into());
+                return Err(Public("Remove private connection links from conversations and drafts before saving a backup.").into());
             }
         }
+        Ok(())
+    };
+    let count = threads.len();
+    let mut sha = Sha256::new();
+    let mut streaming = false;
+    let mut size = backup.encode()?.len() as u64;
+    // Reserve the fixed-width header. It is filled only after every record passes validation.
+    file.write_all(format!("{STREAM_MAGIC}{}\n", digest(&[])).as_bytes())?;
+    let mut line = |bytes: &[u8]| -> Result<()> {
+        if bytes.len() as u64 > RECORD_LIMIT {
+            return Err(TOO_LARGE.into());
+        }
+        check(bytes)?;
+        sha.update(bytes);
+        sha.update(b"\n");
+        file.write_all(bytes)?;
+        file.write_all(b"\n")?;
+        Ok(())
+    };
+    for thread in threads {
+        let mut c = Conversation::capture(&mut db, thread)?;
+        c.validate(&mut family).map_err(|_| Public("Tuki cannot include a conversation in this backup. Keep the original profile and check for updates."))?;
+        let bytes = c.encode()?;
+        size += bytes.len() as u64;
+        if !streaming && size > 8 * 1024 * 1024 {
+            streaming = true;
+            line(count.to_string().as_bytes())?;
+            for queued in std::mem::take(&mut backup.conversations) {
+                line(&queued.encode()?)?;
+            }
+        }
+        if streaming {
+            line(&bytes)?;
+        } else {
+            backup.conversations.push(c);
+        }
     }
-    let hash = digest(&data);
-    let summary = report(&backup, &hash);
-    drop(backup);
-    let header = format!("{MAGIC}{hash}\n");
-    if (header.len() + data.len()) as u64 > MAX_BYTES {
-        return Err("Backup exceeds 256 MiB".into());
+    backup.finish(&family)?;
+    let payload = backup.encode()?;
+    let (magic, hash) = if streaming {
+        line(&payload)?;
+        (STREAM_MAGIC, BASE64_URL_SAFE_NO_PAD.encode(sha.finalize()))
+    } else {
+        check(&payload)?;
+        file.write_all(&payload)?;
+        (MAGIC, digest(&payload))
+    };
+    file.rewind()?;
+    file.write_all(format!("{magic}{hash}\n").as_bytes())?;
+    file.sync_all()?;
+    Ok(hash)
+}
+
+pub(crate) fn export(dir: &Path, path: &Path) -> Result<Value> {
+    publish(dir, path, None)
+}
+
+// The picker returns a path, not the file the user agreed to replace. Bind
+// confirmation to that file and check it again after the slow backup write.
+pub(crate) fn identity(path: &Path) -> Result<String> {
+    let info = path.symlink_metadata()?;
+    if !info.is_file()
+        || !path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("tuki"))
+    {
+        return Err(Public("Choose a regular .tuki file to replace.").into());
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        Ok(format!(
+            "{}:{}:{}:{}:{}:{}:{}",
+            info.dev(),
+            info.ino(),
+            info.len(),
+            info.mtime(),
+            info.mtime_nsec(),
+            info.ctime(),
+            info.ctime_nsec()
+        ))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        // Stable Rust has no Windows change time. Stream the contents while
+        // denying writes and deletion, without following reparse points.
+        let mut file = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .custom_flags(0x0020_0000)
+            .open(path)?;
+        let stamp = winapi_util::file::information(&file)?;
+        if stamp.file_attributes() & 0x400 != 0 || !file.metadata()?.is_file() {
+            return Err(CHANGED.into());
+        }
+        let mut sha = Sha256::new();
+        let mut buf = [0; 64 * 1024];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            sha.update(&buf[..n]);
+        }
+        Ok(format!(
+            "{}:{}:{}:{}:{}",
+            stamp.volume_serial_number(),
+            stamp.file_index(),
+            stamp.file_size(),
+            stamp.last_write_time().ok_or(CHANGED)?,
+            BASE64_URL_SAFE_NO_PAD.encode(sha.finalize())
+        ))
+    }
+}
+
+pub(crate) fn publish(dir: &Path, path: &Path, original: Option<&str>) -> Result<Value> {
     let temp = path.with_file_name(format!(".{}.partial", Uuid::new_v4()));
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
@@ -72,71 +220,135 @@ pub(crate) fn export(dir: &Path, path: &Path) -> Result<Value> {
         options.mode(0o600);
     }
     let mut file = options.open(&temp)?;
-    let publish = || -> Result<()> {
-        file.write_all(header.as_bytes())?;
-        file.write_all(&data)?;
-        file.sync_all()?;
+    let save = || -> Result<Value> {
+        let hash = write_backup(dir, &mut file)?;
         drop(file);
-        drop(data);
-        // Exercise the actual reader before reporting success, including on daily copies.
-        if read(&temp)?.1 != hash {
-            return Err("Backup verification failed".into());
+        let (_, report) = read(&temp, &mut |_| Ok(()))?;
+        if report["digest"] != hash {
+            return Err(Public(
+                "Backup verification failed. Keep the original file and try another drive.",
+            )
+            .into());
         }
-        // Atomic publication without replacing an existing file, even on a race.
-        fs::hard_link(&temp, path)?;
-        Ok(())
+        if let Some(stamp) = original {
+            if stamp != identity(path)? {
+                return Err(CHANGED.into());
+            }
+            fs::rename(&temp, path)?;
+        } else {
+            // Concurrent exports and daily copies must never replace a file.
+            fs::hard_link(&temp, path)?;
+        }
+        Ok(report)
     };
-    let result = publish();
+    let result = save();
     let _ = fs::remove_file(temp);
-    result?;
-    Ok(summary)
+    result
 }
 
-pub(crate) fn read(path: &Path) -> Result<(Backup, String)> {
+fn read_line(reader: &mut impl BufRead, limit: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(limit + 1).read_until(b'\n', &mut bytes)?;
+    if bytes.len() as u64 > limit && bytes.last() != Some(&b'\n') {
+        return Err(TOO_LARGE.into());
+    }
+    if bytes.pop() != Some(b'\n') {
+        return Err(DAMAGED.into());
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn read(
+    path: &Path,
+    write: &mut dyn FnMut(Conversation) -> Result<()>,
+) -> Result<(Backup, Value)> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
-        return Err("Choose a backup file".into());
+        return Err(Public("Choose a regular Tuki backup file.").into());
     }
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("Backup exceeds 256 MiB".into());
+    let mut reader = BufReader::new(file);
+    let mut header = Vec::new();
+    reader.by_ref().take(100).read_until(b'\n', &mut header)?;
+    let fields = header
+        .strip_prefix(b"TUKI-BACKUP ")
+        .ok_or(Public("This is not a Tuki backup. Choose a .tuki file."))?;
+    let (version, expected) = std::str::from_utf8(fields)
+        .ok()
+        .and_then(|text| text.strip_suffix('\n'))
+        .and_then(|text| text.split_once(' '))
+        .ok_or(DAMAGED)?;
+    let mut counts = Counts::default();
+    let mut backup: Backup;
+    if version == "3" {
+        let mut sha = Sha256::new();
+        let mut next = |limit| -> Result<Vec<u8>> {
+            let bytes = read_line(&mut reader, limit)?;
+            sha.update(&bytes);
+            sha.update(b"\n");
+            Ok(bytes)
+        };
+        let count = std::str::from_utf8(&next(20)?)?.parse::<usize>()?;
+        let mut family = Family::default();
+        for _ in 0..count {
+            let bytes = next(RECORD_LIMIT)?;
+            let mut c: Conversation = serde_json::from_slice(&bytes)?;
+            c.validate(&mut family)?;
+            if c.encode()? != bytes {
+                return Err(DAMAGED.into());
+            }
+            counts.add(&c);
+            write(c)?;
+        }
+        let bytes = next(RECORD_LIMIT)?;
+        if !reader.fill_buf()?.is_empty()
+            || BASE64_URL_SAFE_NO_PAD.encode(sha.finalize()) != expected
+        {
+            return Err(DAMAGED.into());
+        }
+        backup = serde_json::from_slice(&bytes)?;
+        backup.finish(&family)?;
+        if !backup.conversations.is_empty() || backup.encode()? != bytes {
+            return Err(DAMAGED.into());
+        }
+    } else if version == "1" || version == "2" {
+        let mut bytes = Vec::new();
+        reader.take(LEGACY_LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LEGACY_LIMIT || digest(&bytes) != expected {
+            return Err(DAMAGED.into());
+        }
+        backup = serde_json::from_slice(&bytes)?;
+        if version == "1"
+            && backup.conversations.iter().any(|c| {
+                !c.profile.is_empty()
+                    || c.outbox["queue"].as_array().is_some_and(|queue| {
+                        queue.iter().any(|item| item.get("queuedAt").is_some())
+                    })
+            })
+        {
+            return Err(DAMAGED.into());
+        }
+        backup.validate()?;
+        // An attacker can rebuild a checksum. Never accept fields dropped by projection.
+        if backup.encode()? != bytes {
+            return Err(DAMAGED.into());
+        }
+        for c in std::mem::take(&mut backup.conversations) {
+            counts.add(&c);
+            write(c)?;
+        }
+    } else if version.parse::<u32>().is_ok_and(|v| v > 3) {
+        return Err(Public(
+            "This backup needs a newer version of Tuki. Update Tuki and try again.",
+        )
+        .into());
+    } else {
+        return Err(DAMAGED.into());
     }
-    let split = bytes
-        .iter()
-        .position(|&b| b == b'\n')
-        .ok_or("Incomplete backup")?;
-    let payload = &bytes[split + 1..];
-    let hash = digest(payload);
-    let legacy = bytes[..split] == *format!("{LEGACY_MAGIC}{hash}").as_bytes();
-    if !legacy && bytes[..split] != *format!("{MAGIC}{hash}").as_bytes() {
-        return Err("Unsupported version or damaged backup".into());
-    }
-    let mut backup: Backup = serde_json::from_slice(payload)?;
-    if legacy
-        && backup.conversations.iter().any(|c| {
-            !c.profile.is_empty()
-                || c.outbox["queue"]
-                    .as_array()
-                    .is_some_and(|queue| queue.iter().any(|item| item.get("queuedAt").is_some()))
-        })
-    {
-        return Err("Activity timing requires a version 2 backup".into());
-    }
-    backup.validate()?;
-    // Reject fields dropped by projection, including injected live state, even if
-    // someone rebuilt the checksum. The digest alone is not an authenticity check.
-    if backup.encode()? != payload {
-        return Err("Non-portable data in backup".into());
-    }
-    Ok((backup, hash))
+    let report = counts.report(&backup, expected);
+    Ok((backup, report))
 }
 
 pub(crate) fn restore(path: &Path, reviewed: &str, parent: &Path) -> Result<Value> {
-    let (mut backup, hash) = read(path)?;
-    if reviewed != hash {
-        return Err("The file changed after review".into());
-    }
     let name = format!("Tuki-{}", Uuid::new_v4());
     let stage = parent.join(format!(".{name}.partial"));
     let profile = parent.join(name);
@@ -148,9 +360,17 @@ pub(crate) fn restore(path: &Path, reviewed: &str, parent: &Path) -> Result<Valu
     }
     builder.create(&stage)?;
     let publish = || -> Result<()> {
-        // Upgrade only the restored copy after verifying the reviewed bytes.
-        preferences::migrate_theme(&mut backup.preferences);
-        restore_database(&stage, backup)?;
+        restore_database(&stage, |write| {
+            let (mut backup, report) = read(path, &mut |mut c| {
+                c.wake_if_due();
+                write(c)
+            })?;
+            if reviewed != report["digest"] {
+                return Err(CHANGED.into());
+            }
+            preferences::migrate_theme(&mut backup.preferences);
+            Ok(backup)
+        })?;
         fs::rename(&stage, &profile)?;
         Ok(())
     };
@@ -162,20 +382,43 @@ pub(crate) fn restore(path: &Path, reviewed: &str, parent: &Path) -> Result<Valu
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    let profile = || {
+        std::env::var_os("TUKI_DATA_DIR")
+            .map(PathBuf::from)
+            .ok_or("Missing profile")
+    };
     let result = match args {
-        [op, file] if op == "export" => {
-            let dir = PathBuf::from(std::env::var_os("TUKI_DATA_DIR").ok_or("Missing profile")?);
-            export(&dir, Path::new(file))
+        [op, file] if op == "export" => export(&profile()?, Path::new(file)),
+        [op, file] if op == "identify" => identity(Path::new(file)).map(Value::String),
+        [op, file, stamp] if op == "replace" => publish(&profile()?, Path::new(file), Some(stamp)),
+        [op, file] if op == "review" => {
+            read(Path::new(file), &mut |_| Ok(())).map(|(_, report)| report)
         }
-        [op, file] if op == "review" => read(Path::new(file)).map(|(b, hash)| report(&b, &hash)),
         [op, file, digest, parent] if op == "restore" => {
             restore(Path::new(file), digest, Path::new(parent))
         }
         _ => return Err("Invalid backup command".into()),
     };
     // Parsing errors may contain untrusted values. Never send them to logs or viewers.
-    let value =
-        result.map_err(|_| "Backup operation failed. Check the file, location and format.")?;
+    let value = result.inspect_err(|error| {
+        let message = if let Some(reason) = error.downcast_ref::<Public>() {
+            reason.0
+        } else if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            match io.kind() {
+                ErrorKind::StorageFull => "The drive is full. Free some space or choose another drive.",
+                ErrorKind::PermissionDenied => "Tuki cannot access this location. Check its permissions.",
+                ErrorKind::AlreadyExists => "A file already exists here. Choose a new name.",
+                ErrorKind::NotFound => "The file or folder is missing. Choose another location.",
+                ErrorKind::Unsupported => "This drive cannot save a backup. Choose a local drive that supports hard links.",
+                _ => "The drive could not complete the backup operation. Try another location.",
+            }
+        } else if matches!(args[0].as_str(), "export" | "replace") {
+            "Tuki could not include all workspace data. Keep your original profile and check for updates."
+        } else {
+            DAMAGED.0
+        };
+        println!("{}", json!({"error": message}));
+    }).map_err(|_| "Backup operation failed.")?;
     println!("{value}");
     Ok(())
 }

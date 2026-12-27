@@ -16,6 +16,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await app.evaluate(
     ({ dialog }, { file, root }) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
       dialog.showOpenDialog = async (_win, opts?: Electron.OpenDialogOptions) => ({
         canceled: false,
         filePaths: [opts?.properties?.includes("openFile") ? file : root],
@@ -29,8 +30,8 @@ test("backup review, daily copies and an isolated restore through native dialogs
   const bytes = await readFile(file, "utf8");
   expect(bytes).toContain("captured draft");
   await button("Export backup").click();
-  await expect(page.getByRole("alert")).toContainText("Choose a new filename");
-  expect(await readFile(file, "utf8")).toBe(bytes);
+  await expect(page.getByText("Backup saved to " + file)).toBeVisible();
+  await expect.poll(() => readFile(file, "utf8")).not.toBe(bytes);
   const daily = page.getByRole("checkbox", { name: /Daily local backup/ });
   await expect(daily).not.toBeChecked();
   await daily.click();
@@ -51,8 +52,12 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await expect(page.getByText(/Last saved to/)).toHaveCount(0);
   expect(await readFile(today, "utf8")).toBe("damaged");
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("alert")).toContainText("Daily backup failed");
+  await page.reload();
+  const warning = page.getByRole("alert").filter({ hasText: "Daily backup failed" });
+  await expect(warning).toBeVisible();
   await rm(today);
-  await page.keyboard.press("Control+,");
+  await warning.getByRole("button", { name: "Settings" }).click();
   await expect(daily).toBeChecked();
   await expect(page.getByRole("alert")).toHaveCount(0);
   const replacement = await readFile(today, "utf8");
@@ -60,6 +65,10 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await daily.click();
   await expect(daily).not.toBeChecked();
   expect(await readFile(today, "utf8")).toBe(replacement);
+  await page.keyboard.press("Escape");
+  await expect(prompt()).toHaveValue("newer draft");
+  await expect(warning).toHaveCount(0);
+  await page.keyboard.press("Control+,");
   await button("Review backup").click();
   const summary = page.locator(".backup-summary");
   await expect(summary.getByText("1 thread", { exact: true })).toBeVisible();
@@ -70,7 +79,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   await expect(button("Restore to new profile")).toBeVisible();
   await writeFile(file, bytes.slice(0, -2));
   await button("Restore to new profile").click();
-  await expect(page.getByRole("alert")).toContainText("Could not restore");
+  await expect(page.getByRole("alert")).toContainText("damaged or incomplete");
   await expect(button("Open restored profile")).toHaveCount(0);
   await writeFile(file, bytes);
   await button("Review backup").click();

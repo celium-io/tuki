@@ -22,6 +22,7 @@ export function pendingDrafts(
   send: (command: WorkspaceCommand) => Promise<void>,
   ready: (threadId: string) => boolean,
   report: (error: unknown) => void,
+  reportSave: (threadId: string, error?: string) => void,
   generation: (threadId: string) => number | undefined,
 ) {
   const drafts = new Map<string, Edit>();
@@ -105,12 +106,15 @@ export function pendingDrafts(
         },
       })
         .then(() => {
-          if (drafts.get(threadId) === edit) remove(threadId);
+          if (drafts.get(threadId) !== edit) return;
+          remove(threadId);
+          reportSave(threadId);
         })
         .catch((error) => {
           edit.saving = undefined;
           // A newer edit, or a discarded composer, no longer needs this save.
-          if (ready(threadId) && drafts.get(threadId) === edit) report(error);
+          if (ready(threadId) && drafts.get(threadId) === edit)
+            reportSave(threadId, error instanceof Error ? error.message : String(error));
         });
     }
   }

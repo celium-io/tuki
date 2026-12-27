@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
+import { useChats } from "../chat/store";
 import { QRCodeSVG } from "qrcode.react";
 import type { Platform } from "../platform/platform";
 
 type Manage = NonNullable<Platform["managePhones"]>;
 
 export function Phones({ manage }: { manage: Manage }) {
+  const warning = useChats((s) => s.hostWarning);
   const [info, setInfo] = useState<Awaited<ReturnType<Manage>>>();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const link = info?.pair && info.origin ? info.origin + "/#pair=" + info.pair : "";
+  const link = !warning && info?.pair && info.origin ? info.origin + "/#pair=" + info.pair : "";
   useEffect(() => {
     let current = true;
     void manage({ action: "list" }).then(
@@ -49,9 +51,10 @@ export function Phones({ manage }: { manage: Manage }) {
   return (
     <section className="prefs-section">
       <h2>Phone access</h2>
+      {warning && <p role="alert">{warning}</p>}
       {info ? (
         <>
-          {info.origin ? (
+          {warning ? null : info.origin ? (
             <>
               <p>
                 Only pair devices you trust. They can read chats and diffs, send prompts and approve
@@ -67,7 +70,7 @@ export function Phones({ manage }: { manage: Manage }) {
             </p>
           )}
           <div className="phone-pair-actions">
-            {info.origin && (
+            {!warning && info.origin && (
               <button
                 className="soft-btn"
                 disabled={busy}

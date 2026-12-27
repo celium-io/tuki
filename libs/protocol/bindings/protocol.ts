@@ -342,7 +342,7 @@ export type KeyAction = "down" | "up";
  * One JSON line the server prints on stdout so the process that launched it
  * (such as the desktop app) can find it.
  */
-export type LaunchEvent = { "event": "chooseProject" } | { "event": "listening", port: number, } | { "event": "standalone", port: number, profile: string, attached: boolean, };
+export type LaunchEvent = { "event": "restoring", completed: number, total: number, } | { "event": "startupFailed", reason: StartupFailure, } | { "event": "phoneUnavailable", reason: PhoneFailure, } | { "event": "chooseProject" } | { "event": "listening", port: number, } | { "event": "standalone", port: number, profile: string, attached: boolean, };
 
 /**
  * For a lost connection, seen records the last reply until this host exits.
@@ -379,6 +379,8 @@ export type PermissionOption = { id: string, name: string, kind: string, };
 export type PermissionPresentation = "command" | "patch" | "markdown" | "tool";
 
 export type PhoneAction = { "action": "list" } | { "action": "pair" } | { "action": "pairWorkspace", terminal: boolean, } | { "action": "revoke", id: string, } | { "action": "forget" };
+
+export type PhoneFailure = "invalidOrigin" | "invalidPort" | "portBusy" | "unavailable";
 
 /**
  * One-use enrollment by HTTP for browsers or by WebSocket for native phones.
@@ -531,6 +533,8 @@ export type SetupTarget = { provider: string, workspace: string, revision?: stri
  */
 export type SlashCommand = { name: string, description: string, hint?: string, };
 
+export type StartupFailure = "newerProfile" | "damagedDatabase" | "wrongDatabase" | "unreadableConversation" | "permissionDenied" | "busy" | "diskFull" | "unknown";
+
 export type StashedPrompt = { id: string, text: string, };
 
 /**
@@ -615,7 +619,7 @@ export type WorkspaceCommand = { "type": "reviewIdleAgents" } | { "type": "disco
 
 export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: boolean, } | { "type": "files", path: string, entries: Array<FileEntry>, } | { "type": "changes" } & WorkspaceChanges | { "type": "diffVersion", path: string, version: string, } | { "type": "document", path: string, text: string, version?: string, };
 
-export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, automatedWorktrees?: Array<string>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths" } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, revision?: FileRevision, };
 

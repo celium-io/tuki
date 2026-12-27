@@ -261,6 +261,9 @@ pub struct WorkspacePatch<Row> {
     pub projects: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_folders: Option<Vec<ProjectFolder>>,
+    // Visible folders that could not be opened. Never persisted in project metadata.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_folders: Option<Vec<String>>,
     // Visible checkout roots still in use even when automation details are unavailable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automated_worktrees: Option<Vec<String>>,

@@ -299,6 +299,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (text === "delayed follow-up") {
       while (existsSync(join(cwd, ".hold-follow-up"))) await delay(10);
     }
+    if (text === "disconnect mid-answer") {
+      say("Partial reply before disconnect");
+      while (existsSync(join(cwd, ".hold-disconnect"))) await delay(10);
+      process.exit(0);
+    }
     if (text === "Stream a sample function") {
       say("~~~ts\nfunction example() {\n");
       while (existsSync(join(cwd, ".hold-body"))) await delay(10);

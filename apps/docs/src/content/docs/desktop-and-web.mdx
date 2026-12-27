@@ -8,6 +8,8 @@ import GuideShot from "../../components/GuideShot.astro";
 
 ## Use both clients
 
+Opening Tuki again brings the existing window forward. To open two independent workspaces, use [separate profiles](/reference/configuration#use-a-separate-profile).
+
 With the [CLI](/guides/headless), run `tuki` on the host to open a local browser. To keep agents running when you quit desktop, start the CLI first.
 
 To use Tuki in a browser, follow the [setup steps for Windows, macOS and Linux](/quickstart#run-from-source).
@@ -23,6 +25,8 @@ If desktop is already open, run `moon run web:start` with the same [profile](/re
 Keep the **Private Tuki link** on this computer. To connect from another device, [pair your phone](/guides/phone) or [pair a workspace browser](/guides/headless#pair-a-device).
 
 Use the current private link each time you start Tuki. The local web address normally stays the same for a profile. If another program is using its port, Tuki opens at a temporary address. Your [private sketches](/guides/attachments#draw-a-sketch) remain at the usual address.
+
+If the server restarts, your old link expires. **Copy unsent text before closing the tab.** Open a fresh link and check the conversation before sending anything again. If desktop was using a server you stopped in a terminal, choose **Retry** to reopen your conversations.
 
 ## List projects from another computer
 

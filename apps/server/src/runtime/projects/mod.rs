@@ -347,6 +347,31 @@ impl Data {
 }
 
 impl Hub {
+    // Availability is a hint for viewers. Every launch checks the exact root again.
+    pub(super) async fn require_folder(&self, root: &str) -> Result<()> {
+        self.data.lock().await.check(root)?;
+        let available = super::available(root).await;
+        let mut d = self.data.lock().await;
+        d.check(root)?;
+        let changed = if available {
+            d.unavailable_folders.remove(root)
+        } else {
+            d.unavailable_folders.insert(root.to_owned())
+        };
+        if changed {
+            self.notify();
+        }
+        if !available {
+            return Err(crate::project::UNAVAILABLE.into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn require_thread_folder(&self, id: &str) -> Result<()> {
+        let root = self.data.lock().await.thread(id)?.meta.workspace.clone();
+        self.require_folder(&root).await
+    }
+
     pub(super) async fn link_folder(
         self: &Arc<Self>,
         selected: &str,

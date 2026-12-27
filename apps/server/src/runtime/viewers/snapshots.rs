@@ -42,6 +42,7 @@ pub(in crate::runtime) struct Previous {
     hosts: Option<super::hosts::Sent>,
     projects: Option<Vec<String>>,
     folders: Option<Vec<ProjectFolder>>,
+    unavailable_folders: Option<Vec<String>>,
     automated_worktrees: Option<Vec<String>>,
     hidden_thread_ids: Option<Vec<String>>,
     schedules: Option<Vec<ScheduledTask>>,
@@ -191,6 +192,14 @@ impl Hub {
             }
         }
         let mut view = WorkspacePatch {
+            unavailable_folders: changed(
+                &mut prev.unavailable_folders,
+                projects
+                    .iter()
+                    .filter(|root| d.unavailable_folders.contains(**root))
+                    .map(|root| (*root).clone())
+                    .collect(),
+            ),
             automated_worktrees: changed(&mut prev.automated_worktrees, automated),
             projects: changed(&mut prev.projects, projects.into_iter().cloned().collect()),
             project_folders: changed(&mut prev.folders, folders.into_iter().cloned().collect()),

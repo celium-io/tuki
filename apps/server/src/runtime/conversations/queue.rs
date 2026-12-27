@@ -757,14 +757,14 @@ impl Thread {
         self.drain_queue(false)
     }
 
-    fn drain_queue(&mut self, save_first: bool) -> Result<()> {
+    pub(super) fn drain_queue(&mut self, save_first: bool) -> Result<()> {
         if self.chat.status != ThreadStatus::Ready || self.workflow_turn_end.is_some() {
             return Ok(());
         }
         if self.retrying {
             return self.retry();
         }
-        if self.chat.paused || self.outbox.pending.is_some() {
+        if self.chat.paused || self.outbox.pending.is_some() || self.outbox.queue.is_empty() {
             return Ok(());
         }
         if self.model_blocks_queue() {
@@ -1083,7 +1083,12 @@ impl Thread {
         self.save_recovery(store, position).await
     }
 
-    pub(super) async fn hold_unsent(&mut self, store: &Store, position: i64) -> Result<()> {
+    pub(super) async fn hold_unsent(
+        &mut self,
+        store: &Store,
+        position: i64,
+        reason: &str,
+    ) -> Result<()> {
         let Some(index) = self.entries.iter().position(|e| {
             e.position == position
                 && e.fields["type"] == "user"
@@ -1103,7 +1108,7 @@ impl Thread {
             prompt,
         });
         self.chat.paused = true;
-        self.notice("The agent changed settings on reconnect. Check the model and approval mode before resuming the queue.");
+        self.notice(reason);
         self.save_recovery(store, position).await
     }
 

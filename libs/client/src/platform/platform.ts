@@ -100,6 +100,7 @@ export interface Platform {
     ): () => void;
   };
   backups?: {
+    onDailyError?(handler: (message?: string) => void): () => void;
     daily(enabled?: boolean): Promise<DailyBackup>;
     export(): Promise<string | undefined>;
     review(): Promise<BackupReview | undefined>;

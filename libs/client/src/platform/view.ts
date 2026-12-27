@@ -34,6 +34,7 @@ export interface Native {
   notifications?: import("./platform").Platform["notifications"];
   backups?: import("./platform").Platform["backups"];
   dictation?: import("./platform").Platform["dictation"];
+  onHostWarning?(handler: (message?: string) => void): () => void;
   endpoint(): Promise<Endpoint>;
   openExternal(url: string): Promise<void>;
   chooseFolder(): Promise<string | undefined>;

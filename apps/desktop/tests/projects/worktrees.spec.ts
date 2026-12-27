@@ -1,6 +1,26 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 import { resolve } from "node:path";
+import { rename } from "node:fs/promises";
+
+test("a moved project keeps its history and warns until the folder returns", async ({
+  desktop: { page, workspace, button, prompt },
+}) => {
+  const warning = page
+    .getByRole("navigation", { name: "Projects" })
+    .getByText("Folder unavailable");
+  await rename(workspace, workspace + "-moved");
+  try {
+    await expect(warning).toBeVisible({ timeout: 12000 });
+    await button("New thread in workspace").click();
+    await expect(page.getByRole("alert")).toContainText("Restore it at its original location");
+  } finally {
+    await rename(workspace + "-moved", workspace);
+  }
+  await expect(warning).toHaveCount(0, { timeout: 12000 });
+  await button("New thread in workspace").click();
+  await expect(prompt()).toBeEditable();
+});
 
 test("review an isolated worktree proposal and reconnect to the child checkout", async ({
   desktop: { page, workspace, button, prompt, send, threadAction, git },

@@ -118,7 +118,7 @@ pub(super) struct ConversationState {
     #[serde(rename = "modelError", skip_serializing_if = "Option::is_none")]
     pub(super) model_error: Option<&'static str>,
     #[serde(skip)]
-    dispatch_after_save: bool,
+    pub(super) dispatch_after_save: bool,
     // The current connection has reported its settings, even an empty list.
     #[serde(skip)]
     pub configured: bool,
@@ -320,6 +320,14 @@ impl Thread {
         Some((point, entry.position))
     }
     pub fn new(meta: Value, entries: Vec<Value>, outbox: Value) -> Result<Self> {
+        let mut thread = Self::from_snapshot(meta, entries, outbox)?;
+        thread.cancel_open_tools(true);
+        Ok(thread)
+    }
+
+    // A backup can capture a running tool. Only mark it cancelled when the
+    // conversation opens, after checking the original archive's canonical bytes.
+    pub(super) fn from_snapshot(meta: Value, entries: Vec<Value>, outbox: Value) -> Result<Self> {
         let outbox: Outbox = serde_json::from_value::<Option<Outbox>>(outbox)?.unwrap_or_default();
         let mut thread = Self {
             profile: Default::default(),
@@ -369,7 +377,6 @@ impl Thread {
         };
         thread.expire_tasks();
         thread.recover_work();
-        thread.cancel_open_tools(true);
         thread.has_receipts = thread.entries.iter().any(|e| e.task.is_some());
         if thread.has_receipts || !thread.meta.work.is_empty() {
             thread.task_revision = Some(uuid());
@@ -872,6 +879,18 @@ impl Thread {
         self.pending_folder = None;
         self.composer = None;
         self.saved_outbox = Some(self.outbox_revision);
+        self.publish_dirty_entries();
+        self.dirty.clear();
+        if warn {
+            self.notice("Could not save activity timing. Tuki will retry on the next save.");
+        }
+        Ok(())
+    }
+    pub(super) fn report_failed_save(&mut self) {
+        self.notice("Tuki could not save this turn and stopped the agent. Keep Tuki open, check disk space and folder permissions, then edit the draft to save again. Check what ran before retrying.");
+        self.publish_dirty_entries();
+    }
+    fn publish_dirty_entries(&mut self) {
         if !self.dirty.is_empty() {
             self.transcript_revision += 1;
         }
@@ -880,11 +899,6 @@ impl Thread {
                 e.revision = self.transcript_revision;
             }
         }
-        self.dirty.clear();
-        if warn {
-            self.notice("Could not save activity timing. Tuki will retry on the next save.");
-        }
-        Ok(())
     }
     pub fn send(&self, value: ClientMessage) -> Result<()> {
         self.enqueue(Input::Control(value))
