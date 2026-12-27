@@ -622,21 +622,24 @@ export const Message = memo(function Message({
         </div>
       );
     case "notice":
-      if (entry.linkedTask || entry.text === "Task from a linked computer")
-        return <div className="task-origin">Delegated from a linked computer</div>;
-      if (entry.taskParent || entry.text.startsWith("Task from thread "))
-        return (
-          <div className="task-origin">
-            <span>Delegated by</span>
-            <TaskLink
-              parent
-              id={entry.taskParent ?? entry.text.slice("Task from thread ".length)}
-            />
-          </div>
-        );
-      if (entry.remoteThread) return <RemoteThreadLink {...entry.remoteThread} />;
-      if (entry.text === "Stopped" && !entry.resumeId)
-        return <small className="stopped">Stopped</small>;
+      // Directions contain user text, even when it matches an older system notice.
+      if (!entry.steered) {
+        if (entry.linkedTask || entry.text === "Task from a linked computer")
+          return <div className="task-origin">Delegated from a linked computer</div>;
+        if (entry.taskParent || entry.text.startsWith("Task from thread "))
+          return (
+            <div className="task-origin">
+              <span>Delegated by</span>
+              <TaskLink
+                parent
+                id={entry.taskParent ?? entry.text.slice("Task from thread ".length)}
+              />
+            </div>
+          );
+        if (entry.remoteThread) return <RemoteThreadLink {...entry.remoteThread} />;
+        if (entry.text === "Stopped" && !entry.resumeId)
+          return <small className="stopped">Stopped</small>;
+      }
       return (
         <div className="notice">
           {entry.steered ? <CheckCircle2 /> : <TriangleAlert />}

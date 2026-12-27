@@ -104,6 +104,8 @@ enum Content {
     Notice {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
+        steered: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         task_parent: Option<String>,
     },
     Handoff {
@@ -728,6 +730,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
                         {"content":"Check paths","status":"pending","priority":"high"}]}),
                 json!({"threadId":id,"position":4,"type":"work","id":"plan","owner":"provider-only",
                     "kind":"tool","status":"failed","title":"Plan","text":"Details","declinedPlan":"# Read this","childPlan":true}),
+                json!({"threadId":id,"position":5,"type":"notice","steered":true,
+                    "text":"Task from a linked computer"}),
             ],
             outbox: json!({
                 "suggestion":{"provider":"claude","layout":layout},
@@ -825,6 +829,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     let c = &restored.conversations[0];
     assert_eq!(c.entries[0]["text"], "Review");
     assert_eq!(c.entries[0]["images"][0]["name"], "notes.txt");
+    assert_eq!(c.entries[4]["steered"], true);
+    assert_eq!(c.entries[4]["text"], "Task from a linked computer");
     assert_eq!(c.outbox["queue"][0]["text"], "Review");
     assert_eq!(c.outbox["images"][0]["data"], "YQ==");
     assert_eq!(c.thread["draft"], "Review");
