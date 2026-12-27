@@ -91,6 +91,8 @@ for (const scenario of [
   "preview-session-state",
   "unknown-session-state",
   "session-status",
+  "session-summary",
+  "checkpoint-excerpt",
   "nested-agent",
   "directed-message",
   "unknown-extension",

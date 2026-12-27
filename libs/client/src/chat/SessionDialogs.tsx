@@ -4,6 +4,63 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { basename, inCurrentSession, type Thread } from "./history";
 import { useChats, type Conversation, anchorFor, useChatActions } from "./store";
 
+const sessionTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function updated(value: string) {
+  const date = Date.parse(value);
+  if (!value.includes("T") || !Number.isFinite(date)) return value;
+  return (
+    <time dateTime={value} title={value}>
+      {sessionTime.format(date)}
+    </time>
+  );
+}
+
+function SessionDetails({ lines }: { lines: string[] }) {
+  if (!lines.length) return <p>No details reported</p>;
+  const groups: Record<"command" | "skill" | "setting", string[]> = {
+    command: [],
+    skill: [],
+    setting: [],
+  };
+  for (const line of lines) {
+    const key = line.startsWith("Command /")
+      ? "command"
+      : line.startsWith("Skill /")
+        ? "skill"
+        : "setting";
+    groups[key].push(line);
+  }
+  if (lines.length === 1 && groups.setting.length) return <p>{lines[0]}</p>;
+  return (
+    <>
+      {groups.setting.map((line, i) => (
+        <div key={i} dir="auto">
+          {line}
+        </div>
+      ))}
+      {(["command", "skill"] as const).map((kind) => {
+        const items = groups[kind];
+        return (
+          items.length > 0 && (
+            <details key={kind}>
+              <summary>
+                {items.length} {kind}
+                {items.length === 1 ? "" : "s"}
+              </summary>
+              {items.map((item, i) => (
+                <div key={i} dir="auto">
+                  {item}
+                </div>
+              ))}
+            </details>
+          )
+        );
+      })}
+    </>
+  );
+}
+
 export function AgentSessions({
   thread,
   listing,
@@ -61,7 +118,7 @@ export function AgentSessions({
               >
                 <bdi>{s.title ?? s.sessionId}</bdi>
                 {!listing.canLoad && listing.canResume && " · Resume without history"}
-                {s.updatedAt && <small> · {s.updatedAt}</small>}
+                {s.updatedAt && <small> · {updated(s.updatedAt)}</small>}
                 {!!s.directories.length && (
                   <small>
                     {" "}
@@ -115,7 +172,7 @@ export function AgentSessions({
                 {listing.sessions.find((s) => s.sessionId === details.sessionId)?.title ??
                   details.sessionId}
               </strong>
-              <p>{details.details.join(" / ") || "No details reported"}</p>
+              <SessionDetails key={details.sessionId} lines={details.details} />
               {details.foreground && <p>Foreground / {details.foreground.replaceAll("_", " ")}</p>}
               {!!details.background.length && <p>Background / {details.background.join(", ")}</p>}
             </div>
@@ -290,6 +347,17 @@ export function SessionSetup({
   );
 }
 
+function checkpointLabel(raw: string) {
+  const text = raw.replaceAll("`", "").replace(/\s+/g, " ").trim();
+  if (!text) return "Message";
+  if (text.length <= 120) return text;
+  const words = new Intl.Segmenter(undefined, { granularity: "word" });
+  const end = words.segment(text).containing(120)?.index ?? 120;
+  if (end) return text.slice(0, end).trimEnd() + "…";
+  const boundary = new Intl.Segmenter().segment(text).containing(120)?.index ?? 0;
+  return text.slice(0, boundary) + "…";
+}
+
 export function Checkpoints({
   thread,
   chat,
@@ -335,12 +403,9 @@ export function Checkpoints({
               <p>
                 {c.before ? "Before" : "After"} /{" "}
                 <bdi>
-                  {("text" in entry
-                    ? entry.text
-                    : entry.type === "tool"
-                      ? entry.title
-                      : entry.type
-                  ).slice(0, 120)}
+                  {checkpointLabel(
+                    "text" in entry ? entry.text : entry.type === "tool" ? entry.title : entry.type,
+                  )}
                 </bdi>
               </p>
               <div className="row">
