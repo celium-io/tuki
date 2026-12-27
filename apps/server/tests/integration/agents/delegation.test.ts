@@ -1004,6 +1004,16 @@ test("a child wake waits through model rejection for an explicit confirmed selec
     unlinkSync(gate);
   }
   await t.waitFor(() => assert.match(chat().modelError ?? "", /Choose another model/));
+  const other = await connect(p.threadId);
+  const { projectFolders, resourceRevision } = other.views[0];
+  const projectId = projectFolders.find((f) => f.root === root)?.id;
+  assert.ok(projectId);
+  const remove = { type: "removeProject", projectId, revision: resourceRevision } as const;
+  await assert.rejects(
+    other.request(remove),
+    /delegated result/i,
+    "Keep the project open for a pending delegated result",
+  );
   await ancestor.act({ type: "setArchived", archived: true });
   const { threads } = await snapshot(p.threadId);
   assert.ok(threads[ancestor.threadId]?.archived);
@@ -1045,6 +1055,8 @@ test("a child wake waits through model rejection for an explicit confirmed selec
   await ancestor.act({ type: "setArchived", archived: false });
   await ancestor.act({ type: "setArchived", archived: true });
   assert.ok((await snapshot(p.threadId)).threads[p.threadId]?.archived);
+  await other.request({ ...remove, revision: (await snapshot(p.threadId)).resourceRevision });
+  assert.ok(!(await connect()).views[0].projects.includes(root));
 });
 
 test("a busy parent runs queued user work before the notification and keeps unsent files", async (t) => {

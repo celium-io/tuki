@@ -142,7 +142,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/tests/prompt.ts", ["prompt"]],
   ["apps/server/tests/steering.ts", ["steering"]],
   ["apps/server/src/agent/steering.rs", ["steering"]],
-  ["apps/server/src/runtime/projects/removal.rs", ["projects", "worktrees"]],
+  ["apps/server/src/runtime/projects/removal.rs", ["projects", "worktrees", "delegation"]],
   ["apps/server/src/runtime/conversations/task/graph.rs", ["delegation"]],
   ["apps/server/src/runtime/conversations/work.rs", ["delegation"]],
   ["apps/server/src/runtime/conversations/history.rs", ["delegation", "worktrees"]],

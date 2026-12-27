@@ -598,6 +598,13 @@ impl Thread {
         self.pending_results.contains_key(key)
     }
 
+    // A finished task can still be waiting for its owner's model choice.
+    pub(in crate::runtime) fn has_pending_results(&self) -> bool {
+        self.pending_results
+            .values()
+            .any(|watch| watch.strong_count() > 0)
+    }
+
     pub(in crate::runtime) fn received_result(&mut self, key: &str) {
         self.pending_results.remove(key);
     }

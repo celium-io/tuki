@@ -171,6 +171,13 @@ impl Data {
         {
             return Err("Finish or stop running and queued work, answer requests and clear queued messages before removing this project.".into());
         }
+        if self
+            .threads
+            .values()
+            .any(|t| roots.contains(&t.meta.workspace) && t.has_pending_results())
+        {
+            return Err("Wait for delegated results before removing this project. If a model was rejected, choose another model in the parent thread.".into());
+        }
         Ok((folder.root.clone(), roots))
     }
 }
