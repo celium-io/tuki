@@ -11,6 +11,14 @@ import {
 } from "./questionForm";
 import { useReply } from "./useReply";
 
+// Native forms omit empty names. Prefix every key so even an empty schema
+// property is submitted and cannot collide with a form method.
+function answers(form: HTMLFormElement) {
+  const data = new FormData();
+  for (const [key, value] of new FormData(form)) data.append(key.slice(1), value);
+  return data;
+}
+
 function secureHost(address?: string | null) {
   if (!address) return;
   try {
@@ -39,7 +47,7 @@ function QuestionField({
     <>
       {f.description && f.title && <small dir="auto">{f.title}</small>}
       <span>
-        <bdi dir="auto">{f.description || f.title || name}</bdi>
+        <bdi dir="auto">{f.description || f.title || name.slice(1) || "Question"}</bdi>
         {required && " *"}
       </span>
     </>
@@ -155,7 +163,7 @@ export function Question({
   const [progress, setProgress] = useState({ total: 0, remaining: [] as string[] });
   const [confirming, confirm] = useState(false);
   useLayoutEffect(() => {
-    if (form.current && schema) setProgress(questionProgress(schema, new FormData(form.current)));
+    if (form.current && schema) setProgress(questionProgress(schema, answers(form.current)));
   }, [schema]);
   const respond = (action: string, content: string | null = null) =>
     void send(() =>
@@ -168,13 +176,13 @@ export function Question({
       onChange={(event) => {
         setError("");
         confirm(false);
-        if (schema) setProgress(questionProgress(schema, new FormData(event.currentTarget)));
+        if (schema) setProgress(questionProgress(schema, answers(event.currentTarget)));
       }}
       onSubmit={(e) => {
         e.preventDefault();
         if (!schema || disabled) return;
         if (request.url) return respond("accept");
-        const data = new FormData(e.currentTarget);
+        const data = answers(e.currentTarget);
         const result = formAnswer(schema, data);
         if ("error" in result) setError(result.error);
         else if (fields.length && !Array.from(data.values()).some((value) => String(value).trim()))
@@ -183,13 +191,13 @@ export function Question({
           const next = questionProgress(schema, data);
           const first = next.remaining[0];
           if (
-            first &&
+            first !== undefined &&
             !(confirming && (e.nativeEvent as SubmitEvent).submitter?.hasAttribute("data-skip"))
           ) {
             setProgress(next);
             confirm(true);
             const control = Array.from(e.currentTarget.elements).find(
-              (item) => item.getAttribute("name") === first,
+              (item) => item.getAttribute("name") === ":" + first,
             );
             (control?.closest("fieldset") ?? control?.closest("label") ?? control)?.scrollIntoView({
               block: "start",
@@ -239,7 +247,7 @@ export function Question({
         {fields.map(([name, f]) => (
           <QuestionField
             key={name}
-            name={name}
+            name={":" + name}
             field={f}
             required={!!schema?.required?.includes(name)}
           />

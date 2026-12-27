@@ -20,6 +20,7 @@ test("a custom answer or a note belongs to its choice, other optional fields sta
     total: 3,
     remaining: ["question_1", "detail_custom"],
   });
+  assert.deepEqual(formAnswer(schema, data), { content: '{"question_0_custom":"A note"}' });
   data.set("question_0", "a");
   data.set("question_1", "b");
   assert.deepEqual(questionProgress(schema, data), { total: 3, remaining: ["detail_custom"] });

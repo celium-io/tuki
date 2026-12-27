@@ -417,7 +417,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if (text === "pick a route") {
+    if (text === "pick a route" || text === "unnamed route") {
       pending = id;
       send({
         id: "report",
@@ -435,12 +435,14 @@ for await (const line of createInterface({ input: process.stdin })) {
                 enum: ["Spring", "Summer", "Autumn", "Winter"],
               },
               question_0_custom: { type: "string", title: "Other" },
-              question_1: {
+              [text === "unnamed route" ? "" : "question_1"]: {
                 type: "string",
                 title: "Which route?",
                 enum: ["Lake", "Hill"],
               },
-              question_1_custom: { type: "string", title: "Other" },
+              ...(text === "pick a route" && {
+                question_1_custom: { type: "string", title: "Other" },
+              }),
             },
           },
         },

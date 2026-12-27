@@ -95,8 +95,8 @@ export function formAnswer(
       continue;
     }
     const value = values[0];
-    if (!value && required) return { error: "Complete all required fields." };
-    if (!value) continue;
+    if (!value?.trim() && required) return { error: "Complete all required fields." };
+    if (!value?.trim()) continue;
     if (field.type === "integer") {
       const min = BigInt(field.minimum ?? -9223372036854775808n);
       const max = BigInt(field.maximum ?? 9223372036854775807n);

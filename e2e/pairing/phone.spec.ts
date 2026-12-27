@@ -68,23 +68,31 @@ test("a lost approval reply stays unconfirmed and is never repeated", async ({
   }
 });
 
-test("a phone must confirm skipping a question below the fold", async ({ workspace, page }) => {
-  await page.setViewportSize({ width: 390, height: 660 });
-  const { desktop, close } = await openPhone(workspace, page);
-  try {
-    await prompt(desktop).fill("pick a route");
-    await prompt(desktop).press("Enter");
-    await page.getByRole("radio", { name: "Spring" }).check();
-    await button(page, "Send answers").click();
-    await expect(page.getByText("1 of 2 answered")).toBeInViewport();
-    await expect(button(desktop, "Send answers")).toBeVisible();
-    await expect(page.getByText("Which route?")).toBeInViewport();
-    await button(page, "Skip 1 and send").click();
-    await expect(desktop.getByText('Report accept {"question_0":"Spring"}')).toBeVisible();
-  } finally {
-    await close();
-  }
-});
+for (const scenario of ["pick a route", "unnamed route"])
+  test("a phone must confirm skipping a question: " + scenario, async ({ workspace, page }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    const { desktop, close } = await openPhone(workspace, page);
+    try {
+      await prompt(desktop).fill(scenario);
+      await prompt(desktop).press("Enter");
+      await page.getByRole("radio", { name: "Spring" }).check();
+      await button(page, "Send answers").click();
+      await expect(page.getByText("1 of 2 answered")).toBeInViewport();
+      await expect(button(desktop, "Send answers")).toBeVisible();
+      await expect(page.getByText("Which route?")).toBeInViewport();
+      await page.getByRole("radio", { name: "Lake" }).check();
+      await expect(page.getByText("2 of 2 answered")).toBeVisible();
+      await page
+        .getByRole("group", { name: "Which route?" })
+        .getByRole("radio", { name: "Skip this question" })
+        .check();
+      await button(page, "Send answers").click();
+      await button(page, "Skip 1 and send").click();
+      await expect(desktop.getByText('Report accept {"question_0":"Spring"}')).toBeVisible();
+    } finally {
+      await close();
+    }
+  });
 
 test.describe("New thread on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
