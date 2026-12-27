@@ -129,7 +129,7 @@ impl Data {
                     || !child.finished_child()
                     || jobs.contains(&child.meta.id)
                     || delegating.contains(&child.meta.id)
-                    || (!archive && !fields["organization"].is_null() && !linked)
+                    || (!fields["organization"].is_null() && fields["organizedWith"] != parent)
                 {
                     continue;
                 }
