@@ -31,7 +31,6 @@ import { progressText, useFolder } from "../chat/state";
 import { ParrotScene } from "../parrot/ParrotScene";
 import { useProjectIcon, useProjectLabel } from "../preferences/store";
 import { useHost } from "../host/host";
-import { focusPrompt } from "./focusPrompt";
 
 interface ChatProps {
   visible?: boolean;
@@ -122,6 +121,7 @@ function SideOrigin({ parentId }: { parentId: string }) {
 }
 
 const Transcript = memo(function Transcript({
+  sent,
   id,
   onComment,
   sideParent,
@@ -132,6 +132,7 @@ const Transcript = memo(function Transcript({
   onJumped,
   reuse,
 }: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
+  sent: number;
   id: string;
   onComment?: (step: Step) => void;
   sideParent?: string;
@@ -155,6 +156,8 @@ const Transcript = memo(function Transcript({
   }, [entries.length, expanded, groups]);
   const scroll = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
+  const priorEnd = useRef<number | null>(null);
   const { controls, match: active, needle } = useThreadSearch(entries, closeSearch);
   const [highlight, setHighlight] = useState<{ position: number; index: number }>();
   const [loading, setLoading] = useState(false);
@@ -176,17 +179,40 @@ const Transcript = memo(function Transcript({
     paddingEnd: 12,
     overscan: 6,
   });
-  useLayoutEffect(() => {
+  const readerInput = () => {
+    priorEnd.current = null;
+  };
+  const follow = useCallback(() => {
+    pinned.current = true;
     list.scrollToEnd();
+  }, [list]);
+  useLayoutEffect(() => {
+    follow();
+  }, [follow, sent]);
+  useLayoutEffect(() => {
     // The keyboard, composer or an approval can resize the viewport in the
     // same frame as new output. Keep following only an already-pinned reader.
     const element = scroll.current!;
+    let height = element.clientHeight;
     const resize = new ResizeObserver(() => {
-      if (pinned.current && element.clientHeight > 0) list.scrollToEnd();
+      const previous = height;
+      height = element.clientHeight;
+      if (!pinned.current || !height || searching || highlight) return;
+      // While a pending attachment becomes a saved one the viewport can
+      // briefly grow back to its previous size, clamping scrollTop. Ignore
+      // just that old end position during the resize, not a reader's scroll.
+      if (height !== previous)
+        priorEnd.current = height < previous ? element.scrollHeight - previous : null;
+      if (element.scrollHeight - height - element.scrollTop > 1)
+        element.scrollTop = element.scrollHeight;
     });
     resize.observe(element);
-    return () => resize.disconnect();
-  }, [list]);
+    resize.observe(element.firstElementChild!);
+    return () => {
+      priorEnd.current = null;
+      resize.disconnect();
+    };
+  }, [searching, highlight]);
   useLayoutEffect(() => {
     if (!searching) return;
     const latest = list.isAtEnd();
@@ -249,8 +275,17 @@ const Transcript = memo(function Transcript({
       <div
         className="transcript-scroll"
         ref={scroll}
+        onWheel={readerInput}
+        onPointerDown={readerInput}
+        onKeyDown={readerInput}
         onScroll={({ currentTarget: el }) => {
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          // An append or resize may already have moved the end by the time
+          // this event arrives. Only upward movement releases the reader.
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;
+          else if (pinned.current && priorEnd.current === el.scrollTop)
+            el.scrollTop = el.scrollHeight;
+          else if (el.scrollTop < lastTop.current) pinned.current = false;
+          lastTop.current = el.scrollTop;
         }}
       >
         <div className="transcript" style={{ height: list.getTotalSize() }}>
@@ -335,7 +370,7 @@ const Transcript = memo(function Transcript({
           className="jump"
           title="Jump to latest"
           aria-label="Jump to latest"
-          onClick={() => list.scrollToEnd()}
+          onClick={follow}
         >
           <ArrowDown />
         </button>
@@ -442,15 +477,9 @@ export function Chat({
   onSideChat,
 }: ChatProps) {
   const host = useHost();
-  const { setDraft } = useChatActions();
   const { id } = thread;
-  const reuse = useCallback(
-    (draft: string) => {
-      setDraft(id, draft);
-      focusPrompt(secondary);
-    },
-    [id, secondary],
-  );
+  const replacePrompt = useRef<((text: string) => void) | null>(null);
+  const reuse = useCallback((text: string) => replacePrompt.current?.(text), []);
   const [quote, setQuote] = useState<{ text: string; x: number; y: number }>();
   useLayoutEffect(() => {
     if (!onSideChat) return;
@@ -482,8 +511,11 @@ export function Chat({
   // A handoff resets provider-specific controls. Keep the open picker on
   // this thread so the new agent can offer its effort and speed choices.
   const modelPicker = useState(false);
+  const [sent, setSent] = useState(0);
   const composer = (
     <Composer
+      replacePrompt={replacePrompt}
+      onSent={() => setSent((n) => n + 1)}
       onComment={review.comment}
       welcome={empty}
       modelPicker={modelPicker}
@@ -509,6 +541,7 @@ export function Chat({
         </div>
       ) : (
         <Transcript
+          sent={sent}
           id={id}
           onComment={review.comment}
           sideParent={thread.sideChat ? (thread.parentId ?? "") : undefined}

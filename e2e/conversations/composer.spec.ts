@@ -217,6 +217,27 @@ test("a pasted file bounds both sides of a completion and leaves literal bracket
   await expect(button(web, "Remove image, snapshot.png")).toHaveCount(0);
 });
 
+test("Undo after Reuse prompt restores text on both sides of a pasted file", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const entry = input(desktop);
+  await entry.fill("Ready");
+  await entry.press("Enter");
+  await expect(desktop.locator(".message.agent .prose")).toHaveText("Received: Ready");
+  await entry.fill("left right");
+  await paste(desktop, 5);
+  await expect(entry).toHaveValue("left " + label + "right");
+  await desktop.locator(".message.user").hover();
+  await button(desktop, "Reuse prompt").click();
+  await expect(input(web)).toHaveValue("Ready" + label);
+  await entry.press("ControlOrMeta+z");
+  await expect(entry).toHaveValue("left " + label + "right");
+  await expect(input(web)).toHaveValue("left " + label + "right");
+  await expect(button(web, "Remove image, snapshot.png")).toHaveCount(1);
+});
+
 test("a pending paste stays with its original agent when another viewer switches", async ({
   page: web,
   workspace,

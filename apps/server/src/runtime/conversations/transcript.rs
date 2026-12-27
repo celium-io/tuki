@@ -24,7 +24,36 @@ pub(super) fn append_text(target: &mut Value, delta: &Value, remaining: &mut usi
     }
 }
 
+fn cancel_unfinished(row: &mut Value, session_ended: bool) -> bool {
+    if (row["type"] == "tool" || (session_ended && row["type"] == "work"))
+        && matches!(
+            row["status"].as_str(),
+            Some("in_progress" | "running" | "pending")
+        )
+    {
+        row["status"] = json!("cancelled");
+        if row["type"] == "work" {
+            row["cancellable"] = json!(false);
+        }
+        return true;
+    }
+    false
+}
+
 impl Thread {
+    // A missing final update must not leave a spinner in saved history.
+    // ACP work and terminals can outlive a turn, but not their session.
+    pub(super) fn cancel_open_tools(&mut self, session_ended: bool) {
+        for (index, entry) in self.entries.iter_mut().enumerate().rev() {
+            if !session_ended && entry.fields["type"] == "user" {
+                break;
+            }
+            if cancel_unfinished(&mut entry.fields, session_ended) {
+                self.dirty.push(index);
+            }
+        }
+    }
+
     // Providers may re-use every remote ID after a handoff.
     fn last_in_session(&self, matches: impl Fn(&Value) -> bool) -> Option<usize> {
         let start = self.session_start();
@@ -44,6 +73,9 @@ impl Thread {
     }
 
     pub(super) fn content(&mut self, mut m: Value, importing: bool) {
+        if importing {
+            cancel_unfinished(&mut m, true);
+        }
         let Some(kind) = m["type"].as_str().map(str::to_owned) else {
             return;
         };
@@ -331,10 +363,14 @@ mod tests {
             "status":"in_progress","cancellable":false,"text":"","attachments":[]});
         t.content(work.clone(), true);
         assert!(!t.background_work());
+        assert_eq!(t.entries[0].fields["status"], "cancelled");
         t.content(work, false);
         assert!(t.background_work());
+        t.cancel_open_tools(false);
+        assert_eq!(t.entries[0].fields["status"], "in_progress");
         t.disconnect();
         assert!(!t.background_work());
+        assert_eq!(t.entries[0].fields["status"], "cancelled");
     }
 
     #[test]

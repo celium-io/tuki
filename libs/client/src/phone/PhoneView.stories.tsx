@@ -938,8 +938,13 @@ export const Conversation = meta.story({
       await userEvent.type(message, prefix + "qwerty");
       await expect(await canvas.findByText("No matching " + kind)).toBeVisible();
       await userEvent.keyboard("{Enter}");
+      await expect(request).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          action: expect.objectContaining({ type: "submit", text: prefix + "qwerty" }),
+        }),
+      );
+      request.mockClear();
       await expect(message).toHaveValue(prefix + "qwerty");
-      await userEvent.keyboard("{Escape}");
       await expect(canvas.queryByRole("listbox")).toBeNull();
     }
     for (const command of ["/review", "$routes"]) {

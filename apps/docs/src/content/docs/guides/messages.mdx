@@ -15,7 +15,9 @@ On desktop or web, type `@` to [add a file](/guides/attachments) or find another
 
 In **Files**, open a text file, select a passage and choose **Quote selection**. Tuki adds the relative path, line numbers and selected text to the end of your draft. Review and edit the quote before sending.
 
-If the agent is busy, your message [joins the queue](/guides/queue).
+When you send, the conversation returns to the latest message, even if you attached a file. Scroll up to read earlier messages without following new replies. Choose **Jump to latest** to follow again.
+
+If the agent is busy, your message [joins the queue](/guides/queue). When a turn ends, Tuki marks any unfinished commands from that turn as cancelled. Check the files before retrying an interrupted command.
 
 In very large drafts and replies, Tuki may skip highlighting commands or coloring code to keep the chat responsive. You can still edit your full draft and search or copy the entire reply.
 
@@ -105,7 +107,9 @@ For other names and terms, open **Settings → Dictation** and add them under **
 
 ## Use commands and skills
 
-Start a message with `/` for commands or `$` for skills. Choose a match with the arrow keys. Press **Enter** or **Tab** to insert it, or **Esc** to keep typing. Tuki highlights commands, skills and file references in your draft. The list depends on your agent.
+Start a message with `/` for commands or `$` for skills. An exact name comes first, followed by names that start with your text, other matching names and matches in descriptions. Choose a match with the arrow keys. Press **Enter** or **Tab** to insert it, or **Esc** to keep typing. Tuki highlights commands, skills and file references in your draft. The list depends on your agent.
+
+If nothing is highlighted, **Enter** follows your send setting, even while a lookup is loading. To insert a file or pull request, wait for its name to appear. To send a literal reference like `#7` when a suggestion is highlighted, press **Esc** first.
 
 To see where a skill lives, [open **Contexts**](/agents/sessions#explore-contexts) and search **Skills**.
 
@@ -158,7 +162,7 @@ The first suggestion from Codex after Tuki starts can take around 10 seconds if 
 
 - **Attach → Stash → Stash text** saves the draft text. Files stay attached. Each thread holds 30 prompts of up to 32 KB each.
 - **Stash → Add to draft** appends a saved prompt. Use the trash icon to delete it.
-- **Reuse prompt** on a sent message replaces your draft text. Save it first.
+- **Reuse prompt** on a sent message replaces your draft text. Press **Ctrl+Z** (**⌘+Z** on Mac) to undo a replacement, a quote or a file suggestion before sending.
 
 ## Pin phrases you use often
 
