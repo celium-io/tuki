@@ -592,7 +592,7 @@ impl Storage for Sqlite {
             Remove { ids, parent, replacement } => {
                 let tx = db.transaction()?;
                 for id in ids {
-                    tx.execute("UPDATE threads SET data=json_patch(data,json_object('parentId',?)) WHERE json_extract(data,'$.parentId')=?",params![parent,id])?;
+                    tx.execute("UPDATE threads SET data=json_patch(json_remove(data,'$.forkOrigin.excerpt'),json_object('parentId',?)) WHERE json_extract(data,'$.parentId')=?",params![parent,id])?;
                     tx.execute("DELETE FROM threads WHERE id=?", [id])?;
                 }
                 if let Some((folder, thread)) = replacement {

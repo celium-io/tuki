@@ -82,6 +82,35 @@ function TurnProgress({ chat }: { chat: Conversation }) {
   );
 }
 
+function ForkOrigin({ origin }: { origin: NonNullable<Thread["forkOrigin"]> }) {
+  const source = useChats((s) => s.threads[origin.threadId]);
+  const { selectThread } = useChatActions();
+  return (
+    <div className="fork-origin">
+      {source && !source.archived ? (
+        <button className="text-action" onClick={() => void selectThread(source.id)}>
+          Forked from <bdi>{source.title}</bdi>
+        </button>
+      ) : source ? (
+        <span>
+          Forked from <bdi>{source.title}</bdi> (archived)
+        </span>
+      ) : (
+        <span>Forked from an unavailable thread</span>
+      )}
+      <small>
+        {origin.checkpoint ? "At a checkpoint" : "At the end of the session"}
+        {origin.excerpt && (
+          <>
+            {" "}
+            · <bdi>{origin.excerpt.replaceAll("`", "")}</bdi>
+          </>
+        )}
+      </small>
+    </div>
+  );
+}
+
 function SideOrigin({ parentId }: { parentId: string }) {
   const parent = useChats((s) => s.threads[parentId]?.title);
   return (
@@ -469,6 +498,7 @@ export function Chat({
   );
   return (
     <main className="chat">
+      {thread.forkOrigin && <ForkOrigin origin={thread.forkOrigin} />}
       {empty ? (
         <div className="welcome">
           <ParrotScene id={thread.id} />

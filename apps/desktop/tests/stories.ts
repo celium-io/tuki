@@ -96,6 +96,8 @@ for (const scenario of [
   "unknown-extension",
   "background-after-idle",
   "agent-handoff",
+  "forked-thread",
+  "forked-phone",
   "approval-review",
   "next-message-model",
   "image-only-snapshot",

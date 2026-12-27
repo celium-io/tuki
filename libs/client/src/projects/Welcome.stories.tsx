@@ -20,6 +20,71 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+function fork(phone: boolean) {
+  if (phone) window.tuki.capabilities = {};
+  const { threads } = useChats.getState();
+  const source = { ...thread, id: "source", title: "Review the trail map" };
+  const forkOrigin = {
+    threadId: source.id,
+    checkpoint: true,
+    excerpt: "The north trail is ready.",
+  };
+  useChats.setState({
+    chats: { demo: { ...chat, entries: [] } },
+    threads: { ...threads, source, demo: { ...thread, parentId: source.id, forkOrigin } },
+  });
+}
+
+async function verifyFork(phone: boolean) {
+  const ui = within(document.body);
+  const link = await ui.findByRole("button", { name: "Forked from Review the trail map" });
+  await expect(link).toBeVisible();
+  await expect(ui.getByText(/The north trail is ready/)).toBeVisible();
+  if (!phone)
+    await expect(document.querySelector(".thread-name [aria-label='Fork']")).toBeVisible();
+  link.click();
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith({
+      type: "thread",
+      threadId: "source",
+      action: { type: "selectThread" },
+    }),
+  );
+}
+
+export const ForkedThread = meta.story({
+  beforeEach() {
+    fork(false);
+  },
+  render: () => <App />,
+  play: async () => {
+    await verifyFork(false);
+  },
+});
+
+export const ForkedPhone = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    fork(true);
+  },
+  render: () => <PhoneConversation />,
+  play: async ({ canvas }) => {
+    const { threads } = useChats.getState();
+    useChats.setState({
+      threads: {
+        ...threads,
+        source: { ...thread, id: "source", title: "Long".repeat(300), archived: true },
+      },
+    });
+    await expect(await canvas.findByText(/archived/)).toBeVisible();
+    await expect(
+      canvas.getByRole("textbox", { name: "Message" }).getBoundingClientRect().bottom,
+    ).toBeLessThanOrEqual(window.innerHeight);
+    useChats.setState({ threads });
+    await verifyFork(true);
+  },
+});
+
 export const EmptyProject = meta.story({
   beforeEach() {
     useChats.setState({ chats: { demo: { ...chat, entries: [] } } });
