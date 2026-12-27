@@ -128,7 +128,7 @@ impl Thread {
                         self.notice("Could not save the continuation. Resume to try again.");
                     }
                 } else if !self.front_needs_model() {
-                    self.drain()?;
+                    self.drain_queue(true)?;
                 }
             }
             Event::Delegation { .. } => return Ok(Some(project(event))),
@@ -482,7 +482,7 @@ impl Thread {
                     }
                     self.chat.paused = !self.outbox.queue.is_empty();
                 } else if working {
-                    self.drain()?
+                    self.drain_queue(true)?
                 }
             }
             Event::ProviderList {
@@ -495,7 +495,7 @@ impl Thread {
             && let Some(reason) = self.workflow_turn_end.take()
         {
             self.finish_turn_task(&reason);
-            self.drain()?;
+            self.drain_queue(true)?;
         }
         if self.release_after_run
             && !self.schedule_active()

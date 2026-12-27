@@ -8,17 +8,63 @@ use tuki_protocol::{ProjectFolder, ProjectFolderKind};
 pub(crate) mod backup;
 mod profile;
 
+pub(crate) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
+    error
+        .downcast_ref::<rusqlite::Error>()
+        .and_then(rusqlite::Error::sqlite_error_code)
+        == Some(rusqlite::ErrorCode::DatabaseBusy)
+}
+
+#[derive(Debug)]
+pub enum ProfileError {
+    Empty,
+    Unrecognized,
+    Newer,
+    InvalidRecord,
+}
+
+impl std::fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Empty => "The existing history database is empty.",
+            Self::Unrecognized => "This is not a Tuki history database.",
+            Self::Newer => "A newer version of Tuki created this profile.",
+            Self::InvalidRecord => "A conversation record does not match its database key.",
+        })
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
 pub struct Sqlite(Connection);
 impl Sqlite {
     pub fn open(path: &Path) -> Result<Self> {
+        let existing = path != Path::new(":memory:") && path.try_exists()?;
+        if existing && path.metadata()?.len() == 0 {
+            return Err(ProfileError::Empty.into());
+        }
         let mut db = Connection::open(path)?;
+        // Refuse a newer profile before changing its journal mode or schema.
+        let version = db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
+        if version > 1 {
+            return Err(ProfileError::Newer.into());
+        }
+        if existing
+            && (version != 1
+                || !db.query_row(
+                    "SELECT count(*) = 4 FROM sqlite_master WHERE type='table'
+             AND name IN ('projects','threads','entries','outbox')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )?)
+        {
+            return Err(ProfileError::Unrecognized.into());
+        }
         db.execute_batch(
             "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;",
         )?;
-        match db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? {
-            0 => db.execute_batch(include_str!("001.sql"))?,
-            1 => (),
-            _ => return Err("Unsupported Tuki database schema".into()),
+        if version == 0 {
+            db.execute_batch(include_str!("001.sql"))?;
         }
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY, data TEXT NOT NULL)",
@@ -505,19 +551,43 @@ impl Storage for Sqlite {
                     params![provider, root, account.to_string()],
                 )?;
             }
-            Threads => return many(db, "SELECT data FROM threads", []),
+            Threads => {
+                let mut stmt = db.prepare("SELECT id, data FROM threads")?;
+                let mut rows = stmt.query([])?;
+                let mut threads = Vec::new();
+                while let Some(row) = rows.next()? {
+                    let meta: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+                    if meta["id"].as_str() != Some(&row.get::<_, String>(0)?) {
+                        return Err(ProfileError::InvalidRecord.into());
+                    }
+                    threads.push(meta);
+                }
+                return Ok(Value::Array(threads));
+            }
             LoadProfile { thread_id, before, turn, limit } => {
                 return profile::load(db, &thread_id, before.as_deref(), turn.as_deref(), limit);
             }
             BackupProfile { thread_id } => return profile::backup(db, &thread_id),
             Entries { id } => {
-                return many(
-                    db,
-                    "SELECT data FROM entries WHERE thread=? ORDER BY position",
-                    [id],
-                );
+                let mut stmt = db.prepare("SELECT position, data FROM entries WHERE thread=? ORDER BY position")?;
+                let mut rows = stmt.query([&id])?;
+                let mut entries = Vec::new();
+                while let Some(row) = rows.next()? {
+                    let entry: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+                    if entry["threadId"] != id || entry["position"].as_i64() != Some(row.get(0)?) {
+                        return Err(ProfileError::InvalidRecord.into());
+                    }
+                    entries.push(entry);
+                }
+                return Ok(Value::Array(entries));
             }
-            Outbox { id } => return one(db, "SELECT data FROM outbox WHERE thread=?", [id]),
+            Outbox { id } => {
+                let outbox = one(db, "SELECT data FROM outbox WHERE thread=?", [&id])?;
+                if !outbox.is_null() && outbox["id"] != id {
+                    return Err(ProfileError::InvalidRecord.into());
+                }
+                return Ok(outbox);
+            }
             Usage { start } => {
                 return many(
                     db,

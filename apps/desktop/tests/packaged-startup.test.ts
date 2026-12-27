@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:net";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
@@ -21,7 +22,7 @@ import type { WorkspaceCommand } from "@tuki/protocol";
 import type { ProjectList } from "@tuki/client/shared/session";
 import type { Snapshot, View } from "@tuki/testing/workspace-rpc";
 import { after, before, test, type TestContext } from "node:test";
-import { sourceRuntime } from "../src/main/launcher.ts";
+import { launchServer, sourceRuntime } from "../src/main/launcher.ts";
 import metadata from "../package.json" with { type: "json" };
 import { clearPhoneHostSettings } from "@tuki/testing/server-environment";
 
@@ -687,8 +688,144 @@ test("packaged desktop starts and stops its bundled browser with the server", as
   assert.ok(output.includes(browserOrigin + "/#"));
   assert.notEqual(new URL(browserOrigin).port, new URL(url).port);
   assert.equal(await (await fetch(browserOrigin)).text(), "<title>Example</title>");
+  process.kill(address.pid, "SIGKILL");
+  await t.waitFor(
+    async () => {
+      const next = JSON.parse(readFileSync(join(main.dataDir, "web.json"), "utf8"));
+      assert.notEqual(next.pid, address.pid);
+      assert.equal(next.serverPid, address.serverPid);
+      assert.equal((await host.endpoint()).browserOrigin, browserOrigin);
+      assert.equal(await (await fetch(browserOrigin)).text(), "<title>Example</title>");
+    },
+    { timeout: 10000 },
+  );
   await host.close();
   assert.equal(existsSync(join(main.dataDir, "web.json")), false);
+});
+
+test("an attached desktop observes shutdown without stopping the owner", async (t) => {
+  const main = await desktop("attach");
+  const host = await connect(t, main);
+  const attached = await main.startServer();
+  assert.ok(attached && !attached.stop);
+  await host.close();
+  let ended = false;
+  void attached.exited.then(() => (ended = true));
+  await t.waitFor(() => assert.ok(ended), { timeout: 5000 });
+});
+
+for (const [damage, reason] of [
+  ["newer", /newer.*update/i],
+  ["row", /conversation/i],
+  ["key", /conversation/i],
+  ["entry", /conversation/i],
+  ["outbox", /conversation/i],
+  ["empty", /damaged/i],
+  ["foreign0", /database/i],
+  ["foreign1", /database/i],
+  ["cut", /damaged/i],
+  ["wrong", /database/i],
+] as const) {
+  test("startup explains profile failure: " + damage, async (t) => {
+    const main = await desktop("failure-" + damage);
+    const host = await connect(t, main);
+    await host.close();
+    const file = join(main.dataDir, "tuki.sqlite3");
+    if (damage === "wrong") await writeFile(file, "not a database");
+    else if (damage === "empty") await writeFile(file, "");
+    else if (damage.startsWith("foreign")) {
+      await rm(file);
+      const db = new DatabaseSync(file);
+      db.exec("CREATE TABLE other(id TEXT); PRAGMA user_version=" + damage.at(-1));
+      db.close();
+    } else if (damage === "cut") await writeFile(file, readFileSync(file).subarray(0, 4096));
+    else {
+      const db = new DatabaseSync(file);
+      if (damage === "entry")
+        db.exec(
+          "INSERT INTO entries SELECT id,0,json_object('threadId',id,'position',1) FROM threads",
+        );
+      else if (damage === "outbox")
+        db.exec(
+          "INSERT OR REPLACE INTO outbox SELECT id,json_object('id','different') FROM threads",
+        );
+      else if (damage === "key")
+        db.exec("UPDATE threads SET data=json_set(data,'$.id','different')");
+      else
+        db.exec(
+          damage === "row"
+            ? "UPDATE threads SET data='{private-row-sentinel'"
+            : "PRAGMA user_version=2",
+        );
+      db.close();
+    }
+    const before = readFileSync(file);
+    const attempt = main.startServer().then(async (server) => {
+      await server?.stop?.();
+    });
+    await assert.rejects(attempt, (error: Error) => {
+      assert.match(error.message, reason);
+      assert.ok(error.message.includes(main.dataDir));
+      assert.doesNotMatch(error.message, /private-row-sentinel|SqliteFailure/);
+      return true;
+    });
+    assert.deepEqual(readFileSync(file), before);
+  });
+}
+
+for (const problem of ["bad origin", "busy port", "auto"])
+  test("phone settings leave desktop available: " + problem, async (t) => {
+    const slash = problem === "bad origin";
+    const main = await desktop("phones-" + problem);
+    const folder = main.runtime.web;
+    await mkdir(join(folder, "dist"), { recursive: true });
+    const page = join(folder, "dist/index.html");
+    await copyFile(resolve(import.meta.dirname, "../../web/host.ts"), join(folder, "host.ts"));
+    await writeFile(page, "Example");
+    const busy = createServer();
+    busy.listen(0, "127.0.0.1");
+    await once(busy, "listening");
+    const address = busy.address();
+    assert.ok(address && typeof address !== "string");
+    process.env.TUKI_REMOTE_ORIGIN = "https://desk.example" + (slash ? "/" : "");
+    process.env.TUKI_REMOTE_PORT = problem === "auto" ? "auto" : String(address.port);
+    t.after(async () => {
+      busy.close();
+      clearPhoneHostSettings(process.env);
+      await rm(page);
+    });
+    const server = await main.startServer();
+    assert.ok(server?.stop);
+    t.after(server.stop);
+    assert.ok((await server.endpoint()).browserOrigin);
+    assert.match(
+      server.warning() ?? "",
+      slash
+        ? /origin/i
+        : problem === "auto"
+          ? /TUKI_REMOTE_PORT/
+          : new RegExp(String(address.port)),
+    );
+  });
+
+test("the launcher receives measured progress while reading saved conversations", async (t) => {
+  const main = await desktop("progress");
+  const host = await connect(t, main);
+  const workspace = host.view.threads[host.view.selected]!.workspace;
+  await host.close();
+  const updates: number[] = [];
+  const sample = setTimeout(() => {}, 1000);
+  clearTimeout(sample);
+  const refresh = t.mock.method(Object.getPrototypeOf(sample), "refresh");
+  const server = await launchServer(main.runtime, main.dataDir, undefined, "desktop", {
+    workspace,
+    userDataDir: main.dataDir,
+    onProgress: (completed) => updates.push(completed),
+  });
+  assert.ok(server);
+  t.after(server.stop);
+  assert.ok(updates.some((n) => n > 0));
+  assert.ok(refresh.mock.callCount() >= updates.length, "progress extends the startup deadline");
 });
 
 test("profile and workspace overrides are honored while missing runtime files fail closed", async (t) => {

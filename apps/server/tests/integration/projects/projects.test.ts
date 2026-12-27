@@ -6,6 +6,7 @@ import {
   mkdtempDisposableSync,
   readdirSync,
   readFileSync,
+  renameSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -161,6 +162,112 @@ async function isolatedProfile(t: TestContext) {
   await restartAfter(0, { dataDir: data.path });
   return data.path;
 }
+
+test("a moved project blocks terminals and sessions until the folder returns", async (t) => {
+  await isolatedProfile(t);
+  const { id, workspace: root } = await createThread(t, {
+    type: "createProject",
+    name: "Trail map",
+    git: false,
+  });
+  const observer = await connect(id);
+  const terminal = crypto.randomUUID();
+  const open = {
+    type: "newThread",
+    root,
+    provider: "claude",
+    draft: "",
+    parentId: null,
+  } as const;
+  const { act } = thread(primary, id);
+  await act({ type: "setDraft", draft: "Keep my notes" });
+  renameSync(root, root + "-moved");
+  const missing = /project folder is unavailable/i;
+  const attempts = [
+    request({
+      type: "terminal",
+      command: { type: "open", id: terminal, root, cols: 80, rows: 24 },
+    }),
+    act({ type: "submit", text: "Keep my notes" }),
+    act({ type: "connect" }),
+    request({ type: "newSideChat", parentId: id, draft: "", command: null }),
+    request({ type: "continueThread", parentId: id, provider: "claude" }),
+    request({ type: "query", root, query: { type: "files", path: "" } }),
+    request(open),
+  ];
+  const replies = await Promise.allSettled(attempts);
+  assert.deepEqual(
+    replies.map((r) => r.status),
+    attempts.map(() => "rejected"),
+  );
+  for (const r of replies) if (r.status === "rejected") assert.match(String(r.reason), missing);
+  assert.ok(!primary.terminals.some((packet) => packet.terminal === terminal));
+  await t.waitFor(() =>
+    assert.ok(observer.views.some((v) => v.unavailableFolders?.includes(root))),
+  );
+  const blocked = await snapshot(id);
+  assert.equal(blocked.threads[id]?.draft, "Keep my notes");
+  assert.deepEqual(blocked.entries.changed, []);
+  assert.deepEqual(blocked.outbox.queue, []);
+  assert.ok(!existsSync(root));
+  renameSync(root + "-moved", root);
+  await act({ type: "submit", text: "Keep my notes" });
+  await t.waitFor(
+    () =>
+      assert.ok(
+        observer.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text === "Received: Keep my notes",
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  assert.ok(
+    !observer.views.findLast((v) => v.unavailableFolders)?.unavailableFolders?.includes(root),
+  );
+  assert.ok(await request(open));
+});
+
+test("a moved project pauses messages queued in a live session", async (t) => {
+  await isolatedProfile(t);
+  const { id, workspace: root } = await createThread(t, {
+    type: "createProject",
+    name: "Trail map",
+    git: false,
+  });
+  writeFileSync(join(root, ".hold-body"), "");
+  const { act } = thread(primary, id);
+  await act({ type: "submit", text: "Stream a sample function" });
+  const saw = (type: string, text: string) =>
+    primary.views.some(
+      (v) =>
+        v.selected === id &&
+        v.entries?.changed.some(
+          ([, e]) => e.type === type && "text" in e && e.text?.includes(text),
+        ),
+    );
+  await t.waitFor(() => assert.ok(saw("agent", "function example")), {
+    timeout: 15000,
+  });
+  await act({ type: "submit", text: "Check the map" });
+  renameSync(root, root + "-moved");
+  await t.waitFor(() => assert.ok(saw("notice", "folder is unavailable")), {
+    timeout: 15000,
+  });
+  const saved = await snapshot(id);
+  assert.equal(saved.chat.paused, true);
+  assert.deepEqual(
+    saved.outbox.queue.map((q) => q.text),
+    ["Check the map"],
+  );
+  assert.ok(!saw("agent", "Received: Check the map"));
+  renameSync(root + "-moved", root);
+  await act({ type: "resumeQueue" });
+  await t.waitFor(() => assert.ok(saw("agent", "Received: Check the map")), {
+    timeout: 15000,
+  });
+});
 
 test("removed projects still count toward the saved automation limits", async (t) => {
   await isolatedProfile(t);

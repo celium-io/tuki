@@ -19,6 +19,12 @@ const api: Native = {
     },
   },
   backups: {
+    onDailyError(handler) {
+      const update = (_event: Electron.IpcRendererEvent, message?: string) => handler(message);
+      ipcRenderer.on("backup:warning", update);
+      void ipcRenderer.invoke("backup:watch");
+      return () => void ipcRenderer.removeListener("backup:warning", update);
+    },
     daily: (enabled) => ipcRenderer.invoke("backup:daily", enabled),
     export: () => ipcRenderer.invoke("backup:export"),
     review: () => ipcRenderer.invoke("backup:review"),
@@ -45,6 +51,21 @@ const api: Native = {
           cancel: () => ipcRenderer.send("dictation:cancel"),
         }
       : undefined,
+  onHostWarning(handler) {
+    let initial = true;
+    const update = (_event: Electron.IpcRendererEvent, message?: string) => {
+      initial = false;
+      handler(message);
+    };
+    ipcRenderer.on("host:warning", update);
+    void ipcRenderer.invoke("host:warning").then((message) => {
+      if (initial) handler(message);
+    });
+    return () => {
+      initial = false;
+      ipcRenderer.off("host:warning", update);
+    };
+  },
   endpoint: () => ipcRenderer.invoke("host:endpoint"),
   openExternal: (url) => ipcRenderer.invoke("links:external", url),
   chooseFolder: () => ipcRenderer.invoke("projects:choose"),

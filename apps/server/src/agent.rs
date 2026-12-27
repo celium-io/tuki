@@ -262,6 +262,17 @@ pub(super) enum Event {
     ),
 }
 
+// The project can move while the adapter is negotiating capabilities.
+async fn require_workspace(cwd: &std::path::Path) -> Result<(), Error> {
+    if !crate::project::available(cwd).await {
+        return Err(Error::new(
+            ErrorCode::INVALID_PARAMS,
+            crate::project::UNAVAILABLE,
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn run(
     mut launch: Launch,
     commands: mpsc::Receiver<Command>,

@@ -204,7 +204,12 @@ function claim(profile: string) {
   }
 }
 
-export async function serve(profile: string, dist: string, expectedPort: number) {
+export async function serve(
+  profile: string,
+  dist: string,
+  expectedPort: number,
+  optionalPhone = false,
+) {
   const { pid, port, clientToken, remotePort, launcherPid }: RunningServer = JSON.parse(
     await readFile(join(profile, "running.json"), "utf8"),
   );
@@ -262,8 +267,16 @@ export async function serve(profile: string, dist: string, expectedPort: number)
   try {
     await readFile(join(dist, "index.html"));
     const external = Number(process.env.TUKI_REMOTE_PORT);
-    if (remotePort && validPort(remotePort) && validPort(external) && remotePort !== external)
-      remote = await listen(dist, remotePort, external, true);
+    let phoneUnavailable = false;
+    if (remotePort && validPort(remotePort) && validPort(external)) {
+      try {
+        if (remotePort === external) throw new Error("Phone port already reserved.");
+        remote = await listen(dist, remotePort, external, true);
+      } catch (error) {
+        if (!optionalPhone) throw error;
+        phoneUnavailable = true;
+      }
+    }
     const saved = join(profile, "web.port");
     const preferred = await preferredPort(saved);
     local = await listen(dist, port, preferred);
@@ -278,9 +291,10 @@ export async function serve(profile: string, dist: string, expectedPort: number)
       launcherPid,
       apiPort: port,
       port: local.port,
+      phoneUnavailable,
     });
     await writeFile(file, descriptor, { mode: 0o600 });
-    return { port: local.port, clientToken, close };
+    return { port: local.port, clientToken, close, phoneUnavailable };
   } catch (error) {
     await close();
     throw error;
@@ -298,8 +312,11 @@ if (import.meta.main) {
     process.env.TUKI_DATA_DIR!,
     join(import.meta.dirname, "dist"),
     Number(process.argv[2]),
+    process.argv[3] === "--optional-phone",
   );
-  process.stdout.write(JSON.stringify({ port: host.port }) + "\n");
+  process.stdout.write(
+    JSON.stringify({ port: host.port, phoneUnavailable: host.phoneUnavailable }) + "\n",
+  );
   if (host.close)
     onStop(() => {
       process.stdin.pause();

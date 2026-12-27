@@ -4,6 +4,66 @@ use crate::storage::Operation::*;
 use std::{fs, path::PathBuf};
 mod profiles;
 
+#[test]
+fn snoozes_expire_only_in_the_restored_copy_across_backup_versions() -> Result<()> {
+    let (dir, _, parent) = legacy()?;
+    let mut backup = snapshot(&dir.0)?;
+    let child = Uuid::new_v4().to_string();
+    let independent = Uuid::new_v4().to_string();
+    let future = 8_000_000_000_000_000_u64;
+    backup.conversations[0].thread["organization"] = json!({"type":"snoozed","until":future});
+    for id in [&child, &independent] {
+        let mut thread = json!({
+            "id":id,"workspace":backup.projects[0],"provider":"claude","title":"Linked",
+            "parentId":parent,"organization":{"type":"snoozed","until":future},
+        });
+        if id == &child {
+            thread["organizedWith"] = json!(parent);
+        }
+        backup.conversations.push(Conversation {
+            thread,
+            entries: vec![],
+            outbox: Value::Null,
+            profile: vec![],
+        });
+    }
+    // Produce canonical records as if the file had been written before the wake time.
+    backup.validate()?;
+    for c in &mut backup.conversations[..2] {
+        c.thread["organization"]["until"] = json!(1);
+    }
+    let payload = backup.encode()?;
+    let mut stream = b"3\n".to_vec();
+    for c in std::mem::take(&mut backup.conversations) {
+        stream.extend(c.encode()?);
+        stream.push(b'\n');
+    }
+    stream.extend(backup.encode()?);
+    stream.push(b'\n');
+    let path = dir.0.join("snooze.tuki");
+    for (version, body) in [(1, &payload), (2, &payload), (3, &stream)] {
+        let hash = digest(body);
+        let bytes = [format!("TUKI-BACKUP {version} {hash}\n").as_bytes(), body].concat();
+        fs::write(&path, &bytes)?;
+        let (_, review) = read(&path, &mut |_| Ok(()))?;
+        assert_eq!(review["digest"], hash);
+        let result = restore(&path, &hash, &dir.0)?;
+        let mut db = Sqlite::open(&Path::new(field(&result, "profile")?).join("tuki.sqlite3"))?;
+        let threads = db.execute(Threads)?;
+        let threads = threads.as_array().unwrap();
+        assert_eq!(threads.len(), 3);
+        for id in [&parent, &child] {
+            let t = threads.iter().find(|t| t["id"] == *id).unwrap();
+            assert!(t.get("organization").is_none());
+            assert!(t.get("organizedWith").is_none());
+        }
+        let active = threads.iter().find(|t| t["id"] == independent).unwrap();
+        assert_eq!(active["organization"]["until"], future);
+        assert_eq!(fs::read(&path)?, bytes);
+    }
+    Ok(())
+}
+
 struct Fixture(PathBuf);
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -294,7 +354,7 @@ fn validation_rejects_forged_data_even_with_a_new_checksum() -> Result<()> {
         let payload = changed.to_string();
         let hash = digest(payload.as_bytes());
         fs::write(&path, format!("{MAGIC}{hash}\n{payload}"))?;
-        assert!(read(&path).is_err());
+        assert!(read(&path, &mut |_| Ok(())).is_err());
     }
     assert!(!fs::read_dir(&dir.0)?.flatten().any(|e| e.path().is_dir()));
     Ok(())
@@ -340,6 +400,85 @@ fn live_connection_token_in_user_text_blocks_publication() -> Result<()> {
         fs::write(dir.0.join("running.json"), descriptor)?;
         assert!(export(&dir.0, &path).is_err(), "exported {key}");
         assert!(!path.exists());
+    }
+    fs::write(&path, "keep this copy")?;
+    let stamp = crate::backups::identity(&path)?;
+    assert!(crate::backups::publish(&dir.0, &path, Some(&stamp)).is_err());
+    assert_eq!(fs::read_to_string(&path)?, "keep this copy");
+    assert!(
+        !fs::read_dir(&dir.0)?
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|s| s == "partial"))
+    );
+    Ok(())
+}
+
+#[test]
+fn streaming_history_checks_every_record_before_publishing() -> Result<()> {
+    let (dir, mut db, parent) = legacy()?;
+    let mut thread = db.execute(Threads)?[0].take();
+    let mut last = String::new();
+    for _ in 0..9 {
+        last = Uuid::new_v4().to_string();
+        thread["id"] = json!(last);
+        thread["parentId"] = json!(parent);
+        db.execute(ImportThread {
+            thread: thread.clone(),
+            entries: vec![
+                json!({"threadId":last, "position":0, "type":"agent","text":"a".repeat(1024*1024)}),
+            ],
+            outbox: None,
+            usage: vec![],
+        })?;
+    }
+    let path = dir.0.join("history.tuki");
+    let report = export(&dir.0, &path)?;
+    assert_eq!(report["threads"], 10);
+    assert_eq!(report["entries"], 11);
+    let bytes = fs::read(&path)?;
+    assert!(bytes.starts_with(b"TUKI-BACKUP 3 "));
+    let target = restore(&path, field(&report, "digest")?, &dir.0)?;
+    let profile = Path::new(field(&target, "profile")?);
+    let mut reopened = Sqlite::open(&profile.join("tuki.sqlite3"))?;
+    assert_eq!(reopened.execute(Threads)?.as_array().unwrap().len(), 10);
+    assert_eq!(
+        reopened.execute(Entries { id: last })?[0]["text"]
+            .as_str()
+            .unwrap()
+            .len(),
+        1024 * 1024
+    );
+    let before = fs::read_dir(&dir.0)?.count();
+    fs::write(&path, &bytes[..bytes.len() - 1])?;
+    assert!(restore(&path, field(&report, "digest")?, &dir.0).is_err());
+    assert_eq!(fs::read_dir(&dir.0)?.count(), before);
+    Ok(())
+}
+
+#[test]
+fn streamed_records_check_canonical_fields_and_cross_thread_ownership() -> Result<()> {
+    let (dir, _db, _) = legacy()?;
+    let path = dir.0.join("tampered.tuki");
+    let mut backup = snapshot(&dir.0)?;
+    let c = backup.conversations.pop().unwrap();
+    let clean = String::from_utf8(c.encode()?)?;
+    let metadata = String::from_utf8(backup.encode()?)?;
+    let check = |conversation: &str, expected: bool| -> Result<()> {
+        let body = format!("1\n{conversation}\n{metadata}\n");
+        let hash = digest(body.as_bytes());
+        fs::write(&path, format!("TUKI-BACKUP 3 {hash}\n{body}"))?;
+        assert_eq!(read(&path, &mut |_| Ok(())).is_ok(), expected);
+        Ok(())
+    };
+    check(&clean, true)?;
+    for (key, value) in [
+        ("sessionId", json!("private-session")),
+        ("parentId", json!(Uuid::new_v4().to_string())),
+        ("workspace", json!("/unknown")),
+    ] {
+        let mut changed: Value = serde_json::from_str(&clean)?;
+        changed["thread"][key] = value;
+        check(&changed.to_string(), false)?;
     }
     Ok(())
 }

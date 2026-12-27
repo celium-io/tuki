@@ -17,6 +17,7 @@ pub(super) async fn open(
         setup,
         ..
     } = launch;
+    super::require_workspace(&cwd).await?;
     let session_caps = &capabilities.session_capabilities;
     let setup = setup
         .unwrap_or_default()

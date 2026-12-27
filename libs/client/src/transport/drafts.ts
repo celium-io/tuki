@@ -3,7 +3,7 @@ import type { DraftFile, WorkspaceCommand } from "@tuki/protocol";
 export function pendingDrafts(
   send: (command: WorkspaceCommand) => Promise<void>,
   ready: (threadId: string) => boolean,
-  report: (error: unknown) => void,
+  report: (threadId: string, error?: string) => void,
 ) {
   const drafts = new Map<
     string,
@@ -22,12 +22,15 @@ export function pendingDrafts(
         action: { type: "setDraft", draft: edit.draft, draftFiles: edit.draftFiles },
       })
         .then(() => {
-          if (drafts.get(threadId) === edit) drafts.delete(threadId);
+          if (drafts.get(threadId) !== edit) return;
+          drafts.delete(threadId);
+          report(threadId);
         })
         .catch((error) => {
           edit.saving = undefined;
           // A newer edit, or a discarded composer, no longer needs this save.
-          if (ready(threadId) && drafts.get(threadId) === edit) report(error);
+          if (ready(threadId) && drafts.get(threadId) === edit)
+            report(threadId, error instanceof Error ? error.message : String(error));
         });
     }
   }

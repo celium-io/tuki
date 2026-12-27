@@ -33,6 +33,7 @@ pub struct Server {
     pub profile: PathBuf,
     info: RunningServer,
     browser: Option<u16>,
+    phone_unavailable: bool,
     client: Client,
 }
 
@@ -88,6 +89,7 @@ impl Server {
             "Server unavailable."
         );
         let mut browser = None;
+        let mut phone_unavailable = info.launcher_pid.is_some() && info.remote_port.is_some();
         if let Ok(bytes) = fs::read(dir.join("web.json"))
             && let Ok(web) = serde_json::from_slice::<Value>(&bytes)
             && web["serverPid"] == info.pid
@@ -104,11 +106,13 @@ impl Server {
                 .is_some_and(|id| id == web["pid"].to_string().as_str())
         {
             browser = Some(port);
+            phone_unavailable = web["phoneUnavailable"] == true;
         }
         Ok(Self {
             profile: dir.to_owned(),
             info,
             browser,
+            phone_unavailable,
             client,
         })
     }
@@ -141,6 +145,14 @@ impl Server {
     }
 
     pub async fn devices(&self, action: PhoneAction) -> Result<Value> {
+        if self.phone_unavailable
+            && matches!(
+                action,
+                PhoneAction::Pair | PhoneAction::PairWorkspace { .. }
+            )
+        {
+            bail!("Phone access is offline. Check the web host and phone port.");
+        }
         self.request(Cmd::Phones { action }).await
     }
 
@@ -152,7 +164,12 @@ impl Server {
                 let saved = devices["devices"]
                     .as_array()
                     .context("Invalid saved device list.")?;
-                status["origin"] = devices["origin"].clone();
+                if self.phone_unavailable {
+                    status["warning"] =
+                        json!("Phone access is offline. Check the web host and phone port.");
+                } else {
+                    status["origin"] = devices["origin"].clone();
+                }
                 status["pairedDevices"] = json!(saved.len());
             }
             // The local-only device list reads the saved registry on demand.
@@ -363,6 +380,7 @@ impl Host {
         self.web = Some(web);
         let event: Value = serde_json::from_str(&line)?;
         self.server.browser = Some(serde_json::from_value(event["port"].clone())?);
+        self.server.phone_unavailable = false;
         if let Some(r) = remote {
             self.proxy = r.publish(pid).await?;
         }

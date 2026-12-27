@@ -24,6 +24,7 @@ import { installed, setAutomatic } from "./registry";
 
 import { installBrowserHost } from "./browser-host";
 import { configureProfile, devUrl, runtime, startServer, takeContextReview } from "./server";
+import { ProfileError } from "./launcher";
 import { installVisuals } from "./visuals";
 import { run, speechModels } from "./speech-models";
 import type { SpeechProcess } from "./speech-engine";
@@ -86,6 +87,15 @@ function installPhoneTray(win: BrowserWindow, showWindow: () => void) {
 
 async function main() {
   const dataDir = configureProfile();
+  if (!app.requestSingleInstanceLock()) return app.quit();
+  let reveal: (() => void) | undefined;
+  let requested = false;
+  let reopen: (() => void) | undefined;
+  app.on("second-instance", () => {
+    if (reveal) reveal();
+    else if (reopen) reopen();
+    else requested = true;
+  });
   await app.whenReady();
   Menu.setApplicationMenu(null);
   session.defaultSession.on("will-download", (event) => event.preventDefault());
@@ -93,8 +103,50 @@ async function main() {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
     callback(false),
   );
-  let starting = startServer(dataDir);
-  const first = await starting;
+  let currentWindow: BrowserWindow | undefined;
+  const warn = (message?: string) => currentWindow?.webContents.send("host:warning", message);
+  const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
+  let progress: BrowserWindow | undefined;
+  let nextProgress = Date.now() + 2000;
+  function restoring(completed: number, total: number) {
+    if (Date.now() < nextProgress) return;
+    nextProgress = Date.now() + 200;
+    if (!progress) {
+      // Keep the launcher independent of the workspace and its credentials.
+      progress = new BrowserWindow({
+        width: 390,
+        height: 145,
+        resizable: false,
+        closable: false,
+        minimizable: false,
+        ...(background && { x: -20000, y: -20000, skipTaskbar: true }),
+        show: false,
+        icon,
+        webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+      });
+      progress.once("ready-to-show", () => progress?.showInactive());
+      void progress.loadURL(
+        "data:text/html;charset=utf-8," +
+          encodeURIComponent(
+            '<meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><body style="font: 15px system-ui;padding: 16px">Opening your conversations…<progress style="display:block;width:100%;margin-top:12px"></progress>',
+          ),
+      );
+    }
+    progress.setTitle("Tuki · " + completed + " of " + total + " conversations");
+    progress.setProgressBar(completed / total);
+  }
+  let starting = startServer(dataDir, "launch", warn, restoring);
+  // Closing the last progress window must not quit the app before the workspace appears.
+  const keepLaunching = () => {};
+  const first = await starting.finally(() => {
+    if (progress) {
+      app.once("window-all-closed", keepLaunching);
+      const win = progress;
+      progress = undefined;
+      win.destroy();
+      app.off("window-all-closed", keepLaunching);
+    }
+  });
   if (!first) return app.quit();
   let server = first;
   const providers = agents(dataDir, runtime.packaged ? runtime : undefined);
@@ -103,7 +155,6 @@ async function main() {
   // Wait for the current launch, including a restart already in progress.
   let quitting = false;
   app.on("will-quit", function shutdown(event) {
-    if (!server.stop) return;
     event.preventDefault();
     if (quitting) return;
     quitting = true;
@@ -117,7 +168,6 @@ async function main() {
   let removeTray: (() => void) | undefined;
 
   // Automated tests run a real window off-screen and never take focus.
-  const background = process.env.TUKI_BACKGROUND_WINDOW === "1";
 
   function createWindow(hash?: string) {
     const win = new BrowserWindow({
@@ -145,12 +195,15 @@ async function main() {
         nodeIntegration: false,
       },
     });
+    currentWindow = win;
     const host = win.webContents;
     host.setWindowOpenHandler(() => ({ action: "deny" }));
     const tabs = installBrowserHost(win);
     browser = tabs;
     if (server.native) tabs.connect(server.hostUrl);
     win.once("closed", () => {
+      currentWindow = undefined;
+      reveal = undefined;
       removeTray?.();
       removeTray = undefined;
       tabs.dispose();
@@ -224,6 +277,10 @@ async function main() {
       });
       alert.show();
     });
+    host.ipc.handle("host:warning", (event) => {
+      trusted(event);
+      return server.warning();
+    });
     host.ipc.handle("host:endpoint", (event) => {
       trusted(event);
       return server.endpoint();
@@ -287,10 +344,22 @@ async function main() {
     const show = () => (background ? win.showInactive() : win.show());
     if (server.stop && process.env.TUKI_REMOTE_ORIGIN && process.env.TUKI_REMOTE_PORT)
       removeTray = installPhoneTray(win, show);
-    win.once("ready-to-show", show);
+    win.once("ready-to-show", () => {
+      reveal = () => {
+        if (win.isMinimized()) win.restore();
+        show();
+        if (!background) win.focus();
+      };
+      if (requested) reveal();
+      else show();
+      requested = false;
+    });
     if (devUrl) void win.loadURL(devUrl);
     else void win.loadFile(join(__dirname, "../renderer/index.html"), { hash });
   }
+  reopen = () => {
+    if (!quitting && !currentWindow) createWindow();
+  };
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
@@ -300,16 +369,19 @@ async function main() {
   createWindow(await takeContextReview());
   // A fresh URL is issued for each connection. The renderer never resends a prompt.
   let lastRestart = 0;
+  let restartIssue: string | undefined;
   while (true) {
     await server.exited;
     if (quitting) return;
-    let retry = Date.now() - lastRestart < 10_000;
+    let retry = !server.stop || Date.now() - lastRestart < 10_000;
     while (!quitting) {
       if (retry) {
         const { response } = await dialog.showMessageBox({
           type: "error",
           message: "Tuki lost its local server",
-          detail: "Retry to reconnect to your conversations. Tuki won’t resend any messages.",
+          detail:
+            restartIssue ??
+            "Retry to reconnect to your conversations. Tuki won’t resend any messages.",
           buttons: ["Retry", "Quit Tuki"],
           defaultId: 0,
           cancelId: 1,
@@ -318,16 +390,19 @@ async function main() {
         if (response === 1) return app.quit();
       }
       lastRestart = Date.now();
-      starting = startServer(dataDir, "restart");
+      starting = startServer(dataDir, "restart", warn);
       try {
         const next = await starting;
         if (quitting) return;
         if (next) {
+          restartIssue = undefined;
           server = next;
+          warn(server.warning());
           break;
         }
-      } catch {
+      } catch (error) {
         if (quitting) return;
+        restartIssue = error instanceof ProfileError ? error.message : undefined;
       }
       retry = true;
     }
@@ -340,7 +415,17 @@ async function main() {
   }
 }
 
-void main().catch((error) => {
-  dialog.showErrorBox("Tuki could not start", String(error));
+void main().catch(async (error: unknown) => {
+  if (error instanceof ProfileError) {
+    await app.whenReady();
+    const { response } = await dialog.showMessageBox({
+      type: "error",
+      message: "Tuki could not start",
+      detail: error.message,
+      buttons: ["Close", "Open profile folder"],
+      cancelId: 0,
+    });
+    if (response === 1) await shell.openPath(error.folder);
+  } else dialog.showErrorBox("Tuki could not start", String(error));
   app.quit();
 });

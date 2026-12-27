@@ -19,6 +19,7 @@ pub(crate) enum Receipt {
     // Local preflight failed. Leave any earlier delivery ticket intact.
     NotSent,
     ChangedSettings(i64),
+    UnavailableFolder(i64),
     Sending(Pending),
     Accepted(String),
     Rejected,

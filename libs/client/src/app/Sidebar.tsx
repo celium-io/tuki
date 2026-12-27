@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Ellipsis,
   Folder,
+  FolderX,
   FolderOpen,
   FolderPlus,
   GitFork,
@@ -73,6 +74,7 @@ interface SidebarProps {
 
 const ThreadItem = memo(function ThreadItem({
   thread: t,
+  unavailable,
   label,
   depth,
   onEdit,
@@ -81,6 +83,7 @@ const ThreadItem = memo(function ThreadItem({
   onClose,
 }: {
   thread: Thread;
+  unavailable?: boolean;
   label?: string;
   depth: number;
   onEdit: SidebarProps["onEdit"];
@@ -128,6 +131,12 @@ const ThreadItem = memo(function ThreadItem({
         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">
           <span>{name}</span>
+          {unavailable && (
+            <small className="row-branch folder-warning" title={t.workspace}>
+              <FolderX aria-hidden="true" />
+              Folder unavailable
+            </small>
+          )}
           {t.worktreeBranch && (
             <small className="row-branch" title={t.worktreeBranch}>
               <GitBranch aria-label="Git worktree" />
@@ -523,6 +532,7 @@ export const Sidebar = memo(function Sidebar({
   const icons = usePreferences((s) => s.projectIcons);
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
+  const unavailable = useChats((s) => s.unavailableFolders);
   const workflows = useChats((s) => s.workflows);
   const schedules = useChats((s) => s.schedules);
   const index = useMemo(() => automationIndex(schedules, workflows), [schedules, workflows]);
@@ -530,6 +540,10 @@ export const Sidebar = memo(function Sidebar({
     return (
       <ThreadItem
         key={thread.id}
+        unavailable={
+          unavailable?.has(thread.workspace) &&
+          groups.get(owners.get(thread.workspace) ?? thread.workspace)?.root !== thread.workspace
+        }
         depth={depth}
         label={label}
         thread={thread}
@@ -702,6 +716,12 @@ export const Sidebar = memo(function Sidebar({
                   <IconButton icon={Plus} title={"New thread in " + title} run={startThread} />
                 )}
               </div>
+              {root && unavailable?.has(root) && (
+                <small className="folder-warning" title={root}>
+                  <FolderX aria-hidden="true" />
+                  Folder unavailable
+                </small>
+              )}
               <DisclosureBody open={!closed}>
                 {automationHistory(
                   nestedThreads(rows),

@@ -120,6 +120,7 @@ struct Data {
     active_actions: Vec<(String, std::sync::Weak<std::path::Path>)>,
     removed: HashMap<String, projects::removal::Removed>,
     worktree_branches: HashMap<String, String>,
+    unavailable_folders: std::collections::HashSet<String>,
     managed_worktrees: std::collections::HashSet<String>,
     removing_worktree: Option<String>,
     workflows: std::collections::BTreeMap<String, tuki_protocol::Workflow>,
@@ -346,7 +347,11 @@ impl Hub {
                 .add(json!({"type":"delegation","childId":child_id,"title":child["title"]}));
         }
         let thread = d.thread(id)?;
-        let saved = if applied && thread.chat.status == tuki_protocol::ThreadStatus::Rewinding {
+        // The event itself can disconnect the agent and advance its generation.
+        // Only a change after that transition supersedes this save.
+        let save_generation = thread.generation;
+        let dispatch = thread.chat.dispatch_after_save;
+        let mut saved = if applied && thread.chat.status == tuki_protocol::ThreadStatus::Rewinding {
             // The truncation already committed. Wait for the separate response before dispatch.
             Ok(())
         } else if rewind && thread.chat.status == tuki_protocol::ThreadStatus::Ready {
@@ -354,17 +359,47 @@ impl Hub {
         } else {
             thread.save(&self.store).await
         };
-        if saved.is_ok() && notification == Some(false) {
-            thread.completed_turn = Some(uuid());
+        // Retry only the dirty snapshot, never the agent event or a prompt.
+        // Release the shared state during backoff. A replacement adapter owns
+        // its own queue and must not inherit this adapter's dispatch.
+        if !rewind
+            && saved
+                .as_ref()
+                .is_err_and(|e| crate::storage::sqlite::busy(e.as_ref()))
+        {
+            drop(d);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            d = self.data.lock().await;
+            let Some(t) = d
+                .threads
+                .get_mut(id)
+                .filter(|t| t.generation == save_generation)
+            else {
+                self.notify();
+                return Ok(());
+            };
+            if dispatch && t.chat.status == tuki_protocol::ThreadStatus::Ready && !t.chat.paused {
+                t.chat.dispatch_after_save = true;
+            }
+            saved = t.save(&self.store).await;
+        }
+        if let Err(error) = saved {
+            if rewind {
+                // The recovery notice may also fail to persist.
+                self.notify();
+                return Err("Could not save the rewind state.".into());
+            }
+            if save_generation != generation {
+                // The adapter loop can only recover a still-connected session.
+                d.thread(id)?.report_failed_save();
+                self.notify();
+            }
+            return Err(error);
+        }
+        if notification == Some(false) {
+            d.thread(id)?.completed_turn = Some(uuid());
         }
         drop(d);
-        if rewind && saved.is_err() {
-            // The recovery notice may also fail to persist. The live viewers
-            // still need to see the disconnect and the intact transcript.
-            self.notify();
-            return Err("Could not save the rewind state.".into());
-        }
-        saved?;
         self.notify();
         if let (Some(phones), Some(approval)) = (&self.phones, notification) {
             phones.notify(id, approval);

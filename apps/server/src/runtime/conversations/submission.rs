@@ -126,6 +126,7 @@ impl Hub {
             return Err("Session disconnected.".into());
         }
         let sending = matches!(receipt, Receipt::Sending(_));
+        let rejected = matches!(receipt, Receipt::Rejected);
         let mut binding = None;
         let previous = match receipt {
             Receipt::Steerable(offer) => {
@@ -144,14 +145,23 @@ impl Hub {
                 // A direction is part of the original turn. A second user
                 // prompt here would split tool updates and alter resume targets.
                 t.add(json!({"type":"notice","steered":true,"text":text}));
-                t.save(&self.store).await?;
+                t.save(&self.store).await.map_err(|_| {
+                    "Tuki could not save this direction. Check what ran before sending it again."
+                })?;
                 self.notify();
                 let _ = input.reply.send(Ok(()));
                 return Ok(());
             }
-            Receipt::ChangedSettings(position) => {
+            Receipt::ChangedSettings(position) | Receipt::UnavailableFolder(position) => {
                 t.profile.reject();
-                return t.hold_unsent(&self.store, position).await;
+                let reason = if matches!(receipt, Receipt::UnavailableFolder(_)) {
+                    "Your message was not sent. Check the queue before resuming."
+                } else {
+                    "The agent changed settings on reconnect. Check the model and approval mode before resuming the queue."
+                };
+                return t.hold_unsent(&self.store, position, reason).await.map_err(|_| {
+                    "Tuki could not save the paused message. Keep this window open and check the queue.".into()
+                });
             }
             Receipt::NotSent => {
                 // Preserve any earlier delivery ticket. The following terminal
@@ -206,7 +216,7 @@ impl Hub {
             }
         };
         t.saved_outbox = None;
-        if let Err(error) = t.save(&self.store).await {
+        if t.save(&self.store).await.is_err() {
             // The error handler saves the disconnected thread. Undo the failed
             // transaction first so it cannot publish a phantom key or receipt.
             t.outbox.pending = previous;
@@ -221,7 +231,18 @@ impl Hub {
                     fields.insert("messageId".into(), old_id);
                 }
             }
-            return Err(error);
+            // A database error can include private row data. Report only
+            // what is known about delivery at this point in the handshake.
+            let message = if sending {
+                "Tuki did not send this attempt because it could not save the message details."
+            } else if rejected {
+                "The agent rejected the message. Tuki could not save that decision."
+            } else if t.outbox.pending.is_some() {
+                "Tuki could not save the agent’s confirmation. Check what ran before retrying."
+            } else {
+                "Tuki could not save the cancellation. Check what ran before retrying."
+            };
+            return Err(message.into());
         }
         self.notify();
         Ok(())

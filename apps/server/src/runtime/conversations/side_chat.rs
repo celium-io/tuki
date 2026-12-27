@@ -10,6 +10,7 @@ impl Hub {
         draft: String,
         command: Option<String>,
     ) -> Result<String> {
+        self.require_thread_folder(parent_id).await?;
         let mut d = self.data.lock().await;
         viewer.check_connected()?;
         let parent = d.thread(parent_id)?;

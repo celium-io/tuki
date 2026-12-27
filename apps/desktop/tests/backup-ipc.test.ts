@@ -1,7 +1,7 @@
 import type { Platform } from "@tuki/client/shared/platform";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
 import { before, describe, test } from "node:test";
@@ -21,6 +21,7 @@ let dataDir: string;
 export const app = { isPackaged: false, getAppPath: () => resolve(".") };
 export const dialog = {
   showSaveDialog: async () => ({ filePath: join(dataDir, "manual.tuki") }),
+  showMessageBox: async () => ({ response: 1 }),
   showOpenDialog: async (_: unknown, { properties }: { properties: string[] }) => ({
     filePaths: [properties.includes("openFile") ? join(dataDir, "manual.tuki") : dataDir],
   }),
@@ -34,7 +35,7 @@ export function spawn(exe: string, args: string[], options: LaunchOptions) {
 }
 
 describe("native backup commands", () => {
-  type Backups = NonNullable<Platform["backups"]>;
+  type Backups = Omit<NonNullable<Platform["backups"]>, "onDailyError">;
   type Handler = (frame: object, ...args: unknown[]) => unknown;
   const handlers = new Map<string, Handler>();
   const frame = {};
@@ -74,9 +75,71 @@ describe("native backup commands", () => {
     assert.equal((await invoke("daily")).saved, saved);
     assert.deepEqual(readFileSync(saved), bytes);
     writeFileSync(saved, "damaged");
-    assert.match((await invoke("daily")).error ?? "", /Daily backup failed/);
+    assert.match((await invoke("daily")).error ?? "", /Daily backup failed.*not a Tuki backup/i);
     assert.equal((await invoke("daily", false)).enabled, false);
     assert.equal(readFileSync(saved, "utf8"), "damaged");
+  });
+
+  test("a save path alone never authorizes replacing an unexpected file", async (t) => {
+    const path = join(dataDir, "arrived.tuki");
+    t.mock.method(dialog, "showSaveDialog", async () => {
+      writeFileSync(path, "new arrival");
+      return { canceled: false, filePath: path };
+    });
+    const confirm = t.mock.method(
+      dialog,
+      "showMessageBox",
+      async (_: unknown, opts: Electron.MessageBoxOptions) => {
+        assert.equal(opts.defaultId, opts.cancelId);
+        assert.ok(opts.detail?.includes(path));
+        return { response: opts.cancelId };
+      },
+    );
+    assert.equal(await invoke("export"), undefined);
+    assert.equal(confirm.mock.callCount(), 1);
+    assert.equal(readFileSync(path, "utf8"), "new arrival");
+  });
+
+  test("replacement refuses both edits and a different file of the same size and timestamp", async (t) => {
+    const path = join(dataDir, "changed.tuki");
+    const date = new Date("2026-01-02T03:04:00Z");
+    t.mock.method(dialog, "showSaveDialog", async () => ({ canceled: false, filePath: path }));
+    let swap = false;
+    t.mock.method(dialog, "showMessageBox", async () => {
+      if (swap) renameSync(path, path + ".original");
+      writeFileSync(path, swap ? "first" : "other");
+      utimesSync(path, date, date);
+      return { response: 1 };
+    });
+    for (swap of [false, true]) {
+      writeFileSync(path, "first");
+      utimesSync(path, date, date);
+      await assert.rejects(invoke("export"), /file changed/i);
+      assert.equal(readFileSync(path, "utf8"), swap ? "first" : "other");
+    }
+  });
+
+  test("manual replacement needs a selected backup and reviews distinguish damaged, newer and unrelated files", async (t) => {
+    const path = join(dataDir, "replace.tuki");
+    let canceled = false;
+    t.mock.method(dialog, "showSaveDialog", async () => ({ canceled, filePath: path }));
+    t.mock.method(dialog, "showOpenDialog", async () => ({ filePaths: [path] }));
+    await invoke("export");
+    const first = readFileSync(path, "utf8");
+    await request({ type: "preferences", changes: { fontSize: 17 } });
+    canceled = true;
+    assert.equal(await invoke("export"), undefined);
+    assert.equal(readFileSync(path, "utf8"), first);
+    canceled = false;
+    await invoke("export");
+    assert.match(readFileSync(path, "utf8"), /"fontSize":17/);
+    assert.ok(await invoke("review"));
+    writeFileSync(path, first.slice(0, -8));
+    await assert.rejects(invoke("review"), /damaged or incomplete/);
+    writeFileSync(path, first.replace(/^TUKI-BACKUP \d+/, "TUKI-BACKUP 99"));
+    await assert.rejects(invoke("review"), /newer version/);
+    writeFileSync(path, "untrusted raw text");
+    await assert.rejects(invoke("review"), /not a Tuki backup/);
   });
 
   test("only a successful launch consumes the reviewed profile and neither inherits signing or phone settings", async (t) => {

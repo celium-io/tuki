@@ -4,7 +4,7 @@ use super::{
     HashMap, Result, Thread, Value, agent_tools, json, now, predictions, preferences, schedules,
     string, uuid, worktrees,
 };
-use crate::snapshot::{Backup, Conversation};
+use crate::snapshot::{Backup, Conversation, Family};
 use crate::storage::{Operation, Storage};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -386,6 +386,139 @@ fn history(mut raw: Value, id: &str, previous: i64) -> Result<Value> {
     Ok(serde_json::to_value(entry)?)
 }
 
+impl Conversation {
+    pub(crate) fn capture(db: &mut impl Storage, mut thread: Value) -> Result<Self> {
+        let id = string(&thread["id"])?;
+        fold_account(&mut thread, "provider");
+        let mut entries: Vec<Value> =
+            serde_json::from_value(db.execute(Operation::Entries { id: id.clone() })?)?;
+        for entry in &mut entries {
+            if entry["type"] == "handoff" {
+                fold_account(entry, "from");
+                fold_account(entry, "to");
+            }
+        }
+        let profile = db.execute(Operation::BackupProfile {
+            thread_id: id.clone(),
+        })?;
+        let outbox = db.execute(Operation::Outbox { id })?;
+        Ok(Self {
+            thread,
+            entries,
+            outbox,
+            profile: serde_json::from_value(profile)?,
+        })
+    }
+
+    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
+        encode(self)
+    }
+
+    // Validation compares canonical bytes. A snooze may expire between export,
+    // review and restore, so wake it only in the staged copy.
+    pub(crate) fn wake_if_due(&mut self) {
+        if self.thread["organization"]["until"]
+            .as_u64()
+            .is_some_and(|at| at <= now())
+            && let Some(fields) = self.thread.as_object_mut()
+        {
+            fields.remove("organization");
+            fields.remove("organizedWith");
+        }
+    }
+
+    pub(crate) fn validate(&mut self, parents: &mut Family) -> Result<()> {
+        // Reuse startup recovery, including expiry of delegated prompts. Never carry
+        // pending delivery tickets into a new provider session.
+        let thread = Thread::new(
+            self.thread.take(),
+            std::mem::take(&mut self.entries),
+            self.outbox.take(),
+        )?;
+        let mut summary: Summary = serde_json::from_value(json!(thread.meta))?;
+        uuid::Uuid::parse_str(&summary.id)?;
+        if let Some(tuki_protocol::ThreadOrganization::Snoozed { until }) = summary.organization
+            && until > super::history::MAX_WAKE_TIME
+        {
+            return Err("Invalid thread wake time".into());
+        }
+        for link in [&summary.organized_with, &summary.archived_with] {
+            if link.is_some() && link != &summary.parent_id {
+                return Err("Invalid organization parent".into());
+            }
+        }
+        if let Some(proposal) = &summary.worktree_proposal {
+            worktrees::check_proposal(proposal)?;
+        }
+        if !provider(&summary.provider)
+            || parents
+                .insert(
+                    summary.id.clone(),
+                    (
+                        summary.parent_id.clone(),
+                        summary.workspace.clone(),
+                        summary.side_chat,
+                    ),
+                )
+                .is_some()
+        {
+            return Err("Duplicate or unregistered thread".into());
+        }
+        if summary.schedule_status.as_deref() == Some("running") {
+            summary.schedule_status = Some("interrupted".into());
+        }
+        let mut previous = -1;
+        for entry in thread.entries {
+            let row = history(serde_json::to_value(&entry)?, &summary.id, previous)?;
+            previous = entry.position;
+            self.entries.push(row);
+        }
+        profile::validate(&mut self.profile, &self.entries)?;
+        let mut outbox = thread.outbox;
+        unique(outbox.queue.iter().map(|p| p.id.as_str()))?;
+        unique(outbox.images.iter().map(|p| p.id.as_str()))?;
+        unique(outbox.stash.iter().map(|p| p.id.as_str()))?;
+        Thread::check_attachments(&outbox.images, &[])?;
+        unique(summary.draft_files.iter().map(|file| file.id.as_str()))?;
+        if summary
+            .draft_files
+            .iter()
+            .any(|file| !outbox.images.iter().any(|image| image.id == file.id))
+        {
+            return Err("Unknown draft attachment".into());
+        }
+        check_positions(
+            &mut summary.draft,
+            summary.draft_files.iter_mut().map(|file| &mut file.at),
+        )?;
+        for queued in &mut outbox.queue {
+            if queued
+                .queued_at
+                .is_some_and(|at| at > super::history::MAX_WAKE_TIME)
+            {
+                return Err("Invalid queue timestamp".into());
+            }
+            Thread::check_attachments(&[], &queued.prompt.images)?;
+            portable_prompt(&mut queued.prompt)?;
+        }
+        outbox
+            .images
+            .iter()
+            .try_for_each(|a| check_image(&a.image))?;
+        self.outbox = serde_json::to_value(outbox)?;
+        self.outbox["id"] = json!(summary.id);
+        self.thread = serde_json::to_value(summary)?;
+
+        Ok(())
+    }
+}
+
+fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
+    let mut data = serde_json::to_value(value)?;
+    agent_tools::secrets::redact(&mut data);
+    Ok(serde_json::to_vec(&data)?)
+}
+
 impl Backup {
     fn validate_folders(&self) -> Result<()> {
         use ProjectFolderKind::*;
@@ -419,27 +552,22 @@ impl Backup {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut data = serde_json::to_value(self)?;
-        agent_tools::secrets::redact(&mut data);
-        Ok(serde_json::to_vec(&data)?)
+        encode(self)
     }
 
+    #[cfg(test)]
     pub fn capture(db: &mut impl Storage) -> Result<Self> {
-        let mut conversations = Vec::new();
+        let mut backup = Self::metadata(db)?;
         for thread in serde_json::from_value::<Vec<Value>>(db.execute(Operation::Threads)?)? {
-            let id = string(&thread["id"])?;
-            let entries = db.execute(Operation::Entries { id: id.clone() })?;
-            let profile = db.execute(Operation::BackupProfile {
-                thread_id: id.clone(),
-            })?;
-            let outbox = db.execute(Operation::Outbox { id })?;
-            conversations.push(Conversation {
-                thread,
-                entries: serde_json::from_value(entries)?,
-                outbox,
-                profile: serde_json::from_value(profile)?,
-            });
+            backup
+                .conversations
+                .push(Conversation::capture(db, thread)?);
         }
+        backup.validate()?;
+        Ok(backup)
+    }
+
+    pub(crate) fn metadata(db: &mut impl Storage) -> Result<Self> {
         let mut schedules: Vec<ScheduledTask> =
             serde_json::from_value(db.execute(Operation::Schedules)?)?;
         for task in &mut schedules {
@@ -459,41 +587,41 @@ impl Backup {
                 *provider = json!(agent_of(provider.as_str().unwrap_or_default()));
             }
         }
-        for conversation in &mut conversations {
-            fold_account(&mut conversation.thread, "provider");
-            for entry in &mut conversation.entries {
-                if entry["type"] == "handoff" {
-                    fold_account(entry, "from");
-                    fold_account(entry, "to");
-                }
-            }
-        }
         let mut usage: Vec<Value> =
             serde_json::from_value(db.execute(Operation::Usage { start: 0 })?)?;
         for row in &mut usage {
             fold_account(row, "provider");
         }
-        let mut backup = Self {
+        Ok(Self {
             created: now(),
             projects: serde_json::from_value(db.execute(Operation::Projects)?)?,
             folders: serde_json::from_value(db.execute(Operation::ProjectFolders)?)?,
             preferences: prefs,
-            conversations,
+            conversations: Vec::new(),
             schedules,
             usage,
-        };
-        backup.validate()?;
-        Ok(backup)
+        })
     }
 
     pub fn validate(&mut self) -> Result<()> {
+        let mut parents = Family::default();
+        for c in &mut self.conversations {
+            c.validate(&mut parents)?;
+        }
+        self.finish(&parents)
+    }
+
+    pub(crate) fn finish(&mut self, parents: &Family) -> Result<()> {
         unique(self.projects.iter().map(String::as_str))?;
         if !self.folders.is_empty() {
             self.validate_folders()?;
         }
         if self.projects.is_empty()
             || !self.projects.iter().all(|p| local_project(p))
-            || self.conversations.is_empty()
+            || parents.is_empty()
+            || parents
+                .values()
+                .any(|(_, workspace, _)| !self.projects.contains(workspace))
             || self.schedules.len() > 200
             || self.created > 253402300800000
         {
@@ -542,95 +670,6 @@ impl Backup {
             return Err("Invalid settings".into());
         }
         self.preferences = serde_json::to_value(settings)?;
-        let mut parents = HashMap::new();
-        for c in &mut self.conversations {
-            // Reuse startup recovery, including expiry of delegated prompts. Never carry
-            // pending delivery tickets into a new provider session.
-            let thread = Thread::new(
-                c.thread.take(),
-                std::mem::take(&mut c.entries),
-                c.outbox.take(),
-            )?;
-            let mut summary: Summary = serde_json::from_value(json!(thread.meta))?;
-            uuid::Uuid::parse_str(&summary.id)?;
-            if let Some(tuki_protocol::ThreadOrganization::Snoozed { until }) = summary.organization
-            {
-                if until > super::history::MAX_WAKE_TIME {
-                    return Err("Invalid thread wake time".into());
-                }
-                if until <= now() {
-                    summary.organization = None;
-                    summary.organized_with = None;
-                }
-            }
-            for link in [&summary.organized_with, &summary.archived_with] {
-                if link.is_some() && link != &summary.parent_id {
-                    return Err("Invalid organization parent".into());
-                }
-            }
-            if let Some(proposal) = &summary.worktree_proposal {
-                worktrees::check_proposal(proposal)?;
-            }
-            if !self.projects.contains(&summary.workspace)
-                || !provider(&summary.provider)
-                || parents
-                    .insert(
-                        summary.id.clone(),
-                        (
-                            summary.parent_id.clone(),
-                            summary.workspace.clone(),
-                            summary.side_chat,
-                        ),
-                    )
-                    .is_some()
-            {
-                return Err("Duplicate or unregistered thread".into());
-            }
-            if summary.schedule_status.as_deref() == Some("running") {
-                summary.schedule_status = Some("interrupted".into());
-            }
-            let mut previous = -1;
-            for entry in thread.entries {
-                let row = history(serde_json::to_value(&entry)?, &summary.id, previous)?;
-                previous = entry.position;
-                c.entries.push(row);
-            }
-            profile::validate(&mut c.profile, &c.entries)?;
-            let mut outbox = thread.outbox;
-            unique(outbox.queue.iter().map(|p| p.id.as_str()))?;
-            unique(outbox.images.iter().map(|p| p.id.as_str()))?;
-            unique(outbox.stash.iter().map(|p| p.id.as_str()))?;
-            Thread::check_attachments(&outbox.images, &[])?;
-            unique(summary.draft_files.iter().map(|file| file.id.as_str()))?;
-            if summary
-                .draft_files
-                .iter()
-                .any(|file| !outbox.images.iter().any(|image| image.id == file.id))
-            {
-                return Err("Unknown draft attachment".into());
-            }
-            check_positions(
-                &mut summary.draft,
-                summary.draft_files.iter_mut().map(|file| &mut file.at),
-            )?;
-            for queued in &mut outbox.queue {
-                if queued
-                    .queued_at
-                    .is_some_and(|at| at > super::history::MAX_WAKE_TIME)
-                {
-                    return Err("Invalid queue timestamp".into());
-                }
-                Thread::check_attachments(&[], &queued.prompt.images)?;
-                portable_prompt(&mut queued.prompt)?;
-            }
-            outbox
-                .images
-                .iter()
-                .try_for_each(|a| check_image(&a.image))?;
-            c.outbox = serde_json::to_value(outbox)?;
-            c.outbox["id"] = json!(summary.id);
-            c.thread = serde_json::to_value(summary)?;
-        }
         let mut checked = HashSet::new();
         for id in parents.keys() {
             let mut seen = HashSet::new();
@@ -860,11 +899,7 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         } else {
             candidate.validate()?;
             let state = &candidate.conversations[0].thread["organization"];
-            if until == future {
-                assert_eq!(state["until"], future)
-            } else {
-                assert!(state.is_null())
-            }
+            assert_eq!(state["until"], until);
         }
     }
     let mut restored: Backup = serde_json::from_slice(&portable)?;

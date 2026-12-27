@@ -456,11 +456,21 @@ export const chatActions = perHost((host: Host) => {
   const dismissPrompt = (threadId: string, ticket: string) =>
     action(threadId, { type: "dismissPrompt", ticket });
   const resumeQueue = (threadId: string) => action(threadId, { type: "resumeQueue" });
-  const connect = (threadId: string) =>
-    requestAction(threadId, { type: "connect" }).catch((error) => {
+  async function connect(threadId: string) {
+    // Preparing a session also writes the thread. Let the first edit report
+    // its own failure, and skip speculative startup for a superseded edit.
+    try {
+      await host.platform.remote.syncDraft(threadId);
+    } catch {
+      return;
+    }
+    const { chats, disconnected } = host.chats.getState();
+    if (disconnected || !chats[threadId]) return;
+    await requestAction(threadId, { type: "connect" }).catch((error) => {
       // Typing starts the agent. Its viewer may leave before the request arrives.
       if (host.chats.getState().chats[threadId]) report(error);
     });
+  }
   function manageProviders(
     thread: Thread,
     operation: "list" | "set" | "disable",

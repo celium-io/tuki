@@ -745,6 +745,30 @@ pub struct RunningServer {
     pub protocol_version: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum StartupFailure {
+    NewerProfile,
+    DamagedDatabase,
+    WrongDatabase,
+    UnreadableConversation,
+    PermissionDenied,
+    Busy,
+    DiskFull,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum PhoneFailure {
+    InvalidOrigin,
+    InvalidPort,
+    PortBusy,
+    Unavailable,
+}
+
 /// One JSON line the server prints on stdout so the process that launched it
 /// (such as the desktop app) can find it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -755,10 +779,23 @@ pub struct RunningServer {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum LaunchEvent {
+    /// Desktop only. Report completed work, never a timer heartbeat.
+    Restoring {
+        completed: u32,
+        total: u32,
+    },
+    StartupFailed {
+        reason: StartupFailure,
+    },
+    PhoneUnavailable {
+        reason: PhoneFailure,
+    },
     /// No usable project was found. Pick a trusted directory before launching again.
     ChooseProject,
     /// The server is accepting connections on this loopback port.
-    Listening { port: u16 },
+    Listening {
+        port: u16,
+    },
     /// A profile owner started or an existing owner accepted an attachment.
     Standalone {
         port: u16,
@@ -1060,6 +1097,29 @@ mod tests {
             serde_json::to_value(LaunchEvent::ChooseProject).expect("event should serialize"),
             json!({ "event": "chooseProject" })
         );
+        for (event, expected) in [
+            (
+                LaunchEvent::Restoring {
+                    completed: 3,
+                    total: 7,
+                },
+                json!({"event":"restoring","completed":3,"total":7}),
+            ),
+            (
+                LaunchEvent::StartupFailed {
+                    reason: StartupFailure::UnreadableConversation,
+                },
+                json!({"event":"startupFailed","reason":"unreadableConversation"}),
+            ),
+            (
+                LaunchEvent::PhoneUnavailable {
+                    reason: PhoneFailure::InvalidOrigin,
+                },
+                json!({"event":"phoneUnavailable","reason":"invalidOrigin"}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(event).unwrap(), expected);
+        }
         let event = LaunchEvent::Listening { port: 4321 };
         assert_eq!(
             serde_json::to_value(event).expect("event should serialize"),

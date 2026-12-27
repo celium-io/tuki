@@ -280,7 +280,9 @@ fn files(root: &Path, path: &str) -> Result<Vec<FileEntry>> {
     Ok(entries)
 }
 async fn checked_root(hub: &Hub, viewer: &mut Viewer, project: &str) -> Result<PathBuf> {
-    let root = tokio::fs::canonicalize(project).await?;
+    let root = tokio::fs::canonicalize(project)
+        .await
+        .map_err(|_| crate::project::UNAVAILABLE)?;
     let workspace = viewer.role.phone().is_some_and(phones::Grant::workspace);
     if workspace {
         check_workspace(hub, &viewer.selected, project, &root).await?;

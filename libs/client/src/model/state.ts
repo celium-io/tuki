@@ -73,6 +73,8 @@ export interface Conversation {
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  hostWarning?: string;
+  expiredDrafts?: { id: string; title: string; draft: string }[];
   openWorkflow?: import("./attention").WorkflowGate;
   workflows: import("@tuki/protocol").Workflow[];
   schedules: import("@tuki/protocol").ScheduledTask[];
@@ -82,6 +84,7 @@ export interface State {
   taskGraphRevision?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   automatedWorktrees?: string[];
+  unavailableFolders?: ReadonlySet<string>;
   threads: Record<string, Thread>;
   hiddenThreadIds?: ReadonlySet<string>;
   chats: Record<string, Conversation>;

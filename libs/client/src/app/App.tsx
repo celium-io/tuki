@@ -125,9 +125,35 @@ export function App() {
   );
 }
 
+function Workspace(props: React.ComponentProps<typeof ConnectedWorkspace>) {
+  const drafts = useChats((s) => s.expiredDrafts);
+  const selected = useChats((s) => s.selected);
+  if (!drafts) return <ConnectedWorkspace {...props} />;
+  return (
+    <main className="expired-viewer">
+      <h1>This link has expired</h1>
+      <p role="alert">
+        Copy any unsent text below, then open a fresh link from the computer running Tuki. Changes
+        in this tab can no longer be saved.
+      </p>
+      {drafts.map((t) => (
+        <label key={t.id}>
+          {t.title}
+          <textarea
+            aria-label={t.id === selected ? "Message" : t.title}
+            readOnly
+            value={t.draft}
+            rows={4}
+          />
+        </label>
+      ))}
+    </main>
+  );
+}
+
 type ShellPanel = { workspace: string; action?: ActionTab; close: () => void };
 
-function Workspace({
+function ConnectedWorkspace({
   terminalHost,
   showTerminal,
 }: {
@@ -157,6 +183,12 @@ function Workspace({
   const { manageHost, terminal: canOpenTerminal } = host.platform.capabilities;
   const selected = useChats((s) => s.selected);
   const error = useChats((s) => s.error);
+  const warning = useChats((s) => s.hostWarning);
+  const [backupError, setBackupError] = useState<string>();
+  useEffect(() => {
+    setBackupError(undefined);
+    return host.platform.backups?.onDailyError?.(setBackupError);
+  }, [host]);
   const disconnected = useChats((s) => s.disconnected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
@@ -452,11 +484,33 @@ function Workspace({
     ? agents.filter((a) => a.id !== thread.provider)
     : [];
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
-  const errorStrip = error && (
-    <div className="error-strip" role="alert">
-      {error}
-      <IconButton title="Dismiss" icon={X} run={dismissError} />
-    </div>
+  const errorStrip = (
+    <>
+      {warning && (
+        <div className="error-strip" role="alert">
+          {warning}
+        </div>
+      )}
+      {backupError && (
+        <div className="error-strip" role="alert">
+          {backupError}
+          <button className="soft-btn" onClick={() => setPage("settings")}>
+            Settings
+          </button>
+          <IconButton
+            title="Dismiss backup warning"
+            icon={X}
+            run={() => setBackupError(undefined)}
+          />
+        </div>
+      )}
+      {error && (
+        <div className="error-strip" role="alert">
+          {error}
+          <IconButton title="Dismiss" icon={X} run={dismissError} />
+        </div>
+      )}
+    </>
   );
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
   return (

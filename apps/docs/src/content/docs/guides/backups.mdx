@@ -13,13 +13,15 @@ On desktop, open **Settings → Backup and restore**.
 **Backups are unencrypted.** Keep them private and outside your project. Back up project files separately.
 
 1. Wait for drafts to sync across windows.
-2. Choose **Export backup** and save a new `.tuki` file on a local drive.
+2. Choose **Export backup** and save a `.tuki` file on a local drive. To replace an existing file, check the path and choose **Replace** in Tuki. Tuki verifies the new copy and checks that the original hasn't changed before replacing it.
 3. Check for **Backup saved**. Keep a copy on another device in case the drive fails.
 
 <details>
 <summary>What’s included?</summary>
 
 Tuki saves history, [activity timing](/guides/activity), usage, drafts, stashed and queued messages, attachments, project names, folder paths and grouping, settings, pinned phrases, your Home arrangement and schedules.
+
+Snoozed threads stay snoozed until their original wake time. If that time has passed, they wake when you restore the backup.
 
 Backups include recorded timing even when **Thread profiler** is off. After restoring a backup, turn on **Settings → Lab → Thread profiler** to see it. Earlier backups restore without timing. Use a version of Tuki with the timeline to open new backups.
 
@@ -43,7 +45,7 @@ Backups exclude phone pairings and notification registrations. **Open restored p
 
 Local [project actions](/guides/project-actions), tracked groups and worktree removal rights stay behind. Review shared commands again after restoring.
 
-Files can be up to 256 MiB. Use a drive that supports hard links, such as NTFS.
+Large backups use a newer format. Update Tuki before opening one on another computer. Older backups still open. Each thread and the separate workspace record, including settings and usage, can hold up to 512 MiB. Use a drive that supports hard links, such as NTFS.
 
 </details>
 
@@ -78,3 +80,5 @@ The restored profile starts with all [Lab features](/guides/settings#try-experim
 ## Keep daily local copies
 
 Turn on **Daily local backup**. While desktop runs, Tuki saves one copy per UTC day in the profile's `backups` folder. Remove old copies manually.
+
+If a daily backup fails, a warning appears in the workspace. Open **Settings** to check the reason and retry. Tuki never replaces a daily copy automatically. If today's file is damaged, move it somewhere safe before retrying.

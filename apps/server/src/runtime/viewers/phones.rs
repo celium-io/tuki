@@ -11,8 +11,8 @@ use axum::{body::Bytes, extract::DefaultBodyLimit, http::header};
 use std::net::Ipv4Addr;
 use tokio::net::TcpListener;
 use tuki_protocol::{
-    GitAction, PhoneAction, PhonePairing, PreferencePatch, TerminalCommand, ThreadAction,
-    ViewerSelection, WorkspaceCommand as Cmd, WorkspaceQuery,
+    GitAction, PhoneAction, PhoneFailure, PhonePairing, PreferencePatch, TerminalCommand,
+    ThreadAction, ViewerSelection, WorkspaceCommand as Cmd, WorkspaceQuery,
 };
 
 mod devices;
@@ -45,7 +45,9 @@ pub(in crate::runtime) fn valid_origin(origin: &str) -> bool {
 }
 
 impl PhoneEndpoint {
-    pub async fn configured(profile: Option<&std::path::Path>) -> Result<Option<Self>> {
+    pub async fn configured(
+        profile: Option<&std::path::Path>,
+    ) -> std::result::Result<Option<Self>, PhoneFailure> {
         let origin = std::env::var_os("TUKI_REMOTE_ORIGIN");
         let port = std::env::var_os("TUKI_REMOTE_PORT");
         if origin.is_none() && port.is_none() {
@@ -54,18 +56,23 @@ impl PhoneEndpoint {
         let origin = origin
             .and_then(|o| o.into_string().ok())
             .filter(|o| valid_origin(o))
-            .ok_or("Set TUKI_REMOTE_ORIGIN to an exact HTTPS origin without a trailing slash.")?;
+            .ok_or(PhoneFailure::InvalidOrigin)?;
         let port = port
             .and_then(|p| match p.to_str()? {
                 "auto" => Some(0),
                 value => value.parse::<u16>().ok().filter(|p| *p != 0),
             })
-            .ok_or("Set TUKI_REMOTE_PORT to a dedicated loopback port.")?;
+            .ok_or(PhoneFailure::InvalidPort)?;
         let path = profile
-            .ok_or("Phone access requires a Tuki profile.")?
+            .ok_or(PhoneFailure::Unavailable)?
             .join("phones.sqlite3");
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
-        let registry = Registry::open(origin, &path)?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::AddrInUse => PhoneFailure::PortBusy,
+                _ => PhoneFailure::Unavailable,
+            })?;
+        let registry = Registry::open(origin, &path).map_err(|_| PhoneFailure::Unavailable)?;
         Ok(Some(Self { listener, registry }))
     }
 

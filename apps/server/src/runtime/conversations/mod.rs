@@ -115,7 +115,7 @@ pub(super) struct ConversationState {
     #[serde(rename = "modelError", skip_serializing_if = "Option::is_none")]
     pub(super) model_error: Option<&'static str>,
     #[serde(skip)]
-    dispatch_after_save: bool,
+    pub(super) dispatch_after_save: bool,
     // The current connection has reported its settings, even an empty list.
     #[serde(skip)]
     pub configured: bool,
@@ -867,6 +867,18 @@ impl Thread {
         self.pending_folder = None;
         self.composer = None;
         self.saved_outbox = Some(self.outbox_revision);
+        self.publish_dirty_entries();
+        self.dirty.clear();
+        if warn {
+            self.notice("Could not save activity timing. Tuki will retry on the next save.");
+        }
+        Ok(())
+    }
+    pub(super) fn report_failed_save(&mut self) {
+        self.notice("Tuki could not save this turn and stopped the agent. Keep Tuki open, check disk space and folder permissions, then edit the draft to save again. Check what ran before retrying.");
+        self.publish_dirty_entries();
+    }
+    fn publish_dirty_entries(&mut self) {
         if !self.dirty.is_empty() {
             self.transcript_revision += 1;
         }
@@ -875,11 +887,6 @@ impl Thread {
                 e.revision = self.transcript_revision;
             }
         }
-        self.dirty.clear();
-        if warn {
-            self.notice("Could not save activity timing. Tuki will retry on the next save.");
-        }
-        Ok(())
     }
     pub fn send(&self, value: ClientMessage) -> Result<()> {
         self.enqueue(Input::Control(value))

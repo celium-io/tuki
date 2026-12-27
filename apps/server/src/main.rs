@@ -43,7 +43,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
-use tuki_protocol::{BrowserHost, LaunchEvent, PROTOCOL_VERSION};
+use tuki_protocol::{BrowserHost, LaunchEvent, PROTOCOL_VERSION, PhoneFailure, StartupFailure};
 use tuki_server::browser::Browser;
 use tuki_server::{
     AppState, ProxyChains, routes, runtime,
@@ -57,6 +57,56 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         // Offline maintenance must never start a listener, load proxies or launch an adapter.
         return tuki_server::backups::run(&args[1..]);
     }
+    let desktop = args.first().is_some_and(|arg| arg == "--desktop-launch");
+    let result = run(&args[usize::from(desktop)..], desktop).await;
+    if desktop && let Err(error) = &result {
+        // Errors can contain user text from malformed rows. Only send the category.
+        announce(&LaunchEvent::StartupFailed {
+            reason: startup_failure(error.as_ref()),
+        })?;
+        return Err("Could not start the desktop server.".into());
+    }
+    result
+}
+
+fn startup_failure(error: &(dyn Error + 'static)) -> StartupFailure {
+    use rusqlite::ErrorCode as Code;
+    use std::io::ErrorKind;
+    use tuki_server::storage::sqlite::ProfileError;
+    if let Some(error) = error.downcast_ref::<ProfileError>() {
+        return match error {
+            ProfileError::Empty => StartupFailure::DamagedDatabase,
+            ProfileError::Unrecognized => StartupFailure::WrongDatabase,
+            ProfileError::Newer => StartupFailure::NewerProfile,
+            ProfileError::InvalidRecord => StartupFailure::UnreadableConversation,
+        };
+    }
+    if let Some(error) = error.downcast_ref::<rusqlite::Error>() {
+        return match error.sqlite_error_code() {
+            Some(Code::DatabaseCorrupt) => StartupFailure::DamagedDatabase,
+            Some(Code::NotADatabase) => StartupFailure::WrongDatabase,
+            Some(Code::ReadOnly | Code::PermissionDenied | Code::CannotOpen) => {
+                StartupFailure::PermissionDenied
+            }
+            Some(Code::DatabaseBusy | Code::DatabaseLocked) => StartupFailure::Busy,
+            Some(Code::DiskFull) => StartupFailure::DiskFull,
+            _ => StartupFailure::Unknown,
+        };
+    }
+    if let Some(error) = error.downcast_ref::<std::io::Error>() {
+        return match error.kind() {
+            ErrorKind::PermissionDenied => StartupFailure::PermissionDenied,
+            ErrorKind::StorageFull => StartupFailure::DiskFull,
+            _ => StartupFailure::Unknown,
+        };
+    }
+    if error.is::<serde_json::Error>() {
+        return StartupFailure::UnreadableConversation;
+    }
+    StartupFailure::Unknown
+}
+
+async fn run(args: &[String], desktop: bool) -> Result<(), Box<dyn Error + Send + Sync>> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_writer(std::io::stderr)
@@ -64,7 +114,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
     let (flags, agent_command) = match args.iter().position(|arg| arg == "--") {
         Some(split) => (&args[..split], args[split + 1..].to_vec()),
-        None => (&args[..], Vec::new()),
+        None => (args, Vec::new()),
     };
     if flags.iter().any(|arg| {
         !matches!(
@@ -201,11 +251,31 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         };
         (dir, runtime::Startup::Source)
     };
-    let remote = if maintenance {
-        None
-    } else {
-        runtime::PhoneEndpoint::configured(data).await?
-    };
+    let remote =
+        if maintenance {
+            None
+        } else {
+            match runtime::PhoneEndpoint::configured(data).await {
+                Ok(endpoint) => endpoint,
+                Err(reason) if desktop => {
+                    announce(&LaunchEvent::PhoneUnavailable { reason })?;
+                    None
+                }
+                Err(reason) => return Err(match reason {
+                    PhoneFailure::InvalidOrigin => {
+                        "Set TUKI_REMOTE_ORIGIN to an exact HTTPS origin without a trailing slash."
+                    }
+                    PhoneFailure::InvalidPort => {
+                        "Set TUKI_REMOTE_PORT to a dedicated loopback port."
+                    }
+                    PhoneFailure::PortBusy => "The phone port is in use.",
+                    PhoneFailure::Unavailable => {
+                        "Cannot start phone access. Check the saved devices and port."
+                    }
+                }
+                .into()),
+            }
+        };
     tracing::info!(%addr, "listening");
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -241,6 +311,14 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             public.clone(),
             (!maintenance).then_some(startup),
             remote,
+            |completed, total| {
+                if desktop {
+                    let _ = announce(&LaunchEvent::Restoring {
+                        completed: completed as u32,
+                        total: total as u32,
+                    });
+                }
+            },
         )
         .await?;
         app = app.merge(clients.local);

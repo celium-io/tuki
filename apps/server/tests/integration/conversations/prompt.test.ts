@@ -645,8 +645,13 @@ test("failed receipt storage rolls back the binding and retains the recovery key
   const [original] = w.requests();
   assert.ok(original.idempotencyKey);
   assert.ok(
-    w.entries().some((e) => e.type === "notice" && e.text.includes("test receipt write failed")),
+    w
+      .entries()
+      .some(
+        (e) => e.type === "notice" && e.text.includes("could not save the agent’s confirmation"),
+      ),
   );
+  assert.doesNotMatch(JSON.stringify(w.entries()), /test receipt write failed/);
   const { turns } = await w.profile();
   assert.equal(turns.length, 1);
   assert.ok(turns[0]!.flags.includes("interrupted"));
@@ -674,8 +679,11 @@ test("a rejected prompt stays rejected when the first rejection write fails", as
   const failed = await w.wait((c) => c.status === "idle" && w.users().length === 1);
   assert.ok(!failed.uncertainPrompt);
   assert.ok(
-    w.entries().some((e) => e.type === "notice" && e.text.includes("test rejection write failed")),
+    w
+      .entries()
+      .some((e) => e.type === "notice" && e.text.includes("The agent rejected the message")),
   );
+  assert.doesNotMatch(JSON.stringify(w.entries()), /test rejection write failed/);
   await w.open();
   await w.request({ type: "connect" });
   const connected = await w.wait((c) => c.status === "ready");
@@ -693,9 +701,8 @@ test("a failed key write cannot transmit or offer a retry for an unsent prompt",
   await w.submit("write first");
   const failed = await w.wait((c) => c.status === "idle" && w.users().length === 1);
   assert.ok(!failed.uncertainPrompt);
-  assert.ok(
-    w.entries().some((e) => e.type === "notice" && e.text.includes("test key write failed")),
-  );
+  assert.ok(w.entries().some((e) => e.type === "notice" && e.text.includes("Tuki did not send")));
+  assert.doesNotMatch(JSON.stringify(w.entries()), /test key write failed/);
   assert.deepEqual(w.requests(), []);
   assert.deepEqual((await w.profile()).turns, []);
   w.sql("DROP TRIGGER fail_send");
