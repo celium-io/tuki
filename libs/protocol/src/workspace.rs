@@ -415,6 +415,10 @@ pub enum WorkspaceCommand {
         thread_id: String,
         action: BoardAction,
     },
+    RemoteChoices {
+        thread_id: String,
+        host: String,
+    },
     RunRemote {
         thread_id: String,
         run: RemoteRun,
@@ -961,6 +965,7 @@ pub struct WorktreeInfo {
 pub struct ThreadImpact {
     pub tasks: usize,
     pub unfinished: usize,
+    pub remote_tasks: usize,
     pub subthreads: usize,
     pub checkout: Option<RetainedCheckout>,
 }

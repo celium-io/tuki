@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
+  existsSync,
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
@@ -75,6 +77,30 @@ test("the RPC profile uses the real temporary directory even through an alias", 
   symlinkSync(target, alias, "junction");
   using profile = createRpcProfile(alias);
   assert.equal(dirname(profile.path), realpathSync.native(target));
+});
+
+test("RPC cleanup removes a profile briefly held open on Windows", async (t) => {
+  const profile = createRpcProfile(fixture(t));
+  // Windows keeps the working directory locked until this process exits.
+  const holder = spawn(
+    process.execPath,
+    ["-e", "process.stdout.write('ready'); setTimeout(() => {}, 300)"],
+    {
+      cwd: profile.path,
+      windowsHide: true,
+    },
+  );
+  const closed = once(holder, "close");
+  try {
+    await once(holder.stdout, "data", { signal: AbortSignal.timeout(5000) });
+    profile.remove();
+    assert.equal(existsSync(profile.path), false);
+    mkdirSync(profile.path);
+    profile[Symbol.dispose]();
+    assert.ok(existsSync(profile.path), "A second cleanup must leave a replacement alone");
+  } finally {
+    await closed;
+  }
 });
 
 function createRepository(root: string) {

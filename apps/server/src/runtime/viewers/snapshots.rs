@@ -230,6 +230,12 @@ impl Hub {
         view.preferences = changed(&mut prev.preferences, preferences);
         let mut updates = std::collections::BTreeMap::new();
         let mut task_signal = DefaultHasher::new();
+        if !phone {
+            // Remote work affects deletion even though it has no local board card.
+            for task in d.remote_tasks.iter().filter_map(std::sync::Weak::upgrade) {
+                ("remote", &task.owner).hash(&mut task_signal);
+            }
+        }
         for (id, thread) in &d.threads {
             if thread.composer.is_some() && id != &v.selected {
                 continue;
