@@ -116,7 +116,9 @@ Before you confirm, check for unfinished tasks, open pull requests, uncommitted 
 
 <GuideShot src="/images/settle-review.png" width={940} height={776} alt="Review before settling shows a task, an open pull request and local changes above Keep active and Settle anyway." />
 
-Tuki checks linked pull requests and looks for open requests from the current branch on its GitHub origin. It compares local Git history against the pull request base or the locally recorded default branch, falling back to main or master. Remote references can be out of date. Tuki doesn’t fetch changes. Paired workspaces show a warning without exposing task, repository or pull request details. If a check is unavailable, review the unknown result before deciding. If the evidence changes while you decide, choose **Check again**.
+Tuki checks linked pull requests and looks for open requests from the current branch on its GitHub origin. It compares local Git history against the pull request base or the locally recorded default branch, falling back to main or master. Remote references can be out of date. Tuki doesn’t fetch changes.
+
+If Git is set to skip checking some tracked files, Tuki can show **Local changes unknown** even when Git reports a clean checkout. Review those files before deciding. Paired workspaces show a warning without exposing task, repository or pull request details. If the evidence changes while you decide, choose **Check again**.
 
 Finished subthreads follow their parent when you settle, snooze or archive it. Drafts, running work and threads waiting for you stay where they are. An interrupted subthread stays available so you can [resume it](#resume-interrupted-work). Reopen, wake or restore the parent to bring back the subthreads it moved. A subthread you moved separately keeps your choice. If you snoozed it separately, it wakes on time even if you archive its parent.
 

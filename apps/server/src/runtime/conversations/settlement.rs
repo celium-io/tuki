@@ -1,5 +1,8 @@
 //! Review exactly the family that organization would move. Never fetch or update a ref.
-use crate::runtime::{Data, Duration, Hub, Result, github, tracked, workspace::git};
+use crate::runtime::{
+    Data, Duration, Hub, Result, github, tracked,
+    workspace::{git, tracked_index},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
@@ -269,11 +272,18 @@ impl Review {
         )
         .await?;
         self.digest.update(status.as_bytes());
-        row.dirty = Some(
-            status
-                .split('\0')
-                .any(|line| !line.is_empty() && !line.starts_with("# ")),
-        );
+        let dirty = status
+            .split('\0')
+            .any(|line| !line.is_empty() && !line.starts_with("# "));
+        if dirty {
+            row.dirty = Some(true);
+        } else if let Some((_, files)) = tracked_index(path).await
+            && files
+                .split_terminator('\0')
+                .all(|entry| entry.starts_with("H "))
+        {
+            row.dirty = Some(false);
+        }
         let branch = status
             .split('\0')
             .find_map(|line| line.strip_prefix("# branch.head "))

@@ -140,6 +140,20 @@ test("settling checks the actual checkout and refuses stale or missing reviews",
   writeFileSync(join(path, "cache"), "ignored");
   const clean = await inspect();
   assert.equal(clean.needsReview, false);
+  for (const flag of ["assume-unchanged", "skip-worktree"]) {
+    git("-C", path, "update-index", "--" + flag, "tracked");
+    writeFileSync(join(path, "tracked"), "hidden edit");
+    assert.equal(git("-C", path, "status", "--porcelain"), "");
+    const hidden = await inspect();
+    assert.equal(hidden.repositories[0]?.dirty, null);
+    assert.equal(hidden.repositories[0]?.ahead, 0);
+    assert.equal(hidden.needsReview, true);
+    await assert.rejects(settle(clean.revision), /review/i);
+    assert.equal((await read()).organization, undefined);
+    assert.equal(readFileSync(join(path, "tracked"), "utf8"), "hidden edit");
+    git("-C", path, "update-index", "--no-" + flag, "tracked");
+    git("-C", path, "restore", "tracked");
+  }
   const marker = join(path, ".git");
   const metadata = readFileSync(marker);
   unlinkSync(marker);

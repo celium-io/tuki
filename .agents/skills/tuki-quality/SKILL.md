@@ -32,6 +32,8 @@ To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See
 
 After adding a project, identify its initial thread by workspace. A new viewer can open a more recent conversation in another folder. Pairing that thread with the first folder once triggered a stale worktree refusal. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), open the linked folder last, select the original project and read its checkout list before and after removing the linked project.
 
+Git can report a clean checkout while an index flag hides an edit. Check the whole index before reporting a clean result. In the [settlement test](../../../apps/server/tests/integration/projects/worktrees.test.ts), set `assume-unchanged` or `skip-worktree` after a clean review, edit the tracked file and verify that status is empty. The next review must report unknown local changes and reject the earlier confirmation.
+
 For steering, wait for a running update at the viewer before asserting that an unsupported adapter has no control. A prompt log alone can pass before negotiation finishes. Send idle and the steering reply together in both orders. Verify the adapter saw exactly one prompt and that only an injection confirmed before idle survives restart.
 
 When a scripted adapter shares a request log across restarts, wait for both `session/cancel` in the log and the viewer's ready state after Stop. An acknowledged Stop once left the previous test's cancellation in the next turn's request sequence. Check the exact sequence even when the adapter is slow to record cancellation.

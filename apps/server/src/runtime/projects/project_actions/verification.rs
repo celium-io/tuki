@@ -20,18 +20,10 @@ pub(super) struct Check {
 // file before exit, leaving a clean Git status at both ends. Never store paths.
 async fn stamp(path: &Path) -> Option<[u8; 32]> {
     use sha2::{Digest, Sha256};
-    let top = workspace::git(path, &["rev-parse", "--show-toplevel"])
-        .await
-        .ok()?;
-    let path = Path::new(top.trim_end_matches(['\r', '\n']));
-    let files = workspace::git(path, &["ls-files", "-z", "-v", "--cached"])
-        .await
-        .ok()?;
-    let root = path.to_owned();
+    let (root, files) = workspace::tracked_index(path).await?;
     tokio::task::spawn_blocking(move || {
         let mut hash = Sha256::new();
         for name in files.split_terminator('\0') {
-            // Lowercase flags and S can hide edits from status.
             let name = name.strip_prefix("H ")?;
             let meta = std::fs::symlink_metadata(root.join(name)).ok()?;
             hash.update(name.as_bytes());
