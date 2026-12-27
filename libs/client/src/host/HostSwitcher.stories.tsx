@@ -120,8 +120,13 @@ export const ActiveHost = meta.story({
     await expect(canvas.queryByRole("alert")).toBeNull();
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue("studio"));
     await expect(studio.chats.getState().selected).toBe("survey");
+    await expect(canvas.getByRole("button", { name: "Return to Desk" })).toBeVisible();
+    await expect(canvas.getByText("Original host")).toBeVisible();
     // End that viewer, then change the local selection during a new handshake.
     fresh.mock.calls[0]![2]();
+    await expect(
+      await canvas.findByText(/Access to/, { selector: ".host-ended" }),
+    ).toHaveTextContent("Access to Studio ended.");
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue(""));
     let release!: () => void;
     const ready = new Promise<void>((resolve) => {

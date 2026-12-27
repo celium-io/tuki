@@ -51,6 +51,7 @@ export function platform(
   host = localHost,
   link?: {
     target: HostTarget;
+    name: () => string;
     selected?: string;
     ended: () => void;
     signal: AbortSignal;
@@ -77,6 +78,8 @@ export function platform(
         child,
         {
           target: { ...target, pairing },
+          name: () =>
+            host.chats.getState().hosts?.linked.get(target.id)?.name ?? "the linked computer",
           selected,
           ended: end,
           signal: lifetime.signal,
@@ -456,9 +459,11 @@ export function platform(
             return;
           }
           report(
-            !native && !limited && retry >= 3
-              ? "Still reconnecting. If Tuki restarted, open a fresh link from the computer running Tuki."
-              : "Disconnected. Reconnecting to Tuki…",
+            link
+              ? "Disconnected. Reconnecting to " + link.name() + "…"
+              : !native && !limited && retry >= 3
+                ? "Still reconnecting. If Tuki restarted, open a fresh link from the computer running Tuki."
+                : "Disconnected. Reconnecting to Tuki…",
           );
           reconnect();
         }

@@ -2498,6 +2498,7 @@ test("a linked viewer checks the target before showing data and never inherits l
   assert.equal(peer.last.command?.action?.type, "respond");
   peer.close();
   await assert.rejects(lost, /Disconnected/);
+  assert.match(child.chats.getState().error ?? "", /Reconnecting to the linked computer/);
   t.mock.timers.tick(250);
   await tick();
   const retry = currentSocket();

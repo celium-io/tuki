@@ -1,3 +1,4 @@
+import { RelativeTime } from "../app/RelativeTime";
 import { memo } from "react";
 import { useStore } from "zustand";
 import { useHost, type Host } from "./host";
@@ -53,7 +54,13 @@ const HostProjects = memo(function HostProjects({
   const connected = host.status === "connected";
   const control = !hostId || !!host.control;
   const canOpen = control && connected && switcher;
-  const access = control ? "Control" : "View only";
+  const access = hostId
+    ? control
+      ? "Control"
+      : "View only"
+    : switcher?.home.platform.capabilities.manageHost
+      ? "This computer"
+      : "Original host";
   return (
     <section className="linked-projects" aria-label={host.name + " · " + access}>
       <div className="linked-heading">
@@ -97,7 +104,10 @@ const HostProjects = memo(function HostProjects({
                     {t.sideChat && "Side chat · "}
                     {t.title || "New thread"}
                   </bdi>
-                  {label && <small>{label}</small>}
+                  <small>
+                    {label && <span>{label}</span>}
+                    <RelativeTime timestamp={t.updated} />
+                  </small>
                 </button>
               ) : (
                 <div className="linked-thread" key={id}>
@@ -105,7 +115,10 @@ const HostProjects = memo(function HostProjects({
                     {t.sideChat && "Side chat · "}
                     {t.title || "New thread"}
                   </bdi>
-                  {label && <small>{label}</small>}
+                  <small>
+                    {label && <span>{label}</span>}
+                    <RelativeTime timestamp={t.updated} />
+                  </small>
                 </div>
               );
             })}
@@ -154,20 +167,28 @@ function HomeProjects({ home, name, search }: { home: Host; name: string; search
   return <HostProjects hostId="" host={host} search={search} />;
 }
 
-export function LinkedProjects({ search = "" }: { search?: string }) {
+export function LinkedProjects({
+  search = "",
+  before = false,
+}: {
+  search?: string;
+  before?: boolean;
+}) {
   const active = useHost();
   const switcher = useSwitcher();
   const hosts = useChats((state) => state.hosts) ?? switcher?.directory;
   if (!hosts?.linked.size) return null;
+  const rows = [...hosts.linked];
+  const current = rows.findIndex(([id]) => id === active.id);
+  if (before && current < 0) return null;
   return (
     <>
-      {active.id && switcher && (
+      {before && switcher && (
         <HomeProjects home={switcher.home} name={hosts.name || "This host"} search={search} />
       )}
       {Array.from(
-        hosts.linked,
+        before ? rows.slice(0, current) : rows.slice(current + 1),
         ([id, host]) =>
-          id !== active.id &&
           !switcher?.hidden.has(id) && (
             <HostProjects key={id} hostId={id} host={host} search={search} />
           ),
@@ -176,13 +197,26 @@ export function LinkedProjects({ search = "" }: { search?: string }) {
   );
 }
 
-export function LocalHostLabel() {
+export function LocalHostLabel({ search }: { search?: string }) {
   const active = useHost();
   const switcher = useSwitcher();
   const hosts = useChats((state) => state.hosts) ?? switcher?.directory;
   if (!hosts?.linked.size) return null;
   return (
     <>
+      {active.id && switcher && (
+        <div className="host-return">
+          <button className="soft-btn" onClick={() => switcher.open("")}>
+            Return to <bdi>{hosts.name || "this computer"}</bdi>
+          </button>
+          <small>
+            {switcher.home.platform.capabilities.manageHost &&
+              "Settings and automation stay on the original computer. "}
+            Home follows each computer’s settings.
+          </small>
+        </div>
+      )}
+      {active.id && <LinkedProjects before search={search} />}
       <div className="linked-heading">
         <Monitor aria-hidden="true" />
         <bdi>{hosts.linked.get(active.id)?.name ?? (hosts.name || "This host")}</bdi>
