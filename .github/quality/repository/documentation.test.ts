@@ -105,6 +105,22 @@ test("package READMEs and shared skills have real commands and links", async () 
   }
 });
 
+function linksToReleases(markdown: string) {
+  const links = [...markdown.matchAll(/\[GitHub Releases\]\(([^)\r\n]*)\)/g)];
+  return (
+    links.length > 0 &&
+    links.every(([, destination]) => destination === "https://github.com/yuvalb/tuki/releases")
+  );
+}
+
+test("the releases URL must be the link destination, even when another link is correct", () => {
+  const url = "https://github.com/yuvalb/tuki/releases";
+  const link = (target: string) => `[GitHub Releases](${target})`;
+  assert.equal(linksToReleases(url), false);
+  assert.equal(linksToReleases(link("https://example.org/?next=" + url)), false);
+  assert.equal(linksToReleases(link(url) + " " + link(url + "/other")), false);
+});
+
 test("readers without a package are sent to a source build", async () => {
   const guide = (page: string) =>
     readFile(new URL("apps/docs/src/content/docs/" + page + ".mdx", root), "utf8");
@@ -117,7 +133,7 @@ test("readers without a package are sent to a source build", async () => {
   ]);
   const source = quickstart.split("## Run from source")[1]?.split("\n### ")[0] ?? "";
   for (const text of [readme, packages, source]) {
-    assert.ok(text.includes("https://github.com/yuvalb/tuki/releases"));
+    assert.ok(linksToReleases(text), "Link GitHub Releases directly to the Tuki releases page");
     assert.doesNotMatch(text, /no public downloads yet/i);
   }
   assert.ok(
