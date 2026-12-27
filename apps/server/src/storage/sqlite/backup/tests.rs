@@ -69,6 +69,16 @@ fn migrated_roots_keep_their_identity_and_restore_gets_fresh_private_contexts() 
         folder: linked,
         thread: None,
     })?;
+    let root = &before[0]["root"];
+    for invalid in [
+        json!([root, root]),
+        json!(["/unknown"]),
+        json!([dir.0.join("second")]),
+    ] {
+        let mut backup = Backup::capture(&mut source)?;
+        backup.preferences["removedProjects"] = invalid;
+        assert!(backup.validate().is_err());
+    }
     let mut backup = Backup::capture(&mut source)?;
     backup.folders[1].id = Some("missing".into());
     assert!(backup.validate().is_err());
@@ -79,6 +89,36 @@ fn migrated_roots_keep_their_identity_and_restore_gets_fresh_private_contexts() 
     assert_eq!(restored[0]["id"], restored[1]["id"]);
     assert_eq!(restored[1]["kind"], "linked");
     assert_eq!(copy.execute(Projects)?, source.execute(Projects)?);
+    Ok(())
+}
+
+#[test]
+fn backups_before_and_after_project_removal_restore_the_reviewed_list() -> Result<()> {
+    let (dir, mut source, _) = legacy()?;
+    let mut backup = Backup::capture(&mut source)?;
+    let root = backup.projects[0].clone();
+    let path = dir.0.join("projects.tuki");
+    for removed in [Value::Null, json!([root])] {
+        if removed.is_null() {
+            backup
+                .preferences
+                .as_object_mut()
+                .unwrap()
+                .shift_remove("removedProjects");
+        } else {
+            backup.preferences["removedProjects"] = removed.clone();
+            backup.validate()?;
+        }
+        let payload = backup.encode()?;
+        let hash = digest(&payload);
+        fs::write(
+            &path,
+            [format!("{MAGIC}{hash}\n").into_bytes(), payload].concat(),
+        )?;
+        let result = restore(&path, &hash, &dir.0)?;
+        let mut copy = Sqlite::open(&Path::new(field(&result, "profile")?).join("tuki.sqlite3"))?;
+        assert_eq!(copy.execute(Preferences)?["removedProjects"], removed);
+    }
     Ok(())
 }
 

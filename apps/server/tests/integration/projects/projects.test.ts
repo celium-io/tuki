@@ -56,6 +56,32 @@ function folder(view: Snapshot) {
   return match;
 }
 
+function schedule(root: string) {
+  return request({
+    type: "createSchedule",
+    spec: {
+      root,
+      name: "Review",
+      provider: "claude",
+      model: "plus",
+      prompt: "Check",
+      timing: { type: "interval", minutes: 30 },
+    },
+  });
+}
+
+function workflow(root: string) {
+  return request({
+    type: "createWorkflow",
+    root,
+    definition: {
+      name: "Publish",
+      steps: [{ id: "gate", run: { type: "approval", question: "Publish?" } }],
+      trigger: { type: "schedule", timing: { type: "interval", minutes: 60 } },
+    },
+  });
+}
+
 test("removing a project keeps files and history but pauses automation until explicitly resumed", async (t) => {
   const { id } = await createThread(t, { type: "createProject", name: "Field notes", git: false });
   const view = await snapshot(id);
@@ -64,25 +90,17 @@ test("removing a project keeps files and history but pauses automation until exp
   const file = join(root, "notes.txt");
   writeFileSync(file, "Keep this note");
   await request({ type: "preferences", changes: { labWorkflows: true, labScheduledTasks: true } });
-  const task = await request({
-    type: "createSchedule",
-    spec: {
-      root,
-      name: "Review",
-      provider: "claude",
-      prompt: "Check",
-      timing: { type: "interval", minutes: 30 },
-    },
+  const task = await schedule(root);
+  const flow = await workflow(root);
+  const enabled = await request({
+    type: "setWorkflowEnabled",
+    target: { root, id: flow.id, revision: flow.revision },
+    enabled: true,
   });
-  const flow = await request({
-    type: "createWorkflow",
-    root,
-    definition: {
-      name: "Publish",
-      steps: [{ id: "gate", run: { type: "approval", question: "Publish?" } }],
-      trigger: { type: "manual" },
-    },
-  });
+  for (const item of [task, enabled]) {
+    assert.equal(item.enabled, true);
+    assert.ok(item.nextRunAt);
+  }
   const viewer = await connect(id, true);
   const remove = {
     type: "removeProject",
@@ -120,8 +138,12 @@ test("removing a project keeps files and history but pauses automation until exp
   );
   const restored = await snapshot(id);
   assert.equal(folder(restored).id, projectId);
-  assert.equal(restored.schedules.find((s) => s.id === task.id)?.enabled, false);
-  assert.equal(restored.workflows.find((w) => w.id === flow.id)?.enabled, false);
+  const paused = restored.schedules.find((s) => s.id === task.id);
+  assert.equal(paused?.spec.model, "plus");
+  for (const item of [paused, restored.workflows.find((w) => w.id === flow.id)]) {
+    assert.equal(item?.enabled, false);
+    assert.equal(item.nextRunAt, null);
+  }
   await assert.rejects(request(remove), /changed/);
   assert.ok((await snapshot()).projects.includes(root));
 });
@@ -135,6 +157,26 @@ async function isolatedProfile(t: TestContext) {
   await restartAfter(0, { dataDir: data.path });
   return data.path;
 }
+
+test("removed projects still count toward the saved automation limits", async (t) => {
+  await isolatedProfile(t);
+  await request({ type: "preferences", changes: { labWorkflows: true, labScheduledTasks: true } });
+  const { root, id: projectId } = folder(await snapshot());
+  assert.ok(projectId);
+  await schedule(root);
+  await workflow(root);
+  const other = await createThread(t, { type: "createProject", name: "Routes", git: false });
+  const { resourceRevision } = await snapshot(other.id);
+  await request({ type: "removeProject", projectId, revision: resourceRevision });
+  for (let i = 1; i < 200; i++) await schedule(other.workspace);
+  for (let i = 1; i < 64; i++) await workflow(other.workspace);
+  await assert.rejects(workflow(other.workspace), /Remove an old workflow/);
+  await assert.rejects(schedule(other.workspace), /Remove an old schedule/);
+  await request({ type: "addRoot", root });
+  const restored = await snapshot();
+  assert.equal(restored.schedules.length, 200);
+  assert.equal(restored.workflows.length, 64);
+});
 
 test("two viewers removing the last project leave one replacement folder", async (t) => {
   const profile = await isolatedProfile(t);

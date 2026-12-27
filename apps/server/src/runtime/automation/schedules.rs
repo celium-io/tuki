@@ -161,7 +161,7 @@ impl Hub {
         let mut task = match change {
             Change::Create(spec) => {
                 data.validate_schedule(&spec, scope)?;
-                if data.schedules.len() >= 200 {
+                if data.saved_schedules().count() >= 200 {
                     return Err("Remove an old schedule before adding another.".into());
                 }
                 ScheduledTask {

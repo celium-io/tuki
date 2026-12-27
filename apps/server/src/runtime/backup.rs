@@ -174,7 +174,7 @@ struct Settings {
     font_size: u8,
     send_key: String,
     provider: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removed_projects: Vec<String>,
     project_titles: BTreeMap<String, String>,
     project_icons: BTreeMap<String, String>,
@@ -439,6 +439,18 @@ impl Backup {
             return Err("Incomplete workspace".into());
         }
         let mut settings: Settings = serde_json::from_value(self.preferences.take())?;
+        if !settings.removed_projects.is_empty() {
+            let mut removed: HashSet<_> = settings.removed_projects.iter().collect();
+            if removed.len() != settings.removed_projects.len() {
+                return Err("Duplicate removed project in backup.".into());
+            }
+            for folder in self.folders.iter().filter(|f| f.primary) {
+                removed.remove(&folder.root);
+            }
+            if !removed.is_empty() {
+                return Err("Unknown removed project in backup.".into());
+            }
+        }
         // Carry a restriction to another host, never an unattended sending permission.
         if matches!(
             settings.agent_messages,

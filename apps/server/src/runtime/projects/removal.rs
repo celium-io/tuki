@@ -29,7 +29,7 @@ impl Data {
         self.removed_roots().any(|p| p == root)
     }
 
-    // Removing a provider can invalidate an automation even while it is paused.
+    // Paused definitions still count toward profile limits and depend on their providers.
     pub(in crate::runtime) fn saved_workflows(&self) -> impl Iterator<Item = &Workflow> {
         self.workflows
             .values()
