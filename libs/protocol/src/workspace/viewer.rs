@@ -247,6 +247,8 @@ pub struct WorkspacePatch<Row> {
     pub project_folders: Option<Vec<ProjectFolder>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<Vec<super::ManagedJob>>,
     // Host-only invalidation. The graph itself is read on demand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task_graph_revision: Option<String>,

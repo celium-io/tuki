@@ -107,6 +107,8 @@ Use up to 64 templates per profile, 16 steps and 32 KB per template, eight agent
 2. Open **Workflows → New workflow**. To run just the command, remove **summary** first, then **decision** and **review**.
 3. Choose **Add project action**. Set **Step ID** to `verify` and **Action ID** to `check`. Review the project and steps, then choose **Save template → Run now**.
 
+A running workflow can be waiting for capacity. Check [Jobs on this host](/guides/project-actions#manage-builds-and-tests) before starting another run. Cancelling the workflow also removes its waiting action.
+
 Look for **Exit code 0** beside **verify**. A nonzero exit code marks the step failed. To ask an agent to investigate, add an agent step after **verify** and set **Run when** to **On failure**. Include the command in the prompt if needed. Agents don't receive terminal output.
 
 If the action is missing, needs a new review or has no confirmed result, the run stops as **interrupted** and automatic triggers pause. Check the project for changes and review the command again before starting a new run.
