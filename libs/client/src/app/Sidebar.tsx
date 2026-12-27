@@ -82,6 +82,7 @@ const ThreadItem = memo(function ThreadItem({
   const host = useHost();
   const { selectThread, subthread } = useChatActions();
   const [menu, setMenu] = useState(false);
+  const focus = useMenuFocus();
   const providerName = useProviderName();
   const active = useChats((s) => s.selected === t.id);
   const identified = useAgents(
@@ -95,7 +96,7 @@ const ThreadItem = memo(function ThreadItem({
   return (
     <div
       className="thread-line"
-      {...contextActions(() => setMenu(true))}
+      {...contextActions(() => setMenu(true), focus)}
       data-active={active}
       style={{ marginLeft: Math.min(depth, 5) * 10 }}
     >
@@ -135,7 +136,7 @@ const ThreadItem = memo(function ThreadItem({
           <Ellipsis />
         </Menu.Trigger>
         <Menu.Portal>
-          <Menu.Content className="popup" sideOffset={6} align="start">
+          <Menu.Content className="popup" sideOffset={6} align="start" {...focus.content}>
             {canOpen && (
               <Menu.Item onSelect={() => onOpenBeside(t.id)}>
                 <PanelRightOpen />
@@ -315,7 +316,30 @@ export function OrganizationItems({
   );
 }
 
-function contextActions(open: () => void) {
+// The menu trigger can disappear as soon as the menu closes. Escape
+// should return to the row that received the keyboard shortcut.
+function useMenuFocus() {
+  const origin = useRef<HTMLElement | null>(null);
+  const escape = useRef(false);
+  return {
+    origin,
+    content: {
+      onEscapeKeyDown() {
+        escape.current = true;
+      },
+      onCloseAutoFocus(event: Event) {
+        if (escape.current && origin.current?.isConnected) {
+          event.preventDefault();
+          origin.current.focus();
+        }
+        escape.current = false;
+        origin.current = null;
+      },
+    },
+  };
+}
+
+function contextActions(open: () => void, focus: ReturnType<typeof useMenuFocus>) {
   return {
     onContextMenu(event: React.MouseEvent) {
       if (!event.currentTarget.contains(event.target as Node)) return;
@@ -326,6 +350,7 @@ function contextActions(open: () => void) {
       if (!event.currentTarget.contains(event.target as Node)) return;
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
         event.preventDefault();
+        focus.origin.current = event.target as HTMLElement;
         open();
       }
     },
@@ -400,6 +425,7 @@ export const Sidebar = memo(function Sidebar({
   const selectedThread = useChats((s) => s.selected);
   const [resources, setResources] = useState<string>();
   const [projectMenu, setProjectMenu] = useState<string>();
+  const projectFocus = useMenuFocus();
   const [removal, setRemoval] = useState<ProjectRemoval>();
   const revision = useChats((s) => s.resourceRevision);
   const projects = useChats((s) => s.projects);
@@ -469,7 +495,7 @@ export const Sidebar = memo(function Sidebar({
                 className="project"
                 {...(root &&
                   host.platform.capabilities.manageHost &&
-                  contextActions(() => setProjectMenu(key)))}
+                  contextActions(() => setProjectMenu(key), projectFocus))}
               >
                 <button
                   title={root ?? "Each new thread gets its own folder"}
@@ -503,7 +529,12 @@ export const Sidebar = memo(function Sidebar({
                       <Ellipsis />
                     </Menu.Trigger>
                     <Menu.Portal>
-                      <Menu.Content className="popup" sideOffset={6} align="start">
+                      <Menu.Content
+                        className="popup"
+                        sideOffset={6}
+                        align="start"
+                        {...projectFocus.content}
+                      >
                         <Menu.Item onSelect={startThread}>
                           <Plus />
                           New thread

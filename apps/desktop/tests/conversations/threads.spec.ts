@@ -28,9 +28,11 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await check();
   await row.click({ button: "right" });
   await check();
+  await page.mouse.move(700, 400);
   await row.focus();
   await row.press("Shift+F10");
   await check();
+  await expect(row).toBeFocused({ timeout: 2000 });
   const project = page
     .locator(".project > button:first-child")
     .filter({ hasText: "workspace" })
@@ -38,7 +40,12 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await project.click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Remove project" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.mouse.move(700, 400);
   await project.focus();
+  await project.press("Shift+F10");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(project).toBeFocused({ timeout: 2000 });
   await project.press("Shift+F10");
   await page.getByRole("menuitem", { name: "Remove project" }).click();
   await expect(page.getByRole("dialog")).toContainText("Files and worktrees stay on disk");
