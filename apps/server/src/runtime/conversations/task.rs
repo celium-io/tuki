@@ -66,12 +66,7 @@ impl Thread {
             })
     }
 
-    pub(in crate::runtime) fn prepare_task(
-        &mut self,
-        owner: &str,
-        task: Task,
-        images: Vec<PromptImage>,
-    ) -> Result<String> {
+    pub(in crate::runtime) fn check_task_idle(&self) -> Result<()> {
         if self.active_task.is_some()
             || self.outbox.pending.is_some()
             || self.direct_model_pending()
@@ -82,6 +77,16 @@ impl Thread {
         {
             return Err("Wait for the target thread to be idle with an empty queue.".into());
         }
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn prepare_task(
+        &mut self,
+        owner: &str,
+        task: Task,
+        images: Vec<PromptImage>,
+    ) -> Result<String> {
+        self.check_task_idle()?;
         if let Some(contract) = &task.contract {
             contract.check()?;
         }

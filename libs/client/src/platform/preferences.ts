@@ -69,6 +69,7 @@ const shared = z.object({
   pinnedPhrases: z.array(pinnedPhrase).catch([]),
   openLinksExternally: z.boolean().catch(false),
   defaultBrowserAccess: z.boolean().default(true).catch(false),
+  agentMessages: z.enum(["off", "onRequest", "automatic"]).default("onRequest").catch("off"),
   defaultWorkspaceTools: z.boolean().default(true).catch(false),
   sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
   promptSuggestions: promptSuggestions.catch({ mode: "agent" }),

@@ -133,6 +133,149 @@ test("an agent cannot register an alias of a removed project", async (t) => {
   assert.ok(!(await connect()).views[0].projects.includes(alias));
 });
 
+test("agent messages need one live review and refusals never reach the destination", async (t) => {
+  const p = await workspace(t);
+  const other = await connect(p.threadId, true);
+  const { threadId, taskId } = await p.call(t, "tuki_thread_launch", {
+    title: "Report",
+    message: "first",
+  });
+  assert.equal((await p.call(t, "task_wait", { taskId })).result, "Received: first");
+  const child = await connect(threadId);
+  const before = child.views.length;
+  const send = () => p.call(t, "tuki_thread_send", { threadId, message: "follow up" });
+  const mode = (agentMessages: "off" | "onRequest" | "automatic") =>
+    other.request({ type: "preferences", changes: { agentMessages } });
+  assert.equal(other.views[0].preferences.agentMessages, "onRequest");
+  assert.ok((await p.call(t, "tuki_settings_update", { agentMessages: "automatic" })).error);
+  await mode("off");
+  assert.match(
+    (await send()).error ?? "",
+    /messages are off/i,
+    "Off must refuse a follow-up before it starts a turn",
+  );
+  await mode("onRequest");
+  const review = async () => {
+    await t.waitFor(() => assert.ok(requiredChat(other, p.threadId).agentMessageRequest));
+    const request = requiredChat(other, p.threadId).agentMessageRequest!;
+    assert.equal(request.targetId, threadId);
+    assert.equal(request.message, "follow up");
+    return {
+      type: "answerAgentMessage" as const,
+      threadId: p.threadId,
+      requestId: request.requestId,
+      approve: true,
+    };
+  };
+  const declined = send();
+  const first = await review();
+  await other.request({ ...first, approve: false });
+  assert.match((await declined).error, /declined/i);
+  const changed = send();
+  const second = await review();
+  await mode("off");
+  await mode("onRequest");
+  await assert.rejects(other.request(second));
+  assert.ok((await changed).error);
+  const revoked = send();
+  const third = await review();
+  const grant = () => requiredChat(p.client, p.threadId).workspaceTools!;
+  await p.access(false, grant().revision);
+  assert.ok((await revoked).error);
+  await t.waitFor(() => assert.equal(grant().enabled, false));
+  await p.access(true, grant().revision);
+  await assert.rejects(other.request(third));
+  assert.ok(
+    child.views
+      .slice(before)
+      .every((v) => !v.entries?.changed.length && v.chat?.status !== "working"),
+  );
+  assert.deepEqual((await connect(threadId)).views[0].outbox.queue, []);
+  await p.act({
+    type: "submit",
+    text:
+      "tuki:" +
+      JSON.stringify({ name: "tuki_thread_send", arguments: { threadId, message: "follow up" } }),
+  });
+  const stopped = await review();
+  await p.act({ type: "stop" });
+  await assert.rejects(other.request(stopped));
+  await t.waitFor(() => {
+    const chat = requiredChat(other, p.threadId);
+    assert.equal(chat.agentMessageRequest, undefined);
+    assert.equal(chat.status, "ready");
+  });
+  const stale = send();
+  const ticket = await review();
+  await assert.rejects(child.request(ticket), /Select/);
+  await thread(child, threadId).act({ type: "setBrowserAccess", enabled: true });
+  await other.request(ticket);
+  assert.match((await stale).error, /permissions/);
+  await thread(child, threadId).act({ type: "setBrowserAccess", enabled: false });
+  const allowed = send();
+  const current = await review();
+  await assert.rejects(other.request(first));
+  const answers = await Promise.allSettled([other.request(current), p.client.request(current)]);
+  assert.equal(answers.filter((a) => a.status === "fulfilled").length, 1);
+  const receipt = await allowed;
+  assert.equal(
+    (await p.call(t, "task_wait", { taskId: receipt.taskId })).result,
+    "Received: follow up",
+  );
+  await assert.rejects(other.request(current));
+  const history = await p.call(t, "tuki_thread_read", { threadId });
+  assert.deepEqual(
+    history.messages.map((m: { text: string }) => m.text),
+    ["first", "Received: first", "follow up", "Received: follow up"],
+  );
+});
+
+test("agent message preferences persist but pending sends do not survive a restart", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const restart = () => restartAfter(0, { dataDir: profile.path });
+  await restart();
+  await primary.request({ type: "preferences", changes: { agentMessages: "off" } });
+  await restart();
+  assert.equal(primary.views[0].preferences.agentMessages, "off");
+  const p = await workspace(t);
+  const { threadId, taskId } = await p.call(t, "tuki_thread_launch", {
+    title: "Report",
+    message: "original",
+  });
+  assert.equal((await p.call(t, "task_wait", { taskId })).result, "Received: original");
+  await primary.request({ type: "preferences", changes: { agentMessages: "onRequest" } });
+  await p.act({
+    type: "submit",
+    text:
+      "tuki:" +
+      JSON.stringify({
+        name: "tuki_thread_send",
+        arguments: { threadId, message: "never deliver" },
+      }),
+  });
+  const pending = () => requiredChat(p.client, p.threadId).agentMessageRequest;
+  await t.waitFor(() => assert.ok(pending()));
+  const requestId = pending()!.requestId;
+  await restart();
+  const reopened = await connect(p.threadId);
+  assert.equal(reopened.views[0].chat.agentMessageRequest, undefined);
+  await assert.rejects(
+    reopened.request({
+      type: "answerAgentMessage",
+      threadId: p.threadId,
+      requestId,
+      approve: true,
+    }),
+  );
+  const target = (await connect(threadId)).views[0];
+  assert.deepEqual(target.outbox.queue, []);
+  assert.ok(!JSON.stringify(target.entries).includes("never deliver"));
+});
+
 test("whiteboard access belongs to this thread and stale agent edits cannot change another shape", async (t) => {
   const agent = await workspace(t);
   const viewer = await connect(agent.threadId);
@@ -617,6 +760,9 @@ test("the saved default theme migrates without replacing either custom palette",
   await restart();
   const saved = JSON.parse(String(db.prepare("SELECT data FROM preferences").get()?.data));
   const web = await connect(undefined, true);
+  // Older profiles can omit defaults on disk. Both viewers must see the effective policy.
+  assert.equal(primary.views[0].preferences.agentMessages, "onRequest");
+  assert.equal(web.views[0].preferences.agentMessages, "onRequest");
   for (const prefs of [primary.views[0].preferences, web.views[0].preferences, saved]) {
     assert.equal(prefs.theme, "tuki", "Upgrade the saved default theme on restart");
     assert.deepEqual(prefs.customThemes, { "tuki-custom": neighbor, "tuki-custom-2": custom });
@@ -783,6 +929,7 @@ test("delegation returns the right turn, preserves drafts and scopes task owners
       ),
     ),
   );
+  await (await connect()).request({ type: "preferences", changes: { agentMessages: "automatic" } });
   const next = await call(t, "tuki_thread_send", { threadId, message: "Next result" });
   assert.notEqual(next.taskId, taskId);
   assert.equal(
@@ -864,6 +1011,7 @@ test("a delayed approval-mode change blocks delegation through confirmation", as
   );
   const other = thread(await connect(threadId), threadId);
   const setMode = (value: string) => ({ type: "setOption" as const, configId: "mode", value });
+  await viewer.request({ type: "preferences", changes: { agentMessages: "automatic" } });
   const send = (message: string) => call(t, "tuki_thread_send", { threadId, message });
   await other.access(false, chat().workspaceTools!.revision);
   await other.act({ type: "setBrowserAccess", enabled: false });
@@ -977,6 +1125,7 @@ test("a bounded wait and a stale cancellation cannot stop a newer run", async (t
   const { call, client, access, threadId: ownerId } = await workspace(t);
   const first = await call(t, "tuki_thread_launch", { title: "Worker", message: "first" });
   assert.equal((await call(t, "task_wait", { taskId: first.taskId })).status, "completed");
+  await client.request({ type: "preferences", changes: { agentMessages: "automatic" } });
   const { threadId, taskId } = await call(t, "tuki_thread_send", {
     threadId: first.threadId,
     message: "approval",

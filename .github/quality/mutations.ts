@@ -167,6 +167,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/agent/preview/management.rs", ["providers", "sessions", "session-actions"]],
   ["apps/server/src/runtime/boards.rs", ["boards", "agent-tools"]],
   ["apps/server/src/runtime/agents/agent_tools/board.rs", ["agent-tools"]],
+  ["apps/server/src/runtime/agents/agent_tools/threads/message.rs", ["agent-tools", "queue"]],
   ["apps/server/src/runtime/viewers/phones/devices.rs", ["phones", "phones-workspace", "hosts"]],
   ...[
     "hosts",
