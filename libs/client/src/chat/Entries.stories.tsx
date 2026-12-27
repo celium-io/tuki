@@ -1,4 +1,5 @@
-import { expect, spyOn, waitFor } from "storybook/test";
+import { useState } from "react";
+import { expect, fn, spyOn, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
 import { BrowserPanel } from "../browser/BrowserPanel";
@@ -160,39 +161,113 @@ const review = {
 
 export const EditApproval = meta.story({
   tags: ["phone"],
-  render: () => (
-    <Approval
-      request={{
-        ...review,
-        options: [...review.options],
-        presentation: "patch",
-        detail: "modify src/index.ts\n@@ -1 +1 @@\n-old\n+new\n",
-      }}
-      onAnswer={noop}
-    />
-  ),
-  play: async ({ canvas }) => {
+  render: function Review() {
+    const [edit, showEdit] = useState(false);
+    if (!edit)
+      return (
+        <Approval
+          request={{
+            ...review,
+            options: [...review.options],
+            presentation: "tool",
+            detail: JSON.stringify({
+              subject: {
+                type: "tool_call",
+                toolCall: {
+                  name: "mcp__tuki__html_preview",
+                  rawInput: { title: "Report", html: "<h1>Report</h1>" },
+                },
+              },
+            }),
+          }}
+          onAnswer={() => showEdit(true)}
+        />
+      );
+    return (
+      <Approval
+        request={{
+          ...review,
+          options: [...review.options],
+          presentation: "patch",
+          detail: "modify src/index.ts\n@@ -1 +1 @@\n-old\n+new\n",
+        }}
+        onAnswer={noop}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("Preview HTML")).toBeVisible();
+    await expect(canvas.getByText("<h1>Report</h1>")).toBeVisible();
+    await expect(canvas.queryByRole("heading")).toBeNull();
+    await userEvent.click(canvas.getByText("Full input"));
+    await expect(canvas.getByText(/"rawInput"/)).toBeVisible();
+    await userEvent.click(canvas.getByText("Deny"));
     await expect(canvas.getByRole("region", { name: "Proposed changes" })).toHaveTextContent(
       "+new",
     );
     await expect(canvas.getByRole("button", { name: "Allow once" })).toBeVisible();
   },
 });
+const commentOnPlan = fn();
 export const PlanApproval = meta.story({
-  render: () => (
-    <Approval
-      request={{
-        ...review,
-        options: [...review.options],
-        presentation: "markdown",
-        detail: "# Next steps\n1. Review changes\n2. Run tests",
-      }}
-      onAnswer={noop}
-    />
-  ),
-  play: async ({ canvas }) => {
+  render: function Plan() {
+    const [saving, setSaving] = useState(false);
+    return (
+      <>
+        {!saving && (
+          <Message
+            entry={{
+              ...entry,
+              type: "work",
+              kind: "tool",
+              owner: "history",
+              id: "other",
+              title: "Review",
+              text: "",
+              status: "failed",
+              declinedPlan: "Check the report.",
+              childPlan: true,
+              attachments: [],
+              cancellable: false,
+            }}
+            onComment={commentOnPlan}
+            reuse={noop}
+          />
+        )}
+        <Approval
+          request={{
+            ...review,
+            options: [...review.options],
+            presentation: "markdown",
+            detail: "# Next steps\n1. Review changes\n2. Run tests",
+          }}
+          onComment={
+            saving
+              ? undefined
+              : (step) => {
+                  commentOnPlan(step);
+                  setSaving(true);
+                }
+          }
+          onAnswer={noop}
+        />
+      </>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("Subagent plan declined")).toBeVisible();
+    await expect(await canvas.findByText("Check the report.")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Comment on plan line 1" })).toBeNull();
     await expect(await canvas.findByRole("heading", { name: "Next steps" })).toBeVisible();
     await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+    await userEvent.click(canvas.getByRole("button", { name: "Comment on plan line 2" }));
+    await expect(commentOnPlan).toHaveBeenCalledWith({
+      source: "review",
+      index: 1,
+      quote: "1. Review changes",
+    });
+    await expect(canvas.queryByRole("button", { name: "Comment on plan line 2" })).toBeNull();
+    await expect(canvas.getByText("Review changes")).toBeVisible();
   },
 });
 export const IncompleteApproval = meta.story({
