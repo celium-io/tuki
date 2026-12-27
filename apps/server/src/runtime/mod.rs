@@ -5,6 +5,8 @@ mod backup;
 mod boards;
 mod contexts;
 mod conversations;
+pub(crate) mod jobs;
+pub use jobs::Jobs;
 mod legacy_import;
 mod phrases;
 pub(crate) mod preferences;
@@ -107,6 +109,7 @@ impl Drop for RemoteTask {
 
 #[cfg_attr(test, derive(Default))]
 struct Data {
+    jobs: Arc<Jobs>,
     resource_revision: String,
     startup_thread: Option<StartupThread>,
     action_reviews: HashMap<String, project_actions::Review>,

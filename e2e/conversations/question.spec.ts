@@ -36,6 +36,7 @@ for (const version of ["1", "2"]) {
         expect(await boundary.inputValue()).toBe(page === web ? batch : count);
         if (page === web) await page.getByRole("checkbox", { name: "text", exact: true }).check();
         await button(page, "Send answers").click();
+        await button(page, "Skip 1 and send").click();
       }
       for (const [page, title, action] of [
         [web, "Cancel report", "Cancel"],

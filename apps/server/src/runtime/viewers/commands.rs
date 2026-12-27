@@ -760,16 +760,17 @@ impl Hub {
                 self.remove_project(&project_id, &revision).await?;
             }
             Cmd::AddRoot { root, provider } => {
-                let reopen = self.data.lock().await.removed.contains_key(&root);
-                if reopen {
+                let saved = self.data.lock().await.removed.contains_key(&root);
+                let (mut d, root) = if saved {
                     if !crate::runtime::available(&root).await {
                         return Err("The project folder is unavailable.".into());
                     }
+                    (self.data.lock().await, root)
                 } else {
-                    projects::external_path(&root).await?;
-                }
-                let mut d = self.data.lock().await;
-                if reopen {
+                    let real = projects::external_path(&root).await?;
+                    self.resolve_external_root(root, real).await?
+                };
+                if d.removed.contains_key(&root) {
                     d.reopen_project(store, &root).await?;
                     if let Some(id) = d.latest(Some(&root)) {
                         v.selected = id;

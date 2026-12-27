@@ -1,7 +1,10 @@
 //! A removed project stays in storage. Keep its objects outside live command
 //! lookups so stale viewers and the scheduler cannot start work in it.
 use crate::runtime::{Data, Hub, Result, Store, Thread, json, projects, uuid, workflows};
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 use tuki_protocol::{ProjectFolder, ScheduledTask, Workflow};
 
 pub(in crate::runtime) struct Removed {
@@ -133,6 +136,7 @@ impl Data {
             .filter(|_| self.resource_revision == revision)
             .ok_or("Project changed. Open the menu again.")?;
         let roots = self.project_roots(project);
+        let jobs = self.jobs.thread_ids();
         if self.removing_worktree.is_some()
             || roots.iter().any(|root| self.action_in_use(Path::new(root)))
             || self
@@ -141,7 +145,8 @@ impl Data {
                 .any(|w| roots.contains(&w.root) && workflows::active(w))
             || self.threads.values().any(|t| {
                 roots.contains(&t.meta.workspace)
-                    && (t.schedule_active()
+                    && (jobs.contains(&t.meta.id)
+                        || t.schedule_active()
                         || t.needs_attention(false)
                         || t.has_active_task()
                         || self.remote_task_count(&t.meta.id) > 0
@@ -151,13 +156,51 @@ impl Data {
                         || t.meta.fields["scheduleStatus"] == "running")
             })
         {
-            return Err("Finish or stop active work, answer requests and clear queued messages before removing this project.".into());
+            return Err("Finish or stop running and queued work, answer requests and clear queued messages before removing this project.".into());
         }
         Ok((folder.root.clone(), roots))
     }
 }
 
+pub(in crate::runtime) async fn matching_root(
+    roots: Vec<String>,
+    real: PathBuf,
+) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || {
+        let mut matches = roots
+            .into_iter()
+            .filter(|p| dunce::canonicalize(p).is_ok_and(|path| path == real));
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err("Several projects use this folder. Choose the saved path.".into());
+        }
+        Ok(first)
+    })
+    .await?
+}
+
 impl Hub {
+    // Preserve the saved spelling and ID when a folder picker returns an alias.
+    pub(in crate::runtime) async fn resolve_external_root(
+        &self,
+        root: String,
+        real: PathBuf,
+    ) -> Result<(tokio::sync::MutexGuard<'_, Data>, String)> {
+        let data = self.data.lock().await;
+        if data.removed.is_empty() || data.folder(&root).is_some() || data.removed_folder(&root) {
+            return Ok((data, root));
+        }
+        let roots = data.removed_roots().map(str::to_owned).collect();
+        let revision = data.resource_revision.clone();
+        drop(data);
+        let saved = matching_root(roots, real).await?;
+        let data = self.data.lock().await;
+        if data.resource_revision != revision || data.folder(&root).is_some() {
+            return Err("Open folders changed. Choose the folder again.".into());
+        }
+        Ok((data, saved.unwrap_or(root)))
+    }
+
     pub(in crate::runtime) async fn remove_project(
         &self,
         project: &str,
@@ -165,34 +208,48 @@ impl Hub {
     ) -> Result<()> {
         let mut d = self.data.lock().await;
         let (root, roots) = d.check_close(project, revision)?;
-        if !d
+        let replacement = if !d
             .visible_threads()
             .any(|t| !roots.contains(&t.meta.workspace))
         {
             drop(d);
             let folder = projects::scratch_folder().await?;
             d = self.data.lock().await;
-            let (_, current) = d.check_close(project, revision)?;
-            if current != roots {
-                return Err("Project changed. Open the menu again.".into());
+            Some(folder)
+        } else {
+            None
+        };
+        let scratch = replacement.as_ref().map(|f| f.root.clone());
+        let result = async {
+            if let Some(folder) = replacement {
+                let (_, current) = d.check_close(project, revision)?;
+                if current != roots {
+                    return Err("Project changed. Open the menu again.".into());
+                }
+                if !d
+                    .visible_threads()
+                    .any(|t| !roots.contains(&t.meta.workspace))
+                {
+                    d.register_conversation(&self.store, folder, None, String::new())
+                        .await?;
+                }
             }
-            if !d
-                .visible_threads()
-                .any(|t| !roots.contains(&t.meta.workspace))
-            {
-                d.register_conversation(&self.store, folder, None, String::new())
-                    .await?;
-            }
+            let mut prefs = d.preferences.clone();
+            prefs["removedProjects"] = json!(
+                d.removed
+                    .keys()
+                    .chain(std::iter::once(&root))
+                    .collect::<Vec<_>>()
+            );
+            d.pause_project(&self.store, prefs, &roots).await?;
+            d.hide_project(root, &roots);
+            Ok(())
         }
-        let mut prefs = d.preferences.clone();
-        prefs["removedProjects"] = json!(
-            d.removed
-                .keys()
-                .chain(std::iter::once(&root))
-                .collect::<Vec<_>>()
-        );
-        d.pause_project(&self.store, prefs, &roots).await?;
-        d.hide_project(root, &roots);
-        Ok(())
+        .await;
+        if let Some(path) = scratch.filter(|path| d.folder(path).is_none()) {
+            drop(d);
+            let _ = tokio::fs::remove_dir(path).await;
+        }
+        result
     }
 }
