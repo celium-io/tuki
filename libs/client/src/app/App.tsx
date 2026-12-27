@@ -425,7 +425,6 @@ function Workspace({
     },
   );
   if (!thread || !chat) return <p className="empty-hint">{error || "Opening Tuki…"}</p>;
-  const working = busy(chat) || thread.busy;
   function referenceFile(path: string, id = selected) {
     const target = panel.threads[id];
     if (!target) return;
@@ -609,7 +608,7 @@ function Workspace({
                         </Menu.Item>
                       )}
                       <Menu.Separator />
-                      <ThreadStarts thread={thread} working={working} onStart={startFromMenu} />
+                      <ThreadStarts thread={thread} onStart={startFromMenu} />
                       {parent && (
                         <Menu.Item
                           disabled={busy(chat) || !chat.entries.some((e) => e.type === "agent")}
@@ -675,11 +674,7 @@ function Workspace({
                       {!thread.transient && (
                         <>
                           <Menu.Separator />
-                          <OrganizationItems
-                            thread={thread}
-                            working={working}
-                            onEdit={setSelection}
-                          />
+                          <OrganizationItems thread={thread} onEdit={setSelection} />
                         </>
                       )}
                     </Menu.Content>

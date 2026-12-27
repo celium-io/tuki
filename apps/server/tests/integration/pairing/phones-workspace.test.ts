@@ -184,6 +184,7 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
     },
     invite(true),
     { type: "phones", action: "list" },
+    { type: "removeProject", projectId: project.id, revision: "old" },
     { type: "addRoot", root },
     {
       type: "codeCheckpoints",

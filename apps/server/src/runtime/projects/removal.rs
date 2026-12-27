@@ -4,6 +4,7 @@ use crate::runtime::{Data, Hub, Result, Store, Thread, json, projects, uuid, wor
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
+    sync::Weak,
 };
 use tuki_protocol::{ProjectFolder, ScheduledTask, Workflow};
 
@@ -130,12 +131,24 @@ impl Data {
         Ok(())
     }
 
-    fn check_close(&self, project: &str, revision: &str) -> Result<(String, HashSet<String>)> {
+    fn check_close(
+        &self,
+        project: &str,
+        revision: &str,
+        viewer: &Weak<()>,
+    ) -> Result<(String, HashSet<String>)> {
         let folder = self
             .project_by_id(project)
             .filter(|_| self.resource_revision == revision)
             .ok_or("Project changed. Open the menu again.")?;
         let roots = self.project_roots(project);
+        // Another viewer may still be typing its first draft or reconnecting to save it.
+        if self.threads.values().any(|t| {
+            roots.contains(&t.meta.workspace)
+                && t.composer.as_ref().is_some_and(|c| !c.owned_by(viewer))
+        }) {
+            return Err("Another window has a new thread in this project. Save a draft or switch threads there first. If the window closed, try again in a few minutes.".into());
+        }
         let jobs = self.jobs.thread_ids();
         if self.removing_worktree.is_some()
             || roots.iter().any(|root| self.action_in_use(Path::new(root)))
@@ -205,9 +218,10 @@ impl Hub {
         &self,
         project: &str,
         revision: &str,
+        viewer: Weak<()>,
     ) -> Result<()> {
         let mut d = self.data.lock().await;
-        let (root, roots) = d.check_close(project, revision)?;
+        let (root, roots) = d.check_close(project, revision, &viewer)?;
         let replacement = if !d
             .visible_threads()
             .any(|t| !roots.contains(&t.meta.workspace))
@@ -222,7 +236,7 @@ impl Hub {
         let scratch = replacement.as_ref().map(|f| f.root.clone());
         let result = async {
             if let Some(folder) = replacement {
-                let (_, current) = d.check_close(project, revision)?;
+                let (_, current) = d.check_close(project, revision, &viewer)?;
                 if current != roots {
                     return Err("Project changed. Open the menu again.".into());
                 }
