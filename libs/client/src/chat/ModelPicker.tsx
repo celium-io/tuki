@@ -4,7 +4,6 @@ import { ArrowDownWideNarrow, Check, ChevronDown, Search, TriangleAlert } from "
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ConfigChoice, ConfigOption } from "@tuki/protocol";
 import type { InstalledAgent } from "../platform/session";
-import type { View } from "../platform/view";
 import { preparing } from "../model/state";
 import { useAgents } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -27,7 +26,7 @@ import {
   useModelSort,
 } from "./codingScores";
 import { modelDate, refreshModelReleases, useModelReleases } from "./modelReleases";
-import { useModelPreviews } from "./modelPreviews";
+import { previewFor, type Providers, useModelPreviews } from "./modelPreviews";
 import { isFullAccess, SessionOption } from "./SessionOption";
 import { hostKey, useHost, type Host } from "../host/host";
 import { WebLink } from "../WebLink";
@@ -70,14 +69,6 @@ function remembered(key: string): ConfigChoice[] {
     /* Storage may be unavailable in a private window. */
   }
   return [];
-}
-
-type Providers = NonNullable<View["modelPreviews"]>["providers"];
-
-function previewFor(previews: Providers | undefined, agent?: InstalledAgent) {
-  if (!agent?.enabled) return [];
-  const preview = previews?.[agent.id];
-  return preview && preview.revision === (agent.revision ?? null) ? preview.options : [];
 }
 
 function pickerChoices(
