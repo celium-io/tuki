@@ -13,7 +13,7 @@ export type Page = "settings" | "usage" | "agents" | "access";
 const activityView = { id: "activity", title: "Project activity" } as const;
 export function useNavigation(selected: string, manageHost: boolean) {
   const host = useHost();
-  const { revealThread, selectThread, onNavigate } = useChatActions();
+  const { selectThread, onNavigate } = useChatActions();
   const [page, setPage] = useState<Page | undefined>(() =>
     manageHost && location.hash === "#review-contexts" ? "settings" : undefined,
   );
@@ -110,7 +110,8 @@ export function useNavigation(selected: string, manageHost: boolean) {
     openActivity: (id: string) => {
       setShowProjects(false);
       setView(undefined);
-      revealThread(id);
+      // A previous switch can still arrive while this row looks selected.
+      void selectThread(id);
       setActivity(id);
     },
   };
