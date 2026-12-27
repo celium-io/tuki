@@ -50,7 +50,13 @@ import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
 import { busy, useChats, useChatActions } from "../chat/store";
-import { Sidebar, ThreadStarts, OrganizationItems, type ThreadStart } from "./Sidebar";
+import {
+  Sidebar,
+  ThreadStarts,
+  OrganizationItems,
+  preserveNewFocus,
+  type ThreadStart,
+} from "./Sidebar";
 import { workspaceCommands } from "./commands";
 import { Palette } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
@@ -571,7 +577,12 @@ function Workspace({
                     <Ellipsis />
                   </Menu.Trigger>
                   <Menu.Portal>
-                    <Menu.Content className="popup" sideOffset={6} align="start">
+                    <Menu.Content
+                      className="popup"
+                      sideOffset={6}
+                      align="start"
+                      onCloseAutoFocus={preserveNewFocus}
+                    >
                       {visits.previous && (
                         <Menu.Item onSelect={visits.previous}>
                           <ArrowLeft />

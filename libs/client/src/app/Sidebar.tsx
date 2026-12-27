@@ -324,6 +324,11 @@ export function OrganizationItems({
   );
 }
 
+// Radix restores focus after unmount. A new target may already be receiving input.
+export function preserveNewFocus(event: Event) {
+  if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
+}
+
 // The menu trigger can disappear as soon as the menu closes. Escape
 // should return to the row that received the keyboard shortcut.
 function useMenuFocus() {
@@ -336,7 +341,8 @@ function useMenuFocus() {
         escape.current = true;
       },
       onCloseAutoFocus(event: Event) {
-        if (escape.current && origin.current?.isConnected) {
+        preserveNewFocus(event);
+        if (!event.defaultPrevented && escape.current && origin.current?.isConnected) {
           event.preventDefault();
           origin.current.focus();
         }

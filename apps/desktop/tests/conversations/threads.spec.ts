@@ -64,6 +64,31 @@ test("header and sidebar share actions by mouse and keyboard", async ({
   await expect(page.getByRole("textbox", { name: "Side message" })).toBeVisible();
 });
 
+test("closing a thread menu preserves focus that moved to the composer", async ({
+  desktop: { page, button, prompt, send },
+}) => {
+  await send("Plan the route");
+  await expect(page.getByText("Received: Plan the route")).toBeVisible();
+  await openThreadActions(page, "Plan the route", "Projects");
+  for (const action of ["Pin", "Unpin"]) {
+    if (action === "Unpin") await button("Thread menu").click();
+    // Focus the composer as soon as the menu disappears, before deferred restoration.
+    await page.getByRole("menuitem", { name: action, exact: true }).evaluate((item) => {
+      const observer = new MutationObserver(() => {
+        if (item.isConnected) return;
+        observer.disconnect();
+        document.getElementById("prompt")!.focus();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      (item as HTMLElement).click();
+    });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.type(action);
+    await expect(prompt()).toHaveValue(action, { timeout: 2000 });
+    await prompt().fill("");
+  }
+});
+
 test("rename, pin, archive, restore and delete a thread without losing a second draft", async ({
   desktop: { page, button, prompt, send },
 }) => {
