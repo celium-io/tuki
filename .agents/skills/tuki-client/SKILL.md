@@ -49,6 +49,8 @@ Group automation by schedule and workflow IDs within each sidebar section. Names
 
 Requiring an agent for the review starter blocked all new workflows on hosts with no enabled agents. Require agents only for agent steps. In the [project action story](../../../libs/client/src/automation/workflows/Workflows.stories.tsx), open a new workflow with no agents, reject an unavailable agent in JSON and check the saved action-only template.
 
+For the project board, keep creation order separate from elapsed time. Starting a pending task changed its timestamp and moved its card. In [the board journey](../../../e2e/conversations/delegated-tasks.spec.ts), start the first of two tasks and check both positions. A completed task keeps its links. Use all links to exclude cycles, including paths through finished tasks, and only unresolved work for warning counts. Check the server rejection too, since an archived task can hide a path from the viewer.
+
 ## Choose the regression check
 
 An enabled approval once appeared to accept an offline tap because the reconnect banner suppressed the request error. Disable replies on the owning host while offline and distinguish a lost reply from a decision that never left. In the [phone tests](../../../e2e/pairing/phone.spec.ts), disconnect with an approval open, reconnect and answer from the other viewer. Check the agent's answer. A form can also scroll past a second question. Count a choice and its custom text together and verify the actual partial answer only after an explicit skip.
@@ -80,6 +82,10 @@ In the command palette, Enter on a mode button also selected the highlighted com
 Keep non-React state in `src/model` and shell contracts in `src/platform`. Separate source roots once required every consumer to repeat three sets of globs. Use `libs/client/src` as the source root and keep existing package exports stable. Run the boundary tests and check the resolved Moon inputs and client test discovery after a move.
 
 A parent story can exercise a dialog while the [component inventory](../../../apps/desktop/tests/story-coverage.test.ts) still misses its named export. Render each exported control directly in at least one story, for example its error and retry state. Keep the parent journey for navigation. Run both `moon run desktop:test` and `moon run desktop:test-storybook` to check the reference and the interaction.
+
+Check the empty, rejected and populated [dependency stories](../../../libs/client/src/app/DelegatedTasks.stories.tsx) together. An extra scrolling wrapper collapsed paragraph margins and clipped the refresh button’s focus outline in the empty dialog. Keep the list as the scroll container and wrap the editor only when it appears inline.
+
+When a shared story fixture changes, select all its stories by `importPath` in the built index. Filtering by name missed Narrow Activity when the dependency fixture began returning the server’s stale revision message. Check both the blocker error and the retained task title after a rejected edit in normal and instrumented builds.
 
 One workspace story file mixed unrelated features because they used the same setup. Share [the setup and frame](../../../libs/client/.storybook/workspace.tsx) and keep stories with each feature. The access stories lost their layout when a neighboring page stopped loading their stylesheet. Import the feature styles directly in isolated stories and check the existing screenshots. Include both `.ts` and `.tsx` fixtures in CI selection. Preserve the existing title and export names when moving a story. Compare the IDs, names and titles in `storybook-static/index.json` before and after, then run the built interactions.
 

@@ -44,13 +44,14 @@ impl Links {
             .optional()?)
     }
 
-    fn revoke(&mut self, id: &str) -> Result<()> {
-        self.db
+    fn revoke(&mut self, id: &str) -> Result<bool> {
+        let removed = self
+            .db
             .execute("DELETE FROM host_grants WHERE id = ?1", [id])?;
         if let Some(sessions) = self.sessions.remove(id) {
             sessions.send_replace(true);
         }
-        Ok(())
+        Ok(removed != 0)
     }
 
     fn touch(&self, id: &str) -> Result<()> {
@@ -195,13 +196,13 @@ impl Registry {
     /// An unknown secret already has no access.
     pub async fn forget(&self, token: String) -> Result<()> {
         self.run(move |links| match links.grant(&token)? {
-            Some((id, _)) => links.revoke(&id),
+            Some((id, _)) => links.revoke(&id).map(|_| ()),
             None => Ok(()),
         })
         .await
     }
 
-    pub async fn revoke(&self, id: String) -> Result<()> {
+    pub async fn revoke(&self, id: String) -> Result<bool> {
         self.run(move |links| links.revoke(&id)).await
     }
 

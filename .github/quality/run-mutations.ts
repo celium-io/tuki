@@ -837,7 +837,7 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/phones/devices.rs",
-  from: "PhoneAction::Revoke { id } => d.revoke(&id)?,",
+  from: 'PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),',
   to: "PhoneAction::Revoke { .. } => (),",
   suite: "phones",
   pattern: "^revocation disconnects only the selected phone and persists after restart$",
@@ -1004,6 +1004,15 @@ exerciseClientMutation({
   suite: "agent-tools",
   pattern: "^agents curate project resources",
   messages: ["Saving a resource must publish the exact reference to another viewer"],
+});
+
+exerciseClientMutation({
+  file: "runtime/agents/agent_tools/threads/message.rs",
+  from: 'AgentMessages::Off => return Err("Agent messages are off on this host.".into()),',
+  to: "AgentMessages::Off => {},",
+  suite: "agent-tools",
+  pattern: "^agent messages need one live review",
+  messages: ["Off must refuse a follow-up before it starts a turn"],
 });
 
 exerciseClientMutation({

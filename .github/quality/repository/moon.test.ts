@@ -288,10 +288,22 @@ test("only deterministic builds, static checks and audited units can resume", as
   assert.equal(restore.with.key, save.with.key);
   assert.match(save.with.key, /github.run_id.*github.run_attempt/);
   assert.equal(restore.with["restore-keys"], "${{ steps.archives.outputs.prefix }}");
+  const restored = groups.steps.find((step) => step.id === "restored");
+  const checks = groups.steps.find((step) => step.id === "checks");
+  assert.ok(restored && checks);
+  const digest = "hashFiles('.moon/cache/outputs/*.tar.gz')";
+  assert.ok(groups.steps.indexOf(restore) < groups.steps.indexOf(restored));
+  assert.ok(groups.steps.indexOf(restored) < groups.steps.indexOf(checks));
+  assert.ok(groups.steps.indexOf(checks) < groups.steps.indexOf(save));
+  assert.ok(restored.run?.includes("digest=${{ " + digest + " }}"));
+  assert.ok(save.if?.includes(digest + " != steps.restored.outputs.digest"));
+  assert.match(save.if!, /matrix.name != 'verify-e2e-2'/);
+  assert.match(save.if!, /github.event_name == 'push' && success\(\)/);
   assert.match(save.if!, /!cancelled\(\)/);
   assert.match(save.if!, /github.event.pull_request.head.repo.full_name == github.repository/);
   assert.match(save.if!, /needs.plan.outputs.reuse == 'true'/);
   assert.match(save.if!, /steps.checks.outcome == 'failure'/);
+  assert.match(save.if!, /matrix.name == 'verify-static' \|\| matrix.name == 'verify-node'/);
   assert.equal(
     groups.steps.find((step) => step.run?.startsWith("moon run"))!.env.MOON_FORCE,
     "${{ needs.plan.outputs.reuse != 'true' }}",
@@ -304,7 +316,27 @@ test("only deterministic builds, static checks and audited units can resume", as
     "apps/website/",
     "",
   ]) {
-    assert.equal((await readYaml(dir + "moon.yml")).taskOptions.cache, false);
+    const project = await readYaml(dir + "moon.yml");
+    assert.equal(project.taskOptions.cache, false);
+    const eligible =
+      dir === ""
+        ? ["format", "lint", "typecheck"]
+        : ["apps/cli/", "apps/server/"].includes(dir)
+          ? ["format-ts", "lint-ts", "typecheck"]
+          : [];
+    assert.deepEqual(
+      Object.keys(project.tasks)
+        .filter((name) => project.tasks[name]!.options?.cache)
+        .sort(),
+      eligible,
+      dir + " only static Node checks may opt in",
+    );
+    for (const name of eligible) {
+      const task = project.tasks[name]!;
+      for (const input of ["/package.json", "/pnpm-lock.yaml", "/pnpm-workspace.yaml"])
+        assert.ok(task.inputs.includes(input), dir + name + " needs " + input);
+      if (name === "typecheck") assert.ok(task.inputs.includes("/tsconfig.base.json"));
+    }
   }
   for (const owner of ["apps/desktop", "apps/mobile", "apps/web", "libs/client"]) {
     const { tasks } = await readYaml(owner + "/moon.yml");

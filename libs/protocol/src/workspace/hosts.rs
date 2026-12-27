@@ -50,6 +50,8 @@ pub struct HostSettings {
     pub invitation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreachable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revoked: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
