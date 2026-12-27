@@ -50,6 +50,7 @@ export function Approval({
               request.title !== tool.name.replace(/^mcp__([^_]+)__/, "$1: ") && (
                 <div dir="auto">{request.title}</div>
               )}
+            {tool.callTitle && <div dir="auto">{tool.callTitle}</div>}
             {tool.description && <p dir="auto">{tool.description}</p>}
             <dl className="approval-fields">
               {tool.fields.map(({ key, text, source }) => (

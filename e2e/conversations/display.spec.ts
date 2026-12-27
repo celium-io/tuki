@@ -66,6 +66,9 @@ test("command, patch and plan approvals retain the action and the result", async
   await card.getByText("Full input").click();
   await expect(card.locator("details pre").last()).toContainText("32 checks");
   await card.getByRole("button", { name: "Allow once" }).click();
+  await expect(card.getByText("Review action", { exact: true })).toBeVisible();
+  await expect(card.getByText("mcp__sample__publish", { exact: true })).toBeVisible();
+  await expect(card.getByText("post", { exact: true })).toBeVisible();
   await expect(card.getByText("sample: publish", { exact: true })).toBeVisible();
   await expect(card.getByText("example.org", { exact: true })).toBeVisible();
   await expect(card.getByText(/"public": true/).first()).toBeVisible();

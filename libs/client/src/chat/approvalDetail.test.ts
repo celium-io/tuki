@@ -44,6 +44,11 @@ test("tool summaries retain unrecognized inputs and never reinterpret plain or i
   }
   const unknown = tool("mcp__other__html_preview", { html: "<sample>", options: { public: true } });
   assert.equal(toolDetail(tool("other", { amount: 2.5 }))?.fields[0]?.text, "2.5");
+  const distinct = {
+    ...unknown,
+    detail: unknown.detail.replace('"rawInput"', '"title":"Overwrite shared index","rawInput"'),
+  };
+  assert.equal(toolDetail(distinct)?.callTitle, "Overwrite shared index");
   assert.equal(toolDetail(unknown)?.title, "Check");
   assert.equal(toolDetail(unknown)?.fields[0]?.source, false);
   assert.equal(
@@ -53,6 +58,8 @@ test("tool summaries retain unrecognized inputs and never reinterpret plain or i
 });
 
 test("only redundant headers collapse, never changes, external paths or ambiguous metadata", () => {
+  const ambiguous = "move /root/name -> /root/folder -> /external/name";
+  assert.equal(patchSummary(ambiguous, "/root"), ambiguous);
   const path = "C:\\sample\\src\\two words.js";
   const quoted = JSON.stringify(path);
   const headers =
