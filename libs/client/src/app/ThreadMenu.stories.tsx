@@ -156,8 +156,15 @@ export const ThreadMenu = meta.story({
       ...settlement,
       settlement: { ...settlement.settlement, unknown: true, pulls: [] },
     });
+    const { threads } = useChats.getState();
+    useChats.setState({
+      threads: { ...threads, demo: { ...threads.demo!, worktreeBranch: "old-route" } },
+    });
     await userEvent.click(dialog.getByRole("button", { name: "Check again" }));
     await expect(await dialog.findByText(/checks were unavailable/)).toBeVisible();
+    await expect(dialog.getByText("trails")).toBeVisible();
+    await expect(dialog.queryByText("old-route")).toBeNull();
+    useChats.setState({ threads });
     request.mockRejectedValueOnce(new Error("Work changed"));
     await userEvent.click(dialog.getByRole("button", { name: "Settle anyway" }));
     await expect(request).toHaveBeenCalledWith(

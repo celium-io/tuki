@@ -323,9 +323,7 @@ function CheckoutEvidence({ repo }: { repo: import("@tuki/protocol").SettlementR
   const thread = useChats((s) => s.threads[repo.threadId]);
   return (
     <p>
-      <strong>
-        {thread?.worktreeBranch ?? (thread ? basename(thread.workspace) : "Checkout")}
-      </strong>
+      <strong>{thread ? basename(thread.workspace) : "Checkout"}</strong>
       <br />
       {repo.dirty === null
         ? "Local changes unknown"
