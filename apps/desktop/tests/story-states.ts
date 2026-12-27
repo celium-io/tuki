@@ -118,6 +118,18 @@ const welcome = [
 const required = new Map<string, string[]>([
   ["preferences-phones--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
   ["preferences-linked-hosts--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
+  [
+    "workspace-client--application",
+    [
+      "toHaveTextContent",
+      "toBeEmptyDOMElement",
+      "toHaveBeenCalled",
+      "toHaveFocus",
+      "toHaveTextContent",
+      "toBeEmptyDOMElement",
+      "toHaveBeenCalled",
+    ],
+  ],
   ["chat-plan-review--added", ["click", "toHaveBeenCalledExactlyOnceWith", "toBeNull", "toBeNull"]],
   [
     "chat-plan-review--changed-plan",
@@ -824,7 +836,17 @@ const required = new Map<string, string[]>([
   ],
   [
     "workspace-phone--conversation",
-    ["toHaveBeenCalledWith", "click", "click", "toHaveBeenCalled", "toBeVisible"],
+    [
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+      "toBeVisible",
+      "toHaveBeenCalledWith",
+      "click",
+      "click",
+      "toHaveBeenCalled",
+      "toBeVisible",
+    ],
   ],
   ["workspace-phone--disconnect-confirmation", ["toBeVisible", "toBeEnabled"]],
   [
