@@ -446,7 +446,7 @@ export type ProjectResource = { revision: string, category: ResourceCategory, ta
 /**
  * Stable identities belong to individual runs or work items, never list offsets.
  */
-export type ProjectTask = { taskId: string, childId: string, parentId: string, title: string, time: number, status: DelegatedTaskStatus, blockers: Array<string>, source?: TaskSource, stage?: WorkStatus, finished?: number, waitedMs?: number, };
+export type ProjectTask = { taskId: string, childId: string, parentId: string, title: string, time: number, created?: number, status: DelegatedTaskStatus, blockers: Array<string>, source?: TaskSource, stage?: WorkStatus, finished?: number, waitedMs?: number, };
 
 export type Prompt = { text: string, images?: Array<PromptImage>, fileOffsets?: Array<number>, links?: Array<string>, layout?: unknown[], };
 
@@ -568,7 +568,7 @@ export type ViewerHandshake = { token: string, target?: HostTarget | null, selec
 
 export type ViewerSelection = { target?: HostTarget | null, selected?: string | null, watching?: string | null, lastSaved?: string | null, };
 
-export type WorkEdit = { "action": "create", title: string, } | { "action": "update", taskId: string, status: WorkStatus, };
+export type WorkEdit = { "action": "create", title: string, } | { "action": "rename", taskId: string, title: string, } | { "action": "delete", taskId: string, } | { "action": "update", taskId: string, status: WorkStatus, };
 
 export type WorkStatus = "pending" | "running" | "waiting" | "completed" | "cancelled" | "review" | "interrupted";
 
