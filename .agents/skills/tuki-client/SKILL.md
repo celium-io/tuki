@@ -47,6 +47,8 @@ For the project board, keep creation order separate from elapsed time. Starting 
 
 ## Choose the regression check
 
+Selecting a thread clears its unread flag. Preview recent threads from the current host’s summaries and select only on commit. A removed selection can fall back to the most active thread. Keep that automatic replacement out of the [visit order](../../../libs/client/src/host/visits.test.ts). In the Application story, cancel and remove a preview target while holding Ctrl. Check the unread badge, focus and absence of selection requests. In [recent threads](../../../e2e/conversations/recent-threads.spec.ts), let another conversation stream and compare the drafts after switching twice.
+
 Disabling the focused button during a save can leave keyboard focus behind the dialog. Keep a focus target inside the dialog while its controls are disabled. In [Changed Plan](../../../libs/client/src/chat/PlanReview.stories.tsx), hold the save across a reorder, check focus and use Tab to reach the confirmation.
 
 An unacknowledged draft replacement can replay over a saved comment after reconnect. Wait for the target thread's typing acknowledgement before appending plan feedback. In the [transport tests](../../../libs/client/src/transport/transport.test.ts), lose each reply in turn and verify that reconnect keeps the complete draft. A checklist can also change during this wait. Recheck the thread, draft and original steps immediately before sending. In the [plan stories](../../../libs/client/src/chat/PlanReview.stories.tsx), hold the save, switch threads or reorder steps and verify no append leaves the viewer. A progress update alone should still allow the append.
