@@ -27,6 +27,11 @@
   text-align: start;
   justify-self: start;
 }
+@media (pointer: coarse) {
+  .fork-origin .text-action {
+    min-height: 44px;
+  }
+}
 .fork-origin small {
   display: -webkit-box;
   -webkit-line-clamp: 2;

@@ -736,6 +736,36 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_fork_source_removes_its_excerpt_from_storage() -> Result<()> {
+        let mut db = Sqlite::open(Path::new(":memory:"))?;
+        for thread in [
+            json!({"id":"source","workspace":"trail"}),
+            json!({"id":"fork","workspace":"trail","parentId":"source","forkOrigin":{"threadId":"source","checkpoint":true,"excerpt":"Saved answer"}}),
+        ] {
+            db.execute(SaveConversation {
+                profile: vec![],
+                fork: None,
+                folder: None,
+                thread,
+                outbox: None,
+                entries: vec![],
+            })?;
+        }
+        db.execute(Remove {
+            ids: vec!["source".into()],
+            parent: Some("earlier".into()),
+            replacement: None,
+        })?;
+        let threads = db.execute(Threads)?;
+        assert_eq!(threads[0]["parentId"], "earlier");
+        assert_eq!(
+            threads[0]["forkOrigin"],
+            json!({"threadId":"source","checkpoint":true})
+        );
+        Ok(())
+    }
+
+    #[test]
     fn unregister_project_preserves_threads_and_rejects_stale_removal() -> Result<()> {
         let mut db = Sqlite::open(Path::new(":memory:"))?;
         for root in ["busy", "empty"] {

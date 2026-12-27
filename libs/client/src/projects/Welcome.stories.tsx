@@ -76,7 +76,7 @@ export const ForkedPhone = meta.story({
         source: { ...thread, id: "source", title: "Long".repeat(300), archived: true },
       },
     });
-    await expect(await canvas.findByText(/archived/)).toBeVisible();
+    await expect(await canvas.findByText(/^Forked from archived thread/)).toBeVisible();
     await expect(
       canvas.getByRole("textbox", { name: "Message" }).getBoundingClientRect().bottom,
     ).toBeLessThanOrEqual(window.innerHeight);

@@ -93,7 +93,7 @@ function ForkOrigin({ origin }: { origin: NonNullable<Thread["forkOrigin"]> }) {
         </button>
       ) : source ? (
         <span>
-          Forked from <bdi>{source.title}</bdi> (archived)
+          Forked from archived thread <bdi>{source.title}</bdi>
         </span>
       ) : (
         <span>Forked from an unavailable thread</span>
