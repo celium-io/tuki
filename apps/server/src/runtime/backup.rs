@@ -157,6 +157,8 @@ enum Content {
 #[serde(rename_all = "camelCase")]
 struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_messages: Option<tuki_protocol::AgentMessages>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_resume: Option<bool>,
     #[serde(default)]
     open_links_externally: bool,
@@ -428,7 +430,14 @@ impl Backup {
         {
             return Err("Incomplete workspace".into());
         }
-        let settings: Settings = serde_json::from_value(self.preferences.take())?;
+        let mut settings: Settings = serde_json::from_value(self.preferences.take())?;
+        // Carry a restriction to another host, never an unattended sending permission.
+        if matches!(
+            settings.agent_messages,
+            Some(tuki_protocol::AgentMessages::Automatic)
+        ) {
+            settings.agent_messages = None;
+        }
         if !(12..=22).contains(&settings.font_size)
             || !provider(&settings.provider)
             || !settings.overrides.values().all(|id| provider(id))
@@ -623,7 +632,9 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         schedules: vec![],
         usage: vec![],
     };
+    backup.preferences["agentMessages"] = json!("automatic");
     backup.validate()?;
+    assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
     assert!(!std::str::from_utf8(&portable)?.contains("provider-only"));
     let with_positions = || -> Result<Backup> {
