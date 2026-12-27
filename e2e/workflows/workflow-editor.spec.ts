@@ -147,6 +147,44 @@ for (const version of ["v1", "v2"]) {
   );
 }
 
+test("runs rejected before an agent starts show their outcomes beside a draft", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open("capabilities.ts", { TUKI_TEST_WORKFLOW_ACP: "v2" });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Settings").click();
+  await page.getByRole("switch", { name: "Workflows" }).click();
+  await page.keyboard.press("Escape");
+  await button("Workflows").click();
+  await button("New workflow").click();
+  await button("JSON").click();
+  await page.getByLabel("Template JSON").fill(
+    JSON.stringify({
+      name: "Release check",
+      trigger: { type: "manual" },
+      steps: [{ id: "check", run: { type: "approval", question: "Continue?" } }],
+    }),
+  );
+  await page.getByRole("checkbox", { name: /reviewed the steps/ }).check();
+  await button("Save template").click();
+  for (let i = 0; i < 2; i++) {
+    await button("Run now").click();
+    await button("Reject").click();
+    await expect(page.locator(".schedule-next")).toHaveText("rejected");
+  }
+  await button("New workflow").click();
+  await page.getByLabel("Workflow name").fill("Draft to keep");
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /Release check.*2 runs/ })
+    .click();
+  const runs = page.locator(".automation-run");
+  await expect(runs).toHaveText([/\d.*rejected/i, /\d.*rejected/i]);
+  await expect(runs.getByRole("button")).toHaveCount(0);
+  await expect(page.getByLabel("Workflow name")).toHaveValue("Draft to keep");
+});
+
 test("automation history groups timestamped runs and highlights approvals", async ({
   workspace,
   page,

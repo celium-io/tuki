@@ -268,13 +268,11 @@ function RunHistory({
   history,
   gates,
   selected,
-  onPage,
   render,
 }: {
   history: History;
   gates: ReadonlyMap<string, WorkflowGate>;
   selected: string;
-  onPage: SidebarProps["onPage"];
   render: (row: HistoryRow) => ReactNode;
 }) {
   const host = useHost();
@@ -323,11 +321,7 @@ function RunHistory({
                   Review approval
                 </button>
               ) : (
-                !run.rows.length && (
-                  <button className="text-action" onClick={() => onPage("workflows")}>
-                    View run · {run.status}
-                  </button>
-                )
+                !run.rows.length && <small>{run.status}</small>
               )}
               {run.rows.map(render)}
             </div>
@@ -495,7 +489,6 @@ export const Sidebar = memo(function Sidebar({
                       history={item}
                       gates={gates}
                       selected={selectedThread}
-                      onPage={onPage}
                       render={renderRow}
                     />
                   ) : (

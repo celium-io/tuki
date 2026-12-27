@@ -560,11 +560,16 @@ kbd {
   border-inline-start: 1px solid var(--line);
   padding-inline-start: 6px;
 }
-.automation-run > time {
+.automation-run > time,
+.automation-run > small {
   display: block;
   font-size: 11px;
   color: var(--muted);
   padding: 6px 8px 2px;
+}
+.automation-run > small {
+  padding-top: 0;
+  text-transform: capitalize;
 }
 .thread-line {
   margin: 1px 0;
