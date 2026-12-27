@@ -1,8 +1,9 @@
 import { expect, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { openLinkedHost } from "@tuki/testing/linked-hosts";
+import { linkedHosts, openLinkedHost } from "@tuki/testing/linked-hosts";
 import { peer } from "@tuki/testing/paths";
+import { freePort } from "@tuki/testing/phone-host";
 import { button, openPhone, openPairingHost } from "../fixtures/phone-browser.ts";
 import { test, type ScriptedWorkspace } from "../fixtures/scripted-workspace.ts";
 
@@ -62,6 +63,53 @@ const sketch = (page: Page, id: string) =>
       : null;
   }, id);
 const drawn = ["rectangle", label, "arrow"];
+
+/** Keeps copied shapes in the page. The computer's own clipboard belongs to its user. */
+async function holdClipboard(page: Page) {
+  const copied = await page.evaluateHandle(() => {
+    const held = { text: "" };
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => void (held.text = text) },
+    });
+    return held;
+  });
+  return () => copied.evaluate(({ text }) => text);
+}
+async function paste(page: Page, data: { text?: string; file?: string }) {
+  const editor = board(page).locator(".excalidraw").first();
+  await editor.evaluate((editor: HTMLElement, { text, file }) => {
+    const clipboardData = new DataTransfer();
+    if (text) clipboardData.setData("text/plain", text);
+    if (file) clipboardData.items.add(new File(["x"], file, { type: "image/png" }));
+    editor.focus();
+    editor.dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
+    );
+  }, data);
+}
+const save = (page: Page) => button(page, "Save changes");
+/** Save changes is disabled during a save too. The status tells when it finished. */
+async function saveBoard(page: Page) {
+  await save(page).click();
+  await expect(board(page).getByText("Shared board", { exact: true })).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+}
+/** Opens the thread's shared board from its private sketch. */
+async function openShared(page: Page) {
+  await openBoard(page);
+  await button(page, "Open shared board").click();
+  await expect(board(page).getByText("Shared board", { exact: true })).toBeVisible();
+  await expect(button(page, "Rectangle")).toBeVisible();
+}
+/** Draws one rectangle at a position on the canvas and returns its size on screen. */
+async function rectangle(page: Page, left: number, top: number) {
+  const box = (await board(page).locator("canvas.interactive").boundingBox())!;
+  await button(page, "Rectangle").click();
+  await page.mouse.move(box.x + box.width * left, box.y + box.height * top);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * left + 60, box.y + box.height * top + 40, { steps: 4 });
+  await page.mouse.up();
+}
 
 /** Holds the picture until released, so other work can happen in between. */
 async function holdPicture(page: Page) {
@@ -201,8 +249,7 @@ test.describe("Linked boards", () => {
         await button(desktop, "Done").click();
         await expect(attachButton(desktop)).toBeEnabled();
         await draw(desktop);
-        await button(desktop, "Save changes").click();
-        await expect(button(desktop, "Save changes")).toHaveCount(0);
+        await saveBoard(desktop);
         const latest = await owner(read);
         expect(latest.elements).toMatchObject([
           { id: "start" },
@@ -211,7 +258,9 @@ test.describe("Linked boards", () => {
           { type: "arrow" },
         ]);
         await owner({ type: "grant", id, revision: latest.revision, access: "off" });
-        await expect(board(desktop).getByText(/access ended/)).toBeVisible({ timeout: 30_000 });
+        await expect(board(desktop).getByRole("alert")).toContainText("no longer has access", {
+          timeout: 30_000,
+        });
         await expect(attachButton(desktop)).toBeDisabled();
         expect(await sketch(desktop, ids.map)).toBeNull();
         await button(desktop, "Close").click();
@@ -219,6 +268,162 @@ test.describe("Linked boards", () => {
       } finally {
         await close();
       }
+    } finally {
+      await studio.dispose();
+    }
+  });
+
+  test("answer a request from Inbox, see who reads the board before deleting and stop sharing", async ({
+    workspace,
+    page: web,
+  }) => {
+    const port = await freePort();
+    const studio = await openLinkedHost("studio", workspace.dir);
+    try {
+      const desktop = await workspace.open(peer, {
+        TUKI_LINKED_HOSTS: "1",
+        TUKI_REMOTE_PORT: String(port),
+        TUKI_REMOTE_ORIGIN: "https://desk.example.org",
+      });
+      await addThreads(workspace, desktop, [desktop, web]);
+      const request = <T>(command: import("@tuki/protocol").WorkspaceCommand) =>
+        desktop.evaluate((command) => window.tuki.remote.request(command), command) as Promise<T>;
+      const owner = (action: import("@tuki/protocol").BoardAction) =>
+        desktop.evaluate(([threadId, action]) => window.tuki.board!(threadId, action), [
+          ids.map,
+          action,
+        ] as const);
+      await owner({
+        type: "publish",
+        elements: [{ id: "start", type: "rectangle", x: 90, y: 120, width: 100, height: 50 }],
+      });
+      await openThread(desktop, "Trail guide");
+      const { invitation } = await request<import("@tuki/protocol").HostSettings>({
+        type: "hosts",
+        action: "inviteControl",
+      });
+      const { links } = await studio.manage({
+        action: "link",
+        invitation: invitation!.replace("https://desk.example.org", "http://127.0.0.1:" + port),
+      });
+      const link = links[0]!;
+      await expect
+        .poll(() => !!linkedHosts(studio.owner.views)[link.id]?.threads[ids.map])
+        .toBe(true);
+      const threadId = studio.owner.views[0].selected;
+      const guest = (action: import("@tuki/protocol").BoardAction) =>
+        studio.owner.request({ type: "board", threadId, action });
+      await guest({ type: "join", host: link.id, revision: link.revision, thread: ids.map });
+
+      // The browser cannot manage access, so only the desktop app lists the request.
+      await button(desktop, "Inbox 1").click();
+      await expect(button(web, "Inbox")).toBeVisible();
+      await desktop.getByRole("button", { name: /Whiteboard request/ }).click();
+      await expect(desktop.locator(".center .crumb strong")).toHaveText("Trail map");
+      const access = desktop.getByRole("dialog", { name: "Shared whiteboard" });
+      await access.getByRole("combobox", { name: /^Access for/ }).selectOption("edit");
+      await expect(access.getByRole("combobox", { name: /^Access for/ })).toHaveValue("edit");
+      await button(desktop, "Done").click();
+      const seen = await guest({ type: "read" });
+      expect(seen.elements).toHaveLength(1);
+      await guest({
+        type: "save",
+        revision: seen.revision,
+        elements: [...seen.elements!, { ...(seen.elements![0] as object), id: "end", x: 300 }],
+      });
+      await expect.poll(async () => (await owner({ type: "read" })).elements?.length).toBe(2);
+
+      await button(desktop, "Close").click();
+      await button(desktop, "Thread menu").click();
+      await desktop.getByRole("menuitem", { name: "Delete" }).click();
+      const dialog = desktop.getByRole("dialog", { name: "Delete this thread?" });
+      await expect(dialog).toContainText("1 linked thread loses access to it.");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await openBoard(desktop);
+      await button(desktop, "Access").click();
+      await button(desktop, "Stop sharing…").click();
+      await access.getByRole("button", { name: "Stop sharing", exact: true }).click();
+      await expect(access.getByRole("combobox", { name: /^Access for/ })).toHaveCount(0);
+      expect(await guest({ type: "read" })).toMatchObject({ state: "unavailable", lost: "ended" });
+      expect((await owner({ type: "read" })).elements).toHaveLength(2);
+    } finally {
+      await studio.dispose();
+    }
+  });
+
+  test("a guest keeps the drawing while its owner is offline and saves after", async ({
+    workspace,
+  }) => {
+    const studio = await openLinkedHost("studio", workspace.dir);
+    try {
+      const desktop = await workspace.open(peer, { TUKI_LINKED_HOSTS: "1" });
+      await addThreads(workspace, desktop, [desktop]);
+      const source = studio.owner.views[0].selected;
+      const owner = (action: import("@tuki/protocol").BoardAction) =>
+        studio.owner.request({ type: "board", threadId: source, action });
+      const guest = (action: import("@tuki/protocol").BoardAction) =>
+        desktop.evaluate(([threadId, action]) => window.tuki.board!(threadId, action), [
+          ids.map,
+          action,
+        ] as const);
+      await owner({
+        type: "publish",
+        elements: [{ id: "start", type: "rectangle", x: 90, y: 120, width: 100, height: 50 }],
+      });
+      const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
+      await desktop.evaluate(() => window.tuki.manageHosts!({ action: "rename", name: "Desk" }));
+      const { links } = await desktop.evaluate(
+        (invitation) => window.tuki.manageHosts!({ action: "link", invitation }),
+        invitation.replace("https://studio.example.org", studio.remote),
+      );
+      const { id: host, revision } = links[0]!;
+      await expect
+        .poll(() =>
+          guest({ type: "join", host, revision, thread: source }).then(
+            ({ state }) => state,
+            () => "waiting",
+          ),
+        )
+        .toBe("pending");
+      const pending = await owner({ type: "read" });
+      const { id } = pending.requests[0]!;
+      await openBoard(desktop);
+      await expect(board(desktop).getByText(/Waiting for access/)).toBeVisible();
+      await owner({ type: "grant", id, revision: pending.revision, access: "edit" });
+      await expect(board(desktop).getByText(/Access approved/)).toBeVisible({ timeout: 15_000 });
+      await button(desktop, "Open shared board").click();
+      await expect(button(desktop, "Rectangle")).toBeVisible();
+
+      await studio.stop();
+      await expect(board(desktop).getByText("Owner offline · View only")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(attachButton(desktop)).toBeEnabled();
+      await expect(button(desktop, "Rectangle")).toHaveCount(0);
+      await studio.start();
+      await expect(button(desktop, "Rectangle")).toBeVisible({ timeout: 30_000 });
+
+      // Edits made before an outage are never locked or dropped.
+      await rectangle(desktop, 0.6, 0.6);
+      await studio.stop();
+      // The window can learn about the outage before anyone chooses Save.
+      await save(desktop)
+        .click({ timeout: 2000 })
+        .catch(() => {});
+      const alert = board(desktop).getByRole("alert");
+      await expect(alert).toContainText("The board owner is offline", { timeout: 30_000 });
+      await rectangle(desktop, 0.6, 0.3);
+
+      // They return after a restart too, while the owner is still away.
+      await desktop.reload();
+      await openThread(desktop, "Trail map");
+      await openBoard(desktop);
+      await expect(alert).toContainText("The board owner is offline", { timeout: 30_000 });
+      await expect(button(desktop, "Keep in private sketch")).toBeEnabled();
+      await studio.start();
+      await expect(save(desktop)).toBeEnabled({ timeout: 30_000 });
+      await saveBoard(desktop);
+      expect((await owner({ type: "read" })).elements).toHaveLength(3);
     } finally {
       await studio.dispose();
     }
@@ -241,20 +446,171 @@ test("cancel a shared picture without sending unsaved changes to the draft", asy
   await button(desktop, "Cancel").click();
   await button(desktop, "Discard and close").click();
   await release();
+  // The thread reopens the board it showed last, without the discarded edits.
   await openBoard(desktop);
-  await button(desktop, "Share").click();
-  await expect(desktop.getByLabel("Agent in this thread")).toHaveValue("off");
-  await button(desktop, "Done").click();
+  await expect(board(desktop).getByText("Shared board", { exact: true })).toBeVisible();
   await expect(attachButton(desktop)).toBeDisabled();
   await draw(desktop);
-  await button(desktop, "Save changes").click();
-  await expect(button(desktop, "Save changes")).toHaveCount(0);
+  await saveBoard(desktop);
   const finish = await holdPicture(desktop);
   await attachButton(desktop).click();
   await expect(button(desktop, "Rectangle")).toHaveCount(0);
   await button(desktop, "Cancel").click();
   await finish();
   await expect(picture(desktop)).toHaveCount(0);
+});
+
+test("two viewers keep their zoom, undo and edits when the other one saves", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [web, desktop]);
+  const read = () =>
+    desktop.evaluate(
+      (threadId) =>
+        window.tuki.remote.request<import("@tuki/protocol").BoardView>({
+          type: "board",
+          threadId,
+          action: { type: "read" },
+        }),
+      ids.map,
+    );
+  await openBoard(desktop);
+  await button(desktop, "Share").click();
+  await button(desktop, "Create shared board").click();
+  await button(desktop, "Done").click();
+  await expect(save(desktop)).toBeDisabled();
+  await rectangle(desktop, 0.3, 0.3);
+  await saveBoard(desktop);
+  await button(desktop, "Zoom in").click();
+  await expect(button(desktop, "Reset zoom, 110%")).toBeVisible();
+
+  await openShared(web);
+  await rectangle(web, 0.6, 0.6);
+  await saveBoard(web);
+  // Copy the canvas each viewer shows, since the drawing stays out of the page.
+  const copied = await holdClipboard(desktop);
+  const shapesOn = (page: Page, copied: () => Promise<string>) => async () => {
+    await board(page).locator(".excalidraw").first().focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+c");
+    const text = await copied();
+    return text ? JSON.parse(text).elements.length : 0;
+  };
+  const shown = shapesOn(desktop, copied);
+  await expect.poll(shown, { timeout: 15_000 }).toBe(2);
+  await expect(button(desktop, "Reset zoom, 110%")).toBeVisible();
+  // Undo steps back through the selection first. Then it removes this viewer's rectangle
+  // and leaves the other one.
+  await expect
+    .poll(async () => {
+      await button(desktop, "Undo").click();
+      return save(desktop).isEnabled();
+    })
+    .toBe(true);
+  await expect.poll(shown).toBe(1);
+  await saveBoard(desktop);
+  expect((await read()).elements).toHaveLength(1);
+
+  // Both draw. The second one learns about it before saving.
+  await expect.poll(shapesOn(web, await holdClipboard(web)), { timeout: 15_000 }).toBe(1);
+  await rectangle(desktop, 0.3, 0.6);
+  await rectangle(web, 0.6, 0.3);
+  await saveBoard(web);
+  const latest = await read();
+  expect(latest.elements).toHaveLength(2);
+  const alert = board(desktop).getByRole("alert");
+  await expect(alert).toContainText("Someone else saved a newer version", { timeout: 15_000 });
+  await expect(save(desktop)).toBeDisabled();
+  await button(desktop, "Copy my changes").click();
+  await expect(button(desktop, "Copied")).toBeVisible();
+  expect(JSON.parse(await copied()).elements).toHaveLength(1);
+
+  // Opening another thread closes the board. Its edits wait on this device.
+  await desktop
+    .getByRole("navigation", { name: "Projects", includeHidden: true })
+    .getByText("Trail guide", { exact: true })
+    .evaluate((row: HTMLElement) => row.click());
+  await expect(board(desktop)).toHaveCount(0);
+  await openThread(desktop, "Trail map");
+  await openBoard(desktop);
+  await expect(alert).toContainText("Someone else saved a newer version");
+  // A paste does not render the notice again. The private copy must still include it.
+  await board(desktop).locator("canvas.interactive").hover();
+  await paste(desktop, { text: label });
+  await expect.poll(shown).toBe(3);
+  await button(desktop, "Keep in private sketch").click();
+  await expect(board(desktop).getByText("Private on this device.")).toBeVisible();
+  await expect.poll(() => sketch(desktop, ids.map)).toHaveLength(3);
+  expect((await read()).drawing).toBe(latest.drawing);
+  await button(desktop, "Open shared board").click();
+  await expect(board(desktop).getByText("Shared board", { exact: true })).toBeVisible();
+  await expect(save(desktop)).toBeDisabled();
+
+  // The picture includes the last paste too.
+  await board(desktop).locator("canvas.interactive").hover();
+  for (const [i, text] of [label, "Harbor"].entries()) {
+    await paste(desktop, { text });
+    await expect.poll(shown).toBe(3 + i);
+  }
+  const attached = board(desktop).getByRole("alert").filter({ hasText: "Picture attached" });
+  // The open board hides the composer from assistive technology.
+  const pictures = desktop.getByRole("button", {
+    name: "Remove image, Whiteboard.png",
+    includeHidden: true,
+  });
+  for (const count of [1, 2]) {
+    await attachButton(desktop).click();
+    await expect(attached).toBeVisible();
+    await button(desktop, "Keep editing").click();
+    await expect(pictures).toHaveCount(count);
+  }
+  const [first, second] = await pictures
+    .locator("img")
+    .evaluateAll((images: HTMLImageElement[]) => images.map(({ src }) => src));
+  expect(first === second, "Attaching again shows the same drawing").toBe(true);
+});
+
+test("the canvas stays still while someone draws in a narrow window", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [web, desktop]);
+  await openBoard(desktop);
+  await button(desktop, "Share").click();
+  await button(desktop, "Create shared board").click();
+  await button(desktop, "Done").click();
+  await expect(save(desktop)).toBeDisabled();
+  await web.setViewportSize({ width: 420, height: 800 });
+  await openShared(web);
+  const canvas = board(web).locator("canvas.interactive");
+  const before = (await canvas.boundingBox())!;
+  await button(web, "Rectangle").click();
+  const [x, y] = [before.x + 120, before.y + 200];
+  await web.mouse.move(x, y);
+  await web.mouse.down();
+  await web.mouse.move(x + 40, y + 30, { steps: 3 });
+  // Another save arrives in the middle of the stroke.
+  await rectangle(desktop, 0.7, 0.7);
+  await saveBoard(desktop);
+  await web.waitForTimeout(4000);
+  expect(await canvas.boundingBox()).toEqual(before);
+  await web.mouse.move(x + 70, y + 50, { steps: 3 });
+  await web.mouse.up();
+  // The warning waited for the end of the stroke.
+  await expect(board(web).getByRole("alert")).toContainText("Someone else saved");
+  await button(web, "Keep in private sketch").click();
+  const kept = () =>
+    web.evaluate(
+      (id) => JSON.parse(localStorage.getItem("tuki.whiteboard." + id) ?? "{}").elements,
+      ids.map,
+    );
+  await expect.poll(async () => (await kept())?.length).toBe(1);
+  const [shape] = await kept();
+  expect(shape.width).toBeCloseTo(70, 0);
+  expect(shape.height).toBeCloseTo(50, 0);
 });
 
 test("the side chat opens its own board without sharing the main thread sketch", async ({
@@ -301,9 +657,9 @@ test("share a copy, edit it in the browser and reopen the untouched private sket
   await agent.selectOption("view");
   await expect(agent).toHaveValue("view");
   await button(desktop, "Done").click();
-  await openBoard(web);
   // Publishing a copy must not broadcast the scene to thread viewers.
   expect(sawLabel()).toBe(false);
+  await openBoard(web);
   await button(web, "Share").click();
   await expect(web.getByRole("dialog", { name: "Shared whiteboard" })).toBeVisible();
   await button(web, "Done").click();
@@ -311,8 +667,7 @@ test("share a copy, edit it in the browser and reopen the untouched private sket
   expect(sawLabel()).toBe(true);
   await expect(attachButton(web)).toBeEnabled();
   await button(web, "Clear").click();
-  await button(web, "Save changes").click();
-  await expect(button(web, "Save changes")).toHaveCount(0);
+  await saveBoard(web);
   await expect(attachButton(desktop)).toBeDisabled({ timeout: 30_000 });
   await button(desktop, "Private sketch").click();
   await expect(attachButton(desktop)).toBeEnabled();
@@ -529,8 +884,7 @@ test("a rejected upload keeps the unsaved shared drawing and never confirms an a
   await expect(board(desktop).getByRole("alert")).toContainText("The message has no room");
   await expect(board(desktop)).not.toContainText("Picture attached");
   expect(await pictureData(web)).toEqual(first);
-  await button(desktop, "Save changes").click();
-  await expect(button(desktop, "Save changes")).toHaveCount(0);
+  await saveBoard(desktop);
   await button(desktop, "Close").click();
   await openBoard(web);
   await button(web, "Share").click();
@@ -629,26 +983,13 @@ test("pasted pictures and tables stay out and shapes and text go in", async ({
   await openBoard(web);
   await draw(web);
   await expect.poll(shapes).toEqual(drawn);
-  const paste = (data: { text?: string; file?: string }) =>
-    board(web)
-      .locator(".excalidraw")
-      .first()
-      .evaluate((editor: HTMLElement, { text, file }) => {
-        const clipboardData = new DataTransfer();
-        if (text) clipboardData.setData("text/plain", text);
-        if (file) clipboardData.items.add(new File(["x"], file, { type: "image/png" }));
-        editor.focus();
-        editor.dispatchEvent(
-          new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
-        );
-      }, data);
   const refused = board(web).getByRole("alert");
   for (const data of [
     { file: "photo.png" },
     { text: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
     { text: "Route\tMiles\nBridge\t4\nHarbor\t7" },
   ]) {
-    await paste(data);
+    await paste(web, data);
     await expect(refused).toContainText("holds shapes and text");
     await expect(editorPanels(web)).toHaveCount(0);
     expect(await shapes()).toEqual(drawn);
@@ -658,8 +999,39 @@ test("pasted pictures and tables stay out and shapes and text go in", async ({
     await expect(refused).toHaveCount(0);
   }
   await web.keyboard.press("Escape");
-  await paste({ text: "Bring rope" });
+  await paste(web, { text: "Bring rope" });
   await expect.poll(shapes).toEqual([...drawn, "Bring rope"]);
+
+  const copied = await holdClipboard(web);
+  await web.keyboard.press("ControlOrMeta+a");
+  await web.keyboard.press("ControlOrMeta+c");
+  await expect.poll(copied).toContain(label);
+  await paste(web, { text: await copied() });
+  await expect.poll(shapes).toHaveLength(8);
+  await expect(refused).toHaveCount(0);
+  // A copy from another editor can carry a link, a frame and a picture.
+  const clipboard = JSON.parse(await copied());
+  const [shape] = clipboard.elements;
+  const other = (elements: object[], files = {}) =>
+    paste(web, { text: JSON.stringify({ ...clipboard, elements, files }) });
+  await other([
+    { ...shape, link: "https://example.org", frameId: "frame", boundElements: null },
+    { ...shape, id: "frame", type: "frame", name: null },
+  ]);
+  await expect(refused).toContainText("without links, frames");
+  await expect.poll(shapes).toHaveLength(9);
+  const stored = await web.evaluate(
+    (id) => JSON.parse(localStorage.getItem("tuki.whiteboard." + id)!).elements,
+    ids.map,
+  );
+  expect(stored.at(-1)).toMatchObject({ type: "rectangle", link: null, frameId: null });
+  await other([shape], { photo: { id: "photo", mimeType: "image/png", dataURL: "data:," } });
+  await expect(refused).toContainText("holds shapes and text");
+  expect(await shapes()).toHaveLength(9);
+  // F draws a frame in the editor's own shortcuts.
+  await web.keyboard.press("Escape");
+  await web.keyboard.press("f");
+  await expect(button(web, "Select")).toHaveAttribute("aria-pressed", "true");
 
   // Leaving the page saves an edit that is still waiting for its pause.
   await web.keyboard.press("ControlOrMeta+a");

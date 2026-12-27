@@ -54,16 +54,21 @@ impl Hub {
                     v.require_owner()?;
                 }
                 let mut device = v.role.phone().cloned();
-                let mut view = tokio::select! {
-                    biased;
-                    _=phones::revoked(&mut device)=>return Err("Device access ended.".into()),
-                    result=self.board(&thread_id,action,None)=>result?,
-                };
-                if !matches!(v.role, ViewerRole::Owner) {
-                    view.requests.clear();
-                }
-                v.check_connected()?;
-                return Ok(serde_json::to_value(view)?);
+                let requests = matches!(v.role, ViewerRole::Owner);
+                let hub = self.clone();
+                // The owner of a joined board can take seconds to answer.
+                v.board = Some(Box::pin(async move {
+                    let mut view = tokio::select! {
+                        biased;
+                        _=phones::revoked(&mut device)=>return Err("Device access ended.".into()),
+                        result=hub.board(&thread_id,action,None)=>result?,
+                    };
+                    if !requests {
+                        view.requests.clear();
+                    }
+                    Ok(serde_json::to_value(view)?)
+                }));
+                return Ok(Value::Null);
             }
             Cmd::RemoteChoices { thread_id, host } => {
                 if v.selected != thread_id {
@@ -157,7 +162,7 @@ impl Hub {
                     v.check_connected()?;
                     return Ok(serde_json::to_value(impact)?);
                 }
-                let (root, checkout) = {
+                let (root, checkout, boards) = {
                     let data = self.data.lock().await;
                     let root = &data
                         .threads
@@ -165,7 +170,10 @@ impl Hub {
                         .ok_or("Unknown thread")?
                         .meta
                         .workspace;
-                    (root.clone(), data.is_worktree(root))
+                    // Side chats are archived and deleted with their thread.
+                    let mut boards = data.side_chats(&thread_id);
+                    boards.push(thread_id.clone());
+                    (root.clone(), data.is_worktree(root), boards)
                 };
                 let status = if checkout || worktrees::checkout_branch(&root, false).await.is_some()
                 {
@@ -175,6 +183,13 @@ impl Hub {
                 } else {
                     None
                 };
+                let mut readers = None;
+                for id in boards {
+                    // A damaged board is deleted too, and must not block that.
+                    if let Some(count) = self.board_readers(&id).await.unwrap_or(Some(0)) {
+                        *readers.get_or_insert(0) += count;
+                    }
+                }
                 v.check_connected()?;
                 let data = self.data.lock().await;
                 let mut impact = data.thread_impact(&thread_id)?;
@@ -182,6 +197,7 @@ impl Hub {
                     return Err("Thread moved. Review it again.".into());
                 }
                 impact.checkout = status;
+                impact.board_readers = readers;
                 return Ok(serde_json::to_value(impact)?);
             }
             Cmd::TaskGraph { thread_id, root } => {

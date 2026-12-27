@@ -330,6 +330,7 @@ export function platform(
       notifyWorkflows(native?.notifications, state.workflows, view.workflows);
     if (view.workflows || !ready) changes.workflows = view.workflows ?? [];
     if (view.schedules || !ready) changes.schedules = view.schedules ?? [];
+    if (view.pendingBoards || !ready) changes.pendingBoards = view.pendingBoards ?? [];
     const error = view.error ?? unsaved;
     if (!ready || error || (view.hiddenThreadIds && state.error === hiddenDraft)) {
       changes.error = error;

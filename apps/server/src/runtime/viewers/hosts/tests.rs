@@ -77,13 +77,13 @@ async fn an_invitation_links_one_host_until_it_is_revoked() -> Result<()> {
     assert!(*grant.revoked.wait_for(|revoked| *revoked).await?);
     assert!(!*neighbor.revoked.borrow());
     assert!(db.login(key.clone()).await?.is_none());
-    db.forget(key).await?;
+    assert_eq!(db.forget(key).await?, None);
     drop(neighbor);
     let [left] = &db.grants().await?[..] else {
         panic!("Expected one grant");
     };
     assert_eq!((&left.id, left.connected), (&second.id, false));
-    db.forget(other).await?;
+    assert_eq!(db.forget(other).await?, Some(second.id.clone()));
     assert!(db.grants().await?.is_empty());
     Ok(())
 }

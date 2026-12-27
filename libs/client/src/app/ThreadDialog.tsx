@@ -134,6 +134,15 @@ function EditDialog({ selection, close }: { selection: Selection; close: () => v
                     )}
                   </p>
                 )}
+                {impact.boardReaders !== undefined && (deleting || impact.boardReaders > 0) && (
+                  <p>
+                    {deleting ? "The shared whiteboard is deleted too. " : ""}
+                    {impact.boardReaders > 0 &&
+                      `${impact.boardReaders} linked ${
+                        impact.boardReaders === 1 ? "thread loses" : "threads lose"
+                      } access to ${deleting ? "it" : "the shared whiteboard until you restore this thread"}.`}
+                  </p>
+                )}
                 {impact.checkout && (
                   <p>
                     The worktree checkout stays on disk.{" "}

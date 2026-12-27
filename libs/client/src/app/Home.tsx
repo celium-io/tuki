@@ -272,9 +272,13 @@ export function Home({ onChat }: { onChat: () => void }) {
   const threads = useChats((s) => s.threads);
   const layout = usePreferences((s) => s.homeLayout);
   const workflows = useChats((s) => s.workflows);
+  const boards = useChats((s) => s.pendingBoards);
   const lists = useMemo(
-    () => ({ attention: attentionItems(threads, workflows).items, ...homeThreads(threads) }),
-    [threads, workflows],
+    () => ({
+      attention: attentionItems(threads, workflows, boards).items,
+      ...homeThreads(threads),
+    }),
+    [threads, workflows, boards],
   );
   const customize = useRef<HTMLButtonElement>(null);
   const [arranging, setArranging] = useState(false);

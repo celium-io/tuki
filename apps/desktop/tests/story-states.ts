@@ -563,6 +563,10 @@ const required = new Map<string, string[]>([
   ],
   ["workspace-navigation--message-search-failed", ["click", "toBeVisible", "toBeNull"]],
   [
+    "workspace-navigation--whiteboard-request",
+    ["click", "toHaveTextContent", "toHaveTextContent", "toBeNull", "toBeVisible"],
+  ],
+  [
     "workspace-navigation--attention-inbox",
     [
       "click",
@@ -1285,9 +1289,43 @@ const required = new Map<string, string[]>([
     ["click", "toBeDisabled", "selectOptions", "toBeEnabled"],
   ],
   ["workspace-whiteboard--waiting-for-access", ["click", "toBeVisible", "toBeEnabled", "toBeNull"]],
-  ["workspace-whiteboard--owner-offline", ["click", "toBeEnabled", "toBeEnabled"]],
+  ["workspace-whiteboard--owner-offline", ["click", "toBeVisible", "toBeEnabled", "toBeEnabled"]],
   ["workspace-whiteboard--read-only-board", ["click", "toBeVisible", "toBeDisabled", "toBeNull"]],
-  ["workspace-whiteboard--save-conflict", ["click", "toHaveTextContent", "toBeEnabled"]],
+  [
+    "workspace-whiteboard--save-conflict",
+    ["click", "toHaveTextContent", "toBeDisabled", "toBeEnabled", "toBeEnabled"],
+  ],
+  [
+    "workspace-whiteboard--keep-private-copy",
+    ["click", "toBeVisible", "toHaveLength", "toMatchObject", "toBeNull"],
+  ],
+  [
+    "workspace-whiteboard--save-failed",
+    ["click", "toHaveTextContent", "toHaveLength", "click", "toHaveLength", "toBeEnabled"],
+  ],
+  ["workspace-whiteboard--shared-storage-full", ["toHaveTextContent", "toBeEnabled"]],
+  [
+    "workspace-whiteboard--unsaved-while-offline",
+    ["click", "toHaveTextContent", "toBeEnabled", "toBeEnabled", "toBeDisabled"],
+  ],
+  [
+    "workspace-whiteboard--other-window-unsaved",
+    ["click", "keyboard", "toHaveTextContent", "toBeEnabled", "toContain"],
+  ],
+  [
+    "workspace-whiteboard--unsupported-shape",
+    ["click", "toHaveTextContent", "toBeEnabled", "toHaveBeenCalledWith", "toBeEnabled"],
+  ],
+  ["workspace-whiteboard--owner-away", ["click", "toBeVisible", "toBeEnabled", "toBeNull"]],
+  [
+    "workspace-whiteboard--access-ended",
+    ["click", "toHaveTextContent", "toBeDisabled", "click", "toBeEnabled"],
+  ],
+  ["workspace-whiteboard--access-approved", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
+  [
+    "workspace-whiteboard--stop-sharing",
+    ["click", "toBeVisible", "toHaveBeenCalledWith", "click", "toHaveBeenCalledWith", "toBeNull"],
+  ],
   ["workspace-whiteboard--blank", ["toBeVisible", "toBeDisabled", "toBeEnabled"]],
   ["workspace-whiteboard--saved-sketch", ["toBeEnabled", "toBe", "toHaveBeenCalled"]],
   ["workspace-whiteboard--on-phone", ["toBeLessThanOrEqual", "toBeGreaterThanOrEqual"]],
@@ -1792,7 +1830,37 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-whiteboard--read-only-board":
       return expect(button("Clear")).toBeDisabled();
     case "workspace-whiteboard--save-conflict":
-      return expect(button("Discard edits and reload")).toBeEnabled();
+      await expect(alert).toContainText("Someone else saved a newer version");
+      return expect(button("Keep in private sketch")).toBeEnabled();
+    case "workspace-whiteboard--keep-private-copy":
+      await expect(page.getByText("Private on this device.")).toBeVisible();
+      return expect(alert).toHaveCount(0);
+    case "workspace-whiteboard--save-failed":
+      return expect(button("Try again")).toBeEnabled();
+    case "workspace-whiteboard--shared-storage-full":
+      await expect(alert).toContainText("storage is full or blocked");
+      return expect(button("Save changes")).toBeEnabled();
+    case "workspace-whiteboard--unsaved-while-offline":
+      await expect(alert).toContainText("The board owner is offline");
+      return expect(button("Keep in private sketch")).toBeEnabled();
+    case "workspace-whiteboard--other-window-unsaved":
+      await expect(alert).toContainText("Another window has unsaved changes");
+      return expect(button("Save changes")).toBeEnabled();
+    case "workspace-navigation--whiteboard-request":
+      return expect(
+        page.getByRole("button", { name: /Whiteboard request · Studio/ }),
+      ).toBeVisible();
+    case "workspace-whiteboard--unsupported-shape":
+      await expect(alert).toContainText(/The rectangle at 29\d, 0 has a link/);
+      return expect(button("Remove what can’t be shared")).toBeEnabled();
+    case "workspace-whiteboard--owner-away":
+      return expect(page.getByText("Owner offline · View only")).toBeVisible();
+    case "workspace-whiteboard--access-ended":
+      return expect(button("Open shared board")).toBeEnabled();
+    case "workspace-whiteboard--access-approved":
+      return expect(page.getByText(/Access approved/)).toBeVisible();
+    case "workspace-whiteboard--stop-sharing":
+      return expect(page.getByLabel("Access for Route planner")).toHaveCount(0);
     case "workspace-whiteboard--saved-sketch":
     case "workspace-whiteboard--on-phone":
     case "workspace-whiteboard--clear-and-undo":

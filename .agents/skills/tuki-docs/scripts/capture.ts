@@ -73,6 +73,13 @@ const fixtures: Record<string, Fixture> = {
     width: 860,
     height: 620,
   },
+  "whiteboard-conflict": {
+    story: "workspace-whiteboard--save-conflict",
+    crop: ".whiteboard > header, .whiteboard-notice",
+    margin: 0,
+    width: 860,
+    height: 620,
+  },
   whiteboard: {
     story: "workspace-whiteboard--saved-sketch",
     crop: ".dialog",

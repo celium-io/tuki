@@ -1068,6 +1068,10 @@ pub struct ThreadImpact {
     pub remote_tasks: usize,
     pub subthreads: usize,
     pub checkout: Option<RetainedCheckout>,
+    /// Linked threads that can open this thread's shared whiteboard. Omitted without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub board_readers: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub settlement: Option<Settlement>,

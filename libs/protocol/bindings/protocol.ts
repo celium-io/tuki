@@ -38,7 +38,13 @@ export type BlockedTransfer = { "kind": "download", id: string, } | { "kind": "u
 
 export type BoardAccess = "off" | "view" | "edit";
 
-export type BoardAction = { "type": "read", known?: string, } | { "type": "publish", elements: unknown[], } | { "type": "save", revision: string, elements: unknown[], } | { "type": "join", host: string, revision: string, thread: string, } | { "type": "grant", id: string, revision: string, access: BoardAccess, } | { "type": "agent", revision: string, access: BoardAccess, } | { "type": "leave", revision: string, };
+export type BoardAction = { "type": "read", known?: string, } | { "type": "publish", elements: unknown[], } | { "type": "save", revision: string, elements: unknown[], } | { "type": "join", host: string, revision: string, thread: string, } | { "type": "grant", id: string, revision: string, access: BoardAccess, } | { "type": "agent", revision: string, access: BoardAccess, } | { "type": "leave", revision: string, } | { "type": "stopSharing" };
+
+/**
+ * Why a joined board cannot be opened. Never reveal whether the owner revoked
+ * access, archived the thread or deleted it.
+ */
+export type BoardLoss = "offline" | "ended" | "unlinked" | "update";
 
 export type BoardPeer = { owner: string, thread: string, id: string, action: BoardPeerAction, };
 
@@ -47,11 +53,15 @@ export type BoardPeer = { owner: string, thread: string, id: string, action: Boa
  */
 export type BoardPeerAction = { "type": "leave" } | { "type": "request", title: string, } | { "type": "read", known: string, } | { "type": "save", revision: string, elements: unknown[], };
 
-export type BoardRequest = { id: string, host: string, thread: string, title: string, access: BoardAccess, };
+export type BoardRequest = { id: string, host: string, thread: string, title: string, access: BoardAccess, requested: number, };
 
 export type BoardState = "private" | "owner" | "pending" | "unavailable" | "shared";
 
-export type BoardView = { state: BoardState, revision: string, access: BoardAccess, agent: BoardAccess, requests: Array<BoardRequest>, elements?: unknown[], };
+export type BoardView = { state: BoardState, revision: string, 
+/**
+ * Changes only with the drawing. A permission change keeps it.
+ */
+drawing: string, access: BoardAccess, agent: BoardAccess, requests: Array<BoardRequest>, lost?: BoardLoss, elements?: unknown[], };
 
 /**
  * A browser command from a client. Tab IDs come from [`BrowserState`].
@@ -382,6 +392,11 @@ export type PageOption = { label: string, disabled: boolean, };
 export type PagePicker = { "kind": "select", options: Array<PageOption>, selected: number, } | { "kind": "date", value: string, min: string, max: string, step: string, } | { "kind": "color", value: string, };
 
 /**
+ * A linked thread waiting for the owner's answer. Only the profile owner receives it.
+ */
+export type PendingBoard = { threadId: string, id: string, host: string, title: string, requested: number, };
+
+/**
  * One explicit choice offered by the provider.
  */
 export type PermissionOption = { id: string, name: string, kind: string, };
@@ -577,7 +592,11 @@ export type TerminalLogin = { name: string, args: Array<string>, env: { [key in 
 
 export type ThreadAction = { "type": "setOrganization", revision: string, review?: string, state: ThreadOrganization, } | { "type": "selectThread" } | { "type": "setArchived", archived: boolean, } | { "type": "deleteThread" } | { "type": "returnToParent", childId: string, } | { "type": "forkThread", cursorId: string | null, } | { "type": "importSession", listingId: string, sessionId: string, } | { "type": "stashPrompt", draft: string, } | { "type": "appendDiffComments", draft: string, feedback: string, } | { "type": "appendPlanComments", draft: string, comments: Array<PlanComment>, } | { "type": "restoreStashedPrompt", id: string, draft: string, } | { "type": "deleteStashedPrompt", id: string, } | { "type": "useSuggestion", id: string, } | { "type": "setDraft", draft: string, draftGeneration?: number, draftFiles?: Array<DraftFile>, } | { "type": "pin", pinned: boolean, } | { "type": "clearSetup", target: SetupTarget, } | { "type": "setSetup", target: SetupTarget, setup: SessionSetup, } | { "type": "renameThread", title: string, } | { "type": "selectModel", from: string, provider: string, model: string | null, handoff: boolean, } | { "type": "setNextModel", provider: string, sessionId: string, selection: NextModel, } | { "type": "changeProvider", provider: string, } | { "type": "handoff", from: string, provider: string, } | { "type": "connect" } | { "type": "disconnect" } | { "type": "stop" } | { "type": "sendIndependent", expectedProvider: string, text: string, } | { "type": "setBrowserAccess", enabled: boolean, } | { "type": "removeImage", id: string, } | { "type": "attachImages", expectedProvider?: string, images: Array<PromptImage>, insertion?: DraftInsertion, } | { "type": "submit", draftGeneration?: number, expectedProvider?: string, text: string, draftFiles?: Array<DraftFile>, nextModel?: NextModel, starterProvider?: string, emptyDraft?: boolean, suggestedDraftId?: string | null, links?: Array<string>, attachmentIds?: Array<string>, } | { "type": "continueTask", provider: string, taskId: string, message: string, } | { "type": "resumeInterrupted", resumeId: string, } | { "type": "scheduleQuotaResume", ticket: string, } | { "type": "cancelQuotaResume", ticket: string, } | { "type": "resumeQuota", ticket: string, } | { "type": "dismissQuota", ticket: string, } | { "type": "retryPrompt", ticket: string, } | { "type": "dismissPrompt", ticket: string, } | { "type": "steer", turnId: string, text: string, } | { "type": "resumeQueue" } | { "type": "editQueued", id: string, revision?: string, text: string, links: Array<string>, fileOffsets?: Array<number>, } | { "type": "moveQueued", id: string, revision?: string, order: Array<string>, beforeId: string | null, } | { "type": "removeQueued", id: string, revision?: string, } | { "type": "sendAttachments", targetId: string, targetProvider: string, targetHandoffPosition?: number, attachmentIds: Array<string>, text: string | null, } | { "type": "closeListing", listingId: string, } | { "type": "respond", requestId: string, optionId: string | null, } | { "type": "answer", requestId: string, action: string, content: string | null, } | { "type": "rewindThread", cursorId: string, } | { "type": "listSessions", listingId?: string, cursor: string | null, } | { "type": "cancelWork", owner: string, kind: string, id: string, } | { "type": "cancelChild", sessionId: string, } | { "type": "deleteSession", listingId: string, sessionId: string, } | { "type": "inspectSession", listingId: string, sessionId: string, } | { "type": "archiveSession", listingId: string, sessionId: string, archived: boolean, } | { "type": "manageProviders", provider: string, sessionId: string, revision?: string, action: string, data: string | null, } | { "type": "setOption", configId: string, value: string, } | { "type": "confirmApproval", revision: string, value: string, };
 
-export type ThreadImpact = { tasks: number, unfinished: number, remoteTasks: number, subthreads: number, checkout: RetainedCheckout | null, settlement?: Settlement, };
+export type ThreadImpact = { tasks: number, unfinished: number, remoteTasks: number, subthreads: number, checkout: RetainedCheckout | null, 
+/**
+ * Linked threads that can open this thread's shared whiteboard. Omitted without one.
+ */
+boardReaders?: number, settlement?: Settlement, };
 
 export type ThreadOrganization = { "type": "active" } | { "type": "settled" } | { "type": "snoozed", until: number, };
 
@@ -645,7 +664,7 @@ export type WorkspaceCommand = { "type": "reviewIdleAgents" } | { "type": "disco
 
 export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: boolean, } | { "type": "files", path: string, entries: Array<FileEntry>, } | { "type": "changes" } & WorkspaceChanges | { "type": "diffVersion", path: string, version: string, } | { "type": "document", path: string, text: string, version?: string, warning?: string, };
 
-export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths", search?: string, } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, revision?: FileRevision, };
 

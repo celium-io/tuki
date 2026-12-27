@@ -188,6 +188,34 @@ export const AttentionInbox = meta.story({
   },
 });
 
+export const WhiteboardRequest = meta.story({
+  beforeEach() {
+    request.mockImplementation(async () => undefined);
+    useChats.setState({
+      threads: { map: thread },
+      pendingBoards: [
+        { id: "ask", threadId: "map", title: thread.title, host: "Orchard", requested: 1 },
+      ],
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Inbox 1" }));
+    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
+    const row = list.getByRole("button", { name: /Whiteboard request/ });
+    await expect(row).toHaveTextContent("Check crossings");
+    await expect(row).toHaveTextContent("Whiteboard request · Orchard");
+    // Answering it elsewhere takes the row away.
+    useChats.setState({ pendingBoards: [] });
+    await waitFor(() => expect(list.queryByRole("button")).toBeNull());
+    useChats.setState({
+      pendingBoards: [
+        { id: "next", threadId: "map", title: thread.title, host: "Studio", requested: 2 },
+      ],
+    });
+    await expect(await list.findByRole("button", { name: /Studio/ })).toBeVisible();
+  },
+});
+
 export const EmptyInbox = meta.story({
   render: () => <AttentionList items={[]} />,
   play: async ({ canvas }) => {

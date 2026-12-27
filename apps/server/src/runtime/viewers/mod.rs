@@ -12,6 +12,7 @@ type PendingReply = std::pin::Pin<Box<dyn Future<Output = super::Result<super::V
 pub(super) struct Viewer {
     comparison: Option<PendingReply>,
     remote: Option<PendingReply>,
+    board: Option<PendingReply>,
     pub(super) connection: Arc<()>,
     held_composers: Vec<String>,
     pub(super) pending_actions: HashMap<String, terminal::PendingAction>,
@@ -47,6 +48,7 @@ impl Viewer {
             idle_review: None,
             comparison: None,
             remote: None,
+            board: None,
             watching,
             selected,
             visuals: vec![],
