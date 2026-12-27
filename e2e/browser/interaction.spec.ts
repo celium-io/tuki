@@ -256,6 +256,10 @@ for (const kind of [
       await expect(button(d, "Child")).toHaveCount(1);
       expect(site.events.filter((e) => e === "child")).toHaveLength(1);
       await expect(button(d, "Garden")).toBeVisible();
+      await button(d, "Child").click();
+      await expect(d.getByLabel("Browser address")).toHaveValue(site.url + "child");
+      await click(d, 240);
+      await expect(d.getByText(/Downloads are blocked/)).toBeVisible();
     } else if (kind === "file" || kind === "hidden file") {
       await click(d, kind === "file" ? 176 : 304);
       await expect(d.getByText(/File uploads/)).toBeVisible();

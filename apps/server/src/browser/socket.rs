@@ -112,6 +112,15 @@ async fn handle(
             }
             done(Ok(None));
         }
+        Mouse { id: ref tab, .. }
+        | Key { id: ref tab, .. }
+        | InsertText { id: ref tab, .. }
+        | Selection { id: ref tab }
+        | Choose { id: ref tab, .. }
+            if watching.as_ref() != Some(tab) =>
+        {
+            done(Err("The page is no longer visible.".into()))
+        }
         Mouse {
             id: tab,
             action,
@@ -124,8 +133,7 @@ async fn handle(
             delta_x,
             delta_y,
         } => {
-            if watching.as_ref() == Some(&tab)
-                && action == super::MouseAction::Down
+            if action == super::MouseAction::Down
                 && button == "left"
                 && let Some(event) = browser.picker(&tab, Some((x, y))).await
             {
@@ -156,8 +164,7 @@ async fn handle(
             modifiers,
             text,
         } => {
-            if watching.as_ref() == Some(&tab)
-                && action == super::KeyAction::Down
+            if action == super::KeyAction::Down
                 && matches!(key.as_str(), "Enter" | " " | "F4")
                 && let Some(event) = browser.picker(&tab, None).await
             {
@@ -177,11 +184,6 @@ async fn handle(
             )
         }
         InsertText { id: tab, text } => browser.insert_text(&tab, &text),
-        Selection { id: ref tab } | Choose { id: ref tab, .. }
-            if watching.as_ref() != Some(tab) =>
-        {
-            done(Err("The page is no longer visible.".into()))
-        }
         Source { id: tab } => done(browser.source(&tab).map(Some)),
         CaptureComparison { id: tab } => {
             let browser = browser.clone();

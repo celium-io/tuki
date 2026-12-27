@@ -378,6 +378,37 @@ async fn agents_preview_and_drive_their_own_tabs() {
         }
     }
 
+    // After unwatch, late input must not reach a guest whose native file
+    // chooser can now be active. The final watch orders the replies.
+    for (id, command) in [
+        json!({"type":"watch","id":null}),
+        json!({"type":"mouse","id":tab,"action":"down","button":"left","buttons":1,"clickCount":1,"modifiers":0,"x":15,"y":15,"deltaX":0,"deltaY":0}),
+        json!({"type":"key","id":tab,"action":"down","key":"Enter","code":"Enter","keyCode":13,"modifiers":0}),
+        json!({"type":"insertText","id":tab,"text":"late paste"}),
+        json!({"type":"watch","id":tab}),
+    ].into_iter().enumerate() {
+        let message = json!({"id": 30 + id, "command":command}).to_string();
+        viewer.send(Message::text(message)).await.unwrap();
+    }
+    let mut rejected = vec![];
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Text(text) = viewer.next().await.unwrap().unwrap()
+                && let BrowserEvent::Reply { id, error, .. } = serde_json::from_str(&text).unwrap()
+            {
+                if error.is_some() {
+                    rejected.push(id);
+                }
+                if id == 34 {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(rejected, [31, 32, 33]);
+
     check_automation(&fixture, &agent, &other, &tab, &preview_id).await;
 
     // Closing through the tools removes the tab for every client.

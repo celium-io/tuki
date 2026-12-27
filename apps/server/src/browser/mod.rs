@@ -518,6 +518,14 @@ impl Browser {
                 (session, Some(target))
             }
         };
+        // An adopted popup may have finished navigating before Page.enable.
+        // Seed its frame before publication so downloads and hash changes can
+        // be attributed immediately. Later frameNavigated events replace it.
+        let frame = if opening_url.is_some() {
+            Some(main_frame_id(&cdp, &session).await?)
+        } else {
+            None
+        };
         {
             let state = self.0.host.lock().await;
             if state.generation != generation || state.active.is_none() {
@@ -541,7 +549,7 @@ impl Browser {
                     can_go_back: false,
                     can_go_forward: false,
                     matches: None,
-                    frame: None,
+                    frame,
                     world: None,
                     dialog: None,
                     pending_dialog: None,
@@ -833,6 +841,15 @@ fn frame(id: &str, width: &Value, height: &Value, jpeg: &[u8]) -> Option<Frame> 
         id: id.into(),
         message: Arc::new(message),
     })
+}
+
+async fn main_frame_id(cdp: &Cdp, session: &str) -> Result<String, String> {
+    Ok(cdp
+        .call(Some(session), "Page.getFrameTree", json!({}))
+        .await?["frameTree"]["frame"]["id"]
+        .as_str()
+        .ok_or("The page has no frame.")?
+        .to_owned())
 }
 
 /// Enables what a headless tab needs: page events, crash reports, its default

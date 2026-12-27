@@ -129,12 +129,7 @@ impl Browser {
         }
         let frame = match frame {
             Some(frame) => frame,
-            None => cdp
-                .call(Some(session), "Page.getFrameTree", json!({}))
-                .await?["frameTree"]["frame"]["id"]
-                .as_str()
-                .ok_or("The page has no frame.")?
-                .to_owned(),
+            None => super::main_frame_id(cdp, session).await?,
         };
         let world = cdp
             .call(
