@@ -417,6 +417,38 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (text === "pick a route" || text === "unnamed route") {
+      pending = id;
+      send({
+        id: "report",
+        method: "elicitation/create",
+        params: {
+          sessionId,
+          message: "Plan a walk",
+          mode: "form",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              question_0: {
+                type: "string",
+                title: "Which season?",
+                enum: ["Spring", "Summer", "Autumn", "Winter"],
+              },
+              question_0_custom: { type: "string", title: "Other" },
+              [text === "unnamed route" ? "" : "question_1"]: {
+                type: "string",
+                title: "Which route?",
+                enum: ["Lake", "Hill"],
+              },
+              ...(text === "pick a route" && {
+                question_1_custom: { type: "string", title: "Other" },
+              }),
+            },
+          },
+        },
+      });
+      continue;
+    }
     if (text === "pick a report") {
       pending = id;
       send({
