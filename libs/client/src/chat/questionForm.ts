@@ -26,6 +26,41 @@ interface Schema {
 export const precisionError =
   "Use a newer browser to answer this question without rounding large integers.";
 
+// A choice and its optional custom answer represent one question. Keep the
+// original field names when sending, including a note alongside a choice.
+export function questionProgress(schema: Schema, data: FormData) {
+  const { properties, required } = schema;
+  const remaining: string[] = [];
+  let total = 0;
+  const answered = (name: string) => data.getAll(name).some((value) => String(value).trim());
+  function companion(name: string) {
+    const field = properties[name];
+    const other = name + "_custom";
+    return /^question_\d+$/.test(name) &&
+      (field?.oneOf || field?.enum || field?.items) &&
+      properties[other]?.type === "string" &&
+      !required?.includes(other)
+      ? other
+      : undefined;
+  }
+  for (const name of Object.keys(properties)) {
+    if (name.endsWith("_custom") && companion(name.slice(0, -7))) continue;
+    total++;
+    const other = companion(name);
+    if (
+      !answered(name) &&
+      !(other && answered(other)) &&
+      !(
+        required?.includes(name) &&
+        properties[name]?.type === "array" &&
+        !properties[name]?.minItems
+      )
+    )
+      remaining.push(name);
+  }
+  return { total, remaining };
+}
+
 export function parseSchema(schema: string): Schema | null {
   // ACP integer bounds and defaults are signed 64-bit values. The reviver's
   // source is the original JSON token, before conversion to a JS number.

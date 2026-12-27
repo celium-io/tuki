@@ -43,6 +43,8 @@ Keep feature workflows beside their screens and keep the socket focused on conne
 
 ## Choose the regression check
 
+An enabled approval once appeared to accept an offline tap because the reconnect banner suppressed the request error. Disable replies on the owning host while offline and distinguish a lost reply from a decision that never left. In the [phone tests](../../../e2e/pairing/phone.spec.ts), disconnect with an approval open, reconnect and answer from the other viewer. Check the agent's answer. A form can also scroll past a second question. Count a choice and its custom text together and verify the actual partial answer only after an explicit skip.
+
 Disabling the focused button during a save can leave keyboard focus behind the dialog. Keep a focus target inside the dialog while its controls are disabled. In [Changed Plan](../../../libs/client/src/chat/PlanReview.stories.tsx), hold the save across a reorder, check focus and use Tab to reach the confirmation.
 
 An unacknowledged draft replacement can replay over a saved comment after reconnect. Wait for the target thread's typing acknowledgement before appending plan feedback. In the [transport tests](../../../libs/client/src/transport/transport.test.ts), lose each reply in turn and verify that reconnect keeps the complete draft. A checklist can also change during this wait. Recheck the thread, draft and original steps immediately before sending. In the [plan stories](../../../libs/client/src/chat/PlanReview.stories.tsx), hold the save, switch threads or reorder steps and verify no append leaves the viewer. A progress update alone should still allow the append.

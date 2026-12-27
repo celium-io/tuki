@@ -1,7 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
-import { formAnswer, parseSchema } from "./questionForm.ts";
+import { formAnswer, parseSchema, questionProgress } from "./questionForm.ts";
+
+test("a custom answer or a note belongs to its choice, other optional fields stay separate", () => {
+  const schema = {
+    properties: {
+      question_0: { type: "string", oneOf: [{ const: "a", title: "A" }] },
+      question_0_custom: { type: "string" },
+      question_1: { type: "array", items: { enum: ["b"] } },
+      question_1_custom: { type: "string" },
+      detail_custom: { type: "string" },
+    },
+  };
+  const data = new FormData();
+  data.set("question_0_custom", "A note");
+  data.set("question_1_custom", "  ");
+  assert.deepEqual(questionProgress(schema, data), {
+    total: 3,
+    remaining: ["question_1", "detail_custom"],
+  });
+  data.set("question_0", "a");
+  data.set("question_1", "b");
+  assert.deepEqual(questionProgress(schema, data), { total: 3, remaining: ["detail_custom"] });
+});
 
 function formError(...args: Parameters<typeof formAnswer>) {
   const answer = formAnswer(...args);
