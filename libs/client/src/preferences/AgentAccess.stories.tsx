@@ -33,6 +33,15 @@ export const WorkspaceTools = meta.story({
     await expect(canvas.queryByRole("heading")).toBeNull();
     const selected = canvas.getByRole("radio", { name: "On request" });
     await expect(selected).toBeChecked();
+    const row = canvas.getByRole("group", { name: "Agent messages" });
+    const panel = row.closest<HTMLElement>(".prefs-body")!;
+    panel.style.width = "340px";
+    try {
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+      await expect(row.querySelector("span")!.clientWidth).toBeGreaterThan(200);
+    } finally {
+      panel.style.removeProperty("width");
+    }
     for (const [name, agentMessages] of [
       ["Off", "off"],
       ["Automatic", "automatic"],
