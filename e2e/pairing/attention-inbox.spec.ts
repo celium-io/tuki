@@ -75,6 +75,8 @@ test("answer one project from a phone and keep the other request live across rel
     await button(phone, "Allow once").click();
     await expect(desktop.locator(".message.agent").last()).toContainText("Permission: once");
     await button(phone, "Threads").click();
+    await expect(phone.getByRole("searchbox")).toBeVisible();
+    await button(phone, "Inbox 1").click();
     for (const page of [desktop, web, phone]) {
       await expect(inbox(page).getByRole("button")).toHaveCount(1);
       await expect(inbox(page)).toContainText(basename(workspace.dir));

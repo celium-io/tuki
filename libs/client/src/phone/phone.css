@@ -11,6 +11,43 @@
   flex: 1;
   flex-direction: column;
 }
+/* Keep the queue scrollable separately from the message box. Reserve
+   enough space to read the command even with the keyboard up. */
+@media (max-height: 480px) {
+  .phone .chat .composer-area:has(.approval:not(.question)) {
+    overflow-y: auto;
+  }
+  .phone .composer-panels:has(.approval:not(.question)) {
+    min-height: 120px;
+  }
+  .phone .approval:not(.question) .request-body > strong {
+    display: inline-flex;
+    margin: 0 6px;
+    vertical-align: middle;
+  }
+  .phone .approval:not(.question) .request-body > pre {
+    margin-top: 2px;
+    padding-block: 4px;
+  }
+}
+@media (max-height: 480px) and (max-width: 480px) {
+  .phone .composer-panels:has(.approval:not(.question)) {
+    min-height: 154px;
+  }
+}
+.phone-inbox {
+  position: relative;
+}
+.phone-inbox b {
+  position: absolute;
+  inset: 2px 1px auto auto;
+  min-width: 17px;
+  line-height: 17px;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--surface);
+  background: var(--accent);
+}
 .phone .topbar {
   height: 52px;
   padding: 0 8px;

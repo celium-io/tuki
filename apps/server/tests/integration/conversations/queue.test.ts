@@ -674,3 +674,46 @@ test("staged agent uploads are grant-scoped, single-use and delivered through ta
   );
   assert.ok((await first.call(t, "tuki_attachment_discard", { id: more.id })).error);
 });
+
+test("one draft generation survives concurrent sends and identical retyping", async (t) => {
+  const text = "Check the orchard";
+  const first = await conversation(t, text);
+  const id = first.threadId;
+  const other = await connect(id);
+  t.after(() => other.close());
+  const generation = other.views[0].threads[id]?.draftGeneration;
+  assert.equal(typeof generation, "number");
+  const send = { type: "submit", text, draftGeneration: generation } as const;
+  const results = await Promise.allSettled([first.act(send), thread(other, id).act(send)]);
+  assert.equal(
+    results.filter((r) => r.status === "fulfilled").length,
+    1,
+    "Consume the shared draft once",
+  );
+  await waitForAnswer(t, first.client, "Received: " + text);
+  await assert.rejects(
+    thread(other, id).act({ type: "setDraft", draft: text, draftGeneration: generation }),
+    /consumed/,
+  );
+  assert.equal((await snapshot(id)).threads[id]?.draft, "");
+  await first.act({ type: "setDraft", draft: text });
+  const retyped = (await snapshot(id)).threads[id]!;
+  assert.notEqual(retyped.draftGeneration, generation);
+  await assert.rejects(
+    thread(other, id).act(send),
+    /already sent/,
+    "Reject a consumed generation even when the text matches",
+  );
+  assert.equal((await snapshot(id)).threads[id]?.draft, text);
+  await first.act({ ...send, draftGeneration: retyped.draftGeneration });
+  await t.waitFor(
+    () =>
+      assert.equal(
+        first.client.views
+          .flatMap((v) => v.entries?.changed ?? [])
+          .filter(([, e]) => e.type === "agent" && e.text === "Received: " + text).length,
+        2,
+      ),
+    { timeout: 15000 },
+  );
+});

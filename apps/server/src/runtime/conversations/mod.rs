@@ -48,6 +48,9 @@ pub(super) struct ThreadMetadata {
     pub provider: String,
     #[serde(default)]
     pub draft: String,
+    // Shared across edits. A successful submit consumes this generation for every viewer.
+    #[serde(default, rename = "draftGeneration")]
+    pub draft_generation: u32,
     // This small placement list can move with edits without republishing file bytes.
     #[serde(default, rename = "draftFiles", skip_serializing_if = "Vec::is_empty")]
     pub draft_files: Vec<tuki_protocol::DraftFile>,

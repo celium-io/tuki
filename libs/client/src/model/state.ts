@@ -87,6 +87,7 @@ export interface State {
   automatedWorktrees?: string[];
   unavailableFolders?: ReadonlySet<string>;
   threads: Record<string, Thread>;
+  recoveredDrafts?: string[];
   hiddenThreadIds?: ReadonlySet<string>;
   chats: Record<string, Conversation>;
   selected: string;
