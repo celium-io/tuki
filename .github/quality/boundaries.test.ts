@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 import { test } from "node:test";
+import { playwrightRuns } from "../../e2e/run.ts";
 
 const root = new URL("../../", import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, root), "utf8");
@@ -85,6 +86,17 @@ test("Playwright uses the platform shortcut for Select All", () => {
   for (const file of files)
     if (/^(?:e2e|apps\/desktop\/tests)\/.+\.spec\.ts$/.test(file))
       assert.ok(!fixedModifier.test(read(file)), file + " needs ControlOrMeta+a");
+});
+
+test("Playwright specs that measure frames or latency run without a second worker", () => {
+  const measures = /\bperformance\.(?:now|mark|measure)\b|\brequestAnimationFrame\b/;
+  const timed = new RegExp(playwrightRuns([], 6, false)[0]!.at(-1)!);
+  const specs = files.filter((file) => /^(?:e2e|apps\/desktop\/tests)\/.+\.spec\.ts$/.test(file));
+  assert.deepEqual(
+    specs.filter((file) => timed.test(file)),
+    specs.filter((file) => measures.test(read(file))),
+    "Update the timed filter in e2e/run.ts",
+  );
 });
 
 // Integration tests may start another application but never import its source.

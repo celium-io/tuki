@@ -23,17 +23,33 @@ test("Playwright clears inherited phone settings and runs both projects", async 
   }
 });
 
-test("full Playwright runs isolate timed files and keep explicit selections intact", async () => {
+test("full Playwright runs and shards isolate timed files and keep narrower selections intact", async () => {
   const { playwrightRuns } = await import("../run.ts");
-  const args = ["--shard=2/2", "--project=desktop"];
-  assert.deepEqual(playwrightRuns(args, 10), [args]);
-  assert.deepEqual(playwrightRuns(["--list"], 10), [["--list"]]);
-  assert.deepEqual(playwrightRuns([], 4), [[]]);
-  const runs = playwrightRuns([], 10);
-  assert.equal(runs.length, 2);
-  const filter = runs[0]![2]!;
-  assert.deepEqual(runs[0], ["--workers=2", "--grep-invert", filter]);
-  assert.deepEqual(runs[1], ["--workers=1", "--grep", filter, "--output=test-results/timed"]);
+  const shard = ["--shard=2/2", "--project=desktop"];
+  for (const args of [
+    ["--list"],
+    ["phone.spec.ts"],
+    [...shard, "phone.spec.ts"],
+    ["--last-failed"],
+  ])
+    assert.deepEqual(playwrightRuns(args, 10, true), [args]);
+  // Hosted runners have four CPUs and longer waits than a contributor's computer.
+  assert.deepEqual(playwrightRuns(shard, 3, true), [shard]);
+  assert.deepEqual(playwrightRuns([], 4, false), [[]]);
+  assert.equal(playwrightRuns(shard, 4, true).length, 2);
+  const filter = playwrightRuns([], 6, false)[0]!.at(-1)!;
+  for (const args of [[], ["--shard=1/2"], shard])
+    assert.deepEqual(playwrightRuns(args, 6, false), [
+      [...args, "--workers=2", "--grep-invert", filter],
+      [
+        ...args,
+        "--workers=1",
+        "--grep",
+        filter,
+        "--output=test-results/timed",
+        "--pass-with-no-tests",
+      ],
+    ]);
   const timed = new RegExp(filter);
   for (const name of ["transcript", "session-options"])
     assert.match("shared conversations/" + name + ".spec.ts journey", timed);

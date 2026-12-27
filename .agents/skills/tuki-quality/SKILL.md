@@ -124,6 +124,7 @@ For remote execution, use two separate Git clones. Send a multibyte title and ta
 - A docs capture edit once selected every mutation because the planner did not recognize the script. Only list audited scripts and policies in `plan.ts`. Check the required Moon edges, both sites for `check-preview.ts`, and a mixed diff with a protected operation in `plan.test.ts`. Keep runtime variables out of the file query and in the execution hash.
 - Shared configuration, protocol changes and unknown inputs must keep selecting everything. A narrower plan needs a test that proves what it can no longer affect.
 - Limit reuse to deterministic builds, static checks and the documented output-free unit suites. Exercise a failed task, a small committed fix, missing outputs, changed runtime and force with `node --test .github/quality/check.test.ts`. Prove that independent work is restored while affected dependents run. Check the two Playwright project lists against all shards by name.
+- When raising a worker count, keep timed checks in their own serial group. Repeat the check on several hosted runners, count every failure and compare the test names with the serial run. A faster local run says nothing about four hosted CPUs.
 - Keep Quality concurrency scoped to the event and ref. Superseded runs once queued three `always()` gates after the workers stopped. Verify cancellation alone skips the gates and a failed dependency still reaches its gate. Check the worker and gate conditions in `repository/workflows.test.ts` and compare the jobs of consecutive runs on one PR.
 
 ## 6. Record the evidence
@@ -133,7 +134,7 @@ Fill the **Verification** and **Coverage and failure cases** sections of the [PR
 - The tested revision, the commands and their results, and the printed mutation suites or the reason for a skip.
 - The regression and the assertion that catches it, with a short, sanitized excerpt of the assertion that failed before the fix. Keep raw logs out of the PR.
 - Scripted and real-provider evidence, labelled separately. Skipped checks and residual risk.
-- After merging `main`, rerun the focused tests and wait for the hosted checks on the new head. See [before merging](../../../AGENTS.md#before-merging).
+- If `main` moved, the commit you compared with, the combined tree and the focused tests you ran on it. Say why the hosted run still applies or link the run on the integrated head. Routine merges of `main` once cancelled 15 runs and discarded 1,351 runner minutes of finished jobs. See [before merging](../../../AGENTS.md#before-merging).
 
 Then complete the [project context review](../../../AGENTS.md#project-context-review).
 
