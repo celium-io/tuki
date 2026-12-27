@@ -1,5 +1,91 @@
+import { useState } from "react";
+import type { IdleAgentReview } from "@tuki/protocol";
+import { useHost } from "../host/host";
 import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "./store";
+
+function IdleAgents() {
+  const { platform } = useHost();
+  const [review, setReview] = useState<IdleAgentReview>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  if (!platform.capabilities.manageHost) return null;
+
+  async function check(confirmed?: IdleAgentReview) {
+    setPending(true);
+    setNotice("");
+    setError("");
+    setReview(undefined);
+    try {
+      if (confirmed) {
+        await platform.remote.request({
+          type: "disconnectIdleAgents",
+          revision: confirmed.revision,
+        });
+        const count = confirmed.threads.length;
+        setNotice(count === 1 ? "Disconnected 1 agent." : "Disconnected " + count + " agents.");
+      } else {
+        const result = await platform.remote.request<IdleAgentReview>({ type: "reviewIdleAgents" });
+        if (result.threads.length) setReview(result);
+        else setNotice("No idle agents are available to disconnect.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not check idle agents.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="idle-agents">
+      <div className="prefs-field">
+        <span>
+          Idle agents
+          <small>
+            After 15 minutes out of view, Tuki disconnects compatible agents with no work or session
+            access. Sending a message reconnects them.
+          </small>
+        </span>
+        {!review && (
+          <button className="text-action" disabled={pending} onClick={() => void check()}>
+            Review idle agents
+          </button>
+        )}
+      </div>
+      {review && (
+        <div role="group" aria-label="Disconnect idle agents">
+          <p>
+            Disconnect these agents? Tuki will check their model and approval mode before sending
+            your next message.
+          </p>
+          <ul>
+            {review.threads.map((item) => (
+              <li key={item.id}>
+                <bdi>{item.title || "Untitled thread"}</bdi>
+                {item.granted && " · Session access will end"}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Browser control and workspace tools will need permission again. The agent may forget
+            remembered choices.
+          </p>
+          <div className="access-choices">
+            <button className="text-action" onClick={() => setReview(undefined)}>
+              Cancel
+            </button>
+            <button className="text-action" onClick={() => void check(review)}>
+              Disconnect idle agents
+            </button>
+          </div>
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
 
 export function AgentAccess() {
   const { setBrowserAccess, setWorkspaceTools } = useChatActions();
@@ -119,6 +205,7 @@ export function AgentAccess() {
         automated runs start with both permissions off. Revoking access leaves running tasks and
         saved schedules in place.
       </p>
+      <IdleAgents />
     </section>
   );
 }
