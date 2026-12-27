@@ -285,7 +285,7 @@ fn definitions(grant: &Grant) -> Value {
         },
         {
             "name": "html_render",
-            "description": "Publish an interactive visual inline in this chat. Supply a previewId from html_preview OR a complete self-contained HTML document. No network or file access.",
+            "description": "Publish an interactive visual inline in this chat. Supply self-contained HTML directly when no preview is needed, or a previewId from html_preview to publish a checked visual. No network or file access.",
             "inputSchema": object(render, &[]),
         },
         {
