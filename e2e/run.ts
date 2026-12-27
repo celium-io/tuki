@@ -3,14 +3,30 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 
-// Split only full local runs. Playwright applies a shard after filtering,
-// so keep explicit selections (including CI shards) on the original path.
-export function playwrightRuns(args: string[], cpus: number) {
-  if (args.length || cpus < 6) return [args];
-  const timed = String.raw`(?:transcript|session-options)\.spec\.ts`;
+// Playwright applies a shard after filtering, so both groups together still run
+// every selected test once. Other selections stay on the original path.
+export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
+  const wide = args.every((arg) => /^--(?:shard=\d+\/\d+|project=\w+)$/.test(arg));
+  if (!wide || cpus < (ci ? 4 : 6)) return [args];
+  const timed = String.raw`(?:${[
+    "transcript",
+    "session-options",
+    "delegated-tasks",
+    "managed-jobs",
+    "phone-reliability",
+    "workflow-editor",
+  ].join("|")})\.spec\.ts`;
   return [
-    ["--workers=2", "--grep-invert", timed],
-    ["--workers=1", "--grep", timed, "--output=test-results/timed"],
+    [...args, "--workers=2", "--grep-invert", timed],
+    // One project or shard can hold no timed file.
+    [
+      ...args,
+      "--workers=1",
+      "--grep",
+      timed,
+      "--output=test-results/timed",
+      "--pass-with-no-tests",
+    ],
   ];
 }
 
@@ -28,7 +44,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const runs = process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE
     ? [args]
-    : playwrightRuns(args, availableParallelism());
+    : playwrightRuns(args, availableParallelism(), Boolean(process.env.CI));
   for (const group of runs) {
     const result = spawnSync(process.execPath, [cli, "test", ...group], { stdio: "inherit" });
     if (result.error) throw result.error;
