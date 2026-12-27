@@ -30,7 +30,9 @@ export function usePhoneBack(browser: boolean, depth: number) {
     }
     function back(event: Event) {
       const top = layers().at(-1);
-      if (!top || event.defaultPrevented) return;
+      // The whiteboard handles Back itself so it can protect unsaved
+      // edits. Escape there only clears the canvas selection.
+      if (!top || event.defaultPrevented || top.classList.contains("whiteboard")) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (top.classList.contains("prompt-panel")) {

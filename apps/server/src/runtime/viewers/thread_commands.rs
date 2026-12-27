@@ -459,9 +459,12 @@ impl Hub {
                 {
                     return Err("The draft changed. Review it before sending a phrase.".into());
                 }
+                // submit checks a suggested draft's text alongside its ID and layout.
                 if draft_generation.is_some_and(|generation| {
                     generation != t.meta.draft_generation
-                        || (empty_draft != Some(true) && text.trim() != t.meta.draft.trim())
+                        || (suggested_draft_id.is_none()
+                            && empty_draft != Some(true)
+                            && text.trim() != t.meta.draft.trim())
                 }) {
                     return Err(
                         "This draft changed or was already sent. Review the current conversation."

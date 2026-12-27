@@ -11,18 +11,28 @@
   flex: 1;
   flex-direction: column;
 }
-/* Make room for the command with the keyboard up. The message box is
-   reachable below the card instead of squeezing the review to one line. */
+/* Keep the queue scrollable separately from the message box. Reserve
+   enough space to read the command even with the keyboard up. */
 @media (max-height: 480px) {
   .phone .chat .composer-area:has(.approval:not(.question)) {
     overflow-y: auto;
-    max-height: 100%;
   }
   .phone .composer-panels:has(.approval:not(.question)) {
-    flex-shrink: 0;
+    min-height: 120px;
   }
-  .phone .composer-panels > .approval:not(.question):has(> .request-body) {
-    max-height: min(68dvh, 260px);
+  .phone .approval:not(.question) .request-body > strong {
+    display: inline-flex;
+    margin: 0 6px;
+    vertical-align: middle;
+  }
+  .phone .approval:not(.question) .request-body > pre {
+    margin-top: 2px;
+    padding-block: 4px;
+  }
+}
+@media (max-height: 480px) and (max-width: 480px) {
+  .phone .composer-panels:has(.approval:not(.question)) {
+    min-height: 154px;
   }
 }
 .phone-inbox {

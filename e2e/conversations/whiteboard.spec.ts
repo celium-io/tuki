@@ -708,6 +708,10 @@ test.describe("on a phone", () => {
       await expect(board(phone)).toHaveCount(0);
       await expect(button(phone, "Attach")).toBeVisible();
       await openBoard(phone);
+      await phone.goBack();
+      await expect(board(phone)).toHaveCount(0);
+      await expect(button(phone, "Attach")).toBeVisible();
+      await openBoard(phone);
       await draw(phone);
       const saved = () =>
         phone.evaluate(
