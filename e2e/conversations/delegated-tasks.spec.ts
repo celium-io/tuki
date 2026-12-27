@@ -17,6 +17,9 @@ test("a delegated model and live task stay visible to the parent while another v
   const tools = desktop.getByLabel("Workspace tools for this session");
   await expect(tools).toBeEnabled();
   await expect(tools).not.toBeChecked();
+  await expect(
+    desktop.getByText(/agent may still ask for approval to start a task or wait/i),
+  ).toBeVisible();
   await tools.click();
   await expect(tools).toBeChecked();
   await desktop.keyboard.press("Escape");
@@ -35,16 +38,47 @@ test("a delegated model and live task stay visible to the parent while another v
       tasks.getByRole("button", { name: /Check routes.*Needs attention.*other/ }),
     ).toBeVisible();
   }
+  await expect(
+    web.getByRole("button", { name: "Check routes, Needs attention", exact: true }),
+  ).toBeVisible();
   await web
     .getByRole("region", { name: "Delegated tasks" })
     .getByRole("button", { name: /Check routes/ })
     .click();
   await expect(web.getByRole("button", { name: "Select model, Claude Code, Other" })).toBeVisible();
+  await expect(web.getByText("Delegated by", { exact: true })).toBeVisible();
   await web.getByRole("button", { name: "Allow once" }).click();
   await expect(
     desktop
       .getByRole("region", { name: "Delegated tasks" })
       .getByRole("button", { name: /Check routes.*Completed.*other/ }),
+  ).toBeVisible();
+  await expect(desktop.getByText("1 delegated task finished", { exact: true })).toBeVisible();
+  await expect(
+    desktop.locator("article.user").filter({ hasText: "Tuki delegation finished" }),
+  ).toHaveCount(0);
+  const origin = web.locator(".task-origin");
+  await origin.getByRole("button", { name: "Prepare review" }).click();
+  await expect(web.getByText("1 delegated task finished", { exact: true })).toBeVisible();
+  await web.locator(".task-wake").getByRole("button", { name: "Check routes" }).click();
+  await expect(origin).toBeVisible();
+  await expect(input).toHaveValue("");
+  await input.fill(
+    "tuki:" +
+      JSON.stringify({
+        name: "delegate_task",
+        arguments: {
+          start: true,
+          title: "Read guide",
+          task: "**Read** `guide.md`",
+        },
+      }),
+  );
+  await input.press("Enter");
+  await expect(
+    desktop
+      .getByRole("region", { name: "Delegated tasks" })
+      .getByText("Received: Read guide.md", { exact: true }),
   ).toBeVisible();
 });
 

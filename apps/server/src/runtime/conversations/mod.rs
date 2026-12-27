@@ -222,6 +222,8 @@ pub(super) struct Thread {
     pub completed_turn: Option<String>,
     pub organization_revision: String,
     pub wake_epoch: u64,
+    // Only live delegation watchers can owe a notification.
+    pending_results: std::collections::HashMap<String, std::sync::Weak<()>>,
     active_task: Option<String>,
     pub task_revision: Option<String>,
     has_receipts: bool,
@@ -302,6 +304,7 @@ impl Thread {
             completed_turn: None,
             organization_revision: uuid(),
             wake_epoch: 0,
+            pending_results: Default::default(),
             active_task: None,
             task_revision: None,
             has_receipts: false,

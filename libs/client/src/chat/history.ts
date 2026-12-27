@@ -8,6 +8,14 @@ export function commandText(name: string) {
   return /^[/$]/.test(name) ? name : "/" + name;
 }
 
+export function wakeLabel(entry: Extract<Entry, { type: "user" }>) {
+  if (entry.wakeId?.startsWith("question:")) return "A delegated task needs input";
+  const count = entry.wakeChildren?.length;
+  return count
+    ? count + " delegated " + (count === 1 ? "task" : "tasks") + " finished"
+    : "Delegated work finished";
+}
+
 const childRoles = { user: "User", agent: "Agent", thought: "Reasoning" };
 
 export function inCurrentSession(thread: Thread | undefined, entry: Entry) {
@@ -94,6 +102,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
       case "agent":
         return "## " + providerName(provider, agents) + "\n\n" + entry.text;
       case "user":
+        if (entry.wakeId) return "> " + wakeLabel(entry);
         return (
           "## You\n\n" +
           promptParts(entry, entry.text.length)

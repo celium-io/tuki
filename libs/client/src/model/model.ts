@@ -76,9 +76,15 @@ type ChildTranscriptItem = SavedMetadata &
   Pick<ChildMessage, "text" | "attachments"> &
   (Pick<ChildMessage, "messageId" | "role"> | { messageId?: never; role?: never });
 type Content =
-  | ({ type: "user"; continuation?: boolean } & Prompt)
+  | ({
+      type: "user";
+      continuation?: boolean;
+      wakeId?: string;
+      wakeChildren?: string[];
+      wakeHost?: string;
+    } & Prompt)
   | ({ type: "agent" } & Prompt)
-  | { type: "delegation"; childId: string; title: string }
+  | { type: "delegation"; taskId?: string; childId: string; title: string }
   | ({ type: "thought" } & Prompt)
   | Extract<ServerMessage, { type: "activity" | "media" | "work" | "extension" }>
   | (Extract<ServerMessage, { type: "subagent" }> & {
@@ -87,7 +93,14 @@ type Content =
       transcript?: string;
       attachments?: PromptImage[];
     })
-  | { type: "notice"; text: string; resumeId?: string; steered?: boolean }
+  | {
+      type: "notice";
+      text: string;
+      taskParent?: string;
+      linkedTask?: boolean;
+      resumeId?: string;
+      steered?: boolean;
+    }
   | { type: "handoff"; from: Provider; to: Provider }
   | ({ type: "visual" } & Visual)
   | Extract<ServerMessage, { type: "tool" | "plan" }>;

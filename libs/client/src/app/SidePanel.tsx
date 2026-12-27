@@ -1,5 +1,15 @@
 import { AgentIcon } from "../agents/AgentIcon";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { z } from "zod";
 import {
@@ -219,6 +229,17 @@ function recentSubagents(thread: Thread, chat: Conversation | undefined) {
   return { live, history };
 }
 
+const Markdown = lazy(() => import("react-markdown"));
+const ResultPreview = memo(function ResultPreview({ text }: { text: string }) {
+  return (
+    <Suspense fallback={null}>
+      <Markdown allowedElements={[]} unwrapDisallowed skipHtml>
+        {text}
+      </Markdown>
+    </Suspense>
+  );
+});
+
 export function ThreadDetails({ panel }: { panel: Panel }) {
   const host = useHost();
   const { selectThread } = useChatActions();
@@ -334,7 +355,11 @@ export function ThreadDetails({ panel }: { panel: Panel }) {
                           </>
                         )}
                       </small>
-                      {preview && <small dir="auto">{preview}</small>}
+                      {preview && (
+                        <small dir="auto">
+                          {status === "completed" ? <ResultPreview text={preview} /> : preview}
+                        </small>
+                      )}
                     </span>
                   </button>
                 );

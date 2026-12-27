@@ -29,6 +29,9 @@ export const WorkspaceTools = meta.story({
   render: accessSettings,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.queryByRole("heading")).toBeNull();
+    await expect(
+      canvas.getByText(/agent may still ask for approval to start a task or wait/),
+    ).toBeVisible();
     for (const name of ["Browser control", "Workspace tools"]) {
       const row = within(canvas.getByRole("group", { name }));
       await expect(row.getByRole("checkbox", { name: name + " for this session" })).toBeVisible();

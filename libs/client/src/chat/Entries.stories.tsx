@@ -480,19 +480,73 @@ export const DelegatedThread = meta.story({
     const show = (patch: Partial<Thread>) =>
       useChats.setState({ threads: { demo: { ...thread, ...patch } } });
     show({ sessionId: undefined, draft: "Check project files" });
-    await expect(
-      await canvas.findByRole("button", { name: /^Review subthread draft/ }),
-    ).toBeVisible();
+    await expect(await canvas.findByRole("button", { name: /Review draft$/ })).toBeVisible();
     show({ sessionId: undefined, busy: true });
-    await expect(await canvas.findByRole("button", { name: /^Running/ })).toBeVisible();
+    await expect(await canvas.findByRole("button", { name: /Running$/ })).toBeVisible();
     show({ busy: true, waiting: true });
-    await expect(await canvas.findByRole("button", { name: /^Needs attention/ })).toBeVisible();
+    await expect(await canvas.findByRole("button", { name: /Needs attention$/ })).toBeVisible();
     show({});
-    await userEvent.click(await canvas.findByRole("button", { name: /^Open subthread/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: /Open subthread$/ }));
     await expect(request).toHaveBeenCalledWith(threadCommand({ type: "selectThread" }));
     useChats.setState({ threads: {} });
     await expect(await canvas.findByText("Subthread deleted")).toBeVisible();
     await expect(canvas.queryByRole("button")).toBeNull();
+  },
+});
+export const DelegationNotices = meta.story({
+  tags: ["phone"],
+  decorators: [transcript],
+  render: () => (
+    <>
+      <Message
+        entry={{ ...entry, type: "notice", text: "Delegated task", taskParent: thread.id }}
+        onFile={noop}
+        reuse={noop}
+      />
+      <Message
+        entry={{
+          ...entry,
+          type: "user",
+          text: "Internal request",
+          wakeId: "question:check",
+          wakeChildren: [thread.id],
+        }}
+        onFile={noop}
+        reuse={noop}
+      />
+      <Message
+        entry={{
+          ...entry,
+          type: "user",
+          text: "Internal request",
+          wakeId: "completion:group",
+          wakeChildren: [thread.id, "missing"],
+        }}
+        onFile={noop}
+        reuse={noop}
+      />
+      <Message
+        entry={{ ...entry, type: "notice", text: "Task from a linked computer", linkedTask: true }}
+        onFile={noop}
+        reuse={noop}
+      />
+    </>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.queryByText("Internal request")).toBeNull();
+    await expect(canvas.getByText("A delegated task needs input")).toBeVisible();
+    await expect(canvas.getByText("2 delegated tasks finished")).toBeVisible();
+    await expect(canvas.getByText("Task unavailable")).toBeVisible();
+    await expect(canvas.getByText("Delegated from a linked computer")).toBeVisible();
+    useChats.setState({ threads: { demo: { ...thread, title: "Renamed review" } } });
+    const links = await canvas.findAllByRole("button", { name: "Renamed review" });
+    await expect(links).toHaveLength(3);
+    await userEvent.click(links[0]!);
+    await expect(request).toHaveBeenCalledWith(threadCommand({ type: "selectThread" }));
+    useChats.setState({ threads: {} });
+    await expect(await canvas.findByText("Parent unavailable")).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
+    useChats.setState({ threads: { demo: thread } });
   },
 });
 export const Media = meta.story({

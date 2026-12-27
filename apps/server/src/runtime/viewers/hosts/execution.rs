@@ -250,7 +250,7 @@ impl Hub {
                     }
                     let meta = json!({
                         "title": run.title, "customTitle": true,
-                        "unread": true, "isolatedTask": true
+                        "isolatedTask": true
                     });
                     let mut child = d.new_thread(root.clone(), Some(run.provider), meta)?;
                     child.meta.workspace.clone_from(&checkout.path);

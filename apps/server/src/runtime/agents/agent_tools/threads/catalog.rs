@@ -22,7 +22,7 @@ pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
         ),
         tool(
             "delegate_tasks",
-            "Start a group of 1-8 independent agents. Returns groupId and ordered task receipts including threadId (agent ID), taskId or an explicit launch error. Tuki wakes you on form questions and once when all started tasks finish.",
+            "Start a group of 1-8 independent agents. Returns groupId and ordered task receipts including threadId (agent ID), taskId or an explicit launch error. Tuki wakes you on form questions and once when all started tasks finish if you have not read every final result.",
             json!({"tasks":{"type":"array","minItems":1,"maxItems":8,"items":launch}}),
             &["tasks"],
         ),
@@ -120,7 +120,7 @@ pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
     if crate::runtime::hosts::enabled() {
         definitions.extend([
             tool("tuki_remote_hosts","List connected computers with control access. Use an ID only when authorized to send project work there.",json!({}),&[]),
-            tool("tuki_run_remote","Delegate on a linked computer by ID, or use auto only when authorized. Starts an isolated branch at this project's committed HEAD. Push the commit first. A live parent receives a completion notice. Never retry an uncertain launch.",json!({
+            tool("tuki_run_remote","Delegate on a linked computer by ID, or use auto only when authorized. Starts an isolated branch at this project's committed HEAD. Push the commit first. A live parent receives a completion notice for an unread result. Never retry an uncertain launch.",json!({
                 "host":id,"title":title,"branch":id,"provider":id,"model":id,"message":message,
                 "os":{"enum":["macos","windows","linux"]},"minMemoryMb":{"type":"integer","minimum":0},
                 "tools":{"type":"array","items":{"enum":["git","node","pnpm","cargo","rustc","xcodebuild","python","python3","docker","go","java","swift"]},"maxItems":12}

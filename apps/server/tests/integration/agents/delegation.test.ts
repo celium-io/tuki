@@ -784,7 +784,7 @@ const outputSchema = {
   required: ["passed", "files"],
 };
 
-test("groups enforce capacity and contracts, wait for any, selected or all, and wake once", async (t) => {
+test("groups suppress the wake only after the parent receives every final result", async (t) => {
   const p = await parent(t);
   // The tools can work before the agent reports its models.
   const { capabilities, claude } = await t.waitFor(
@@ -883,27 +883,18 @@ test("groups enforce capacity and contracts, wait for any, selected or all, and 
   assert.equal((await wakes(p.threadId)).length, 0);
   const stranger = await parent(t);
   assert.ok((await stranger.call(t, "task_group_wait", { groupId: batch.groupId })).error);
+  const waiting = wait();
+  await t.waitFor(() => assert.equal(requiredChat(p.client, p.threadId).status, "working"));
   await worker.accept();
-  const all = await wait();
+  const all = await waiting;
   assert.equal(all.done, true);
   assert.deepEqual(
     all.tasks.map((r: { status: string }) => r.status),
     ["completed", "completed", "failed"],
   );
   assert.equal(all.tasks[1].result, "Permission: once");
-  await t.waitFor(
-    () =>
-      assert.ok(
-        p.client.views.some((v) =>
-          v.entries?.changed.some(
-            ([, e]) => e.threadId === p.threadId && "wakeId" in e && e.wakeId,
-          ),
-        ),
-      ),
-    { timeout: 15000 },
-  );
-  assert.equal((await wakes(p.threadId)).length, 1);
-  assert.ok((await wakes(p.threadId))[0]?.text.includes(batch.groupId));
+  await p.call(t, "task_status", { taskId: first.taskId });
+  assert.deepEqual(await wakes(p.threadId), []);
   await restartAfter(0);
   const client = await connect(p.threadId);
   const resumed = thread(client, p.threadId);
@@ -917,7 +908,68 @@ test("groups enforce capacity and contracts, wait for any, selected or all, and 
     (await resumed.call(t, "task_group_wait", { groupId: batch.groupId })).tasks,
     all.tasks,
   );
-  assert.equal((await wakes(p.threadId)).length, 1);
+  assert.deepEqual(await wakes(p.threadId), []);
+});
+
+test("a partial group wait or timeout leaves one wake for unread results", async (t) => {
+  for (const read of ["any", "timeout", "task_status", "tuki_thread_read"]) {
+    const p = await parent(t);
+    const batch = await p.call(t, "delegate_tasks", {
+      tasks: [
+        { title: "Read guide", task: "read" },
+        { title: "Check files", task: "approval" },
+      ],
+    });
+    const [first, last] = batch.tasks;
+    const worker = await pending(t, last.threadId);
+    await t.waitFor(() =>
+      assert.equal(requiredChat(p.client, p.threadId).delegatedTasks?.[0]?.status, "completed"),
+    );
+    if (read === "task_status") {
+      assert.equal((await p.call(t, read, { taskId: first.taskId })).result, "Received: read");
+    } else if (read === "tuki_thread_read") {
+      assert.equal(
+        (await p.call(t, read, { threadId: first.threadId, limit: 1 })).messages[0].text,
+        "Received: read",
+      );
+    } else {
+      const partial = await p.call(t, "task_group_wait", {
+        groupId: batch.groupId,
+        ...(read === "any" ? { mode: "any" } : { timeoutMs: 1 }),
+      });
+      assert.equal(partial.tasks[0].result, "Received: read");
+      assert.equal(partial.tasks[1].status, "running");
+      assert.equal(partial.timedOut, read === "timeout");
+    }
+    await worker.accept();
+    await t.waitFor(async () => assert.equal((await wakes(p.threadId)).length, 1));
+    const [wake] = await wakes(p.threadId);
+    assert.ok(wake);
+    assert.ok(wake.text.includes(last.taskId));
+    assert.ok(!wake.text.includes(first.taskId));
+    assert.deepEqual((await snapshot(p.threadId)).threads[first.threadId]?.unread ?? false, false);
+  }
+});
+
+test("launched children stay quiet while approvals and failures stand out", async (t) => {
+  const p = await parent(t);
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  const view = await snapshot(p.threadId);
+  assert.equal(view.threads[child.threadId]?.waiting, true);
+  assert.ok(!view.threads[child.threadId]?.unread);
+  const [marker] = await entries(child.threadId);
+  assert.ok(marker && "taskParent" in marker && marker.taskParent === p.threadId);
+  const waiting = p.call(t, "task_wait", { taskId: child.taskId });
+  await t.waitFor(() => assert.equal(requiredChat(p.client, p.threadId).status, "working"));
+  await worker.accept();
+  assert.equal((await waiting).result, "Permission: once");
+  const failed = await launch(t, p, "workflow failure");
+  await t.waitFor(async () =>
+    assert.equal((await snapshot(p.threadId)).threads[failed.threadId]?.unread, true),
+  );
+  await t.waitFor(async () => assert.equal((await wakes(p.threadId)).length, 1));
+  assert.ok((await wakes(p.threadId))[0]?.text.includes(failed.taskId));
 });
 
 test("form questions wake the owner, validate before consuming and cannot authorize an approval", async (t) => {
@@ -938,6 +990,9 @@ test("form questions wake the owner, validate before consuming and cannot author
       ),
     { timeout: 15000 },
   );
+  const [notice] = await wakes(p.threadId);
+  assert.ok(notice && "wakeChildren" in notice);
+  assert.deepEqual(notice.wakeChildren, [child.threadId]);
   const { question } = await p.call(t, "task_wait", { taskId });
   assert.equal(question.requestId, worker.request.requestId);
   assert.equal(question.message, "Choose settings");
@@ -1090,10 +1145,6 @@ test("a follow-up keeps its receipt and wakes its owner if saving after dispatch
   assert.equal(reply.status, "unknown", JSON.stringify(reply));
   assert.equal(reply.threadId, child.threadId);
   assert.ok(reply.taskId && reply.taskId !== child.taskId);
-  assert.equal(
-    (await p.call(t, "task_wait", { taskId: reply.taskId })).result,
-    "Received: delayed follow-up",
-  );
   await t.waitFor(
     () =>
       assert.ok(
@@ -1104,6 +1155,10 @@ test("a follow-up keeps its receipt and wakes its owner if saving after dispatch
         ),
       ),
     { timeout: 15000 },
+  );
+  assert.equal(
+    (await p.call(t, "task_wait", { taskId: reply.taskId })).result,
+    "Received: delayed follow-up",
   );
   assert.equal(
     (await entries(child.threadId)).filter(
