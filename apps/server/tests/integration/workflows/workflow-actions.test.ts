@@ -433,21 +433,23 @@ test("cancel and restart preserve the exact action claim without replaying or ad
     await waitForClaim(latestRun(started).id, 0);
     const queued = await run(await create(root, [step("next")]));
     const jobs = () => web.views.findLast((v) => v.jobs)?.jobs;
-    await t.waitFor(() =>
-      assert.deepEqual(
-        jobs()?.map((j) => [j.label, j.running]),
-        [
-          ["Hold", true],
-          ["Next", false],
-        ],
-      ),
-    );
+    // The scheduler sleeps for a second between passes, as long as waitFor's default timeout.
+    const waitForJobs = (...expected: [string, boolean][]) =>
+      t.waitFor(
+        () =>
+          assert.deepEqual(
+            jobs()?.map((j) => [j.label, j.running]),
+            expected,
+          ),
+        { timeout: 15000 },
+      );
+    await waitForJobs(["Hold", true], ["Next", false]);
     const stopped = await web.request({
       type: "cancelWorkflow",
       target: key(current(queued.id, web)),
       runId: latestRun(queued).id,
     });
-    await t.waitFor(() => assert.equal(jobs()?.length, 1));
+    await waitForJobs(["Hold", true]);
     const first = current(flow.id, web);
     const before = readFileSync(claims);
     const cancel = {
@@ -463,7 +465,7 @@ test("cancel and restart preserve the exact action claim without replaying or ad
     await waitForClaim(latestRun(next).id, before.length);
     const recorded = readFileSync(claims);
     await run(stopped);
-    await t.waitFor(() => assert.equal(jobs()?.length, 2));
+    await waitForJobs(["Hold", true], ["Next", false]);
     await restartAfter(0);
     assert.deepEqual(primary.views[0].jobs, []);
     assert.equal(latestRun(current(queued.id)).status, "interrupted");
