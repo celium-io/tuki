@@ -54,7 +54,7 @@ test("a local-only host can revoke saved devices without enabling pairing", asyn
   const revoke = (id: string) => ({ type: "phones", action: "revoke", id }) as const;
   const empty = { origin: null, devices: [] };
   assert.deepEqual(await primary.request(list), empty);
-  assert.deepEqual(await primary.request(revoke("missing")), empty);
+  assert.deepEqual(await primary.request(revoke("missing")), { ...empty, revoked: false });
   await assert.rejects(stat(join(profileDir(), "phones.sqlite3")), { code: "ENOENT" });
 
   const port = await freePort();
@@ -78,8 +78,8 @@ test("a local-only host can revoke saved devices without enabling pairing", asyn
   await assert.rejects(primary.request({ type: "phones", action: "pair" }), /Enable phone access/);
   await assert.rejects(fetch("http://127.0.0.1:" + port + "/pair"));
   const remaining = { origin: null, devices: [devices[1]] };
-  assert.deepEqual(await primary.request(revoke(id)), remaining);
-  assert.deepEqual(await primary.request(revoke(id)), remaining);
+  assert.deepEqual(await primary.request(revoke(id)), { ...remaining, revoked: true });
+  assert.deepEqual(await primary.request(revoke(id)), { ...remaining, revoked: false });
   assert.deepEqual(await primary.request(list), remaining);
   await remote();
   await assert.rejects(removed.login(), /4401/);
