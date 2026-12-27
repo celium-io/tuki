@@ -24,15 +24,24 @@ test("review an isolated worktree proposal and reconnect to the child checkout",
   const projects = page.getByRole("navigation", { name: "Projects" });
   await expect(projects.locator(".project")).toHaveCount(2);
   const owner = projects.locator("section").filter({ has: button("workspace") });
-  await expect(owner.locator(".thread-name")).toHaveCount(2);
-  await expect(page.locator(".center .crumb span")).toHaveAttribute("title", resolve(destination));
+  const path = page.getByRole("navigation", { name: "Thread path" });
+  const project = path.getByText("workspace", { exact: true });
+  const branch = path.getByText("review/changes", { exact: true });
+  async function expectChildCheckout() {
+    await expect(owner.locator(".thread-name")).toHaveCount(2);
+    await expect(project).toHaveAttribute("title", resolve(destination));
+    await expect(branch).toBeVisible();
+    await expect(owner.getByText("review/changes", { exact: true })).toBeVisible();
+  }
+  await expectChildCheckout();
   await page.reload();
   await expect(prompt()).toHaveValue("Check project files");
-  await expect(owner.locator(".thread-name")).toHaveCount(2);
+  await expectChildCheckout();
   await send("show checkout");
   await expect(page.locator(".message.agent")).toContainText("tuki-review-changes-");
   await button(/^Open parent thread, .+/).click();
-  await expect(page.locator(".center .crumb span")).toHaveAttribute("title", workspace);
+  await expect(project).toHaveAttribute("title", workspace);
+  await expect(branch).toHaveCount(0);
   await threadAction("Git worktrees");
   await expect(page.getByRole("dialog").getByText("review/changes", { exact: true })).toBeVisible();
 });
