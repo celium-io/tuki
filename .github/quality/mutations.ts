@@ -17,7 +17,7 @@ const clients = [
   ["project-context", "projects", "project-actions", "worktrees", "github", "checkpoints"],
 ];
 const protocol = ["status", "providers", "sessions"];
-const rust = [...protocol, ...clients.flat()];
+const rust = [...protocol, "app-storage", ...clients.flat()];
 const shards = [
   [
     "draft",
@@ -31,7 +31,7 @@ const shards = [
     "status",
     "providers",
   ],
-  ["sessions"],
+  ["sessions", "app-storage"],
   ...clients,
 ];
 
@@ -168,6 +168,8 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/conversations/profile.rs", ["prompt"]],
   ["apps/server/src/runtime/conversations/profile/page.rs", ["prompt"]],
   ["apps/server/src/storage/sqlite/profile.rs", ["prompt"]],
+  ["apps/server/src/storage/sqlite/apps.rs", ["app-storage"]],
+  ["apps/server/src/storage/sqlite/apps/tests.rs", ["app-storage"]],
   ["apps/server/src/agent/management.rs", ["providers", "sessions", "session-actions"]],
   ["apps/server/src/agent/preview/management.rs", ["providers", "sessions", "session-actions"]],
   ["apps/server/src/runtime/boards.rs", ["boards", "agent-tools"]],

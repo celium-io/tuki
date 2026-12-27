@@ -580,6 +580,18 @@ function exercise(
   console.log(baseline ? label + " baseline passed" : "Detected missing " + label);
 }
 
+if (selected("app-storage")) {
+  const path = join(copy.path, "apps/server/src/storage/sqlite/apps.rs");
+  const original = readFileSync(path, "utf8");
+  const guard = "if app.revision != expected {";
+  const test = "storage::sqlite::apps::tests::stale_publisher_cannot_publish_another_editors_draft";
+  const label = "app draft revision check";
+  assert.equal(original.split(guard).length, 2, "Update mutation target for " + label);
+  exercise(test, label, undefined, ["--lib"]);
+  writeFileSync(path, original.replace(guard, "if false {"));
+  exercise(test, label, "stale publish consumed the newer draft", ["--lib"]);
+  writeFileSync(path, original);
+}
 if (selected("agent-tools")) {
   const path = join(copy.path, "apps/server/src/runtime/agents/agent_tools.rs");
   const original = readFileSync(path, "utf8");
