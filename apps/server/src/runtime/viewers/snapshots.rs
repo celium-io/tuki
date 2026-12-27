@@ -252,6 +252,14 @@ impl Hub {
             if !meta.draft_files.is_empty() {
                 summary["draftFiles"] = json!(meta.draft_files);
             }
+            if let Some(origin) = summary.get_mut("forkOrigin").and_then(Value::as_object_mut) {
+                let source = origin.get("threadId").and_then(Value::as_str);
+                if (id != &v.selected && v.watching.as_ref() != Some(id))
+                    || !source.is_some_and(|key| d.threads.contains_key(key))
+                {
+                    origin.remove("excerpt");
+                }
+            }
             if id != &v.selected && v.watching.as_ref() != Some(id) {
                 summary.as_object_mut().unwrap().remove("quotaPause");
             } else if summary["quotaPause"].is_object() {

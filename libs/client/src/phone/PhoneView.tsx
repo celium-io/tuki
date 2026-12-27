@@ -5,6 +5,7 @@ import {
   Check,
   Ellipsis,
   FileDiff,
+  GitFork,
   House,
   List,
   Pin,
@@ -499,6 +500,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
                             {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
                           </small>
                         </span>
+                        {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
                         {t.pinned && <Pin aria-label="Pinned" />}
                         {t.id === selected && <Check />}
                       </button>
