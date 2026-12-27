@@ -482,7 +482,14 @@ impl Updates {
         pending
             .plan
             .filter(|_| rejected)
-            .map(|PendingPlan { owner, id, text }| ServerMessage::PlanDeclined { owner, id, text })
+            .map(
+                |PendingPlan { owner, id, text }| ServerMessage::PlanDeclined {
+                    owner,
+                    child: self.owner.is_some(),
+                    id,
+                    text,
+                },
+            )
     }
 
     pub fn question(

@@ -472,9 +472,13 @@ export const Message = memo(function Message({
       if (entry.declinedPlan)
         return (
           <section className="declined-plan">
-            <strong>Plan declined</strong>
+            <strong>{entry.childPlan ? "Subagent plan declined" : "Plan declined"}</strong>
             <Suspense fallback={<pre>{entry.declinedPlan}</pre>}>
-              <Answer text={entry.declinedPlan} onComment={onComment} planSource={entry} />
+              <Answer
+                text={entry.declinedPlan}
+                onComment={entry.childPlan ? undefined : onComment}
+                planSource={entry}
+              />
             </Suspense>
             {(entry.text || entry.attachments.length > 0) && (
               <details>

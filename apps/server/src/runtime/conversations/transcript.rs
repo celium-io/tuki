@@ -201,12 +201,13 @@ impl Thread {
                         && e["id"] == m["id"]
                 }) {
                     self.entries[i].fields["declinedPlan"] = m["text"].take();
+                    self.entries[i].fields["childPlan"] = json!(m["child"] == true);
                     self.dirty.push(i);
                 } else {
                     // Some adapters send only the permission, without an initial tool update.
                     self.add(
                         json!({"type":"work","kind":"tool","owner":m["owner"],"id":m["id"],
-                        "title":"Plan","status":"declined","declinedPlan":m["text"],
+                        "title":"Plan","status":"declined","declinedPlan":m["text"],"childPlan":m["child"] == true,
                         "text":"","attachments":[],"cancellable":false}),
                     );
                 }
@@ -331,7 +332,7 @@ mod tests {
         };
         thread.content(failure("child"), false);
         thread.content(
-            json!({"type":"planDeclined","owner":"main","id":"plan","text":"# Review"}),
+            json!({"type":"planDeclined","owner":"main","child":false,"id":"plan","text":"# Review"}),
             false,
         );
         thread.content(failure("main"), false);
@@ -340,6 +341,10 @@ mod tests {
         assert_eq!(thread.entries[0].fields["status"], "failed");
         assert_eq!(thread.entries[1].fields["declinedPlan"], "# Review");
         assert_eq!(thread.entries[1].fields["text"], "Details");
+        thread.content(json!({"type":"planDeclined","owner":"child","id":"plan","child":true,"text":"# Child plan"}),false);
+        assert_eq!(thread.entries[0].fields["childPlan"], true);
+        assert!(thread.entries[0].plan_version().is_none());
+        assert!(thread.entries[1].plan_version().is_some());
     }
 
     #[test]

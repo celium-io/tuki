@@ -213,26 +213,51 @@ export const PlanApproval = meta.story({
   render: function Plan() {
     const [saving, setSaving] = useState(false);
     return (
-      <Approval
-        request={{
-          ...review,
-          options: [...review.options],
-          presentation: "markdown",
-          detail: "# Next steps\n1. Review changes\n2. Run tests",
-        }}
-        onComment={
-          saving
-            ? undefined
-            : (step) => {
-                commentOnPlan(step);
-                setSaving(true);
-              }
-        }
-        onAnswer={noop}
-      />
+      <>
+        {!saving && (
+          <Message
+            entry={{
+              ...entry,
+              type: "work",
+              kind: "tool",
+              owner: "history",
+              id: "other",
+              title: "Review",
+              text: "",
+              status: "failed",
+              declinedPlan: "Check the report.",
+              childPlan: true,
+              attachments: [],
+              cancellable: false,
+            }}
+            onComment={commentOnPlan}
+            reuse={noop}
+          />
+        )}
+        <Approval
+          request={{
+            ...review,
+            options: [...review.options],
+            presentation: "markdown",
+            detail: "# Next steps\n1. Review changes\n2. Run tests",
+          }}
+          onComment={
+            saving
+              ? undefined
+              : (step) => {
+                  commentOnPlan(step);
+                  setSaving(true);
+                }
+          }
+          onAnswer={noop}
+        />
+      </>
     );
   },
   play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("Subagent plan declined")).toBeVisible();
+    await expect(await canvas.findByText("Check the report.")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Comment on plan line 1" })).toBeNull();
     await expect(await canvas.findByRole("heading", { name: "Next steps" })).toBeVisible();
     await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
     await userEvent.click(canvas.getByRole("button", { name: "Comment on plan line 2" }));

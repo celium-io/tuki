@@ -128,6 +128,8 @@ enum Content {
         has_diff: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         declined_plan: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        child_plan: Option<bool>,
         id: String,
         owner: String,
         kind: String,
@@ -610,7 +612,7 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
                     "owner":"provider-only","title":"Plan","text":"Check paths","planEntries":[
                         {"content":"Check paths","status":"pending","priority":"high"}]}),
                 json!({"threadId":id,"position":4,"type":"work","id":"plan","owner":"provider-only",
-                    "kind":"tool","status":"failed","title":"Plan","text":"Details","declinedPlan":"# Read this"}),
+                    "kind":"tool","status":"failed","title":"Plan","text":"Details","declinedPlan":"# Read this","childPlan":true}),
             ],
             outbox: json!({
                 "suggestion":{"provider":"claude","layout":layout},
@@ -644,6 +646,7 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     assert_eq!(c.entries[2]["text"], "Check paths");
     assert!(c.entries[2].get("planEntries").is_none());
     assert_eq!(c.entries[3]["declinedPlan"], "# Read this");
+    assert_eq!(c.entries[3]["childPlan"], true);
     assert_eq!(c.outbox["queue"][0]["fileOffsets"], json!([1, 3]));
     for invalid in [
         json!([{"id":"gone","at":1}]),

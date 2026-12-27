@@ -455,6 +455,7 @@ pub enum ServerMessage {
     },
     PlanDeclined {
         owner: String,
+        child: bool,
         id: String,
         text: String,
     },

@@ -33,12 +33,10 @@ function currentStep(thread: Thread, entries: Entry[], note: PlanComment, reques
     if (typeof source === "string") return source === requestId;
     const current = planAt(entries, source.position);
     return (
+      !!source.planVersion &&
       inCurrentSession(thread, source) &&
       current?.type === "work" &&
-      current.time === source.time &&
-      current.owner === source.owner &&
-      current.id === source.id &&
-      current.declinedPlan === source.declinedPlan
+      current.planVersion === source.planVersion
     );
   }
   const { plan } = note;
@@ -94,15 +92,19 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       update({ notes, error: "Review up to 256 comments at a time." });
       return;
     }
-    const comments = notes.map<SavedComment>((note) => ({
-      id: note.id,
-      revision: note.revision,
-      source:
-        "quote" in note || accepted.includes(note)
+    const comments = notes.map<SavedComment>((note) => {
+      const source = "quote" in note ? note.source : note.plan;
+      return {
+        id: note.id,
+        revision: note.revision,
+        source: accepted.includes(note)
           ? { type: "reviewed" }
-          : { type: "current", position: note.plan.position, version: note.plan.planVersion! },
-      feedback: planFeedback(note),
-    }));
+          : typeof source === "string"
+            ? { type: "pending", id: source }
+            : { type: "current", position: source.position, version: source.planVersion! },
+        feedback: planFeedback(note),
+      };
+    });
     if (comments.some(({ feedback }) => new TextEncoder().encode(feedback).length > 32000)) {
       update({ notes, error: "Shorten the comment to fit the message." });
       return;
