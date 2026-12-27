@@ -283,9 +283,12 @@ impl Data {
         Ok(ids)
     }
 
-    pub(in crate::runtime) fn needs_replacement(&self, id: &str, archive: bool) -> bool {
+    pub(in crate::runtime) fn needs_replacement(&self, id: &str, change: &Change) -> bool {
+        if matches!(change, Change::Archive(false)) {
+            return false;
+        }
         let mut ids = HashSet::from([id.to_owned()]);
-        if archive {
+        if matches!(change, Change::Archive(true)) {
             // A job can finish before the archive commits. Allow for its child moving too.
             ids.extend(self.descendants(id, true, false, false, &HashSet::new()));
         }

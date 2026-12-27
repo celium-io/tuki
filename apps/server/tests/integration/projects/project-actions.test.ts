@@ -17,6 +17,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempDisposableSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   utimesSync,
@@ -264,6 +265,15 @@ test("a performance action fences heavy jobs across projects without blocking th
 });
 
 test("archiving a parent preserves children with running and queued project actions", async (t) => {
+  const profile = mkdtempDisposableSync(join(tmpdir(), "tuki-job-family-"));
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  await restartAfter(0, { dataDir: profile.path });
+  const initial = await connect();
+  const scratch = join(profile.path, "managed", "scratch");
+  const folders = () => (existsSync(scratch) ? readdirSync(scratch) : []);
   const { root } = project(t);
   writeFileSync(
     join(root, "hold.cjs"),
@@ -292,6 +302,16 @@ test("archiving a parent preserves children with running and queued project acti
   const { viewer, actions, scope } = await open(root);
   const parent = thread(viewer, scope.threadId);
   await parent.act({ type: "setDraft", draft: "Parent" });
+  await thread(initial, initial.views[0].selected).act({ type: "setArchived", archived: true });
+  await viewer.request({
+    type: "editWork",
+    ...scope,
+    ownerId: scope.threadId,
+    revision: (await viewer.request({ type: "taskGraph", ...scope })).revision,
+    edit: { action: "create", title: "Keep working" },
+  });
+  await assert.rejects(parent.act({ type: "deleteThread" }), /unfinished/);
+  assert.deepEqual(folders(), [], "A refused deletion must not leave a scratch folder");
   const reviewed = await actions(trust((await actions(inspect)).revision));
   const { revision } = await actions(trust(reviewed.revision, "build"));
   const worker = await connect(scope.threadId);
@@ -347,6 +367,7 @@ test("archiving a parent preserves children with running and queued project acti
     await parent.act({ type: "setArchived", archived: true });
     const { threads } = (await connect()).views[0];
     assert.ok(threads[scope.threadId]?.archived);
+    assert.deepEqual(folders(), []);
     assert.ok(!existsSync(join(root, "proof")));
     writeFileSync(join(root, "release"), "");
     assert.equal((await outcome(t, worker, build.terminal)).code, 0);
@@ -358,6 +379,7 @@ test("archiving a parent preserves children with running and queued project acti
     await parent.act({ type: "setArchived", archived: true });
     const after = (await connect()).views[0].threads;
     assert.ok(after[benchmark.threadId]?.archived && after[build.threadId]?.archived);
+    assert.equal(folders().length, 1);
   } finally {
     writeFileSync(join(root, "release"), "");
     assert.equal((await outcome(t, worker, benchmark.terminal)).code, 0);
