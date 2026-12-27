@@ -247,7 +247,7 @@ test("Return adds a line, composition is safe and web links open locally", async
   }
 });
 
-test("Allow requires the end of a long command and stays locked through the host update", async ({
+test("Allow works without scrolling and stays locked through the host update", async ({
   page,
   workspace,
 }) => {
@@ -259,7 +259,7 @@ test("Allow requires the end of a long command and stays locked through the host
     await expect(allow).toBeVisible();
     for (const height of [844, 330]) {
       await page.setViewportSize({ width: height === 844 ? 390 : 360, height });
-      await expect.soft(allow).toBeDisabled({ timeout: 700 });
+      await expect(allow).toBeEnabled();
       await expect(button(page, "Deny")).toBeEnabled();
       await expect(allow).toBeInViewport();
       const heightInView = await page
@@ -268,11 +268,13 @@ test("Allow requires the end of a long command and stays locked through the host
           (el) => el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().top,
         );
       expect(heightInView).toBeGreaterThan(44);
+      const body = page.locator(".request-body");
+      expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      await expect(body).toHaveJSProperty("scrollTop", 0);
+      await expect(page.getByText("Scroll for more")).toBeVisible();
     }
-    await page.locator(".request-body").evaluate((e) => (e.scrollTop = e.scrollHeight));
-    await expect(allow).toBeEnabled();
     net.holdViews = true;
-    await allow.click();
+    await allow.tap();
     await expect(desktop.getByText("Permission: once")).toBeVisible();
     await expect(allow).toBeDisabled();
     net.resume();
