@@ -458,6 +458,7 @@ export function Composer({
           <Approval
             key={request.requestId}
             request={request}
+            workspace={thread.workspace}
             onAnswer={(option) => respond(id, request.requestId, option)}
           />
         )}

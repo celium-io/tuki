@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { expect, spyOn, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
@@ -160,18 +161,47 @@ const review = {
 
 export const EditApproval = meta.story({
   tags: ["phone"],
-  render: () => (
-    <Approval
-      request={{
-        ...review,
-        options: [...review.options],
-        presentation: "patch",
-        detail: "modify src/index.ts\n@@ -1 +1 @@\n-old\n+new\n",
-      }}
-      onAnswer={noop}
-    />
-  ),
-  play: async ({ canvas }) => {
+  render: function Review() {
+    const [edit, showEdit] = useState(false);
+    if (!edit)
+      return (
+        <Approval
+          request={{
+            ...review,
+            options: [...review.options],
+            presentation: "tool",
+            detail: JSON.stringify({
+              subject: {
+                type: "tool_call",
+                toolCall: {
+                  name: "mcp__tuki__html_preview",
+                  rawInput: { title: "Report", html: "<h1>Report</h1>" },
+                },
+              },
+            }),
+          }}
+          onAnswer={() => showEdit(true)}
+        />
+      );
+    return (
+      <Approval
+        request={{
+          ...review,
+          options: [...review.options],
+          presentation: "patch",
+          detail: "modify src/index.ts\n@@ -1 +1 @@\n-old\n+new\n",
+        }}
+        onAnswer={noop}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText("Preview HTML")).toBeVisible();
+    await expect(canvas.getByText("<h1>Report</h1>")).toBeVisible();
+    await expect(canvas.queryByRole("heading")).toBeNull();
+    await userEvent.click(canvas.getByText("Full input"));
+    await expect(canvas.getByText(/"rawInput"/)).toBeVisible();
+    await userEvent.click(canvas.getByText("Deny"));
     await expect(canvas.getByRole("region", { name: "Proposed changes" })).toHaveTextContent(
       "+new",
     );

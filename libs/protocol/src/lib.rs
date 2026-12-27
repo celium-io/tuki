@@ -27,6 +27,7 @@ pub enum PermissionPresentation {
     Command,
     Patch,
     Markdown,
+    Tool,
 }
 
 /// A message a client sends to the server over the WebSocket.
