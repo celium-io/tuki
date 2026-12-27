@@ -14,21 +14,24 @@ Tuki is a preview that you build from source. There are no public downloads yet.
 
 ### Prepare your computer
 
-Install [Git](https://git-scm.com/downloads), [moon](https://moonrepo.dev/docs/install), [rustup](https://rustup.rs/) and your system’s build tools.
+Set aside about 25 GB of disk space for the tools, downloads and first build. Install [Git](https://git-scm.com/downloads) and your system’s build tools.
 
 - **Windows** — Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio) and select **Desktop development with C++**.
 - **macOS** — Run `xcode-select --install` to get the Xcode Command Line Tools.
 - **Linux** — Install your distribution’s C/C++ toolchain, such as `build-essential` on Debian or Ubuntu.
 
+Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/install).
+
 ### Install dependencies
 
-Open a new terminal. If you already have a checkout, open its folder and start at `moon setup`.
+Open a new terminal. If you already have a checkout, open its folder and skip `git clone` and the line after it.
 
 <Tabs>
   <TabItem label="Windows">
     In PowerShell, run
 
     ```powershell
+    Set-ExecutionPolicy -Scope Process RemoteSigned -Force
     git clone https://github.com/yuvalb/tuki.git
     Set-Location tuki
     moon setup
@@ -36,6 +39,8 @@ Open a new terminal. If you already have a checkout, open its folder and start a
     $env:Path = (Split-Path (moon bin node)) + ";" + $env:Path
     & (moon bin pnpm) install --frozen-lockfile
     ```
+
+    The first line allows local scripts in this terminal only. Without it, Windows can stop the build with **running scripts is disabled on this system**. Run it again in each new terminal before you start Tuki.
   </TabItem>
   <TabItem label="macOS and Linux">
     In a Unix shell such as zsh or Bash, run
@@ -51,7 +56,7 @@ Open a new terminal. If you already have a checkout, open its folder and start a
   </TabItem>
 </Tabs>
 
-Moon sets up Node.js and pnpm, and rustup installs the Rust version Tuki uses. If rustup asks for a toolchain name, run `rustup self update` and try again. If a package manager installed rustup, update it there. The path change lasts only for this terminal. You’ll choose an agent separately.
+Moon sets up Node.js and pnpm, and rustup installs the Rust version Tuki uses. If rustup asks for a toolchain name, run `rustup self update` and try again. If a package manager installed rustup, update it there. If the install stops with `fetch failed`, run the last command again. The path change lasts only for this terminal. You’ll choose an agent separately.
 
 ### Start Tuki
 

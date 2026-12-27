@@ -133,6 +133,27 @@ test("readers without a package are sent to a source build", async () => {
       2,
       "Install the pinned Rust before the first build",
     );
+  // A clean Windows computer blocks pnpm's launcher scripts, and the README once skipped the clone.
+  for (const text of [readme, quickstart]) {
+    const windows = text.match(/```powershell\n[\s\S]+?```/)?.[0].replace(/^ +/gm, "");
+    assert.match(
+      windows ?? "",
+      /^```powershell\nSet-ExecutionPolicy -Scope Process RemoteSigned -Force\ngit clone https:\/\/github\.com\/yuvalb\/tuki\.git\nSet-Location tuki\nmoon setup\n/,
+      "Allow local scripts and get the code before the Windows setup",
+    );
+    assert.match(text, /Run it again in each new terminal/);
+    // Without the C++ tools, rustup's Windows installer stops to ask about them.
+    const tools = text.indexOf("build tools");
+    assert.ok(tools > 0 && tools < text.indexOf("https://rustup.rs/"), "List build tools first");
+  }
+  const pages = new URL("apps/docs/src/content/docs/", root);
+  for (const page of await readdir(pages, { recursive: true })) {
+    if (!page.endsWith(".mdx")) continue;
+    const text = await readFile(new URL(page.replaceAll("\\", "/"), pages), "utf8");
+    for (const [block] of text.matchAll(/```powershell\n[\s\S]+?```/g))
+      if (/^ *moon /m.test(block))
+        assert.match(block, /^```powershell\n *Set-ExecutionPolicy -Scope Process /, page);
+  }
   assert.match(headless.split("## Set up the host")[1]!.split("\n2. ")[0]!, /cli:package/);
   // Source builds keep one version, and `tuki update` refuses the version it already has.
   const update = headless.split("## Update the CLI")[1]!.split("tuki update")[0]!;
