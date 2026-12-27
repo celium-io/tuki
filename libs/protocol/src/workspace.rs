@@ -904,7 +904,7 @@ pub struct WorktreeBase {
     pub commit: String,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeTarget {
     pub path: String,

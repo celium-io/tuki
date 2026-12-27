@@ -444,9 +444,9 @@ export const chatActions = perHost((host: Host) => {
     requestId: string,
     answer: string,
     content: string | null = null,
-  ) => action(threadId, { type: "answer", requestId, action: answer, content });
+  ) => requestAction(threadId, { type: "answer", requestId, action: answer, content });
   const respond = (threadId: string, requestId: string, optionId: string | null) =>
-    action(threadId, { type: "respond", requestId, optionId });
+    requestAction(threadId, { type: "respond", requestId, optionId });
   const stop = (threadId: string) => action(threadId, { type: "stop" });
   const continueTask = (thread: Thread, taskId: string, message: string) =>
     action(thread, { type: "continueTask", provider: thread.provider, taskId, message });
