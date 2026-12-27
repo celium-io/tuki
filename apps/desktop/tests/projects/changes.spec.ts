@@ -117,6 +117,25 @@ test("bulk staging covers filtered files and a commit stays cancellable across p
   await button("Changes").click();
   await button("Cancel Git operation").click();
   await expect(button("Cancel Git operation")).toHaveCount(0);
+  await expect(panel.getByRole("alert")).toContainText("Git cancelled.");
   await expect(message).toHaveValue("Add greeting");
   expect(git("ls-files")).toBe("index.html");
+
+  await writeFile(
+    join(hooks, "pre-commit"),
+    '#!/bin/sh\necho ready > waiting\nn=0; while [ "$n" -lt 300 ]; do test -f release && exit 0; sleep .1; n=$((n+1)); done\nexit 1\n',
+    { mode: 0o755 },
+  );
+  await button("Commit staged").click();
+  await button("Confirm commit").click();
+  await expect
+    .poll(() => readFile(join(workspace, "waiting"), "utf8").catch(() => ""))
+    .toMatch(/ready/);
+  await button("Files").click();
+  await button("Changes").click();
+  await expect(button("Cancel Git operation")).toBeVisible();
+  await writeFile(join(workspace, "release"), "");
+  await expect(panel.getByText("Created local commit.")).toBeVisible();
+  await expect(button("Unstage index.html")).toHaveCount(0);
+  expect(git("log", "-1", "--format=%s")).toBe("Add greeting");
 });

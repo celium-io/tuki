@@ -354,13 +354,11 @@ function WorkspaceContents({
   const [reviewFiles, setReviewFiles] = useState<Diff[]>([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(saved?.filter ?? "");
-  const [message = "", writeMessage] = useCommitDraft(
-    JSON.stringify([threadId, root, repository?.id]),
-  );
+  const commitKey = JSON.stringify([threadId, root, repository?.id]);
+  const [message = "", writeMessage] = useCommitDraft(commitKey);
   const setMessage = (text: string) => writeMessage(text || undefined);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
   const [refresh, reload] = useWorkspaceRefresh(root);
-  const job = useGitJob();
   const list = useRef<HTMLDivElement>(null);
   const focusRow = useRef<{ top: number; index: number } | undefined>(undefined);
   const [operation, setOperation] = useState<{
@@ -373,6 +371,11 @@ function WorkspaceContents({
   const [name, setName] = useState("");
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const job = useGitJob(tab === "changes" ? commitKey : undefined, (result) => {
+    setNotice(result);
+    reload();
+  });
+  const busy = working || (tab === "changes" && job.running);
   const editor = useRef<EditorView>(null);
   useEffect(() => {
     let current = true;
@@ -439,17 +442,21 @@ function WorkspaceContents({
       const key = document.activeElement?.closest<HTMLElement>(".ws-change")?.dataset.index;
       if (key !== undefined && list.current)
         focusRow.current = { top: list.current.scrollTop, index: Number(key) };
-      await host.platform.workspace.git(
-        root,
-        action.type === "commit" ? { ...action, job: job.start() } : action,
-        repository,
-      );
+      if (action.type === "commit") {
+        const id = job.start();
+        try {
+          await host.platform.workspace.git(root, { ...action, job: id }, repository);
+          writeMessage(undefined, message);
+          job.finish({ text: "Created local commit." });
+        } catch (reason) {
+          job.finish({ text: errorText(reason), error: true });
+        }
+        return;
+      }
+      await host.platform.workspace.git(root, action, repository);
       if (query.type !== "changes") navigate({ type: "changes" });
       else reload();
-      if (action.type === "commit") {
-        writeMessage(undefined, message);
-        setNotice({ text: "Created local commit." });
-      } else if (action.type === "stageAll" || action.type === "unstageAll") {
+      if (action.type === "stageAll" || action.type === "unstageAll") {
         setNotice({
           text:
             (action.type === "stageAll" ? "Staged " : "Unstaged ") +
@@ -465,7 +472,6 @@ function WorkspaceContents({
       setNotice({ text: errorText(reason), error: true });
       reload();
     } finally {
-      job.finish();
       setBusy(false);
     }
   }
