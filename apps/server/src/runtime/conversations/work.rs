@@ -65,6 +65,7 @@ impl Item {
             child_id: t.id(),
             title: self.title.clone(),
             time: self.started.unwrap_or(self.created),
+            created: Some(self.created),
             status,
             source: Some(self.source),
             stage: Some(self.stage),
@@ -135,6 +136,7 @@ impl Thread {
                     |label| format!("Unclassified work · {label}"),
                 ),
                 time,
+                created: None,
                 source: Some(Source::Turn),
                 stage: None,
                 status: if self.needs_attention(false) {
@@ -240,14 +242,35 @@ impl Thread {
             return Err("Choose an active, saved thread.".into());
         }
         let mut work = self.meta.work.clone();
+        let valid_title = |title: &str| {
+            !title.is_empty()
+                && title.chars().count() <= 160
+                && !title.chars().any(char::is_control)
+        };
         let id = match edit {
+            WorkEdit::Rename { task_id, title } => {
+                let title = title.trim();
+                if !valid_title(title) {
+                    return Err("Use a task title of 1 to 160 characters.".into());
+                }
+                let item = work
+                    .iter_mut()
+                    .find(|i| !agent && i.id == task_id && i.source == Source::Manual)
+                    .ok_or("Only manual tasks can be renamed.")?;
+                item.title = title.into();
+                task_id
+            }
+            WorkEdit::Delete { task_id } => {
+                let index = work
+                    .iter()
+                    .position(|i| !agent && i.id == task_id && i.source == Source::Manual)
+                    .ok_or("Only manual tasks can be deleted.")?;
+                work.remove(index);
+                task_id
+            }
             WorkEdit::Create { title } => {
                 let title = title.trim();
-                if title.is_empty()
-                    || title.chars().count() > 160
-                    || title.chars().any(char::is_control)
-                    || work.len() >= MAX_ITEMS
-                {
+                if !valid_title(title) || work.len() >= MAX_ITEMS {
                     return Err(
                         "Use a short task title. Each thread holds up to 256 work items.".into(),
                     );
