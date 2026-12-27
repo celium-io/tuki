@@ -40,6 +40,12 @@ test("archive preserves unfinished work and deletion checks the current tasks", 
   await p.act({ type: "setArchived", archived: true });
   assert.deepEqual(await work(), [item], "Archive keeps pending tasks on the board");
   assert.notEqual((await graph()).revision, before.revision);
+  await assert.rejects(
+    edit({ action: "rename", taskId: item.taskId, title: "Changed while archived" }),
+    /active, saved thread/,
+  );
+  await assert.rejects(edit({ action: "delete", taskId: item.taskId }), /active, saved thread/);
+  assert.deepEqual(await work(), [item]);
   await sibling.client.request({
     ...scope,
     type: "editWork",
@@ -49,6 +55,17 @@ test("archive preserves unfinished work and deletion checks the current tasks", 
   });
   const current = await graph();
   const neighbor = current.tasks.find((t) => t.title === "Neighbor")!;
+  await assert.rejects(
+    sibling.client.request({
+      ...scope,
+      type: "setTaskBlocker",
+      taskId: neighbor.taskId,
+      blockerId: item.taskId,
+      blocked: true,
+      revision: current.revision,
+    }),
+    /changed/,
+  );
   await assert.rejects(
     sibling.client.request({
       ...scope,
@@ -422,6 +439,19 @@ test("manual and reported work share the board but only their owners can report 
     revision: (await graph()).revision,
     edit: { action: "update", taskId: manual.taskId, status: "running" },
   });
+  const running = (await graph()).tasks.find((item) => item.taskId === manual.taskId);
+  assert.equal(running?.created, manual.time);
+  const rename = {
+    ...create,
+    revision: (await graph()).revision,
+    edit: { action: "rename", taskId: manual.taskId, title: "Review updated notes" },
+  } as const;
+  await observer.request(rename);
+  await assert.rejects(p.client.request(rename), /changed/);
+  assert.equal(
+    (await p.client.request(read)).tasks.find((item) => item.taskId === manual.taskId)?.title,
+    "Review updated notes",
+  );
   const list = () => p.call(t, "tuki_tasks", { action: "list" });
   const start = await list();
   const created = await p.call(t, "tuki_tasks", {
@@ -522,6 +552,32 @@ test("manual and reported work share the board but only their owners can report 
   const saved = restored.tasks.find((item) => item.taskId === created.taskId);
   assert.equal(saved?.stage, "completed");
   assert.deepEqual(saved.blockers, [manual.taskId]);
+  const remove = {
+    ...create,
+    revision: (await fresh.request(read)).revision,
+    edit: { action: "delete", taskId: manual.taskId },
+  } as const;
+  await assert.rejects(fresh.request(remove), /blocker/);
+  await assert.rejects(
+    fresh.request({
+      ...remove,
+      ownerId: p.threadId,
+      edit: { action: "delete", taskId: created.taskId },
+    }),
+    /manual/,
+  );
+  await fresh.request({
+    ...read,
+    type: "setTaskBlocker",
+    revision: remove.revision,
+    taskId: created.taskId,
+    blockerId: manual.taskId,
+    blocked: false,
+  });
+  await assert.rejects(fresh.request(remove), /changed/);
+  await fresh.request({ ...remove, revision: (await fresh.request(read)).revision });
+  assert.ok(!(await fresh.request(read)).tasks.some((t) => t.taskId === manual.taskId));
+
   assert.equal(restored.tasks.find((item) => item.taskId === manual.taskId)?.stage, "running");
   assert.doesNotMatch(JSON.stringify(fresh.views[0].threads), /projectWork|Validate guide/);
 });
@@ -1505,4 +1561,43 @@ test("a v2 parent losing its automatic prompt acknowledgement grants no retry au
     );
   }
   assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
+});
+
+test("a deleted owner cannot leave a permanent blocker on a different manual task", async (t) => {
+  const owner = await savedParent(t),
+    other = await savedParent(t);
+  const run = await launch(t, owner, "Check links");
+  await owner.call(t, "task_wait", { taskId: run.taskId });
+  const { root } = await other.client.request({ type: "projects" });
+  const scope = { threadId: other.threadId, root };
+  const graph = () => other.client.request({ type: "taskGraph", ...scope });
+  const edit = { type: "editWork", ...scope, ownerId: other.threadId } as const;
+  await other.client.request({
+    ...edit,
+    revision: (await graph()).revision,
+    edit: { action: "create", title: "Write release notes" },
+  });
+  const board = await graph();
+  const manual = board.tasks.find(
+    (item) => item.parentId === other.threadId && item.source === "manual",
+  )!;
+  await other.client.request({
+    ...scope,
+    type: "setTaskBlocker",
+    taskId: run.taskId,
+    blockerId: manual.taskId,
+    blocked: true,
+    revision: board.revision,
+  });
+  const remove = async () =>
+    other.client.request({
+      ...edit,
+      revision: (await graph()).revision,
+      edit: { action: "delete", taskId: manual.taskId },
+    });
+  await assert.rejects(remove(), /blocker/);
+  await owner.act({ type: "deleteThread" });
+  assert.ok(!(await graph()).tasks.some((item) => item.taskId === run.taskId));
+  await remove();
+  assert.ok(!(await graph()).tasks.some((item) => item.taskId === manual.taskId));
 });

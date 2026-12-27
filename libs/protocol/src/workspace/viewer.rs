@@ -156,6 +156,8 @@ pub enum TaskSource {
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkEdit {
     Create { title: String },
+    Rename { task_id: String, title: String },
+    Delete { task_id: String },
     Update { task_id: String, status: WorkStatus },
 }
 
@@ -190,6 +192,9 @@ pub struct ProjectTask {
     pub title: String,
     #[ts(type = "number")]
     pub time: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub created: Option<u64>,
     pub status: DelegatedTaskStatus,
     pub blockers: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

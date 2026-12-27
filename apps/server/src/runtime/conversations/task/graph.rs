@@ -92,6 +92,7 @@ impl Data {
                         .started
                         .or_else(|| entry.fields["time"].as_u64())
                         .unwrap_or_default(),
+                    created: None,
                     status: child.task_display(entry, run).0,
                     blockers: run.blockers.clone(),
                     source: Some(TaskSource::Delegation),
@@ -170,6 +171,19 @@ impl Data {
             unfinished: unfinished + remote,
             subthreads,
             checkout: None,
+        })
+    }
+
+    // Include archived work and delegated receipts outside the visible graph.
+    pub(in crate::runtime) fn used_as_blocker(&self, id: &str) -> bool {
+        let linked = |links: &[String]| links.iter().any(|b| b == id);
+        self.threads.values().any(|t| {
+            t.meta.work.iter().any(|i| linked(&i.blockers))
+                || (t.has_receipts
+                    && t.entries
+                        .iter()
+                        .filter_map(|e| e.task.as_ref())
+                        .any(|r| linked(&r.blockers) && self.threads.contains_key(&r.owner)))
         })
     }
 

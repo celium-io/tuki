@@ -20,10 +20,19 @@ test("a pending task survives archival and blocks deletion from another window",
   await web.getByRole("button", { name: "Create task" }).click();
   const card = board.getByRole("button", { name: /Review notes/ });
   await expect(card).toContainText("Pending");
+  await card.click();
+  const detail = web.getByRole("dialog", { name: "Review notes" });
+  const edits = detail.getByRole("button", {
+    name: /^(Start|Rename|Delete|Edit blockers|Completed)$/,
+  });
+  await expect(edits).toHaveCount(5);
   await openThreadActions(desktop, "Prepare notes");
   await desktop.getByRole("menuitem", { name: "Archive" }).click();
   await expect(desktop.getByRole("dialog")).toContainText("1 unfinished");
   await desktop.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "Restore thread" })).toBeVisible();
+  await expect(edits).toHaveCount(0);
+  await detail.getByRole("button", { name: "Close task" }).click();
   await expect(board.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
   await expect(card).toContainText("Pending");
   let readings = 0;
@@ -38,6 +47,9 @@ test("a pending task survives archival and blocks deletion from another window",
   expect(readings).toBe(0);
   await board.getByRole("button", { name: "Restore", exact: true }).click();
   await expect.poll(() => readings).toBeGreaterThan(0);
+  await card.click();
+  await expect(edits).toHaveCount(5);
+  await detail.getByRole("button", { name: "Close task" }).click();
   await openThreadActions(desktop, "Prepare notes");
   await desktop.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = desktop.getByRole("dialog");
@@ -285,4 +297,79 @@ test("project activity shares manual work, status and the timeline across viewer
   await web.reload();
   await show(web);
   await expect(card(web)).toContainText("Completed");
+});
+
+test("a finished thread and its manual tasks stay useful on the board", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Review notes");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Review notes", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: /Project activity in / })
+    .first()
+    .click();
+  const board = page.locator(".project-activity");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect.soft(board.getByText("Recently finished")).toBeVisible({ timeout: 2500 });
+  await expect
+    .soft(board.getByRole("button", { name: /Review notes/ }))
+    .toBeVisible({ timeout: 2000 });
+  const cards = board.locator(".pa-node");
+  for (const title of ["Draft", "Publish"]) {
+    await button("Task").click();
+    await page.getByLabel("Task title").fill(title);
+    await button("Create task").click();
+    await expect(cards.filter({ hasText: title })).toBeVisible();
+    if (title === "Draft")
+      await expect
+        .soft(board.locator(".pa-summary"))
+        .toHaveText("1 thread · 1 task · 0 PRs", { timeout: 1000 });
+  }
+  const draft = cards.filter({ hasText: /^Draft/ }),
+    publish = cards.filter({ hasText: "Publish" });
+  await draft.click();
+  await button("Running").click();
+  await expect(draft).toContainText("Running");
+  await button("Close task").click();
+  await expect.soft(cards.first()).toContainText("Draft", { timeout: 1000 });
+  await publish.click();
+  await button("Edit blockers").click();
+  await expect.soft(page.locator('[role="dialog"]')).toHaveCount(1, { timeout: 1000 });
+  await page.getByRole("button", { name: /Add blocker for Publish/ }).click();
+  await page.getByLabel("Blocked by").selectOption({ index: 1 });
+  await button("Add").click();
+  await expect(page.getByRole("button", { name: /Remove blocker Draft/ })).toBeVisible();
+  await button("Close dependencies").click();
+  await button("Completed").click();
+  await expect.soft(publish.locator(".pa-state")).toHaveText("Completed", { timeout: 1500 });
+  await expect.soft(publish).toHaveAttribute("data-blocked", "false", { timeout: 1000 });
+  await button("Close task").click();
+  await draft.click();
+  await button("Edit blockers").click();
+  await page.getByRole("button", { name: /Add blocker for Draft/ }).click();
+  await expect(page.getByText("No other tasks available.")).toBeVisible();
+  await button("Close dependencies").click();
+  await button("Rename").click();
+  await page.getByLabel("Task title").fill("Draft guide");
+  await button("Save title").click();
+  await expect(draft).toContainText("Draft guide");
+  await button("Start").click();
+  await expect(input).toHaveValue("Draft guide");
+  await expect(page.locator(".center .message.user")).toHaveCount(0);
+  await input.press("Enter");
+  await expect(page.getByText("Received: Draft guide", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: /Project activity in / })
+    .first()
+    .click();
+  await expect(board.locator(".pa-recent")).toContainText("Draft guide");
+  await publish.click();
+  await button("Delete").click();
+  await button("Delete task").click();
+  await expect(publish).toHaveCount(0);
+  await expect(draft).toBeVisible();
 });
