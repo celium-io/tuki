@@ -62,10 +62,11 @@ function reviewTools(cwd: string) {
     },
   ];
 }
-let tools: ReturnType<typeof reviewTools>;
+type ReviewTools = ReturnType<typeof reviewTools>;
+let tools: ReviewTools | undefined;
 let index = 0;
-function ask() {
-  const toolCall = tools[index]!;
+function ask(requests: ReviewTools) {
+  const toolCall = requests[index]!;
   send({
     method: "session/request_permission",
     id: toolCall.toolCallId,
@@ -108,9 +109,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     tools = reviewTools(params.cwd);
     send({ id, result: { sessionId } });
   } else if (method === "session/prompt") {
+    assert.ok(tools, "Expected session/new before a prompt");
     send({ id, result: { messageId: "first" } });
-    ask();
+    ask(tools);
   } else if (!method) {
+    assert.ok(tools, "Expected session/new before an approval reply");
     assert.equal(id, tools[index]!.toolCallId);
     assert.deepEqual(result.outcome, {
       outcome: "selected",
@@ -136,7 +139,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         toolCallId: "run",
         status: "failed",
       });
-    if (++index < tools.length) ask();
+    if (++index < tools.length) ask(tools);
     else
       update({
         sessionUpdate: "state_update",
