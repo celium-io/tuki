@@ -394,6 +394,7 @@ test("only workers request cancellation after a pull request failure", async () 
     "mutation-cases",
   ];
   for (const [name, job] of Object.entries(jobs)) {
+    if (name === "nightly") continue; // The gated reusable workflow is checked separately.
     if (!workers.includes(name)) {
       assert.equal(job.permissions, undefined, name + " must keep the read-only token");
       continue;
@@ -463,7 +464,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   type NightlyJob = Pick<Job, "needs" | "steps" | "permissions"> & { if: string };
   const workflow = await readYaml<{
     on: {
-      workflow_run: { workflows: string[]; types: string[]; branches: string[] };
+      workflow_call: { inputs: Record<string, unknown> };
       pull_request: { paths: string[] };
     };
     permissions: Record<string, string>;
@@ -475,11 +476,26 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
       publish: NightlyJob;
     };
   }>(".github/workflows/nightly.yml");
-  assert.deepEqual(workflow.on.workflow_run, {
-    workflows: ["Quality"],
-    types: ["completed"],
-    branches: ["main"],
+  assert.deepEqual(Object.keys(workflow.on).sort(), [
+    "pull_request",
+    "workflow_call",
+    "workflow_dispatch",
+  ]);
+  assert.deepEqual(workflow.on.workflow_call.inputs, {
+    publish: { type: "boolean", required: true },
   });
+  const quality = await readYaml<{
+    jobs: { nightly: Job & { uses: string; with: { publish: boolean } } };
+  }>(".github/workflows/quality.yml");
+  const nightly = quality.jobs.nightly;
+  assert.deepEqual(nightly.needs, ["verify", "coverage", "mutations"]);
+  assert.equal(nightly.uses, "./.github/workflows/nightly.yml");
+  assert.deepEqual(nightly.with, { publish: true });
+  assert.deepEqual(nightly.permissions, { contents: "write" });
+  assert.equal(
+    nightly.if?.trim(),
+    "github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.PAUSE_NIGHTLY != 'true'",
+  );
   assert.deepEqual(workflow.permissions, { contents: "read" });
   for (const path of [
     ".github/quality/nightly.ts",
@@ -489,27 +505,14 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   ])
     assert.ok(workflow.on.pull_request.paths.includes(path), path);
   const { plan, package: build, publish } = workflow.jobs;
-  // Gate the whole matrix, including manual and PR artifacts. A skipped plan
-  // must block both later jobs even when the trigger isn't a Quality run.
+  assert.equal(plan.if, undefined);
   assert.deepEqual(Object.keys(workflow.jobs).sort(), ["package", "plan", "publish"]);
   assert.equal(build.needs, "plan");
-  assert.equal(
-    plan.if.trim(),
-    [
-      "github.event.repository.private == true &&",
-      "vars.ENABLE_NIGHTLY_PACKAGES == 'true' &&",
-      "(github.event_name != 'workflow_run' ||",
-      "(github.event.workflow_run.conclusion == 'success' &&",
-      "github.event.workflow_run.head_branch == 'main' &&",
-      "github.event.workflow_run.head_repository.full_name == github.repository &&",
-      'contains(fromJSON(\'["schedule", "workflow_dispatch"]\'), github.event.workflow_run.event) &&',
-      "vars.PAUSE_NIGHTLY != 'true'))",
-    ].join(" "),
-  );
-  const planning = plan.steps.at(-1);
+  const planning = plan.steps.at(-3);
   assert.ok(planning);
   assert.equal(planning.run, "node .github/quality/nightly.ts plan");
-  assert.equal(planning.env.SHA, "${{ github.event.workflow_run.head_sha || github.sha }}");
+  assert.equal(planning.env.SHA, "${{ github.sha }}");
+  assert.equal(planning.env.PUBLISH, "${{ inputs.publish }}");
   const [source, setup] = plan.steps;
   assert.ok(source && setup);
   assert.equal(source.with.ref, planning.env.SHA);
@@ -517,10 +520,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.equal(source.with["persist-credentials"], false);
   assert.equal(source.with["sparse-checkout"], undefined, "Moon needs the project graph");
   assert.equal(setup.uses, "./.github/actions/setup-quality");
-  assert.equal(
-    build.if,
-    "needs.plan.outputs.publish == 'true' || github.event_name != 'workflow_run'",
-  );
+  assert.equal(build.if, "needs.plan.outputs.publish == 'true' || !inputs.publish");
 
   assert.deepEqual(
     build.strategy.matrix.include.map(({ name, os }) => [name, os]),
@@ -540,6 +540,17 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   );
   assert.ok(install >= 0 && install < licenses && licenses < build.steps.indexOf(smoke));
   assert.equal(smoke.env.TUKI_VERSION, "${{ needs.plan.outputs.version }}");
+  const sourceArchive = plan.steps.at(-2);
+  const upload = plan.steps.at(-1);
+  assert.equal(sourceArchive?.run, "node apps/desktop/packaging/ffmpeg.ts");
+  assert.equal(sourceArchive?.if, "steps.plan.outputs.publish == 'true' || !inputs.publish");
+  assert.equal(upload?.if, sourceArchive?.if);
+  assert.match(upload?.uses ?? "", /^actions\/upload-artifact@/);
+  assert.equal(upload?.with.name, "nightly-source");
+  assert.equal(upload?.with.path, "apps/desktop/release/FFmpeg-source.tar.gz");
+  assert.equal(upload?.with["if-no-files-found"], "error");
+  assert.equal(build.steps.at(-1)?.with.name, "nightly-${{ matrix.name }}");
+  assert.equal(publish.steps.at(-2)?.with.pattern, "nightly-*");
   const assets = build.steps.at(-2);
   assert.ok(assets);
   assert.equal(assets.run, "node .github/quality/nightly.ts assets");
@@ -554,7 +565,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.deepEqual(publish.needs, ["plan", "package"]);
   assert.equal(
     publish.if,
-    "github.event_name == 'workflow_run' && needs.plan.outputs.publish == 'true'",
+    "inputs.publish && github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'",
   );
   assert.deepEqual(publish.permissions, { contents: "write" });
   assert.equal(build.permissions, undefined, "Only the publish job may write releases");

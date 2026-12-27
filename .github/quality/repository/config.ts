@@ -23,6 +23,7 @@ export interface Step {
   with: {
     name: string;
     path: string;
+    pattern?: string;
     key: string;
     "restore-keys"?: string;
     tool?: string;

@@ -5,9 +5,11 @@ description: "Check, install and update a Tuki package on Windows, macOS or Linu
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-**There are no public downloads yet.** [Run Tuki from source](/quickstart#run-from-source) on Windows, macOS or Linux. To run without a desktop, [build the command-line host](/guides/headless#set-up-the-host).
+Open [GitHub Releases](https://github.com/yuvalb/tuki/releases) and choose the newest **Nightly** with a package for your computer. Download it and the matching `SHA256SUMS` under **Assets**. A new nightly appears only when changes affect the packages and all checks pass.
 
-Follow this page if someone you trust gave you a package. Previews can break, and Tuki has no verified publisher signature yet.
+No matching package yet? [Run Tuki from source](/quickstart#run-from-source) on Windows, macOS or Linux. To run without a desktop, [build the command-line host](/guides/headless#set-up-the-host).
+
+Previews can break, and Tuki has no verified publisher signature yet. Desktop previews use FFmpeg without proprietary codecs. Some attachments, including AAC audio in M4A files, may not play. Each release includes the corresponding source in `FFmpeg-source.tar.gz`. You don’t need that archive to install Tuki.
 
 ## Check and install
 

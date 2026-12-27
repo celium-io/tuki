@@ -38,8 +38,8 @@ function published(gh: Gh) {
     .sort((a, b) => b.published_at.localeCompare(a.published_at));
 }
 
-export function shouldPublish(event: string, sha: string, gh: Gh, cwd = process.cwd()) {
-  if (event !== "workflow_run") return false;
+export function shouldPublish(requested: boolean, sha: string, gh: Gh, cwd = process.cwd()) {
+  if (!requested) return false;
   const releases = published(gh);
   if (releases.some((r) => r.target_commitish === sha)) return false;
   const latest = releases[0];
@@ -62,9 +62,15 @@ export function installers(dir: string, version: string, platform?: NodeJS.Platf
     !platform || platform === "win32" || platform === "darwin" || platform === "linux",
     "Unsupported nightly platform",
   );
-  const files = platform ? targets[platform] : Object.values(targets).flat().sort();
+  const files = platform
+    ? targets[platform]
+    : [...Object.values(targets).flat(), "FFmpeg-source.tar.gz"].sort();
   if (!platform)
-    assert.deepEqual(readdirSync(dir).sort(), files, "Expected all eight nightly downloads");
+    assert.deepEqual(
+      readdirSync(dir).sort(),
+      files,
+      "Expected nightly downloads and FFmpeg source",
+    );
   for (const file of files) {
     const info = lstatSync(join(file.startsWith(cli) ? cliDir : dir, file));
     assert.ok(info.isFile() && info.size > 0, "Invalid download: " + file);
@@ -108,7 +114,9 @@ export function publish(
       "--title",
       "Nightly " + version + " (" + sha.slice(0, 7) + ")",
       "--notes",
-      "Preview of " + sha + ". Check downloads against SHA256SUMS.",
+      "Preview of " +
+        sha +
+        ". Check downloads against SHA256SUMS. The desktop uses FFmpeg under LGPL 2.1 or later. Download its matching source in FFmpeg-source.tar.gz.",
       ...files,
       "SHA256SUMS",
     ),
@@ -119,7 +127,7 @@ export function publish(
 }
 
 if (import.meta.main) {
-  const { SHA, VERSION, GITHUB_OUTPUT, GITHUB_EVENT_NAME, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } =
+  const { SHA, VERSION, GITHUB_OUTPUT, PUBLISH, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } =
     process.env;
   const action = process.argv[2];
   const dir = action === "publish" ? "dist" : ".";
@@ -131,13 +139,13 @@ if (import.meta.main) {
     });
   if (action === "plan") {
     assert.ok(
-      GITHUB_OUTPUT && SHA && GITHUB_RUN_NUMBER && GITHUB_RUN_ATTEMPT && GITHUB_EVENT_NAME,
+      GITHUB_OUTPUT && SHA && GITHUB_RUN_NUMBER && GITHUB_RUN_ATTEMPT,
       "Missing nightly run metadata",
     );
     const manifest = readFileSync("apps/desktop/package.json", "utf8");
     const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const version = plan(JSON.parse(manifest).version, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT, date);
-    const release = shouldPublish(GITHUB_EVENT_NAME, SHA, gh);
+    const release = shouldPublish(PUBLISH === "true", SHA, gh);
     console.log("Nightly", version, SHA, { publish: release });
     appendFileSync(
       GITHUB_OUTPUT,
