@@ -927,6 +927,9 @@ pub struct WorktreeInfo {
     pub missing: bool,
     pub managed: bool,
     pub in_use: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub removal_blocker: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]

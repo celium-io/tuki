@@ -746,6 +746,15 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/projects/worktrees.rs",
+  from: 'Some("A thread still uses this checkout. Check archived threads too.")',
+  to: 'Some("Checkout in use.")',
+  suite: "worktrees",
+  pattern: "^checkout removal explains the live blocker before any removal request$",
+  messages: ["Identify the linked thread before removal"],
+});
+
+exerciseClientMutation({
+  file: "runtime/projects/worktrees.rs",
   from: ".find(|row| row.target.path == path)",
   to: ".find(|_| false)",
   suite: "worktrees",

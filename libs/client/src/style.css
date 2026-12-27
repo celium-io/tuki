@@ -555,6 +555,25 @@ kbd {
 .thread-name span {
   flex: 1;
 }
+.row-branch,
+.crumb-branch {
+  display: block;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-branch {
+  margin-top: 2px;
+  font-size: 11px;
+}
+.row-branch svg,
+.crumb-branch svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: -2px;
+  margin-inline-end: 4px;
+}
 .thread-name svg.agent-icon {
   width: 12px;
   height: 12px;

@@ -522,7 +522,7 @@ impl Hub {
         };
         if let Some(checkout) = &checkout {
             d.managed_worktrees.insert(checkout.path.clone());
-            d.register_worktree(&checkout.path, &checkout.project_id);
+            d.register_worktree(&checkout.path, &checkout.project_id, Some(&checkout.branch));
             d.projects.push(checkout.path.clone());
         }
         let thread_id = child.id();

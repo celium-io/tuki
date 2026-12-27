@@ -18,6 +18,7 @@ import { useChats, useChatActions } from "../chat/store";
 import {
   usePreferences,
   useProjectIcon,
+  useProjectChoices,
   useProjectLabel,
   useViewerPreferences,
 } from "../preferences/store";
@@ -45,7 +46,7 @@ function NewPrompt() {
   const { draftThread } = useChatActions();
   const id = useId();
   const { text, root, pending, error } = usePromptDraft();
-  const projects = useChats((s) => s.projects);
+  const projects = useProjectChoices();
   const current = useChats((s) => s.threads[s.selected]?.workspace);
   const disconnected = useChats((s) => s.disconnected);
   const label = useProjectLabel();

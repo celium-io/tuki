@@ -19,6 +19,8 @@ Review any [setup hooks](/guides/project-actions#set-up-or-clean-up-a-worktree) 
 
 For an [agent proposal](/agents/delegation), review the branch and draft before sending. A separate folder doesn't limit [agent access](/agents/permissions).
 
+Look for the branch icon and name in the sidebar and above the chat. Open **Thread details** to check the full checkout path. If you switch branches outside Tuki, select the thread again or refresh **Git worktrees**.
+
 ## Use an existing checkout
 
 Under **Checkouts**, select **New thread** beside the folder. A checkout already open in Tuki stays in its original project. Other checkouts join the current project. Everyone in that folder shares the same files.
@@ -26,6 +28,10 @@ Under **Checkouts**, select **New thread** beside the folder. A checkout already
 [Commit your edits](/guides/files-and-git#commit-a-reviewed-change), then merge the branch in Git or [open a pull request](/guides/github).
 
 ## Remove a checkout
+
+Deleting a thread leaves its checkout and local files in place. Once no thread, schedule or workflow uses it, the checkout leaves the project lists in Home and Workflows. You can still open it under **Git worktrees**.
+
+If removal is unavailable, read the reason under the checkout path. Save or move any local files you need, including ignored files, then choose **Refresh worktrees**.
 
 From another checkout, select the trash icon. Choose **Review cleanup hooks** if needed. After cleanup, return here and confirm **Remove checkout**. Git keeps the branch.
 

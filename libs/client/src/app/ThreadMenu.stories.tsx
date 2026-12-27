@@ -23,6 +23,27 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+export const CheckoutBranch = meta.story({
+  beforeEach() {
+    const workspace = "D:/checkouts/trails-spring";
+    const project = { id: "trails", name: "Trails" };
+    useChats.setState({
+      projects: [thread.workspace, workspace],
+      projectFolders: [
+        { ...project, root: thread.workspace, kind: "external", primary: true },
+        { ...project, root: workspace, kind: "worktree", primary: false },
+      ],
+      threads: { demo: { ...thread, workspace, worktreeBranch: "feature/routes" } },
+    });
+  },
+  render: () => <App />,
+  play: async ({ canvas }) => {
+    const path = await canvas.findByRole("navigation", { name: "Thread path" });
+    await expect(within(path).getByText("feature/routes")).toBeVisible();
+    await expect(canvas.getAllByLabelText("Git worktree")).toHaveLength(2);
+  },
+});
+
 export const RemoveFromList = meta.story({
   beforeEach() {
     useChats.setState({ resourceRevision: "current" });

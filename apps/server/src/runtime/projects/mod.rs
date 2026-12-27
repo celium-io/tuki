@@ -250,7 +250,11 @@ impl Data {
             .map_or(first, |t| &t.meta.provider)
     }
 
-    pub(super) fn register_worktree(&mut self, root: &str, project_id: &str) {
+    pub(super) fn register_worktree(&mut self, root: &str, project_id: &str, branch: Option<&str>) {
+        self.worktree_branches.insert(
+            root.to_owned(),
+            branch.unwrap_or("Detached HEAD").to_owned(),
+        );
         if self.folder(root).is_none() {
             let main = self
                 .project_by_id(project_id)

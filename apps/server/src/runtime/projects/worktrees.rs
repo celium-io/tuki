@@ -234,6 +234,7 @@ async fn checkouts(root: &Path) -> Result<Vec<WorktreeInfo>> {
             missing: false,
             managed: false,
             in_use: false,
+            removal_blocker: None,
         };
         for line in lines {
             if let Some(head) = line.strip_prefix("HEAD ") {
@@ -392,26 +393,43 @@ impl Data {
         self.check_setup_removal(|folder| in_checkout(root, folder, resolved))
     }
 
-    fn worktree_in_use(&self, root: &str, resolved: &HashMap<String, PathBuf>) -> bool {
-        // A pre-migration checkout can be the primary folder of its own project.
-        // Check dependents before asking Git to delete anything.
-        self.owns_other_folders(root)
-            || self
-                .removed_roots()
-                .any(|folder| in_checkout(root, folder, resolved))
-            || resolved
-                .get(root)
-                .is_some_and(|path| self.action_in_use(path))
-            || self
-                .threads
-                .values()
-                .any(|t| inside(root, &t.meta.workspace))
-            || self.workflows.values().any(|w| inside(root, &w.root))
-            || self.schedules.values().any(|s| inside(root, &s.spec.root))
+    fn checkout_dependency(
+        &self,
+        root: &str,
+        resolved: &HashMap<String, PathBuf>,
+    ) -> Option<&'static str> {
+        if self.owns_other_folders(root)
             || self
                 .projects
                 .iter()
-                .any(|project| project != root && in_checkout(root, project, resolved))
+                .any(|p| p != root && in_checkout(root, p, resolved))
+        {
+            Some("Another project folder depends on this checkout.")
+        } else if self
+            .removed_roots()
+            .any(|folder| in_checkout(root, folder, resolved))
+        {
+            Some(
+                "A removed project still uses this folder. Reopen it in Settings to review its threads.",
+            )
+        } else if resolved
+            .get(root)
+            .is_some_and(|path| self.action_in_use(path))
+        {
+            Some("A project action is running in this checkout.")
+        } else if self
+            .threads
+            .values()
+            .any(|t| inside(root, &t.meta.workspace))
+        {
+            Some("A thread still uses this checkout. Check archived threads too.")
+        } else if self.workflows.values().any(|w| inside(root, &w.root)) {
+            Some("A workflow still uses this checkout.")
+        } else if self.schedules.values().any(|s| inside(root, &s.spec.root)) {
+            Some("A scheduled task still uses this checkout.")
+        } else {
+            None
+        }
     }
 }
 
@@ -638,10 +656,7 @@ async fn remove_checkout(root: &Path, target: &WorktreeTarget) -> Result<Removal
     #[cfg(windows)]
     {
         require_clean(path).await?;
-        let root = PathBuf::from(path);
-        tokio::task::spawn_blocking(move || check_delete_access(root))
-            .await?
-            .map_err(|_| "Close files and programs using this checkout, check its permissions and try again.")?;
+        require_delete_access(path).await?;
     }
     // A build or branch switch can finish while Windows checks the files.
     // Git's own removal check does not include ignored output.
@@ -687,6 +702,17 @@ async fn require_clean(path: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(windows)]
+async fn require_delete_access(path: &str) -> Result<()> {
+    let root = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || check_delete_access(root))
+        .await?
+        .map_err(|_| {
+            "Close files and programs using this checkout, check its permissions and try again."
+                .into()
+        })
 }
 
 #[cfg(windows)]
@@ -741,17 +767,119 @@ impl Hub {
         .await?)
     }
 
+    // Read each saved checkout once in the background. Never block profile
+    // startup or run Git while rendering viewer snapshots.
+    pub(in crate::runtime) async fn refresh_worktree_branches(self: &Arc<Self>) {
+        let roots: Vec<_> = self
+            .data
+            .lock()
+            .await
+            .folders
+            .iter()
+            .filter(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
+            .map(|f| f.root.clone())
+            .collect();
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            for root in roots {
+                let Some(hub) = weak.upgrade() else { break };
+                hub.refresh_branch(&root).await;
+            }
+        });
+    }
+
+    pub(in crate::runtime) async fn refresh_branch(&self, root: &str) {
+        let previous = {
+            let d = self.data.lock().await;
+            if !d
+                .folder(root)
+                .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
+            {
+                return;
+            }
+            d.worktree_branches.get(root).cloned()
+        };
+        let Ok(name) = git(Path::new(root), &["branch", "--show-current"]).await else {
+            return;
+        };
+        let branch = if name.trim().is_empty() {
+            "Detached HEAD"
+        } else {
+            name.trim()
+        };
+        let mut d = self.data.lock().await;
+        if d.folder(root).is_some()
+            && d.worktree_branches.get(root) == previous.as_ref()
+            && previous.as_deref() != Some(branch)
+        {
+            d.worktree_branches.insert(root.into(), branch.into());
+            self.notify();
+        }
+    }
+
     pub(in crate::runtime) async fn list_worktrees(&self, source: Source<'_>) -> Result<Value> {
         let root = source.root;
         source.validate(self).await?;
         let mut list = inventory(Path::new(root)).await?;
         let (_, resolved) = self.resolved_projects().await?;
-        let d = self.data.lock().await;
-        list.can_move_draft = can_move(d.source(source)?);
-        for row in &mut list.checkouts {
-            row.managed = d.managed_worktrees.contains(&row.target.path);
-            row.in_use = d.check_checkout_setup(&row.target.path, &resolved).is_err()
-                || d.worktree_in_use(&row.target.path, &resolved);
+        {
+            let mut d = self.data.lock().await;
+            list.can_move_draft = can_move(d.source(source)?);
+            for row in &mut list.checkouts {
+                let path = &row.target.path;
+                let branch = row.target.branch.as_deref().unwrap_or("Detached HEAD");
+                if d.folder(path)
+                    .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
+                    && d.worktree_branches.get(path).map(String::as_str) != Some(branch)
+                {
+                    d.worktree_branches.insert(path.clone(), branch.into());
+                    self.notify();
+                }
+                row.managed = d.managed_worktrees.contains(path);
+                let dependency = d
+                    .check_checkout_setup(path, &resolved)
+                    .err()
+                    .map(|e| e.to_string())
+                    .or_else(|| d.checkout_dependency(path, &resolved).map(String::from));
+                row.in_use = dependency.is_some();
+                if row.managed {
+                    row.removal_blocker = if row.current {
+                        Some("Switch to another checkout first.".into())
+                    } else if row.missing {
+                        Some("The checkout folder is missing.".into())
+                    } else if row.locked {
+                        Some("Git has locked this checkout.".into())
+                    } else if row.target.branch.is_none() {
+                        Some("This checkout has a detached HEAD.".into())
+                    } else {
+                        dependency
+                    };
+                }
+            }
+        }
+        for row in list
+            .checkouts
+            .iter_mut()
+            .filter(|r| r.managed && !r.current && !r.missing && !r.locked)
+        {
+            let message = match has_local_files(&row.target.path).await {
+                Ok(false) => {
+                    #[cfg(windows)]
+                    if row.removal_blocker.is_none() {
+                        row.removal_blocker = require_delete_access(&row.target.path)
+                            .await
+                            .err()
+                            .map(|e| e.to_string());
+                    }
+                    continue;
+                }
+                Ok(true) => "Uncommitted changes, untracked files or ignored files are present.",
+                Err(_) => "Could not check this checkout for local changes.",
+            };
+            row.removal_blocker = Some(match row.removal_blocker.take() {
+                Some(reason) => format!("{reason} {message}"),
+                None => message.to_owned(),
+            });
         }
         Ok(serde_json::to_value(list)?)
     }
@@ -787,8 +915,15 @@ impl Hub {
         let result = async {
             let mut d = self.data.lock().await;
             check(&d)?;
-            self.bind_worktree(&mut d, id, checkout.path.clone(), mode, Some(root))
-                .await
+            self.bind_worktree(
+                &mut d,
+                id,
+                checkout.path.clone(),
+                mode,
+                Some(root),
+                Some(&checkout.branch),
+            )
+            .await
         }
         .await;
         checkout.finish(result).await
@@ -839,8 +974,15 @@ impl Hub {
         if d.source(source)?.meta.fields["worktreeProposal"].is_object() {
             return Err("Create a new worktree to isolate this draft.".into());
         }
-        self.bind_worktree(&mut d, id, root, WorktreeMode::Child, None)
-            .await
+        self.bind_worktree(
+            &mut d,
+            id,
+            root,
+            WorktreeMode::Child,
+            None,
+            target.branch.as_deref(),
+        )
+        .await
     }
 
     async fn bind_worktree(
@@ -850,6 +992,7 @@ impl Hub {
         root: String,
         mode: WorktreeMode,
         created_from: Option<&str>,
+        branch: Option<&str>,
     ) -> Result<String> {
         let source = &d.threads[id];
         d.check_removal(&root)?;
@@ -928,7 +1071,7 @@ impl Hub {
             d.managed_worktrees.insert(root.clone());
         }
         if !d.projects.contains(&root) {
-            d.register_worktree(&root, &project_id);
+            d.register_worktree(&root, &project_id, branch);
             d.projects.push(root);
         }
         if matches!(mode, WorktreeMode::MoveDraft) {
@@ -957,7 +1100,7 @@ impl Hub {
             .skip(1)
             .any(|row| row.target == *target && !row.current && !row.locked && !row.missing)
             || !d.managed_worktrees.contains(&target.path)
-            || d.worktree_in_use(&target.path, &resolved)
+            || d.checkout_dependency(&target.path, &resolved).is_some()
         {
             return Err(CHANGED.into());
         }
@@ -986,7 +1129,9 @@ impl Hub {
                 return Err(CHANGED.into());
             }
             d.check_checkout_setup(&target.path, &resolved)?;
-            if d.removing_worktree.is_some() || d.worktree_in_use(&target.path, &resolved) {
+            if d.removing_worktree.is_some()
+                || d.checkout_dependency(&target.path, &resolved).is_some()
+            {
                 return Err(
                     "Worktree in use. Wait for running actions and move or delete linked threads, schedules and workflows first.".into(),
                 );

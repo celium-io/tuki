@@ -215,6 +215,9 @@ impl Hub {
             }
             summary["id"] = json!(meta.id);
             summary["workspace"] = json!(meta.workspace);
+            if let Some(branch) = d.worktree_branches.get(&meta.workspace) {
+                summary["worktreeBranch"] = json!(branch);
+            }
             summary["provider"] = json!(meta.provider);
             summary["draft"] = json!(meta.draft);
             if thread.outbox.plan_revision != 0 {

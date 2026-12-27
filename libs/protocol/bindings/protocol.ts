@@ -608,7 +608,7 @@ export type WorktreeBase = { name: string, commit: string, };
 
 export type WorktreeHook = "setup" | "cleanup";
 
-export type WorktreeInfo = { current: boolean, locked: boolean, missing: boolean, managed: boolean, inUse: boolean, path: string, branch: string | null, head: string, };
+export type WorktreeInfo = { current: boolean, locked: boolean, missing: boolean, managed: boolean, inUse: boolean, removalBlocker?: string, path: string, branch: string | null, head: string, };
 
 export type WorktreeList = { bases: Array<WorktreeBase>, checkouts: Array<WorktreeInfo>, canMoveDraft: boolean, };
 

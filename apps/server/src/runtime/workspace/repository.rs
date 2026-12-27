@@ -377,6 +377,7 @@ pub(in crate::runtime) async fn repository(
             }
             hub.data.lock().await.check_target(project, target)?;
             update(root, &info, operation).await?;
+            hub.refresh_branch(project).await;
             Ok(Value::Null)
         }
     }

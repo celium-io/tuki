@@ -236,10 +236,17 @@ impl Hub {
             }
             SelectThread => {
                 v.selected = id;
-                if t.meta.fields["unread"] != true {
-                    return Ok(());
+                if t.meta.fields["unread"] == true {
+                    t.set_flag(store, "unread", false).await?;
                 }
-                return t.set_flag(store, "unread", false).await;
+                let root = t.meta.workspace.clone();
+                if d.folder(&root)
+                    .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
+                {
+                    let hub = Arc::clone(self);
+                    tokio::spawn(async move { hub.refresh_branch(&root).await });
+                }
+                return Ok(());
             }
             SetArchived { archived } => {
                 return d

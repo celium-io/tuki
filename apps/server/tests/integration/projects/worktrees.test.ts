@@ -38,6 +38,48 @@ import {
 
 useServer();
 
+test("checkout removal explains the live blocker before any removal request", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId, true);
+  const list = () => viewer.request({ type: "worktrees", ...source });
+  const branch = "feature/routes";
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base: baseFor(await list()),
+    branch,
+    mode: "child",
+  });
+  const row = async () => checkoutFor(await list(), branch);
+  const path = (await row()).path;
+  assert.match(
+    (await row()).removalBlocker ?? "",
+    /thread/i,
+    "Identify the linked thread before removal",
+  );
+  assert.equal((await connect(id)).views[0].threads[id]?.worktreeBranch, branch);
+  git("-C", path, "branch", "-m", "feature/renamed");
+  await act(id, { type: "selectThread" });
+  await t.waitFor(() =>
+    assert.equal(
+      viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+      "feature/renamed",
+    ),
+  );
+  await act(id, { type: "deleteThread" });
+  const renamed = async () => checkoutFor(await list(), "feature/renamed");
+  assert.ok(!(await renamed()).removalBlocker);
+  writeFileSync(join(path, "note.txt"), "Keep this note");
+  const dirty = await renamed();
+  assert.match(dirty.removalBlocker ?? "", /uncommitted|untracked/i, "Warn before removal");
+  await assert.rejects(
+    viewer.request({ type: "removeWorktree", ...source, target: dirty }),
+    /untracked/,
+  );
+  assert.equal(readFileSync(join(path, "note.txt"), "utf8"), "Keep this note");
+});
+
 test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
   const { root } = repository(t);
   const source = await open(root);
@@ -396,7 +438,9 @@ test(
       assert.equal(readFileSync(locked, "utf8"), "keep");
       assert.equal(readFileSync(join(target.path, "tracked"), "utf8"), "base");
       assert.equal(git("-C", target.path, "status", "--porcelain"), "");
-      assert.ok(checkoutFor(await viewer.request(list), branch).managed);
+      const blocked = checkoutFor(await viewer.request(list), branch);
+      assert.ok(blocked.managed);
+      assert.match(blocked.removalBlocker ?? "", /close.*try again/i);
       assert.match(failure.message, /close.*try again/i);
     });
     await restartAfter(0);
