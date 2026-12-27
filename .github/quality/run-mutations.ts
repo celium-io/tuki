@@ -987,6 +987,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/projects/project_actions/verification.rs",
+  from: "|| state != self.record.checkout",
+  to: "",
+  suite: "project-actions",
+  pattern: "^linked pull results use the trusted action",
+  messages: ["a successful process cannot hide a checkout edit"],
+});
+
+exerciseClientMutation({
   file: "runtime/workspace/github/draft.rs",
   from: '"githubLinks": [link]',
   to: '"githubLinks": []',

@@ -37,7 +37,13 @@ Untracking a folder stops its watches. Start a fresh watch if you track the fold
 
 Use **Link to thread** to save an issue or pull request without notifications. Linking an empty thread saves it so other viewers can open it. Open [Thread details](/guides/threads#thread-details) to find saved items under **Linked resources**. Select one to see its current status in Tuki.
 
-<GuideShot src="/images/checks.png" width={1020} height={1892} alt="A linked pull request with a passing check and two review threads" />
+Choose **Refresh** after a push or a [recorded project action](/guides/project-actions#record-a-local-check). **GitHub checks** shows hosted results. **Local project actions** shows the command's exit result, the scope you selected, when it started and the checkout it used. Local runs never update GitHub or authorize a merge.
+
+<GuideShot src="/images/checks.png" width={1020} height={2492} alt="GitHub checks followed by separate local results for the current pull request and an older commit" />
+
+**Stale** means the tested commit differs from the pull request head. **Exited 0** alone only means the command succeeded. Check for local edits, a changed checkout or missing information before relying on a result. Tuki compares Git status and tracked file timestamps at launch and exit. It can miss temporary or ignored changes.
+
+**No confirmed exit** can mean a run is still active or the server restarted before it saved the outcome. Check the terminal before running again. Tuki keeps the latest 64 recordings per thread across restarts. **Unlink** clears the results for that link.
 
 Find issues and pull requests created in Tuki and links from all project threads under [Linked resources](/guides/projects#find-linked-resources) beside the project name.
 

@@ -89,6 +89,9 @@ pub enum ProjectActionCommand {
         revision: String,
         id: String,
         terminal_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        verification: Option<VerificationTarget>,
     },
 }
 
@@ -106,4 +109,56 @@ pub struct TrackedRepository {
 pub struct RepositoryTarget {
     pub thread_id: String,
     pub id: String,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum VerificationScope {
+    Focused,
+    Full,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct VerificationTarget {
+    pub link_revision: String,
+    pub scope: VerificationScope,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum CheckoutState {
+    Clean,
+    Modified,
+    Unknown,
+    Changed,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum VerificationExit {
+    Passed,
+    Failed,
+    Interrupted,
+    Unconfirmed,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct LocalCheck {
+    pub id: String,
+    pub link_revision: String,
+    pub repo: String,
+    pub action_id: String,
+    pub scope: VerificationScope,
+    pub commit: Option<String>,
+    pub checkout: CheckoutState,
+    pub exit: VerificationExit,
+    #[ts(type = "number")]
+    pub started_at: u64,
 }
