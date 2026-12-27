@@ -237,6 +237,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       .filter((b) => b.type === "text")
       .map((b) => b.text)
       .join("\n");
+    if (process.env.TUKI_TEST_WAKE_CHECKPOINT && text.startsWith("Tuki delegation ")) {
+      const messageId = "wake-" + id;
+      update({ sessionUpdate: "user_message_chunk", messageId, content: { type: "text", text } });
+      update({
+        sessionUpdate: "cursor_update",
+        cursorId: messageId,
+        anchor: { type: "user_message", messageId, position: "after" },
+        capabilities: { fork: {} },
+      });
+    }
     if (text === "report context guidance") {
       say(
         "Context guidance: " +

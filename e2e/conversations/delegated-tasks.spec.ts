@@ -89,7 +89,7 @@ test("a delegated model and live task stay visible to the parent while another v
   workspace,
   page: web,
 }) => {
-  const desktop = await workspace.open(peer);
+  const desktop = await workspace.open(peer, { TUKI_TEST_WAKE_CHECKPOINT: "1" });
   const input = desktop.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Prepare review");
   await input.press("Enter");
@@ -150,6 +150,12 @@ test("a delegated model and live task stay visible to the parent while another v
   await search.fill("Tuki delegation finished");
   await expect(desktop.locator(".thread-find output")).toHaveText("1 of 1");
   await search.press("Escape");
+  await desktop.getByRole("button", { name: "Thread menu" }).click();
+  await desktop.getByRole("menuitem", { name: "Conversation checkpoints" }).click();
+  const checkpoints = desktop.getByRole("dialog", { name: "Conversation checkpoints" });
+  await expect(checkpoints.getByText("1 delegated task finished", { exact: true })).toBeVisible();
+  await expect(checkpoints).not.toContainText("Tuki delegation finished");
+  await checkpoints.getByRole("button", { name: "Close" }).click();
   const origin = web.locator(".task-origin");
   await origin.getByRole("button", { name: "Prepare review" }).click();
   await expect(web.getByText("1 delegated task finished", { exact: true })).toBeVisible();
