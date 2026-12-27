@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   ChartNoAxesCombined,
   Files,
   FolderPlus,
@@ -29,6 +30,7 @@ interface WorkspaceCommands {
   agents: InstalledAgent[];
   targets: InstalledAgent[];
   navigation: ReturnType<typeof useNavigation>;
+  previous?: () => void;
   panel: ReturnType<typeof useSidePanel>;
   scratch: boolean;
   canCreate: boolean;
@@ -75,6 +77,7 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
     add("Review changes", toolIcons.changes, () => workspace.toggle("changes"), "Ctrl Shift G");
   if (terminal) add("Toggle terminal", toolIcons.terminal, workspace.toggleTerminal, "Ctrl `");
   add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, "Ctrl B");
+  if (workspace.previous) add("Previous thread", ArrowLeft, workspace.previous, "Ctrl Tab");
   add("Thread details", toolIcons.details, () => workspace.panel.open("details"));
   if (workspace.find) add("Find in thread", Search, workspace.find, "Ctrl F");
   add("Export Markdown", toolIcons.export, workspace.exportChat);
