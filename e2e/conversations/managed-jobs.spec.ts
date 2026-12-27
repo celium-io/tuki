@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 test("a desktop benchmark holds a web build until the process exits", async ({
@@ -22,8 +23,18 @@ test("a desktop benchmark holds a web build until the process exits", async ({
     "setInterval(()=>{if(require('node:fs').existsSync('release'))process.exit(0)},50);setTimeout(()=>process.exit(1),45000)",
   );
   await writeFile(file("build.cjs"), "require('node:fs').appendFileSync('proof','built')");
-  const desktop = await workspace.open("session-options.ts");
+  const desktop = await workspace.open(peer);
+  await desktop.setViewportSize({ width: 1024, height: 768 });
   const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+  const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("Review trails");
+  await message.press("Enter");
+  await expect(desktop.getByText("Received: Review trails", { exact: true })).toBeVisible();
+  await desktop
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(desktop.locator(".crumb strong")).toHaveText("New thread");
   await button(desktop, "Project actions").click();
   for (const label of ["Measure", "Build"]) {
     const row = desktop.getByRole("listitem").filter({ has: button(desktop, "Run " + label) });
@@ -41,8 +52,21 @@ test("a desktop benchmark holds a web build until the process exits", async ({
   await button(desktop, "Project actions").click();
   const jobs = desktop.getByRole("region", { name: "Jobs on this host" });
   await expect(jobs.getByRole("listitem")).toHaveText([/Measure.*Running/, /Build.*Waiting/]);
+  await button(desktop, "Close project actions").click();
+  await button(desktop, "Close panel").click();
+  await desktop
+    .getByRole("button", { name: /^Project activity in / })
+    .first()
+    .click();
+  const board = desktop.getByRole("region", { name: "Project activity" });
+  await expect(
+    board.getByRole("region", { name: "Jobs on this host" }).getByRole("listitem"),
+  ).toHaveText([/Measure.*Running/, /Build.*Waiting/]);
+  const recent = board.getByRole("region", { name: "Recently finished" });
+  await expect(recent).toContainText("Review trails");
   await writeFile(file("release"), "");
   await expect(waiting).toHaveCount(0, { timeout: 15000 });
   await expect(jobs).toHaveCount(0);
+  await expect(recent).toContainText("Review trails");
   expect(await readFile(file("proof"), "utf8")).toBe("built");
 });

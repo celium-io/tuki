@@ -16,7 +16,7 @@ import { useSidePanel, ThreadDetails } from "./SidePanel";
 import { ProjectResourcesPanel, ThreadReading } from "./ProjectReadings";
 import { App } from "./App";
 import { ProjectActivity } from "./ProjectActivity";
-import { TaskDependencies } from "./TaskDependencies";
+import { DependencyGraph, TaskDependencies, useTaskGraph } from "./TaskDependencies";
 
 const meta = preview.meta({
   title: "Workspace/Client",
@@ -242,7 +242,7 @@ function setupDependencies(fail = false, activity = false) {
         },
       };
     if (command.type === "editWork") {
-      if (fail) throw new Error("Stale change");
+      if (fail) throw new Error("Tasks changed. Refresh the project tasks and try again.");
       if (command.edit.action === "create")
         graph.tasks.push({
           taskId: "manual:1",
@@ -260,7 +260,7 @@ function setupDependencies(fail = false, activity = false) {
     }
     if (command.type === "taskGraph") return structuredClone(graph);
     if (command.type === "setTaskBlocker") {
-      if (fail) throw new Error("Stale change");
+      if (fail) throw new Error("Tasks changed. Refresh the project tasks and try again.");
       const task = graph.tasks.find((t) => t.taskId === command.taskId)!;
       task.blockers = command.blocked
         ? [...task.blockers, command.blockerId]
@@ -373,6 +373,50 @@ export const ProjectDependencies = meta.story({
   },
 });
 
+function InlineBlockers() {
+  const scope = { threadId: thread.id, root: thread.workspace };
+  const state = useTaskGraph(scope);
+  return (
+    <div className="dialog pa-detail">
+      <DependencyGraph {...scope} state={state} taskId="roles:1" onClose={fn()} />
+    </div>
+  );
+}
+
+export const TaskBlockerChoices = meta.story({
+  tags: ["phone"],
+  render: () => <InlineBlockers />,
+  beforeEach() {
+    setupDependencies(false, true);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Add blocker for Check roles/ }),
+    );
+    const choices = canvas.getByRole("combobox", { name: "Blocked by" });
+    // Check route permissions depends on Check roles directly, Publish the guide indirectly.
+    await expect(
+      within(choices).queryByRole("option", { name: /Check route permissions/ }),
+    ).toBeNull();
+    await expect(within(choices).queryByRole("option", { name: /Publish the guide/ })).toBeNull();
+    await userEvent.selectOptions(choices, "links:1");
+    await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+    await expect(window.tuki.remote.request).toHaveBeenCalledWith({
+      type: "setTaskBlocker",
+      threadId: thread.id,
+      root: thread.workspace,
+      revision: "first",
+      taskId: "roles:1",
+      blockerId: "links:1",
+      blocked: true,
+    });
+    await expect(
+      await canvas.findByRole("button", { name: /Remove blocker Verify links/ }),
+    ).toBeEnabled();
+    await expect(canvas.queryByText(/Blocked by/)).toBeNull();
+  },
+});
+
 export const EmptyDependencies = meta.story({
   render: () => <TaskDependencies threadId={thread.id} root={thread.workspace} />,
   beforeEach() {
@@ -405,7 +449,9 @@ export const RejectedDependency = meta.story({
     await userEvent.click(
       await dialog.findByRole("button", { name: /Remove blocker Verify links/ }),
     );
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("Couldn’t confirm");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Tasks changed. Refresh the project tasks and try again.",
+    );
     await expect(dialog.getByText("Pending")).toBeVisible();
     await expect(dialog.getByRole("button", { name: /Remove blocker Verify links/ })).toBeEnabled();
     await userEvent.click(dialog.getByRole("button", { name: /Add blocker for Publish/ }));
@@ -580,7 +626,9 @@ export const NarrowActivity = meta.story({
     const dialog = within(await within(document.body).findByRole("dialog", { name: "Add task" }));
     await userEvent.type(dialog.getByRole("textbox"), "Review notes");
     await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("confirm the task change");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Tasks changed. Refresh the project tasks and try again.",
+    );
     await expect(dialog.getByRole("textbox")).toHaveValue("Review notes");
   },
 });
