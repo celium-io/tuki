@@ -94,6 +94,9 @@ const HostProjects = memo(function HostProjects({
                       : t.organization?.type === "snoozed"
                         ? "Snoozed"
                         : "";
+              const time = t.updated > 0 && Number.isFinite(new Date(t.updated).getTime()) && (
+                <RelativeTime timestamp={t.updated} />
+              );
               return canOpen ? (
                 <button
                   className="linked-thread"
@@ -106,7 +109,7 @@ const HostProjects = memo(function HostProjects({
                   </bdi>
                   <small>
                     {label && <span>{label}</span>}
-                    <RelativeTime timestamp={t.updated} />
+                    {time}
                   </small>
                 </button>
               ) : (
@@ -117,7 +120,7 @@ const HostProjects = memo(function HostProjects({
                   </bdi>
                   <small>
                     {label && <span>{label}</span>}
-                    <RelativeTime timestamp={t.updated} />
+                    {time}
                   </small>
                 </div>
               );

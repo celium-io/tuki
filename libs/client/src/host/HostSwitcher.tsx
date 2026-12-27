@@ -94,7 +94,8 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       // Keep the choice for this window even if persistence is unavailable.
     }
   }, [hidden]);
-  const [ended, setEnded] = useState<string>();
+  const [ended, setEnded] = useState<{ id: string; name: string }>();
+  const endedVisible = ended && !hidden.has(ended.id);
   useEffect(() => {
     if (!ended) return;
     const timer = setTimeout(() => setEnded(undefined), 6000);
@@ -157,7 +158,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       if (row?.control === session.revision && row.status !== "ended" && row.status !== "replaced")
         continue;
       sessions.current.delete(id);
-      if (row?.status === "ended") setEnded(row.name);
+      if (row?.status === "ended") setEnded({ id, name: row.name });
       session.close();
       setActive((old) => (old === session.host ? home : old));
     }
@@ -209,7 +210,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
             if (sessions.current.get(id)?.host !== connection.host) return;
             sessions.current.delete(id);
             setActive((old) => (old === connection.host ? home : old));
-            setEnded(home.chats.getState().hosts?.linked.get(id)?.name ?? row.name);
+            setEnded({ id, name: home.chats.getState().hosts?.linked.get(id)?.name ?? row.name });
           });
           session = { ...connection, revision, opening: { thread } };
           sessions.current.set(id, session);
@@ -284,12 +285,12 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       <HostContext key={shown.id} value={shown}>
         {children}
       </HostContext>
-      {ended && !error && (
+      {endedVisible && !error && (
         <div className="host-ended" role="status">
-          Access to <bdi>{ended}</bdi> ended.
+          Access to <bdi>{ended.name}</bdi> ended.
         </div>
       )}
-      {!ended &&
+      {!endedVisible &&
         !error &&
         notice &&
         notified?.status === "connected" &&

@@ -128,6 +128,24 @@ export const ActiveHost = meta.story({
       await canvas.findByText(/Access to/, { selector: ".host-ended" }),
     ).toHaveTextContent("Access to Studio ended.");
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue(""));
+    await userEvent.selectOptions(canvas.getByRole("combobox"), "studio");
+    await userEvent.click(await canvas.findByRole("button", { name: "Return to Desk" }));
+    await userEvent.click(await canvas.findByText("Show hosts"));
+    const visible = canvas.getByRole("checkbox", { name: "Studio" });
+    await userEvent.click(visible);
+    const cached = home.chats.getState().hosts!;
+    const rowBefore = cached.linked.get("studio")!;
+    home.chats.setState({
+      hosts: patchHosts(cached, {
+        linked: { studio: { origin: rowBefore.origin, status: "ended" } },
+      }),
+    });
+    await waitFor(() => expect(canvas.getByRole("checkbox", { name: /Studio/ })).not.toBeChecked());
+    await new Promise(requestAnimationFrame);
+    await waitFor(() => expect(canvas.queryByText(/Access to/)).toBeNull());
+    home.chats.setState({ hosts: cached });
+    await userEvent.click(visible);
+    await userEvent.click(canvas.getByText("Show hosts"));
     let release!: () => void;
     const ready = new Promise<void>((resolve) => {
       release = resolve;
@@ -336,6 +354,25 @@ export const ActiveHost = meta.story({
 export const ViewOnly = meta.story({
   args: { control: false },
   play: async ({ canvas, userEvent }) => {
+    const hosts = home.chats.getState().hosts!;
+    const studio = hosts.linked.get("studio")!;
+    const survey = studio.threads.get("survey")!;
+    home.chats.setState({
+      hosts: patchHosts(hosts, {
+        linked: {
+          studio: {
+            ...studio,
+            threads: {
+              survey: { ...survey, updated: 0 },
+              detour: { ...studio.threads.get("detour")!, updated: 2 ** 63 },
+            },
+          },
+        },
+      }),
+    });
+    await waitFor(() => expect(canvas.getAllByRole("time")).toHaveLength(1));
+    home.chats.setState({ hosts });
+    await waitFor(() => expect(canvas.getAllByRole("time")).toHaveLength(3));
     await expect(canvas.getByRole("option", { name: /Studio/ })).toBeDisabled();
     await expect(canvas.queryByRole("button", { name: /Survey/ })).toBeNull();
     await userEvent.click(canvas.getByText("Show hosts"));
