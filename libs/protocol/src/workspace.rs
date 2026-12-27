@@ -1016,6 +1016,9 @@ pub struct DraftFile {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum PlanCommentSource {
+    Pending {
+        id: String,
+    },
     Current {
         #[ts(type = "number")]
         position: i64,
