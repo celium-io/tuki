@@ -181,6 +181,11 @@ impl Thread {
                         && entry.fields["taskId"].is_null()
                     {
                         entry.masked_remaining = redact_replacement(&mut m);
+                        if entry.fields["startedSuggestions"].is_array()
+                            && entry.fields["text"] != m["text"]
+                        {
+                            entry.fields["suggestionsChanged"] = json!(true);
+                        }
                         entry.fields["text"] = m["text"].take();
                         entry.fields["images"] = m["images"].take();
                     }
@@ -304,6 +309,11 @@ impl Thread {
                 child_masks,
                 ..
             } = &mut self.entries[i];
+            if e["startedSuggestions"].is_array()
+                && m["text"].as_str().is_some_and(|s| !s.is_empty())
+            {
+                e["suggestionsChanged"] = json!(true);
+            }
             if matches!(kind.as_str(), "work" | "activity" | "subagent") {
                 metadata::merge_patch(e, &mut m);
             }
@@ -350,6 +360,27 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_replies_cannot_reassign_launch_receipts() {
+        for update in [
+            json!({"type":"snapshot","role":"agent_message","messageId":"reply","text":"1. Parks\n2. Routes"}),
+            json!({"type":"agentText","text":" and rivers"}),
+        ] {
+            let mut thread = Thread::new(
+                json!({"id":"chat","workspace":"project","provider":"codex"}),
+                vec![],
+                Value::Null,
+            )
+            .unwrap();
+            let original = "1. Routes\n2. Parks";
+            thread.add(json!({"type":"agent","messageId":"reply","text":original,"startedSuggestions":[{"line":1,"threadId":"created"}]}));
+            thread.content(json!({"type":"snapshot","role":"agent_message","messageId":"reply","text":original}),false);
+            assert!(thread.entries[0].fields["suggestionsChanged"].is_null());
+            thread.content(update, false);
+            assert_eq!(thread.entries[0].fields["suggestionsChanged"], true);
+        }
+    }
 
     #[test]
     fn replayed_work_does_not_keep_a_thread_active() {

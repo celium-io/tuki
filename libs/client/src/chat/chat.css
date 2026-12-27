@@ -1687,3 +1687,111 @@ small + .model-score,
 .task-chip small {
   color: var(--muted);
 }
+.reply-pick.soft-btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 500;
+}
+.reply-pick svg {
+  width: 16px;
+}
+.dialog.reply-review {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 12px;
+  width: min(560px, 94vw);
+  max-height: 90dvh;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+}
+.reply-review h2:focus {
+  outline: none;
+}
+.reply-review :is(h2, p) {
+  margin: 0;
+}
+.reply-review h2 {
+  font-size: 16px;
+}
+.reply-review p {
+  color: var(--muted);
+}
+.reply-review .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.reply-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.reply-review fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 10px 4px;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.reply-review label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.reply-review .reply-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.reply-choice span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.reply-choice strong {
+  color: var(--accent);
+}
+.reply-choice input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.reply-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+}
+.reply-review :is(select, textarea, input[type="text"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+.reply-review textarea {
+  resize: vertical;
+}
+.reply-review [role="alert"] {
+  overflow-wrap: anywhere;
+  color: var(--red);
+}
+@media (pointer: coarse) {
+  .reply-review :is(select, textarea, input[type="text"]) {
+    font-size: 16px;
+  }
+  .reply-review :is(select, button, .reply-choice),
+  .reply-pick.soft-btn {
+    min-height: 44px;
+  }
+}

@@ -1,3 +1,4 @@
+import { entryAt } from "../model/transcript.ts";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
@@ -6,7 +7,6 @@ import { createStore, useStore } from "zustand";
 import { perHost, useHost } from "../host/host";
 import { inCurrentSession, type Entry, type Thread } from "./history";
 import {
-  planAt,
   planFeedback,
   samePlan,
   planQuote,
@@ -31,7 +31,7 @@ function currentStep(thread: Thread, entries: Entry[], note: PlanComment, reques
   if ("quote" in note) {
     const { source } = note;
     if (typeof source === "string") return source === requestId;
-    const current = planAt(entries, source.position);
+    const current = entryAt(entries, source.position);
     return (
       !!source.planVersion &&
       inCurrentSession(thread, source) &&
@@ -43,7 +43,7 @@ function currentStep(thread: Thread, entries: Entry[], note: PlanComment, reques
   return (
     !!plan.planVersion &&
     inCurrentSession(thread, plan) &&
-    samePlan(plan, planAt(entries, plan.position))
+    samePlan(plan, entryAt(entries, plan.position))
   );
 }
 

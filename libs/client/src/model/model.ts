@@ -95,7 +95,11 @@ type Content =
       wakeChildren?: string[];
       wakeHost?: string;
     } & Prompt)
-  | ({ type: "agent" } & Prompt)
+  | ({
+      type: "agent";
+      suggestionsChanged?: boolean;
+      startedSuggestions?: { line: number; threadId: string }[];
+    } & Prompt)
   | { type: "delegation"; taskId?: string; childId: string; title: string }
   | ({ type: "thought" } & Prompt)
   | Extract<ServerMessage, { type: "activity" | "media" | "extension" }>

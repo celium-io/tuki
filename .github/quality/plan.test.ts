@@ -17,7 +17,7 @@ import { shouldPublish } from "./nightly.ts";
 const e2e = ["verify-e2e-1", "verify-e2e-2"];
 const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
-  "prompt session-options queue diff-comments phrases predictions steering phones",
+  "prompt session-options queue diff-comments reply-suggestions phrases predictions steering phones",
   "phones-workspace home hosts boards",
   "agent-tools context-unifier workflows session-actions delegation accounts",
   "project-context projects project-actions worktrees github checkpoints",
@@ -494,7 +494,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("libs/testing/phone-host.ts"), {
     ...node,
     groups: [...node.groups, "verify-integration", ...e2e],
-    mutations: ["diff-comments phrases steering phones", "phones-workspace home hosts boards"],
+    mutations: [
+      "diff-comments reply-suggestions phrases steering phones",
+      "phones-workspace home hosts boards",
+    ],
   });
   assert.deepEqual(change("libs/testing/linked-hosts.ts"), {
     ...shell,
@@ -772,6 +775,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "runtime/preferences.rs",
   ])
     assert.deepEqual(change("apps/server/src/" + file), backend, file);
+  assert.deepEqual(change("apps/server/src/runtime/conversations/suggestions.rs").mutations, [
+    "reply-suggestions",
+  ]);
   for (const file of ["task/graph.rs", "work.rs"]) {
     assert.deepEqual(change("apps/server/src/runtime/conversations/" + file).mutations, [
       "delegation",
@@ -845,7 +851,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   );
   assert.deepEqual(combination.mutations, [
     "speech",
-    "prompt diff-comments phrases steering phones",
+    "prompt diff-comments reply-suggestions phrases steering phones",
     "phones-workspace home hosts boards",
   ]);
   assert.deepEqual(localMutations(repo.path), combination.mutations);
@@ -903,6 +909,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "apps/server/tests/integration/pairing/hosts.test.ts",
     "apps/server/tests/integration/pairing/boards.test.ts",
     "apps/server/tests/integration/conversations/diff-comments.test.ts",
+    "apps/server/tests/integration/conversations/reply-suggestions.test.ts",
     "apps/server/tests/integration/pairing/phones.test.ts",
     "apps/mobile/watch.ts",
     "apps/mobile/watch.test.ts",

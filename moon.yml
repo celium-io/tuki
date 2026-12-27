@@ -207,6 +207,7 @@ tasks:
       - "apps/server/tests/integration/conversations/predictions.test.ts"
       - "apps/server/tests/integration/conversations/queue.test.ts"
       - "apps/server/tests/integration/conversations/diff-comments.test.ts"
+      - "apps/server/tests/integration/conversations/reply-suggestions.test.ts"
       - "apps/server/tests/integration/conversations/steering.test.ts"
       - "apps/server/tests/integration/agents/session-actions.test.ts"
       - "apps/server/tests/integration/agents/session-options.test.ts"

@@ -1,6 +1,20 @@
 import type { EntryPatch } from "@tuki/protocol";
 import type { Entry } from "./model";
 
+// A phone can load an earlier page while review is open. Positions stay
+// ordered but need not be contiguous after a rewind.
+export function entryAt(entries: Entry[], position: number) {
+  let start = 0;
+  let end = entries.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    const entry = entries[middle]!;
+    if (entry.position === position) return entry;
+    if (entry.position < position) start = middle + 1;
+    else end = middle;
+  }
+}
+
 export class CommandGroups extends Map<number, { position: number; count: number }> {
   // Both indices point to each other. Keep the earlier row mounted in either arrival order.
   readonly linked = new Map<number, number>();
