@@ -11,45 +11,14 @@ import type {
 } from "@tuki/protocol";
 import { useChats, useChatActions } from "../../chat/store";
 import { WorkflowEditor } from "./WorkflowEditor";
-import { useDefaultProject, useProjectLabel } from "../../preferences/store";
+import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
 import { timingDescription } from "../timing/TimingFields";
 import "../automation.css";
 import "./workflows.css";
-import { useProviderName } from "../../agents/agents";
-import { useHost } from "../../host/host";
+import { starter } from "./starter";
 
-const example: WorkflowDefinition = {
-  name: "Review changes",
-  trigger: { type: "manual" },
-  steps: [
-    {
-      id: "review",
-      run: {
-        type: "agents",
-        agents: [
-          {
-            provider: "claude",
-            prompt: "Review the diff for bugs. Report findings without editing.",
-          },
-          { provider: "codex", prompt: "Review test coverage. Report gaps without editing." },
-        ],
-      },
-    },
-    {
-      id: "decision",
-      run: { type: "approval", question: "Send both reviews to Claude for a summary?" },
-    },
-    {
-      id: "summary",
-      run: {
-        type: "agents",
-        agents: [
-          { provider: "claude", prompt: "Summarize the findings by priority.", inputs: ["review"] },
-        ],
-      },
-    },
-  ],
-};
+import { useAgents, useProviderName } from "../../agents/agents";
+import { useHost } from "../../host/host";
 
 function triggerLabel(trigger: WorkflowTrigger) {
   switch (trigger.type) {
@@ -131,6 +100,12 @@ export function Workflows({
   const host = useHost();
   const workflows = useChats((s) => s.workflows);
   const selected = useDefaultProject();
+  const agents = useAgents((s) => s.all);
+  const preferred = useProjectProvider();
+  const example = starter(
+    agents.filter((a) => a.enabled).map((a) => a.id),
+    preferred(selected ?? ""),
+  );
   const projectLabel = useProjectLabel();
   const [editor, setEditor] = useState<{ root: string; definition: WorkflowDefinition }>();
   const activeGate = useRef<HTMLDivElement>(null);
@@ -197,7 +172,11 @@ export function Workflows({
             <div className="schedule-empty">
               <WorkflowIcon />
               <strong>No workflows yet</strong>
-              <p>Start with a parallel code review or paste a JSON template.</p>
+              <p>
+                {example.steps.length
+                  ? "Start with a parallel code review or paste a JSON template."
+                  : "Add a project action or approval, or paste a JSON template."}
+              </p>
             </div>
           )}
           {workflows.map(({ id, root, revision, definition, enabled, nextRunAt, runs }) => {

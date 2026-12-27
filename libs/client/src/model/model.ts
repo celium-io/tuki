@@ -61,6 +61,11 @@ export interface Thread extends SavedMetadata {
   running?: boolean;
   hasLocalTurn?: boolean;
   workflowRunId?: string;
+  workflowId?: string;
+  workflowName?: string;
+  workflowStartedAt?: number;
+  workflowStep?: string;
+  workflowAgent?: number;
   scheduleId?: string;
   scheduleStartedAt?: number;
   scheduleStatus?: "running" | "completed" | "failed" | "interrupted" | "stopped";

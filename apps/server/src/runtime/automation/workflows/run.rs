@@ -123,11 +123,12 @@ fn prepare_group(
     hub: &Hub,
     data: &Data,
     root: &str,
-    name: &str,
+    workflow: (&str, &str),
     run: &WorkflowRun,
     step: &mut WorkflowCheckpoint,
     agents: &[WorkflowAgent],
 ) -> Result<Vec<Thread>> {
+    let (workflow_id, name) = workflow;
     let prefix: String = name.chars().take(117 - step.id.len()).collect();
     let launches = agents
         .iter()
@@ -148,6 +149,12 @@ fn prepare_group(
     let mut children = Vec::new();
     for prepared in hub.prepare_group(data, owner, &step.id, launches)? {
         let mut child = prepared.child;
+        // The run list is bounded. Keep the grouping key and timestamp on older threads.
+        child.meta.fields["workflowId"] = super::json!(workflow_id);
+        child.meta.fields["workflowName"] = super::json!(name);
+        child.meta.fields["workflowStartedAt"] = super::json!(run.started_at);
+        child.meta.fields["workflowStep"] = super::json!(step.id);
+        child.meta.fields["workflowAgent"] = super::json!(step.tasks.len() + 1);
         let task_id = child.prepare_task(&run.id, prepared.task, vec![])?;
         step.tasks.push(WorkflowTask {
             thread_id: child.id(),
@@ -195,7 +202,7 @@ fn next_group(hub: &Hub, data: &Data, flow: &mut Workflow) -> Vec<Thread> {
                     hub,
                     data,
                     &flow.root,
-                    &flow.definition.name,
+                    (&flow.id, &flow.definition.name),
                     run,
                     &mut step,
                     agents,
