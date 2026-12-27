@@ -972,6 +972,13 @@ for (const version of ["v1", "v2"]) {
 }
 
 test("a child wake waits through model rejection for an explicit confirmed selection", async (t) => {
+  // Removing the default project must not change the workspace for later tests.
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  await restartAfter(0, { dataDir: profile.path });
   const ancestor = await savedParent(t);
   const p = await parent(t, undefined, ancestor.threadId);
   const child = await launch(t, p);
