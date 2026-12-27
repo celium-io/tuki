@@ -44,7 +44,7 @@ Run these from the repository root.
 | `src/preferences/` | Settings, agents and their access, context sharing, dictation, usage and backups |
 | `src/automation/` | Workflows, scheduled tasks and their shared timing controls |
 | `src/agents/` | Provider catalog, installation commands and progress |
-| `src/projects/`, `src/contexts/` | Project settings and actions, working folders and context discovery |
+| `src/projects/`, `src/contexts/` | Project settings and actions, [host job status](src/projects/ManagedJobs.tsx), working folders and context discovery |
 | `src/browser/` | Browser panel and screencast client |
 | `src/transport/transport.ts` | Socket lifecycle and platform interface. Keep draft acknowledgements in [drafts.ts](src/transport/drafts.ts) and chat reconstruction in [snapshots.ts](src/transport/snapshots.ts) |
 | `src/transport/notifications.ts` | Desktop and web alerts from live thread changes. Ignore the initial snapshot on every connection. Test replay with [transport.test.ts](src/transport/transport.test.ts). |
