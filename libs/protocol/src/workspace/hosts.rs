@@ -118,6 +118,9 @@ pub struct RemoteRun {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum HostOperation {
+    Choices {
+        repository: String,
+    },
     Probe {
         repository: String,
         branch: String,
@@ -148,6 +151,15 @@ pub struct HostCapacity {
     pub busy: u32,
 }
 
+/// Advisory defaults from a matching checkout. Never include account or session details.
+#[derive(Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct RemoteChoices {
+    pub agents: BTreeMap<String, Vec<String>>,
+    pub tools: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
@@ -156,6 +168,9 @@ pub struct HostCapacity {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum ExecutionReply {
+    Choices {
+        choices: RemoteChoices,
+    },
     Capacity {
         capacity: HostCapacity,
     },

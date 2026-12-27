@@ -1,6 +1,6 @@
 use super::{
     Hosts, Link, Live, Saved, enabled,
-    execution::{eligible, repository_id, validate},
+    execution::{eligible, include_choices, repository_id, validate},
     outgoing,
 };
 use crate::runtime::{
@@ -11,7 +11,8 @@ use futures_util::{StreamExt, stream};
 use std::{cmp::Reverse, path::Path};
 use tokio_tungstenite::tungstenite::Message;
 use tuki_protocol::{
-    ExecutionReply, HostCapacity, HostOperation, HostReply, HostRequest, HostStatus, RemoteRun,
+    ExecutionReply, HostCapacity, HostOperation, HostReply, HostRequest, HostStatus, RemoteChoices,
+    RemoteRun,
 };
 
 const NONE: &str = "No eligible computer. Check control access, remote execution, agent, tools and matching Git origin.";
@@ -182,6 +183,57 @@ impl Hub {
             .collect())
     }
 
+    pub(in crate::runtime) async fn remote_choices(
+        &self,
+        owner: &str,
+        host: &str,
+    ) -> Result<RemoteChoices> {
+        let links = self.targets(host)?;
+        if links.is_empty() {
+            return Err(NONE.into());
+        }
+        let source = |d: &Data| -> Result<String> {
+            d.check_parent(owner)?;
+            let root = &d.threads[owner].meta.workspace;
+            d.check(root)?;
+            d.worktree_project(root)?;
+            Ok(root.clone())
+        };
+        let root = source(&*self.data.lock().await)?;
+        let repository = repository_id(&root).await?;
+        let reports = stream::iter(links)
+            .map(|mut link| {
+                let request = HostOperation::Choices {
+                    repository: repository.clone(),
+                };
+                async move {
+                    let ExecutionReply::Choices { choices } =
+                        link.exchange(request, None).await.ok()?
+                    else {
+                        return None;
+                    };
+                    Some((link, choices))
+                }
+            })
+            .buffer_unordered(4)
+            .collect::<Vec<_>>()
+            .await;
+        if source(&*self.data.lock().await)? != root {
+            return Err("Project changed.".into());
+        }
+        let mut result = RemoteChoices::default();
+        for (link, choices) in reports.into_iter().flatten() {
+            if link.status(self) == Some(HostStatus::Connected) {
+                include_choices(&mut result, choices);
+            }
+        }
+        if result.agents.is_empty() {
+            return Err(NONE.into());
+        }
+        result.tools.sort();
+        Ok(result)
+    }
+
     pub(in crate::runtime) async fn run_remote(
         self: &Arc<Self>,
         owner: &str,
@@ -270,6 +322,18 @@ impl Hub {
             let mut value = task(&link.saved.id, reply, Some(&branch))?;
             value["commit"] = json!(commit);
             let id = value["taskId"].as_str().ok_or("Invalid task.")?.to_owned();
+            if caller.is_none() {
+                let mut d = hub.data.lock().await;
+                if let Some(parent) = d.threads.get_mut(&slot.owner) {
+                    parent.add(json!({"type":"notice", "text":"Remote thread created",
+                        "remoteThread":{"host":link.saved.id, "threadId":value["threadId"]}}));
+                    // A confirmed launch must never look retryable if saving its link fails.
+                    if parent.save(&hub.store).await.is_err() {
+                        value["linkNotSaved"] = json!(true);
+                    }
+                    hub.notify();
+                }
+            }
             let registry = &hub.hosts.as_ref().ok_or(NONE)?.registry;
             let saved = registry
                 .track(link.saved.id.clone(), slot.owner.clone(), id.clone())

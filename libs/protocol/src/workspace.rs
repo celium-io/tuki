@@ -390,6 +390,10 @@ pub enum WorkspaceCommand {
         thread_id: String,
         action: BoardAction,
     },
+    RemoteChoices {
+        thread_id: String,
+        host: String,
+    },
     RunRemote {
         thread_id: String,
         run: RemoteRun,

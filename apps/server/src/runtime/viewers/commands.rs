@@ -65,6 +65,21 @@ impl Hub {
                 v.check_connected()?;
                 return Ok(serde_json::to_value(view)?);
             }
+            Cmd::RemoteChoices { thread_id, host } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                if v.remote.is_some() {
+                    return Err("A remote request is in progress.".into());
+                }
+                let hub = self.clone();
+                v.remote = Some(Box::pin(async move {
+                    Ok(serde_json::to_value(
+                        hub.remote_choices(&thread_id, &host).await?,
+                    )?)
+                }));
+                return Ok(Value::Null);
+            }
             Cmd::RunRemote { thread_id, run } => {
                 if v.selected != thread_id {
                     return Err("Selected conversation changed.".into());

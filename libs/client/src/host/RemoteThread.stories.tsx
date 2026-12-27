@@ -8,13 +8,17 @@ import { HostContext, createHost } from "./host";
 import type { Platform } from "../platform/platform";
 import { RemoteThread } from "./RemoteThread";
 
-const request = fn(async () => ({
-  host: "studio",
-  threadId: "survey",
-  branch: "review/trails",
-  commit: "abcd1234",
-  status: "running",
-}));
+const request = fn(async ({ type }: { type: string }) =>
+  type === "remoteChoices"
+    ? { agents: { claude: [], codex: ["small", "medium"] }, tools: ["cargo", "git", "xcodebuild"] }
+    : {
+        host: "studio",
+        threadId: "survey",
+        branch: "review/trails",
+        commit: "abcd1234",
+        status: "running",
+      },
+);
 const meta = preview.meta({
   title: "Hosts/Remote thread",
   component: RemoteThread,
@@ -57,6 +61,12 @@ export const Computer = meta.story({
     await expect(dialog.getByRole("option", { name: /Cabin/ })).toBeDisabled();
     await expect(dialog.queryByRole("option", { name: /Archive/ })).toBeNull();
     await userEvent.selectOptions(dialog.getByLabelText("Run on"), "studio");
+    await userEvent.selectOptions(await dialog.findByLabelText("Agent"), "claude");
+    await expect(dialog.queryByRole("option", { name: "medium" })).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Enter IDs manually" }));
+    await expect(dialog.getByLabelText("Agent ID")).toHaveValue("claude");
+    await userEvent.click(dialog.getByRole("button", { name: "Use available choices" }));
+    await userEvent.selectOptions(dialog.getByLabelText("Agent"), "codex");
     await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
     await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
     await userEvent.type(dialog.getByLabelText("Task"), "Check the trail guide.");
@@ -69,9 +79,9 @@ export const Requirements = meta.story({
     const dialog = within(document.body);
     await userEvent.selectOptions(dialog.getByLabelText("Run on"), "auto");
     await userEvent.selectOptions(dialog.getByLabelText("System"), "macos");
-    await userEvent.type(dialog.getByLabelText("Required tools"), "xcodebuild");
+    await userEvent.click(await dialog.findByRole("checkbox", { name: "xcodebuild" }));
     await userEvent.type(dialog.getByLabelText("Free memory (MiB)"), "4096");
-    await userEvent.type(dialog.getByLabelText("Model ID"), "medium");
+    await userEvent.selectOptions(dialog.getByLabelText("Model"), "medium");
     await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
     await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
     await userEvent.type(dialog.getByLabelText("Task"), "Build the trail guide.");
@@ -99,9 +109,11 @@ export const Requirements = meta.story({
 export const Started = meta.story({
   play: async ({ userEvent }) => {
     const dialog = within(document.body);
+    request.mockRejectedValueOnce(new Error("Older worker"));
     await userEvent.selectOptions(dialog.getByLabelText("Run on"), "studio");
     await userEvent.type(dialog.getByLabelText("New branch"), "review/trails");
     await userEvent.type(dialog.getByLabelText("Title"), "Review trails");
+    await expect(await dialog.findByLabelText("Agent ID")).toHaveValue("codex");
     await userEvent.type(dialog.getByLabelText("Task"), "Review the guide.");
     await userEvent.click(dialog.getByRole("button", { name: "Start thread" }));
     await expect(request).toHaveBeenCalledWith(

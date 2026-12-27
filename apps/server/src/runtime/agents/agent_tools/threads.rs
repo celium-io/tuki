@@ -158,21 +158,7 @@ fn capabilities(hub: &Hub, d: &Data, source: &Thread) -> Value {
             continue;
         }
         let mut item = json!({"provider":provider,"name":d.provider_name(provider)});
-        let observed = d
-            .threads
-            .values()
-            .filter(|t| {
-                t.searchable_in(&source.meta.workspace)
-                    && t.meta.provider == provider
-                    && t.live.as_ref().is_some_and(|s| !s.is_closed())
-                    && matches!(t.chat.status, ThreadStatus::Working | ThreadStatus::Ready)
-            })
-            .max_by_key(|t| {
-                (
-                    t.meta.id == source.meta.id,
-                    t.meta.fields["updated"].as_u64(),
-                )
-            });
+        let observed = d.observed_session(&source.meta.workspace, provider, Some(&source.meta.id));
         if let Some(t) = observed {
             item["models"] = json!(options(t).find(|o| o.id == "model").map(|o| &o.choices));
             item["capabilities"] = json!({"workspaceTools":t.chat.workspace_tools.is_some(),
@@ -432,7 +418,8 @@ pub(super) async fn call(
                 (None, None, None) => {}
                 (Some(provider), None, None) => {
                     check_target(t, owner)?;
-                    if !t.entries.is_empty()
+                    // A receipt records a launch elsewhere, not a local agent turn.
+                    if t.entries.iter().any(|e| e.fields["remoteThread"].is_null())
                         || !t.meta.draft.is_empty()
                         || !t.outbox.images.is_empty()
                         || !t.outbox.queue.is_empty()
