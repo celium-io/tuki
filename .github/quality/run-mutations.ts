@@ -1308,6 +1308,22 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/task/graph.rs",
+  from: "if !agent && child.owns_active_task(&run.id)",
+  to: "if false",
+  suite: "delegation",
+  pattern: "^archive keeps a waiting delegation",
+  messages: ["Show a waiting delegation after archiving its parent"],
+});
+exerciseClientMutation({
+  file: "runtime/conversations/history.rs",
+  from: "self.thread_impact(id)?.unfinished > 0",
+  to: "false",
+  suite: "delegation",
+  pattern: "^archive preserves unfinished",
+  messages: ["Refuse to delete unfinished tasks"],
+});
+exerciseClientMutation({
+  file: "runtime/conversations/task/graph.rs",
   from: "digest.update(serde_json::to_vec(&self.threads[selected].active_task)?);",
   to: "digest.update([]);",
   suite: "delegation",

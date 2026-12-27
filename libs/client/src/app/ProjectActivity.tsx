@@ -115,7 +115,7 @@ function Arrows({ items }: { items: ProjectTask[] }) {
 
 export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: () => void }) {
   const host = useHost();
-  const { revealThread } = useChatActions();
+  const { revealThread, setArchived } = useChatActions();
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
   const label = useProjectLabel();
@@ -264,6 +264,15 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   <MessageSquare />
                   <strong dir="auto">{name(id)}</strong>
                 </button>
+                {threads[id]?.archived && (
+                  <button
+                    disabled={disabled}
+                    className="text-action"
+                    onClick={() => void setArchived(id, false)}
+                  >
+                    Restore
+                  </button>
+                )}
                 {prs(id).map((l) => (
                   <button
                     className="pa-pr"
@@ -456,33 +465,45 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       The turn ended without a final task update. Check the result in the thread.
                     </p>
                   )}
-                  {(task.source === "manual" || task.source === "agent") && (
-                    <div className="pa-controls">
-                      {stages
-                        .filter(
-                          (s) =>
-                            task.source === "manual" ||
-                            s.value === "completed" ||
-                            s.value === "cancelled",
-                        )
-                        .map((s) => (
-                          <button
-                            className="soft-btn"
-                            key={s.value}
-                            aria-pressed={task.stage === s.value}
-                            disabled={disabled || s.value === task.stage}
-                            onClick={() =>
-                              void edit(task.childId, {
-                                action: "update",
-                                taskId: task.taskId,
-                                status: s.value,
-                              })
-                            }
-                          >
-                            {s.label}
-                          </button>
-                        ))}
-                    </div>
+                  {threads[task.parentId]?.archived ? (
+                    <button
+                      className="soft-btn"
+                      disabled={disabled}
+                      onClick={() => void setArchived(task.parentId, false)}
+                    >
+                      Restore thread
+                    </button>
+                  ) : (
+                    (task.source === "manual" ||
+                      task.source === "agent" ||
+                      (task.source === "plan" && !threads[task.childId]?.busy)) && (
+                      <div className="pa-controls">
+                        {stages
+                          .filter(
+                            (s) =>
+                              task.source === "manual" ||
+                              s.value === "completed" ||
+                              s.value === "cancelled",
+                          )
+                          .map((s) => (
+                            <button
+                              className="soft-btn"
+                              key={s.value}
+                              aria-pressed={task.stage === s.value}
+                              disabled={disabled || s.value === task.stage}
+                              onClick={() =>
+                                void edit(task.childId, {
+                                  action: "update",
+                                  taskId: task.taskId,
+                                  status: s.value,
+                                })
+                              }
+                            >
+                              {s.label}
+                            </button>
+                          ))}
+                      </div>
+                    )
                   )}
                   {task.blockers.map((b) => (
                     <button key={b} disabled={!byId.has(b)} onClick={() => setSelected(b)}>
@@ -494,7 +515,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       Blocks {name(t.parentId)} · {t.title}
                     </button>
                   ))}
-                  {task.source !== "turn" && (
+                  {!threads[task.parentId]?.archived && task.source !== "turn" && (
                     <TaskDependencies threadId={threadId} root={root} taskId={task.taskId} />
                   )}
                   <button

@@ -204,14 +204,51 @@ export const RenameThread = meta.story({
     );
   },
 });
+const emptyImpact = { tasks: 0, unfinished: 0, subthreads: 0, checkout: null };
+
 export const DeleteThread = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce(emptyImpact);
+  },
   render: () => <ThreadDialog selection={{ thread, type: "delete" }} close={noop} />,
   play: async ({ userEvent }) => {
     const ui = within(document.body);
     await expect(await ui.findByRole("dialog")).toHaveTextContent(thread.title);
     await userEvent.click(ui.getByRole("button", { name: "Cancel" }));
-    await expect(request).not.toHaveBeenCalled();
+    await expect(request).not.toHaveBeenCalledWith(threadCommand({ type: "deleteThread" }));
     await userEvent.click(ui.getByRole("button", { name: "Delete" }));
     await expect(request).toHaveBeenCalledWith(threadCommand({ type: "deleteThread" }));
+  },
+});
+
+export const UnfinishedTasks = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...emptyImpact, tasks: 5, unfinished: 2, subthreads: 1 });
+  },
+  render: () => <ThreadDialog selection={{ thread, type: "delete" }} close={noop} />,
+  play: async () => {
+    const dialog = await within(document.body).findByRole("dialog");
+    await within(dialog).findByText(/2 unfinished/);
+    await expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+  },
+});
+export const KeepCheckout = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...emptyImpact, checkout: { dirty: true } });
+  },
+  render: () => <ThreadDialog selection={{ thread, type: "delete" }} close={noop} />,
+  play: async () => {
+    await expect(await within(document.body).findByText(/uncommitted changes/)).toBeVisible();
+  },
+});
+export const ArchiveTasks = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...emptyImpact, tasks: 3, unfinished: 1 });
+  },
+  render: () => <ThreadDialog selection={{ thread, type: "archive" }} close={noop} />,
+  play: async () => {
+    const dialog = await within(document.body).findByRole("dialog");
+    await within(dialog).findByText(/Unfinished tasks stay/);
+    await expect(within(dialog).getByRole("button", { name: "Archive" })).toBeEnabled();
   },
 });

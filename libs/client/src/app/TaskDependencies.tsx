@@ -190,6 +190,7 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
       <ul aria-label="Project tasks" aria-busy={saving}>
         {tasks.map((task, index) => {
           const id = task.taskId;
+          const archived = threads[task.parentId]?.archived;
           if (taskId && taskId !== id) return null;
           const pending = task.blockers.filter((b) => byId.get(b)?.status !== "completed").length;
           const options =
@@ -197,6 +198,7 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
               ? tasks.filter(
                   (t) =>
                     t.taskId !== id &&
+                    !threads[t.parentId]?.archived &&
                     t.status !== "unavailable" &&
                     !task.blockers.includes(t.taskId),
                 )
@@ -221,7 +223,7 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
                     )}
                   </small>
                 </div>
-                {editing !== id && task.status !== "unavailable" && (
+                {!archived && editing !== id && task.status !== "unavailable" && (
                   <button
                     className="soft-btn"
                     aria-label={"Add blocker for " + names.get(id)}
@@ -257,7 +259,7 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
                         " from " +
                         names.get(id)
                       }
-                      disabled={disabled}
+                      disabled={disabled || archived}
                       onClick={() => void change(task, b, false)}
                     >
                       <Unlink />
@@ -265,7 +267,7 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
                   </div>
                 );
               })}
-              {editing === id && (
+              {!archived && editing === id && (
                 <div className="row task-picker">
                   {options.length ? (
                     <>

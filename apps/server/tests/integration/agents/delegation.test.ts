@@ -18,6 +18,86 @@ import {
 
 useServer();
 
+test("archive preserves unfinished work and deletion checks the current tasks", async (t) => {
+  const p = await savedParent(t);
+  const sibling = await savedParent(t);
+  const { root } = await sibling.client.request({ type: "projects" });
+  const scope = { root, threadId: sibling.threadId };
+  const graph = () => sibling.client.request({ type: "taskGraph", ...scope });
+  const work = async () => (await graph()).tasks.filter((item) => item.parentId === p.threadId);
+  const edit = async (edit: import("@tuki/protocol").WorkEdit) =>
+    sibling.client.request({
+      type: "editWork",
+      ...scope,
+      ownerId: p.threadId,
+      revision: (await graph()).revision,
+      edit,
+    });
+  await edit({ action: "create", title: "Keep the draft" });
+  const item = (await work())[0]!;
+  const before = await graph();
+  await p.act({ type: "setArchived", archived: true });
+  assert.deepEqual(await work(), [item], "Archive keeps pending tasks on the board");
+  assert.notEqual((await graph()).revision, before.revision);
+  await sibling.client.request({
+    ...scope,
+    type: "editWork",
+    ownerId: sibling.threadId,
+    revision: (await graph()).revision,
+    edit: { action: "create", title: "Neighbor" },
+  });
+  const current = await graph();
+  const neighbor = current.tasks.find((t) => t.title === "Neighbor")!;
+  await assert.rejects(
+    sibling.client.request({
+      ...scope,
+      type: "setTaskBlocker",
+      taskId: item.taskId,
+      blockerId: neighbor.taskId,
+      blocked: true,
+      revision: current.revision,
+    }),
+    /changed/,
+  );
+  await assert.rejects(
+    p.act({ type: "deleteThread" }),
+    /unfinished/i,
+    "Refuse to delete unfinished tasks",
+  );
+  await p.act({ type: "setArchived", archived: false });
+  await edit({ action: "update", taskId: item.taskId, status: "running" });
+  await assert.rejects(p.act({ type: "deleteThread" }), /unfinished/i);
+  await edit({ action: "update", taskId: item.taskId, status: "completed" });
+  await p.act({ type: "setArchived", archived: true });
+  assert.deepEqual(await work(), []);
+  await p.act({ type: "setArchived", archived: false });
+  assert.equal((await work())[0]?.stage, "completed");
+  await p.act({ type: "deleteThread" });
+  assert.equal((await snapshot(sibling.threadId)).threads[p.threadId], undefined);
+});
+
+test("archive keeps a waiting delegation visible without granting tools", async (t) => {
+  const p = await savedParent(t);
+  const sibling = await savedParent(t);
+  const { root } = await sibling.client.request({ type: "projects" });
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  await p.act({ type: "setArchived", archived: true });
+  const graph = await sibling.client.request({
+    type: "taskGraph",
+    threadId: sibling.threadId,
+    root,
+  });
+  assert.equal(
+    graph.tasks.find((task) => task.taskId === child.taskId)?.status,
+    "waiting",
+    "Show a waiting delegation after archiving its parent",
+  );
+  await assert.rejects(p.act({ type: "deleteThread" }), /unfinished/i);
+  await worker.accept();
+  await worker.ready();
+});
+
 async function parent(t: TestContext, project?: string) {
   const client = await connect();
   const { root } = await client.request({ type: "projects" });

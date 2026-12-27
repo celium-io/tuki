@@ -128,6 +128,37 @@ impl Hub {
                 }
                 return Ok(serde_json::to_value(readings)?);
             }
+            Cmd::ThreadImpact { thread_id } => {
+                let (root, checkout) = {
+                    let data = self.data.lock().await;
+                    let root = &data
+                        .threads
+                        .get(&thread_id)
+                        .ok_or("Unknown thread")?
+                        .meta
+                        .workspace;
+                    (
+                        root.clone(),
+                        data.folder(root)
+                            .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree),
+                    )
+                };
+                let status = if checkout {
+                    Some(tuki_protocol::RetainedCheckout {
+                        dirty: worktrees::has_local_files(&root).await.ok(),
+                    })
+                } else {
+                    None
+                };
+                v.check_connected()?;
+                let data = self.data.lock().await;
+                let mut impact = data.thread_impact(&thread_id)?;
+                if root != data.threads[&thread_id].meta.workspace {
+                    return Err("Thread moved. Review it again.".into());
+                }
+                impact.checkout = status;
+                return Ok(serde_json::to_value(impact)?);
+            }
             Cmd::TaskGraph { thread_id, root } => {
                 if v.selected != thread_id {
                     return Err("Selected conversation changed.".into());

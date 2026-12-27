@@ -49,6 +49,10 @@ impl Item {
         self.stage = stage;
     }
 
+    pub(super) fn unfinished(&self) -> bool {
+        !matches!(self.stage, Stage::Completed | Stage::Cancelled)
+    }
+
     fn view(&self, t: &Thread) -> ProjectTask {
         let status = match self.stage {
             Stage::Completed => Status::Completed,
@@ -117,7 +121,17 @@ impl Thread {
     }
 
     pub(super) fn append_work(&self, tasks: &mut Vec<ProjectTask>) {
-        tasks.extend(self.meta.work.iter().map(|item| item.view(self)));
+        let archived = self.meta.fields["archived"] == true;
+        tasks.extend(
+            self.meta
+                .work
+                .iter()
+                .filter(|item| !archived || item.unfinished())
+                .map(|item| item.view(self)),
+        );
+        if archived {
+            return;
+        }
         if self.has_active_task()
             || self.meta.work.iter().any(|i| {
                 i.source != Source::Manual && matches!(i.stage, Stage::Running | Stage::Waiting)
@@ -271,7 +285,10 @@ impl Thread {
                     || (!agent
                         && item.source == Source::Agent
                         && !matches!(status, Stage::Completed | Stage::Cancelled))
-                    || item.source == Source::Plan
+                    || (item.source == Source::Plan
+                        && (agent
+                            || self.busy()
+                            || !matches!(status, Stage::Completed | Stage::Cancelled)))
                     || matches!(status, Stage::Review | Stage::Interrupted)
                 {
                     return Err("Cannot update this task.".into());

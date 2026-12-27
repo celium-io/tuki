@@ -1,6 +1,40 @@
 import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { openThreadActions } from "../fixtures/desktop.ts";
+
+test("a pending task survives archival and blocks deletion from another window", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Prepare notes");
+  await input.press("Enter");
+  await expect(web.getByText("Received: Prepare notes", { exact: true })).toBeVisible();
+  const board = web.getByRole("region", { name: "Project activity" });
+  const activity = web.getByRole("button", { name: /Project activity in / }).first();
+  await activity.click();
+  await board.getByRole("button", { name: "Task", exact: true }).click();
+  await web.getByLabel("Task title").fill("Review notes");
+  await web.getByRole("button", { name: "Create task" }).click();
+  const card = board.getByRole("button", { name: /Review notes/ });
+  await expect(card).toContainText("Pending");
+  await openThreadActions(desktop, "Prepare notes");
+  await desktop.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(desktop.getByRole("dialog")).toContainText("1 unfinished");
+  await desktop.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(board.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
+  await expect(card).toContainText("Pending");
+  await board.getByRole("button", { name: "Restore", exact: true }).click();
+  await openThreadActions(desktop, "Prepare notes");
+  await desktop.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = desktop.getByRole("dialog");
+  await expect(dialog).toContainText("1 unfinished");
+  await expect(dialog.getByRole("button", { name: "Delete" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toContainText("Pending");
+});
 
 test("a delegated model and live task stay visible to the parent while another viewer answers", async ({
   workspace,

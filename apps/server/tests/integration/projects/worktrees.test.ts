@@ -38,6 +38,67 @@ import {
 
 useServer();
 
+test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId, true);
+  const base = baseFor(await viewer.request({ type: "worktrees", ...source }));
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base,
+    branch: "feature/keep",
+    mode: "child",
+  });
+  const path = savedThread((await connect(id)).views[0], id).workspace;
+  const inspect = () => viewer.request({ type: "threadImpact", threadId: id });
+  assert.equal((await inspect()).checkout?.dirty, false);
+  writeFileSync(join(path, "draft.md"), "Preserve this draft");
+  assert.equal((await inspect()).checkout?.dirty, true);
+  await act(id, { type: "deleteThread" });
+  assert.equal(readFileSync(join(path, "draft.md"), "utf8"), "Preserve this draft");
+  await assert.rejects(inspect());
+});
+
+test("removing a selection prefers another conversation in the same project", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const client = await connect(source.threadId);
+  for (const action of [
+    { type: "deleteThread" },
+    { type: "setArchived", archived: true },
+  ] as const) {
+    const id = await client.request({
+      type: "newThread",
+      root,
+      provider: "claude",
+      parentId: null,
+      draft: "Remove this",
+    });
+    const other = await open(repository(t).root);
+    await act(other.threadId, {
+      type: "setDraft",
+      draft: "Newer in another project",
+    });
+    await client.request({
+      type: "thread",
+      threadId: id,
+      action: { type: "selectThread" },
+    });
+    await t.waitFor(() => assert.equal(client.views.at(-1)?.selected, id));
+    const second = await connect(id, true);
+    await client.request({ type: "thread", threadId: id, action });
+    if (action.type === "deleteThread")
+      await t.waitFor(() => assert.equal(second.views.at(-1)?.selected, source.threadId));
+    await t.waitFor(() => assert.notEqual(client.views.at(-1)?.selected, id));
+    assert.equal(
+      client.views.at(-1)?.selected,
+      source.threadId,
+      "Keep the selection in this project",
+    );
+  }
+});
+
 function repository(t: TestContext) {
   const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-checkouts-"));
   t.after(() => dir.remove());

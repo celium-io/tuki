@@ -130,7 +130,13 @@ impl Hub {
             }
         }
         if !d.threads.contains_key(&v.selected) {
-            v.selected = d.latest(None).unwrap_or_default();
+            let previous = v
+                .previous
+                .threads
+                .get(&v.selected)
+                .and_then(|t| t["workspace"].as_str())
+                .unwrap_or_default();
+            v.selected = d.after_removal(previous).unwrap_or_default();
         }
         let Some(t) = d.threads.get(&v.selected) else {
             return WorkspacePatch::default();

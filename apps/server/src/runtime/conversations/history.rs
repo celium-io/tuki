@@ -121,8 +121,12 @@ impl Data {
         {
             return Ok(());
         }
+        let workspace = t.meta.workspace.clone();
         let parent = t.meta.fields["parentId"].as_str().map(str::to_owned);
         let ids = self.family(id)?;
+        if matches!(change, Change::Delete) && self.thread_impact(id)?.unfinished > 0 {
+            return Err("Complete or cancel unfinished tasks before deleting this thread.".into());
+        }
         let next = if self.needs_replacement(id) && !matches!(change, Change::Archive(false)) {
             let folder = scratch.ok_or("Missing scratch folder.")?;
             self.check_removal(&folder.root)?;
@@ -182,9 +186,25 @@ impl Data {
             && !matches!(change, Change::Archive(false))
             && ids.contains(&viewer.selected)
         {
-            viewer.selected = self.latest(None).ok_or("Missing conversation.")?;
+            viewer.selected = self
+                .after_removal(&workspace)
+                .ok_or("Missing conversation.")?;
         }
         Ok(())
+    }
+
+    pub(in crate::runtime) fn after_removal(&self, workspace: &str) -> Option<String> {
+        let project = self.primary_folder(workspace);
+        self.visible_threads()
+            .max_by_key(|t| {
+                (
+                    t.meta.workspace == workspace,
+                    project.is_some() && self.primary_folder(&t.meta.workspace) == project,
+                    t.meta.fields["updated"].as_u64(),
+                    &t.meta.id,
+                )
+            })
+            .map(Thread::id)
     }
 
     pub(in crate::runtime) fn append_answer(
