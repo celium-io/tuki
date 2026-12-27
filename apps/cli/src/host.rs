@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
-    env, fs,
+    env, fs, io,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -57,7 +57,12 @@ impl Server {
             .read(true)
             .write(true)
             .open(dir.join("server.lock"))
-            .context("No active profile. Run tuki serve first.")?;
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => {
+                    anyhow::anyhow!("No active profile. Run tuki serve first.")
+                }
+                _ => anyhow::Error::new(error).context("Cannot open the profile lock"),
+            })?;
         ensure!(
             matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)),
             "No active server. Run tuki serve first."
