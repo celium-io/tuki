@@ -120,6 +120,17 @@ test("Home checks delayed selections and saves, the remaining Inbox and linked c
 test("host switching needs a verified destination and control needs explicit consent", () => {
   for (const [id, ...steps] of [
     [
+      "chat-message--remote-thread",
+      "toBeVisible",
+      "toBeNull",
+      "toBeVisible",
+      "toHaveLength",
+      "toBeNull",
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledWith",
+    ],
+    [
       "hosts-remote-thread--computer",
       "toBeDisabled",
       "toBeDisabled",
