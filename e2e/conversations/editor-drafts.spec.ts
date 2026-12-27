@@ -1,0 +1,230 @@
+import { expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { githubPeer, peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
+const field = (p: Page, name: string) => p.getByRole("textbox", { name, exact: true });
+const escape = (p: Page) => p.keyboard.press("Escape");
+async function keep(p: Page) {
+  await button(p, "Keep editing").click();
+  await expect(button(p, "Discard changes")).toHaveCount(0);
+}
+
+for (const nested of [true, false])
+  test(
+    "Edit file protects changes " + (nested ? "inside Find" : "on reload"),
+    async ({ workspace, page }) => {
+      writeFileSync(join(workspace.dir, "trail.txt"), "Original");
+      const desktop = await workspace.open(peer);
+      const p = nested ? desktop : page;
+      await button(p, "Files").click();
+      await p.getByTitle("trail.txt", { exact: true }).click();
+      await button(p, "Edit file").click();
+      const editor = p.getByLabel("Edit file contents");
+      await editor.focus();
+      await p.keyboard.press("ControlOrMeta+a");
+      await p.keyboard.type("Revised");
+      await expect(editor).toHaveText("Revised");
+      if (nested) {
+        await p.keyboard.press("ControlOrMeta+f");
+        await p.locator(".cm-search").waitFor();
+        await escape(p);
+        await expect(p.locator(".cm-search")).toHaveCount(0);
+        await expect(editor).toHaveText("Revised");
+        await expect(button(p, "Discard changes")).toHaveCount(0);
+      } else {
+        const warning = p.waitForEvent("dialog", { timeout: 3500 }).then(async (d) => {
+          await d.dismiss();
+          return d.type();
+        });
+        void p.reload().catch(() => {});
+        expect(await warning).toBe("beforeunload");
+      }
+      await escape(p);
+      await keep(p);
+      await expect(editor).toHaveText("Revised");
+      await escape(p);
+      await button(p, "Discard changes").click();
+      await button(p, "Edit file").click();
+      await expect(editor).toHaveText("Original");
+      await editor.press("End");
+      await editor.press("x");
+      await editor.press("Backspace");
+      await expect(editor).toHaveText("Original");
+      await escape(p);
+      await expect(editor).toHaveCount(0);
+    },
+  );
+
+for (const name of [
+  "Project actions",
+  "New project",
+  "Session setup",
+  "Rename thread",
+  "Pinned phrases",
+  "Display name",
+]) {
+  test("protect " + name, async ({ workspace }) => {
+    const p = await workspace.open(peer);
+    const click = (n: string) => button(p, n).click();
+    if (name === "Pinned phrases" || name === "Display name") {
+      await click("Settings");
+      if (name === "Display name") {
+        await field(p, name).fill("Trails");
+        await escape(p);
+        await click("Settings");
+        await expect(field(p, name)).toHaveValue("Trails");
+        return;
+      }
+      await p.getByRole("switch", { name }).click();
+      await escape(p);
+      await click("Pin a phrase");
+    } else if (name === "Session setup" || name === "Rename thread") {
+      if (name === "Rename thread") {
+        await field(p, "Message").fill("Map");
+        await field(p, "Message").press("Enter");
+        await expect(p.locator(".message.agent").last()).toContainText("Received: Map");
+      }
+      await click("Thread menu");
+      await p.getByRole("menuitem", { name, exact: true }).click();
+    } else {
+      await click(name);
+      if (name === "Project actions") await click("Add local action");
+    }
+    const box = field(
+      p,
+      {
+        "Project actions": "Button label",
+        "New project": "Project name",
+        "Session setup": "Additional instructions",
+        "Pinned phrases": "Phrase",
+        "Rename thread": "Thread title",
+      }[name]!,
+    );
+    await box.fill("New text");
+    if (name === "Project actions") {
+      await p.mouse.click(5, 5);
+      await keep(p);
+    }
+    await escape(p);
+    await keep(p);
+    await expect(box).toHaveValue("New text");
+    await escape(p);
+    await click("Discard changes");
+    await expect(box).toHaveCount(0);
+  });
+}
+
+test("commit draft survives Files and switching threads", async ({ workspace }) => {
+  execFileSync("git", ["init", "-q", "-b", "main", workspace.dir]);
+  writeFileSync(join(workspace.dir, "map.txt"), "Trail");
+  execFileSync("git", ["-C", workspace.dir, "add", "map.txt"]);
+  const p = await workspace.open(peer);
+  await field(p, "Message").fill("Trail map");
+  await field(p, "Message").press("Enter");
+  await expect(p.locator(".message.agent").last()).toContainText("Received: Trail map");
+  await button(p, "Changes").click();
+  const msg = field(p, "Commit message");
+  await msg.fill("Describe the route");
+  await button(p, "Files").click();
+  await button(p, "Changes").click();
+  await expect(msg).toHaveValue("Describe the route");
+  await button(p, "New thread in " + basename(workspace.dir)).click();
+  await expect(p.locator(".crumb strong")).toHaveText("New thread");
+  await p
+    .getByRole("navigation", { name: "Projects" })
+    .getByRole("button", { name: /Trail map/ })
+    .first()
+    .click();
+  await expect(p.locator(".message.agent").last()).toContainText("Received: Trail map");
+  if ((await button(p, "Changes").getAttribute("aria-pressed")) !== "true")
+    await button(p, "Changes").click();
+  await expect(msg).toHaveValue("Describe the route");
+});
+
+test("HTML source survives preview, Files and a second browser tab", async ({ workspace }) => {
+  writeFileSync(join(workspace.dir, "index.html"), "<h1>Original</h1>");
+  const p = await workspace.open(peer);
+  const click = (name: string) => button(p, name).click();
+  await click("Files");
+  await p.getByTitle("index.html", { exact: true }).click();
+  await click("Preview HTML");
+  await click("HTML source");
+  const source = field(p, "HTML source");
+  for (const action of ["Show preview", "Files", "New browser tab (Ctrl+T)"]) {
+    await source.fill("Edited " + action);
+    await click(action);
+    if (action === "Files") await click("Browser");
+    if (action.startsWith("New")) {
+      await p.getByLabel("Browser address").waitFor();
+      await p
+        .locator(".bp-tab")
+        .filter({ hasText: /index|Original|preview/i })
+        .first()
+        .click();
+    }
+    await click("HTML source");
+    await expect(source).toHaveValue("Edited " + action);
+  }
+  await click("New browser tab (Ctrl+T)");
+  await click("Paste HTML");
+  await source.fill("<main>Draft</main>");
+  const address = p.getByLabel("Browser address");
+  await address.fill("http://127.0.0.1:1/");
+  await address.press("Enter");
+  await keep(p);
+  await expect(source).toHaveValue("<main>Draft</main>");
+});
+
+for (const name of ["Description", "Message", "Line comment"])
+  test("GitHub restores " + name, async ({ workspace }) => {
+    execFileSync("git", ["init", "-q", "-b", "main", workspace.dir]);
+    execFileSync("git", [
+      "-C",
+      workspace.dir,
+      "remote",
+      "add",
+      "origin",
+      "git@github.com:example/project.git",
+    ]);
+    const p = await workspace.open(peer, {
+      TUKI_TEST_GH_COMMAND: JSON.stringify([process.execPath, githubPeer, workspace.dir]),
+    });
+    await button(p, "Changes").click();
+    const panel = p.getByRole("dialog", { name: "GitHub" });
+    const box = panel.getByRole("textbox", { name, exact: true });
+    async function open() {
+      await button(p, "GitHub").click();
+      if (name === "Description") await button(p, "New pull request").click();
+      else {
+        await panel.getByRole("button", { name: /Fix search/ }).click();
+        if (name === "Line comment") {
+          await button(p, "Comment on line").click();
+          await panel.getByRole("combobox", { name: "Changed line" }).selectOption({ index: 1 });
+        }
+      }
+    }
+    await open();
+    await box.fill("Check route");
+    await escape(p);
+    await expect(panel).toHaveCount(0);
+    await open();
+    await expect(box).toHaveValue("Check route");
+    if (name === "Message") {
+      await escape(p);
+      writeFileSync(join(workspace.dir, "head"), "b".repeat(40));
+      await open();
+      await expect(box).toHaveValue("");
+      await expect(panel.getByRole("textbox", { name: "Earlier draft" })).toHaveValue(
+        "Check route",
+      );
+      await box.fill("New message");
+      await button(p, "Discard earlier draft").click();
+      await button(p, "Discard changes").click();
+      await expect(panel.getByRole("textbox", { name: "Earlier draft" })).toHaveCount(0);
+      await expect(box).toHaveValue("New message");
+    }
+  });

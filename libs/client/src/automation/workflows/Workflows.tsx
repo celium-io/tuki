@@ -10,7 +10,7 @@ import type {
   WorkspaceCommand,
 } from "@tuki/protocol";
 import { useChats, useChatActions } from "../../chat/store";
-import { WorkflowEditor } from "./WorkflowEditor";
+import { WorkflowEditor, useWorkflowDraft } from "./WorkflowEditor";
 import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
 import { timingDescription } from "../timing/TimingFields";
 import "../automation.css";
@@ -107,7 +107,8 @@ export function Workflows({
     preferred(selected ?? ""),
   );
   const projectLabel = useProjectLabel();
-  const [editor, setEditor] = useState<{ root: string; definition: WorkflowDefinition }>();
+  const [saved, write] = useWorkflowDraft("editor");
+  const [editor, setEditor] = useState(saved?.initial);
   const activeGate = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) activeGate.current?.focus();
@@ -128,7 +129,10 @@ export function Workflows({
     setPending(true);
     try {
       await (request ?? host.platform.remote.request)(command);
-      if (command.type === "createWorkflow") setEditor(undefined);
+      if (command.type === "createWorkflow") {
+        write(undefined, saved);
+        setEditor(undefined);
+      }
       setDeleting(undefined);
     } catch (error) {
       report(error instanceof Error ? error.message : String(error));
@@ -160,6 +164,7 @@ export function Workflows({
           error={editorError}
           clearError={() => setEditorError("")}
           cancel={() => {
+            write(undefined);
             setEditor(undefined);
             setEditorError("");
           }}

@@ -1,3 +1,4 @@
+import { useFormDiscard } from "../host/editorDrafts";
 import { useEffect, useEffectEvent, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Play, RefreshCw, X } from "lucide-react";
@@ -42,6 +43,7 @@ export function ProjectActions({
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [edit, setEdit] = useState<ProjectAction>();
+  const guard = useFormDiscard();
   const projects = useChats((s) => s.projects);
   const tracked = usePreferences((s) => s.trackedRepositories[root]) ?? [];
   const scope = { type: "projectActions", root, threadId, checkout, trackedId } as const;
@@ -128,10 +130,11 @@ export function ProjectActions({
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && !busy) guard.confirm(close);
       }}
     >
       <Dialog.Portal>
+        {guard.dialog}
         <Dialog.Overlay className="shade" />
         <Dialog.Content
           className="dialog worktrees project-actions"
@@ -145,7 +148,7 @@ export function ProjectActions({
               className="icon"
               aria-label="Refresh project actions"
               disabled={busy}
-              onClick={() => setRefresh((n) => n + 1)}
+              onClick={() => guard.confirm(() => setRefresh((n) => n + 1))}
             >
               <RefreshCw />
             </button>
@@ -201,7 +204,7 @@ export function ProjectActions({
                         <div className="row">
                           <button
                             className="soft-btn"
-                            disabled={blocked}
+                            disabled={blocked || !!edit}
                             onClick={() =>
                               change({ type: "trust", revision, id: action.id, trusted: !trusted })
                             }
@@ -212,14 +215,14 @@ export function ProjectActions({
                             <>
                               <button
                                 className="soft-btn"
-                                disabled={blocked}
+                                disabled={blocked || !!edit}
                                 onClick={() => setEdit(action)}
                               >
                                 Edit
                               </button>
                               <button
                                 className="soft-btn danger"
-                                disabled={busy}
+                                disabled={busy || !!edit}
                                 onClick={() => change({ type: "delete", revision, id: action.id })}
                               >
                                 Delete
@@ -229,7 +232,7 @@ export function ProjectActions({
                           <span className="spacer" />
                           <button
                             className="primary-btn"
-                            disabled={blocked || !trusted}
+                            disabled={blocked || !trusted || !!edit}
                             onClick={() => void run(action, revision)}
                           >
                             Run <bdi>{action.label}</bdi>
@@ -244,6 +247,7 @@ export function ProjectActions({
                 (edit ? (
                   <form
                     key={edit.id}
+                    {...guard.form}
                     onSubmit={(e) => {
                       e.preventDefault();
                       const data = new FormData(e.currentTarget);
@@ -329,7 +333,7 @@ export function ProjectActions({
                         <button
                           className="soft-btn"
                           type="button"
-                          onClick={() => setEdit(undefined)}
+                          onClick={() => guard.confirm(() => setEdit(undefined))}
                         >
                           Cancel
                         </button>
@@ -403,7 +407,7 @@ export function ProjectActions({
             </>
           )}
           {hook && (
-            <button className="soft-btn" disabled={busy} onClick={close}>
+            <button className="soft-btn" disabled={busy} onClick={() => guard.confirm(close)}>
               Skip {hook}
             </button>
           )}

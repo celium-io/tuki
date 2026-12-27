@@ -1,3 +1,4 @@
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { BrowserShot, PromptImage } from "@tuki/protocol";
 import {
@@ -309,7 +310,13 @@ function Page({
   return native ? <NativePage {...props} /> : <StreamPage key={props.id} {...props} />;
 }
 
-function Address({ tab, onError }: { tab?: BrowserTab; onError: (error: unknown) => void }) {
+function Address({
+  tab,
+  navigate,
+}: {
+  tab?: BrowserTab;
+  navigate: (url: string, done: () => void) => void;
+}) {
   const [draft, setDraft] = useState<string>();
   return (
     <form
@@ -324,9 +331,7 @@ function Address({ tab, onError }: { tab?: BrowserTab; onError: (error: unknown)
           return;
         }
         input.blur();
-        void (tab ? browser.navigate(tab.id, url) : browser.open(url))
-          .then(() => setDraft(undefined))
-          .catch(onError);
+        navigate(url, () => setDraft(undefined));
       }}
     >
       <input
@@ -354,8 +359,16 @@ function Address({ tab, onError }: { tab?: BrowserTab; onError: (error: unknown)
   );
 }
 
-function Source({ html, onError }: { html: string; onError: (error: unknown) => void }) {
-  const [text, setText] = useState(html);
+const useSources = editorDrafts<Map<string | null, string>>();
+function Source({
+  text,
+  setText,
+  onError,
+}: {
+  text: string;
+  setText: (next: string) => void;
+  onError: (error: unknown) => void;
+}) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -536,6 +549,15 @@ export function BrowserPanel({
 }) {
   const [state, setState] = useState<BrowserState>();
   const [source, setSource] = useState<{ id: string | null; html: string }>();
+  const [sources = new Map<string | null, string>(), writeSources, readSources] =
+    useSources("tabs");
+  const guard = useDiscard(false, true);
+  function updateSource(id: string | null, text?: string) {
+    const next = new Map(readSources());
+    if (text === undefined) next.delete(id);
+    else next.set(id, text);
+    writeSources(next.size ? next : undefined);
+  }
   const [phone, setPhone] = useState(false);
   const [finding, setFinding] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -662,6 +684,16 @@ export function BrowserPanel({
     }
   }
 
+  function closeTab(id: string) {
+    guard.confirm(
+      () =>
+        void browser
+          .action("close", id)
+          .then(() => updateSource(id))
+          .catch(report),
+      sources.has(id),
+    );
+  }
   function perform(action: BrowserShortcut) {
     if (action === "find") {
       if (blank || editing || tab?.error) return;
@@ -675,8 +707,9 @@ export function BrowserPanel({
       input?.select();
     } else if (action === "new" || action === "location") {
       void browser.open().catch(report);
-    } else if (action === "close" && !tab) {
-      onClose();
+    } else if (action === "close") {
+      if (tab) closeTab(tab.id);
+      else onClose();
     } else if (tab && (action === "previous" || action === "next")) {
       const index = tabs.indexOf(tab);
       const next = tabs[(index + (action === "next" ? 1 : -1) + tabs.length) % tabs.length]!;
@@ -735,6 +768,7 @@ export function BrowserPanel({
         perform(action);
       }}
     >
+      {guard.dialog}
       <div className="bp-strip">
         {captureError && (
           <div className="bp-error bp-capture-error" data-native={native} role="alert">
@@ -757,11 +791,7 @@ export function BrowserPanel({
                   <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
                   <span dir="auto">{t.title || t.url}</span>
                 </button>
-                <Tool
-                  label={`Close ${t.title}`}
-                  icon={X}
-                  onClick={() => void browser.action("close", t.id).catch(report)}
-                />
+                <Tool label={`Close ${t.title}`} icon={X} onClick={() => closeTab(t.id)} />
               </div>
             );
           })}
@@ -836,7 +866,23 @@ export function BrowserPanel({
           {preview ? (
             <span className="bp-offline">Offline preview</span>
           ) : (
-            <Address key={activeId} tab={tab} onError={report} />
+            <Address
+              key={activeId}
+              tab={tab}
+              navigate={(url, done) => {
+                guard.confirm(
+                  () => {
+                    void (tab ? browser.navigate(tab.id, url) : browser.open(url))
+                      .then(() => {
+                        if (tab) updateSource(tab.id);
+                        done();
+                      })
+                      .catch(report);
+                  },
+                  !!tab && sources.has(tab.id),
+                );
+              }}
+            />
           )}
           {(preview || blank) && (
             <Tool
@@ -896,7 +942,12 @@ export function BrowserPanel({
             attach={() => void attachBoth(baseline, after)}
           />
         ) : editing ? (
-          <Source key={activeId} html={source.html} onError={report} />
+          <Source
+            key={activeId}
+            text={sources.get(activeId) ?? source.html}
+            setText={(text) => updateSource(activeId, text === source.html ? undefined : text)}
+            onError={report}
+          />
         ) : tab?.error ? (
           <div className="bp-empty">
             <strong>Page unavailable</strong>

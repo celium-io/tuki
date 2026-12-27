@@ -32,6 +32,8 @@ Agents can spend credits and change files in the same folder. Review shared temp
 
 ## Build your own steps
 
+Switch pages and return to **Workflows** in the same window to resume editing, even with unfinished JSON. **Escape** asks before discarding changes. Save your template before closing the window.
+
 Open a step to edit it. Use the arrows to change the order. Each step waits for the previous one to finish. Agents inside the same step run together.
 
 - Choose **Add agents** to start a new step. Use **Add parallel agent** inside a step to give another agent its own prompt. New agents start with the selected folder’s default when it’s enabled. Changing folders keeps the agents already in the template.
@@ -55,7 +57,7 @@ Choose **Use as template** and select the destination **Project**. Saving create
 <details>
 <summary>Example JSON and step conditions</summary>
 
-Choose **JSON**, paste this into **Template JSON**, then choose **Visual** to check the steps. Fix any errors in the JSON or choose **Discard JSON edits** to return to your last visual draft. After saving, choose **Run now** and **Approve** to start the review.
+Choose **JSON**, paste this into **Template JSON**, then choose **Visual** to check the steps. Fix any errors in the JSON or choose **Discard JSON edits** and confirm **Discard changes** to return to your last visual draft. After saving, choose **Run now** and **Approve** to start the review.
 
 ```json
 {

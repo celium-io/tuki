@@ -24,6 +24,7 @@ const item = {
 const pull = {
   ...item,
   number: 12,
+  state: existsSync(join(dir, "pull-closed")) ? "closed" : "open",
   title: "Fix search",
   head: { sha: current, ref: "topic" },
   base: { ref: "main", repo: { full_name: repo } },

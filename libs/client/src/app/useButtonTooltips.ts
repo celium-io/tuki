@@ -31,7 +31,7 @@ export function useButtonTooltips() {
       if (!button.getClientRects().length) return hide();
       const label = button.getAttribute("aria-label") || button.innerText;
       title = button.title;
-      const text = (button.dataset.tooltip || title || label).trim();
+      const text = (button.dataset.tooltip ?? (title || label)).trim();
       if (!text) return hide();
       // Suppress the native tooltip only while ours is showing.
       if (title) button.title = "";

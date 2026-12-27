@@ -786,3 +786,16 @@ test.describe("on a phone", () => {
     }
   });
 });
+
+test("Clear returns keyboard undo to the drawing", async ({ workspace }) => {
+  const p = await workspace.open(peer);
+  await openBoard(p);
+  await draw(p);
+  await button(p, "Clear").click();
+  await expect(attachButton(p)).toBeDisabled();
+  await p.keyboard.press("ControlOrMeta+z");
+  await expect(attachButton(p)).toBeEnabled();
+  await button(p, "Close").click();
+  await openBoard(p, true);
+  await expect(attachButton(p)).toBeEnabled();
+});

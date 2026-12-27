@@ -1,5 +1,6 @@
 import { previewFor, useModelPreviews } from "../../chat/modelPreviews";
 import { useState } from "react";
+import { editorDrafts, useDiscard } from "../../host/editorDrafts";
 import { ArrowUpRight, CalendarClock, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import type { ScheduledTask, ScheduleSpec, WorkspaceCommand } from "@tuki/protocol";
 import { useAgents, useProviderName } from "../../agents/agents";
@@ -10,6 +11,8 @@ import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../pr
 import "../automation.css";
 import { useHost } from "../../host/host";
 
+type TaskDraft = { task?: ScheduledTask; initial: ScheduleSpec; spec: ScheduleSpec };
+const useTaskDraft = editorDrafts<TaskDraft>();
 type EditorProps = {
   task?: ScheduledTask;
   root: string;
@@ -23,8 +26,10 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
   const projectLabel = useProjectLabel();
   const projects = useChats((s) => s.projects);
   const agents = useAgents((s) => s.all);
-  const [spec, set] = useState<ScheduleSpec>(
+  const [saved, write] = useTaskDraft("editor");
+  const [initial] = useState<ScheduleSpec>(
     () =>
+      saved?.initial ??
       task?.spec ?? {
         root,
         name: "",
@@ -33,6 +38,17 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
         timing: defaultTiming("weekly"),
       },
   );
+  const spec = saved?.spec ?? initial;
+  function set(next: ScheduleSpec) {
+    write(
+      JSON.stringify(next) === JSON.stringify(initial) ? undefined : { task, initial, spec: next },
+    );
+  }
+  const current = useChats((s) => task && s.schedules.find((item) => item.id === task.id));
+  const [review, setReview] = useState<ScheduledTask>();
+  const [base, setBase] = useState(task);
+  const guard = useDiscard(!!saved, true);
+  const dismiss = () => guard.confirm(cancel);
   const enabled = agents.filter((a) => a.enabled);
   const agent = enabled.find((a) => a.id === spec.provider);
   const live = useChats((s) => {
@@ -57,22 +73,30 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
   return (
     <form
       className="schedule-form"
+      inert={pending}
       onSubmit={(e) => {
         e.preventDefault();
         if (valid && !pending)
           save(
             task
-              ? { type: "updateSchedule", id: task.id, revision: task.revision, spec }
+              ? {
+                  type: "updateSchedule",
+                  id: task.id,
+                  revision: base?.editRevision ?? base?.revision ?? task.revision,
+                  spec,
+                }
               : { type: "createSchedule", spec },
           );
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.stopPropagation();
           e.preventDefault();
-          if (!pending) cancel();
+          if (!pending) dismiss();
         }
       }}
     >
+      {guard.dialog}
       <h2>{task ? "Edit task" : "New scheduled task"}</h2>
       <label>
         Task name
@@ -160,8 +184,42 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
         Each run starts a new thread with the agent’s usual permissions and may use account credits.
         {task && !task.enabled ? " This task stays paused until you resume it." : ""}
       </p>
+      {current &&
+        base &&
+        (current.editRevision ?? current.revision) !== (base.editRevision ?? base.revision) && (
+          <section>
+            <button type="button" className="soft-btn" onClick={() => setReview(current)}>
+              Review current version
+            </button>
+            {review && (
+              <>
+                <h3>{review.spec.name}</h3>
+                <p>{review.spec.prompt}</p>
+                <p>
+                  {review.spec.provider} {review.spec.model} &middot;{" "}
+                  {timingDescription(review.spec.timing)} &middot;{" "}
+                  {review.enabled ? "Enabled" : "Paused"}
+                </p>
+                <button
+                  type="button"
+                  className="soft-btn"
+                  disabled={
+                    (review.editRevision ?? review.revision) !==
+                    (current.editRevision ?? current.revision)
+                  }
+                  onClick={() => {
+                    setBase(review);
+                    setReview(undefined);
+                  }}
+                >
+                  Use my edits for the next save
+                </button>
+              </>
+            )}
+          </section>
+        )}
       <div className="schedule-buttons">
-        <button type="button" className="soft-btn" onClick={cancel} disabled={pending}>
+        <button type="button" className="soft-btn" onClick={dismiss} disabled={pending}>
           Cancel
         </button>
         <button className="schedule-primary" disabled={!valid || pending}>
@@ -184,7 +242,10 @@ export function Schedules({
   const providerName = useProviderName();
   const tasks = useChats((s) => s.schedules);
   const threads = useChats((s) => s.threads);
-  const [edit, setEdit] = useState<ScheduledTask | "new">();
+  const [saved, write] = useTaskDraft("editor");
+  const [edit, setEdit] = useState<ScheduledTask | "new" | undefined>(
+    () => saved && (saved.task ?? "new"),
+  );
   const [deleting, setDeleting] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -202,6 +263,7 @@ export function Schedules({
     void selectThread(id);
   }
   function clear() {
+    write(undefined, saved);
     setError("");
     setDeleting(undefined);
     setEdit(undefined);

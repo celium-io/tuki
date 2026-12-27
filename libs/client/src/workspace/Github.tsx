@@ -1,3 +1,4 @@
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CircleDot, ExternalLink, GitPullRequest, Workflow, X } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
@@ -33,6 +34,44 @@ type Target = { kind: GithubKind; id: string };
 function draftKey(repo?: string, kind?: GithubKind, item?: GithubItem) {
   return JSON.stringify([repo, kind, item?.id, item?.head, item?.base, item?.state]);
 }
+// A changed pull or issue must never receive stale text automatically. Keep the old
+// version available to copy, even after the user starts a fresh draft.
+function versionedDrafts<T>(describe: (draft: T) => string) {
+  const useDraft = editorDrafts<Map<string, T>>();
+  return function useVersion(key: string, version: string) {
+    const [all, save, read] = useDraft(key);
+    function write(next: T | undefined, ...expected: [] | [T | undefined]) {
+      const entries = new Map(read());
+      if (expected.length && entries.get(version) !== expected[0]) return;
+      if (next === undefined) entries.delete(version);
+      else entries.set(version, next);
+      save(entries.size ? entries : undefined);
+    }
+    const earlier = Array.from(all ?? []).flatMap(([id, draft]) =>
+      id === version
+        ? []
+        : [
+            {
+              text: describe(draft),
+              discard: () => {
+                const entries = new Map(read());
+                if (entries.get(id) !== draft) return;
+                entries.delete(id);
+                save(entries.size ? entries : undefined);
+              },
+            },
+          ],
+    );
+    return [all?.get(version), write, earlier] as const;
+  };
+}
+const useMessageDraft = versionedDrafts<MessageDraft>((d) => d.body || d.event);
+const useLineDraft = versionedDrafts<LineDraft>((d) => d.body);
+type Fields = { title: string; body: string; state: string; base: string; draft: boolean };
+const useFields = versionedDrafts<Fields>((d) => [d.title, d.body].join("\n\n"));
+const useIssueDraft = versionedDrafts<{ title: string; description: string }>((d) =>
+  [d.title, d.description].join("\n\n"),
+);
 const allRuns = { workflowId: "", workflow: "", branch: "" };
 
 export function Github({
@@ -140,7 +179,7 @@ function GithubPanel({
   const [detail, setDetail] = useState<GithubDetail>();
   const [extra, setExtra] = useState<string>();
   const [changes, setChanges] = useState<GithubReviewLines>();
-  const [lineDrafts, setLineDrafts] = useState(() => new Map<string, LineDraft>());
+  const scope = JSON.stringify([threadId, trackedId]);
   const [uncertain, setUncertain] = useState(() => new Set<string>());
   const [drafting, setDrafting] = useState(false);
   const [edit, setEdit] = useState(false);
@@ -150,10 +189,26 @@ function GithubPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const repo = project?.repo;
-  const replies = useReviewReplies(repo);
-  const [messages, setMessages] = useState(() => new Map<string, MessageDraft>());
+  const replies = useReviewReplies(repo, scope);
+
   const item = detail?.item;
   const messageKey = draftKey(repo, target?.kind, item);
+  const key = JSON.stringify([scope, messageKey]);
+  const [emptyLine, selectLine] = useState<{ key: string; line: LineDraft }>();
+  const kind = target?.kind ?? tab;
+  const identity = JSON.stringify([
+    scope,
+    repo,
+    kind,
+    item?.id,
+    !item && kind === "pull" ? project?.branch : undefined,
+  ]);
+  const [lineDraft, writeLine, lines] = useLineDraft(identity, messageKey);
+  const [message, writeMessage, messages] = useMessageDraft(identity, messageKey);
+  const [fields, writeFields, edits] = useFields(
+    identity,
+    JSON.stringify([item?.updatedAt, item?.head, item?.state]),
+  );
   const refreshRequired = uncertain.has(messageKey);
   function checkedDiscussion(key: string) {
     setUncertain((previous) => {
@@ -163,21 +218,12 @@ function GithubPanel({
       return next;
     });
   }
-  function setLineDraft(draft?: LineDraft) {
-    setLineDrafts((previous) => {
-      const next = new Map(previous);
-      if (draft) next.set(messageKey, draft);
-      else next.delete(messageKey);
-      return next;
-    });
+  function setLineDraft(line?: LineDraft) {
+    selectLine(line ? { key, line } : undefined);
+    writeLine(line?.body ? line : undefined);
   }
-  function setMessage(message?: MessageDraft) {
-    setMessages((previous) => {
-      const next = new Map(previous);
-      if (message) next.set(messageKey, message);
-      else next.delete(messageKey);
-      return next;
-    });
+  function setMessage(next?: MessageDraft) {
+    writeMessage(next && (next.body || next.event !== "comment") ? next : undefined);
   }
   // An old linked number must never be opened against a replacement origin.
   const origin = useRef(initialLink?.repo);
@@ -288,9 +334,14 @@ function GithubPanel({
         setReview(undefined);
         setEdit(false);
         const kind = action.change.type;
+        if (kind === "update" || kind === "createIssue" || kind === "createPull")
+          writeFields(undefined, fields);
         if (kind === "reply") replies.set(action.change);
-        if (kind === "startDiscussion") setLineDraft();
-        if (kind === "comment" || kind === "review") setMessage();
+        if (kind === "startDiscussion") {
+          selectLine(undefined);
+          writeLine(undefined, lineDraft);
+        }
+        if (kind === "comment" || kind === "review") writeMessage(undefined, message);
         if ((kind === "createPull" || kind === "createIssue") && result.number)
           setTarget({ kind: kind === "createPull" ? "pull" : "issue", id: String(result.number) });
         setNotice("GitHub accepted the action.");
@@ -351,6 +402,18 @@ function GithubPanel({
         primaryRoot(projectFolders, t.workspace) === projectRoot,
     );
   });
+  const [issueDraft, writeIssue, issues] = useIssueDraft(
+    identity,
+    JSON.stringify([detail?.issueRevision, !!linked && !drafting]),
+  );
+  const earlier = [
+    ...lines,
+    ...messages,
+    ...edits,
+    ...issues,
+    ...(detail && kind === "pull" ? replies.earlier(detail) : []),
+  ];
+  const guard = useDiscard(false, true);
   async function openDraft(title: string, description: string) {
     if (!repo || !root || !item || !detail?.issueRevision || running) return;
     setRunning(true);
@@ -366,14 +429,15 @@ function GithubPanel({
         title,
         description,
       });
+      writeIssue(undefined, issueDraft);
       close();
     } catch (reason) {
-      setError(String(reason) + " To refresh the issue, cancel this draft first.");
+      setError(String(reason) + " Close and reopen the GitHub panel to refresh the issue.");
     } finally {
       setRunning(false);
     }
   }
-  const kind = target?.kind ?? tab;
+
   const listing = tab === "run" ? history : items;
   return (
     <>
@@ -390,7 +454,19 @@ function GithubPanel({
           </button>
         </div>
       )}
+      {guard.dialog}
       <fieldset disabled={running || (loading && !days)}>
+        {!loading &&
+          !review &&
+          earlier.map(({ text, discard }, index) => (
+            <section key={index}>
+              <p>This item changed. Copy any text you want to keep into a new draft.</p>
+              <textarea readOnly aria-label="Earlier draft" value={text} />
+              <button className="soft-btn" onClick={() => guard.confirm(discard, true)}>
+                Discard earlier draft
+              </button>
+            </section>
+          ))}
         {!review && !edit && !drafting && (
           <nav aria-label="GitHub">
             {(Object.keys(tabs) as Tab[]).map((t) => (
@@ -428,6 +504,8 @@ function GithubPanel({
         <div hidden={!!review}>
           {drafting && detail && repo && root ? (
             <IssueDraft
+              saved={issueDraft}
+              write={writeIssue}
               detail={detail}
               root={root}
               repo={repo}
@@ -440,6 +518,8 @@ function GithubPanel({
             />
           ) : edit && project && (kind === "pull" || kind === "issue") ? (
             <Editor
+              fields={fields}
+              write={writeFields}
               kind={kind}
               project={project}
               detail={detail}
@@ -490,7 +570,7 @@ function GithubPanel({
                     <LineComment
                       item={detail.item}
                       changes={changes}
-                      draft={lineDrafts.get(messageKey)}
+                      draft={lineDraft ?? (emptyLine?.key === key ? emptyLine.line : undefined)}
                       setDraft={setLineDraft}
                       review={setReview}
                       refreshRequired={refreshRequired}
@@ -499,7 +579,7 @@ function GithubPanel({
                   refreshRequired={refreshRequired}
                   review={setReview}
                   replies={replies}
-                  message={messages.get(messageKey) ?? { body: "", event: "comment" }}
+                  message={message ?? { body: "", event: "comment" }}
                   setMessage={setMessage}
                 />
               )}
@@ -836,23 +916,36 @@ function RunHistory({
 }
 
 function Editor({
+  fields,
+  write,
   kind,
   project,
   detail,
   review,
   cancel,
 }: {
+  fields?: Fields;
+  write: (next: Fields | undefined) => void;
   kind: "pull" | "issue";
   project: Project;
   detail?: GithubDetail;
   review: (change: GithubWrite) => void;
   cancel: () => void;
 }) {
-  const [title, setTitle] = useState(detail?.item.title ?? "");
-  const [body, setBody] = useState(detail?.body ?? "");
-  const [state, setState] = useState(detail?.item.state ?? "open");
-  const [base, setBase] = useState("main");
-  const [draft, setDraft] = useState(false);
+  const defaults = {
+    title: detail?.item.title ?? "",
+    body: detail?.body ?? "",
+    state: detail?.item.state ?? "open",
+    base: "main",
+    draft: false,
+  };
+  const current = fields ?? defaults;
+  const { title, body, state, base, draft } = current;
+  const guard = useDiscard(!!fields, true);
+  function change(patch: Partial<Fields>) {
+    const next = { ...current, ...patch };
+    write(JSON.stringify(next) === JSON.stringify(defaults) ? undefined : next);
+  }
   const { branch, head } = project;
   const creatingPull = !detail && kind === "pull";
   function submit() {
@@ -877,17 +970,17 @@ function Editor({
           dir="auto"
           value={title}
           maxLength={256}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => change({ title: e.target.value })}
         />
       </label>
       <label>
         Description
-        <textarea dir="auto" value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea dir="auto" value={body} onChange={(e) => change({ body: e.target.value })} />
       </label>
       {detail && (
         <label>
           State
-          <select value={state} onChange={(e) => setState(e.target.value)}>
+          <select value={state} onChange={(e) => change({ state: e.target.value })}>
             <option value="open">Open</option>
             <option value="closed">Closed</option>
           </select>
@@ -901,16 +994,29 @@ function Editor({
           </p>
           <label>
             Base branch
-            <input value={base} onChange={(e) => setBase(e.target.value)} />
+            <input value={base} onChange={(e) => change({ base: e.target.value })} />
           </label>
           <label className="gh-tools">
-            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />{" "}
+            <input
+              type="checkbox"
+              checked={draft}
+              onChange={(e) => change({ draft: e.target.checked })}
+            />{" "}
             Draft pull request
           </label>
         </>
       )}
       <div className="row">
-        <button className="soft-btn" onClick={cancel}>
+        {guard.dialog}
+        <button
+          className="soft-btn"
+          onClick={() =>
+            guard.confirm(() => {
+              write(undefined);
+              cancel();
+            })
+          }
+        >
           Cancel
         </button>
         <button
@@ -932,6 +1038,8 @@ function bounded(value: string, limit: number) {
 }
 
 function IssueDraft({
+  saved,
+  write,
   linked,
   detail,
   root,
@@ -942,12 +1050,25 @@ function IssueDraft({
   detail: GithubDetail;
   root: string;
   repo: string;
+  saved?: { title: string; description: string };
+  write: (value: { title: string; description: string } | undefined) => void;
   linked: boolean;
   confirm: (title: string, description: string) => Promise<void>;
   cancel: () => void;
 }) {
-  const [title, setTitle] = useState(() => bounded(detail.item.title, 256));
-  const [description, setDescription] = useState(() => bounded(detail.body, 4000));
+  const original = {
+    title: bounded(detail.item.title, 256),
+    description: bounded(detail.body, 4000),
+  };
+  const { title, description } = saved ?? original;
+  const guard = useDiscard(!!saved, true);
+  function change(title: string, description: string) {
+    write(
+      title === original.title && description === original.description
+        ? undefined
+        : { title, description },
+    );
+  }
   const url = "https://github.com/" + repo + "/issues/" + detail.item.id;
   return (
     <>
@@ -972,7 +1093,7 @@ function IssueDraft({
           dir="auto"
           maxLength={256}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => change(e.target.value, description)}
         />
       </label>
       <label>
@@ -982,7 +1103,7 @@ function IssueDraft({
           dir="auto"
           maxLength={4000}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => change(title, e.target.value)}
         />
       </label>
       {detail.item.title.length > 256 && <p>Long title shortened to 256 characters.</p>}
@@ -998,7 +1119,16 @@ function IssueDraft({
         </p>
       )}
       <div className="row">
-        <button className="soft-btn" onClick={cancel}>
+        {guard.dialog}
+        <button
+          className="soft-btn"
+          onClick={() =>
+            guard.confirm(() => {
+              write(undefined);
+              cancel();
+            })
+          }
+        >
           Cancel
         </button>
         <button

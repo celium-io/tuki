@@ -7,6 +7,8 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Sign in to GitHub CLI with `gh auth login` on the computer running Tuki. Your [remote](/guides/remotes) named `origin` must point to github.com. If you [track several repositories](/guides/project-actions#track-another-repository), choose the folder in **Changes** first. Open **Changes → GitHub**.
 
+Reopen the same form or discussion in this thread to continue a description, review message, line comment or reply. Drafts stay in this window. Closing the panel sends nothing. If the pull request changes, copy any text you still want from **Earlier draft** into a new message after reviewing the changes.
+
 ## Open a pull request
 
 1. [Push your branch](/guides/remotes#publish-or-push-a-branch) to `origin`. Choose **Pull requests → New pull request**.
@@ -23,9 +25,9 @@ Choose **Issues → New issue** to report a problem. **Edit** lets you update, c
 
 <GuideShot src="/images/issue-draft.png" width={1012} height={1116} alt="Reviewing the destination folder, issue link, thread title and description before opening a draft" />
 
-Tuki quotes the issue text as untrusted background and leaves out comments. Opening the draft starts no agent and makes no changes on GitHub. If the issue or repository changes during review, cancel and refresh before trying again.
+Tuki quotes the issue text as untrusted background and leaves out comments. Opening the draft starts no agent and makes no changes on GitHub. If the issue changes during review, close and reopen the panel to check the new version and copy your earlier draft. Check the repository before trying again.
 
-If another thread in the project already links to the issue, choose **Open linked thread**. For the current thread, choose **Back to linked thread**. Restore an archived thread before opening it. If someone links the issue while you edit, copy any changes you want to keep before choosing **Cancel**.
+If another thread in the project already links to the issue, choose **Open linked thread**. For the current thread, choose **Back to linked thread**. Restore an archived thread before opening it. If someone links the issue while you edit, close and reopen the panel to copy your text from **Earlier draft**. Choosing **Cancel** and then **Discard changes** removes your edits.
 
 ## Follow checks from a thread
 
@@ -69,17 +71,17 @@ Open a pull request and choose **Comment on line**. Under **Changed line**, sele
 
 Tuki offers up to 250 changed lines from the first 100 files. Open GitHub for long lines or missing patches.
 
-If the connection drops while posting, choose **Refresh** and look for your comment before trying again. When the list is incomplete, check the pull request on GitHub and choose **I checked GitHub**. If the comment already appeared, choose **Cancel comment** to discard the draft.
+If the connection drops while posting, choose **Refresh** and look for your comment before trying again. When the list is incomplete, check the pull request on GitHub and choose **I checked GitHub**. If the comment already appeared, choose **Cancel comment** and confirm **Discard changes**.
 
 ## Reply to a review thread
 
 Open a pull request and expand a discussion under **Review threads**. Check the file, line and surrounding changes. **Outdated** marks feedback on an earlier version. Tuki shows up to the first 100 inline comments, including replies.
 
-On an open pull request, choose **Reply**, write your response and choose **Review reply**. Check the original comment and commit, then choose **Post reply** to publish on GitHub. **Back** keeps your text. **Cancel reply** discards it.
+On an open pull request, choose **Reply**, write your response and choose **Review reply**. Check the original comment and commit, then choose **Post reply** to publish on GitHub. **Back** keeps your text. To discard your text, choose **Cancel reply** and then **Discard changes**.
 
 <GuideShot src="/images/review-thread.png" width={912} height={894} alt="A review discussion shows the changed lines and a draft reply before publication." />
 
-Keep the GitHub panel open to retain drafts. Posting a reply or choosing **Refresh** keeps your **Message** and **Review type** on the same open pull request and commit. Other replies stay with their original comments. If the commit changes or you lose the connection, check the discussion before trying again. To send feedback to your agent instead, [comment on local changes](/guides/files-and-git#comment-on-changed-lines).
+Posting a reply or choosing **Refresh** keeps your **Message** and **Review type** on the same open pull request and commit. Other replies stay with their original comments. If the commit changes or you lose the connection, check the discussion before trying again. To send feedback to your agent instead, [comment on local changes](/guides/files-and-git#comment-on-changed-lines).
 
 ## Resolve a discussion
 

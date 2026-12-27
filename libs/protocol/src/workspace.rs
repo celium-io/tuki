@@ -1452,6 +1452,10 @@ pub struct ScheduleSpec {
 pub struct ScheduledTask {
     pub id: String,
     pub revision: String,
+    // The last configuration revision, retained across runs for in-progress edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub edit_revision: Option<String>,
     pub spec: ScheduleSpec,
     pub enabled: bool,
     #[ts(type = "number | null")]

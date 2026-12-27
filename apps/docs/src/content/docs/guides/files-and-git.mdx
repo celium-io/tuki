@@ -13,7 +13,9 @@ Press **Ctrl+F** to find text. **Attach file** adds a [reference](/guides/attach
 
 ## Edit a file
 
-In **Files**, select a text file and choose **Edit file**. Make your changes, then choose **Save changes** or press **Ctrl+S** (**Cmd+S** on macOS). **Cancel** discards your unsaved edits. Saving changes the file on the host, including when you use a [paired workspace browser](/guides/headless#pair-a-device).
+In **Files**, select a text file and choose **Edit file**. Make your changes, then choose **Save changes** or press **Ctrl+S** (**Cmd+S** on macOS). **Escape** closes Find first. If you have edits, **Cancel** or **Escape** lets you choose **Keep editing** or **Discard changes**. Saving changes the file on the host, including when you use a [paired workspace browser](/guides/headless#pair-a-device).
+
+Your browser can warn before you reload or leave with unsaved changes. Save before closing the window. Drafts stay in memory and cannot recover from a crash.
 
 <GuideShot src="/images/edit-file.png" width={1016} height={586} alt="The Edit file dialog shows the path and editable contents above Cancel and Save changes." />
 
@@ -65,6 +67,8 @@ Open a Git repository in a [named project](/guides/projects). **Changes** is una
 1. Press **Ctrl+Shift+G**. If you [track several repositories](/guides/project-actions#track-another-repository), select the folder first. Check the branch and select each file to see its changes.
 2. Select **+** to stage a file or **−** to unstage it without losing edits. Git commits everything under **Staged**, even filtered files.
 3. [Run your tests](/guides/terminal), enter a **Commit message** and choose **Commit staged**. Check the file list, then **Confirm commit**.
+
+You can switch to **Files** or another thread while writing a commit message. Return to the same thread and repository in this window to finish it.
 
 <GuideShot src="/images/commit.png" width={882} height={552} alt="The confirmation lists the branch, commit message and one staged file, routes.txt." caption="If a file is missing or unexpected, cancel and check the Staged list again." />
 
