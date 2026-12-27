@@ -807,9 +807,32 @@ impl Hub {
                 v.require_owner()?;
                 return store.run(MarkImported { source }).await;
             }
+            Cmd::RemoveProject {
+                project_id,
+                revision,
+            } => {
+                self.remove_project(&project_id, &revision, Arc::downgrade(&v.connection))
+                    .await?;
+            }
             Cmd::AddRoot { root, provider } => {
-                projects::external_path(&root).await?;
-                let mut d = self.data.lock().await;
+                let saved = self.data.lock().await.removed.contains_key(&root);
+                let (mut d, root) = if saved {
+                    if !crate::runtime::available(&root).await {
+                        return Err("The project folder is unavailable.".into());
+                    }
+                    (self.data.lock().await, root)
+                } else {
+                    let real = projects::external_path(&root).await?;
+                    self.resolve_external_root(root, real).await?
+                };
+                if d.removed.contains_key(&root) {
+                    d.reopen_project(store, &root).await?;
+                    if let Some(id) = d.latest(Some(&root)) {
+                        v.selected = id;
+                        self.notify();
+                        return Ok(Value::Null);
+                    }
+                }
                 v.selected = d
                     .open_folder(store, crate::project::external_folder(root), provider)
                     .await?;
@@ -817,7 +840,13 @@ impl Hub {
             }
             Cmd::Projects => {
                 let d = self.data.lock().await;
-                let root = if crate::paths::get().workspace.is_some() {
+                let root = if crate::paths::get().workspace.is_some()
+                    && self
+                        .app
+                        .workspace
+                        .to_str()
+                        .is_some_and(|p| d.folder(p).is_some())
+                {
                     self.app.workspace.to_str()
                 } else {
                     d.threads

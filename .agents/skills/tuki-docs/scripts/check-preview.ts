@@ -361,6 +361,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",
+    "remove-a-project-from-the-list",
     "switch-projects-before-sending",
     "find-linked-resources",
     "save-project-context",

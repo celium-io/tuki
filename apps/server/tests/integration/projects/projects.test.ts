@@ -4,19 +4,23 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdtempDisposableSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { test, type TestContext } from "node:test";
+import { serverTests } from "@tuki/testing/paths";
 import {
   useServer,
   type Snapshot,
   connect,
   primary,
   request,
+  requiredChat,
   restartAfter,
   thread,
 } from "@tuki/testing/workspace-rpc";
@@ -51,6 +55,249 @@ function folder(view: Snapshot) {
   assert.ok(match);
   return match;
 }
+
+function schedule(root: string) {
+  return request({
+    type: "createSchedule",
+    spec: {
+      root,
+      name: "Review",
+      provider: "claude",
+      model: "plus",
+      prompt: "Check",
+      timing: { type: "interval", minutes: 30 },
+    },
+  });
+}
+
+function workflow(root: string) {
+  return request({
+    type: "createWorkflow",
+    root,
+    definition: {
+      name: "Publish",
+      steps: [{ id: "gate", run: { type: "approval", question: "Publish?" } }],
+      trigger: { type: "schedule", timing: { type: "interval", minutes: 60 } },
+    },
+  });
+}
+
+test("removing a project keeps files and history but pauses automation until explicitly resumed", async (t) => {
+  const { id } = await createThread(t, { type: "createProject", name: "Field notes", git: false });
+  const view = await snapshot(id);
+  const { root, id: projectId } = folder(view);
+  assert.ok(projectId);
+  const file = join(root, "notes.txt");
+  writeFileSync(file, "Keep this note");
+  await request({ type: "preferences", changes: { labWorkflows: true, labScheduledTasks: true } });
+  const task = await schedule(root);
+  const flow = await workflow(root);
+  const enabled = await request({
+    type: "setWorkflowEnabled",
+    target: { root, id: flow.id, revision: flow.revision },
+    enabled: true,
+  });
+  for (const item of [task, enabled]) {
+    assert.equal(item.enabled, true);
+    assert.ok(item.nextRunAt);
+  }
+  const viewer = await connect(id, true);
+  const remove = {
+    type: "removeProject",
+    projectId,
+    revision: viewer.views[0].resourceRevision,
+  } as const;
+  await thread(primary, id).act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(viewer.views.some((v) => v.threads?.[id]?.waiting)), {
+    timeout: 15000,
+  });
+  await assert.rejects(viewer.request(remove), /Finish or stop/);
+  await thread(primary, id).act({ type: "stop" });
+  await t.waitFor(() =>
+    assert.equal(viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.busy, false),
+  );
+  await viewer.request(remove);
+  await t.waitFor(() =>
+    assert.ok(primary.views.some((v) => v.threads?.[id] === null && v.selected !== id)),
+  );
+  assert.ok(primary.views.find((v) => v.threads?.[id] === null)?.hiddenThreadIds?.includes(id));
+  await restartAfter(0);
+  const hidden = await snapshot();
+  assert.ok(!hidden.projects.includes(root), "Keep removed project hidden across restart");
+  assert.ok(hidden.hiddenThreadIds?.includes(id));
+  assert.equal(hidden.threads[id], undefined);
+  assert.ok(!hidden.schedules.some((s) => s.id === task.id));
+  assert.ok(!hidden.workflows.some((w) => w.id === flow.id));
+  assert.equal(readFileSync(file, "utf8"), "Keep this note");
+  await assert.rejects(request({ type: "runSchedule", id: task.id, revision: task.revision }));
+  const observer = await connect();
+  await request({ type: "addRoot", root });
+  await t.waitFor(() =>
+    assert.ok(
+      observer.views.some((v) => v.threads?.[id]),
+      "Reopen publishes the restored thread",
+    ),
+  );
+  const restored = await snapshot(id);
+  const reopened = observer.views.find((v) => v.threads?.[id]);
+  assert.ok(reopened?.hiddenThreadIds && !reopened.hiddenThreadIds.includes(id));
+  assert.equal(folder(restored).id, projectId);
+  const paused = restored.schedules.find((s) => s.id === task.id);
+  assert.equal(paused?.spec.model, "plus");
+  for (const item of [paused, restored.workflows.find((w) => w.id === flow.id)]) {
+    assert.equal(item?.enabled, false);
+    assert.equal(item.nextRunAt, null);
+  }
+  await assert.rejects(request(remove), /changed/);
+  assert.ok((await snapshot()).projects.includes(root));
+});
+
+async function isolatedProfile(t: TestContext) {
+  const data = mkdtempDisposableSync(join(tmpdir(), "tuki-removal-"));
+  t.after(async () => {
+    await restartAfter(0);
+    data.remove();
+  });
+  await restartAfter(0, { dataDir: data.path });
+  return data.path;
+}
+
+test("removed projects still count toward the saved automation limits", async (t) => {
+  await isolatedProfile(t);
+  await request({ type: "preferences", changes: { labWorkflows: true, labScheduledTasks: true } });
+  const { root, id: projectId } = folder(await snapshot());
+  assert.ok(projectId);
+  await schedule(root);
+  await workflow(root);
+  const other = await createThread(t, { type: "createProject", name: "Routes", git: false });
+  const { resourceRevision } = await snapshot(other.id);
+  await request({ type: "removeProject", projectId, revision: resourceRevision });
+  for (let i = 1; i < 200; i++) await schedule(other.workspace);
+  for (let i = 1; i < 64; i++) await workflow(other.workspace);
+  await assert.rejects(workflow(other.workspace), /Remove an old workflow/);
+  await assert.rejects(schedule(other.workspace), /Remove an old schedule/);
+  await request({ type: "addRoot", root });
+  const restored = await snapshot();
+  assert.equal(restored.schedules.length, 200);
+  assert.equal(restored.workflows.length, 64);
+});
+
+test("removing a project waits for another viewer's first draft through reconnect", async (t) => {
+  await isolatedProfile(t);
+  const view = await snapshot();
+  const { root, id: projectId } = folder(view);
+  assert.ok(projectId);
+  const open = { type: "newThread", root, provider: null, draft: "", parentId: null } as const;
+  const writer = await connect();
+  const id = await writer.request(open);
+  await t.waitFor(() => assert.ok(writer.views.some((v) => v.threads?.[id]?.transient)));
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  await assert.rejects(request(remove), /new thread/i);
+  await writer.close();
+  await assert.rejects(request(remove), /new thread/i);
+  const again = await connect(id);
+  assert.equal(again.views[0].selected, id);
+  assert.equal(again.views[0].threads[id]?.transient, true);
+  await thread(again, id).act({ type: "setDraft", draft: "First words" });
+  await request({ ...remove, revision: (await snapshot()).resourceRevision });
+  await request({ type: "addRoot", root });
+  assert.equal((await snapshot(id)).threads[id]?.draft, "First words");
+  await request(open);
+  await request({ ...remove, revision: (await snapshot()).resourceRevision });
+  assert.ok(!(await snapshot()).projects.includes(root));
+});
+
+test("two viewers removing the last project leave one replacement folder", async (t) => {
+  const profile = await isolatedProfile(t);
+  const other = await connect();
+  const view = other.views[0];
+  const projectId = folder(view).id;
+  assert.ok(projectId);
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  const results = await Promise.allSettled([request(remove), other.request(remove)]);
+  const stale = results.filter((r) => r.status === "rejected");
+  assert.equal(stale.length, 1);
+  assert.match(String(stale[0]?.reason), /Project changed/);
+  const replacement = folder(await snapshot());
+  assert.equal(replacement.kind, "scratch");
+  assert.deepEqual(readdirSync(join(profile, "managed", "scratch")), [basename(replacement.root)]);
+});
+
+test("project removal waits for background work after the foreground reply", async (t) => {
+  await isolatedProfile(t);
+  const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-background-"));
+  t.after(() => dir.remove());
+  const log = join(dir.path, "trace");
+  const provider = "registry-claude-acp";
+  await request({
+    type: "saveAgent",
+    id: provider,
+    revision: null,
+    agent: {
+      name: "Claude example",
+      version: "1",
+      enabled: true,
+      command: [process.execPath, join(serverTests, "own-suggestions.ts"), log],
+    },
+  });
+  const { id } = await createThread(t, { type: "addRoot", root: dir.path, provider });
+  const observer = await connect(id);
+  const view = observer.views[0];
+  const projectId = folder(view).id;
+  assert.ok(projectId);
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  const finish = async (text: string, count: number) => {
+    await thread(primary, id).act({ type: "submit", text });
+    await t.waitFor(
+      () => {
+        const chat = requiredChat(observer, id);
+        assert.equal(chat.status, "ready");
+        assert.equal(chat.workState?.background.length ?? 0, count);
+      },
+      { timeout: 15000 },
+    );
+  };
+  writeFileSync(log + ".background", "");
+  await finish("Start", 1);
+  await assert.rejects(observer.request(remove), /Finish or stop/);
+  rmSync(log + ".background");
+  await finish("Finish", 0);
+  await observer.request(remove);
+  assert.ok(!(await snapshot()).projects.includes(dir.path));
+  await t.waitFor(() => assert.ok(readFileSync(log, "utf8").endsWith('{"event":"close"}\n')));
+});
+
+test("only opening the primary folder by alias restores a removed project", async (t) => {
+  await isolatedProfile(t);
+  using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-linked-"));
+  using linked = mkdtempDisposableSync(join(tmpdir(), "tuki-secondary-"));
+  const { id } = await createThread(t, { type: "addRoot", root: dir.path });
+  const original = folder(await snapshot(id));
+  assert.ok(original.id);
+  await request({ type: "preferences", changes: { labContexts: true } });
+  await request({ type: "linkFolder", projectId: original.id, threadId: id, root: linked.path });
+  const source = await createThread(t, { type: "createProject", name: "Notes", git: false });
+  const view = await snapshot(source.id);
+  const projectId = folder(view).id;
+  assert.ok(projectId);
+  await request({ type: "removeProject", projectId: original.id, revision: view.resourceRevision });
+  const secondary = [linked.path, "..", basename(linked.path)].join(sep);
+  await assert.rejects(request({ type: "addRoot", root: secondary }), /Reopen this project/);
+  const root = [dir.path, "..", basename(dir.path)].join(sep);
+  await assert.rejects(
+    request({ type: "linkFolder", projectId, threadId: source.id, root }),
+    /already belongs/,
+  );
+  const observer = await connect();
+  await request({ type: "addRoot", root });
+  await t.waitFor(() => assert.ok(observer.views.some((v) => v.threads?.[id])));
+  await t.waitFor(() => assert.equal(primary.views.at(-1)?.selected, id));
+  const restored = await snapshot(id);
+  assert.deepEqual(folder(restored), original);
+  assert.equal(restored.projectFolders.find((f) => f.root === linked.path)?.id, original.id);
+  assert.ok(!restored.projects.includes(secondary));
+  assert.ok(!restored.projects.includes(root));
+});
 
 test("fresh profiles, last archive and deletion each select a separate scratch folder", async (t) => {
   const data = mkdtempDisposableSync(join(tmpdir(), "tuki-empty-"));
@@ -291,7 +538,7 @@ test("managed names never choose paths, Git is opt-in and linking does not move 
   await request({ type: "preferences", changes: { labContexts: true } });
   await assert.rejects(request({ ...command, projectId: "another" }), /Select/);
   await request(command);
-  await assert.rejects(request(command), /already open/);
+  await assert.rejects(request(command), /already belongs/);
   const context = await request({ type: "projectContext", ...target });
   await assert.rejects(request({ ...command, root: context.directory }), /managed home/);
   await assert.rejects(request({ type: "addRoot", root: context.directory }), /managed home/);

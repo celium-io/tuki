@@ -34,12 +34,17 @@ pub async fn startup_project(
         };
         // Existing managed folders can reopen. New ones must pass the same
         // checks as Open project before they can be registered as external.
-        let valid = if projects.iter().any(|p| p == root) {
-            available(root).await
-        } else {
-            projects::external_path(root).await.is_ok()
+        if projects.iter().any(|p| p == root) {
+            return Ok(available(root).await.then_some((dir, Startup::OpenProject)));
+        }
+        let Ok(real) = projects::external_path(root).await else {
+            return Ok(None);
         };
-        return Ok(valid.then_some((dir, Startup::OpenProject)));
+        let saved = projects::removal::matching_root(projects, real).await?;
+        return Ok(Some((
+            saved.map_or(dir, PathBuf::from),
+            Startup::OpenProject,
+        )));
     }
     if projects.is_empty() {
         // Give the server the same safe working directory as the first chat.
@@ -101,6 +106,7 @@ pub async fn routes(
         projects: serde_json::from_value(store.run(Projects).await?)?,
         folders: serde_json::from_value(store.run(ProjectFolders).await?)?,
         threads: HashMap::new(),
+        removed: HashMap::new(),
         preferences: store.run(Preferences).await?,
         configured: [
             app.claude.as_ref().map(|_| "claude"),
@@ -157,6 +163,7 @@ pub async fn routes(
         )
         .await?
     } else {
+        data.load_removed_projects();
         Vec::new()
     };
     let changed = app.jobs.changed.clone();
@@ -254,6 +261,11 @@ async fn restore(
         }
         data.threads.insert(id, t);
     }
+    data.load_removed_projects();
+    if matches!(startup, Startup::OpenProject) {
+        data.reopen_project(store, &root).await?;
+    }
+    interrupted.retain(|(id, _)| data.threads.contains_key(id));
     // Restored timestamps can be ahead of this computer's clock. Use the
     // chosen conversation's ID for the first window instead of relying on time.
     let initial = match startup {
@@ -267,8 +279,9 @@ async fn restore(
     };
     // Never start an unrelated chat in an old scratch directory, even
     // if it's the first saved folder still present on disk.
-    let scratch =
-        data.is_scratch(&root) || (matches!(startup, Startup::Source) && !explicit_workspace);
+    let scratch = data.removed_folder(&root)
+        || data.is_scratch(&root)
+        || (matches!(startup, Startup::Source) && !explicit_workspace);
     let id = match initial {
         Some(id) => id,
         None if scratch => {

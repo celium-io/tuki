@@ -152,6 +152,14 @@ test("a damaged sketch opens empty and someone can replace it", () => {
   }
 });
 
+test("a pending sketch save survives hiding its project", () => {
+  const sketch = openSketch(here, "map", () => {});
+  sketch.change(shapes("box"));
+  here.chats.setState({ threads: {}, hiddenThreadIds: new Set(["map"]) });
+  sketch.flush();
+  assert.deepEqual(saved("map"), ["box"], "hiding a project must preserve a pending sketch edit");
+});
+
 test("a late save cannot bring back the sketch of a deleted thread", () => {
   const saved = openSketch(here, "map", () => {});
   saved.change(shapes("box"));

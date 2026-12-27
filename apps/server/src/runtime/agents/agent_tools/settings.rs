@@ -171,11 +171,11 @@ pub(super) async fn call(
     name: &str,
     args: Value,
 ) -> Result<Value> {
-    let action: Action = serde_json::from_value(
+    let mut action: Action = serde_json::from_value(
         json!({"tool":name.strip_prefix("tuki_").ok_or("Invalid tool name")?,"args":args}),
     )?;
-    if let Action::ProjectCreate { root } = &action {
-        let path = Path::new(root);
+    let mut d = if let Action::ProjectCreate { root } = &mut action {
+        let path = Path::new(root.as_str());
         // On Windows, reject network and device paths before probing the filesystem.
         let unsupported_prefix = matches!(
             path.components().next(),
@@ -189,9 +189,13 @@ pub(super) async fn call(
         {
             return Err("Choose an existing absolute local folder.".into());
         }
-        projects::external_path(root).await?;
-    }
-    let mut d = hub.data.lock().await;
+        let real = projects::external_path(root).await?;
+        let (data, saved) = hub.resolve_external_root(root.clone(), real).await?;
+        *root = saved;
+        data
+    } else {
+        hub.data.lock().await
+    };
     caller.check(&d)?;
     let mut prefs;
     let reply = match action {

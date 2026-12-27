@@ -1,3 +1,5 @@
+import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
+import { useChatActions } from "../chat/store";
 import { Folder } from "lucide-react";
 import { useState } from "react";
 import type { ProjectFolder } from "@tuki/protocol";
@@ -23,6 +25,9 @@ const icons = [
 type Project = ProjectFolder & { id: string };
 
 export function ProjectSettings() {
+  const { addProject } = useChatActions();
+  const removed = usePreferences((s) => s.removedProjects);
+  const [error, setError] = useState("");
   const folders = useChats((s) => s.projectFolders);
   const active = useChats((s) => s.threads[s.selected]?.workspace);
   const [selected, setSelected] = useState<string>();
@@ -43,6 +48,32 @@ export function ProjectSettings() {
       ) : (
         <p>Open a project to customize its name and icon.</p>
       )}
+      {removed.length > 0 && (
+        <details>
+          <summary>Removed projects</summary>
+          {removed.map((root) => (
+            <div key={root} className="prefs-field">
+              <span dir="auto" style={{ overflowWrap: "anywhere" }}>
+                {root}
+              </span>
+              <button
+                className="soft-btn"
+                onClick={() => {
+                  setError("");
+                  void addProject(root).catch((reason) =>
+                    setError(
+                      reason instanceof Error ? reason.message : "Could not open the folder.",
+                    ),
+                  );
+                }}
+              >
+                Reopen
+              </button>
+            </div>
+          ))}
+          {error && <p role="alert">{error}</p>}
+        </details>
+      )}
     </section>
   );
 }
@@ -57,6 +88,8 @@ function ProjectDisplay({
   select: (id: string) => void;
 }) {
   const host = useHost();
+  const revision = useChats((s) => s.resourceRevision);
+  const [removal, setRemoval] = useState<ProjectRemoval>();
   const titles = usePreferences((s) => s.projectTitles);
   const savedTitle = titles[project.root] ?? "";
   const savedIcon = usePreferences((s) => s.projectIcons[project.root] ?? "");
@@ -157,7 +190,18 @@ function ProjectDisplay({
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
+      {removal && <RemoveProject project={removal} close={() => setRemoval(undefined)} />}
       <div className="row">
+        {revision && host.platform.capabilities.manageHost && !changed && (
+          <button
+            className="soft-btn"
+            type="button"
+            disabled={saving || offline}
+            onClick={() => setRemoval({ ...project, revision, title: savedTitle || project.name })}
+          >
+            Remove project
+          </button>
+        )}
         {changed && (
           <button className="soft-btn" type="button" disabled={saving} onClick={cancel}>
             Cancel

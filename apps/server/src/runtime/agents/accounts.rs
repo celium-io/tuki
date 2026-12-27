@@ -721,10 +721,10 @@ impl Hub {
         if d.agent_in_use(&id) {
             return Err("Disconnect this account's live conversations first.".into());
         }
-        if d.workflows.values().any(|w| workflows::uses_agent(w, &id)) {
+        if d.saved_workflows().any(|w| workflows::uses_agent(w, &id)) {
             return Err("Remove workflows that use this account first.".into());
         }
-        if d.schedules.values().any(|s| s.spec.provider == id) {
+        if d.saved_schedules().any(|s| s.spec.provider == id) {
             return Err("Choose another account for this account's scheduled tasks first.".into());
         }
         let protected = if delete_folder {

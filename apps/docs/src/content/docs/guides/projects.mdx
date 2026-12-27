@@ -27,6 +27,22 @@ To keep working on the same files as a project, wait for all chats using the fol
 
 Deleting a chat leaves its files on disk. Hover over the name above the conversation to check the folder path before deleting it.
 
+## Remove a project from the list
+
+In **Settings → Projects**, select the folder and choose **Remove project**. Finish or stop running and queued jobs, answer pending requests and clear queued messages first. Confirm the path in the dialog. All connected devices hide the project and its threads. Files and Git worktrees stay on disk.
+
+<GuideShot src="/images/remove-project.png" width={440} height={238} alt="Remove project confirmation showing the folder and explaining that automation stays paused." />
+
+Wait for delegated results to reach the parent thread. If the agent rejected a model change, choose another model in the parent thread so it can receive the result.
+
+If another window has a new, blank thread open, type a draft or switch threads there first. If you closed the window, try again in three minutes. This gives the window time to reconnect and save its first edit.
+
+Private whiteboard sketches stay on the device where you drew them. If another window has an unsaved draft, reopen the project before closing that window so the draft can sync.
+
+Removing a project leaves commands you started in an interactive terminal running. Its saved schedules and workflows still count toward your limits.
+
+Choose **Open project** and select the same folder, or go to **Settings → Projects → Removed projects** and choose **Reopen**. The threads, settings, schedules and workflows return. Enable schedules and workflows individually when you want them to run again.
+
 ## Create or open a project
 
 - **New project** creates a folder for your files. Enter a name of up to 120 characters, optionally check **Initialize Git**, then choose **Create project**. Git starts with an empty repository. Make a [first commit](/guides/files-and-git#commit-a-reviewed-change) before creating a worktree.

@@ -60,7 +60,8 @@ export function openSketch(host: Host, id: string, report: (problem?: Problem) =
   function flush() {
     clearTimeout(timer);
     // A late save must not bring back the sketch of a deleted thread.
-    if (!dirty || !host.chats.getState().threads[id]) return;
+    const { threads, hiddenThreadIds } = host.chats.getState();
+    if (!dirty || (!threads[id] && !hiddenThreadIds?.has(id))) return;
     const problem = write();
     report(problem);
     return problem;

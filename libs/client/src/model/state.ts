@@ -82,6 +82,7 @@ export interface State {
   taskGraphRevision?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   threads: Record<string, Thread>;
+  hiddenThreadIds?: ReadonlySet<string>;
   chats: Record<string, Conversation>;
   selected: string;
   error?: string;

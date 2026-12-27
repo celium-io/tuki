@@ -532,6 +532,30 @@ test("a legacy checkout with another linked folder cannot be removed from disk",
   assert.ok(existsSync(linked));
 });
 
+test("opening a checkout cannot take ownership from a removed project", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const path = join(root, "..", "saved");
+  git("worktree", "add", "-q", "-b", "saved", path);
+  const alias = [path, "..", basename(path)].join(sep);
+  const previous = await open(alias);
+  const viewer = await connect(source.threadId);
+  const projectId = folder(viewer.views[0], alias).id;
+  assert.ok(projectId);
+  await viewer.request({
+    type: "removeProject",
+    projectId,
+    revision: viewer.views[0].resourceRevision,
+  });
+  const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
+  await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }));
+  await request({ type: "addRoot", root: alias });
+  const restored = (await connect(previous.threadId)).views[0];
+  assert.equal(folder(restored, alias).id, projectId);
+  assert.equal(restored.threads[previous.threadId]?.workspace, alias);
+  assert.ok(!restored.projects.includes(path));
+});
+
 test("opening a checkout preserves an existing project, or joins its source without taking ownership", async (t) => {
   const { root, git } = repository(t);
   const source = await open(root);

@@ -538,6 +538,42 @@ test("a rejected upload keeps the unsaved shared drawing and never confirms an a
   await expect(attachButton(web)).toBeEnabled();
 });
 
+test("removing and reopening a project keeps an older private sketch across reload", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [web]);
+  await openBoard(web);
+  await draw(web);
+  await button(web, "Close").click();
+  await expect.poll(() => sketch(web, ids.map)).toEqual(drawn);
+  await web.evaluate((id) => {
+    const key = "tuki.whiteboard." + id;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), updated: 1 }),
+    );
+  }, ids.map);
+  await desktop.keyboard.press("Control+Comma");
+  const settings = desktop.getByRole("region", { name: "Projects" });
+  await settings.getByRole("button", { name: "Remove project" }).click();
+  await desktop
+    .getByRole("dialog", { name: "Remove project?" })
+    .getByRole("button", { name: "Remove project" })
+    .click();
+  await expect(web.getByText("Trail map", { exact: true })).toHaveCount(0);
+  expect(await sketch(web, ids.map)).toEqual(drawn);
+  await web.reload();
+  await expect(web.getByRole("navigation", { name: "Projects" })).toBeVisible();
+  await settings.getByText("Removed projects").click();
+  await settings.getByRole("button", { name: "Reopen" }).click();
+  await openThread(web, "Trail map");
+  await openBoard(web, true);
+  expect(await sketch(web, ids.map)).toEqual(drawn);
+  expect(await sketch(desktop, ids.map)).toBeNull();
+});
+
 test("deleting a thread removes its sketch and leaves the neighbor's", async ({
   page: web,
   workspace,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempDisposableSync, readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { peer, serverTests } from "@tuki/testing/paths";
 import {
@@ -116,6 +116,22 @@ async function workspace(t: TestContext) {
   await agent.access(true, initial.chat.workspaceTools.revision);
   return agent;
 }
+
+test("an agent cannot register an alias of a removed project", async (t) => {
+  const { call } = await workspace(t);
+  using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-removed-"));
+  const root = dir.path;
+  assert.equal((await call(t, "tuki_project_create", { root })).root, root);
+  const viewer = await connect();
+  const { projectFolders, resourceRevision } = viewer.views[0];
+  const projectId = projectFolders.find((f) => f.root === root)?.id;
+  assert.ok(projectId);
+  await viewer.request({ type: "removeProject", projectId, revision: resourceRevision });
+  const alias = root + sep + ".";
+  const reply = await call(t, "tuki_project_create", { root: alias });
+  assert.match(String(reply.error), /Reopen this project/);
+  assert.ok(!(await connect()).views[0].projects.includes(alias));
+});
 
 test("agent messages need one live review and refusals never reach the destination", async (t) => {
   const p = await workspace(t);

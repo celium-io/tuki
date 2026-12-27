@@ -198,7 +198,19 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   setup(profile, join(dir.path, "missing"), true, "registry-invalid", false);
   setup(profile, "", true, "registry-alpine");
   setup(profile, project, true);
+  // Setup uses the maintenance server, which does not restore conversations.
+  {
+    using db = new DatabaseSync(join(profile, "tuki.sqlite3"));
+    db.prepare("INSERT OR REPLACE INTO preferences VALUES(1,?)").run(
+      JSON.stringify({ removedProjects: [realpathSync.native(project)] }),
+    );
+  }
   setup(profile, project, true);
+  {
+    using db = new DatabaseSync(join(profile, "tuki.sqlite3"), { readOnly: true });
+    const prefs = db.prepare("SELECT data FROM preferences WHERE id=1").get();
+    assert.deepEqual(JSON.parse(String(prefs?.data)).removedProjects, []);
+  }
   const origin = "https://host.example";
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");

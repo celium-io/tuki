@@ -2,6 +2,7 @@
 //! and defaults. Scratch folders deliberately have no common project identity.
 pub(in crate::runtime) mod project_actions;
 pub(in crate::runtime) mod project_context;
+pub(in crate::runtime) mod removal;
 pub(in crate::runtime) mod resources;
 pub(crate) mod worktrees;
 use super::{
@@ -184,6 +185,13 @@ pub(super) async fn external_path(root: &str) -> Result<PathBuf> {
 }
 
 impl Data {
+    fn registered_roots(&self) -> impl Iterator<Item = &str> {
+        self.projects
+            .iter()
+            .map(String::as_str)
+            .chain(self.removed_roots())
+    }
+
     pub(super) fn folder(&self, root: &str) -> Option<&ProjectFolder> {
         self.folders.iter().find(|f| f.root == root)
     }
@@ -270,6 +278,9 @@ impl Data {
         thread: Option<Thread>,
     ) -> Result<()> {
         self.check_removal(&folder.root)?;
+        if self.removed_folder(&folder.root) {
+            return Err("Reopen this project first.".into());
+        }
         store
             .run(RegisterFolder {
                 folder: folder.clone(),
@@ -314,6 +325,7 @@ impl Data {
         if let Some(id) = &provider {
             agent_tools::validate_provider(self, id)?;
         }
+        self.reopen_project(store, &folder.root).await?;
         if self.folder(&folder.root).is_some() {
             if self.is_scratch(&folder.root) {
                 return Err("Turn this conversation into a project first.".into());
@@ -336,7 +348,9 @@ impl Hub {
         let roots = {
             let data = self.data.lock().await;
             data.require_lab(LabFeature::Contexts)?;
-            data.projects.clone()
+            data.registered_roots()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
         };
         let real = external_path(&root).await?;
         let (registered, duplicate) = tokio::task::spawn_blocking(move || {
@@ -353,11 +367,14 @@ impl Hub {
             .folder(source)
             .filter(|f| selected == thread && f.id.as_deref() == Some(project))
             .ok_or("Select this project's conversation first.")?;
-        if d.projects != registered {
+        if !d
+            .registered_roots()
+            .eq(registered.iter().map(String::as_str))
+        {
             return Err("Open folders changed. Choose the folder again.".into());
         }
         if duplicate || d.folder(&root).is_some() {
-            return Err("This folder is already open in a project.".into());
+            return Err("This folder already belongs to a project.".into());
         }
         let folder = ProjectFolder {
             root,

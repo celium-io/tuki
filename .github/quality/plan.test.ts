@@ -734,6 +734,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
+  assert.deepEqual(change("apps/server/src/runtime/projects/removal.rs").mutations, [
+    "delegation",
+    "projects worktrees",
+  ]);
   assert.deepEqual(change("apps/server/src/standalone.rs"), backend);
   const serverTs = {
     ...backend,

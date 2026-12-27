@@ -156,9 +156,15 @@ for (const change of [
   },
   {
     name: "a late save cannot bring back the sketch of a deleted thread",
-    from: "!dirty || !host.chats.getState().threads[id]",
+    from: "!dirty || (!threads[id] && !hiddenThreadIds?.has(id))",
     to: "!dirty",
     message: "a deleted thread must stay without a sketch",
+  },
+  {
+    name: "a pending sketch save survives hiding its project",
+    from: "!threads[id] && !hiddenThreadIds?.has(id)",
+    to: "!threads[id]",
+    message: "hiding a project must preserve a pending sketch edit",
   },
   {
     name: "a local reconnect cannot sweep sketches on a paired host or another pairing",
@@ -1023,6 +1029,24 @@ exerciseClientMutation({
   suite: "agent-tools",
   pattern: "^organization tools enforce",
   messages: ["Agent pin must persist the requested state"],
+});
+
+exerciseClientMutation({
+  file: "runtime/projects/removal.rs",
+  from: "self.hide_project(root.to_owned(), &self.project_roots(id));",
+  to: "let _ = id;",
+  suite: "projects",
+  pattern: "^removing a project keeps",
+  messages: ["Keep removed project hidden across restart"],
+});
+
+exerciseClientMutation({
+  file: "runtime/projects/removal.rs",
+  from: "t.has_pending_results()",
+  to: "false",
+  suite: "delegation",
+  pattern: "^a child wake waits through model rejection",
+  messages: ["Keep the project open for a pending delegated result"],
 });
 
 exerciseClientMutation({

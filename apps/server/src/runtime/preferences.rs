@@ -350,15 +350,30 @@ impl Data {
         if self.preferences == value {
             return Ok(());
         }
+        self.pause_project(store, value, &Default::default()).await
+    }
+
+    pub(super) async fn pause_project(
+        &mut self,
+        store: &Store,
+        value: Value,
+        roots: &std::collections::HashSet<String>,
+    ) -> Result<()> {
         let mut flows = Vec::new();
         let mut tasks = Vec::new();
-        if self.lab_enabled(LabFeature::Workflows) && value["labWorkflows"] != true {
-            if self.workflows.values().any(workflows::active) {
+        let disable_flows =
+            self.lab_enabled(LabFeature::Workflows) && value["labWorkflows"] != true;
+        if disable_flows || !roots.is_empty() {
+            if disable_flows && self.workflows.values().any(workflows::active) {
                 return Err(
                     "Finish or cancel active workflows before turning off Workflows.".into(),
                 );
             }
-            for flow in self.workflows.values().filter(|flow| flow.enabled) {
+            for flow in self
+                .workflows
+                .values()
+                .filter(|flow| flow.enabled && (disable_flows || roots.contains(&flow.root)))
+            {
                 let mut paused = flow.clone();
                 paused.enabled = false;
                 paused.next_run_at = None;
@@ -366,8 +381,14 @@ impl Data {
                 flows.push(paused);
             }
         }
-        if self.lab_enabled(LabFeature::ScheduledTasks) && value["labScheduledTasks"] != true {
-            for task in self.schedules.values().filter(|task| task.enabled) {
+        let disable_tasks =
+            self.lab_enabled(LabFeature::ScheduledTasks) && value["labScheduledTasks"] != true;
+        if disable_tasks || !roots.is_empty() {
+            for task in self
+                .schedules
+                .values()
+                .filter(|task| task.enabled && (disable_tasks || roots.contains(&task.spec.root)))
+            {
                 let mut paused = task.clone();
                 paused.enabled = false;
                 paused.next_run_at = None;

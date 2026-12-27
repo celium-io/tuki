@@ -51,6 +51,7 @@ const shared = z.object({
   trackedRepositories: z
     .record(z.string(), z.array(z.object({ id: z.string(), path: z.string() })))
     .catch({}),
+  removedProjects: z.array(z.string()).catch([]),
   projectTitles: z.record(z.string(), z.string().min(1).max(200)).catch({}),
   projectIcons: z.record(z.string(), z.string().min(1).max(8)).catch({}),
   fontSize: z.int().min(12).max(22).catch(14),

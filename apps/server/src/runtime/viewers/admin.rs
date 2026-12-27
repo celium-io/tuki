@@ -93,8 +93,11 @@ impl Hub {
         if project.starts_with(&profile) || profile.starts_with(&project) {
             return Err("Keep the project and Tuki profile in separate folders.".into());
         }
-        let mut data = self.data.lock().await;
-        if data.folder(&root).is_none() {
+        let (mut data, root) = self.resolve_external_root(root, project).await?;
+        if data.removed.contains_key(&root) {
+            data.reopen_project(&self.store, &root).await?;
+            self.notify();
+        } else if data.folder(&root).is_none() {
             data.open_folder(&self.store, crate::project::external_folder(root), provider)
                 .await?;
             self.notify();

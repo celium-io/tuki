@@ -154,10 +154,10 @@ impl Hub {
         let mut d = self.data.lock().await;
         d.check_agent(&id, Some(&revision))?;
         d.check_disconnected(&id)?;
-        if d.workflows.values().any(|w| workflows::uses_agent(w, &id)) {
+        if d.saved_workflows().any(|w| workflows::uses_agent(w, &id)) {
             return Err("Remove workflows that use this agent first.".into());
         }
-        if d.schedules.values().any(|s| runs(&s.spec.provider, &id)) {
+        if d.saved_schedules().any(|s| runs(&s.spec.provider, &id)) {
             return Err("Choose another agent for this agent's scheduled tasks first.".into());
         }
         let prefs = d.preferences_without(|provider| runs(provider, &id));

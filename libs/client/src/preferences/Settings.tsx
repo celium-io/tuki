@@ -363,7 +363,7 @@ export function Settings({ projects }: { projects: string[] }) {
           </div>
         </section>
 
-        <div hidden={!matches("projects display name and icon")}>
+        <div hidden={!matches("projects display name and icon remove reopen")}>
           <ProjectSettings />
         </div>
 

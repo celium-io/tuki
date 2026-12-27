@@ -6,6 +6,60 @@ import { test } from "../fixtures/scripted-workspace.ts";
 const project = (page: Page) => page.locator(".center .crumb span");
 const heading = (page: Page) => page.locator(".welcome h1").getByRole("button");
 
+test("removing and reopening a project updates Settings in both windows", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  const settings = (viewer: Page) => viewer.getByRole("region", { name: "Projects" });
+  const name = (viewer: Page) => settings(viewer).getByRole("textbox", { name: "Display name" });
+  for (const viewer of [desktop, page]) await viewer.keyboard.press("Control+Comma");
+  await name(desktop).fill("Lake trails");
+  await settings(desktop).getByRole("button", { name: "Save changes" }).click();
+  await expect(name(page)).toHaveValue("Lake trails");
+
+  const remove = settings(page).getByRole("button", { name: "Remove project" });
+  const dialog = page.getByRole("dialog", { name: "Remove project?" });
+  await remove.click();
+  await expect(dialog).toContainText(workspace.dir);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(name(page)).toHaveValue("Lake trails");
+  const threadId = await desktop.evaluate(
+    (root) =>
+      window.tuki.remote.request<string>({
+        type: "newThread",
+        root,
+        provider: null,
+        draft: "",
+        parentId: null,
+      }),
+    workspace.dir,
+  );
+  await remove.click();
+  await dialog.getByRole("button", { name: "Remove project" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Another window has a new thread");
+  await desktop.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({
+        type: "thread",
+        threadId,
+        action: { type: "setDraft", draft: "First words" },
+      }),
+    threadId,
+  );
+  await dialog.getByRole("button", { name: "Remove project" }).click();
+  for (const viewer of [desktop, page]) {
+    await expect(name(viewer)).toHaveCount(0);
+    await settings(viewer).getByText("Removed projects").click();
+    await expect(settings(viewer).getByText(workspace.dir, { exact: true })).toBeVisible();
+  }
+  await settings(desktop).getByRole("button", { name: "Reopen" }).click();
+  for (const viewer of [desktop, page]) {
+    await expect(name(viewer)).toHaveValue("Lake trails");
+    await expect(settings(viewer).getByText("Removed projects")).toHaveCount(0);
+  }
+});
+
 test("reverted display edits follow the other viewer's next save", async ({ workspace, page }) => {
   const desktop = await workspace.open(peer);
   const form = (viewer: Page) => viewer.getByRole("region", { name: "Projects" });
