@@ -5,6 +5,7 @@ import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import type { Thread } from "../chat/history";
 import { useChats, useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
+import { isWaiting, type WorkflowGate } from "../model/attention";
 import { focusPrompt } from "./focusPrompt";
 
 export type Page = "settings" | "usage" | "agents" | "access";
@@ -17,7 +18,10 @@ export function useNavigation(selected: string, manageHost: boolean) {
     manageHost && location.hash === "#review-contexts" ? "settings" : undefined,
   );
   const features = useEnabledFeatures();
-  const [requestedView, setView] = useState<WorkspaceView>();
+  const [destination, setView] = useState<WorkspaceView | WorkflowGate>();
+  const gate = typeof destination === "object" ? destination : undefined;
+  const requestedView = typeof destination === "object" ? "workflows" : destination;
+  const openWorkflow = useChats((s) => s.openWorkflow);
   const [activity, setActivity] = useState<string>();
   const view =
     activity === selected && manageHost
@@ -31,9 +35,10 @@ export function useNavigation(selected: string, manageHost: boolean) {
     setView(undefined);
   }, []);
   useEffect(() => {
-    // Notification clicks carry only a thread ID from the signed-in server.
+    // HostSwitcher handles workflow alerts, including when another host is active.
     if (host.id) return;
-    function open(id: string) {
+    function open(id: string | WorkflowGate) {
+      if (typeof id !== "string") return;
       const state = host.chats.getState();
       const target = state.threads[id];
       if (!target || state.disconnected || target.archived || target.sideChat || target.transient)
@@ -61,17 +66,32 @@ export function useNavigation(selected: string, manageHost: boolean) {
   }, []);
   useEffect(() => {
     if (requestedView && !view) setView(undefined);
-    else if (heading.current) heading.current.focus();
+    else if (heading.current) {
+      if (!gate) heading.current.focus();
+    }
     // Closing a view removes its focused control. The composer was hidden until now.
     else if (document.activeElement === document.body) focusPrompt();
-  }, [requestedView, view]);
+  }, [requestedView, view, gate]);
   useEffect(() => {
-    setView((current) => (current === "home" ? current : undefined));
+    setView((current) => (current === "home" || typeof current === "object" ? current : undefined));
   }, [selected]);
+  useEffect(() => {
+    if (!openWorkflow) return;
+    host.chats.setState({ openWorkflow: undefined });
+    const state = host.chats.getState();
+    if (!manageHost || state.disconnected || !isWaiting(state.workflows, openWorkflow)) return;
+    setPage(undefined);
+    setShowProjects(false);
+    setActivity(undefined);
+    setView({ ...openWorkflow });
+  }, [host, openWorkflow, manageHost]);
   useEffect(() => {
     // An earlier click can deliver its snapshot after activity opens.
     // Dismiss on the next navigation, not on an intermediate selection.
-    const stop = onNavigate(() => setActivity(undefined));
+    const stop = onNavigate(() => {
+      setActivity(undefined);
+      setView((current) => (typeof current === "object" ? undefined : current));
+    });
     return () => {
       stop();
     };
@@ -81,6 +101,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
     setPage,
     features,
     view,
+    gate,
     heading,
     showProjects,
     setShowProjects,
