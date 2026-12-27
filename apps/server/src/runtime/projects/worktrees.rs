@@ -694,6 +694,34 @@ pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
     .is_empty())
 }
 
+// A checkout can already belong to an independent project or use an alias.
+// A .git file also occurs in submodules, so confirm against Git's linked rows.
+pub(in crate::runtime) async fn linked_branch(root: &str) -> Option<String> {
+    let path = Path::new(root);
+    if !tokio::fs::metadata(path.join(".git")).await.ok()?.is_file() {
+        return None;
+    }
+    let row = checkouts(path)
+        .await
+        .ok()?
+        .into_iter()
+        .skip(1)
+        .find(|r| r.current)?;
+    Some(row.target.branch.unwrap_or_else(|| "Detached HEAD".into()))
+}
+
+async fn checkout_access(path: &str) -> Result<()> {
+    let dir = git(Path::new(path), &["rev-parse", "--absolute-git-dir"])
+        .await
+        .map_err(|_| "Could not check the checkout’s Git metadata.")?;
+    if tokio::fs::try_exists(Path::new(dir.trim_end_matches(['\r', '\n'])).join("modules")).await? {
+        return Err("Git cannot remove this checkout because it has submodule metadata.".into());
+    }
+    #[cfg(windows)]
+    require_delete_access(path).await?;
+    Ok(())
+}
+
 async fn require_clean(path: &str) -> Result<()> {
     if has_local_files(path).await? {
         return Err(
@@ -769,14 +797,16 @@ impl Hub {
 
     // Read each saved checkout once in the background. Never block profile
     // startup or run Git while rendering viewer snapshots.
-    pub(in crate::runtime) async fn refresh_worktree_branches(self: &Arc<Self>) {
-        let roots: Vec<_> = self
-            .data
-            .lock()
-            .await
+    pub(in crate::runtime) fn refresh_worktree_branches(
+        self: &Arc<Self>,
+        d: &Data,
+        root: Option<&str>,
+    ) {
+        let project = root.and_then(|p| d.folder(p)).and_then(|f| f.id.as_deref());
+        let roots: Vec<_> = d
             .folders
             .iter()
-            .filter(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
+            .filter(|f| f.id.is_some() && (root.is_none() || f.id.as_deref() == project))
             .map(|f| f.root.clone())
             .collect();
         let weak = Arc::downgrade(self);
@@ -791,28 +821,20 @@ impl Hub {
     pub(in crate::runtime) async fn refresh_branch(&self, root: &str) {
         let previous = {
             let d = self.data.lock().await;
-            if !d
-                .folder(root)
-                .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
-            {
+            if d.folder(root).is_none() {
                 return;
             }
             d.worktree_branches.get(root).cloned()
         };
-        let Ok(name) = git(Path::new(root), &["branch", "--show-current"]).await else {
+        let Some(branch) = linked_branch(root).await else {
             return;
-        };
-        let branch = if name.trim().is_empty() {
-            "Detached HEAD"
-        } else {
-            name.trim()
         };
         let mut d = self.data.lock().await;
         if d.folder(root).is_some()
             && d.worktree_branches.get(root) == previous.as_ref()
-            && previous.as_deref() != Some(branch)
+            && previous.as_ref() != Some(&branch)
         {
-            d.worktree_branches.insert(root.into(), branch.into());
+            d.worktree_branches.insert(root.into(), branch);
             self.notify();
         }
     }
@@ -828,8 +850,7 @@ impl Hub {
             for row in &mut list.checkouts {
                 let path = &row.target.path;
                 let branch = row.target.branch.as_deref().unwrap_or("Detached HEAD");
-                if d.folder(path)
-                    .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
+                if d.is_worktree(path)
                     && d.worktree_branches.get(path).map(String::as_str) != Some(branch)
                 {
                     d.worktree_branches.insert(path.clone(), branch.into());
@@ -864,9 +885,8 @@ impl Hub {
         {
             let message = match has_local_files(&row.target.path).await {
                 Ok(false) => {
-                    #[cfg(windows)]
                     if row.removal_blocker.is_none() {
-                        row.removal_blocker = require_delete_access(&row.target.path)
+                        row.removal_blocker = checkout_access(&row.target.path)
                             .await
                             .err()
                             .map(|e| e.to_string());
@@ -938,8 +958,8 @@ impl Hub {
         let path = Path::new(root);
         source.validate(self).await?;
         let _guard = git_lock(path).await?;
-        if !checkouts(path)
-            .await?
+        let rows = checkouts(path).await?;
+        if !rows
             .iter()
             .any(|row| row.target == target && !row.current && !row.missing)
             || !tokio::fs::metadata(&target.path)
@@ -950,6 +970,7 @@ impl Hub {
         }
         // A registered checkout may use an alias, including a Windows short path.
         // Keep its exact identity and permissions instead of assigning it twice.
+        let linked = rows.iter().skip(1).any(|r| r.target.path == target.path);
         let physical = tokio::fs::canonicalize(&target.path).await?;
         let (registered, resolved) = self.resolved_projects().await?;
         let root = if registered.contains(&target.path) {
@@ -974,15 +995,23 @@ impl Hub {
         if d.source(source)?.meta.fields["worktreeProposal"].is_object() {
             return Err("Create a new worktree to isolate this draft.".into());
         }
-        self.bind_worktree(
-            &mut d,
-            id,
-            root,
-            WorktreeMode::Child,
-            None,
-            target.branch.as_deref(),
-        )
-        .await
+        let result = self
+            .bind_worktree(
+                &mut d,
+                id,
+                root.clone(),
+                WorktreeMode::Child,
+                None,
+                target.branch.as_deref(),
+            )
+            .await?;
+        if linked {
+            d.worktree_branches.insert(
+                root,
+                target.branch.unwrap_or_else(|| "Detached HEAD".into()),
+            );
+        }
+        Ok(result)
     }
 
     async fn bind_worktree(

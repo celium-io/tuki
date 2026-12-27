@@ -188,7 +188,7 @@ pub async fn routes(
             remote: None,
         });
     }
-    hub.refresh_worktree_branches().await;
+    hub.refresh_worktree_branches(&*hub.data.lock().await, None);
     for (id, ticket) in interrupted {
         let mut data = hub.data.lock().await;
         if hub.available_provider(&data, &data.threads[&id].meta.provider) {

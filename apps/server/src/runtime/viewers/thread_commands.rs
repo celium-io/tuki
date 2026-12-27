@@ -240,9 +240,7 @@ impl Hub {
                     t.set_flag(store, "unread", false).await?;
                 }
                 let root = t.meta.workspace.clone();
-                if d.folder(&root)
-                    .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree)
-                {
+                if d.is_worktree(&root) {
                     let hub = Arc::clone(self);
                     tokio::spawn(async move { hub.refresh_branch(&root).await });
                 }

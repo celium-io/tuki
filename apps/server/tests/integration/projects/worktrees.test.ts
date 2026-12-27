@@ -69,12 +69,13 @@ test("checkout removal explains the live blocker before any removal request", as
   );
   await act(id, { type: "deleteThread" });
   const renamed = async () => checkoutFor(await list(), "feature/renamed");
-  assert.ok(!(await renamed()).removalBlocker);
+  const clean = await renamed();
+  assert.ok(!clean.removalBlocker);
   writeFileSync(join(path, "note.txt"), "Keep this note");
   const dirty = await renamed();
   assert.match(dirty.removalBlocker ?? "", /uncommitted|untracked/i, "Warn before removal");
   await assert.rejects(
-    viewer.request({ type: "removeWorktree", ...source, target: dirty }),
+    viewer.request({ type: "removeWorktree", ...source, target: clean }),
     /untracked/,
   );
   assert.equal(readFileSync(join(path, "note.txt"), "utf8"), "Keep this note");
@@ -367,6 +368,7 @@ test("Git refusal keeps a registered checkout available for retry", async (t) =>
   // Git refuses to remove a checkout with submodule metadata even when status is clean.
   const modules = join(git("-C", target.path, "rev-parse", "--absolute-git-dir"), "modules");
   mkdirSync(modules);
+  assert.match(checkoutFor(await viewer.request(list), branch).removalBlocker ?? "", /submodule/i);
   assert.equal(git("-C", target.path, "status", "--porcelain"), "");
   const failure = await viewer.request(remove).catch((error: unknown) => error);
   assert.ok(failure instanceof Error);
@@ -593,7 +595,16 @@ test("opening a checkout cannot take ownership from a removed project", async (t
   });
   const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
   await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }));
+  await restartAfter(0);
+  const other = await connect(source.threadId, true);
   await request({ type: "addRoot", root: alias });
+  await t.waitFor(() =>
+    assert.equal(
+      other.views.findLast((v) => v.threads?.[previous.threadId])?.threads?.[previous.threadId]
+        ?.worktreeBranch,
+      "saved",
+    ),
+  );
   const restored = (await connect(previous.threadId)).views[0];
   assert.equal(folder(restored, alias).id, projectId);
   assert.equal(restored.threads[previous.threadId]?.workspace, alias);
@@ -632,6 +643,11 @@ test("opening a checkout preserves an existing project, or joins its source with
   const attached = await openTarget("registered");
   const stillBound = (await connect(attached)).views[0];
   assert.equal(stillBound.threads[attached]?.workspace, alias);
+  assert.equal(stillBound.threads[attached]?.worktreeBranch, "registered");
+  assert.equal(
+    (await viewer.request({ type: "threadImpact", threadId: attached })).checkout?.dirty,
+    false,
+  );
   assert.deepEqual(stillBound.projectFolders, before.projectFolders);
   await viewer.request({
     type: "thread",
@@ -640,9 +656,25 @@ test("opening a checkout preserves an existing project, or joins its source with
   });
   const joined = await openTarget("foreign");
   await restartAfter(0);
-  const reopened = await connect(source.threadId);
+  const reopened = await connect(source.threadId, true);
   const snapshot = reopened.views[0];
   const checkout = savedThread(snapshot, joined).workspace;
+  // Wait for both asynchronous branch reads before testing removal. A running
+  // Git process can still hold its working folder open on Windows.
+  await t.waitFor(
+    () => {
+      for (const [id, branch] of [
+        [attached, "registered"],
+        [joined, "foreign"],
+      ] as const) {
+        assert.equal(
+          reopened.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.worktreeBranch,
+          branch,
+        );
+      }
+    },
+    { timeout: 10000 },
+  );
   assert.equal(realpathSync.native(checkout), realpathSync.native(foreign));
   assert.deepEqual(folder(snapshot, alias), existing);
   assert.deepEqual(folder(snapshot, checkout), {

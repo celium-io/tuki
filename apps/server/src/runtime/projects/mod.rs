@@ -189,6 +189,11 @@ impl Data {
         self.folders.iter().find(|f| f.root == root)
     }
 
+    pub(super) fn is_worktree(&self, root: &str) -> bool {
+        self.worktree_branches.contains_key(root)
+            || self.folder(root).is_some_and(|f| f.kind == Kind::Worktree)
+    }
+
     pub(super) fn is_scratch(&self, root: &str) -> bool {
         self.folder(root).is_some_and(|f| f.kind == Kind::Scratch)
     }

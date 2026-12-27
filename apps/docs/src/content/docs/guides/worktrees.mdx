@@ -35,6 +35,8 @@ If removal is unavailable, read the reason under the checkout path. Save or move
 
 From another checkout, select the trash icon. Choose **Review cleanup hooks** if needed. After cleanup, return here and confirm **Remove checkout**. Git keeps the branch.
 
+Git can refuse even a clean checkout that contains submodule metadata. Keep the checkout and inspect its submodules before trying again.
+
 On Windows, close any programs using the checkout before removing it. If Tuki reports a file in use, close it and try again. The checkout stays in place.
 
 If Git stops partway through removal, choose **Refresh worktrees**. Tuki drops the project folder when Git confirms the checkout is gone. Check the original folder for leftover files before cleaning up any stale Git records. Tuki leaves those files and records for you to review.
