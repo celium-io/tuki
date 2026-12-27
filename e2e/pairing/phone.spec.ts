@@ -12,6 +12,32 @@ const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exac
 test.describe("New thread on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 
+  test("Previous thread follows visits on this phone", async ({ workspace, context }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await prompt(phone).fill("Trail map");
+      await button(phone, "Send message").tap();
+      await expect(phone.locator(".message.agent").last()).toContainText("Received: Trail map");
+      await prompt(phone).fill("Keep this draft");
+      await button(phone, "Threads").tap();
+      await button(phone, "New thread").tap();
+      await expect(phone.locator(".phone-title strong")).toHaveText("New thread");
+      await prompt(phone).fill("Bridge notes");
+      await button(phone, "Send message").tap();
+      await expect(phone.locator(".message.agent").last()).toContainText("Received: Bridge notes");
+      await button(phone, "Thread options").tap();
+      await button(phone, "Previous thread").tap();
+      await expect(prompt(phone)).toHaveValue("Keep this draft");
+      await button(desktop, "Thread menu").click();
+      await expect(desktop.getByRole("menuitem", { name: "Rename thread" })).toBeVisible();
+      await expect(desktop.getByRole("menuitem", { name: "Previous thread" })).toHaveCount(0);
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+
   test("the centered picker starts the first turn in the selected folder", async ({
     workspace,
     context,
