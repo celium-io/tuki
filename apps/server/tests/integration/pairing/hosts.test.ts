@@ -1832,6 +1832,9 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
   assert.equal(wake.wakeHost, target.id);
   assert.deepEqual(wake.wakeChildren, [delegated.threadId]);
   assert.equal(notices().length, 1);
+  const gate = join(desk, ".hold-follow-up");
+  using db = new DatabaseSync(join(source.profile, "phones.sqlite3"), { readOnly: true });
+  const tracking = db.prepare("SELECT 1 FROM remote_tasks WHERE task = ?");
   const early = await p.call(t, "tuki_run_remote", {
     ...automatic,
     host: target.id,
@@ -1854,6 +1857,13 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
     () => assert.ok(linkedHosts(source.owner.views)[target.id]?.threads[early.threadId]),
     wait,
   );
+  await writeFile(gate, "");
+  await p.act({ type: "submit", text: "delayed follow-up" });
+  await t.waitFor(() => assert.equal(latestChat(source.owner, parent)?.status, "working"), wait);
+  await t.waitFor(() => assert.equal(tracking.get(early.taskId), undefined), wait);
+  await unlink(gate);
+  await t.waitFor(() => assert.equal(latestChat(source.owner, parent)?.status, "ready"), wait);
+  // Give an incorrectly queued wake a full retry interval after the parent becomes idle.
   await new Promise((resolve) => setTimeout(resolve, 2200));
   assert.ok(
     !source.owner.views.some((v) =>
@@ -1863,10 +1873,7 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
     ),
   );
   assert.ok(!linkedHosts(source.owner.views)[target.id]?.threads[early.threadId]?.unread);
-  const gate = join(desk, ".hold-follow-up");
   await writeFile(gate, "");
-  using db = new DatabaseSync(join(source.profile, "phones.sqlite3"), { readOnly: true });
-  const tracking = db.prepare("SELECT 1 FROM remote_tasks WHERE task = ?");
   const pending = await p.call(t, "tuki_run_remote", {
     ...automatic,
     host: target.id,

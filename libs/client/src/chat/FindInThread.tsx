@@ -13,6 +13,7 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
     if (needle)
       entries.forEach((entry, index) => {
         if (entry.type !== "user" && entry.type !== "agent") return;
+        if (entry.type === "user" && entry.wakeId) return;
         const text = entry.text.toLocaleLowerCase();
         const first = count;
         for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))

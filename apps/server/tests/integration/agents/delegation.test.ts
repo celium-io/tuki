@@ -965,9 +965,16 @@ test("launched children stay quiet while approvals and failures stand out", asyn
   await worker.accept();
   assert.equal((await waiting).result, "Permission: once");
   const failed = await launch(t, p, "workflow failure");
-  await t.waitFor(async () =>
-    assert.equal((await snapshot(p.threadId)).threads[failed.threadId]?.unread, true),
+  await t.waitFor(
+    () =>
+      assert.ok(
+        requiredChat(p.client, p.threadId).delegatedTasks?.some(
+          (task) => task.taskId === failed.taskId && task.status === "failed",
+        ),
+      ),
+    { timeout: 15000 },
   );
+  assert.equal((await snapshot(p.threadId)).threads[failed.threadId]?.unread, true);
   await t.waitFor(async () => assert.equal((await wakes(p.threadId)).length, 1));
   assert.ok((await wakes(p.threadId))[0]?.text.includes(failed.taskId));
 });

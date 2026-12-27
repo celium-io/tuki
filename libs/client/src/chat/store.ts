@@ -294,6 +294,7 @@ export const chatActions = perHost((host: Host) => {
       if (
         !entry ||
         (entry.type !== "user" && entry.type !== "agent") ||
+        (entry.type === "user" && entry.wakeId) ||
         !entry.text.includes(excerpt)
       ) {
         report("This message changed. Search again.");

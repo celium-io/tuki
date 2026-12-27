@@ -48,6 +48,33 @@ test("create remote threads from desktop and web in separate checkouts", async (
     await prompt.fill("Trail planning");
     await prompt.press("Enter");
     await expect(page.getByText("Received: Trail planning", { exact: true })).toBeVisible();
+    await desktop.keyboard.press("Control+Comma");
+    await button(desktop, "Agent access").click();
+    const tools = desktop.getByLabel("Workspace tools for this session");
+    await expect(tools).not.toBeChecked();
+    await tools.click();
+    await expect(tools).toBeChecked();
+    await desktop.keyboard.press("Escape");
+    await expect(prompt).toHaveValue("");
+    await prompt.fill(
+      "tuki:" +
+        JSON.stringify({
+          name: "tuki_run_remote",
+          arguments: {
+            host: "auto",
+            branch: "review-linked",
+            provider: "claude",
+            title: "Check map",
+            message: "Inspect trail map",
+          },
+        }),
+    );
+    await prompt.press("Enter");
+    await page.locator(".task-wake").getByRole("button", { name: "Check map" }).click();
+    await expect(page.getByText("Delegated from a linked computer", { exact: true })).toBeVisible();
+    await expect(page.getByText("Received: Inspect trail map", { exact: true })).toBeVisible();
+    await page.getByLabel("Active host").selectOption("");
+    await expect(page.getByText("Received: Trail planning", { exact: true })).toBeVisible();
     await button(page, "Thread menu").click();
     await page.getByRole("menuitem", { name: "New remote thread" }).click();
     await button(desktop, "New thread in " + basename(root)).click();

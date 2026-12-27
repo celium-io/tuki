@@ -73,6 +73,20 @@ pub(super) struct Entry {
     #[serde(skip)]
     pub revision: u64,
 }
+
+impl Entry {
+    // Automatic delegation prompts belong to the agent session, not the user's messages.
+    pub(in crate::runtime) fn visible_message(&self) -> Option<(&str, &str)> {
+        let role @ ("user" | "agent") = self.fields["type"].as_str()? else {
+            return None;
+        };
+        if role == "user" && self.fields["wakeId"].is_string() {
+            return None;
+        }
+        Some((role, self.fields["text"].as_str()?))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct PendingRequest {
     #[serde(rename = "requestId")]

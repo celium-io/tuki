@@ -57,6 +57,16 @@ test("a delegated model and live task stay visible to the parent while another v
   await expect(
     desktop.locator("article.user").filter({ hasText: "Tuki delegation finished" }),
   ).toHaveCount(0);
+  await expect(
+    desktop.locator("article.agent").filter({ hasText: "Received: Tuki delegation finished" }),
+  ).toBeVisible();
+  await desktop.bringToFront();
+  await input.focus();
+  await desktop.keyboard.press("Control+f");
+  const search = desktop.getByRole("searchbox", { name: "Find in thread" });
+  await search.fill("Tuki delegation finished");
+  await expect(desktop.locator(".thread-find output")).toHaveText("1 of 1");
+  await search.press("Escape");
   const origin = web.locator(".task-origin");
   await origin.getByRole("button", { name: "Prepare review" }).click();
   await expect(web.getByText("1 delegated task finished", { exact: true })).toBeVisible();
@@ -70,7 +80,8 @@ test("a delegated model and live task stay visible to the parent while another v
         arguments: {
           start: true,
           title: "Read guide",
-          task: "**Read** `guide.md`",
+          task:
+            "**Read** `guide.md` **see [reference](https://example.org/" + "a".repeat(160) + ")",
         },
       }),
   );
@@ -78,7 +89,7 @@ test("a delegated model and live task stay visible to the parent while another v
   await expect(
     desktop
       .getByRole("region", { name: "Delegated tasks" })
-      .getByText("Received: Read guide.md", { exact: true }),
+      .getByText("Received: Read guide.md see reference…", { exact: true }),
   ).toBeVisible();
 });
 

@@ -4,8 +4,8 @@ fn messages(
     t: &Thread,
 ) -> impl DoubleEndedIterator<Item = (&crate::runtime::conversations::Entry, &str, &str)> {
     t.entries.iter().filter_map(|e| {
-        let role = e.fields["type"].as_str()?;
-        matches!(role, "user" | "agent").then_some((e, role, e.fields["text"].as_str()?))
+        let (role, text) = e.visible_message()?;
+        Some((e, role, text))
     })
 }
 

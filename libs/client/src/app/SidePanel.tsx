@@ -231,10 +231,14 @@ function recentSubagents(thread: Thread, chat: Conversation | undefined) {
 
 const Markdown = lazy(() => import("react-markdown"));
 const ResultPreview = memo(function ResultPreview({ text }: { text: string }) {
+  // The server may cut a link destination or an inline delimiter at the preview limit.
+  const preview = text.endsWith("…")
+    ? text.replace(/!?\[([^\]\n]*)\]\([^)\n]*…$/u, "$1…").replace(/\*\*|\x60+/gu, "")
+    : text;
   return (
     <Suspense fallback={null}>
       <Markdown allowedElements={[]} unwrapDisallowed skipHtml>
-        {text}
+        {preview}
       </Markdown>
     </Suspense>
   );
