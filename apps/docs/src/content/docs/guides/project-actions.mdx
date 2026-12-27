@@ -51,6 +51,16 @@ Check that the port is free. Tuki waits up to a minute for a connection before o
 
 </details>
 
+## Record a local check
+
+1. In **GitHub**, open a pull request for the main project folder and choose **Link to thread** or **Watch checks**.
+2. Open **Project actions** in the same thread. Under **Record local result**, select the repository and pull request. Leave it **Off** for an ordinary run.
+3. Choose **Focused check** for a subset or **Full suite** for the entire suite. This label describes your choice. It doesn't change the command. Review and trust the command, then run it.
+
+<GuideShot src="/images/record-action.png" width={1312} height={1408} alt="Project actions with a linked pull request and check scope selected above the trusted command" />
+
+Open the [linked pull request](/guides/github#follow-checks-from-a-thread) and choose **Refresh**. Recording starts when a job leaves the queue. A cancelled waiting job has no result. Tuki saves the action ID and result locally without the command, output or folder path. Keep sensitive information out of action IDs.
+
 ## Manage builds and tests
 
 Open **Project actions** to see **Jobs on this host** while work is active. The same list appears in project activity. **Running** means the process started. **Waiting** means Tuki will start it automatically when it can. Each Tuki server shares one queue across its projects and local windows.

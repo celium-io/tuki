@@ -57,6 +57,8 @@ pub(super) struct ThreadMetadata {
     pub draft_files: Vec<tuki_protocol::DraftFile>,
     #[serde(default, rename = "projectWork", skip_serializing_if = "Vec::is_empty")]
     pub(super) work: Vec<work::Item>,
+    #[serde(default, rename = "localChecks", skip_serializing_if = "Vec::is_empty")]
+    pub(super) local_checks: Vec<tuki_protocol::LocalCheck>,
     #[serde(flatten)]
     pub fields: Value,
 }

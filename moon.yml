@@ -195,6 +195,7 @@ tasks:
       - "apps/server/tests/integration/agents/agent-tools.test.ts"
       - "apps/server/tests/integration/projects/project-context.test.ts"
       - "apps/server/tests/integration/agents/context-unifier.test.ts"
+      - "apps/server/tests/integration/projects/project-actions.test.ts"
       - "apps/server/tests/integration/projects/projects.test.ts"
       - "apps/server/tests/integration/projects/worktrees.test.ts"
       - "apps/server/tests/integration/projects/github.test.ts"

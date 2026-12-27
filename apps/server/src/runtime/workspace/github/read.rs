@@ -303,13 +303,16 @@ fn comments(data: &Value) -> Result<Vec<String>> {
         .collect())
 }
 
-pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<Value> {
+pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<GithubDetail> {
     let v = get(repo, &path(kind, id)?).await?;
     let item = item(kind, &v)?;
-    if item.id != id {
+    if item.id != id
+        || (kind == Pull && !text(&v["base"]["repo"]["full_name"]).eq_ignore_ascii_case(repo))
+    {
         return Err(CHANGED.into());
     }
     let mut result = GithubDetail {
+        local_checks: None,
         issue_revision: if kind == Issue {
             super::draft::revision(repo, &item, &v)?
         } else {
@@ -345,7 +348,7 @@ pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<Val
                 .unwrap_or_else(|_| vec!["Checks unavailable. Verify access on GitHub.".into()]);
         }
     }
-    Ok(json!(result))
+    Ok(result)
 }
 
 pub(super) async fn verify_head(
