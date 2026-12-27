@@ -262,6 +262,7 @@ async fn update(
         Pull { remote: name } => {
             super::check_profile(hub, project, root).await?;
             clean()?;
+            super::git::check_index(root).await?;
             let branch = current()?;
             let prefix = format!("{name}/");
             let upstream = info
@@ -300,6 +301,7 @@ async fn update(
                 return Err("The checkout changed during fetch. Review it before pulling.".into());
             }
             let commit = git(root, &["rev-parse", "--verify", &reference]).await?;
+            super::git::check_index(root).await?;
             hub.data.lock().await.check_target(project, target)?;
             git(
                 root,

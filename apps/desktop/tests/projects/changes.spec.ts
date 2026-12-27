@@ -83,6 +83,23 @@ test("review and commit only staged changes in a new repository", async ({
   expect(git("branch", "--show-current")).toBe("review/topic");
 });
 
+test("Changes warns when the index hides a local edit", async ({
+  desktop: { page, workspace, button, git },
+}) => {
+  git("add", "index.html");
+  git("commit", "-qm", "Welcome");
+  git("update-index", "--assume-unchanged", "index.html");
+  await writeFile(join(workspace, "index.html"), "hidden edit");
+  expect(git("status", "--porcelain")).toBe("");
+  await button("Changes").click();
+  const panel = page.getByRole("region", { name: "Git changes" });
+  await expect(panel.getByText(/Git index/)).toBeVisible();
+  await expect(panel.getByText("No local changes.")).toHaveCount(0);
+  git("update-index", "--no-assume-unchanged", "index.html");
+  await button("Refresh").click();
+  await expect(button("Stage index.html")).toBeVisible();
+});
+
 test("bulk staging covers filtered files and a commit stays cancellable across panels", async ({
   desktop: { page, root, workspace, button, git },
 }) => {

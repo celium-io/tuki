@@ -165,6 +165,10 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
                     .collect::<String>(),
             );
         }
+    } else if page.changes.is_empty()
+        && let Err(error) = git::check_index(root).await
+    {
+        page.blocked = Some(error.to_string());
     }
     Ok(page)
 }

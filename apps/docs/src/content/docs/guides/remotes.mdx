@@ -31,6 +31,8 @@ Under **Sync**, choose **Fetch** to update the counts. **Ahead** counts commits 
 
 Select the remote you track. Commit or stash local work, including untracked files. Choose **Pull**, check the destination and choose **Confirm pull**. Tuki fetches again and moves the branch forward only if it can keep the existing history. If both branches have new commits, review them and merge or rebase in the [terminal](/guides/terminal).
 
+Git can hide edits to files marked `assume-unchanged` or `skip-worktree`. If Tuki cannot verify that the checkout is clean, **Pull** stops. Run `git ls-files -v` in the terminal and review entries marked with a lowercase letter or `S`. Sparse checkouts can have these flags by design.
+
 ## Publish or push a branch
 
 After [committing](/guides/files-and-git), open **Sync**. Check the branch and push address. Choose **Publish branch** the first time or **Push** to update it. Check the destination again and choose **Confirm publish branch** or **Confirm push**. After the push succeeds, you can [open a pull request](/guides/github#open-a-pull-request).

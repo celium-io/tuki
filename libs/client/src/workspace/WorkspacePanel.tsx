@@ -1009,7 +1009,7 @@ function WorkspaceContents({
         )
       ) : (
         <>
-          {editRepository && page.type === "changes" && (
+          {editRepository && page.type === "changes" && page.changes.length > 0 && (
             <Commit page={page} message={message} setMessage={setMessage} busy={busy} run={run} />
           )}
           {manageHost && page.type === "changes" && !page.blocked && page.changes.length > 0 && (
@@ -1091,11 +1091,13 @@ function WorkspaceContents({
             )}
             {!entries.length && !rows.length && (
               <p className="ws-message">
-                {filter
-                  ? "No matching files."
-                  : page.type === "changes"
-                    ? "No local changes."
-                    : "This folder is empty."}
+                {page.type === "changes" && page.blocked && !page.changes.length
+                  ? page.blocked
+                  : filter
+                    ? "No matching files."
+                    : page.type === "changes"
+                      ? "No local changes."
+                      : "This folder is empty."}
               </p>
             )}
           </div>

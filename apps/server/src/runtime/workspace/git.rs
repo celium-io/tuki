@@ -55,8 +55,10 @@ const PLAIN: &str = "This folder is not a Git repository.";
 // Filter NUL records as they arrive. A long list must never cause a switch to a
 // filesystem walk that would include ignored files.
 pub(super) async fn paths(root: &Path, needle: &str) -> Result<Option<(Vec<String>, bool)>> {
-    use tokio::io::{AsyncBufReadExt, BufReader};
-    let mut cmd = command(
+    let mut names = vec![];
+    let mut size = 0;
+    let mut truncated = false;
+    let repository = ls_files(
         root,
         &[
             "ls-files",
@@ -68,35 +70,15 @@ pub(super) async fn paths(root: &Path, needle: &str) -> Result<Option<(Vec<Strin
             "--",
             ".",
         ],
-        false,
-    );
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let mut child = cmd.kill_on_drop(true).spawn()?;
-    let mut stderr = child.stderr.take().ok_or("Missing Git error stream")?;
-    let stdout = child.stdout.take().ok_or("Missing Git output")?;
-    let read = async {
-        let mut reader = BufReader::new(stdout);
-        let mut names = vec![];
-        let mut bytes = Vec::new();
-        let mut size = 0;
-        let mut truncated = false;
-        loop {
-            bytes.clear();
-            if reader.read_until(0, &mut bytes).await? == 0 {
-                break;
-            }
+        |bytes| {
             if truncated {
-                continue;
+                return;
             }
-            if bytes.pop() != Some(0) {
-                return Err("Incomplete file listing.".into());
-            }
-            let Ok(name) = std::str::from_utf8(&bytes) else {
-                continue;
+            let Ok(name) = std::str::from_utf8(bytes) else {
+                return;
             };
             if !needle.is_empty() && !name.to_lowercase().contains(needle) {
-                continue;
+                return;
             }
             size += name.len();
             if names.len() >= 10000 || size > LIMIT {
@@ -104,8 +86,51 @@ pub(super) async fn paths(root: &Path, needle: &str) -> Result<Option<(Vec<Strin
             } else {
                 names.push(name.to_owned());
             }
+        },
+    )
+    .await?;
+    Ok(repository.then_some((names, truncated)))
+}
+
+// A lower-case tag or S can hide an edit from status. Check the entire
+// listing, including records beyond the preview limit.
+pub(super) async fn check_index(root: &Path) -> Result<()> {
+    let mut visible = true;
+    let repository = ls_files(root, &["ls-files", "--cached", "-v", "-z"], |entry| {
+        visible &= entry.starts_with(b"H ");
+    })
+    .await;
+    match repository {
+        Ok(true) if visible => Ok(()),
+        Ok(true) => Err(
+            "Git index flags may hide local edits. Review git ls-files -v in the terminal.".into(),
+        ),
+        _ => Err("Could not verify the Git index. Refresh to check for local edits.".into()),
+    }
+}
+
+async fn ls_files(root: &Path, args: &[&str], mut visit: impl FnMut(&[u8])) -> Result<bool> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let mut cmd = command(root, args, false);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let mut child = cmd.kill_on_drop(true).spawn()?;
+    let mut stderr = child.stderr.take().ok_or("Missing Git error stream")?;
+    let stdout = child.stdout.take().ok_or("Missing Git output")?;
+    let read = async {
+        let mut reader = BufReader::new(stdout);
+        let mut bytes = Vec::new();
+        loop {
+            bytes.clear();
+            if reader.read_until(0, &mut bytes).await? == 0 {
+                break;
+            }
+            if bytes.pop() != Some(0) {
+                return Err("Incomplete file listing.".into());
+            }
+            visit(&bytes);
         }
-        Result::Ok((names, truncated))
+        Result::Ok(())
     };
     let drain = async {
         let mut error = vec![];
@@ -114,14 +139,15 @@ pub(super) async fn paths(root: &Path, needle: &str) -> Result<Option<(Vec<Strin
         Ok::<_, std::io::Error>(error)
     };
     tokio::time::timeout(Duration::from_secs(10), async {
-        let (names, drained) = tokio::join!(read, drain);
+        let (listing, drained) = tokio::join!(read, drain);
         let error = drained?;
         if child.wait().await?.success() {
-            return Ok(Some(names?));
+            listing?;
+            return Ok(true);
         }
         let message = failure("ls-files", &error, false);
         if message == PLAIN {
-            Ok(None)
+            Ok(false)
         } else {
             Err(message.into())
         }

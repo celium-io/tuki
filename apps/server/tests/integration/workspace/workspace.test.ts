@@ -512,6 +512,32 @@ test("Git publishes and fetches a reviewed branch, clones into a new folder and 
   await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /Commit or stash/);
   assert.equal(readFileSync(draft, "utf8"), "unfinished");
   unlinkSync(draft);
+  for (const flag of ["assume-unchanged", "skip-worktree"]) {
+    const file = join(checkout, "a.txt");
+    git("-C", checkout, "update-index", "--" + flag, "a.txt");
+    writeFileSync(file, "hidden");
+    assert.equal(git("-C", checkout, "status", "--porcelain"), "");
+    const page = await readWorkspace(checkout, { type: "changes" });
+    await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /index/i);
+    assert.match(page.blocked ?? "", /index/i);
+    assert.equal(readFileSync(file, "utf8"), "hidden");
+    assert.equal((await copy.inspect()).behind, 1);
+    writeFileSync(file, "content");
+    git("-C", checkout, "update-index", "--no-" + flag, "a.txt");
+  }
+  // Change the index after the initial review, while the local remote serves the fetch.
+  git(
+    "-C",
+    checkout,
+    "config",
+    "remote.origin.uploadpack",
+    "git update-index --assume-unchanged a.txt && git upload-pack",
+  );
+  await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /index/i);
+  assert.equal(git("-C", checkout, "ls-files", "-v").trim(), "h a.txt");
+  assert.equal((await copy.inspect()).behind, 1);
+  git("-C", checkout, "config", "--unset", "remote.origin.uploadpack");
+  git("-C", checkout, "update-index", "--no-assume-unchanged", "a.txt");
   await copy.update({ type: "pull", remote: "origin" });
   assert.equal(git("-C", checkout, "rev-parse", "HEAD"), git("rev-parse", "HEAD"));
   git(
