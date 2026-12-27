@@ -545,7 +545,7 @@ export const ProjectActivityBoard = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const owner = within(await canvas.findByRole("region", { name: "Release checks" }));
-    await expect(owner.getByText("Check route permissions")).toBeVisible();
+    await expect(await owner.findByText("Check route permissions")).toBeVisible();
     await expect(await owner.findByText("14%")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /Check redirects/ }));
     const detail = within(
