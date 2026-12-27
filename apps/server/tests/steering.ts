@@ -5,6 +5,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 
 const mode = process.argv[2];
+const v2 = mode?.startsWith("--v2");
 const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 let sessionId = "review";
 let active: number | string | undefined;
@@ -17,6 +18,7 @@ function say(text: string) {
       sessionId,
       update: {
         sessionUpdate: "agent_message_chunk",
+        ...(v2 && { messageId: "review-reply" }),
         content: { type: "text", text },
       },
     },
@@ -27,13 +29,28 @@ for await (const line of createInterface({ input: process.stdin })) {
   const reply = (result: unknown) => send({ id, result });
   if (method === "initialize") {
     const info = {
-      name: "@agentclientprotocol/codex-acp",
-      version: mode === "--old" ? "2.3.9" : "2.4.0",
+      name:
+        mode === "--v2-claude"
+          ? "@agentclientprotocol/claude-agent-acp"
+          : "@agentclientprotocol/codex-acp",
+      version:
+        mode === "--old"
+          ? "2.3.9"
+          : mode === "--v2-claude"
+            ? "0.120.1"
+            : mode?.startsWith("--v2-codex")
+              ? "2.18.0"
+              : "2.4.0",
     };
-    const _meta = { steering: { supported: mode !== "--disabled" } };
-    if (mode === "--v2") {
+    const _meta = { steering: { supported: !mode?.endsWith("-disabled") } };
+    if (v2) {
       assert.equal(params.protocolVersion, 2);
-      reply({ protocolVersion: 2, info, capabilities: { session: { prompt: {} } }, _meta });
+      reply({
+        protocolVersion: 2,
+        info,
+        capabilities: { session: { prompt: {} } },
+        ...(mode === "--v2-codex-missing" ? {} : { _meta }),
+      });
     } else {
       reply({
         protocolVersion: 1,
@@ -50,12 +67,16 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(active, undefined);
     active = id;
     appendFileSync(log!, JSON.stringify({ method, params }) + "\n");
-    if (mode === "--v2") {
+    if (v2) {
       reply({ messageId: params.idempotencyKey });
       send({
         method: "session/update",
-        params: { sessionId, update: { sessionUpdate: "state_update", state: "running" } },
+        params: {
+          sessionId,
+          update: { sessionUpdate: "state_update", state: "running" },
+        },
       });
+      say("Review in progress");
       continue;
     }
     say("Review in progress");
@@ -79,7 +100,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({ text: "private adapter data" });
     } else if (text === "inject first" || text === "finish first") {
       const injection = { jsonrpc: "2.0", id, result: { outcome: "injected" } };
-      const finish = { jsonrpc: "2.0", id: active, result: { stopReason: "end_turn" } };
+      const finish = v2
+        ? {
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId,
+              update: { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" },
+            },
+          }
+        : {
+            jsonrpc: "2.0",
+            id: active,
+            result: { stopReason: "end_turn" },
+          };
       active = undefined;
       const pair = text === "inject first" ? [injection, finish] : [finish, injection];
       process.stdout.write(pair.map((message) => JSON.stringify(message)).join("\n") + "\n");
@@ -91,16 +125,40 @@ for await (const line of createInterface({ input: process.stdin })) {
       held = id;
     } else {
       reply({ outcome: "injected" });
+      if (v2)
+        send({
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: "user_message_chunk",
+              messageId: "steer-1",
+              content: { type: "text", text },
+            },
+          },
+        });
+      if (v2) {
+        for (const state of ["requires_action", "running"]) {
+          send({
+            method: "session/update",
+            params: { sessionId, update: { sessionUpdate: "state_update", state } },
+          });
+        }
+      }
       say("Review now covers " + text);
     }
   } else if (method === "session/cancel") {
     appendFileSync(log!, JSON.stringify({ method, params }) + "\n");
-    if (mode === "--v2") {
+    if (v2) {
       send({
         method: "session/update",
         params: {
           sessionId,
-          update: { sessionUpdate: "state_update", state: "idle", stopReason: "cancelled" },
+          update: {
+            sessionUpdate: "state_update",
+            state: "idle",
+            stopReason: "cancelled",
+          },
         },
       });
     } else send({ id: active, result: { stopReason: "cancelled" } });
