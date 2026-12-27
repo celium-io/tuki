@@ -503,6 +503,13 @@ export const chatActions = perHost((host: Host) => {
     pendingPaste,
     setDraft,
     setOrganization,
+    settleThread: (thread: Thread, review: string) =>
+      requestAction(thread, {
+        type: "setOrganization",
+        state: { type: "settled" },
+        revision: thread.organizationRevision ?? "",
+        review,
+      }),
     setPinned,
     setSetup,
     newScratch,

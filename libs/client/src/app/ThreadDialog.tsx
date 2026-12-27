@@ -1,3 +1,4 @@
+import { WebLink } from "../WebLink";
 import { useDiscard } from "../host/editorDrafts";
 import { useEffect, useState } from "react";
 import type { ThreadImpact } from "@tuki/protocol";
@@ -8,10 +9,15 @@ import { basename, type Thread } from "../chat/history";
 import { useChatActions } from "../chat/store";
 
 export interface Selection {
-  type: "rename" | "delete" | "archive";
+  type: "rename" | "delete" | "archive" | "settle";
   thread: Thread;
 }
 export function ThreadDialog({ selection, close }: { selection: Selection; close: () => void }) {
+  const { type, thread } = selection;
+  if (type === "settle") return <SettleDialog thread={thread} close={close} />;
+  return <EditDialog selection={selection} close={close} />;
+}
+function EditDialog({ selection, close }: { selection: Selection; close: () => void }) {
   const { deleteThread, renameThread, setArchived } = useChatActions();
   const { type, thread } = selection;
   const deleting = type === "delete";
@@ -170,5 +176,168 @@ export function ThreadDialog({ selection, close }: { selection: Selection; close
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) {
+  const { settleThread, selectThread } = useChatActions();
+  const host = useHost();
+  const current = useChats((s) => s.threads[thread.id]);
+  const changed =
+    !current ||
+    current.archived ||
+    current.busy ||
+    current.waiting ||
+    current.organizationRevision !== thread.organizationRevision ||
+    current.workspace !== thread.workspace ||
+    current.handoffPosition !== thread.handoffPosition ||
+    current.draft !== thread.draft ||
+    current.title !== thread.title;
+  const [impact, setImpact] = useState<ThreadImpact>();
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const review = impact?.settlement;
+  useEffect(() => {
+    let live = true;
+    void host.platform.remote
+      .request<ThreadImpact>({ type: "threadImpact", threadId: thread.id, settle: true })
+      .then(
+        (result) => {
+          if (!live) return;
+          if (!result?.settlement)
+            setError("Settlement review unavailable. Update the host and try again.");
+          else setImpact(result);
+        },
+        (reason: unknown) => {
+          if (live)
+            setError(reason instanceof Error ? reason.message : "Couldn’t check this thread.");
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [host, thread.id, retry]);
+
+  function confirm() {
+    if (!review || saving || changed || error) return;
+    setSaving(true);
+    void settleThread(thread, review.revision).then(close, (reason: unknown) => {
+      setSaving(false);
+      setError(reason instanceof Error ? reason.message : "Couldn’t settle this thread.");
+    });
+  }
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog settle-dialog">
+          <Dialog.Title>
+            {review?.needsReview ? "Review before settling" : "Settle this thread?"}
+          </Dialog.Title>
+          <Dialog.Description>
+            Move “{thread.title}” to Settled? Files, tasks and pull requests stay as they are.
+          </Dialog.Description>
+          {changed && !saving ? (
+            <p role="alert">This thread changed. Close and review it again.</p>
+          ) : error ? (
+            <>
+              <p role="alert">{error}</p>
+              <button
+                className="soft-btn"
+                onClick={() => {
+                  setImpact(undefined);
+                  setError("");
+                  setRetry(retry + 1);
+                }}
+              >
+                Check again
+              </button>
+            </>
+          ) : !review || !impact ? (
+            <p role="status">Checking tasks, pull requests and files…</p>
+          ) : (
+            <div className="settle-evidence">
+              {review.tasks.map((task, index) => (
+                <p key={index}>
+                  Unfinished task ·{" "}
+                  <button
+                    className="soft-btn"
+                    disabled={saving}
+                    onClick={() => {
+                      close();
+                      void selectThread(task.threadId);
+                    }}
+                  >
+                    {task.title}
+                  </button>
+                </p>
+              ))}
+              {impact.remoteTasks > 0 && <p>Remote tasks still running · {impact.remoteTasks}</p>}
+              {review.pulls.map((pull) => (
+                <p key={pull.repo + ":" + pull.id}>
+                  {pull.open ? "Open pull request" : "Pull request status unknown"} ·{" "}
+                  <WebLink
+                    onSidebar={close}
+                    href={`https://github.com/${pull.repo}/pull/${pull.id}`}
+                  >
+                    {pull.repo}#{pull.id}
+                  </WebLink>{" "}
+                  {pull.title}
+                  {pull.base && <> → {pull.base}</>}
+                </p>
+              ))}
+              {review.repositories.map((repo) => (
+                <CheckoutEvidence key={repo.threadId} repo={repo} />
+              ))}
+              {review.unknown && (
+                <p>Some checks were unavailable. Review the work on the host before settling.</p>
+              )}
+              {impact.subthreads > 0 && (
+                <p>Finished subthreads move too. Drafts and active work stay where they are.</p>
+              )}
+            </div>
+          )}
+          <div className="row">
+            <Dialog.Close disabled={saving} className="soft-btn">
+              {thread.organization ? "Cancel" : "Keep active"}
+            </Dialog.Close>
+            <button
+              className="primary-btn"
+              disabled={!!error || changed || saving || !review}
+              onClick={confirm}
+            >
+              {saving ? "Checking…" : review?.needsReview ? "Settle anyway" : "Settle"}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+function CheckoutEvidence({ repo }: { repo: import("@tuki/protocol").SettlementRepository }) {
+  const thread = useChats((s) => s.threads[repo.threadId]);
+  return (
+    <p>
+      <strong>{thread ? basename(thread.workspace) : "Checkout"}</strong>
+      <br />
+      {repo.dirty === null
+        ? "Local changes unknown"
+        : repo.dirty
+          ? "Uncommitted changes"
+          : "No uncommitted changes"}
+      <br />
+      {repo.ahead === null ? (
+        "Commit comparison unavailable"
+      ) : (
+        <>
+          {repo.ahead} {repo.ahead === 1 ? "commit" : "commits"} outside {repo.target}
+        </>
+      )}
+    </p>
   );
 }

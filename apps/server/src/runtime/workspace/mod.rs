@@ -46,6 +46,23 @@ fn checked(root: &Path, path: &str) -> Result<PathBuf> {
 }
 mod git;
 pub(super) use git::git;
+
+// Read the whole checkout even when the project starts in a subdirectory.
+// With -v, lowercase tags and S can hide local edits from git status.
+pub(super) async fn tracked_index(path: &Path) -> Option<(PathBuf, String)> {
+    let top = git(path, &["--no-lazy-fetch", "rev-parse", "--show-toplevel"])
+        .await
+        .ok()?;
+    let root = PathBuf::from(top.trim_end_matches(['\r', '\n']));
+    let files = git(
+        &root,
+        &["--no-lazy-fetch", "ls-files", "-z", "-v", "--cached"],
+    )
+    .await
+    .ok()?;
+    Some((root, files))
+}
+
 async fn changes(root: &Path) -> Result<WorkspaceChanges> {
     let (prefix, status, diff) = tokio::join!(
         git(root, &["rev-parse", "--show-prefix"]),

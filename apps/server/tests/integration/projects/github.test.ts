@@ -878,6 +878,70 @@ test("line discussions validate the selected patch and resolve only the chosen t
   assert.equal(writes().length, before + 4);
 });
 
+test("a branch pull needs review and a change during confirmation keeps the thread active", async (t) => {
+  const threadId = primary.views[0].selected;
+  const hold = file("hold-github-read");
+  const started = file("reading-github");
+  const exclude = file(".git/info/exclude");
+  const previous = readFileSync(exclude);
+  writeFileSync(exclude, "hold-github-read\nreading-github\n");
+  git(folder, "symbolic-ref", "HEAD", "refs/heads/topic");
+  const viewer = await connect(threadId);
+  try {
+    const { settlement } = await viewer.request({ type: "threadImpact", threadId, settle: true });
+    assert.ok(settlement?.needsReview);
+    assert.deepEqual(settlement.pulls, [
+      { repo, id: "12", title: "Fix search", open: true, base: "main" },
+    ]);
+    writeFileSync(hold, "");
+    const confirming = thread(viewer, threadId).act({
+      type: "setOrganization",
+      state: { type: "settled" },
+      revision: viewer.views[0].threads[threadId]!.organizationRevision!,
+      review: settlement.revision,
+    });
+    await t.waitFor(() => assert.ok(existsSync(started)), { timeout: 10000 });
+    git(folder, "symbolic-ref", "HEAD", "refs/heads/main");
+    unlinkSync(hold);
+    await assert.rejects(confirming, /review/i);
+    assert.equal((await connect(threadId)).views[0].threads[threadId]!.organization, undefined);
+  } finally {
+    git(folder, "symbolic-ref", "HEAD", "refs/heads/main");
+    writeFileSync(exclude, previous);
+    if (existsSync(hold)) unlinkSync(hold);
+    if (existsSync(started)) unlinkSync(started);
+  }
+});
+
+test("settlement verifies linked pulls even off branch and marks an unavailable origin", async () => {
+  const threadId = primary.views[0].selected;
+  const link = { type: "link", kind: "pull", id: "12", mode: "linked", revision: null } as const;
+  const [saved] = await github(threadId, link);
+  assert.ok(saved);
+  const inspect = async () => {
+    const { settlement } = await request({ type: "threadImpact", threadId, settle: true });
+    assert.ok(settlement);
+    return settlement;
+  };
+  try {
+    const open = await inspect();
+    assert.deepEqual(open.pulls, [
+      { repo, id: "12", title: "Fix search", open: true, base: "main" },
+    ]);
+    writeFileSync(file("pull-closed"), "");
+    assert.deepEqual((await inspect()).pulls, []);
+    unlinkSync(file("pull-closed"));
+    git(folder, "remote", "set-url", "origin", "https://example.com/example/trails.git");
+    const unknown = await inspect();
+    assert.equal(unknown.pulls[0]?.open, null);
+    assert.ok(unknown.needsReview);
+  } finally {
+    git(folder, "remote", "set-url", "origin", "git@github.com:example/project.git");
+    if (existsSync(file("pull-closed"))) unlinkSync(file("pull-closed"));
+    await github(threadId, { ...link, mode: "remove", revision: saved.revision });
+  }
+});
+
 test("pull request watches survive restart and reject stale changes from a second viewer", async (t) => {
   const id = primary.views[0].selected;
   const action: GithubAction = {

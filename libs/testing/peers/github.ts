@@ -282,7 +282,8 @@ if (args[3] === "graphql") {
   } else {
     assert.deepEqual(extra, []);
     const hold = join(dir, "hold-github-read");
-    if (existsSync(hold)) {
+    const target = existsSync(hold) ? readFileSync(hold, "utf8") : undefined;
+    if (target === "" || target === endpoint) {
       appendFileSync(join(dir, "reading-github"), endpoint);
       while (existsSync(hold)) await delay(10);
     }
@@ -413,6 +414,9 @@ if (args[3] === "graphql") {
           { ...pull, pull_request: {} },
         ],
         "actions/runs?per_page=20&page=1": { workflow_runs: [run] },
+        "pulls?state=open&per_page=100&head=example%3Amain": [],
+        "pulls?state=open&per_page=100&head=example%3Afeature%2Ftry": [],
+        "pulls?state=open&per_page=100&head=example%3Atopic": pull.state === "open" ? [pull] : [],
         "pulls/12": pull,
         "pulls/12/files?per_page=100": [{ filename: root.path, patch: root.diff_hunk }],
         "pulls/42": older,

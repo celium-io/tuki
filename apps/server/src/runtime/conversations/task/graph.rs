@@ -168,6 +168,14 @@ impl Data {
         &self,
         id: &str,
     ) -> Result<tuki_protocol::ThreadImpact> {
+        self.visit_impact(id, |_, _, _| {})
+    }
+
+    pub(in crate::runtime::conversations) fn visit_impact(
+        &self,
+        id: &str,
+        mut pending: impl FnMut(&str, &str, &str),
+    ) -> Result<tuki_protocol::ThreadImpact> {
         let t = self.threads.get(id).ok_or("Unknown thread")?;
         let work = if self.is_scratch(&t.meta.workspace) || t.meta.fields["sideChat"] == true {
             &[][..]
@@ -175,7 +183,11 @@ impl Data {
             t.meta.work.as_slice()
         };
         let mut tasks = work.len();
-        let mut unfinished = work.iter().filter(|item| item.unfinished()).count();
+        let mut unfinished = 0;
+        for item in work.iter().filter(|item| item.unfinished()) {
+            pending(id, &item.id, &item.title);
+            unfinished += 1;
+        }
         let mut subthreads = 0;
         for child in self.threads.values() {
             if child.meta.fields["parentId"] == id && child.meta.fields["sideChat"] != true {
@@ -189,6 +201,18 @@ impl Data {
                     && self.task_link(&run.owner, &child.meta.id).is_ok()
                 {
                     tasks += 1;
+                    if !matches!(
+                        run.state,
+                        super::State::Completed
+                            | super::State::Structured(_)
+                            | super::State::Cancelled
+                    ) {
+                        pending(
+                            &child.meta.id,
+                            &run.id,
+                            run.launch_title.as_deref().unwrap_or("Delegated task"),
+                        );
+                    }
                     unfinished += usize::from(child.owns_active_task(&run.id));
                 }
             }
@@ -199,6 +223,7 @@ impl Data {
             remote_tasks: self.remote_task_count(id),
             subthreads,
             checkout: None,
+            settlement: None,
         })
     }
 

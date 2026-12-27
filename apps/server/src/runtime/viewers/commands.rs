@@ -149,7 +149,14 @@ impl Hub {
                 }
                 return Ok(serde_json::to_value(readings)?);
             }
-            Cmd::ThreadImpact { thread_id } => {
+            Cmd::ThreadImpact { thread_id, settle } => {
+                if settle == Some(true) {
+                    let (_, impact) = self
+                        .settlement(&thread_id, v.role.phone().is_some())
+                        .await?;
+                    v.check_connected()?;
+                    return Ok(serde_json::to_value(impact)?);
+                }
                 let (root, checkout) = {
                     let data = self.data.lock().await;
                     let root = &data
