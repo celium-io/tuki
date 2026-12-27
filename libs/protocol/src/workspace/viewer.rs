@@ -261,6 +261,9 @@ pub struct WorkspacePatch<Row> {
     pub projects: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_folders: Option<Vec<ProjectFolder>>,
+    // Visible checkout roots still in use even when automation details are unavailable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automated_worktrees: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

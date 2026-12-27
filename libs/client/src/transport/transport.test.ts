@@ -20,6 +20,7 @@ registerHooks({
   },
 });
 const { chatActions, useChats } = await import("../chat/store.ts");
+const { projectChoices } = await import("../model/projects.ts");
 const { createHost, hostKey, localHost, pairPhoneHost } = await import("../host/host.ts");
 const { phoneNavigation } = await import("../phone/navigation.ts");
 const { connect, setDraft, submit, withHistory, selectMessage } = chatActions(localHost);
@@ -820,6 +821,34 @@ test("failed endpoint refreshes show safe guidance and recover without replay", 
   t.mock.timers.tick(5000);
   await tick();
   assert.equal(endpoint.mock.callCount(), delays.length + 2);
+});
+
+test("Home keeps automated checkouts without receiving private definitions", async () => {
+  const { remote } = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: { remote } });
+  const start = remote.start();
+  await tick();
+  const ws = currentSocket();
+  const main = { id: "p", name: "Notes", root: "/notes", primary: true, kind: "external" };
+  const checkout = { ...main, root: "/review", primary: false, kind: "worktree" };
+  ws.open();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { workspace: main.root, draft: "" } },
+      projectFolders: [main, checkout],
+      automatedWorktrees: [checkout.root],
+      chat: { permissions: [] },
+      outbox: { images: [], queue: [] },
+    },
+  });
+  await start;
+  const choices = () => projectChoices(useChats.getState());
+  assert.deepEqual(choices(), [main.root, checkout.root]);
+  ws.receive({ view: { selected: "id", projects: [main.root, checkout.root] } });
+  assert.deepEqual(choices(), [main.root, checkout.root]);
+  ws.receive({ view: { selected: "id", automatedWorktrees: [] } });
+  assert.deepEqual(choices(), [main.root]);
 });
 
 test("project folders replace scratch membership on promotion and context edits never replay", async (t) => {

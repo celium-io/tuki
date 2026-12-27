@@ -12,12 +12,14 @@ export function primaryRoot(folders: ProjectFolder[] | undefined, root: string) 
 export function projectChoices({
   projects,
   projectFolders,
+  automatedWorktrees,
   threads,
   schedules,
   workflows,
 }: {
   projects: string[];
   projectFolders?: ProjectFolder[];
+  automatedWorktrees?: string[];
   threads: Record<string, { workspace: string }>;
   schedules: { spec: { root: string } }[];
   workflows: { root: string }[];
@@ -27,8 +29,13 @@ export function projectChoices({
     projectFolders.filter((f) => f.kind === "worktree" && !f.primary).map((f) => f.root),
   );
   for (const t of Object.values(threads)) unused.delete(t.workspace);
-  for (const s of schedules) unused.delete(s.spec.root);
-  for (const w of workflows) unused.delete(w.root);
+  if (automatedWorktrees) {
+    for (const root of automatedWorktrees) unused.delete(root);
+  } else {
+    // Older hosts only send the definitions available to this viewer.
+    for (const s of schedules) unused.delete(s.spec.root);
+    for (const w of workflows) unused.delete(w.root);
+  }
   return projects.filter((p) => !unused.has(p));
 }
 

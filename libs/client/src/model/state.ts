@@ -81,6 +81,7 @@ export interface State {
   resourceRevision?: string;
   taskGraphRevision?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
+  automatedWorktrees?: string[];
   threads: Record<string, Thread>;
   chats: Record<string, Conversation>;
   selected: string;

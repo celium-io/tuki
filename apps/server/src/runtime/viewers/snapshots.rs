@@ -42,6 +42,7 @@ pub(in crate::runtime) struct Previous {
     hosts: Option<super::hosts::Sent>,
     projects: Option<Vec<String>>,
     folders: Option<Vec<ProjectFolder>>,
+    automated_worktrees: Option<Vec<String>>,
     schedules: Option<Vec<ScheduledTask>>,
     agents: Option<Value>,
     preferences: Option<Value>,
@@ -171,7 +172,25 @@ impl Hub {
         let phone = v.role.phone().is_some();
         let workspace = v.role.phone().is_some_and(phones::Grant::workspace);
         let (projects, folders) = d.visible_projects(&v.selected);
+        // Phones and viewers with Lab features off don't receive automation definitions.
+        let mut automated = Vec::new();
+        if !d.schedules.is_empty() || !d.workflows.is_empty() {
+            let roots: std::collections::HashSet<_> = d
+                .schedules
+                .values()
+                .map(|s| &s.spec.root)
+                .chain(d.workflows.values().map(|w| &w.root))
+                .collect();
+            for folder in &folders {
+                if folder.kind == tuki_protocol::ProjectFolderKind::Worktree
+                    && roots.contains(&folder.root)
+                {
+                    automated.push(folder.root.clone());
+                }
+            }
+        }
         let mut view = WorkspacePatch {
+            automated_worktrees: changed(&mut prev.automated_worktrees, automated),
             projects: changed(&mut prev.projects, projects.into_iter().cloned().collect()),
             project_folders: changed(&mut prev.folders, folders.into_iter().cloned().collect()),
             agents: changed(&mut prev.agents, d.installed()),

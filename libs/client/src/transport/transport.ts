@@ -219,6 +219,7 @@ export function platform(
     if (!ready || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
     if (!ready || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;
+    if (!ready || view.automatedWorktrees) changes.automatedWorktrees = view.automatedWorktrees;
     if (view.projectFolders) {
       changes.projectFolders = view.projectFolders;
       // Project pickers may offer additional working folders, never unrelated scratch chats.
