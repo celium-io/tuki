@@ -38,6 +38,7 @@ Run these from the repository root.
 | `src/phone/PhoneView.tsx`, `src/phone/phone.ts`, `src/phone/phoneLink.ts` | Phone navigation, pairing, link validation, native read-aloud and watch controls, foreground reconnect |
 | `src/preferences/Phones.tsx` | Desktop pairing QR codes with `qrcode.react` and device revocation |
 | `src/chat/` | Composer, messages, approvals, queue, prompt tools, model picker and empty thread layout |
+| [Recent threads](src/app/useThreadVisits.tsx) | Desktop and phone share the [visit order](src/host/visits.ts) for each host in the window. Preview only the summary. Selecting a thread marks it read. |
 | [`src/whiteboard/`](src/whiteboard) | Private sketches in browser storage, shared boards and PNG attachments. [`editorAssets.ts`](src/whiteboard/editorAssets.ts) is a Vite plugin that keeps the editor offline. |
 | [`src/parrot/`](src/parrot) | Seeded bird, branch, grass, animation and gallery. Empty chats position the perch below the heading and the grass along the message box. |
 | `src/preferences/` | Settings, agents and their access, context sharing, dictation, usage and backups |
