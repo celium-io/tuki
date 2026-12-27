@@ -37,7 +37,7 @@ This turns on [workspace tools](/agents/tools). The [shared whiteboard](/guides/
 
 Use **New threads** beside each permission to set the default for future chats on this host. **Browser control** and **Workspace tools** start on for new main chats you create. Existing sessions keep their current permissions. Handoffs, delegated tasks and automated runs start with both off.
 
-<GuideShot src="/images/workspace-tools.png" width={1360} height={1030} alt="Agent access shows the session permissions and the Agent messages setting for this host." />
+<GuideShot src="/images/workspace-tools.png" width={1360} height={1204} alt="Agent access shows session permissions, the Agent messages setting and Review idle agents." />
 
 A [delegated task](/agents/delegation) can start a new turn in this thread when it finishes or needs a form filled in. The parent can answer ordinary forms. Approvals and credentials still need you.
 
@@ -69,6 +69,14 @@ The first answer counts. If your app goes offline, wait for it to reconnect and 
 Changing the setting, revoking workspace access, disconnecting the agent or restarting the server cancels pending requests. A turn that already started can finish.
 
 You can still send your own messages, delegate a new task and read its results in every mode. Tuki can notify the parent when a task finishes or needs input. The parent can answer ordinary task questions. Safety approvals still need you.
+
+## Disconnect idle agents
+
+In **Settings → Agent access**, choose **Review idle agents**. Check the thread names and choose **Disconnect idle agents** to free memory. **Cancel** leaves them connected. Browser control and workspace tools end on disconnect. The agent may also forget remembered approval choices. Turn them back on under **This session** if needed.
+
+After 15 minutes with nobody viewing a finished thread, Tuki can disconnect the agent automatically. It leaves agents with session access connected. Both options skip active work, requests, queues, delegated tasks and elevated approval modes. Only compatible ACP v2 sessions are eligible.
+
+Send another message to reconnect. While the server stays open, Tuki asks the agent to resume the same session and checks the model and approval mode before sending. If it cannot confirm them, it holds the message. Check the model and approval mode before resuming the queue. If the old model is unavailable, copy the held message into a new thread and choose an available model.
 
 ## Handle a credential request
 
