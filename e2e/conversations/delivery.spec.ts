@@ -26,14 +26,21 @@ test("a quota pause can be cancelled and retried with a different model", async 
   await button(desktop, "Switch model").click();
   const hold = log + ".settings-hold";
   await writeFile(hold, "");
+  const settings = log + ".settings";
+  const requestedModel = async () => {
+    const record = await readFile(settings, "utf8");
+    return record.endsWith("\n") ? JSON.parse(record) : undefined;
+  };
+  // The adapter can create the file before its first record is visible.
+  await writeFile(settings, "", { flag: "wx" });
+  expect(await requestedModel()).toBeUndefined();
   await desktop.getByRole("option", { name: /Plus/ }).click();
-  await expect
-    .poll(
-      async () =>
-        existsSync(log + ".settings") &&
-        JSON.parse(await readFile(log + ".settings", "utf8")).value,
-    )
-    .toBe("plus");
+  await expect.poll(requestedModel).toEqual({
+    sessionId: "root",
+    configId: "model",
+    type: "id",
+    value: "plus",
+  });
   await desktop.keyboard.press("Escape");
   // The agent logs the request before confirming it. The new model replaces the retry ticket.
   const retry = button(web, "Retry now");
