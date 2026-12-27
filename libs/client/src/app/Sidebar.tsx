@@ -1,8 +1,15 @@
-import { AttentionList, useInbox } from "./AttentionList";
+import {
+  automationHistory,
+  automationIndex,
+  type History,
+  type HistoryRow,
+} from "../model/automationHistory";
+import type { WorkflowGate } from "../model/attention";
+import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -66,6 +73,7 @@ interface SidebarProps {
 
 const ThreadItem = memo(function ThreadItem({
   thread: t,
+  label,
   depth,
   onEdit,
   onStart,
@@ -73,6 +81,7 @@ const ThreadItem = memo(function ThreadItem({
   onClose,
 }: {
   thread: Thread;
+  label?: string;
   depth: number;
   onEdit: SidebarProps["onEdit"];
   onStart?: SidebarProps["onStart"];
@@ -90,6 +99,7 @@ const ThreadItem = memo(function ThreadItem({
   );
   const sameProject = useChats((s) => s.threads[s.selected]?.workspace === t.workspace);
   const canOpen = !active && !t.archived && sameProject && onOpenBeside;
+  const name = label ? label + " · " + providerName(t.provider) : t.title;
   const waiting = t.waiting;
   const working = t.busy;
   const Icon = waiting ? ShieldQuestion : working ? LoaderCircle : t.pinned ? Pin : null;
@@ -115,7 +125,7 @@ const ThreadItem = memo(function ThreadItem({
         ) : (
           <AgentIcon provider={identified ? t.provider : undefined} />
         )}
-        <span dir="auto">{t.title}</span>
+        <span dir="auto">{name}</span>
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
           <time
@@ -128,11 +138,11 @@ const ThreadItem = memo(function ThreadItem({
             })}
           </time>
         ) : (
-          <RelativeTime timestamp={threadUpdated(t)} />
+          !t.scheduleId && !t.workflowRunId && <RelativeTime timestamp={threadUpdated(t)} />
         )}
       </button>
       <Menu.Root modal={false} open={menu} onOpenChange={setMenu}>
-        <Menu.Trigger className="icon thread-more" aria-label={"Actions for " + t.title}>
+        <Menu.Trigger className="icon thread-more" aria-label={"Actions for " + name}>
           <Ellipsis />
         </Menu.Trigger>
         <Menu.Portal>
@@ -407,6 +417,73 @@ function nestedThreads(items: Thread[]) {
   return result;
 }
 
+function RunHistory({
+  history,
+  gates,
+  selected,
+  render,
+}: {
+  history: History;
+  gates: ReadonlyMap<string, WorkflowGate>;
+  selected: string;
+  render: (row: HistoryRow) => ReactNode;
+}) {
+  const host = useHost();
+  const { runs, title } = history;
+  const active = runs.some((run) => run.rows.some((row) => row.thread.id === selected));
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    if (active) setExpanded(true);
+  }, [active, selected]);
+  const pending = runs.find((run) => run.status === "waiting");
+  const approval = pending && gates.get(pending.id);
+  const waiting = runs.some((run) => run.rows.some((row) => row.thread.waiting));
+  const busy = runs.some(
+    (run) => run.status === "running" || run.rows.some((row) => row.thread.busy),
+  );
+  const unread = runs.some((run) => run.rows.some((row) => row.thread.unread));
+  return (
+    <div className="automation-history">
+      <button
+        className="thread-name"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <ChevronDown className={expanded ? "" : "fold"} />
+        <span dir="auto">{title}</span>
+        {unread && <i aria-label="Unread" />}
+        <small>
+          {runs.length} {runs.length === 1 ? "run" : "runs"}
+        </small>
+        {(approval || waiting || busy) && (
+          <strong className={approval || waiting ? "needs-review" : undefined}>
+            {approval ? "Needs approval" : waiting ? "Needs attention" : "Running"}
+          </strong>
+        )}
+      </button>
+      <DisclosureBody open={expanded}>
+        {expanded &&
+          runs.map((run) => (
+            <div className="automation-run" key={run.id}>
+              <time>{new Date(run.started).toLocaleString()}</time>
+              {approval?.runId === run.id ? (
+                <button
+                  className="text-action"
+                  onClick={() => openWorkflowApproval(host, approval)}
+                >
+                  Review approval
+                </button>
+              ) : (
+                !run.rows.length && <small>{run.status}</small>
+              )}
+              {run.rows.map(render)}
+            </div>
+          ))}
+      </DisclosureBody>
+    </div>
+  );
+}
+
 export const Sidebar = memo(function Sidebar({
   view,
   onChat,
@@ -434,12 +511,30 @@ export const Sidebar = memo(function Sidebar({
   const icons = usePreferences((s) => s.projectIcons);
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
+  const workflows = useChats((s) => s.workflows);
+  const schedules = useChats((s) => s.schedules);
+  const index = useMemo(() => automationIndex(schedules, workflows), [schedules, workflows]);
+  function renderRow({ thread, depth, label }: HistoryRow) {
+    return (
+      <ThreadItem
+        key={thread.id}
+        depth={depth}
+        label={label}
+        thread={thread}
+        onClose={onChat}
+        onEdit={onEdit}
+        onStart={onStart}
+        onOpenBeside={onOpenBeside}
+      />
+    );
+  }
   const [folded, setFolded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>();
   const [inbox, setInbox] = useState(false);
-  const workflows = useChats((s) => s.workflows);
   const requests = useInbox(threads, workflows);
   const { items: waiting, workflowCount } = requests;
+  const gates = new Map<string, WorkflowGate>();
+  for (const item of waiting) if ("gate" in item) gates.set(item.gate.runId, item.gate);
   const list = Object.values(threads)
     .filter((t) => !t.transient && !t.sideChat)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
@@ -460,6 +555,15 @@ export const Sidebar = memo(function Sidebar({
       groups.set(root, { root, title: titles[root] ?? basename(root), items: [] });
   for (const item of list)
     groups.get(owners.get(item.workspace) ?? item.workspace)?.items.push(item);
+  const projectFlows = new Map<string, typeof workflows>();
+  if (features.some((feature) => feature.id === "workflows")) {
+    for (const flow of workflows) {
+      const id = owners.get(flow.root) ?? flow.root;
+      const flows = projectFlows.get(id) ?? [];
+      flows.push(flow);
+      projectFlows.set(id, flows);
+    }
+  }
   const emptyArchive = !list.some((t) => t.archived);
   const section = (t: Thread) =>
     t.archived ? "archived" : t.waiting ? "active" : (t.organization?.type ?? "active");
@@ -588,17 +692,23 @@ export const Sidebar = memo(function Sidebar({
                 )}
               </div>
               <DisclosureBody open={!closed}>
-                {nestedThreads(rows).map(({ thread: t, depth }) => (
-                  <ThreadItem
-                    depth={depth}
-                    key={t.id}
-                    thread={t}
-                    onClose={onChat}
-                    onEdit={onEdit}
-                    onStart={onStart}
-                    onOpenBeside={onOpenBeside}
-                  />
-                ))}
+                {automationHistory(
+                  nestedThreads(rows),
+                  index,
+                  grouped ? undefined : projectFlows.get(id),
+                ).map((item) =>
+                  "runs" in item ? (
+                    <RunHistory
+                      key={item.key}
+                      history={item}
+                      gates={gates}
+                      selected={selectedThread}
+                      render={renderRow}
+                    />
+                  ) : (
+                    renderRow(item)
+                  ),
+                )}
               </DisclosureBody>
             </section>
           );

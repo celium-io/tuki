@@ -45,6 +45,12 @@ A rejected terminal resize or write leaves the shell running. Report the error a
 
 Keep feature workflows beside their screens and keep the socket focused on connection lifetime, pending commands and delivery. Shared timing controls belong to both automation screens. Import them from [timing](../../../libs/client/src/automation/timing/TimingFields.tsx) so opening the workflow editor does not load the scheduled tasks screen. Keep reviewed dialog targets stable and dismiss them when the viewer changes thread or agent.
 
+Group automation by schedule and workflow IDs within each sidebar section. Names can repeat and workflow history keeps only 20 runs. Test older threads with no matching template, two workflows with the same name and a gate while collapsed. A workflow can pause for approval before an agent starts. Check that its run appears without any thread and stays a single run when the first thread arrives. Reject the first step twice and open a draft. A link to the workflow page left both results hidden behind the editor. Check for the outcomes beside their timestamps and reserve approval links for a live gate. In [the automation journey](../../../e2e/workflows/workflow-editor.spec.ts), select a model, change agents and check that the old choice clears. Verify the saved choice and the exact requests before the prompt in the [schedule tests](../../../apps/server/tests/integration/workflows/schedules.test.ts).
+
+Settling the last review hid a pending approval because the run still had a task outside Projects. Keep the approval in Projects independently of those threads. Settle the review, open the approval and reopen the thread. Check for one run with the original timestamp.
+
+Requiring an agent for the review starter blocked all new workflows on hosts with no enabled agents. Require agents only for agent steps. In the [project action story](../../../libs/client/src/automation/workflows/Workflows.stories.tsx), open a new workflow with no agents, reject an unavailable agent in JSON and check the saved action-only template.
+
 For the project board, keep creation order separate from elapsed time. Starting a pending task changed its timestamp and moved its card. In [the board journey](../../../e2e/conversations/delegated-tasks.spec.ts), start the first of two tasks and check both positions. A completed task keeps its links. Use all links to exclude cycles, including paths through finished tasks, and only unresolved work for warning counts. Check the server rejection too, since an archived task can hide a path from the viewer.
 
 ## Choose the regression check
@@ -86,6 +92,8 @@ A parent story can exercise a dialog while the [component inventory](../../../ap
 Check the empty, rejected and populated [dependency stories](../../../libs/client/src/app/DelegatedTasks.stories.tsx) together. An extra scrolling wrapper collapsed paragraph margins and clipped the refresh button’s focus outline in the empty dialog. Keep the list as the scroll container and wrap the editor only when it appears inline.
 
 When a shared story fixture changes, select all its stories by `importPath` in the built index. Filtering by name missed Narrow Activity when the dependency fixture began returning the server’s stale revision message. Check both the blocker error and the retained task title after a rejected edit in normal and instrumented builds.
+
+In Project Activity Board, a linked pull request can render the section before the task graph arrives. A synchronous lookup missed the task with a running clock. Wait for the task text within its section and check visibility in both builds with a running clock as well as the fixed visual clock.
 
 One workspace story file mixed unrelated features because they used the same setup. Share [the setup and frame](../../../libs/client/.storybook/workspace.tsx) and keep stories with each feature. The access stories lost their layout when a neighboring page stopped loading their stylesheet. Import the feature styles directly in isolated stories and check the existing screenshots. Include both `.ts` and `.tsx` fixtures in CI selection. Preserve the existing title and export names when moving a story. Compare the IDs, names and titles in `storybook-static/index.json` before and after, then run the built interactions.
 

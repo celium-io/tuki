@@ -62,26 +62,12 @@ async fn reopen(
     if !suggest {
         request.meta = Some(suggestions_off());
     }
-    // The model comes first because it decides which other settings exist. Setting
-    // them one by one instead would announce approval modes the user never chose.
-    let (model, rest): (Vec<_>, Vec<_>) = settings.iter().partition(|o| o.id == "model");
-    request.config_options = model
-        .into_iter()
-        .chain(rest)
-        .map(|o| {
-            let value = setting_value(o.value.clone(), o.boolean)?;
-            Ok(v::InitialSessionConfigOption::new(o.id.clone(), value))
-        })
-        .collect::<Result<_, Error>>()?;
+    request.config_options = initial(settings)?;
     cx.request(v::CloseSessionRequest::new(request.session_id.clone()))
         .await?;
     let reply = cx.request(request).await?;
     let options = root_options(reply.config_options)?;
-    // Never continue with a different model or approval mode than the user sees.
-    let same = |id| value(&options, id) == value(settings, id);
-    if super::super::setup::duplicate_modes(&options) || !["model", "mode"].into_iter().all(same) {
-        return Err(super::super::unsafe_mode());
-    }
+    verify(settings, &options)?;
     Ok((options, reply.available_commands))
 }
 
@@ -101,4 +87,65 @@ fn value<'a>(options: &'a [ConfigOption], id: &str) -> Option<&'a str> {
         .iter()
         .find(|o| o.id == id)
         .map(|o| o.value.as_str())
+}
+
+pub(super) fn initial(
+    settings: &[ConfigOption],
+) -> Result<Vec<v::InitialSessionConfigOption>, Error> {
+    // The model comes first because it decides which other settings exist. Setting
+    // them one by one instead would announce approval modes the user never chose.
+    let (model, rest): (Vec<_>, Vec<_>) = settings.iter().partition(|o| o.id == "model");
+    model
+        .into_iter()
+        .chain(rest)
+        .map(|o| {
+            let value = setting_value(o.value.clone(), o.boolean)?;
+            Ok(v::InitialSessionConfigOption::new(o.id.clone(), value))
+        })
+        .collect::<Result<_, Error>>()
+}
+
+pub(super) fn verify(settings: &[ConfigOption], options: &[ConfigOption]) -> Result<(), Error> {
+    // Never continue with a different model or approval mode than the user sees.
+    let same = |id| value(options, id) == value(settings, id);
+    if super::super::setup::duplicate_modes(options) || !["model", "mode"].into_iter().all(same) {
+        return Err(super::super::unsafe_mode());
+    }
+    Ok(())
+}
+
+// A resume reply can race a settings update from the newly opened agent.
+// Confirm the live session before releasing the queue. Prefer the mode, since
+// selecting a model again can reset dependent settings such as effort.
+pub(super) async fn confirm_idle(
+    cx: &Connection,
+    id: &v::SessionId,
+    expected: &[ConfigOption],
+    initial: &mut Vec<ConfigOption>,
+) -> Result<(), Error> {
+    verify(expected, initial)?;
+    let Some(option) = ["mode", "model"]
+        .into_iter()
+        .find_map(|key| expected.iter().find(|o| o.id == key))
+    else {
+        return Ok(());
+    };
+    let confirmed = super::set_config(
+        cx,
+        id,
+        option.id.clone(),
+        option.value.clone(),
+        option.boolean,
+    )
+    .await?
+    .ok_or_else(super::super::unsafe_mode)?;
+    verify(expected, &confirmed)?;
+    if initial
+        .iter()
+        .any(|o| value(&confirmed, &o.id) != Some(&o.value))
+    {
+        return Err(super::super::unsafe_mode());
+    }
+    *initial = confirmed;
+    Ok(())
 }
