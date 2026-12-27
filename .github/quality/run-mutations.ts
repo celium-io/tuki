@@ -156,9 +156,15 @@ for (const change of [
   },
   {
     name: "a late save cannot bring back the sketch of a deleted thread",
-    from: "!dirty || !host.chats.getState().threads[id]",
+    from: "!dirty || (!threads[id] && !hiddenThreadIds?.has(id))",
     to: "!dirty",
     message: "a deleted thread must stay without a sketch",
+  },
+  {
+    name: "a pending sketch save survives hiding its project",
+    from: "!threads[id] && !hiddenThreadIds?.has(id)",
+    to: "!threads[id]",
+    message: "hiding a project must preserve a pending sketch edit",
   },
   {
     name: "a local reconnect cannot sweep sketches on a paired host or another pairing",
