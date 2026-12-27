@@ -29,6 +29,8 @@ To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See
 
 For idle reconnects, a resume reply alone once let a prompt run under a changed approval mode. In the [prediction tests](../../../apps/server/tests/integration/conversations/predictions.test.ts), hold the adapter’s settings update until the next request. Check that live confirmation precedes the prompt, a mismatch leaves the exact message paused even if the mode changes back, and a retry uses the original settings.
 
+After a successful reconnect or retry, wait for the viewer to receive the new answer and return to Ready before disconnecting. The adapter once logged a prompt while the turn was still busy, so teardown left the agent connected and the next test could not replace it. Delay the scripted reply after logging the prompt and run the model-only and effort-reset cases together to check the ordering.
+
 ## 2. Run the gates
 
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).

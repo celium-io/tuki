@@ -667,6 +667,25 @@ for (const scenario of [
       assert.equal(requiredChat(next, chat.threadId).browserAccess, false);
       const heldOnResume = scenario !== "normal" && scenario !== "model-only";
       if (heldOnResume && !modelOnly) writeFileSync(chat.own + "." + scenario, "");
+      // The adapter logs a prompt before replying. Disconnecting a busy thread
+      // would leave the agent in use when the next test replaces it.
+      const start = next.views.length;
+      const waitForSecond = () =>
+        t.waitFor(() => {
+          assert.equal(chat.prompted().length, 2);
+          assert.ok(
+            next.views
+              .slice(start)
+              .some(
+                (v) =>
+                  v.selected === chat.threadId &&
+                  v.entries?.changed.some(
+                    ([, e]) => e.type === "agent" && e.text === "Received: second",
+                  ),
+              ),
+          );
+          assert.equal(requiredChat(next, chat.threadId).status, "ready");
+        }, wait);
       await thread(next, chat.threadId).act({ type: "submit", text: "second" });
       await t.waitFor(() => assert.ok(chat.rows().some((r) => r.event === "resume")), wait);
       if (heldOnResume) {
@@ -683,7 +702,7 @@ for (const scenario of [
         if (scenario === "changed") {
           rmSync(chat.own + ".changed");
           await thread(next, chat.threadId).act({ type: "resumeQueue" });
-          await t.waitFor(() => assert.equal(chat.prompted().length, 2), wait);
+          await waitForSecond();
           assert.deepEqual(chat.prompted()[1]?.settings, {
             model: "small",
             effort: "medium",
@@ -696,7 +715,7 @@ for (const scenario of [
           assert.ok(params && !("configOptions" in params));
         }
       } else {
-        await t.waitFor(() => assert.equal(chat.prompted().length, 2), wait);
+        await waitForSecond();
         const rows = chat.rows();
         const resumed = rows.slice(rows.findIndex((r) => r.event === "resume"));
         assert.deepEqual(
