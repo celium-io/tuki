@@ -814,12 +814,30 @@ test("cancelling a whiteboard picture needs a held picture and proof that nothin
   );
 });
 
-test("a plan heading alone does not verify rendered steps", () => {
-  checkStoryAssertions("workspace-client--plan-approval", ["toBeVisible", "toHaveLength"]);
+test("plan approval requires the declined plan, rendered steps and comment interaction", () => {
+  const id = "workspace-client--plan-approval";
+  const declined = ["toBeVisible", "toBeVisible", "toBeNull"];
+  const heading = [...declined, "toBeVisible"];
+  const calls = [
+    ...heading,
+    "toHaveLength",
+    "click",
+    "toHaveBeenCalledWith",
+    "toBeNull",
+    "toBeVisible",
+  ];
+  checkStoryAssertions(id, calls);
   assert.throws(
-    () => checkStoryAssertions("workspace-client--plan-approval", ["toBeVisible"]),
-    /toHaveLength/,
+    () => checkStoryAssertions(id, heading),
+    /missing successful interaction: toHaveLength/,
   );
+  for (const index of calls.keys()) {
+    assert.throws(
+      () => checkStoryAssertions(id, calls.toSpliced(index, 1)),
+      /missing successful interaction:/,
+      "omitted plan interaction at index " + index,
+    );
+  }
 });
 
 test("phone stories cannot silently switch to desktop checks", () => {
