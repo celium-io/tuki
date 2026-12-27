@@ -13,6 +13,8 @@ Run `moon run testing:test testing:typecheck testing:lint testing:format` and th
 
 ## Managed projects
 
+Windows can briefly keep a test profile locked after the server exits. A single removal attempt once failed the workflow suite during teardown. Use `createRpcProfile()` for RPC fixtures and stop the server before cleanup. Explicit removal and `using` share bounded retries and still report persistent errors. The [workspace tests](../../apps/server/tests/integration/workspace/workspace.test.ts) hold a profile open and check that repeated cleanup leaves a replacement directory alone.
+
 `useServer()` creates its disposable profile under Node’s temporary directory. If that directory is inside a Git checkout, the server refuses to create managed projects, even when the test requests `git: false`. This includes ignored build folders and linked worktrees.
 
 Run `node -p "require('node:fs').realpathSync.native(require('node:os').tmpdir())"` in the test environment. Check that neither the printed directory nor any parent contains a `.git` file or directory. If needed, point `TEMP` and `TMP` on Windows or `TMPDIR` on Unix at [the worktree’s temporary folder](../../DEVELOPMENT.md#clean-up-a-worktree), which sits outside all checkouts. Rerun the whole affected file so later tests start with a fresh profile.

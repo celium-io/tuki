@@ -1,5 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RemoteChoices } from "@tuki/protocol";
+import { providerName } from "../agents/agents";
 import { basename, type Thread } from "../chat/history";
 import { useHost } from "./host";
 import { useSwitcher } from "./HostSwitcher";
@@ -18,13 +20,67 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
     branch: string;
     commit: string;
     status: string;
+    linkNotSaved?: boolean;
   }>();
   const connected = computers.some(
     ([id, row]) => row.status === "connected" && (target === "auto" || target === id),
   );
+  const revision = JSON.stringify(
+    computers
+      .filter(([id, row]) => row.status === "connected" && (target === "auto" || target === id))
+      .map(([id, row]) => [id, row.control]),
+  );
+  const [report, setReport] = useState<{ revision: string; choices?: RemoteChoices }>();
+  const [manual, setManual] = useState(false);
+  const [agent, setAgent] = useState("");
+  const [model, setModel] = useState("");
+  const [tools, setTools] = useState("");
+  const required = [...new Set(tools.trim().split(/[, ]+/).filter(Boolean))];
+  const lookup = useRef(Promise.resolve());
+  const loading = connected && report?.revision !== revision;
+  const choices = connected && !loading ? report?.choices : undefined;
+  const suggested = choices && !manual;
+  const models =
+    suggested && Object.hasOwn(choices.agents, agent) ? choices.agents[agent] : undefined;
+  const missingModel = !!model && !models?.includes(model);
+  const unavailable =
+    !!suggested && (!models || missingModel || required.some((id) => !choices.tools.includes(id)));
+  useEffect(() => {
+    if (!connected || receipt) return;
+    let current = true;
+    // Only one remote operation can be in flight on a viewer. Skip superseded selections.
+    lookup.current = lookup.current.then(async () => {
+      if (!current) return;
+      try {
+        const result = await host.platform.remote.request<RemoteChoices>({
+          type: "remoteChoices",
+          threadId: thread.id,
+          host: target,
+        });
+        if (!current) return;
+        const preferred = thread.provider.split("~")[0]!;
+        setAgent(
+          (previous) =>
+            previous ||
+            (Object.hasOwn(result.agents, preferred)
+              ? preferred
+              : (Object.keys(result.agents)[0] ?? "")),
+        );
+        setReport({ revision, choices: result });
+      } catch {
+        if (current) {
+          setAgent((previous) => previous || thread.provider.split("~")[0]!);
+          setReport({ revision });
+        }
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [connected, host, receipt, revision, target, thread.id, thread.provider]);
   const worker = receipt && switcher?.directory?.linked.get(receipt.host);
   async function launch(form: HTMLFormElement) {
-    if (pending || !connected) return;
+    if (pending || loading || !connected || unavailable) return;
     const data = new FormData(form);
     const field = (name: string) => String(data.get(name) ?? "").trim();
     setPending(true);
@@ -43,7 +99,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
             model: field("model") || undefined,
             os: field("os") || undefined,
             minMemoryMb: Number(field("memory")) || undefined,
-            tools: field("tools") ? field("tools").split(/[, ]+/) : undefined,
+            tools: target === "auto" && required.length ? required : undefined,
           },
         }),
       );
@@ -84,6 +140,11 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                   ? "The agent could not start. Open the thread for details."
                   : "Follow progress and answer approvals on the other computer."}
               </p>
+              {receipt.linkNotSaved && (
+                <p role="alert">
+                  Couldn’t save the link in this thread. Open the remote thread now.
+                </p>
+              )}
               <div className="row">
                 <Dialog.Close className="soft-btn">Close</Dialog.Close>
                 <button
@@ -112,7 +173,19 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
               <fieldset disabled={pending}>
                 <label>
                   Run on
-                  <select required value={target} onChange={(event) => choose(event.target.value)}>
+                  <select
+                    required
+                    value={target}
+                    onChange={(event) => {
+                      choose(event.target.value);
+                      setReport(undefined);
+                      setAgent("");
+                      setModel("");
+                      setTools("");
+                      setError("");
+                      setManual(false);
+                    }}
+                  >
                     <option value="" disabled>
                       Choose a computer
                     </option>
@@ -127,7 +200,6 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                 </label>
                 {target === "auto" && (
                   <>
-                    <small>Prefer fewer jobs, lower CPU use and more free memory.</small>
                     <div className="remote-pair">
                       <label>
                         System
@@ -149,22 +221,145 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                         />
                       </label>
                     </div>
-                    <label>
-                      Required tools
-                      <input name="tools" placeholder="git, cargo, node" />
-                    </label>
                   </>
                 )}
-                <div className="remote-pair">
-                  <label>
-                    Agent ID
-                    <input name="provider" required defaultValue={thread.provider.split("~")[0]} />
-                  </label>
-                  <label>
-                    Model ID
-                    <input name="model" placeholder="Agent default" />
-                  </label>
-                </div>
+                {loading ? (
+                  <small role="status">Checking available agents and tools…</small>
+                ) : (
+                  connected && (
+                    <>
+                      {suggested ? (
+                        <>
+                          <div className="remote-pair">
+                            <label>
+                              Agent
+                              <select
+                                name="provider"
+                                required
+                                value={agent}
+                                onChange={(event) => {
+                                  setAgent(event.target.value);
+                                  setModel("");
+                                }}
+                              >
+                                {!models && (
+                                  <option disabled value={agent}>
+                                    {agent} (unavailable)
+                                  </option>
+                                )}
+                                {Object.keys(choices.agents).map((id) => (
+                                  <option key={id} value={id}>
+                                    {providerName(id, [])}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              Model
+                              <select
+                                name="model"
+                                value={model}
+                                onChange={(event) => setModel(event.target.value)}
+                              >
+                                {missingModel && (
+                                  <option value={model} disabled>
+                                    {model} (unavailable)
+                                  </option>
+                                )}
+                                <option value="">Agent default</option>
+                                {models?.map((id) => (
+                                  <option key={id}>{id}</option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                          {target === "auto" && (
+                            <fieldset>
+                              <legend>Required tools</legend>
+                              <div className="remote-tools">
+                                {[...new Set([...choices.tools, ...required])].map((tool) => (
+                                  <label key={tool}>
+                                    <input
+                                      type="checkbox"
+                                      name="tools"
+                                      value={tool}
+                                      checked={required.includes(tool)}
+                                      onChange={(event) =>
+                                        setTools(
+                                          (event.target.checked
+                                            ? [...required, tool]
+                                            : required.filter((id) => id !== tool)
+                                          ).join(", "),
+                                        )
+                                      }
+                                    />
+                                    {tool}
+                                    {!choices.tools.includes(tool) && " (unavailable)"}
+                                  </label>
+                                ))}
+                              </div>
+                              <small>
+                                One computer must meet all requirements. Tuki prefers idle
+                                computers.
+                              </small>
+                            </fieldset>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {!choices && (
+                            <small>Couldn’t load choices. Enter IDs from the other computer.</small>
+                          )}
+                          <div className="remote-pair">
+                            <label>
+                              Agent ID
+                              <input
+                                name="provider"
+                                required
+                                value={agent}
+                                onChange={(event) => setAgent(event.target.value)}
+                              />
+                            </label>
+                            <label>
+                              Model ID
+                              <input
+                                name="model"
+                                placeholder="Agent default"
+                                value={model}
+                                onChange={(event) => setModel(event.target.value)}
+                              />
+                            </label>
+                          </div>
+                          {target === "auto" && (
+                            <label>
+                              Required tools
+                              <input
+                                name="tools"
+                                placeholder="git, cargo, node"
+                                value={tools}
+                                onChange={(event) => setTools(event.target.value)}
+                              />
+                            </label>
+                          )}
+                        </>
+                      )}
+                      {unavailable && (
+                        <small role="alert">
+                          Some choices are no longer available. Review them or enter IDs manually.
+                        </small>
+                      )}
+                      {choices && (
+                        <button
+                          type="button"
+                          className="text-action"
+                          onClick={() => setManual(!manual)}
+                        >
+                          {manual ? "Use available choices" : "Enter IDs manually"}
+                        </button>
+                      )}
+                    </>
+                  )
+                )}
                 <label>
                   New branch
                   <input name="branch" required placeholder="review/search" />
@@ -192,7 +387,11 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
                 <Dialog.Close type="button" className="soft-btn">
                   {pending ? "Close" : "Cancel"}
                 </Dialog.Close>
-                <button type="submit" className="primary-btn" disabled={!connected || pending}>
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  disabled={!connected || pending || loading || unavailable}
+                >
                   {pending ? "Starting..." : "Start thread"}
                 </button>
               </div>
