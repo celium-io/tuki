@@ -2140,7 +2140,7 @@ test("a new thread can supersede a sidebar selection before its snapshot", async
   assert.equal(other.chats.getState().error, undefined);
 });
 
-for (const source of ["local sidebar", "local search", "linked menu"]) {
+for (const source of ["local sidebar", "local search", "linked menu", "new scratch"]) {
   test(`a menu action supersedes a pending ${source} switch`, async () => {
     setWindow({
       tuki: platform(async () => ({ url: "local", token: "a" })),
@@ -2149,21 +2149,29 @@ for (const source of ["local sidebar", "local search", "linked menu"]) {
     const other = createHost(source === "linked menu" ? "orchard" : "", () => api);
     const api = platform(async () => ({ url: "other", token: "b" }), undefined, undefined, other);
     const socket = await openHost(api.remote, "Orchard");
-    socket.receive({ view: { selected: "id", threads: { b: { id: "b" } } } });
+    if (source !== "new scratch")
+      socket.receive({ view: { selected: "id", threads: { b: { id: "b" } } } });
     const actions = chatActions(other);
     const started: string[] = [];
-    const first =
-      source === "local search"
-        ? actions.selectMessage({ threadId: "b", position: 4, excerpt: "River" }, () =>
+    function switchAway() {
+      switch (source) {
+        case "new scratch":
+          return actions.newScratch();
+        case "local search":
+          return actions.selectMessage({ threadId: "b", position: 4, excerpt: "River" }, () =>
             started.push("search"),
-          )
-        : source === "linked menu"
-          ? actions.selectForAction("b", () => started.push("b"))
-          : actions.selectThread("b");
-    socket.receive({ id: socket.last.id, value: null });
+          );
+        case "linked menu":
+          return actions.selectThread("b", () => started.push("b"));
+        default:
+          return actions.selectThread("b");
+      }
+    }
+    const first = switchAway();
+    socket.receive({ id: socket.last.id, value: source === "new scratch" ? "b" : null });
     await tick();
     const parent = other.chats.getState().threads.id!;
-    const next = actions.selectForAction("id", () => {
+    const next = actions.selectThread("id", () => {
       started.push("id");
       actions.continueThread(parent);
     });
@@ -2178,6 +2186,7 @@ for (const source of ["local sidebar", "local search", "linked menu"]) {
     socket.receive({
       view: {
         selected: "b",
+        threads: { b: { id: "b" } },
         chat: {},
         outbox: { queue: [], images: [] },
         entries: {

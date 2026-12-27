@@ -141,7 +141,7 @@ function Workspace({
     onNavigate,
     returnToParent,
     selectMessage,
-    selectForAction,
+    selectThread,
     setDraft,
     stop,
     subthread,
@@ -209,9 +209,10 @@ function Workspace({
   const startFromMenu = useCallback(
     (next: ThreadStart) => {
       showChat();
-      void selectForAction(next.thread.id, () => setStart(next));
+      // Even the highlighted row can be stale after creating a conversation.
+      void selectThread(next.thread.id, () => setStart(next));
     },
-    [selectForAction, showChat],
+    [selectThread, showChat],
   );
   useEffect(() => {
     if (!start) return;

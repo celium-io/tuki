@@ -275,7 +275,8 @@ export const chatActions = perHost((host: Host) => {
     pendingSelection = selection;
     return selection;
   }
-  const selectThread = (id: string) => requestSelection(id).catch(report);
+  const selectThread = (id: string, onSelected?: () => void) =>
+    requestSelection(id, onSelected).catch(report);
 
   // On a switchable viewer the cached thread can lag behind a previous tap.
   function revealThread(id: string) {
@@ -303,7 +304,7 @@ export const chatActions = perHost((host: Host) => {
       jump({ threadId, position });
     }
     if (!canSwitchHosts() && !pendingSelection && selected === threadId) return showMatch();
-    return requestSelection(threadId, showMatch).catch(report);
+    return selectThread(threadId, showMatch);
   }
 
   const setArchived = (id: string | Thread, archived: boolean) =>
@@ -503,10 +504,6 @@ export const chatActions = perHost((host: Host) => {
     revealThread,
     requestSelection,
     selectThread,
-    selectForAction(id: string, run: () => void) {
-      if (!pendingSelection && host.chats.getState().selected === id) return run();
-      return requestSelection(id, run).catch(report);
-    },
     selectMessage,
     dismissError: () => reportTo(host),
     setArchived,
