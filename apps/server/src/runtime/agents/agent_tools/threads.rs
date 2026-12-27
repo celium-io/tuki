@@ -8,6 +8,8 @@ use tuki_protocol::{ConfigOption, ThreadStatus};
 
 mod catalog;
 mod history;
+mod message;
+pub(in crate::runtime) use message::Approval as MessageApproval;
 
 pub(super) use catalog::definitions;
 
@@ -62,15 +64,7 @@ enum Action {
         task_id: String,
     },
     #[serde(alias = "tuki_thread_send_attachments")]
-    TukiThreadSend {
-        thread_id: String,
-        message: String,
-        #[serde(default)]
-        attachment_ids: Vec<String>,
-        output_schema: Option<Contract>,
-        target_provider: Option<String>,
-        target_handoff_position: Option<i64>,
-    },
+    TukiThreadSend(message::Send),
     TukiThreadUpdate {
         thread_id: String,
         title: String,
@@ -213,6 +207,7 @@ pub(super) async fn call(
             caller.check_write(&*hub.data.lock().await)?;
             return Ok(result);
         }
+        TukiThreadSend(send) => return send.run(hub, caller).await,
         TukiThreadLaunch(item) => return launch(hub, caller, vec![item], false).await,
         DelegateTasks { tasks } => return launch(hub, caller, tasks, true).await,
         TaskGroupWait {
@@ -260,9 +255,6 @@ pub(super) async fn call(
     let owner = &caller.id;
     let source = &d.threads[owner];
     let root = source.meta.workspace.clone();
-    if matches!(action, TukiThreadSend { .. }) {
-        caller.check_launch(&d)?;
-    }
     match action {
         TukiThreadList { limit } => Ok(history::list(&d, &root, None, limit)),
         TukiThreadSearch { query, limit } => {
@@ -302,62 +294,6 @@ pub(super) async fn call(
                 .answer_question(request_id.clone(), "accept".into(), Some(answer))?;
             hub.notify();
             Ok(json!({"answered":request_id}))
-        }
-        TukiThreadSend {
-            output_schema,
-            thread_id,
-            message,
-            attachment_ids,
-            target_provider,
-            target_handoff_position,
-        } => {
-            nonblank(&message)?;
-            let images = attachment_ids
-                .iter()
-                .map(|id| {
-                    source
-                        .uploads
-                        .iter()
-                        .find(|file| file.id == *id)
-                        .map(|file| file.image.clone())
-                        .ok_or("Unknown or expired upload.")
-                })
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let t = d.task_target(owner, &thread_id)?;
-            if !hub.available_provider(&d, &t.meta.provider) {
-                return Err("Choose an enabled agent.".into());
-            }
-            if !attachment_ids.is_empty() {
-                t.check_attachment_target(
-                    target_provider
-                        .as_deref()
-                        .ok_or("Choose the destination agent.")?,
-                    target_handoff_position,
-                )?;
-            }
-            check_target(t, owner)?;
-            let id = d
-                .thread(&thread_id)?
-                .stage_task(
-                    &hub.store,
-                    owner,
-                    Task {
-                        message,
-                        model: None,
-                        contract: output_schema,
-                        group_id: None,
-                    },
-                    images,
-                    None,
-                )
-                .await?;
-            // The durable receipt now owns the prompt. Refusal before this point preserves uploads.
-            d.thread(owner)?
-                .uploads
-                .retain(|file| !attachment_ids.contains(&file.id));
-            let receipt = start(hub, d.thread(&thread_id)?, owner, &id).await;
-            hub.watch_tasks(caller.clone(), vec![id], None);
-            Ok(receipt)
         }
         TukiThreadOrganize {
             thread_id,
@@ -468,6 +404,7 @@ pub(super) async fn call(
         TukiRemoteHosts {}
         | TukiRunRemote(_)
         | TukiRemoteResult { .. }
+        | TukiThreadSend(_)
         | TukiThreadLaunch(_)
         | DelegateTasks { .. }
         | TaskGroupWait { .. }

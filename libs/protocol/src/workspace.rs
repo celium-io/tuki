@@ -234,6 +234,28 @@ pub enum PromptSuggestions {
     },
 }
 
+#[derive(Debug, Copy, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AgentMessages {
+    Off,
+    OnRequest,
+    Automatic,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AgentMessageRequest {
+    pub request_id: String,
+    pub target_id: String,
+    pub title: String,
+    pub provider: String,
+    pub message: String,
+    pub attachments: Vec<String>,
+    pub output_schema: Option<String>,
+}
+
 /// Partial changes to shared defaults. Per-project overrides have their own
 /// commands so an older viewer cannot replace another project's settings.
 #[derive(Serialize, Deserialize, TS)]
@@ -273,6 +295,9 @@ pub struct PreferencePatch {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_workspace_tools: Option<bool>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_messages: Option<AgentMessages>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
@@ -554,6 +579,11 @@ pub enum WorkspaceCommand {
     },
     DraftIssue {
         draft: GithubIssueDraft,
+    },
+    AnswerAgentMessage {
+        thread_id: String,
+        request_id: String,
+        approve: bool,
     },
     AnswerGithub {
         thread_id: String,

@@ -33,6 +33,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
 import { browser } from "../browser/client";
 import { WorkspacePanel } from "../workspace";
+import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
 import { PreferencesPage, usePreferences } from "../preferences";
 import { useAppearance } from "../preferences/appearance";
@@ -725,6 +726,13 @@ function Workspace({
                 </button>
               </header>
               {errorStrip}
+              {manageHost && chat?.agentMessageRequest && (
+                <AgentMessageApproval
+                  key={chat.agentMessageRequest.requestId}
+                  threadId={selected}
+                  request={chat.agentMessageRequest}
+                />
+              )}
               {manageHost && chat?.githubRequest && (
                 <GithubApproval
                   key={chat.githubRequest.requestId}
