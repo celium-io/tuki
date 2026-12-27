@@ -1821,7 +1821,12 @@ test("message search waits for its selection and rejects a position reused after
     outbox: { queue: [], images: [] },
     entries: { start: 0, length: 1, changed: [[0, { position: 42, type: "agent", text }]] },
   });
-  socket.receive({ view: view("source", "Same wording") });
+  socket.receive({
+    view: {
+      ...view("source", "Same wording"),
+      threads: { source: { id: "source" }, target: { id: "target" } },
+    },
+  });
   await start;
   const match = { threadId: "target", position: 42, excerpt: "Same wording" };
   const jumps: unknown[] = [];
@@ -1830,9 +1835,10 @@ test("message search waits for its selection and rejects a position reused after
   };
   const pending = selectMessage(match, jump);
   socket.receive({ id: socket.last.id, value: null });
-  await pending;
+  await tick();
   assert.equal(jumps.length, 0);
   socket.receive({ view: view("target", "Replacement") });
+  await pending;
   assert.equal(jumps.length, 0);
   assert.match(useChats.getState().error ?? "", /message changed/);
   selectMessage({ ...match, excerpt: "…" }, jump);
@@ -2134,33 +2140,66 @@ test("a new thread can supersede a sidebar selection before its snapshot", async
   assert.equal(other.chats.getState().error, undefined);
 });
 
-for (const hostId of ["", "orchard"]) {
-  test(`a menu action supersedes a pending ${hostId ? "linked menu" : "local sidebar"} switch`, async () => {
+for (const source of ["local sidebar", "local search", "linked menu"]) {
+  test(`a menu action supersedes a pending ${source} switch`, async () => {
     setWindow({
       tuki: platform(async () => ({ url: "local", token: "a" })),
       localStorage: storage(),
     });
-    const other = createHost(hostId, () => api);
+    const other = createHost(source === "linked menu" ? "orchard" : "", () => api);
     const api = platform(async () => ({ url: "other", token: "b" }), undefined, undefined, other);
     const socket = await openHost(api.remote, "Orchard");
     socket.receive({ view: { selected: "id", threads: { b: { id: "b" } } } });
     const actions = chatActions(other);
     const started: string[] = [];
-    const first = hostId
-      ? actions.selectForAction("b", () => started.push("b"))
-      : actions.selectThread("b");
+    const first =
+      source === "local search"
+        ? actions.selectMessage({ threadId: "b", position: 4, excerpt: "River" }, () =>
+            started.push("search"),
+          )
+        : source === "linked menu"
+          ? actions.selectForAction("b", () => started.push("b"))
+          : actions.selectThread("b");
     socket.receive({ id: socket.last.id, value: null });
     await tick();
-    const next = actions.selectForAction("id", () => started.push("id"));
+    const parent = other.chats.getState().threads.id!;
+    const next = actions.selectForAction("id", () => {
+      started.push("id");
+      actions.continueThread(parent);
+    });
     assert.deepEqual(started, [], "Wait for the viewer to return to the menu target");
+    assert.deepEqual(socket.last.command, {
+      type: "thread",
+      threadId: "id",
+      handoffPosition: 7,
+      action: { type: "selectThread" },
+    });
     const current = socket.last.id;
-    socket.receive({ view: { selected: "b", chat: {}, outbox: { queue: [], images: [] } } });
+    socket.receive({
+      view: {
+        selected: "b",
+        chat: {},
+        outbox: { queue: [], images: [] },
+        entries: {
+          start: 0,
+          length: 1,
+          changed: [[0, { position: 4, type: "agent", text: "River" }]],
+        },
+      },
+    });
     socket.receive({ id: current, value: null });
     await tick();
     assert.deepEqual(started, []);
     socket.receive({ view: { selected: "id", chat: {}, outbox: { queue: [], images: [] } } });
     await Promise.all([first, next]);
     assert.deepEqual(started, ["id"]);
+    assert.deepEqual(socket.last.command, {
+      type: "continueThread",
+      parentId: "id",
+      provider: "orchard",
+      handoffPosition: 7,
+    });
+    socket.receive({ id: socket.last.id, value: null });
   });
 }
 

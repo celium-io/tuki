@@ -251,14 +251,11 @@ export const chatActions = perHost((host: Host) => {
   // alone cannot tell another caller whether its cached selection is current.
   let pendingSelection: Promise<void> | undefined;
   const canSwitchHosts = () => !!(host.id || host.chats.getState().hosts?.linked.size);
-  function sendSelection(id: string) {
+  function requestSelection(id: string, onSelected?: () => void) {
     // Send in click order. Queueing behind a snapshot can put an old click
     // after a later New thread command. Only the latest wait is still useful.
     navigating(id);
-    return requestAction(id, { type: "selectThread" });
-  }
-  function requestSelection(id: string, onSelected?: () => void) {
-    const request = sendSelection(id);
+    const request = requestAction(id, { type: "selectThread" });
     // Even a local sidebar click can be acknowledged before a menu on the
     // previous row opens. Keep it pending until the viewer catches up.
     const controller = new AbortController();
@@ -305,18 +302,8 @@ export const chatActions = perHost((host: Host) => {
       }
       jump({ threadId, position });
     }
-    if (canSwitchHosts()) return requestSelection(threadId, showMatch).catch(report);
-    if (selected === threadId) return showMatch();
-    // A selection snapshot can arrive on either side of the acknowledgement.
-    const unsubscribe = host.chats.subscribe((state) => {
-      if (state.selected === selected && !state.disconnected) return;
-      unsubscribe();
-      if (!state.disconnected && state.selected === threadId) showMatch();
-    });
-    return sendSelection(threadId).catch((error: unknown) => {
-      unsubscribe();
-      report(error);
-    });
+    if (!canSwitchHosts() && !pendingSelection && selected === threadId) return showMatch();
+    return requestSelection(threadId, showMatch).catch(report);
   }
 
   const setArchived = (id: string | Thread, archived: boolean) =>
