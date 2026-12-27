@@ -52,6 +52,8 @@ export interface Thread extends SavedMetadata {
   archived?: boolean;
   pinned?: boolean;
   unread?: boolean;
+  noHistory?: boolean;
+  hasAttachments?: boolean;
   draft: string;
   planRevision?: number;
   draftFiles?: import("@tuki/protocol").DraftFile[];
@@ -111,6 +113,14 @@ export type Entry = Saved<Content> & {
   position: number;
   time: number;
 };
+
+export function hasDraft(thread: Thread) {
+  return !!(thread.draft.trim() || thread.hasAttachments || thread.draftFiles?.length);
+}
+
+export function hasWork(thread: Thread) {
+  return !thread.noHistory || thread.busy || thread.waiting || hasDraft(thread);
+}
 
 export function threadUpdated(thread: Thread) {
   const time = Date.parse(thread.agentUpdatedAt ?? "");
