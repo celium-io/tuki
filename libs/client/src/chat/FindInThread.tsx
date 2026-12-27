@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import type { Entry } from "./history";
+import { delegationNotice, type Entry } from "./history";
 import "./find-in-thread.css";
 
 export function useThreadSearch(entries: readonly Entry[], onClose?: () => void) {
@@ -13,7 +13,7 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
     if (needle)
       entries.forEach((entry, index) => {
         if (entry.type !== "user" && entry.type !== "agent") return;
-        if (entry.type === "user" && entry.wakeId) return;
+        if (delegationNotice(entry)) return;
         const text = entry.text.toLocaleLowerCase();
         const first = count;
         for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))

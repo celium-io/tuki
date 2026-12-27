@@ -78,17 +78,33 @@ struct ChildMessage {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum DelegationNotice {
+    Question,
+    Completion,
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
 enum Content {
-    User(Prompt),
+    User {
+        #[serde(flatten)]
+        prompt: Prompt,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        delegation_notice: Option<DelegationNotice>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        wake_children: Vec<String>,
+    },
     Agent(Prompt),
     Thought(Prompt),
     Notice {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_parent: Option<String>,
     },
     Handoff {
         from: String,
@@ -268,6 +284,17 @@ fn portable_prompt(p: &mut Prompt) -> Result<()> {
 }
 
 fn history(mut raw: Value, id: &str, previous: i64) -> Result<Value> {
+    // Keep the user position for the turn timeline, without a live receipt
+    // or the instructions sent to the agent. Remote IDs aren't local links.
+    if raw["type"] == "user"
+        && let Some(key) = raw["wakeId"].as_str()
+    {
+        let question = key.starts_with("question:");
+        if key.starts_with("remote:") || !raw["wakeHost"].is_null() {
+            raw["wakeChildren"] = json!([]);
+        }
+        raw["delegationNotice"] = json!(if question { "question" } else { "completion" });
+    }
     // Preserve HTML source as plain text. Rendering an imported visual would run its scripts.
     match raw["type"].as_str() {
         Some("visual") => {
@@ -298,7 +325,39 @@ fn history(mut raw: Value, id: &str, previous: i64) -> Result<Value> {
     }
     match &mut entry.content {
         Content::Media(file) => check_image(file)?,
-        Content::User(p) | Content::Agent(p) | Content::Thought(p) => portable_prompt(p)?,
+        Content::User {
+            prompt,
+            delegation_notice,
+            wake_children,
+        } => {
+            if let Some(kind) = delegation_notice {
+                if wake_children.len() > 8 {
+                    return Err("Too many tasks in a delegation notice".into());
+                }
+                unique(wake_children.iter().map(String::as_str))?;
+                for child in wake_children {
+                    uuid::Uuid::parse_str(child)?;
+                }
+                *prompt = Prompt {
+                    text: match kind {
+                        DelegationNotice::Question => "A delegated task needs input",
+                        DelegationNotice::Completion => "Delegated work finished",
+                    }
+                    .into(),
+                    ..Default::default()
+                };
+            } else {
+                wake_children.clear();
+                portable_prompt(prompt)?;
+            }
+        }
+        Content::Notice {
+            task_parent: Some(parent),
+            ..
+        } => {
+            uuid::Uuid::parse_str(parent)?;
+        }
+        Content::Agent(p) | Content::Thought(p) => portable_prompt(p)?,
         Content::Tool { attachments, .. }
         | Content::Activity { attachments, .. }
         | Content::Work { attachments, .. } => attachments.iter().try_for_each(check_image)?,
@@ -597,6 +656,53 @@ impl Backup {
         }
         Ok(())
     }
+}
+
+#[test]
+fn portable_delegation_notices_keep_only_local_links_and_readable_text() -> Result<()> {
+    let id = uuid();
+    let child = uuid();
+    for (wake, kind, text) in [
+        (
+            "question:private",
+            "question",
+            "A delegated task needs input",
+        ),
+        (
+            "completion:private",
+            "completion",
+            "Delegated work finished",
+        ),
+        ("remote:private", "completion", "Delegated work finished"),
+    ] {
+        let mut row = json!({"type":"user","position":4,"threadId":id,"text":"private prompt",
+            "wakeId":wake,"taskId":wake,"wakeChildren":[child]});
+        let remote = wake.starts_with("remote:");
+        if remote {
+            row["wakeHost"] = json!("private host");
+        }
+        let saved = history(row, &id, 3)?;
+        assert!(!saved.to_string().contains("private"));
+        assert_eq!(saved["type"], "user");
+        assert_eq!(saved["position"], 4);
+        assert_eq!(saved["delegationNotice"], kind);
+        assert_eq!(saved["text"], text);
+        if remote {
+            assert!(!saved.to_string().contains(&child));
+        } else {
+            assert_eq!(saved["wakeChildren"], json!([child]));
+        }
+        assert_eq!(history(saved.clone(), &id, 3)?, saved);
+    }
+    for children in [
+        vec![id.clone(), id.clone()],
+        (0..9).map(|_| uuid()).collect(),
+    ] {
+        let row = json!({"type":"user","position":4,"threadId":id,"text":"Delegated work finished",
+            "delegationNotice":"completion","wakeChildren":children});
+        assert!(history(row, &id, 3).is_err());
+    }
+    Ok(())
 }
 
 #[test]

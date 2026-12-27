@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { Visual } from "../platform/session";
 import {
+  delegationNotice,
   wakeLabel,
   childMessages,
   imageUrl,
@@ -653,7 +654,7 @@ export const Message = memo(function Message({
     case "visual":
       return <InlineVisual {...entry} />;
     default:
-      if (entry.type === "user" && entry.wakeId)
+      if (entry.type === "user" && delegationNotice(entry))
         return (
           <div className="task-wake">
             <span>{wakeLabel(entry)}</span>

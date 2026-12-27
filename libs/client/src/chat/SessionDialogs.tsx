@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { InitialOptions, parseInitial } from "./InitialOptions";
 import * as Dialog from "@radix-ui/react-dialog";
-import { basename, inCurrentSession, wakeLabel, type Entry, type Thread } from "./history";
+import {
+  basename,
+  delegationNotice,
+  inCurrentSession,
+  wakeLabel,
+  type Entry,
+  type Thread,
+} from "./history";
 import { useChats, type Conversation, anchorFor, useChatActions } from "./store";
 
 const sessionTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -348,7 +355,7 @@ export function SessionSetup({
 }
 
 function checkpointLabel(entry: Entry) {
-  if (entry.type === "user" && entry.wakeId) return wakeLabel(entry);
+  if (entry.type === "user" && delegationNotice(entry)) return wakeLabel(entry);
   const raw = "text" in entry ? entry.text : entry.type === "tool" ? entry.title : entry.type;
   const text = raw.replaceAll("`", "").replace(/\s+/g, " ").trim();
   if (!text) return "Message";

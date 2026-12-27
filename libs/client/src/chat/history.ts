@@ -1,5 +1,5 @@
 import type { PromptImage, Prompt } from "@tuki/protocol";
-import type { Thread, Entry } from "../model/model";
+import { delegationNotice, type Thread, type Entry } from "../model/model";
 export * from "../model/model";
 import { providerName } from "../agents/agents";
 import type { InstalledAgent } from "../platform/session";
@@ -9,7 +9,7 @@ export function commandText(name: string) {
 }
 
 export function wakeLabel(entry: Extract<Entry, { type: "user" }>) {
-  if (entry.wakeId?.startsWith("question:")) return "A delegated task needs input";
+  if (delegationNotice(entry) === "question") return "A delegated task needs input";
   const count = entry.wakeChildren?.length;
   return count
     ? count + " delegated " + (count === 1 ? "task" : "tasks") + " finished"
@@ -102,7 +102,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
       case "agent":
         return "## " + providerName(provider, agents) + "\n\n" + entry.text;
       case "user":
-        if (entry.wakeId) return "> " + wakeLabel(entry);
+        if (delegationNotice(entry)) return "> " + wakeLabel(entry);
         return (
           "## You\n\n" +
           promptParts(entry, entry.text.length)

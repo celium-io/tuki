@@ -83,6 +83,7 @@ type Content =
       type: "user";
       continuation?: boolean;
       wakeId?: string;
+      delegationNotice?: "question" | "completion";
       wakeChildren?: string[];
       wakeHost?: string;
     } & Prompt)
@@ -116,6 +117,13 @@ export type Entry = Saved<Content> & {
   position: number;
   time: number;
 };
+
+// Restored history has a notice kind but no live delivery receipt.
+export function delegationNotice(entry: Entry) {
+  if (entry.type !== "user") return;
+  if (entry.wakeId) return entry.wakeId.startsWith("question:") ? "question" : "completion";
+  return entry.delegationNotice;
+}
 
 export function hasDraft(thread: Thread) {
   return !!(thread.draft.trim() || thread.hasAttachments || thread.draftFiles?.length);

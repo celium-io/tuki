@@ -603,8 +603,8 @@ export const DelegationNotices = meta.story({
         entry={{
           ...entry,
           type: "user",
-          text: "Internal request",
-          wakeId: "completion:group",
+          text: "Delegated work finished",
+          delegationNotice: "completion",
           wakeChildren: [thread.id, "missing"],
         }}
         onFile={noop}

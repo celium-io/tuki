@@ -80,7 +80,9 @@ impl Entry {
         let role @ ("user" | "agent") = self.fields["type"].as_str()? else {
             return None;
         };
-        if role == "user" && self.fields["wakeId"].is_string() {
+        if role == "user"
+            && (self.fields["wakeId"].is_string() || self.fields["delegationNotice"].is_string())
+        {
             return None;
         }
         Some((role, self.fields["text"].as_str()?))
