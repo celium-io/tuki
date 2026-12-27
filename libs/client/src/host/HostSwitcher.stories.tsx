@@ -1,4 +1,4 @@
-import { expect, fn, spyOn, waitFor } from "storybook/test";
+import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import { setupWorkspace, thread } from "../../.storybook/workspace";
 import { Sidebar } from "../app/Sidebar";
 import { chatActions, useChats } from "../chat/store";
@@ -182,7 +182,23 @@ export const ActiveHost = meta.story({
     // Leave Studio after an ordinary sidebar request is acknowledged but
     // before the new selection arrives. Explicitly reopen the cached thread.
     await userEvent.selectOptions(canvas.getByRole("combobox"), "studio");
-    studio.chats.setState({ projects: [thread.workspace] });
+    // The active viewer can disconnect while its directory entry still says connected.
+    const resolved = studio.chats.getState().threads;
+    studio.chats.setState({
+      projects: [thread.workspace],
+      threads: { ...resolved, survey: { ...resolved.survey!, waiting: true } },
+    });
+    await userEvent.click(await canvas.findByRole("button", { name: "Inbox 1" }));
+    const inbox = canvas.getByRole("region", { name: "Needs attention" });
+    await expect(within(inbox).queryByRole("button")).toBeVisible();
+    studio.chats.setState({ disconnected: true });
+    await waitFor(() => expect(inbox).toHaveTextContent(/Offline.*Studio/));
+    await expect(within(inbox).queryByRole("button")).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Inbox" })).toBeVisible();
+    studio.chats.setState({ disconnected: false, threads: resolved });
+    await waitFor(() => expect(inbox).not.toHaveTextContent("Studio"));
+    await expect(within(inbox).queryByRole("button")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Inbox" }));
     select.mockClear();
     select.mockResolvedValueOnce(undefined);
     await userEvent.click(await canvas.findByRole("button", { name: /Check the diversion/ }));

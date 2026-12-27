@@ -292,6 +292,7 @@ test("a follow-up cannot reuse a previous delegated run's empty task revision", 
   const first = await read(child.taskId);
   assert.deepEqual(first.tasks, []);
   assert.ok(first.revision);
+  await p.client.request({ type: "preferences", changes: { agentMessages: "automatic" } });
   const follow = await p.call(t, "tuki_thread_send", {
     threadId: child.threadId,
     message: task({ action: "create", title: "Stale report", revision: first.revision }),
@@ -1231,6 +1232,7 @@ test("a follow-up keeps its receipt and wakes its owner if saving after dispatch
   const { root } = await p.client.request({ type: "projects" });
   const child = await launch(t, p, "first");
   await p.call(t, "task_wait", { taskId: child.taskId });
+  await p.client.request({ type: "preferences", changes: { agentMessages: "automatic" } });
   const gate = join(root, ".hold-follow-up");
   // The server may still be committing the first task's completion. Wait for
   // that writer before installing the trigger that rejects the follow-up.

@@ -228,6 +228,7 @@ pub(super) async fn call(
             if patch.auto_resume.is_some()
                 || patch.default_browser_access.is_some()
                 || patch.default_workspace_tools.is_some()
+                || patch.agent_messages.is_some()
             {
                 return Err("Only viewers can change automatic recovery or agent access.".into());
             }
