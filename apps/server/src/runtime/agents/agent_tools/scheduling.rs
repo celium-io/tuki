@@ -107,6 +107,7 @@ impl Caller {
                 let root = self.schedule_root(&data)?;
                 let provider = data.threads[&self.id].meta.provider.clone();
                 let spec = ScheduleSpec {
+                    model: None,
                     root,
                     provider,
                     name,

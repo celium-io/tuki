@@ -5,12 +5,18 @@ import { Eye, LoaderCircle, ShieldQuestion, Workflow } from "lucide-react";
 import { AgentIcon } from "../agents/AgentIcon";
 import { useChats, useChatActions } from "../chat/store";
 import { useSwitcher } from "../host/HostSwitcher";
-import { inboxItems, isWaiting, type InboxItem } from "../model/attention";
+import { inboxItems, isWaiting, type InboxItem, type WorkflowGate } from "../model/attention";
 import { hasDraft, threadUpdated, type Thread } from "../model/model";
 import { useProjectLabel } from "../preferences/store";
 import "./attention-list.css";
-import { useHost } from "../host/host";
+import { type Host, useHost } from "../host/host";
 import { RelativeTime } from "./RelativeTime";
+
+export function openWorkflowApproval(host: Host, gate: WorkflowGate) {
+  const state = host.chats.getState();
+  if (!state.disconnected && isWaiting(state.workflows, gate))
+    host.chats.setState({ openWorkflow: gate });
+}
 
 export function useInbox(
   threads: Record<string, Thread> | undefined,
@@ -105,14 +111,7 @@ export function ThreadList({
         "computer" in t ? (
           <ComputerRequest key={JSON.stringify([t.computer, t.id])} item={t} />
         ) : "gate" in t ? (
-          <button
-            key={JSON.stringify(t.gate)}
-            onClick={() => {
-              const state = host.chats.getState();
-              if (!state.disconnected && isWaiting(state.workflows, t.gate))
-                host.chats.setState({ openWorkflow: t.gate });
-            }}
-          >
+          <button key={JSON.stringify(t.gate)} onClick={() => openWorkflowApproval(host, t.gate)}>
             <Workflow className="needs-review" />
             <span>
               <strong dir="auto" title={t.title}>

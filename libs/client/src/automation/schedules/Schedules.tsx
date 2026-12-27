@@ -1,3 +1,4 @@
+import { previewFor, useModelPreviews } from "../../chat/modelPreviews";
 import { useState } from "react";
 import { ArrowUpRight, CalendarClock, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import type { ScheduledTask, ScheduleSpec, WorkspaceCommand } from "@tuki/protocol";
@@ -33,10 +34,25 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
       },
   );
   const enabled = agents.filter((a) => a.enabled);
+  const agent = enabled.find((a) => a.id === spec.provider);
+  const live = useChats((s) => {
+    const thread = s.threads[s.selected];
+    return thread?.workspace === spec.root && thread.provider === spec.provider
+      ? s.chats[s.selected]?.options
+      : undefined;
+  });
+  const previews = useModelPreviews((s) =>
+    s.data?.workspace === spec.root ? s.data.providers : undefined,
+  );
+  const models =
+    (
+      live?.find((o) => o.id === "model") ??
+      previewFor(previews, agent).find((o) => o.id === "model")
+    )?.choices ?? [];
   const valid =
     spec.prompt.trim() &&
     spec.name.trim() &&
-    enabled.some((a) => a.id === spec.provider) &&
+    agent &&
     (spec.timing.type !== "weekly" || spec.timing.days.length > 0);
   return (
     <form
@@ -77,7 +93,12 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
             disabled={!!task}
             value={spec.root}
             onChange={(e) =>
-              set({ ...spec, root: e.target.value, provider: preferredProvider(e.target.value) })
+              set({
+                ...spec,
+                root: e.target.value,
+                model: undefined,
+                provider: preferredProvider(e.target.value),
+              })
             }
           >
             {projects.map((p) => (
@@ -91,7 +112,7 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
           Agent
           <select
             value={spec.provider}
-            onChange={(e) => set({ ...spec, provider: e.target.value })}
+            onChange={(e) => set({ ...spec, provider: e.target.value, model: undefined })}
           >
             {!enabled.some((a) => a.id === spec.provider) && (
               <option disabled value={spec.provider}>
@@ -106,6 +127,23 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
           </select>
         </label>
       </div>
+      <label>
+        Model
+        <select
+          value={spec.model ?? ""}
+          onChange={(e) => set({ ...spec, model: e.target.value || undefined })}
+        >
+          <option value="">Agent default</option>
+          {spec.model && !models.some((m) => m.id === spec.model) && (
+            <option value={spec.model}>{spec.model} (saved)</option>
+          )}
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <label>
         Prompt
         <textarea
@@ -242,7 +280,10 @@ export function Schedules({
                     <strong dir="auto">{spec.name}</strong>
                     <small>
                       <bdi title={spec.root}>{projectLabel(spec.root)}</bdi> ·{" "}
-                      <span>{providerName(spec.provider)}</span>
+                      <span>
+                        {providerName(spec.provider)}
+                        {spec.model && " · " + spec.model}
+                      </span>
                     </small>
                     <p dir="auto">{spec.prompt}</p>
                     <small>{timingDescription(spec.timing)}</small>
@@ -261,8 +302,8 @@ export function Schedules({
                           ? "Needs approval"
                           : last.busy
                             ? "Running"
-                            : "Last run · " +
-                              (last.scheduleStatus ?? dateLabel(task.lastRunAt!))}{" "}
+                            : "Last run · " + (last.scheduleStatus ?? "finished")}{" "}
+                        · {dateLabel(last.scheduleStartedAt ?? task.lastRunAt ?? last.updated)}{" "}
                         <ArrowUpRight />
                       </button>
                     )}

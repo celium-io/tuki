@@ -18,6 +18,7 @@ pub(crate) enum Receipt {
     Steered(super::steering::Input),
     // Local preflight failed. Leave any earlier delivery ticket intact.
     NotSent,
+    ChangedSettings(i64),
     Sending(Pending),
     Accepted(String),
     Rejected,

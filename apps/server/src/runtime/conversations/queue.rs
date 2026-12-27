@@ -12,6 +12,13 @@ impl super::Entry {
     // to this row without making progress-only updates invalidate a review.
     pub(in crate::runtime) fn plan_version(&self) -> Option<String> {
         let row = &self.fields;
+        if row["type"] == "work" && row["kind"] == "tool" && row["childPlan"] != true {
+            let plan = row.get("declinedPlan")?.as_str()?;
+            let identity = (self.position, &row["time"], &row["owner"], &row["id"], plan);
+            return Some(
+                URL_SAFE_NO_PAD.encode(Sha256::digest(serde_json::to_vec(&identity).ok()?)),
+            );
+        }
         let steps = match row["type"].as_str()? {
             "plan" => &row["entries"],
             "activity" if row["owner"].is_null() => &row["planEntries"],
@@ -99,17 +106,28 @@ impl Thread {
                         .into(),
                 );
             }
-            if let PlanCommentSource::Current { position, version } = comment.source {
-                let current = versions.entry(position).or_insert_with(|| {
-                    let rows = &self.entries[self.session_start()..];
-                    let index = rows
-                        .binary_search_by_key(&position, |row| row.position)
-                        .ok()?;
-                    rows[index].plan_version()
-                });
-                if current.as_ref() != Some(&version) {
-                    return Err("The plan changed. Review the original steps again.".into());
+            let valid = match comment.source {
+                PlanCommentSource::Reviewed => true,
+                PlanCommentSource::Pending { id } => self.chat.permissions.iter().any(|p| {
+                    p.request_id == id
+                        && p.owner.is_none()
+                        && p.fields["type"] == "permission"
+                        && p.fields["presentation"] == "markdown"
+                }),
+                PlanCommentSource::Current { position, version } => {
+                    let current = versions.entry(position).or_insert_with(|| {
+                        let rows = &self.entries[self.session_start()..];
+                        let index = rows
+                            .binary_search_by_key(&position, |row| row.position)
+                            .ok()?;
+                        rows[index].plan_version()
+                    });
+
+                    current.as_ref() == Some(&version)
                 }
+            };
+            if !valid {
+                return Err("The plan changed. Review the original steps again.".into());
             }
             receipts.push((id, digest));
             fresh.push(comment.feedback);
@@ -1043,6 +1061,34 @@ impl Thread {
             self.chat.paused = true;
             self.notice("Codex restarted. Your message is first in the paused queue.");
         }
+        self.save_recovery(store, position).await
+    }
+
+    pub(super) async fn hold_unsent(&mut self, store: &Store, position: i64) -> Result<()> {
+        let Some(index) = self.entries.iter().position(|e| {
+            e.position == position
+                && e.fields["type"] == "user"
+                && e.fields["taskId"].is_null()
+                && e.fields["automated"] != true
+        }) else {
+            return Ok(());
+        };
+        let prompt = serde_json::from_value(self.entries[index].fields.clone())?;
+        self.entries.remove(index);
+        self.profile.detach(&[position]);
+        self.outbox_mut().queue.push_front(QueuedPrompt {
+            queued_at: Some(now()),
+            next_model: None,
+            id: uuid(),
+            revision: None,
+            prompt,
+        });
+        self.chat.paused = true;
+        self.notice("The agent changed settings on reconnect. Check the model and approval mode before resuming the queue.");
+        self.save_recovery(store, position).await
+    }
+
+    async fn save_recovery(&mut self, store: &Store, position: i64) -> Result<()> {
         store
             .run(Recover {
                 thread: json!(self.meta),

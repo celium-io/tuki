@@ -18,6 +18,7 @@ impl Thread {
         if self.live.is_some() {
             self.send(ClientMessage::BrowserAccess { enabled })?;
         }
+        self.idle_since = None;
         self.chat.fields["browserAccess"] = json!(enabled);
         Ok(())
     }
@@ -56,6 +57,7 @@ impl Thread {
             browser_access: self.chat.fields["browserAccess"] == true,
             token: None,
         };
+        let restored = self.resume_settings();
         let first = if self.meta.fields["setup"].is_object() {
             let mut s = self.meta.fields["setup"].clone();
             s["type"] = json!("startConfigured");
@@ -126,6 +128,7 @@ impl Thread {
                     return;
                 };
                 launch.project_instructions = rules;
+                launch.idle_settings = restored;
                 launch.checkpoints = checkpoints;
                 launch.processes = processes;
                 launch.context_guide = guide;

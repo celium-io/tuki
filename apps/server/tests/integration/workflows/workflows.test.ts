@@ -285,6 +285,15 @@ test("parallel receipts join by ID, then only explicit inputs and failure branch
   assert.notEqual(a.threadId, b.threadId);
   assert.notEqual(a.taskId, b.taskId);
   const report = (await connect(firstTask(waiting, 1).threadId)).views[0];
+  for (const [i, task] of [a, b].entries()) {
+    const thread = report.threads[task.threadId];
+    assert.ok(thread);
+    assert.equal(thread.workflowId, waiting.id);
+    assert.equal(thread.workflowName, waiting.definition.name);
+    assert.equal(thread.workflowStartedAt, latestRun(waiting).startedAt);
+    assert.equal(thread.workflowStep, "inspect");
+    assert.equal(thread.workflowAgent, i + 1);
+  }
   const reply = report.entries.changed.find(([, e]) => e.type === "agent")?.[1];
   assert.equal(reply?.type, "agent");
   assert.match(reply.text, /Received: summarize.*Received: first task.*Received: second task/s);

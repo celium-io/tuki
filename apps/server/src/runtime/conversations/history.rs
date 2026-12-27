@@ -31,6 +31,12 @@ impl Thread {
         }
     }
 
+    fn active_or_waiting(&self) -> bool {
+        self.schedule_active()
+            || self.needs_attention(false)
+            || self.meta.fields["resumeId"].is_string()
+    }
+
     fn finished_child(&self) -> bool {
         self.composer.is_none()
             && self.meta.fields["hasLocalTurn"] == true
@@ -42,8 +48,7 @@ impl Thread {
             && self.meta.fields["quotaPause"].is_null()
             && !self.meta.work.iter().any(|i| i.unfinished())
             && !self.has_active_task()
-            && !self.schedule_active()
-            && !self.needs_attention(false)
+            && !self.active_or_waiting()
     }
 
     pub(in crate::runtime) async fn set_flag(
@@ -94,7 +99,7 @@ impl Data {
                 continue;
             };
             if t.meta.fields["sideChat"] == true {
-                if t.schedule_active() || t.needs_attention(false) || jobs.contains(&t.meta.id) {
+                if t.active_or_waiting() || jobs.contains(&t.meta.id) {
                     busy_sides.insert(parent);
                 }
             } else if t.meta.workspace == *root

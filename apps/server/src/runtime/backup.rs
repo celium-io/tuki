@@ -132,6 +132,10 @@ enum Content {
         has_input: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         has_diff: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        declined_plan: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        child_plan: Option<bool>,
         id: String,
         owner: String,
         kind: String,
@@ -170,7 +174,7 @@ struct Settings {
     font_size: u8,
     send_key: String,
     provider: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     removed_projects: Vec<String>,
     project_titles: BTreeMap<String, String>,
     project_icons: BTreeMap<String, String>,
@@ -435,6 +439,18 @@ impl Backup {
             return Err("Incomplete workspace".into());
         }
         let mut settings: Settings = serde_json::from_value(self.preferences.take())?;
+        if !settings.removed_projects.is_empty() {
+            let mut removed: HashSet<_> = settings.removed_projects.iter().collect();
+            if removed.len() != settings.removed_projects.len() {
+                return Err("Duplicate removed project in backup.".into());
+            }
+            for folder in self.folders.iter().filter(|f| f.primary) {
+                removed.remove(&folder.root);
+            }
+            if !removed.is_empty() {
+                return Err("Unknown removed project in backup.".into());
+            }
+        }
         // Carry a restriction to another host, never an unattended sending permission.
         if matches!(
             settings.agent_messages,
@@ -579,6 +595,7 @@ impl Backup {
             if task.enabled
                 || task.next_run_at.is_some()
                 || !provider(&task.spec.provider)
+                || !schedules::valid_model(&task.spec)
                 || task.revision.is_empty()
                 || !self.projects.contains(&task.spec.root)
                 || task.spec.name.trim().is_empty()
@@ -630,6 +647,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
                 json!({"threadId":id,"position":3,"type":"activity","id":"plan:b",
                     "owner":"provider-only","title":"Plan","text":"Check paths","planEntries":[
                         {"content":"Check paths","status":"pending","priority":"high"}]}),
+                json!({"threadId":id,"position":4,"type":"work","id":"plan","owner":"provider-only",
+                    "kind":"tool","status":"failed","title":"Plan","text":"Details","declinedPlan":"# Read this","childPlan":true}),
             ],
             outbox: json!({
                 "suggestion":{"provider":"claude","layout":layout},
@@ -664,6 +683,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     assert_eq!(c.entries[1]["planEntries"][0]["content"], "Check routes");
     assert_eq!(c.entries[2]["text"], "Check paths");
     assert!(c.entries[2].get("planEntries").is_none());
+    assert_eq!(c.entries[3]["declinedPlan"], "# Read this");
+    assert_eq!(c.entries[3]["childPlan"], true);
     assert_eq!(c.outbox["queue"][0]["fileOffsets"], json!([1, 3]));
     for invalid in [
         json!([{"id":"gone","at":1}]),

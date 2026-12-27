@@ -193,11 +193,32 @@ impl Thread {
                     return;
                 }
             }
+            "planDeclined" => {
+                if let Some(i) = self.last_in_session(|e| {
+                    e["type"] == "work"
+                        && e["kind"] == "tool"
+                        && e["owner"] == m["owner"]
+                        && e["id"] == m["id"]
+                }) {
+                    self.entries[i].fields["declinedPlan"] = m["text"].take();
+                    self.entries[i].fields["childPlan"] = json!(m["child"] == true);
+                    self.dirty.push(i);
+                } else {
+                    // Some adapters send only the permission, without an initial tool update.
+                    self.add(
+                        json!({"type":"work","kind":"tool","owner":m["owner"],"id":m["id"],
+                        "title":"Plan","status":"declined","declinedPlan":m["text"],"childPlan":m["child"] == true,
+                        "text":"","attachments":[],"cancellable":false}),
+                    );
+                }
+                return;
+            }
             "work" => {
                 let key = json!([m["owner"], m["kind"], m["id"]]);
                 let live = array(&mut self.chat.fields["liveWork"]);
                 live.retain(|k| k != &key);
-                if !importing && m["cancellable"] == true {
+                // Tools and terminals can outlast the turn without a cancel grant.
+                if !importing && (m["cancellable"] == true || m["status"] == "in_progress") {
                     live.push(key);
                 }
                 index = self.last_in_session(|e| {
@@ -297,6 +318,53 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replayed_work_does_not_keep_a_thread_active() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"codex"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let work = json!({"type":"work","owner":"root","kind":"terminal","id":"build",
+            "status":"in_progress","cancellable":false,"text":"","attachments":[]});
+        t.content(work.clone(), true);
+        assert!(!t.background_work());
+        t.content(work, false);
+        assert!(t.background_work());
+        t.disconnect();
+        assert!(!t.background_work());
+    }
+
+    #[test]
+    fn only_the_matching_tool_keeps_the_declined_plan_across_updates() {
+        let mut thread = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"claude"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let failure = |owner: &str| {
+            json!({"type":"work","owner":owner,"kind":"tool","id":"plan",
+            "title":"Approve Plan","status":"failed","text":"Details","attachments":[],"cancellable":false})
+        };
+        thread.content(failure("child"), false);
+        thread.content(
+            json!({"type":"planDeclined","owner":"main","child":false,"id":"plan","text":"# Review"}),
+            false,
+        );
+        thread.content(failure("main"), false);
+        assert_eq!(thread.entries.len(), 2);
+        assert!(thread.entries[0].fields.get("declinedPlan").is_none());
+        assert_eq!(thread.entries[0].fields["status"], "failed");
+        assert_eq!(thread.entries[1].fields["declinedPlan"], "# Review");
+        assert_eq!(thread.entries[1].fields["text"], "Details");
+        thread.content(json!({"type":"planDeclined","owner":"child","id":"plan","child":true,"text":"# Child plan"}),false);
+        assert_eq!(thread.entries[0].fields["childPlan"], true);
+        assert!(thread.entries[0].plan_version().is_none());
+        assert!(thread.entries[1].plan_version().is_some());
+    }
 
     #[test]
     fn checklist_replacement_keeps_only_current_steps_for_review() {

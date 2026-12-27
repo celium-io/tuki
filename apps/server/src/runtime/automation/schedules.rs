@@ -73,18 +73,33 @@ impl Thread {
         self.busy()
             || !self.chat.permissions.is_empty()
             || chat["workState"]["state"] == "requires_action"
-            // Cancellation grants are only a subset of ongoing work. A scheduled
-            // session starts fresh, so these entries cannot be replayed history.
-            || (self.release_after_run && self.entries.iter().any(|entry| {
-                let item = &entry.fields;
-                match item["type"].as_str() {
-                    Some("subagent") => matches!(item["state"].as_str(), None | Some("Running" | "Needs attention")),
-                    Some("work") => matches!(item["status"].as_str(), Some("pending" | "in_progress" | "running")),
-                    _ => false,
-                }
-            }))
+            || (self.release_after_run && self.unfinished_entries())
             || self.background_work()
     }
+
+    // Cancellation grants are only a subset of ongoing work.
+    pub(in crate::runtime) fn unfinished_entries(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            let item = &entry.fields;
+            match item["type"].as_str() {
+                Some("subagent") => matches!(
+                    item["state"].as_str(),
+                    None | Some("Running" | "Needs attention")
+                ),
+                Some("work") => matches!(
+                    item["status"].as_str(),
+                    Some("pending" | "in_progress" | "running")
+                ),
+                _ => false,
+            }
+        })
+    }
+}
+
+pub(in crate::runtime) fn valid_model(spec: &ScheduleSpec) -> bool {
+    spec.model.as_ref().is_none_or(|id| {
+        !id.trim().is_empty() && id.chars().count() <= 128 && !id.chars().any(char::is_control)
+    })
 }
 
 impl Data {
@@ -106,6 +121,9 @@ impl Data {
             || spec.prompt.len() > 32_000
         {
             return Err("Enter a task name up to 120 characters and a prompt up to 32 KB.".into());
+        }
+        if !valid_model(spec) {
+            return Err("Choose a valid model.".into());
         }
         agent_tools::validate_provider(self, &spec.provider)
     }
@@ -143,7 +161,7 @@ impl Hub {
         let mut task = match change {
             Change::Create(spec) => {
                 data.validate_schedule(&spec, scope)?;
-                if data.schedules.len() >= 200 {
+                if data.saved_schedules().count() >= 200 {
                     return Err("Remove an old schedule before adding another.".into());
                 }
                 ScheduledTask {
@@ -160,6 +178,7 @@ impl Hub {
                 let mut task = data.current_task(&id, &revision, scope)?;
                 if session.is_some() {
                     spec.provider.clone_from(&task.spec.provider);
+                    spec.model.clone_from(&task.spec.model);
                 }
                 data.validate_schedule(&spec, scope)?;
                 if task.spec.root != spec.root {
@@ -208,14 +227,18 @@ impl Hub {
                         "scheduleId": task.id, "scheduleStatus": "running", "scheduleStartedAt": now
                     }),
                 )?;
+                let run_id = thread.id();
                 thread
                     .outbox_mut()
                     .queue
                     .push_back(crate::runtime::conversations::QueuedPrompt {
                         queued_at: Some(crate::runtime::now()),
-                        next_model: None,
+                        next_model: spec.model.as_ref().map(|id| tuki_protocol::NextModel {
+                            model: id.clone(),
+                            effort: None,
+                        }),
                         revision: None,
-                        id: uuid(),
+                        id: run_id,
                         prompt: Prompt {
                             text: spec.prompt.clone(),
                             images: vec![],

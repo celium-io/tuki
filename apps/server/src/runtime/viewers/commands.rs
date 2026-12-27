@@ -783,6 +783,19 @@ impl Hub {
                     .await?;
                 return workspace::repository(self, &root, action, target.as_ref()).await;
             }
+            Cmd::ReviewIdleAgents => {
+                v.require_owner()?;
+                let (review, reply) = self.data.lock().await.review_idle_agents();
+                v.idle_review = Some(review);
+                return Ok(serde_json::to_value(reply)?);
+            }
+            Cmd::DisconnectIdleAgents { revision } => {
+                v.require_owner()?;
+                self.data
+                    .lock()
+                    .await
+                    .disconnect_idle_agents(v.idle_review.take(), &revision)?;
+            }
             Cmd::Imported { source } => {
                 v.require_owner()?;
                 return store.run(Imported { source }).await;

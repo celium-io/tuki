@@ -203,7 +203,7 @@ impl Hub {
         }
         let mut data = self.data.lock().await;
         validate(&data, &root, &definition)?;
-        if data.workflows.len() >= 64 {
+        if data.saved_workflows().count() >= 64 {
             return Err("Remove an old workflow before adding another.".into());
         }
         let flow = Workflow {

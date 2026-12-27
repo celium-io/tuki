@@ -660,7 +660,11 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
                 <button
                   key={type}
                   type="button"
-                  disabled={steps.length >= 16 || invalidId !== undefined}
+                  disabled={
+                    steps.length >= 16 ||
+                    invalidId !== undefined ||
+                    (type === "agents" && !installed.some((a) => a.enabled))
+                  }
                   onClick={() => {
                     change({ steps: [...steps, newStep(type, steps, defaultProvider)] });
                     setOpen(steps.length);

@@ -106,6 +106,7 @@ async function conversation(t: TestContext, viewer?: RpcClient, provider = "clau
   const chat = () => requiredChat(client, shared.threadId);
   return {
     ...shared,
+    client,
     chat,
     suggestions: () => chat().suggestions?.map((s) => s.text),
     submit: (text: string) => shared.act({ type: "submit", text }),
@@ -605,6 +606,136 @@ async function claude(t: TestContext) {
     suggested: (texts?: string[]) =>
       t.waitFor(() => assert.deepEqual(chat.suggestions(), texts), wait),
   };
+}
+
+for (const scenario of [
+  "normal",
+  "stuck",
+  "no-options",
+  "changed",
+  "refused",
+  "model-only",
+  "reset-effort",
+]) {
+  test(
+    "idle agent release checks the session before sending, on reconnect: " + scenario,
+    async (t) => {
+      const chat = await claude(t);
+      const modelOnly = scenario === "model-only" || scenario === "reset-effort";
+      if (modelOnly) writeFileSync(chat.own + ".model-only", "");
+      const review = () => request({ type: "reviewIdleAgents" });
+      const local = await connect(chat.threadId, true);
+      await assert.rejects(local.request({ type: "reviewIdleAgents" }), /profile owner/);
+      local.close();
+      await chat.act({ type: "setBrowserAccess", enabled: true });
+      await chat.finish("first");
+      await chat.set("model", "small");
+      if (!modelOnly) await chat.set("mode", "plan");
+      if (scenario === "reset-effort") await chat.set("effort", "low");
+      assert.deepEqual((await review()).threads, []);
+      const { root } = await chat.client.request({ type: "projects" });
+      const other = await chat.client.request({
+        type: "newThread",
+        root,
+        provider: "claude",
+        parentId: null,
+        draft: "",
+      });
+      await t.waitFor(() => assert.equal(chat.client.views.at(-1)?.selected, other), wait);
+      const pending = await review();
+      assert.deepEqual(
+        pending.threads.map((t) => t.id),
+        [chat.threadId],
+      );
+      assert.ok(pending.threads[0]?.granted);
+      const reopened = await connect(chat.threadId);
+      t.after(() => reopened.close());
+      await assert.rejects(
+        request({ type: "disconnectIdleAgents", revision: pending.revision }),
+        /changed/,
+      );
+      reopened.close();
+      await t.waitFor(async () => assert.equal((await review()).threads.length, 1), wait);
+      const current = await review();
+      await request({ type: "disconnectIdleAgents", revision: current.revision });
+      await assert.rejects(
+        request({ type: "disconnectIdleAgents", revision: current.revision }),
+        /changed/,
+      );
+      const next = await connect(chat.threadId);
+      t.after(() => next.close());
+      assert.equal(requiredChat(next, chat.threadId).browserAccess, false);
+      const heldOnResume = scenario !== "normal" && scenario !== "model-only";
+      if (heldOnResume && !modelOnly) writeFileSync(chat.own + "." + scenario, "");
+      // The adapter logs a prompt before replying. Disconnecting a busy thread
+      // would leave the agent in use when the next test replaces it.
+      const start = next.views.length;
+      const waitForSecond = () =>
+        t.waitFor(() => {
+          assert.equal(chat.prompted().length, 2);
+          assert.ok(
+            next.views
+              .slice(start)
+              .some(
+                (v) =>
+                  v.selected === chat.threadId &&
+                  v.entries?.changed.some(
+                    ([, e]) => e.type === "agent" && e.text === "Received: second",
+                  ),
+              ),
+          );
+          assert.equal(requiredChat(next, chat.threadId).status, "ready");
+        }, wait);
+      await thread(next, chat.threadId).act({ type: "submit", text: "second" });
+      await t.waitFor(() => assert.ok(chat.rows().some((r) => r.event === "resume")), wait);
+      if (heldOnResume) {
+        await t.waitFor(() => {
+          const stopped = requiredChat(next, chat.threadId).status === "idle";
+          assert.ok(stopped || chat.prompted().length > 1);
+        }, wait);
+        assert.equal(chat.prompted().length, 1, "never send under unconfirmed settings");
+        assert.equal(requiredChat(next, chat.threadId).status, "idle");
+        const held = await connect(chat.threadId);
+        assert.equal(held.views[0].outbox.queue[0]?.text, "second");
+        assert.equal(held.views[0].chat.paused, true);
+        held.close();
+        if (scenario === "changed") {
+          rmSync(chat.own + ".changed");
+          await thread(next, chat.threadId).act({ type: "resumeQueue" });
+          await waitForSecond();
+          assert.deepEqual(chat.prompted()[1]?.settings, {
+            model: "small",
+            effort: "medium",
+            mode: "plan",
+          });
+          assert.equal(chat.prompted()[1]?.text, "second");
+        }
+        if (scenario === "no-options") {
+          const params = chat.rows().find((r) => r.event === "resume")?.params;
+          assert.ok(params && !("configOptions" in params));
+        }
+      } else {
+        await waitForSecond();
+        const rows = chat.rows();
+        const resumed = rows.slice(rows.findIndex((r) => r.event === "resume"));
+        assert.deepEqual(
+          resumed.map((r) => r.event),
+          ["resume", "set", "prompt"],
+        );
+        assert.deepEqual(resumed[1]?.params, {
+          sessionId: "own",
+          configId: modelOnly ? "model" : "mode",
+          type: "id",
+          value: modelOnly ? "small" : "plan",
+        });
+        assert.deepEqual(chat.prompted()[1]?.settings, {
+          model: "small",
+          effort: "medium",
+          mode: modelOnly ? "default" : "plan",
+        });
+      }
+    },
+  );
 }
 
 test("a connected Claude stops and starts predicting without losing the thread's access", async (t) => {
