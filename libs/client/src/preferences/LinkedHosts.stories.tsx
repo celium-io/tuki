@@ -47,6 +47,23 @@ const meta = preview.meta({
   ],
 });
 
+export const AlreadyRevoked = meta.story({
+  args: {
+    manage: async (action) =>
+      action.action === "revoke"
+        ? { origin, links: [], grants: [], revoked: false }
+        : { origin, links: [], grants: [grant] },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Revoke" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Confirm revoke" }));
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "The other computer no longer had access.",
+    );
+    await expect(canvas.queryByText(grant.name)).toBeNull();
+  },
+});
+
 export const Share = meta.story({
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText(/full folder paths/)).toBeVisible();

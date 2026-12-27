@@ -113,6 +113,7 @@ export function Phones({ manage }: { manage: Manage }) {
               </div>
             </div>
           )}
+          {info.revoked === false && <p role="status">This device no longer had access.</p>}
           {info.devices.length === 0 && <p>No paired devices.</p>}
           {info.devices.map(({ name, id }) => (
             <div className="prefs-field" key={id}>

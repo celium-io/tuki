@@ -165,6 +165,16 @@ fn ask(prompt: &str) -> Result<String> {
     Ok(answer.trim().to_owned())
 }
 
+fn check_revocation(reply: &Value, group: &str) -> Result<()> {
+    match reply["revoked"].as_bool() {
+        Some(true) => Ok(()),
+        Some(false) => bail!(
+            "Nothing revoked. Check the full ID with tuki {group} list. Access may already have ended."
+        ),
+        None => bail!("Cannot confirm revocation. Check tuki {group} list and the server version."),
+    }
+}
+
 fn display(value: &Value, machine: bool) {
     if machine {
         println!("{value}");
@@ -305,14 +315,20 @@ async fn run(cli: Cli) -> Result<()> {
                         ),
                         _ => None,
                     };
+                    let revoke = matches!(action, HostAction::Revoke { .. });
                     let mut reply = server.request(Cmd::Hosts { action }).await?;
+                    if revoke {
+                        check_revocation(&reply, "hosts")?;
+                    }
                     if let Some(access) = access {
                         reply["access"] = json!(access);
                     }
                     reply
                 }
                 Command::Devices(Device::Revoke { id }) => {
-                    server.devices(PhoneAction::Revoke { id }).await?
+                    let reply = server.devices(PhoneAction::Revoke { id }).await?;
+                    check_revocation(&reply, "devices")?;
+                    reply
                 }
                 Command::Pair {
                     workspace,

@@ -116,6 +116,8 @@ const welcome = [
 ];
 
 const required = new Map<string, string[]>([
+  ["preferences-phones--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
+  ["preferences-linked-hosts--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
   ["chat-plan-review--added", ["click", "toHaveBeenCalledExactlyOnceWith", "toBeNull", "toBeNull"]],
   [
     "chat-plan-review--changed-plan",
@@ -1362,6 +1364,10 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--project-file-switch":
       await expect(button("Edit file")).toHaveCount(0);
       return expect(alert).toContainText("File no longer exists.");
+    case "preferences-phones--already-revoked":
+    case "preferences-linked-hosts--already-revoked":
+      await expect(button("Revoke")).toHaveCount(0);
+      return expect(page.getByRole("status")).toContainText("no longer had access");
     case "preferences-phones--revoke-offline":
       await expect(button("Pair a phone")).toHaveCount(0);
       return expect(button("Revoke")).toBeEnabled();

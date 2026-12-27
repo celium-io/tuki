@@ -294,7 +294,7 @@ export type HostResources = { host: ResourceReading, totalMemory: number, gpu: n
  * A name comes from the owner or a private address. Sharing requires that
  * address. If unlinking reports an unreachable host, its grant remains there.
  */
-export type HostSettings = { name?: string, origin?: string, links: Array<HostLink>, grants: Array<HostGrant>, invitation?: string, unreachable?: boolean, };
+export type HostSettings = { name?: string, origin?: string, links: Array<HostLink>, grants: Array<HostGrant>, invitation?: string, unreachable?: boolean, revoked?: boolean, };
 
 export type HostStatus = "connecting" | "connected" | "offline" | "ended" | "replaced" | "update";
 
