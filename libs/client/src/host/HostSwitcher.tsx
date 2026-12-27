@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { chatActions } from "../chat/store";
+import { isWaiting, type WorkflowGate } from "../model/attention";
 import { alertMode } from "../transport/notifications";
 import { linkedAlert } from "../model/linkedHosts";
 import { useStore } from "zustand";
@@ -250,9 +251,18 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    if (!shown.id) return;
-    function follow(id: string) {
+    function follow(id: string | WorkflowGate) {
       const state = home.chats.getState();
+      if (typeof id !== "string") {
+        if (state.disconnected || !isWaiting(state.workflows, id)) return;
+        turn.current++;
+        setPending(undefined);
+        setError("");
+        home.chats.setState({ openWorkflow: id });
+        setActive(home);
+        return;
+      }
+      if (!shown.id) return;
       const target = state.threads[id];
       if (
         target &&
