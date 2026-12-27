@@ -154,7 +154,8 @@ test("two viewers removing the last project leave one replacement folder", async
 
 test("project removal waits for background work after the foreground reply", async (t) => {
   await isolatedProfile(t);
-  using dir = mkdtempDisposableSync(join(tmpdir(), "tuki-background-"));
+  const dir = mkdtempDisposableSync(join(tmpdir(), "tuki-background-"));
+  t.after(() => dir.remove());
   const log = join(dir.path, "trace");
   const provider = "registry-claude-acp";
   await request({
@@ -192,6 +193,7 @@ test("project removal waits for background work after the foreground reply", asy
   await finish("Finish", 0);
   await observer.request(remove);
   assert.ok(!(await snapshot()).projects.includes(dir.path));
+  await t.waitFor(() => assert.ok(readFileSync(log, "utf8").endsWith('{"event":"close"}\n')));
 });
 
 test("only opening the primary folder by alias restores a removed project", async (t) => {

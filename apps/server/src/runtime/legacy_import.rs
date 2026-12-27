@@ -17,6 +17,7 @@ impl Hub {
             map.remove("pinnedPhrases");
             map.remove("labHome");
             map.remove("homeLayout");
+            map.remove("agentMessages");
         }
         let mut d = self.data.lock().await;
         if store.run(Preferences).await?.is_null() {
@@ -26,7 +27,7 @@ impl Hub {
                     value: value.clone(),
                 })
                 .await?;
-            d.preferences = preferences::loaded(&value);
+            d.apply_preferences(preferences::loaded(&value));
         }
         Ok(())
     }
