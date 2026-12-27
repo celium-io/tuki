@@ -1335,7 +1335,7 @@ exerciseClientMutation({
 });
 exerciseClientMutation({
   file: "runtime/conversations/history.rs",
-  from: "self.descendants(id, false, active, false)",
+  from: "self.descendants(id, false, active, false, &jobs)",
   to: "Vec::<String>::new()",
   suite: "delegation",
   spec: threadActions,

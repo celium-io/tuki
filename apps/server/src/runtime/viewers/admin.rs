@@ -97,19 +97,23 @@ impl Hub {
         if project.starts_with(&profile) || profile.starts_with(&project) {
             return Err("Keep the project and Tuki profile in separate folders.".into());
         }
-        let mut data = self.data.lock().await;
-        if data.folder(&root).is_none() {
+        let (mut data, root) = self.resolve_external_root(root, project).await?;
+        if data.folder(&root).is_some() {
+            data.check_project(&root)?;
+            return Ok(Value::Null);
+        }
+        if data.removed.contains_key(&root) {
+            data.reopen_project(&self.store, &root).await?;
+        } else {
             data.open_folder(
                 &self.store,
                 crate::project::external_folder(root.clone()),
                 provider,
             )
             .await?;
-            self.refresh_worktree_branches(&data, Some(&root));
-            self.notify();
-        } else {
-            data.check_project(&root)?;
         }
+        self.refresh_worktree_branches(&data, Some(&root));
+        self.notify();
         Ok(Value::Null)
     }
 }

@@ -1546,6 +1546,19 @@ test("lost trust and run requests are never replayed after reconnect", async (t)
   ws.open();
   ws.receive({ view });
   await start;
+  const jobs = [
+    {
+      id: "first",
+      label: "Check",
+      resource: "heavy",
+      running: false,
+      threadId: "id",
+      workflowId: null,
+    },
+  ];
+  ws.receive({ view: { selected: "id", jobs } });
+  ws.receive({ view: { selected: "id" } });
+  assert.deepEqual(useChats.getState().jobs, jobs);
   const project = { type: "projectActions", threadId: "id", root: "folder" } as const;
   const operations: ProjectActionCommand[] = [
     { type: "trust", id: "dev", revision: "one", trusted: true },
@@ -1565,6 +1578,7 @@ test("lost trust and run requests are never replayed after reconnect", async (t)
   again.receive({ view });
   await tick();
   assert.equal(again.sent.length, 1);
+  assert.deepEqual(useChats.getState().jobs, []);
 });
 
 test("a visible linked composer does not suppress home attention alerts", async (t) => {

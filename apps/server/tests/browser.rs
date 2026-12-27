@@ -52,6 +52,7 @@ async fn start() -> Fixture {
     let browser = Browser::new(BrowserHost::Headless);
     let (shutdown_tx, shutdown) = watch::channel(false);
     let state = AppState {
+        jobs: Default::default(),
         storage: None,
         client: None,
         token: Some(TOKEN.into()),

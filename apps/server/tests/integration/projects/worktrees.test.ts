@@ -644,14 +644,16 @@ test("opening a checkout cannot take ownership from a removed project", async (t
   });
   const target = checkoutFor(await viewer.request({ type: "worktrees", ...source }), "saved");
   await assert.rejects(viewer.request({ type: "openWorktree", ...source, target }));
+  git("-C", path, "branch", "-m", "renamed");
   await restartAfter(0);
   const other = await connect(source.threadId, true);
-  await request({ type: "addRoot", root: alias });
+  // A folder picker can return the physical path instead of the saved alias.
+  await request({ type: "addRoot", root: path });
   await t.waitFor(() =>
     assert.equal(
       other.views.findLast((v) => v.threads?.[previous.threadId])?.threads?.[previous.threadId]
         ?.worktreeBranch,
-      "saved",
+      "renamed",
     ),
   );
   const restored = (await connect(previous.threadId)).views[0];
