@@ -1,5 +1,7 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
+import { spawn } from "node:child_process";
+import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -128,3 +130,37 @@ for (const automatic of [true, false]) {
     },
   );
 }
+
+test("a second launch signals the matching profile without opening another window", async ({
+  desktop: { app, root, workspace },
+}) => {
+  const profile = join(root, ".profile");
+  expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(profile);
+  const signal = join(root, "second");
+  await app.evaluate(({ app }, path) => {
+    app.once("second-instance", () =>
+      process.getBuiltinModule("fs").writeFileSync(path, "received"),
+    );
+  }, signal);
+  const opts = desktopOptions({
+    ...process.env,
+    TUKI_WORKSPACE: workspace,
+    TUKI_DATA_DIR: profile,
+    TUKI_BACKGROUND_WINDOW: "1",
+  });
+  delete opts.env.ELECTRON_RUN_AS_NODE;
+  delete opts.env.ELECTRON_RENDERER_URL;
+  const second = spawn(opts.executablePath, opts.args, {
+    cwd: opts.cwd,
+    env: opts.env,
+    windowsHide: true,
+    stdio: "ignore",
+  });
+  try {
+    await expect.poll(() => existsSync(signal)).toBe(true);
+    await expect.poll(() => second.exitCode).toBe(0);
+    expect(app.windows()).toHaveLength(1);
+  } finally {
+    if (second.exitCode === null) second.kill();
+  }
+});

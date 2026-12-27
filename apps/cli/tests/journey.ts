@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync } from "node:fs";
+import {
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -257,6 +264,20 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   let lost = "";
   let oldCookie = "";
   await start(args, async () => {
+    const descriptor = join(profile, "web.json");
+    const active = readFileSync(descriptor, "utf8");
+    for (const patch of [{ phoneUnavailable: true }, { pid: 0 }]) {
+      writeFileSync(descriptor, JSON.stringify({ ...JSON.parse(active), ...patch }));
+      try {
+        const status = run("status");
+        assert.equal(status.origin, null);
+        assert.match(status.warning, /offline/);
+        assert.notEqual(invoke("pair").status, 0);
+      } finally {
+        writeFileSync(descriptor, active);
+      }
+    }
+    assert.equal(run("status").origin, origin);
     const remote = "http://127.0.0.1:" + port;
     assert.match(invoke("hosts", "list").stderr, /Linked hosts are not available/);
     assert.equal((await fetch(remote + "/admin", { method: "POST" })).status, 404);

@@ -752,6 +752,7 @@ async fn drive(
     {
         return Err(Error::invalid_params());
     }
+    super::require_workspace(&launch.cwd).await?;
     let cwd = v::AbsolutePath::new(launch.cwd);
     // Only an agent that was offered suggestions can turn them on again. It must
     // also take the thread's settings with the request that reopens the session.

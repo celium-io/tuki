@@ -10,6 +10,7 @@ impl Hub {
         provider: String,
         handoff_position: Option<i64>,
     ) -> Result<()> {
+        self.require_thread_folder(&parent_id).await?;
         let mut d = self.data.lock().await;
         v.check_connected()?;
         if v.selected != parent_id {

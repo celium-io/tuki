@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tuki_protocol::{ProfileTurn, ProjectFolder, ScheduledTask};
 
+// Only ancestry and usage ownership need to survive across conversation records.
+pub(crate) type Family = std::collections::HashMap<String, (Option<String>, String, bool)>;
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Backup {
     pub created: u64,

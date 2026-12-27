@@ -15,9 +15,29 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   });
   const old = await popup;
   await expect(old.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+  const message = old.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("A separate thread");
+  await message.press("Enter");
+  await expect(old.getByText("Received: A separate thread", { exact: true })).toBeVisible();
+  await old
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await old
+    .locator(".thread-name")
+    .filter({ hasText: "A separate thread" })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await old.getByRole("textbox", { name: "Side message" }).fill("Other notes");
+  await message.fill("Keep these notes");
   await workspace.close();
   await workspace.open(peer);
   await expect(old.getByRole("alert")).toContainText("fresh link");
+  await expect(message).toHaveValue("Keep these notes");
+  await expect(message).not.toBeEditable();
+  const side = old.getByRole("textbox", { name: "A separate thread" });
+  await expect(side).toHaveValue("Other notes");
+  await expect(side).not.toBeEditable();
+  await expect(old.getByRole("button", { name: "Send", exact: true })).not.toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await old.close();
 });

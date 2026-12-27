@@ -51,6 +51,24 @@ impl Hub {
     ) -> Result<()> {
         use ThreadAction::*;
         let store = &self.store;
+        if matches!(
+            action,
+            Connect
+                | Submit { .. }
+                | SendIndependent { .. }
+                | SendAttachments { .. }
+                | Steer { .. }
+                | Handoff { .. }
+                | ForkThread { .. }
+                | ImportSession { .. }
+                | ResumeQueue
+                | ResumeQuota { .. }
+                | ResumeInterrupted { .. }
+                | RetryPrompt { .. }
+                | ContinueTask { .. }
+        ) {
+            self.require_thread_folder(&id).await?;
+        }
         let mut d = self.data.lock().await;
         v.check_connected()?;
         if let ChangeProvider { provider } = &action {
@@ -231,6 +249,11 @@ impl Hub {
                 if d.is_worktree(&root) {
                     let hub = Arc::clone(self);
                     tokio::spawn(async move { hub.refresh_branch(&root).await });
+                } else {
+                    let hub = Arc::clone(self);
+                    tokio::spawn(async move {
+                        let _ = hub.require_folder(&root).await;
+                    });
                 }
                 return Ok(());
             }
@@ -340,6 +363,9 @@ impl Hub {
                 // back to the suggestion's original text.
                 t.edit_draft(draft, draft_files)?;
                 v.previous.invalidate_draft(&id);
+                return t.save(store).await.map_err(|_| {
+                    "Could not save your draft. Keep this window open and edit the draft to try again.".into()
+                });
             }
             Pin { pinned } => return t.set_flag(store, "pinned", pinned).await,
             SetOrganization { state, revision } => {

@@ -99,15 +99,19 @@ test("repeated stop waits for one graceful exit and cancels the fallback", async
   assert.equal(child.kill.mock.callCount(), 0);
 });
 
-test("a timed-out launch waits for its unresponsive child to exit", async (t) => {
+test("after 30 seconds without progress the launcher waits for its stalled child to exit", async (t) => {
   const { child, started } = launch(t);
   let settled = false;
-  const failure = assert.rejects(started, /Timed out waiting/).then(() => {
+  const failure = assert.rejects(started, /stopped making progress.*Check the drive/).then(() => {
     settled = true;
   });
-  t.mock.timers.tick(10_000);
+  t.mock.timers.tick(29_999);
+  assert.equal(child.stdin.end.mock.callCount(), 0);
+  t.mock.timers.tick(1);
   assert.equal(child.stdin.end.mock.callCount(), 1);
-  t.mock.timers.tick(8_000);
+  t.mock.timers.tick(7_999);
+  assert.equal(child.kill.mock.callCount(), 0);
+  t.mock.timers.tick(1);
   assert.equal(child.kill.mock.callCount(), 1);
   await tick();
   assert.equal(settled, false);

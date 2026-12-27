@@ -3,7 +3,13 @@ import { lstat, mkdir, realpath, rmdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { app, dialog } from "electron";
 import { executable } from "./registry";
-import { existingServer, launchServer, packagedRuntime, sourceRuntime } from "./launcher";
+import {
+  existingServer,
+  launchServer,
+  packagedRuntime,
+  sourceRuntime,
+  ProfileError,
+} from "./launcher";
 import { PROFILE_VENDOR, PROFILE_NAME } from "@tuki/protocol/constants";
 
 export const runtime = app.isPackaged
@@ -15,7 +21,14 @@ export function configureProfile() {
   const override = app.commandLine.getSwitchValue("user-data-dir") || process.env.TUKI_DATA_DIR;
   if (!app.isPackaged && !override) return app.getPath("userData");
   const userData = resolve(override || join(app.getPath("appData"), PROFILE_VENDOR, PROFILE_NAME));
-  mkdirSync(userData, { recursive: true });
+  try {
+    mkdirSync(userData, { recursive: true });
+  } catch {
+    throw new ProfileError(
+      userData,
+      "Tuki cannot open this folder. Check the path and folder permissions, then try again.",
+    );
+  }
   app.setPath("userData", userData);
   app.setPath("sessionData", userData);
   return userData;
@@ -54,17 +67,37 @@ function rendererUrl() {
 }
 export const devUrl = rendererUrl();
 
-export async function startServer(dataDir: string, reason: "launch" | "restart" = "launch") {
+export async function startServer(
+  dataDir: string,
+  reason: "launch" | "restart" = "launch",
+  onWarning?: (message?: string) => void,
+  onProgress?: (completed: number, total: number) => void,
+) {
   const version = app.isPackaged ? app.getVersion() : undefined;
   const existing = await existingServer(dataDir, version);
   if (existing)
     return {
       ...existing,
       stop: undefined,
-      exited: new Promise<void>(() => {}),
+      warning: () => undefined,
+      exited: new Promise<void>((done) => {
+        const check = setInterval(() => {
+          try {
+            process.kill(existing.pid, 0);
+          } catch {
+            clearInterval(check);
+            done();
+          }
+        }, 1000);
+        check.unref();
+      }),
       native: false,
       // A standalone server can restart on a new port while the window stays open.
-      endpoint: async () => ((await existingServer(dataDir, version)) ?? existing).endpoint(),
+      endpoint: async () => {
+        const live = await existingServer(dataDir, version);
+        if (!live) throw new Error("The attached server stopped.");
+        return live.endpoint();
+      },
     };
   // A console Node executable lets Codex inherit the SDK's hidden Windows console.
   const config =
@@ -78,7 +111,12 @@ export async function startServer(dataDir: string, reason: "launch" | "restart" 
       dataDir,
       devUrl && new URL(devUrl).origin,
       native ? "desktop" : "headless",
-      { workspace, userDataDir: app.commandLine.getSwitchValue("user-data-dir") },
+      {
+        workspace,
+        onWarning,
+        onProgress,
+        userDataDir: app.commandLine.getSwitchValue("user-data-dir"),
+      },
     );
   // After a crash the window reconnects with its current selection. Reapplying
   // the initial override would redirect it back to the launch folder.

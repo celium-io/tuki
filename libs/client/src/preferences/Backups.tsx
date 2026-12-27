@@ -56,8 +56,8 @@ export function Backups({ api }: { api?: Platform["backups"] }) {
         <>
           <p>
             Backups are unencrypted and may contain sensitive text and files. Wait for edits on
-            other windows to sync. Choose a new filename on a local drive with hard link support.
-            Maximum size is 256 MiB.
+            other windows to sync. Choose a local drive. If you replace a backup, Tuki checks the
+            new copy first.
           </p>
           <div className="prefs-reset">
             <button

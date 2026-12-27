@@ -17,10 +17,7 @@ pub enum Startup {
 }
 
 pub(super) async fn available(workspace: &str) -> bool {
-    std::path::Path::new(workspace).is_absolute()
-        && tokio::fs::metadata(workspace)
-            .await
-            .is_ok_and(|m| m.is_dir())
+    crate::project::available(workspace.as_ref()).await
 }
 
 pub async fn startup_project(
@@ -76,12 +73,10 @@ pub async fn routes(
     token: String,
     startup: Option<Startup>,
     phone_endpoint: Option<PhoneEndpoint>,
+    progress: impl Fn(usize, usize),
 ) -> Result<ClientRoutes> {
     let root = app.workspace.to_string_lossy().into_owned();
     let explicit_workspace = crate::paths::get().workspace.is_some();
-    if startup.is_some() && explicit_workspace {
-        store.run(AddProject { root: root.clone() }).await?;
-    }
     let mut data = Data {
         jobs: app.jobs.clone(),
         resource_revision: crate::runtime::uuid(),
@@ -103,11 +98,12 @@ pub async fn routes(
         .into_iter()
         .map(|task| (task.id.clone(), task))
         .collect(),
-        projects: serde_json::from_value(store.run(Projects).await?)?,
-        folders: serde_json::from_value(store.run(ProjectFolders).await?)?,
+        projects: Default::default(),
+        folders: Default::default(),
         threads: HashMap::new(),
         removed: HashMap::new(),
         worktree_branches: HashMap::new(),
+        unavailable_folders: Default::default(),
         preferences: store.run(Preferences).await?,
         configured: [
             app.claude.as_ref().map(|_| "claude"),
@@ -151,6 +147,27 @@ pub async fn routes(
     // Remember which automations were live before recovery pauses interrupted runs.
     let threads = store.run(Threads).await?;
     let threads = threads.as_array().ok_or("Invalid threads")?;
+    // Read every conversation before recovering any of them. A bad later row
+    // must not consume an earlier turn's interrupted state or a workflow.
+    if startup.is_some() {
+        for (index, meta) in threads.iter().enumerate() {
+            let id = string(&meta["id"])?;
+            let thread = Thread::new(
+                meta.clone(),
+                serde_json::from_value(store.run(Entries { id: id.clone() }).await?)?,
+                store.run(Outbox { id: id.clone() }).await?,
+            )?;
+            if data.threads.insert(id, thread).is_some() {
+                return Err("Duplicate conversation".into());
+            }
+            progress(index + 1, threads.len());
+        }
+    }
+    if startup.is_some() && explicit_workspace {
+        store.run(AddProject { root: root.clone() }).await?;
+    }
+    data.projects = serde_json::from_value(store.run(Projects).await?)?;
+    data.folders = serde_json::from_value(store.run(ProjectFolders).await?)?;
     data.load_preferences(&store, threads).await?;
     // Setup shares profile ownership and registration rules, without consuming
     // interrupted turns or creating an initial conversation before agent selection.
@@ -240,29 +257,22 @@ async fn restore(
 ) -> Result<Vec<(String, Value)>> {
     data.recover_workflows(store).await?;
     let mut interrupted = Vec::new();
+    let auto_resume = data.preferences["autoResume"] == true;
     for meta in threads {
         let id = string(&meta["id"])?;
-        let mut t = Thread::new(
-            meta.clone(),
-            serde_json::from_value(store.run(Entries { id: id.clone() }).await?)?,
-            store.run(Outbox { id: id.clone() }).await?,
-        )?;
+        let t = data.thread(&id)?;
         if t.meta.fields["running"] == true || t.meta.fields["scheduleStatus"] == "running" {
             if t.meta.fields["scheduleStatus"] == "running" {
                 t.meta.fields["scheduleStatus"] = json!("interrupted");
             }
             // Choosing a replacement project must not resume work in a missing folder.
-            if t.mark_interrupted()
-                && data.preferences["autoResume"] == true
-                && available(&t.meta.workspace).await
-            {
+            if t.mark_interrupted() && auto_resume && available(&t.meta.workspace).await {
                 interrupted.push((id.clone(), t.meta.fields["resumeId"].clone()));
             }
         }
         if t.has_unsaved_entries() {
             t.save(store).await?;
         }
-        data.threads.insert(id, t);
     }
     data.load_removed_projects();
     if matches!(startup, Startup::OpenProject) {

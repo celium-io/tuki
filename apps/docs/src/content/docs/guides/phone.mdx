@@ -33,6 +33,8 @@ Finish active work, quit Tuki and stop any separate Tuki server. With ports `844
 tailscale serve --https=8443 http://127.0.0.1:39141
 ```
 
+If phone access fails, you can still use desktop. Check **Settings → Phone access**. Remove any path or trailing slash from the HTTPS address. If the port is busy, free it or change it in both Tuki and your private proxy, then restart Tuki. Desktop retries a stopped web host automatically.
+
 Leave Serve running. In another PowerShell window, run these lines. Paste the HTTPS address Serve printed, including `:8443` and omitting any path or trailing slash.
 
 ```powershell

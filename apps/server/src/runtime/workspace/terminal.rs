@@ -105,6 +105,35 @@ fn start(
     let pair = native_pty_system().openpty(size)?;
     let mut reader = pair.master.try_clone_reader()?;
     let writer = pair.master.take_writer()?;
+    // portable-pty silently substitutes the home folder when cwd disappears.
+    // Hold a Windows directory handle without delete sharing through CreateProcess.
+    let cwd = dunce::simplified(&root);
+    if !cwd.is_absolute() || !cwd.is_dir() {
+        return Err(crate::project::UNAVAILABLE.into());
+    }
+    #[cfg(windows)]
+    let _directory = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .access_mode(0)
+            .share_mode(3) // FILE_SHARE_READ | FILE_SHARE_WRITE
+            .custom_flags(0x02000000) // FILE_FLAG_BACKUP_SEMANTICS
+            .open(cwd)
+            .map_err(|_| crate::project::UNAVAILABLE)?
+    };
+    // On Unix a directory can be renamed even while open. Check in the child
+    // before the shell or login program can execute in the fallback directory.
+    #[cfg(unix)]
+    program.get_argv_mut().splice(
+        ..0,
+        [
+            "/bin/sh".into(),
+            "-c".into(),
+            "cd \"$1\" || exit 1; shift; exec \"$@\"".into(),
+            "tuki".into(),
+            cwd.as_os_str().to_owned(),
+        ],
+    );
     let mut child = pair.slave.spawn_command(program)?;
     if let Some(slot) = &ticket {
         slot.started();

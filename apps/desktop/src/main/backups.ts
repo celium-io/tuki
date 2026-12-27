@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { app, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
@@ -40,7 +40,7 @@ function backupEnvironment(profile: string) {
 
 async function run(
   dataDir: string,
-  operation: "export" | "review" | "restore",
+  operation: "export" | "identify" | "replace" | "review" | "restore",
   ...args: string[]
 ): Promise<unknown> {
   try {
@@ -50,16 +50,19 @@ async function run(
       maxBuffer: 4 * 1024 * 1024,
     });
     return JSON.parse(stdout);
-  } catch {
-    throw new Error(
-      {
-        export:
-          "Could not save the backup. Choose a new filename on a writable local drive with hard link support. The limit is 256 MiB.",
-        review: "Cannot read this backup. Choose a complete Tuki v1 file up to 256 MiB.",
-        restore:
-          "Could not restore the reviewed file. Review it again and choose a writable local folder.",
-      }[operation],
-    );
+  } catch (error) {
+    // Only the server's structured, public explanation may reach a viewer.
+    // stderr and the Node exception can include paths and untrusted file contents.
+    const { stdout } = z.object({ stdout: z.string() }).safeParse(error).data ?? {};
+    let message: string | undefined;
+    if (stdout) {
+      try {
+        message = z.object({ error: z.string().max(300) }).parse(JSON.parse(stdout)).error;
+      } catch {
+        // The helper can exit before producing a complete reply.
+      }
+    }
+    throw new Error(message ?? "Tuki could not finish the backup operation. Try again.");
   }
 }
 
@@ -71,6 +74,12 @@ export function startBackups(dataDir: string) {
   const directory = join(dataDir, "backups");
   const preference = join(dataDir, "daily-backup");
   let pending: Promise<DailyBackup> | undefined;
+  let warning: string | undefined;
+  const viewers = new Set<Electron.WebContents>();
+  function publish(message?: string) {
+    warning = message;
+    for (const viewer of viewers) viewer.send("backup:warning", message);
+  }
   async function check(change?: boolean): Promise<DailyBackup> {
     if (change !== undefined) await writeFile(preference, change ? "on" : "off", { mode: 0o600 });
     const enabled = await readFile(preference, "utf8").then(
@@ -90,11 +99,15 @@ export function startBackups(dataDir: string) {
         );
         // Never overwrite even an unreadable daily copy. Surface the failure in Settings.
         await run(dataDir, exists ? "review" : "export", path);
-      } catch {
+      } catch (error) {
+        const reason =
+          error instanceof Error && !("code" in error)
+            ? error.message
+            : "Tuki cannot open the backups folder. Check its permissions.";
         return {
           enabled,
           directory,
-          error: "Daily backup failed. Check free space, folder permissions and today’s file.",
+          error: "Daily backup failed. " + reason,
         };
       }
     }
@@ -102,40 +115,84 @@ export function startBackups(dataDir: string) {
   }
   function daily(enabled?: boolean): Promise<DailyBackup> {
     if (pending) return enabled === undefined ? pending : pending.then(() => daily(enabled));
-    pending = check(enabled).finally(() => {
-      pending = undefined;
-    });
+    pending = check(enabled)
+      .then(
+        (result) => {
+          publish(result.error);
+          return result;
+        },
+        () => {
+          const message = "Daily backup failed. Tuki cannot access the daily backup preference.";
+          publish(message);
+          throw new Error(message);
+        },
+      )
+      .finally(() => {
+        pending = undefined;
+      });
     return pending;
   }
   const tick = () => void daily().catch(() => console.warn("Could not check daily backups."));
   tick();
   setInterval(tick, 60 * 60 * 1000).unref();
-  return { dataDir, daily };
+  function watch(viewer: Electron.WebContents) {
+    if (!viewers.has(viewer)) {
+      viewers.add(viewer);
+      viewer.once("destroyed", () => viewers.delete(viewer));
+    }
+    viewer.send("backup:warning", warning);
+  }
+  return { dataDir, daily, watch };
 }
 
 export function installBackups(
   win: BrowserWindow,
   trusted: (event: IpcMainInvokeEvent) => void,
-  { dataDir, daily }: ReturnType<typeof startBackups>,
+  { dataDir, daily, watch }: ReturnType<typeof startBackups>,
 ) {
   const ipc = win.webContents.ipc;
   let selected: { id: string; path: string; digest: string } | undefined;
   let restored: string | undefined;
   let restoring: Promise<string | undefined> | undefined;
   let opening = false;
+  ipc.handle("backup:watch", (event) => {
+    trusted(event);
+    watch(win.webContents);
+  });
   ipc.handle("backup:daily", (event, enabled) => {
     trusted(event);
     return daily(z.boolean().optional().parse(enabled));
   });
   ipc.handle("backup:export", async (event) => {
     trusted(event);
-    const { filePath } = await dialog.showSaveDialog(win, {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
       title: "Export unencrypted Tuki backup",
       defaultPath: "Tuki-" + today() + ".tuki",
       filters,
     });
-    if (!filePath) return;
-    await run(dataDir, "export", filePath);
+    if (canceled || !filePath) return;
+    const existing = await lstat(filePath).catch((error) => {
+      if (error.code !== "ENOENT")
+        throw new Error("Tuki cannot check this file. Check its permissions.");
+    });
+    if (existing) {
+      // The save dialog doesn't tell us whether it prompted, or which file
+      // existed then. Confirm the version the server can check before rename.
+      const stamp = z.string().parse(await run(dataDir, "identify", filePath));
+      const { response } = await dialog.showMessageBox(win, {
+        type: "warning",
+        message: "Replace this file with an unencrypted backup?",
+        detail: filePath,
+        buttons: ["Cancel", "Replace"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response !== 1) return;
+      await run(dataDir, "replace", filePath, stamp);
+    } else {
+      await run(dataDir, "export", filePath);
+    }
     return filePath;
   });
   ipc.handle("backup:review", async (event) => {

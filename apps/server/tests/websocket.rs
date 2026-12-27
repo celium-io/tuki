@@ -207,24 +207,33 @@ async fn fixture(extra: &str) -> Socket {
 
 #[tokio::test]
 async fn selects_the_requested_provider_and_decodes_the_workspace() {
-    let cwd = if cfg!(windows) {
-        "C:/sample project"
-    } else {
-        "/sample project"
-    };
+    let project = std::env::temp_dir().join(format!("Sample + project {}", uuid::Uuid::new_v4()));
+    let cwd = project.to_str().expect("workspace path");
     let addr = spawn_server(|state| {
         let mut command = scripted_agent();
         command.push(cwd.into());
         state.codex = Some(command);
     })
     .await;
-    let query = format!("&provider=codex&workspace={}", cwd.replace(' ', "%20"));
-    let mut ws = connect(addr, &query).await;
+    let mut url = reqwest::Url::parse(&format!("ws://{addr}/ws?token={TOKEN}&provider=codex"))
+        .expect("socket URL");
+    url.query_pairs_mut().append_pair("workspace", cwd);
+    let missing = tokio_tungstenite::connect_async(url.as_str())
+        .await
+        .expect_err("missing workspace must not launch an agent");
+    assert!(matches!(missing, tungstenite::Error::Http(response) if response.status() == 424));
+
+    std::fs::create_dir(&project).expect("create workspace");
+    let (stream, _) = tokio_tungstenite::connect_async(url.as_str())
+        .await
+        .expect("connect after restoring workspace");
+    let mut ws = hello(stream).await;
     send(&mut ws, json!({"type":"start"})).await;
     assert!(matches!(
         receive(&mut ws, "session").await,
         ServerMessage::Session { resumed: false, .. }
     ));
+    std::fs::remove_dir(project).expect("remove workspace");
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import type { LaunchEvent, RunningServer } from "@tuki/protocol";
+import type { LaunchEvent, RunningServer, StartupFailure, PhoneFailure } from "@tuki/protocol";
 import { PROTOCOL_VERSION } from "@tuki/protocol/constants";
 
 export function sourceRuntime(repo: string) {
@@ -39,17 +39,50 @@ export function packagedRuntime(resources: string, platform = process.platform) 
 
 type Runtime = ReturnType<typeof sourceRuntime | typeof packagedRuntime>;
 
+const failures: Record<StartupFailure, string> = {
+  damagedDatabase: "The history database is damaged. Restore a backup into a separate profile.",
+  wrongDatabase:
+    "The history file is not a Tuki database. Check the profile folder or restore a backup.",
+  newerProfile: "A newer Tuki version created this profile. Update Tuki before opening it.",
+  unreadableConversation:
+    "Tuki could not read a saved conversation or profile record. Keep the original folder and restore a backup into a separate profile.",
+  permissionDenied:
+    "Tuki cannot read or write this profile. Check folder permissions and try again.",
+  busy: "The profile is busy. Close any other program using its database and try again.",
+  diskFull: "There is no room to save the profile. Free disk space and try again.",
+  unknown:
+    "Tuki could not open this profile. Check the folder and available disk space, then try again.",
+};
+
+export class ProfileError extends Error {
+  readonly folder: string;
+  constructor(folder: string, message: string) {
+    super(message + "\n\nProfile: " + folder);
+    this.folder = folder;
+  }
+}
+
 export async function launchServer(
   runtime: Runtime,
   dataDir: string,
   origin: string | undefined,
   browserHost: "desktop" | "headless",
-  { workspace, userDataDir }: { workspace?: string; userDataDir?: string } = {
+  {
+    workspace,
+    userDataDir,
+    onProgress,
+    onWarning,
+  }: {
+    workspace?: string;
+    userDataDir?: string;
+    onProgress?: (completed: number, total: number) => void;
+    onWarning?: (message?: string) => void;
+  } = {
     workspace: process.env.TUKI_WORKSPACE,
   },
 ) {
   const { server: path, node, claude, codex, packaged } = runtime;
-  const flags = ["--exit-on-stdin-eof"];
+  const flags = ["--desktop-launch", "--exit-on-stdin-eof"];
   if (packaged) {
     flags.push("--require-project");
     const files = [path, node, runtime.npm];
@@ -61,7 +94,10 @@ export async function launchServer(
   const token = randomBytes(32).toString("hex");
   const service = join(runtime.web, "host.ts");
   const hasWeb = existsSync(service) && existsSync(join(runtime.web, "dist/index.html"));
-  const external = Number(process.env.TUKI_REMOTE_PORT);
+  const configuredPort = process.env.TUKI_REMOTE_PORT;
+  const external = Number(configuredPort);
+  // "auto" is reserved for the private listener behind a numeric public port.
+  const validPort = /^\d+$/.test(configuredPort ?? "") && external > 0 && external <= 65535;
   const child = spawn(path, claude ? [...flags, "--", node, claude] : flags, {
     env: {
       ...process.env,
@@ -80,15 +116,36 @@ export async function launchServer(
       TUKI_DATA_DIR: dataDir,
       TUKI_LAUNCHER_PID: hasWeb ? String(process.pid) : undefined,
       TUKI_REMOTE_PORT:
-        hasWeb && Number.isInteger(external) && external > 0 && external <= 65535
-          ? "auto"
-          : process.env.TUKI_REMOTE_PORT,
+        configuredPort === undefined
+          ? undefined
+          : validPort
+            ? hasWeb
+              ? "auto"
+              : configuredPort
+            : "0",
       TUKI_BROWSER_HOST: browserHost,
       ELECTRON_RUN_AS_NODE: packaged ? undefined : "1",
     },
     stdio: ["pipe", "pipe", "inherit"],
     windowsHide: true,
   });
+  const phoneErrors: Record<PhoneFailure, string> = {
+    invalidOrigin:
+      "Phone access is off. Set TUKI_REMOTE_ORIGIN to an HTTPS origin without a path or trailing slash, then restart Tuki.",
+    invalidPort:
+      "Phone access is off. Set TUKI_REMOTE_PORT to an available port from 1 to 65535 and restart Tuki.",
+    portBusy:
+      "Phone access is off. Port " +
+      external +
+      " is unavailable. Free the port or choose another one and restart Tuki.",
+    unavailable: "Phone access is off. Check the saved devices and phone port, then restart Tuki.",
+  };
+  let phoneError: string | undefined;
+  let warning: string | undefined;
+  const warn = (message?: string) => {
+    warning = message;
+    onWarning?.(message);
+  };
   let stopWeb: (() => Promise<void>) | undefined;
   const exited = new Promise<void>((done) => child.once("exit", () => done())).then(() =>
     stopWeb?.(),
@@ -107,10 +164,17 @@ export async function launchServer(
   };
   const port = await new Promise<number | undefined>((done, reject) => {
     let chooseProject = false;
+    let failure: StartupFailure = "unknown";
+    let completed = 0;
     const timer = setTimeout(() => {
       stop();
-      reject(new Error("Timed out waiting for the Rust server"));
-    }, 10_000);
+      reject(
+        new ProfileError(
+          dataDir,
+          "Tuki stopped making progress while opening your profile. Check the drive and try again.",
+        ),
+      );
+    }, 30_000);
     child.on("error", (error) => {
       clearTimeout(timer);
       reject(error);
@@ -119,11 +183,26 @@ export async function launchServer(
     child.once("close", (code) => {
       clearTimeout(timer);
       if (code === 0 && chooseProject) return done(undefined);
-      reject(new Error("Server stopped during startup (" + code + ")"));
+      reject(new ProfileError(dataDir, failures[failure]));
     });
     createInterface({ input: child.stdout }).on("line", (line) => {
       try {
         const event: LaunchEvent = JSON.parse(line);
+        if (event.event === "startupFailed" && Object.hasOwn(failures, event.reason))
+          failure = event.reason;
+        if (event.event === "phoneUnavailable" && Object.hasOwn(phoneErrors, event.reason))
+          phoneError = phoneErrors[event.reason];
+        if (
+          event.event === "restoring" &&
+          Number.isSafeInteger(event.completed) &&
+          Number.isSafeInteger(event.total) &&
+          event.completed > completed &&
+          event.completed <= event.total
+        ) {
+          completed = event.completed;
+          timer.refresh();
+          onProgress?.(completed, event.total);
+        }
         if (packaged && event.event === "chooseProject") {
           chooseProject = true;
           return;
@@ -143,18 +222,55 @@ export async function launchServer(
   if (port === undefined) return;
   console.info("[tuki] server listening on loopback port", port);
   if (hasWeb) {
-    try {
-      stopWeb = await startWeb(node, service, dataDir, port, packaged);
-      if (child.exitCode !== null || child.signalCode !== null) {
-        await stopWeb();
-        throw new Error("Server stopped during startup");
+    // Keep retries and the in-flight child owned by this server, including
+    // when Quit races readiness or the delay between two attempts.
+    let closing = false;
+    let timer: NodeJS.Timeout | undefined;
+    let active: ReturnType<typeof startWeb> | undefined;
+    let attempts = 0;
+    stopWeb = async () => {
+      closing = true;
+      clearTimeout(timer);
+      const host = await active?.catch(() => undefined);
+      await host?.stop();
+    };
+    const restart = () => {
+      if (closing || stopping) return;
+      if (++attempts > 3) {
+        warn("Web and phone access are offline. Restart Tuki to try again.");
+        return;
       }
-    } catch (error) {
-      await stop();
-      throw error;
+      warn("Web and phone access are offline. Reconnecting…");
+      timer = setTimeout(() => void launch(), 500 * 2 ** (attempts - 1));
+    };
+    const launch = async () => {
+      if (closing || stopping) return;
+      active = startWeb(node, service, dataDir, port, packaged);
+      try {
+        const host = await active;
+        if (closing || stopping) return;
+        warn(host.phoneUnavailable ? phoneErrors.portBusy : phoneError);
+        const since = Date.now();
+        void host.closed.then(() => {
+          if (Date.now() - since >= 30000) attempts = 0;
+          restart();
+        });
+      } catch {
+        restart();
+      }
+    };
+    await launch();
+    if (closing) {
+      await exited;
+      throw new ProfileError(dataDir, "The server stopped while opening this profile. Try again.");
     }
-  }
-  return { ...connectionInfo(dataDir, port, token, child.pid), stop, exited };
+  } else warn(phoneError);
+  return {
+    ...connectionInfo(dataDir, port, token, child.pid),
+    stop,
+    exited,
+    warning: () => warning,
+  };
 }
 
 // A killed server leaves its access token in running.json. Another server can own
@@ -177,7 +293,7 @@ async function startWeb(
   port: number,
   packaged: boolean,
 ) {
-  const processHost = spawn(node, [service, String(port)], {
+  const processHost = spawn(node, [service, String(port), "--optional-phone"], {
     env: {
       ...process.env,
       TUKI_DATA_DIR: dataDir,
@@ -193,13 +309,14 @@ async function startWeb(
     await closed;
     clearTimeout(timer);
   };
-  const ready = new Promise<void>((resolve, reject) => {
+  const ready = new Promise<boolean>((resolve, reject) => {
     processHost.once("error", reject);
     processHost.once("close", () => reject(new Error("Browser host failed to start.")));
     createInterface({ input: processHost.stdout }).once("line", (line) => {
       try {
-        const { port } = JSON.parse(line);
-        if (Number.isInteger(port) && port > 0 && port <= 65535) return resolve();
+        const { port, phoneUnavailable } = JSON.parse(line);
+        if (Number.isInteger(port) && port > 0 && port <= 65535)
+          return resolve(phoneUnavailable === true);
       } catch {
         /* Fail closed on malformed startup output. */
       }
@@ -208,8 +325,7 @@ async function startWeb(
   });
   const timer = setTimeout(() => processHost.kill(), 10000);
   try {
-    await ready;
-    return stop;
+    return { phoneUnavailable: await ready, closed, stop };
   } catch (error) {
     await stop();
     throw error;
@@ -273,7 +389,7 @@ export async function existingServer(dataDir: string, packagedVersion?: string) 
       (packagedVersion === undefined ||
         (serverVersion === packagedVersion && protocolVersion === PROTOCOL_VERSION))
     ) {
-      return connectionInfo(dataDir, port, token, pid);
+      return { ...connectionInfo(dataDir, port, token, pid), pid };
     }
   } catch {
     /* There is no active server for this profile. */

@@ -586,6 +586,7 @@ impl Hub {
             Cmd::Terminal { command } => {
                 let mut owner = None;
                 if let tuki_protocol::TerminalCommand::Open { root, login, .. } = &command {
+                    self.require_folder(root).await?;
                     let d = self.data.lock().await;
                     d.check(root)?;
                     if d.threads
@@ -989,6 +990,7 @@ impl Hub {
                 draft,
                 parent_id,
             } => {
+                self.require_folder(&root).await?;
                 let mut d = self.data.lock().await;
                 v.check_connected()?;
                 self.open_thread(&mut d, v, root, provider, draft, parent_id)

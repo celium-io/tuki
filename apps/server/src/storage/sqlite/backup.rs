@@ -1,6 +1,6 @@
 //! Read one consistent database snapshot and restore validated records atomically.
 use super::*;
-use crate::snapshot::Backup;
+use crate::snapshot::{Backup, Conversation};
 use rusqlite::OpenFlags;
 use uuid::Uuid;
 
@@ -22,8 +22,34 @@ pub(crate) fn open_snapshot(dir: &Path) -> Result<Sqlite> {
     Ok(db)
 }
 
-pub(crate) fn populate(db: &mut Sqlite, backup: Backup) -> Result<()> {
+#[cfg(test)]
+pub(crate) fn populate(db: &mut Sqlite, mut backup: Backup) -> Result<()> {
+    import(db, |write| {
+        for conversation in std::mem::take(&mut backup.conversations) {
+            write(conversation)?;
+        }
+        Ok(backup)
+    })
+}
+
+// Keep the transaction private until the complete archive, including cross-record
+// references and the reviewed digest, has been checked by the caller.
+fn import(
+    db: &mut Sqlite,
+    load: impl FnOnce(&mut dyn FnMut(Conversation) -> Result<()>) -> Result<Backup>,
+) -> Result<()> {
     let tx = db.0.transaction()?;
+    let backup = load(&mut |mut c| {
+        if let Some(last) = c.entries.last() {
+            c.thread["restoredThrough"] = last["position"].clone();
+        }
+        put_conversation(&tx, &c.thread, Some(c.outbox), c.entries)?;
+        for mut turn in c.profile {
+            let spans = turn.spans.take().ok_or("Missing profile timeline")?;
+            profile::put(&tx, field(&c.thread, "id")?, turn, 0, spans)?;
+        }
+        Ok(())
+    })?;
     for root in backup.projects {
         tx.execute("INSERT INTO projects VALUES(?)", [root])?;
     }
@@ -45,16 +71,6 @@ pub(crate) fn populate(db: &mut Sqlite, backup: Backup) -> Result<()> {
         "INSERT INTO preferences VALUES(1,?)",
         [backup.preferences.to_string()],
     )?;
-    for mut c in backup.conversations {
-        if let Some(last) = c.entries.last() {
-            c.thread["restoredThrough"] = last["position"].clone();
-        }
-        put_conversation(&tx, &c.thread, Some(c.outbox), c.entries)?;
-        for mut turn in c.profile {
-            let spans = turn.spans.take().ok_or("Missing profile timeline")?;
-            profile::put(&tx, field(&c.thread, "id")?, turn, 0, spans)?;
-        }
-    }
     for task in backup.schedules {
         tx.execute(
             "INSERT INTO schedules VALUES(?,?)",
@@ -72,9 +88,12 @@ pub(crate) fn populate(db: &mut Sqlite, backup: Backup) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn restore_database(stage: &Path, backup: Backup) -> Result<()> {
+pub(crate) fn restore_database(
+    stage: &Path,
+    load: impl FnOnce(&mut dyn FnMut(Conversation) -> Result<()>) -> Result<Backup>,
+) -> Result<()> {
     let mut db = Sqlite::open(&stage.join("tuki.sqlite3"))?;
-    populate(&mut db, backup)?;
+    import(&mut db, load)?;
     db.0.close().map_err(|(_, error)| error)?;
     Ok(())
 }

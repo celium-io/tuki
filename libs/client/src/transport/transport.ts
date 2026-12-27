@@ -59,6 +59,7 @@ export function platform(
 ): Platform {
   const report = (error: unknown) => reportTo(host, error);
   const limited = !!(phone || link);
+  native?.onHostWarning?.((hostWarning) => host.chats.setState({ hostWarning }));
   const capabilities: Platform["capabilities"] = limited ? {} : localCapabilities;
   let grant: View["remoteAccess"];
   const linkedViewers = new Set<Platform["remote"]>();
@@ -119,10 +120,19 @@ export function platform(
       pending.set(id, { resolve: (value) => resolve(value as T), reject });
     });
   }
+  let draftWarning: { threadId: string; message: string } | undefined;
   const { drafts, flush, syncDrafts, setDraft, discardDrafts } = pendingDrafts(
     send,
     (id) => ready && !host.chats.getState().hiddenThreadIds?.has(id),
-    report,
+    (threadId, message) => {
+      if (message) {
+        draftWarning = { threadId, message };
+        report(message);
+      } else if (draftWarning?.threadId === threadId) {
+        if (host.chats.getState().error === draftWarning.message) report(undefined);
+        draftWarning = undefined;
+      }
+    },
   );
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
     if (command.type === "watchThread") watching = command.threadId;
@@ -231,6 +241,8 @@ export function platform(
     if (!ready || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;
     if (!ready || view.automatedWorktrees) changes.automatedWorktrees = view.automatedWorktrees;
+    if (!ready || view.unavailableFolders)
+      changes.unavailableFolders = new Set(view.unavailableFolders);
     if (view.projectFolders) {
       changes.projectFolders = view.projectFolders;
       // Project pickers may offer additional working folders, never unrelated scratch chats.
@@ -452,6 +464,18 @@ export function platform(
           for (const receive of terminals.values()) receive({ exitCode: -1, error: err.message });
           terminals.clear();
           if (code === 4401 || (limited && code === 4406)) {
+            if (!limited && !native && started) {
+              const { threads } = host.chats.getState();
+              const ids = new Set([selected, ...drafts.keys()]);
+              if (watching) ids.add(watching);
+              host.chats.setState({
+                expiredDrafts: [...ids].map((id) => ({
+                  id,
+                  title: threads[id]?.title || "New thread",
+                  draft: drafts.get(id)?.draft ?? threads[id]?.draft ?? "",
+                })),
+              });
+            }
             if (limited) {
               window.removeEventListener?.("pagehide", flush);
               discardDrafts();
