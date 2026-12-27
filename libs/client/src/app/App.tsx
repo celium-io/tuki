@@ -40,6 +40,7 @@ import { phraseSlot, pressPhrase } from "../chat/phraseKeys";
 import { Breadcrumbs, useNavigation } from "./Navigation";
 import { useProjectDialogs, useSessionDialog } from "./dialogs";
 import { useWorkspaceShortcuts } from "./shortcuts";
+import { useThreadVisits } from "./useThreadVisits";
 import { useButtonTooltips } from "./useButtonTooltips";
 import { usePreloadModels } from "../chat/modelPreviews";
 import { useAgents } from "../agents/agents";
@@ -322,6 +323,10 @@ function Workspace({
   };
   const openTab = () => void browser.open().catch(host.report);
   const start = () => newScratch();
+  const visits = useThreadVisits(!page && !view && !(compact && (showSidebar || side)), (id) => {
+    showChat();
+    if (compact) setSide(undefined, id);
+  });
   const { markMain, markSide } = useWorkspaceShortcuts(
     !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
     (event, lastChat) => {
@@ -414,6 +419,7 @@ function Workspace({
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
   return (
     <>
+      {visits.preview}
       {page && (
         <PreferencesPage
           page={page}
@@ -529,6 +535,12 @@ function Workspace({
                   </Menu.Trigger>
                   <Menu.Portal>
                     <Menu.Content className="popup" sideOffset={6} align="start">
+                      {visits.previous && (
+                        <Menu.Item onSelect={visits.previous}>
+                          <ArrowLeft />
+                          Previous thread
+                        </Menu.Item>
+                      )}
                       {compact && !!chat.entries.length && (
                         <Menu.Item onSelect={() => find()}>
                           <Search />
@@ -860,6 +872,7 @@ function Workspace({
               agents,
               targets,
               navigation,
+              previous: visits.previous,
               panel,
               scratch,
               canCreate,
