@@ -1,4 +1,5 @@
 //! ACP client services. A user decision is required for each file access or process launch.
+use crate::runtime::jobs::{self, Jobs, Ticket};
 use agent_client_protocol::v1::{Responder, schema as acp};
 use std::{
     collections::HashMap,
@@ -70,21 +71,32 @@ impl Request {
 // Track only terminals this session launched after approval. A child can
 // outlive its terminal card, so ownership ends at process exit.
 #[derive(Default, Clone)]
-pub(crate) struct Processes(std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u32>>>);
+pub(crate) struct Processes {
+    ids: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<u32>>>,
+    queue: std::sync::Arc<Jobs>,
+    thread: Option<String>,
+}
 
 impl Processes {
+    pub(crate) fn managed(queue: std::sync::Arc<Jobs>, thread: Option<String>) -> Self {
+        Self {
+            queue,
+            thread,
+            ..Self::default()
+        }
+    }
     pub(crate) fn ids(&self) -> Vec<u32> {
-        self.0.lock().unwrap().iter().copied().collect()
+        self.ids.lock().unwrap().iter().copied().collect()
     }
     fn track(&self, id: u32) -> Running {
-        self.0.lock().unwrap().insert(id);
+        self.ids.lock().unwrap().insert(id);
         Running(self.clone(), id)
     }
 }
 struct Running(Processes, u32);
 impl Drop for Running {
     fn drop(&mut self) {
-        self.0.0.lock().unwrap().remove(&self.1);
+        self.0.ids.lock().unwrap().remove(&self.1);
     }
 }
 
@@ -94,6 +106,7 @@ pub(super) struct Host {
     pub owner: Option<String>,
     pending: HashMap<String, (Request, PathBuf)>,
     terminals: HashMap<acp::TerminalId, Terminal>,
+    approved: Vec<(String, Request, PathBuf, Ticket)>,
 }
 
 impl Host {
@@ -104,6 +117,7 @@ impl Host {
             owner: None,
             pending: HashMap::new(),
             terminals: HashMap::new(),
+            approved: Vec::new(),
         }
     }
     pub fn snapshot(&self, r: &Request) -> Option<(String, String)> {
@@ -118,7 +132,24 @@ impl Host {
     pub fn outstanding(&self) -> impl Iterator<Item = &String> {
         self.pending.keys()
     }
+    pub fn waiting(&self) -> bool {
+        !self.approved.is_empty()
+    }
     pub fn withdrawn(&mut self) -> Option<String> {
+        // Session::next already wakes to observe cancelled ACP requests. Keep
+        // the responder here until spawn so cancellation can still withdraw it.
+        let mut i = 0;
+        while i < self.approved.len() {
+            let (_, request, _, ticket) = &mut self.approved[i];
+            if request.cancelled() {
+                self.approved.remove(i);
+            } else if ticket.admitted() {
+                let (id, request, root, ticket) = self.approved.remove(i);
+                self.create(&id, request, root, Some(ticket));
+            } else {
+                i += 1;
+            }
+        }
         let id = self
             .pending
             .iter()
@@ -132,6 +163,9 @@ impl Host {
         self.terminals.clear();
     }
     pub fn clear(&mut self) {
+        for (_, request, _, _) in self.approved.drain(..) {
+            deny(request);
+        }
         for (_, (request, _)) in self.pending.drain() {
             deny(request);
         }
@@ -233,17 +267,40 @@ impl Host {
                     let _ = reply.respond_with_result(result);
                 });
             }
-            Request::Create(r, reply) if self.terminals.len() < 16 => {
-                let result = Terminal::start(&root, r, &self.processes)
-                    .map(|terminal| {
-                        let key = acp::TerminalId::new(id.to_owned());
-                        self.terminals.insert(key.clone(), terminal);
-                        acp::CreateTerminalResponse::new(key)
-                    })
-                    .map_err(failure);
-                let _ = reply.respond_with_result(result);
+            Request::Create(ref r, _) if self.terminals.len() + self.approved.len() < 16 => {
+                let resource = jobs::classify(&r.command, r.args.iter().map(String::as_str));
+                if resource != tuki_protocol::JobResource::Light {
+                    match self.processes.queue.enqueue(
+                        resource,
+                        "Agent command".into(),
+                        self.processes.thread.clone(),
+                        None,
+                        None,
+                    ) {
+                        Ok(ticket) => self.approved.push((id.into(), request, root, ticket)),
+                        Err(_) => deny(request),
+                    }
+                } else {
+                    self.create(id, request, root, None);
+                }
             }
             other => deny(other),
+        }
+    }
+
+    fn create(&mut self, id: &str, request: Request, root: PathBuf, ticket: Option<Ticket>) {
+        if let Request::Create(r, reply) = request {
+            if reply.cancellation().is_cancelled() {
+                return;
+            }
+            let result = Terminal::start(&root, r, &self.processes, ticket)
+                .map(|terminal| {
+                    let key = acp::TerminalId::new(id.to_owned());
+                    self.terminals.insert(key.clone(), terminal);
+                    acp::CreateTerminalResponse::new(key)
+                })
+                .map_err(failure);
+            let _ = reply.respond_with_result(result);
         }
     }
     fn control(&mut self, request: Request) {
@@ -405,6 +462,7 @@ impl Terminal {
         root: &Path,
         r: acp::CreateTerminalRequest,
         processes: &Processes,
+        ticket: Option<Ticket>,
     ) -> io::Result<Self> {
         let cwd = checked(root, r.cwd.as_deref().unwrap_or(root))?;
         let mut cmd = Command::new(r.command);
@@ -429,6 +487,9 @@ impl Terminal {
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
         let mut child = cmd.spawn()?;
+        if let Some(slot) = &ticket {
+            slot.started();
+        }
         let process = child.id().map(|pid| processes.track(pid));
         let (kill, stop) = oneshot::channel();
         let (tx, output) = watch::channel(acp::TerminalOutputResponse::new("", false));
@@ -446,6 +507,7 @@ impl Terminal {
                 _=stop=>{let _=child.start_kill();child.wait().await}
             };
             drop(process);
+            drop(ticket);
             if tokio::time::timeout(std::time::Duration::from_secs(1), async {
                 let _ = tokio::join!(&mut a, &mut b);
             })

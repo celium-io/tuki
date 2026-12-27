@@ -215,6 +215,7 @@ export function platform(
       }
       changes.threads = next;
     }
+    if (!ready || view.jobs) changes.jobs = view.jobs ?? [];
     if (!ready || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
     if (!ready || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;

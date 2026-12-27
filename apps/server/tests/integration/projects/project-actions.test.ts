@@ -104,6 +104,119 @@ async function outcome(t: TestContext, viewer: RpcClient, id: string) {
       .join(""),
   };
 }
+test("a performance action fences heavy jobs across projects without blocking the viewer", async (t) => {
+  const a = project(t);
+  const b = project(t);
+  writeFileSync(
+    join(a.root, "hold.cjs"),
+    `
+    const fs = require("node:fs");
+    fs.writeFileSync("started", "");
+    setInterval(() => { if (fs.existsSync("finish")) process.exit(7) }, 30);
+    setTimeout(() => process.exit(9), 45000);
+  `,
+  );
+  writeFileSync(
+    join(a.root, "tuki.json"),
+    JSON.stringify({
+      actions: [{ ...action, resource: "performance", command: "node hold.cjs" }],
+    }),
+  );
+  writeFileSync(join(b.root, "proof.cjs"), "require('node:fs').appendFileSync('proof', 'ran')");
+  writeFileSync(
+    join(b.root, "tuki.json"),
+    JSON.stringify({
+      actions: [
+        { ...action, resource: "heavy", command: "node proof.cjs" },
+        { ...action, id: "quick", command: "echo fast" },
+      ],
+    }),
+  );
+  const first = await open(a.root);
+  const second = await open(b.root);
+  assert.notEqual(first.scope.threadId, second.scope.threadId);
+  const observer = await connect(second.scope.threadId, true);
+  const jobs = () => observer.views.findLast((v) => v.jobs)?.jobs;
+  const reviewed = await first.actions(trust((await first.actions(inspect)).revision));
+  const check = run(reviewed.revision);
+  await first.actions(check);
+  await t.waitFor(
+    () =>
+      assert.ok(
+        existsSync(join(a.root, "started")),
+        JSON.stringify([jobs(), first.viewer.terminals]),
+      ),
+    { timeout: 15000 },
+  );
+  const saved = await second.actions(trust((await second.actions(inspect)).revision));
+  const { revision } = await second.actions(trust(saved.revision, "quick"));
+  const cancelled = run(revision);
+  await second.actions(cancelled);
+  await t.waitFor(() =>
+    assert.ok(
+      second.viewer.terminals.some(
+        ({ terminal, event }) =>
+          terminal === cancelled.terminalId && "queued" in event && event.queued,
+      ),
+    ),
+  );
+  await assert.rejects(second.actions(cancelled), /terminal/i);
+  await assert.rejects(second.actions(cancelled, observer), /terminal/i);
+  await t.waitFor(() =>
+    assert.deepEqual(
+      jobs()?.map((j) => [j.threadId, j.resource, j.running]),
+      [
+        [first.scope.threadId, "performance", true],
+        [second.scope.threadId, "heavy", false],
+      ],
+    ),
+  );
+  assert.ok(!JSON.stringify(jobs()).includes("proof"));
+  await second.viewer.request({
+    type: "terminal",
+    command: { type: "close", id: cancelled.terminalId },
+  });
+  const quick = run(revision, "quick");
+  await second.actions(quick);
+  assert.match((await outcome(t, second.viewer, quick.terminalId)).text, /fast/);
+  const stale = run(revision);
+  await second.actions(stale);
+  const revoked = await second.actions(trust(revision, "test", false), observer);
+  const ready = await second.actions(trust(revoked.revision));
+  const next = run(ready.revision);
+  await second.actions(next);
+  const fresh = await connect(second.scope.threadId, true);
+  await fresh.request({
+    type: "newThread",
+    root: b.root,
+    provider: "claude",
+    draft: "",
+    parentId: null,
+  });
+  await t.waitFor(() => assert.notEqual(fresh.views.at(-1)?.selected, second.scope.threadId));
+  const empty = fresh.views.at(-1)!.selected;
+  const fromDraft = run(ready.revision);
+  await fresh.request({
+    type: "projectActions",
+    root: b.root,
+    threadId: empty,
+    operation: fromDraft,
+  });
+  await thread(fresh, second.scope.threadId).act({ type: "selectThread" });
+  await t.waitFor(() => assert.equal(fresh.views.at(-1)?.selected, second.scope.threadId));
+  await second.actions(trust(ready.revision, "quick", false), observer);
+  await thread(second.viewer, first.scope.threadId).act({ type: "selectThread" });
+  assert.equal(existsSync(join(b.root, "proof")), false);
+  writeFileSync(join(a.root, "finish"), "");
+  assert.equal((await outcome(t, first.viewer, check.terminalId)).code, 7);
+  assert.equal((await outcome(t, second.viewer, stale.terminalId)).code, -1);
+  assert.equal((await outcome(t, second.viewer, next.terminalId)).code, 0);
+  assert.equal((await outcome(t, fresh, fromDraft.terminalId)).code, 0);
+  await t.waitFor(() => assert.deepEqual(jobs(), []));
+  assert.equal(readFileSync(join(b.root, "proof"), "utf8").trim(), "ranran");
+  await assert.rejects(thread(fresh, empty).act({ type: "selectThread" }), /Unknown thread/i);
+});
+
 test("only the selected project can review exact commands, observe output and authorize a new revision", async (t) => {
   const { root, git } = project(t);
   const file = join(root, "tuki.json");
@@ -297,6 +410,7 @@ test("bad config, misleading labels, unsafe previews and missing folders fail cl
     { actions: [{ ...action, command: "echo fine\nexit" }] },
     { actions: [{ ...action, command: "echo \u202eunsafe" }] },
     { actions: [{ ...action, command: "a".repeat(4097) }] },
+    { actions: [{ ...action, resource: "urgent" }] },
     { actions: [{ ...action, hook: "onOpen" }] },
     { actions: [{ ...action, trust: true }] },
     ...[

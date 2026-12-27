@@ -15,6 +15,27 @@ pub enum WorktreeHook {
     Cleanup,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum JobResource {
+    Light,
+    Heavy,
+    Performance,
+}
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ManagedJob {
+    pub id: String,
+    pub label: String,
+    pub resource: JobResource,
+    pub thread_id: Option<String>,
+    pub workflow_id: Option<String>,
+    pub running: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
@@ -22,6 +43,9 @@ pub struct ProjectAction {
     pub id: String,
     pub label: String,
     pub command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resource: Option<JobResource>,
     pub hook: Option<WorktreeHook>,
     pub preview: Option<String>,
 }
