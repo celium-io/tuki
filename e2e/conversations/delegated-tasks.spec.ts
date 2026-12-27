@@ -41,9 +41,24 @@ test("the browser releases a single agent follow-up from the desktop", async ({
   );
   const review = { name: "Review message", exact: true };
   await expect(desktop.getByRole("button", review)).toBeVisible();
+  await web.getByRole("button", { name: "Open thread sidebar", exact: true }).click();
+  await web
+    .getByRole("region", { name: "Delegated tasks" })
+    .getByRole("button", { name: /Search report/ })
+    .first()
+    .click();
+  await expect(web.getByText("Received: first", { exact: true })).toBeVisible();
+  await expect(web.getByRole("button", review)).toHaveCount(0);
+  await expect(web.getByText("Received: second", { exact: true })).toHaveCount(0);
+  await web.keyboard.press("Control+Tab");
   await web.getByRole("button", review).click();
   const dialog = web.getByRole("dialog", { name: /Send to Search report/ });
   await expect(dialog.getByText("second", { exact: true })).toBeVisible();
+  await web.keyboard.down("Control");
+  await web.keyboard.press("Tab");
+  const preview = web.getByRole("status", { name: "Recent threads", includeHidden: true });
+  await expect(preview).toBeEmpty();
+  await web.keyboard.up("Control");
   await dialog.getByRole("button", { name: "Send once" }).click();
   await expect(desktop.getByRole("button", review)).toHaveCount(0);
   await expect(web.getByRole("button", review)).toHaveCount(0);
