@@ -245,10 +245,14 @@ impl Thread {
             .any(|e| e.task.as_ref().is_some_and(|run| run.owner == owner))
     }
 
-    pub(in crate::runtime) fn running_for(&self, owner: &str) -> bool {
+    pub(super) fn active_task_owner(&self) -> Option<&str> {
         self.active_marker()
             .and_then(|i| self.entries[i].task.as_ref())
-            .is_some_and(|run| run.owner == owner)
+            .map(|run| run.owner.as_str())
+    }
+
+    pub(in crate::runtime) fn running_for(&self, owner: &str) -> bool {
+        self.active_task_owner() == Some(owner)
     }
 
     pub(super) fn finish_turn_task(&mut self, reason: &str) {

@@ -24,7 +24,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, sep } from "node:path";
 import {
   useServer,
   connect,
@@ -104,6 +104,41 @@ async function outcome(t: TestContext, viewer: RpcClient, id: string) {
       .join(""),
   };
 }
+test("project removal waits for a running action opened through an alias", async (t) => {
+  const { root } = project(t);
+  const alias = [root, "..", basename(root)].join(sep);
+  writeFileSync(
+    join(root, "tuki.json"),
+    JSON.stringify({ actions: [{ ...action, command: "node wait.cjs" }] }),
+  );
+  writeFileSync(
+    join(root, "wait.cjs"),
+    [
+      'const fs = require("node:fs");',
+      'fs.writeFileSync("started", "");',
+      'setInterval(() => { if (fs.existsSync("done")) process.exit(0) }, 25);',
+      "setTimeout(() => process.exit(1), 20000);",
+    ].join("\n"),
+  );
+  const { viewer, actions } = await open(alias);
+  const reviewed = await actions(trust((await actions(inspect)).revision));
+  const start = run(reviewed.revision);
+  const view = (await connect()).views[0];
+  const projectId = view.projectFolders.find((f) => f.root === alias)?.id;
+  assert.ok(projectId);
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  await actions(start);
+  try {
+    await t.waitFor(() => assert.ok(existsSync(join(root, "started"))), { timeout: 15000 });
+    await assert.rejects(viewer.request(remove), /Finish or stop/);
+  } finally {
+    writeFileSync(join(root, "done"), "");
+    assert.equal((await outcome(t, viewer, start.terminalId)).code, 0);
+  }
+  await viewer.request(remove);
+  assert.ok(!(await connect()).views[0].projects.includes(alias));
+});
+
 test("only the selected project can review exact commands, observe output and authorize a new revision", async (t) => {
   const { root, git } = project(t);
   const file = join(root, "tuki.json");

@@ -354,11 +354,12 @@ impl Hub {
             return Err("Choose a cleanup hook for this checkout.".into());
         }
         let directory: Arc<std::path::Path> = files.directory.into();
-        d.active_actions.retain(|path| path.strong_count() > 0);
+        d.active_actions.retain(|(_, path)| path.strong_count() > 0);
         if owner.is_some_and(|o| o.checkout.is_some()) && d.action_in_use(&directory) {
             return Err("Worktree in use. Wait for the running action to finish.".into());
         }
-        d.active_actions.push(Arc::downgrade(&directory));
+        d.active_actions
+            .push((root.to_owned(), Arc::downgrade(&directory)));
         drop(d);
         Ok((
             terminal::action(directory, &action.command)?,
