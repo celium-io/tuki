@@ -46,12 +46,22 @@ pub(crate) fn classify<'a>(
         {
             Performance
         }
+        // Vitest defaults to watch mode in a PTY, even with a file filter.
         ("vitest", "watch" | "") => Light,
+        ("vitest", "run") => Heavy,
+        ("vitest", _) => {
+            let once = std::iter::once(first)
+                .chain(args)
+                .any(|arg| matches!(arg, "--run" | "--run=true" | "--watch=false" | "--no-watch"));
+            match (once, first) {
+                (false, _) => Light,
+                (true, "bench") => Performance,
+                (true, _) => Heavy,
+            }
+        }
         ("cargo", "build" | "test" | "check" | "clippy") => Heavy,
         ("cargo", "nextest") if args.next() == Some("run") => Heavy,
-        ("node", "--test")
-        | ("pytest" | "vitest" | "jest", _)
-        | ("go" | "dotnet", "test" | "build") => Heavy,
+        ("node", "--test") | ("pytest" | "jest", _) | ("go" | "dotnet", "test" | "build") => Heavy,
         ("npm" | "pnpm" | "yarn" | "bun", "run") => task(args.next().unwrap_or_default()),
         ("pnpm" | "yarn" | "bun", _) | ("npm", "test") => task(first),
         ("moon", "run") => {
@@ -287,6 +297,13 @@ mod tests {
             ("cargo bench", Performance),
             ("go test -bench=.", Performance),
             ("vitest watch", Light),
+            ("vitest app.test.ts", Light),
+            ("vitest --coverage", Light),
+            ("vitest run app.test.ts", Heavy),
+            ("vitest --run", Heavy),
+            ("vitest bench", Light),
+            ("vitest bench --run", Performance),
+            ("vitest bench --run --watch", Light),
             ("node --test --watch", Light),
             ("pnpm test --watch", Light),
             ("pnpm.cmd run test", Heavy),

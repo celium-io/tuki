@@ -228,11 +228,13 @@ test("only approved ACP tests queue behind a project benchmark and Stop withdraw
     } else {
       writeFileSync(join(root, "release"), "");
       await missing.ready();
-      assert.ok(
-        other.client.views.some((v) =>
-          v.entries?.changed.some(
-            ([, e]) =>
-              e.type === "agent" && e.threadId === other.threadId && e.text === "Launch failed",
+      await t.waitFor(() =>
+        assert.ok(
+          other.client.views.some((v) =>
+            v.entries?.changed.some(
+              ([, e]) =>
+                e.type === "agent" && e.threadId === other.threadId && e.text === "Launch failed",
+            ),
           ),
         ),
       );

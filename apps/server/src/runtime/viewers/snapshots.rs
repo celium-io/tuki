@@ -101,6 +101,30 @@ fn changed<T: Clone + PartialEq>(previous: &mut Option<T>, next: T) -> Option<T>
     Some(next)
 }
 
+impl Viewer {
+    // Navigation normally discards an empty composer. An approved action still
+    // needs its project and checkout identity until it starts or is cancelled.
+    pub(super) fn release_idle_composers(&mut self, data: &mut Data) {
+        self.held_composers.retain(|id| {
+            if *id == self.selected {
+                return false;
+            }
+            if self.pending_actions.values().any(|a| a.thread == *id) {
+                return true;
+            }
+            if data
+                .threads
+                .get(id)
+                .and_then(|t| t.composer.as_ref())
+                .is_some_and(|c| c.owned_by(&Arc::downgrade(&self.connection)))
+            {
+                data.discard_composer(id);
+            }
+            false
+        });
+    }
+}
+
 impl Hub {
     pub(in crate::runtime) async fn view(
         self: &Arc<Self>,
@@ -114,7 +138,7 @@ impl Hub {
                 .and_then(|t| t.composer.as_ref())
                 .is_some_and(|c| c.owned_by(&Arc::downgrade(&v.connection)))
             {
-                d.discard_composer(old);
+                v.held_composers.push(old.clone());
             }
             if let Some(owner) = d
                 .threads
@@ -130,6 +154,7 @@ impl Hub {
                 }
             }
         }
+        v.release_idle_composers(&mut d);
         if !d.threads.contains_key(&v.selected) {
             v.selected = d.latest(None).unwrap_or_default();
         }

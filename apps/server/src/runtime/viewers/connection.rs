@@ -161,7 +161,7 @@ pub(super) async fn session(
     let mut steering_id = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
-    while !*shutdown.borrow() {
+    'session: while !*shutdown.borrow() {
         if viewer.role.phone().is_some_and(phones::Grant::invalid) {
             close(&mut ws, 4401, "Device access ended").await;
             break;
@@ -177,7 +177,7 @@ pub(super) async fn session(
                         event: tuki_protocol::TerminalEvent::Queued { queued: true },
                     };
                     if !send(&mut ws, packet).await {
-                        return;
+                        break 'session;
                     }
                 }
             }
@@ -194,7 +194,7 @@ pub(super) async fn session(
                 let result = h.resume_action(&id, pending).await;
                 let packet = viewer.finish_action(id, thread, size, result);
                 if !send(&mut ws, packet).await {
-                    return;
+                    break 'session;
                 }
             }
             let view = h.view(&mut viewer).await;
@@ -319,6 +319,10 @@ pub(super) async fn session(
                 if !send(&mut ws, reply).await { break }
             }
         }
+    }
+    viewer.pending_actions.clear();
+    if !viewer.held_composers.is_empty() {
+        viewer.release_idle_composers(&mut *h.data.lock().await);
     }
     // Leave time for the first draft replacement to arrive after a reconnect.
     let id = viewer.selected;

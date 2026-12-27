@@ -57,7 +57,7 @@ Open **Project actions** to see **Jobs on this host** while work is active. The 
 
 When you add or edit a local action, choose **Resource use**. For a shared action, add the corresponding `resource` field in `tuki.json`.
 
-- **Automatic** (omit the field) recognizes common commands such as `cargo build`, `npm test`, `node --test`, `moon run root:verify` and `cargo bench`. Unknown commands start immediately.
+- **Automatic** (omit the field) recognizes common commands such as `cargo build`, `npm test`, `node --test`, `moon run root:verify` and `cargo bench`. Unknown commands start immediately. For Vitest, use `vitest run` or `vitest bench --run`. A plain `vitest` can keep watching for changes, so it bypasses the queue.
 - **Light** (`"light"`) starts immediately. Use it for quick checks and long-lived development servers.
 - **Heavy** (`"heavy"`) shares capacity with other builds and tests. Choose it for a custom script that runs a full build.
 - **Performance** (`"performance"`) waits for earlier jobs to finish and holds back later heavy jobs and benchmarks until it exits. Light work can continue.

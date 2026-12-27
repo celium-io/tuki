@@ -185,6 +185,25 @@ test("a performance action fences heavy jobs across projects without blocking th
   const ready = await second.actions(trust(revoked.revision));
   const next = run(ready.revision);
   await second.actions(next);
+  const fresh = await connect(second.scope.threadId, true);
+  await fresh.request({
+    type: "newThread",
+    root: b.root,
+    provider: "claude",
+    draft: "",
+    parentId: null,
+  });
+  await t.waitFor(() => assert.notEqual(fresh.views.at(-1)?.selected, second.scope.threadId));
+  const empty = fresh.views.at(-1)!.selected;
+  const fromDraft = run(ready.revision);
+  await fresh.request({
+    type: "projectActions",
+    root: b.root,
+    threadId: empty,
+    operation: fromDraft,
+  });
+  await thread(fresh, second.scope.threadId).act({ type: "selectThread" });
+  await t.waitFor(() => assert.equal(fresh.views.at(-1)?.selected, second.scope.threadId));
   await second.actions(trust(ready.revision, "quick", false), observer);
   await thread(second.viewer, first.scope.threadId).act({ type: "selectThread" });
   assert.equal(existsSync(join(b.root, "proof")), false);
@@ -192,8 +211,10 @@ test("a performance action fences heavy jobs across projects without blocking th
   assert.equal((await outcome(t, first.viewer, check.terminalId)).code, 7);
   assert.equal((await outcome(t, second.viewer, stale.terminalId)).code, -1);
   assert.equal((await outcome(t, second.viewer, next.terminalId)).code, 0);
+  assert.equal((await outcome(t, fresh, fromDraft.terminalId)).code, 0);
   await t.waitFor(() => assert.deepEqual(jobs(), []));
-  assert.equal(readFileSync(join(b.root, "proof"), "utf8").trim(), "ran");
+  assert.equal(readFileSync(join(b.root, "proof"), "utf8").trim(), "ranran");
+  await assert.rejects(thread(fresh, empty).act({ type: "selectThread" }), /Unknown thread/i);
 });
 
 test("only the selected project can review exact commands, observe output and authorize a new revision", async (t) => {
