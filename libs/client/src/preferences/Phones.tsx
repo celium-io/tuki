@@ -113,6 +113,9 @@ export function Phones({ manage }: { manage: Manage }) {
               </div>
             </div>
           )}
+          {info.revoked === false && (
+            <p role="status">That pairing was already removed. Check for other pairings.</p>
+          )}
           {info.devices.length === 0 && <p>No paired devices.</p>}
           {info.devices.map(({ name, id }) => (
             <div className="prefs-field" key={id}>

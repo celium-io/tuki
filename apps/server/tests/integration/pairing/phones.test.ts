@@ -32,13 +32,13 @@ test("revocation disconnects only the selected phone and persists after restart"
   assert.ok(first && neighbor && first.id !== neighbor.id);
   const closed = once(socket, "close");
   const revoke = { type: "phones", action: "revoke", id: first.id } as const;
-  assert.deepEqual(
-    (await desktop.request(revoke)).devices,
-    [neighbor],
-    "Revocation removes only the selected phone",
-  );
+  const removed = await desktop.request(revoke);
+  assert.deepEqual(removed.devices, [neighbor], "Revocation removes only the selected phone");
+  assert.equal(removed.revoked, true);
   assert.equal((await closed)[0], 4401);
-  assert.deepEqual((await desktop.request(revoke)).devices, [neighbor]);
+  const stale = await desktop.request(revoke);
+  assert.equal(stale.revoked, false);
+  assert.deepEqual(stale.devices, [neighbor]);
   assert.ok((await other.request({ type: "projects" })).root);
   await assert.rejects(login(url, device), /4401/);
   await other.close();

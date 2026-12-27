@@ -181,6 +181,7 @@ impl Hub {
         let origin = self.phones.as_ref().map(|p| p.origin().to_owned());
         let mut invitation = None;
         let mut unreachable = None;
+        let mut revoked = None;
         match action {
             HostAction::List => (),
             HostAction::Invite | HostAction::InviteControl => {
@@ -228,7 +229,7 @@ impl Hub {
                     unreachable = Some(true);
                 }
             }
-            HostAction::Revoke { id } => hosts.registry.revoke(id).await?,
+            HostAction::Revoke { id } => revoked = Some(hosts.registry.revoke(id).await?),
             HostAction::Rename { name } => {
                 if !phones::valid_name(&name) {
                     return Err("Choose a short host name.".into());
@@ -260,6 +261,7 @@ impl Hub {
             grants,
             invitation,
             unreachable,
+            revoked,
         })
     }
 

@@ -31,6 +31,33 @@ export function projectTasks(tasks: ProjectTask[], trace: string) {
       for (const next of downstream.get(id) ?? []) visible.set(next.taskId, next);
     }
   }
-  const items = Array.from(focus ? visible.values() : tasks).sort((a, b) => a.time - b.time);
+  const items = Array.from(focus ? visible.values() : tasks).sort(
+    (a, b) =>
+      (a.created ?? a.time) - (b.created ?? b.time) ||
+      (a.created && b.created ? a.taskId.localeCompare(b.taskId) : 0),
+  );
   return { byId, downstream, impact, focus, items };
+}
+
+export function pendingBlockers(task: ProjectTask, byId: Map<string, ProjectTask>) {
+  return task.status === "completed" || task.status === "cancelled"
+    ? 0
+    : task.blockers.filter((id) => byId.get(id)?.status !== "completed").length;
+}
+
+// Cycle detection includes finished tasks even when the impact trace skips them.
+export function blockerChoices(tasks: ProjectTask[], task: ProjectTask) {
+  const dependents = new Map<string, string[]>();
+  for (const item of tasks)
+    for (const id of item.blockers) {
+      const children = dependents.get(id) ?? [];
+      children.push(item.taskId);
+      dependents.set(id, children);
+    }
+  const excluded = new Set([task.taskId]);
+  for (const id of excluded) for (const child of dependents.get(id) ?? []) excluded.add(child);
+  return tasks.filter(
+    (t) =>
+      !excluded.has(t.taskId) && t.status !== "unavailable" && !task.blockers.includes(t.taskId),
+  );
 }

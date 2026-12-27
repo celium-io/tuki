@@ -45,6 +45,8 @@ A rejected terminal resize or write leaves the shell running. Report the error a
 
 Keep feature workflows beside their screens and keep the socket focused on connection lifetime, pending commands and delivery. Shared timing controls belong to both automation screens. Import them from [timing](../../../libs/client/src/automation/timing/TimingFields.tsx) so opening the workflow editor does not load the scheduled tasks screen. Keep reviewed dialog targets stable and dismiss them when the viewer changes thread or agent.
 
+For the project board, keep creation order separate from elapsed time. Starting a pending task changed its timestamp and moved its card. In [the board journey](../../../e2e/conversations/delegated-tasks.spec.ts), start the first of two tasks and check both positions. A completed task keeps its links. Use all links to exclude cycles, including paths through finished tasks, and only unresolved work for warning counts. Check the server rejection too, since an archived task can hide a path from the viewer.
+
 ## Choose the regression check
 
 An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Hold a comment until another viewer declines the plan. Validate the request or saved row on the server before appending and reserve reviewed quotes for explicit confirmation. Deliver a failure update and reload to verify the plan without live permission controls.
@@ -80,6 +82,10 @@ In the command palette, Enter on a mode button also selected the highlighted com
 Keep non-React state in `src/model` and shell contracts in `src/platform`. Separate source roots once required every consumer to repeat three sets of globs. Use `libs/client/src` as the source root and keep existing package exports stable. Run the boundary tests and check the resolved Moon inputs and client test discovery after a move.
 
 A parent story can exercise a dialog while the [component inventory](../../../apps/desktop/tests/story-coverage.test.ts) still misses its named export. Render each exported control directly in at least one story, for example its error and retry state. Keep the parent journey for navigation. Run both `moon run desktop:test` and `moon run desktop:test-storybook` to check the reference and the interaction.
+
+Check the empty, rejected and populated [dependency stories](../../../libs/client/src/app/DelegatedTasks.stories.tsx) together. An extra scrolling wrapper collapsed paragraph margins and clipped the refresh button’s focus outline in the empty dialog. Keep the list as the scroll container and wrap the editor only when it appears inline.
+
+When a shared story fixture changes, select all its stories by `importPath` in the built index. Filtering by name missed Narrow Activity when the dependency fixture began returning the server’s stale revision message. Check both the blocker error and the retained task title after a rejected edit in normal and instrumented builds.
 
 One workspace story file mixed unrelated features because they used the same setup. Share [the setup and frame](../../../libs/client/.storybook/workspace.tsx) and keep stories with each feature. The access stories lost their layout when a neighboring page stopped loading their stylesheet. Import the feature styles directly in isolated stories and check the existing screenshots. Include both `.ts` and `.tsx` fixtures in CI selection. Preserve the existing title and export names when moving a story. Compare the IDs, names and titles in `storybook-static/index.json` before and after, then run the built interactions.
 

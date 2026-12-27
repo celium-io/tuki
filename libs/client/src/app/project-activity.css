@@ -419,3 +419,42 @@
     font-size: 16px;
   }
 }
+
+.pa-recent {
+  margin-block: 16px;
+}
+.pa-recent h3 {
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.pa-recent button {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+.pa-recent span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pa-recent small {
+  color: var(--muted);
+  margin-inline-start: auto;
+  flex: none;
+}
+.pa-detail .task-graph {
+  margin-block: 12px;
+  min-width: 0;
+}
+.pa-detail .task-picker select {
+  width: auto;
+}
+@media (pointer: coarse) {
+  .pa-recent button {
+    min-height: 44px;
+  }
+}

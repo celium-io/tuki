@@ -901,11 +901,13 @@ button.attachment:hover {
   padding: 6px 0;
 }
 .agent-sessions {
+  overflow-wrap: anywhere;
   max-height: 75vh;
   overflow: auto;
 }
 .agent-sessions > .row {
   flex-wrap: wrap;
+  row-gap: 4px;
 }
 .agent-sessions > .row > button:first-child {
   flex-basis: 100%;

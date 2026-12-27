@@ -263,6 +263,8 @@ test("either side ends a link at once and neighbors keep working", async (t) => 
   const { grants } = await studio.manage({ action: "list" });
   const revoked = grants.find((g) => g.name === "laptop")!;
   const after = await studio.manage({ action: "revoke", id: revoked.id });
+  assert.equal(after.revoked, true);
+  assert.equal((await studio.manage({ action: "revoke", id: revoked.id })).revoked, false);
   assert.deepEqual(
     after.grants.map((g) => [g.name, g.connected]),
     [["desk", true]],
