@@ -25,22 +25,21 @@ test("only a new Quality commit can publish and a fresh attempt gets a new versi
   assert.equal(plan("0.1.0", "15", "1", "20260115"), version);
   assert.equal(plan("0.1.0", "15", "2", "20260115"), version + ".2");
   assert.throws(() => plan("0.1.0\npublish=true", "15", "1", "20260115"));
-  for (const event of ["pull_request", "workflow_dispatch"]) {
-    assert.equal(shouldPublish(event, sha, assert.fail), false);
-  }
+  assert.equal(shouldPublish(false, sha, assert.fail), false);
   assert.equal(
-    shouldPublish("workflow_run", sha, () => pages),
+    shouldPublish(true, sha, () => pages),
     false,
   );
   assert.equal(
-    shouldPublish("workflow_run", sha, () => JSON.stringify([others])),
+    shouldPublish(true, sha, () => JSON.stringify([others])),
     true,
   );
 });
 
-test("publish exactly the eight downloads and their checksums before pruning only old nightlies", () => {
+test("publish exactly eight downloads, FFmpeg source and their checksums before pruning only old nightlies", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "nightly-"));
   const names = [
+    "FFmpeg-source.tar.gz",
     "Tuki-Setup-" + version + "-x64.exe",
     ...["linux-amd64.deb", "linux-x86_64.AppImage", "mac-arm64.dmg", "mac-arm64.zip"].map(
       (suffix) => "Tuki-" + version + "-" + suffix,
@@ -75,27 +74,30 @@ test("publish exactly the eight downloads and their checksums before pruning onl
       },
     );
   using cliDir = mkdtempDisposableSync(join(tmpdir(), "cli-"));
-  for (const file of [...names.slice(0, 4), ...cli.slice(1)])
+  for (const file of [...names.slice(0, 5), ...cli.slice(1)])
     writeFileSync(join(dir.path, file), "app");
   assert.throws(() => assets(dir.path, cliDir.path, version, "win32"), /win32-x64.zip/);
   writeFileSync(join(cliDir.path, cli[0]!), "headless");
   const paths = assets(dir.path, cliDir.path, version, "win32");
-  assert.deepEqual(paths, [dir.path + "/" + names[0], dir.path + "/" + cli[0]]);
+  assert.deepEqual(paths, [dir.path + "/" + names[1], dir.path + "/" + cli[0]]);
   assert.equal(readFileSync(paths[1]!, "utf8"), "headless");
-  assert.deepEqual(installers(dir.path, version, "win32"), [names[0], cli[0]]);
+  assert.deepEqual(installers(dir.path, version, "win32"), [names[1], cli[0]]);
   assert.deepEqual(
     installers(dir.path, version, "linux").sort(),
-    [...names.slice(1, 3), cli[1]].sort(),
+    [...names.slice(2, 4), cli[1]].sort(),
   );
   assert.throws(() => installers(dir.path, version, "darwin"), /mac-arm64.zip/);
-  assert.throws(run, /eight nightly downloads/);
+  assert.throws(run, /nightly downloads and FFmpeg source/);
   const zip = join(dir.path, names.at(-1)!);
   writeFileSync(zip, "");
   assert.throws(() => installers(dir.path, version, "darwin"), /Invalid download/);
   assert.throws(run, /Invalid download/);
   assert.equal(calls.length, 0);
   writeFileSync(zip, "bundle");
-  assert.deepEqual(installers(dir.path, version, "darwin"), [...names.slice(3), cli[2]]);
+  assert.deepEqual(installers(dir.path, version, "darwin"), [...names.slice(4), cli[2]]);
+  writeFileSync(join(dir.path, names[0]!), "");
+  assert.throws(run, /Invalid download/);
+  writeFileSync(join(dir.path, names[0]!), "source");
   assert.throws(run, /Nightly tag already exists/);
   assert.equal(calls.length, 0);
   tags = [{ ref: "refs/tags/v" + version + "0" }];
@@ -109,7 +111,7 @@ test("publish exactly the eight downloads and their checksums before pruning onl
     "--target",
     sha,
   ]);
-  assert.deepEqual(calls[0]!.slice(-9), [...[...names, ...cli].sort(), "SHA256SUMS"]);
+  assert.deepEqual(calls[0]!.slice(-10), [...[...names, ...cli].sort(), "SHA256SUMS"]);
   assert.deepEqual(calls.slice(2), [
     ["release", "delete", releases[0]!.tag_name, "--yes", "--cleanup-tag"],
   ]);
