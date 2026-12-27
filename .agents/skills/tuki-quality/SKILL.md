@@ -30,6 +30,10 @@ When testing thread removal, distinguish live work from permission to stop it. A
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
 
+For steering, wait for a running update at the viewer before asserting that an unsupported adapter has no control. A prompt log alone can pass before negotiation finishes. Send idle and the steering reply together in both orders. Verify the adapter saw exactly one prompt and that only an injection confirmed before idle survives restart.
+
+When a scripted adapter shares a request log across restarts, wait for both `session/cancel` in the log and the viewer's ready state after Stop. An acknowledged Stop once left the previous test's cancellation in the next turn's request sequence. Check the exact sequence even when the adapter is slow to record cancellation.
+
 For idle reconnects, a resume reply alone once let a prompt run under a changed approval mode. In the [prediction tests](../../../apps/server/tests/integration/conversations/predictions.test.ts), hold the adapter’s settings update until the next request. Check that live confirmation precedes the prompt, a mismatch leaves the exact message paused even if the mode changes back, and a retry uses the original settings.
 
 After a successful reconnect or retry, wait for the viewer to receive the new answer and return to Ready before disconnecting. The adapter once logged a prompt while the turn was still busy, so teardown left the agent connected and the next test could not replace it. Delay the scripted reply after logging the prompt and run the model-only and effort-reset cases together to check the ordering.

@@ -685,7 +685,11 @@ test.describe("on a phone", () => {
       await expect(picture(desktop)).toBeVisible();
       await button(phone, "Thread options").click();
       await button(phone, "Disconnect this device").click();
-      await button(phone, "Disconnect").click();
+      // Revocation can show the pairing screen before Disconnect reloads the page.
+      await Promise.all([
+        phone.waitForEvent("domcontentloaded"),
+        button(phone, "Disconnect").click(),
+      ]);
       await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
       expect(await saved()).toBe(0);
     } finally {
