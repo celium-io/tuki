@@ -195,13 +195,13 @@ export function ReplySuggestions({
                     <span dir="auto">{d.original}</span>
                     {done && <strong>Created</strong>}
                   </label>
-                  {d.selected && !d.started && (
+                  {!d.started && (d.selected || d.prompt !== d.original) && (
                     <label>
-                      {done ? "Your unsent prompt" : "Prompt"}
+                      {done || !d.selected ? "Your unsent prompt" : "Prompt"}
                       <textarea
                         dir="auto"
                         rows={3}
-                        readOnly={stale || !!done}
+                        readOnly={!d.selected || stale || !!done}
                         value={d.prompt}
                         onChange={(e) => edit({ prompt: e.target.value })}
                       />

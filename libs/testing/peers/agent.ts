@@ -72,6 +72,7 @@ const signInFolder =
   (profileKey === "GEMINI_CLI_HOME" ? join(profileFolder, ".gemini") : profileFolder);
 const accountFile = signInFolder && join(signInFolder, "sign-in.json");
 let pending, cwd, terminalId, instructions, stopGate;
+let currentModel = "demo";
 let modelTrace: string | undefined;
 let credentialCommand;
 const visual = `<!doctype html><body style="background:#091021;color:white;font:17px system-ui;padding:32px">
@@ -184,7 +185,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     if (modelTrace) appendFileSync(modelTrace, JSON.stringify({ method, params }) + "\n");
-    reply(id, { configOptions: [modelOption(params.value)] });
+    currentModel = params.value;
+    reply(id, { configOptions: [modelOption(currentModel)] });
   }
   if (method === "session/set_config_option" && params.configId === "mode" && modeGate) {
     if (params.value === "auto") {
@@ -669,6 +671,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (text === "setup")
       say("Instructions " + instructions?.mode + " " + instructions?.content[0].text);
     else if (text === "show checkout") say(cwd);
+    else if (text === "show checkout and model") say(JSON.stringify([cwd, currentModel]));
     else if (text === "report coverage")
       say(process.env.NODE_V8_COVERAGE ? "Coverage inherited" : "Coverage not inherited");
     else if (text === "delegate" || text === "delegate isolated") {

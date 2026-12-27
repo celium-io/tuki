@@ -136,7 +136,8 @@ test("separate suggestion launches keep their source and receipt across viewers 
     projectId: project.id,
     line: 7,
     isolated: true,
-    prompt: "show checkout",
+    prompt: "show checkout and model",
+    model: "other",
   });
   const checkouts = () => [git("worktree", "list", "--porcelain"), git("branch", "--list")];
   const original = checkouts();
@@ -161,7 +162,9 @@ test("separate suggestion launches keep their source and receipt across viewers 
     () =>
       assert.ok(
         checkout.views.some((v) =>
-          v.entries?.changed.some(([, e]) => e.type === "agent" && e.text === path),
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text === JSON.stringify([path, "other"]),
+          ),
         ),
       ),
     { timeout: 10000 },
@@ -170,7 +173,11 @@ test("separate suggestion launches keep their source and receipt across viewers 
   const restored = await connect(id);
   assert.equal(restored.views[0].threads[id]?.draft, "Keep my draft");
   assert.deepEqual(Object.keys(restored.views[0].threads).sort(), [...before, isolated].sort());
-  await assert.rejects(restored.request(command()), /already created/i);
+  await assert.rejects(
+    restored.request(command()),
+    /already created/i,
+    "A saved suggestion must not launch twice after restart",
+  );
   await assert.rejects(restored.request(command({ line: 7 })), /already created/i);
 });
 

@@ -24,6 +24,34 @@ test("board access needs an assertion on the grant sent for the selected thread"
   );
 });
 
+test("reply review keeps stale prompts keyboard accessible and retries on a phone", () => {
+  const id = "chat-reply-suggestions--review";
+  const calls = [
+    "click",
+    "toHaveValue",
+    "toBeDisabled",
+    "toBeEnabled",
+    "toHaveTextContent",
+    "toBeDisabled",
+    "toHaveFocus",
+    "toHaveAttribute",
+    "selectOptions",
+    "toHaveValue",
+    "toBeChecked",
+    "toHaveBeenCalled",
+  ];
+  assert.throws(
+    () =>
+      checkStoryAssertions(
+        id,
+        calls.filter((method) => method !== "toHaveFocus"),
+      ),
+    /toHaveFocus/,
+  );
+  checkStoryAssertions(id, calls);
+  assert.throws(() => checkPhoneLayout("chat-reply-suggestions--retry", false), /phone tag/);
+});
+
 test("plan review needs both the exact draft request and a stale step check", () => {
   assert.throws(
     () => checkStoryAssertions("chat-plan-review--lost-reply", ["click", "toHaveTextContent"]),
