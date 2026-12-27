@@ -379,6 +379,7 @@ impl Thread {
                 mask(&mut outcome);
                 self.reconcile_work(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
+                self.message_approval = None;
                 self.github_approval = None;
                 self.secret = None;
                 self.turn += 1;
