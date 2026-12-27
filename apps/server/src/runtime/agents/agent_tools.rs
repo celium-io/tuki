@@ -14,6 +14,7 @@ mod scheduling;
 pub(in crate::runtime) mod secrets;
 mod settings;
 mod threads;
+pub(in crate::runtime) use threads::MessageApproval;
 
 pub(crate) struct Session {
     hub: Weak<Hub>,
@@ -214,6 +215,7 @@ impl Thread {
             if let Some(approval) = self.github_approval.take() {
                 self.profile.answer(&approval.request.request_id);
             }
+            self.clear_message_request();
             self.clear_secret_wait();
             self.uploads.clear();
         }

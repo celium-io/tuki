@@ -89,7 +89,7 @@ function IdleAgents() {
 
 export function AgentAccess() {
   const { setBrowserAccess, setWorkspaceTools } = useChatActions();
-  const { defaultBrowserAccess, defaultWorkspaceTools, labScheduledTasks, update } =
+  const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, labScheduledTasks, update } =
     usePreferences();
   const thread = useChats((s) => s.threads[s.selected]);
   const chat = useChats((s) => s.chats[s.selected]);
@@ -136,8 +136,8 @@ export function AgentAccess() {
           Workspace tools
           <small>
             Allow agents to manage projects, settings, {labScheduledTasks && "schedules, "}and
-            worktrees, read and message threads, edit queues, send attachments, read GitHub data and
-            launch agents. GitHub changes and credential requests still need approval.
+            worktrees, read threads, edit queues, send messages and attachments, read GitHub data
+            and launch agents. GitHub changes and credential requests still need approval.
           </small>
           {thread && chat && (
             <small>
@@ -173,6 +173,31 @@ export function AgentAccess() {
             />
             New threads
           </label>
+        </div>
+      </div>
+      <div className="prefs-field" role="group" aria-label="Agent messages">
+        <span>
+          Agent messages
+          <small>
+            Let agents with workspace tools start a turn in an existing thread on this host. On
+            request asks you to review each message in the sending thread.
+          </small>
+          <small>
+            New delegations, task results and completion notices still work in every mode.
+          </small>
+        </span>
+        <div className="access-choices">
+          {(["off", "onRequest", "automatic"] as const).map((mode) => (
+            <label key={mode}>
+              <input
+                type="radio"
+                name="agent-messages"
+                checked={agentMessages === mode}
+                onChange={() => update({ agentMessages: mode })}
+              />
+              {{ off: "Off", onRequest: "On request", automatic: "Automatic" }[mode]}
+            </label>
+          ))}
         </div>
       </div>
       <p>

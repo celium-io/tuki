@@ -167,6 +167,9 @@
 .prefs-reset [role="alert"] {
   color: var(--orange);
 }
+.prefs-body:has(.agent-access) {
+  container-type: inline-size;
+}
 .agent-access {
   overflow-wrap: anywhere;
   margin-top: 12px;
@@ -191,6 +194,12 @@
   max-height: 12rem;
   overflow: auto;
   padding-inline-start: 20px;
+}
+@container (width < 520px) {
+  .agent-access .prefs-field {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
 }
 .access-choices,
 .access-choices label {
