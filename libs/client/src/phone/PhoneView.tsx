@@ -468,7 +468,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
                   </select>
                 </label>
               )}
-              <LocalHostLabel />
+              <LocalHostLabel search={search} />
               {(["active", "snoozed", "settled"] as const).map((group) => {
                 const rows = visible.filter(
                   (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
