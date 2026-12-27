@@ -2089,6 +2089,31 @@ test("a new thread can supersede a sidebar selection before its snapshot", async
   assert.equal(other.chats.getState().error, undefined);
 });
 
+test("a menu action on the visible thread supersedes a pending switch", async () => {
+  setWindow({
+    tuki: platform(async () => ({ url: "local", token: "a" })),
+    localStorage: storage(),
+  });
+  const other = createHost("orchard", () => api);
+  const api = platform(async () => ({ url: "other", token: "b" }), undefined, undefined, other);
+  const socket = await openHost(api.remote, "Orchard");
+  socket.receive({ view: { selected: "id", threads: { b: { id: "b" } } } });
+  const actions = chatActions(other);
+  const started: string[] = [];
+  const first = actions.selectForAction("b", () => started.push("b"));
+  socket.receive({ id: socket.last.id, value: null });
+  await tick();
+  const next = actions.selectForAction("id", () => started.push("id"));
+  const current = socket.last.id;
+  socket.receive({ view: { selected: "b", chat: {}, outbox: { queue: [], images: [] } } });
+  socket.receive({ id: current, value: null });
+  await tick();
+  assert.deepEqual(started, []);
+  socket.receive({ view: { selected: "id", chat: {}, outbox: { queue: [], images: [] } } });
+  await Promise.all([first, next]);
+  assert.deepEqual(started, ["id"]);
+});
+
 test("new thread stays after two rapid linked selections without replaying a stale jump", async () => {
   setWindow({
     tuki: platform(async () => ({ url: "local", token: "a" })),

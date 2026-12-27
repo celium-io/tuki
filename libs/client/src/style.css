@@ -595,6 +595,10 @@ kbd {
   color: var(--orange);
 }
 @media (hover: hover) and (pointer: fine) {
+  .project:not(:hover, :focus-within) > .project-more:not([data-state="open"]) {
+    position: absolute;
+    pointer-events: none;
+  }
   .project:not(:hover, :focus-within) > .icon {
     opacity: 0;
   }
@@ -607,6 +611,9 @@ kbd {
   .sidebar :is(.icon, .settings-link, .archive-toggle, .shortcuts button, .project > button) {
     min-width: var(--touch);
     min-height: var(--touch);
+  }
+  .project:has(.project-more) > .project-more ~ .icon:not(:last-child) {
+    display: none;
   }
   .thread-line .thread-name {
     min-height: 44px;
@@ -683,6 +690,11 @@ kbd {
 }
 .popup [data-radix-collection-item] svg:last-child:not(:first-child) {
   margin-left: auto;
+}
+.popup .action-hint {
+  max-width: 218px;
+  white-space: normal;
+  line-height: 1.4;
 }
 .popup small,
 .popup > div:not([role]) {

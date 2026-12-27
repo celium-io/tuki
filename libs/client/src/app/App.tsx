@@ -15,10 +15,8 @@ import {
   Ellipsis,
   Files,
   FolderPlus,
-  GitBranch,
   GitFork,
   Globe,
-  MessagesSquare,
   Monitor,
   PanelRightClose,
   PanelRightOpen,
@@ -50,7 +48,7 @@ import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
 import { busy, useChats, useChatActions } from "../chat/store";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, ThreadStarts, OrganizationItems, type ThreadStart } from "./Sidebar";
 import { workspaceCommands } from "./commands";
 import { Palette } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
@@ -142,6 +140,7 @@ function Workspace({
     onNavigate,
     returnToParent,
     selectMessage,
+    selectForAction,
     setDraft,
     stop,
     subthread,
@@ -205,6 +204,42 @@ function Workspace({
   const [actionTab, setActionTab] = useState<ActionTab>();
 
   const [finding, setFinding] = useState<string>();
+  const [start, setStart] = useState<ThreadStart>();
+  const startFromMenu = useCallback(
+    (next: ThreadStart) => {
+      showChat();
+      void selectForAction(next.thread.id, () => setStart(next));
+    },
+    [selectForAction, showChat],
+  );
+  useEffect(() => {
+    if (!start) return;
+    setStart(undefined);
+    const chosen = start.thread;
+    if (
+      !thread ||
+      thread.id !== chosen.id ||
+      thread.workspace !== chosen.workspace ||
+      thread.handoffPosition !== chosen.handoffPosition ||
+      thread.provider !== chosen.provider ||
+      thread.archived
+    )
+      return;
+    switch (start.action) {
+      case "worktrees":
+        setWorktrees(true);
+        break;
+      case "side":
+        void panel.create();
+        break;
+      case "fork":
+        forkThread(chosen);
+        break;
+      case "continue":
+        continueThread(chosen, start.provider);
+        break;
+    }
+  }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
   const [sidebar, setSidebar] = useState(true);
   const openBeside = useCallback(
     (id: string) => {
@@ -321,7 +356,6 @@ function Workspace({
     setSide(side === which ? undefined : which);
   };
   const openTab = () => void browser.open().catch(host.report);
-  const start = () => newScratch();
   const { markMain, markSide } = useWorkspaceShortcuts(
     !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
     (event, lastChat) => {
@@ -342,7 +376,7 @@ function Workspace({
       else if (event.key === "Escape" && compact && showProjects) setShowProjects(false);
       else if (mod && event.code === "KeyK") showCommands();
       else if (mod && !event.shiftKey && event.code === "KeyB") toggleSidebar();
-      else if (mod && !event.shiftKey && event.code === "KeyN") start();
+      else if (mod && !event.shiftKey && event.code === "KeyN") newScratch();
       else if (view && event.key === "Escape") returnToChat();
       else if (view) return;
       else if (
@@ -444,6 +478,7 @@ function Workspace({
                 onSearch={showCommands}
                 onPage={navigate}
                 onEdit={setSelection}
+                onStart={startFromMenu}
               />
             </Panel>
           )}
@@ -539,12 +574,6 @@ function Workspace({
                         <Pencil />
                         Rename thread
                       </Menu.Item>
-                      {canCreate && (
-                        <Menu.Item onSelect={() => void panel.create()}>
-                          <MessagesSquare />
-                          New side chat
-                        </Menu.Item>
-                      )}
                       <Menu.Item onSelect={() => subthread(thread)}>
                         <Plus />
                         New subthread
@@ -565,12 +594,7 @@ function Workspace({
                         </Menu.Item>
                       )}
                       <Menu.Separator />
-                      {manageHost && canCreate && !scratch && (
-                        <Menu.Item onSelect={() => setWorktrees(true)}>
-                          <GitBranch />
-                          Git worktrees
-                        </Menu.Item>
-                      )}
+                      <ThreadStarts thread={thread} working={busy(chat)} onStart={startFromMenu} />
                       {parent && (
                         <Menu.Item
                           disabled={busy(chat) || !chat.entries.some((e) => e.type === "agent")}
@@ -589,12 +613,6 @@ function Workspace({
                           Conversation checkpoints
                         </Menu.Item>
                       )}
-                      {manageHost && thread.canFork && (
-                        <Menu.Item disabled={busy(chat)} onSelect={() => forkThread(thread)}>
-                          <GitFork />
-                          Fork agent session
-                        </Menu.Item>
-                      )}
                       {manageHost && thread.canList && (
                         <Menu.Item
                           disabled={chat.status !== "ready"}
@@ -603,21 +621,6 @@ function Workspace({
                           <Files />
                           Browse agent sessions
                         </Menu.Item>
-                      )}
-                      {canCreate && (
-                        <>
-                          <Menu.Separator />
-                          {targets.map((a) => (
-                            <Menu.Item key={a.id} onSelect={() => continueThread(thread, a.id)}>
-                              <GitFork />
-                              Continue with {a.name}
-                            </Menu.Item>
-                          ))}
-                          <Menu.Item onSelect={() => continueThread(thread)}>
-                            <GitFork />
-                            Continue in new thread
-                          </Menu.Item>
-                        </>
                       )}
                       {manageHost &&
                         (!thread.pendingSession || (thread.setup && chat.status === "idle")) && (
@@ -653,6 +656,16 @@ function Workspace({
                         >
                           Disconnect agent
                         </Menu.Item>
+                      )}
+                      {!thread.transient && (
+                        <>
+                          <Menu.Separator />
+                          <OrganizationItems
+                            thread={thread}
+                            working={busy(chat) || thread.busy}
+                            onEdit={setSelection}
+                          />
+                        </>
                       )}
                     </Menu.Content>
                   </Menu.Portal>

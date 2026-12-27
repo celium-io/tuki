@@ -256,7 +256,7 @@ export const chatActions = perHost((host: Host) => {
     // after a later New thread command. Only the latest wait is still useful.
     navigating(id);
     const request = requestAction(id, { type: "selectThread" });
-    if (!canSwitchHosts()) return request;
+    if (!canSwitchHosts() && !onSelected) return request;
     const controller = new AbortController();
     waiting = controller;
     const selection = request
@@ -512,6 +512,10 @@ export const chatActions = perHost((host: Host) => {
     revealThread,
     requestSelection,
     selectThread,
+    selectForAction(id: string, run: () => void) {
+      if (!pendingSelection && host.chats.getState().selected === id) return run();
+      return requestSelection(id, run).catch(report);
+    },
     selectMessage,
     dismissError: () => reportTo(host),
     setArchived,

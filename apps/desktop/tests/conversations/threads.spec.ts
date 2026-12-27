@@ -1,6 +1,56 @@
 import { openThreadActions, test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 
+test("header and sidebar share actions by mouse and keyboard", async ({
+  desktop: { page, button, send },
+}) => {
+  await send("Review the route");
+  await expect(page.getByText("Received: Review the route")).toBeVisible();
+  const row = page.locator(".thread-name").filter({ hasText: "Review the route" });
+  const check = async () => {
+    for (const name of [
+      "Pin",
+      "Settle",
+      "Snooze for 1 hour",
+      "Archive",
+      "Delete",
+      "New side chat",
+      "Git worktrees",
+      "Continue in new thread",
+      "Fork agent session",
+    ])
+      await expect(page.getByRole("menuitem", { name, exact: true })).toBeEnabled({
+        timeout: 3000,
+      });
+    await page.keyboard.press("Escape");
+  };
+  await button("Thread menu").click();
+  await check();
+  await row.click({ button: "right" });
+  await check();
+  await row.focus();
+  await row.press("Shift+F10");
+  await check();
+  const project = page
+    .locator(".project > button:first-child")
+    .filter({ hasText: "workspace" })
+    .first();
+  await project.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Remove project" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await project.focus();
+  await project.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Remove project" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Files and worktrees stay on disk");
+  await button("Cancel").click();
+  await page.keyboard.press("Control+n");
+  await expect(page.locator(".center .crumb strong")).toHaveText("New thread");
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New side chat" }).click();
+  await expect(page.locator(".center .crumb strong")).toHaveText("Review the route");
+  await expect(page.getByRole("textbox", { name: "Side message" })).toBeVisible();
+});
+
 test("rename, pin, archive, restore and delete a thread without losing a second draft", async ({
   desktop: { page, button, prompt, send },
 }) => {

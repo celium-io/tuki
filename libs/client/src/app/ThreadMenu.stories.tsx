@@ -1,5 +1,7 @@
 import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { OrganizationItems, ThreadStarts } from "./Sidebar";
 import { App } from "./App";
 import { RemoveProject } from "../projects/RemoveProject";
 import { ThreadDialog } from "./ThreadDialog";
@@ -36,6 +38,33 @@ export const RemoveFromList = meta.story({
     await expect(modal.getByRole("button", { name: "Cancel" })).toHaveFocus();
     await expect(modal.getByText(/Files and worktrees stay/)).toBeVisible();
     await expect(modal.getByText(/Schedules and workflows stay paused/)).toBeVisible();
+  },
+});
+
+export const SharedActions = meta.story({
+  render: () => (
+    <Menu.Root defaultOpen modal={false}>
+      <Menu.Trigger>Thread actions</Menu.Trigger>
+      <Menu.Content className="popup">
+        <ThreadStarts thread={thread} onStart={noop} />
+        <Menu.Separator />
+        <OrganizationItems thread={thread} onEdit={noop} />
+      </Menu.Content>
+    </Menu.Root>
+  ),
+  play: async () => {
+    const menu = within(await within(document.body).findByRole("menu"));
+    for (const name of [
+      "New side chat",
+      "Continue in new thread",
+      "Pin",
+      "Settle",
+      "Snooze for 1 hour",
+      "Archive",
+      "Delete",
+    ]) {
+      await expect(menu.getByRole("menuitem", { name })).toBeVisible();
+    }
   },
 });
 
@@ -96,9 +125,13 @@ export const BusyThreadMenu = meta.story({
       "Disconnect agent",
       "Fork agent session",
       "Browse agent sessions",
+      "Archive",
+      "Delete",
+      "Settle",
     ]) {
       await expect(popup.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
+    await expect(popup.getByText(/Wait for the turn to finish/)).toBeVisible();
     await expect(popup.getByRole("menuitem", { name: "New subthread" })).not.toHaveAttribute(
       "aria-disabled",
       "true",
