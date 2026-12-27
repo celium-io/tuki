@@ -1325,7 +1325,7 @@ exerciseClientMutation({
 });
 exerciseClientMutation({
   file: "runtime/conversations/history.rs",
-  from: "self.thread_impact(id)?.unfinished > 0",
+  from: "impact.unfinished > 0",
   to: "false",
   suite: "delegation",
   pattern: "^archive preserves unfinished",

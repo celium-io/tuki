@@ -125,8 +125,16 @@ impl Data {
         let workspace = t.meta.workspace.clone();
         let parent = t.meta.fields["parentId"].as_str().map(str::to_owned);
         let ids = self.family(id)?;
-        if matches!(change, Change::Delete) && self.thread_impact(id)?.unfinished > 0 {
-            return Err("Complete or cancel unfinished tasks before deleting this thread.".into());
+        if matches!(change, Change::Delete) {
+            let impact = self.thread_impact(id)?;
+            if impact.remote_tasks > 0 {
+                return Err("Wait for remote work to finish before deleting this thread.".into());
+            }
+            if impact.unfinished > 0 {
+                return Err(
+                    "Complete or cancel unfinished tasks before deleting this thread.".into(),
+                );
+            }
         }
         let next = if self.needs_replacement(id) && !matches!(change, Change::Archive(false)) {
             let folder = scratch.ok_or("Missing scratch folder.")?;

@@ -965,6 +965,7 @@ pub struct WorktreeInfo {
 pub struct ThreadImpact {
     pub tasks: usize,
     pub unfinished: usize,
+    pub remote_tasks: usize,
     pub subthreads: usize,
     pub checkout: Option<RetainedCheckout>,
 }

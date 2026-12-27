@@ -55,7 +55,10 @@ export function ThreadDialog({ selection, close }: { selection: Selection; close
   }, [host, thread.id, renaming, revision, children]);
   const blocked = renaming
     ? !title.trim()
-    : !impact || changed || current.busy || (deleting && impact.unfinished > 0);
+    : !impact ||
+      changed ||
+      current.busy ||
+      (deleting && (impact.unfinished > 0 || impact.remoteTasks > 0));
   const label = deleting ? "Delete" : renaming ? "Save" : "Archive";
   return (
     <Dialog.Root
@@ -98,6 +101,15 @@ export function ThreadDialog({ selection, close }: { selection: Selection; close
                         ? "Complete or cancel unfinished tasks before deleting. Restore archived threads to edit tasks."
                         : "Their board entries will be removed."
                       : "Unfinished tasks stay on the board. Restore the thread to see finished tasks or make changes."}
+                  </p>
+                )}
+                {impact.remoteTasks > 0 && (
+                  <p>
+                    Tuki is tracking {impact.remoteTasks} remote{" "}
+                    {impact.remoteTasks === 1 ? "task" : "tasks"}.{" "}
+                    {deleting
+                      ? "Wait for remote work to finish before deleting this thread."
+                      : "Archiving leaves remote work running."}
                   </p>
                 )}
                 {impact.subthreads > 0 && (

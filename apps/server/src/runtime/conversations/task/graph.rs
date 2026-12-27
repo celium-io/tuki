@@ -193,10 +193,10 @@ impl Data {
                 }
             }
         }
-        let remote = self.remote_task_count(id);
         Ok(tuki_protocol::ThreadImpact {
-            tasks: tasks + remote,
-            unfinished: unfinished + remote,
+            tasks,
+            unfinished,
+            remote_tasks: self.remote_task_count(id),
             subthreads,
             checkout: None,
         })
