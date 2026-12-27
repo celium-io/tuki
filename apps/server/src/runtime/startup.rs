@@ -100,6 +100,7 @@ pub async fn routes(
         projects: serde_json::from_value(store.run(Projects).await?)?,
         folders: serde_json::from_value(store.run(ProjectFolders).await?)?,
         threads: HashMap::new(),
+        removed: HashMap::new(),
         preferences: store.run(Preferences).await?,
         configured: [
             app.claude.as_ref().map(|_| "claude"),
@@ -251,6 +252,11 @@ async fn restore(
         }
         data.threads.insert(id, t);
     }
+    data.load_removed_projects();
+    if matches!(startup, Startup::OpenProject) {
+        data.reopen_project(store, &root).await?;
+    }
+    interrupted.retain(|(id, _)| data.threads.contains_key(id));
     // Restored timestamps can be ahead of this computer's clock. Use the
     // chosen conversation's ID for the first window instead of relying on time.
     let initial = match startup {
@@ -264,8 +270,9 @@ async fn restore(
     };
     // Never start an unrelated chat in an old scratch directory, even
     // if it's the first saved folder still present on disk.
-    let scratch =
-        data.is_scratch(&root) || (matches!(startup, Startup::Source) && !explicit_workspace);
+    let scratch = data.removed_folder(&root)
+        || data.is_scratch(&root)
+        || (matches!(startup, Startup::Source) && !explicit_workspace);
     let id = match initial {
         Some(id) => id,
         None if scratch => {

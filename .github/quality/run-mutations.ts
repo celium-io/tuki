@@ -1017,6 +1017,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/projects/removal.rs",
+  from: "self.hide_project(root.to_owned(), &self.project_roots(id));",
+  to: "let _ = id;",
+  suite: "projects",
+  pattern: "^removing a project keeps",
+  messages: ["Keep removed project hidden across restart"],
+});
+
+exerciseClientMutation({
   file: "runtime/preferences.rs",
   from: "enabled: workspace,",
   to: "enabled: false,",

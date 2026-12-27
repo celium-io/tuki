@@ -396,6 +396,9 @@ impl Data {
         // A pre-migration checkout can be the primary folder of its own project.
         // Check dependents before asking Git to delete anything.
         self.owns_other_folders(root)
+            || self
+                .removed_roots()
+                .any(|folder| in_checkout(root, folder, resolved))
             || resolved
                 .get(root)
                 .is_some_and(|path| self.action_in_use(path))
@@ -720,7 +723,11 @@ impl Hub {
         // Resolve these paths too, without registering them or granting access.
         let (projects, mut paths) = {
             let data = self.data.lock().await;
-            let paths: HashSet<_> = data.setup_directories().map(str::to_owned).collect();
+            let paths: HashSet<_> = data
+                .setup_directories()
+                .chain(data.removed_roots())
+                .map(str::to_owned)
+                .collect();
             (data.projects.clone(), paths)
         };
         Ok(tokio::task::spawn_blocking(move || {
@@ -823,7 +830,10 @@ impl Hub {
             target.path
         };
         let mut d = self.data.lock().await;
-        if d.projects != registered {
+        if d.projects != registered
+            || d.removed_roots()
+                .any(|folder| folder == root || resolved.get(folder) == Some(&physical))
+        {
             return Err(CHANGED.into());
         }
         if d.source(source)?.meta.fields["worktreeProposal"].is_object() {
@@ -843,6 +853,9 @@ impl Hub {
     ) -> Result<String> {
         let source = &d.threads[id];
         d.check_removal(&root)?;
+        if d.removed_folder(&root) {
+            return Err("Reopen the project that owns this checkout first.".into());
+        }
         let project_id = if d.folder(&root).is_some() {
             if created_from.is_some() {
                 return Err(CHANGED.into());

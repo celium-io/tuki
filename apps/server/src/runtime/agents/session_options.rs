@@ -64,7 +64,10 @@ impl Data {
     }
 
     pub(in crate::runtime) fn setup_directories(&self) -> impl Iterator<Item = &str> {
-        self.threads.values().flat_map(Thread::setup_directories)
+        self.threads
+            .values()
+            .chain(self.removed_threads())
+            .flat_map(Thread::setup_directories)
     }
 
     pub(in crate::runtime) fn check_setup_removal(

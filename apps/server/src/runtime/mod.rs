@@ -114,6 +114,7 @@ struct Data {
     remote_tasks: Vec<std::sync::Weak<RemoteTask>>,
     // The process waiter owns each path until the command exits.
     active_actions: Vec<std::sync::Weak<std::path::Path>>,
+    removed: HashMap<String, projects::removal::Removed>,
     managed_worktrees: std::collections::HashSet<String>,
     removing_worktree: Option<String>,
     workflows: std::collections::BTreeMap<String, tuki_protocol::Workflow>,

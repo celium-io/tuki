@@ -1,6 +1,7 @@
 import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { App } from "./App";
+import { RemoveProject } from "../projects/RemoveProject";
 import { ThreadDialog } from "./ThreadDialog";
 import { useChats } from "../chat/store";
 import {
@@ -18,6 +19,24 @@ const meta = preview.meta({
   title: "Workspace/Client",
   beforeEach: setupWorkspace,
   decorators: [workspaceFrame],
+});
+
+export const RemoveFromList = meta.story({
+  beforeEach() {
+    useChats.setState({ resourceRevision: "current" });
+  },
+  render: () => (
+    <RemoveProject
+      project={{ id: "guide", root: "/projects/trails", title: "Trails", revision: "current" }}
+      close={noop}
+    />
+  ),
+  play: async () => {
+    const modal = within(await within(document.body).findByRole("dialog"));
+    await expect(modal.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await expect(modal.getByText(/Files and worktrees stay/)).toBeVisible();
+    await expect(modal.getByText(/Schedules and workflows stay paused/)).toBeVisible();
+  },
 });
 
 const menuParent = {

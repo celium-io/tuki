@@ -52,6 +52,76 @@ function folder(view: Snapshot) {
   return match;
 }
 
+test("removing a project keeps files and history but pauses automation until explicitly resumed", async (t) => {
+  const { id } = await createThread(t, { type: "createProject", name: "Field notes", git: false });
+  const view = await snapshot(id);
+  const { root, id: projectId } = folder(view);
+  assert.ok(projectId);
+  const file = join(root, "notes.txt");
+  writeFileSync(file, "Keep this note");
+  await request({ type: "preferences", changes: { labWorkflows: true, labScheduledTasks: true } });
+  const task = await request({
+    type: "createSchedule",
+    spec: {
+      root,
+      name: "Review",
+      provider: "claude",
+      prompt: "Check",
+      timing: { type: "interval", minutes: 30 },
+    },
+  });
+  const flow = await request({
+    type: "createWorkflow",
+    root,
+    definition: {
+      name: "Publish",
+      steps: [{ id: "gate", run: { type: "approval", question: "Publish?" } }],
+      trigger: { type: "manual" },
+    },
+  });
+  const viewer = await connect(id, true);
+  const remove = {
+    type: "removeProject",
+    projectId,
+    revision: viewer.views[0].resourceRevision,
+  } as const;
+  await thread(primary, id).act({ type: "submit", text: "approval" });
+  await t.waitFor(() => assert.ok(viewer.views.some((v) => v.threads?.[id]?.waiting)), {
+    timeout: 15000,
+  });
+  await assert.rejects(viewer.request(remove), /Finish or stop/);
+  await thread(primary, id).act({ type: "stop" });
+  await t.waitFor(() =>
+    assert.equal(viewer.views.findLast((v) => v.threads?.[id])?.threads?.[id]?.busy, false),
+  );
+  await viewer.request(remove);
+  await t.waitFor(() =>
+    assert.ok(primary.views.some((v) => v.threads?.[id] === null && v.selected !== id)),
+  );
+  await restartAfter(0);
+  const hidden = await snapshot();
+  assert.ok(!hidden.projects.includes(root), "Keep removed project hidden across restart");
+  assert.equal(hidden.threads[id], undefined);
+  assert.ok(!hidden.schedules.some((s) => s.id === task.id));
+  assert.ok(!hidden.workflows.some((w) => w.id === flow.id));
+  assert.equal(readFileSync(file, "utf8"), "Keep this note");
+  await assert.rejects(request({ type: "runSchedule", id: task.id, revision: task.revision }));
+  const observer = await connect();
+  await request({ type: "addRoot", root });
+  await t.waitFor(() =>
+    assert.ok(
+      observer.views.some((v) => v.threads?.[id]),
+      "Reopen publishes the restored thread",
+    ),
+  );
+  const restored = await snapshot(id);
+  assert.equal(folder(restored).id, projectId);
+  assert.equal(restored.schedules.find((s) => s.id === task.id)?.enabled, false);
+  assert.equal(restored.workflows.find((w) => w.id === flow.id)?.enabled, false);
+  await assert.rejects(request(remove), /changed/);
+  assert.ok((await snapshot()).projects.includes(root));
+});
+
 test("fresh profiles, last archive and deletion each select a separate scratch folder", async (t) => {
   const data = mkdtempDisposableSync(join(tmpdir(), "tuki-empty-"));
   t.after(async () => {

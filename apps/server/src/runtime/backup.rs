@@ -168,6 +168,8 @@ struct Settings {
     font_size: u8,
     send_key: String,
     provider: String,
+    #[serde(default)]
+    removed_projects: Vec<String>,
     project_titles: BTreeMap<String, String>,
     project_icons: BTreeMap<String, String>,
     overrides: BTreeMap<String, String>,

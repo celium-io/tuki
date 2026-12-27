@@ -753,9 +753,30 @@ impl Hub {
                 v.require_owner()?;
                 return store.run(MarkImported { source }).await;
             }
+            Cmd::RemoveProject {
+                project_id,
+                revision,
+            } => {
+                self.remove_project(&project_id, &revision).await?;
+            }
             Cmd::AddRoot { root, provider } => {
-                projects::external_path(&root).await?;
+                let reopen = self.data.lock().await.removed.contains_key(&root);
+                if reopen {
+                    if !crate::runtime::available(&root).await {
+                        return Err("The project folder is unavailable.".into());
+                    }
+                } else {
+                    projects::external_path(&root).await?;
+                }
                 let mut d = self.data.lock().await;
+                if reopen {
+                    d.reopen_project(store, &root).await?;
+                    if let Some(id) = d.latest(Some(&root)) {
+                        v.selected = id;
+                        self.notify();
+                        return Ok(Value::Null);
+                    }
+                }
                 v.selected = d
                     .open_folder(store, crate::project::external_folder(root), provider)
                     .await?;
@@ -763,7 +784,13 @@ impl Hub {
             }
             Cmd::Projects => {
                 let d = self.data.lock().await;
-                let root = if crate::paths::get().workspace.is_some() {
+                let root = if crate::paths::get().workspace.is_some()
+                    && self
+                        .app
+                        .workspace
+                        .to_str()
+                        .is_some_and(|p| d.folder(p).is_some())
+                {
                     self.app.workspace.to_str()
                 } else {
                     d.threads

@@ -679,6 +679,10 @@ pub enum WorkspaceCommand {
         draft: String,
         parent_id: Option<String>,
     },
+    RemoveProject {
+        project_id: String,
+        revision: String,
+    },
     AddRoot {
         root: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

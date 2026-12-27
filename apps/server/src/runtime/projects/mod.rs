@@ -2,6 +2,7 @@
 //! and defaults. Scratch folders deliberately have no common project identity.
 pub(in crate::runtime) mod project_actions;
 pub(in crate::runtime) mod project_context;
+pub(in crate::runtime) mod removal;
 pub(in crate::runtime) mod resources;
 pub(crate) mod worktrees;
 use super::{
@@ -270,6 +271,9 @@ impl Data {
         thread: Option<Thread>,
     ) -> Result<()> {
         self.check_removal(&folder.root)?;
+        if self.removed_folder(&folder.root) {
+            return Err("Reopen this project first.".into());
+        }
         store
             .run(RegisterFolder {
                 folder: folder.clone(),
@@ -314,6 +318,7 @@ impl Data {
         if let Some(id) = &provider {
             agent_tools::validate_provider(self, id)?;
         }
+        self.reopen_project(store, &folder.root).await?;
         if self.folder(&folder.root).is_some() {
             if self.is_scratch(&folder.root) {
                 return Err("Turn this conversation into a project first.".into());
