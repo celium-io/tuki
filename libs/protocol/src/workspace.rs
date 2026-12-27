@@ -681,6 +681,7 @@ pub enum WorkspaceCommand {
         draft: String,
         command: Option<String>,
     },
+    Ping,
     WatchThread {
         thread_id: Option<String>,
     },
@@ -1206,6 +1207,10 @@ pub enum ThreadAction {
     },
     SetDraft {
         draft: String,
+        // A reconnect may race a submit still being handled on the previous socket.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_generation: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         draft_files: Option<Vec<DraftFile>>,
@@ -1265,6 +1270,9 @@ pub enum ThreadAction {
         insertion: Option<DraftInsertion>,
     },
     Submit {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_generation: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         expected_provider: Option<String>,

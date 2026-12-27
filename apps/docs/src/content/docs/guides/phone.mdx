@@ -71,14 +71,18 @@ The native iOS and Android apps are available as local builds only. They use pro
 
 ## Continue a chat
 
-Tap **Threads** at the top left and choose the conversation you started on your computer. Your draft syncs both ways.
+Tap **Threads** at the top left and choose the conversation you started on your computer. Your draft syncs both ways. **Return** starts a new line. Tap **Send message** or press **Ctrl+Enter** or **⌘+Enter** on a hardware keyboard. Links to websites open on your device.
+
+Use **Back** to close the open menu, panel or screen. From the chat, Back can leave Tuki.
+
+If you see **Reconnecting**, keep typing in the same tab. Unsynced text can survive a reload there until the host saves it. Disconnecting the device or receiving a revocation clears the local copy. If the conversation changed while you were offline, expand **Unsynced text** to check your copy before using it again. Keep the tab open for pending attachments. Check whether the file arrived before tapping **Retry attachment**. If a send was interrupted, check the conversation and queue. Tuki never sends the message again on its own.
 
 To switch back, tap **Thread options (⋯) → [Previous thread](/guides/threads#return-to-a-recent-thread)**. Your phone remembers its own visits for each computer.
 
 <GuideShot src="/images/phone-chat.png" width={780} height={920} alt="The Trail map chat on a phone, with Threads on the left, Changes and Thread options on the right, and the message box below the reply." />
 
 - **Review a change.** In a Git project, open **Changes** and tap a file under **Changes** or **Staged** to read the diff. [Comment on changed lines](/guides/files-and-git#comment-on-changed-lines) to add feedback to your draft. Use your computer for untracked file contents, commits, terminals, browser tabs and agent settings.
-- **Answer a request.** Open a thread marked **Needs attention** and [check the file or command](/agents/permissions#review-an-action). Choose **Allow once** or **Deny** if available. If the connection drops as you reload the page, the phone browser tries once more. Check that the request is still pending before you answer. Review uncertain delivery on your computer.
+- **Answer a request.** Open a thread marked **Needs attention** and [check the file or command](/agents/permissions#review-an-action). Scroll to the end of a long command before choosing **Allow once**. You can **Deny** it immediately. If the connection drops as you reload the page, the phone browser tries once more. Check that the request is still pending before you answer. Review uncertain delivery on your computer.
 - **Send a follow-up.** Type a message, [attach a copy](/guides/attachments#attach-a-copy), edit the [queue](/guides/queue) or tap **Stop**. If you [pinned phrases](/guides/messages#pin-phrases-you-use-often) on your computer, tap one above the message box. With an empty draft it can send immediately. If you already have text or an attachment, it goes into the draft for review.
 - **Start a chat.** Choose **New thread** for **No Project** or **New thread in project** for an existing project.
 - **Switch projects before sending.** Tap the project name or **What’s on your mind?** in the center and choose another project or **No Project**. Your draft and attachments stay in the original thread.
@@ -91,7 +95,7 @@ Notifications are off by default. With a configured native app and relay, you ca
 
 ## Find pending requests
 
-Tap **Threads → Inbox** to see which threads need your attention across projects. Tap a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Scheduling a retry or dismissing the limit removes the row if nothing else needs an answer.
+The number on **Threads** counts other conversations waiting for you. **Threads** opens the full list each time. Tap **Threads → Inbox** to see which threads need your attention across projects. Tap a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Scheduling a retry or dismissing the limit removes the row if nothing else needs an answer.
 
 <GuideShot src="/images/phone-inbox.png" width={640} height={472} alt="The phone inbox lists two threads waiting for an answer and the project for each." />
 

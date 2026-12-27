@@ -425,7 +425,9 @@ export const AttentionInbox = meta.story({
     });
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
+    const threads = canvas.getByRole("button", { name: "Threads" });
+    await expect(threads).toHaveAccessibleDescription("1 waiting");
+    await userEvent.click(threads);
     await expect(canvas.queryByText("Snoozed")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
     await expect(canvas.queryByText("Check paths")).toBeNull();
@@ -439,7 +441,10 @@ export const AttentionInbox = meta.story({
     });
     await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
     const inbox = canvas.getByRole("button", { name: "Inbox 2" });
-    canvas.getByRole("button", { name: "Back to chat" }).blur();
+    await expect(inbox).toHaveAttribute("aria-pressed", "false");
+    await expect(canvas.getByText("Check paths")).toBeVisible();
+    await userEvent.click(inbox);
+    inbox.blur();
     await expect(inbox).toHaveAttribute("aria-pressed", "true");
   },
 });
@@ -467,7 +472,7 @@ export const LinkedComputers = meta.story({
         request.mock.calls.map(([cmd]) => (cmd as { threadId: string }).threadId),
       ).toEqual(["ridge", "maps"]);
       await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
-      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 3" }));
+      await expect(canvas.getByRole("searchbox")).toBeVisible();
     }
     useChats.setState({ threads: original });
     await expect(canvas.getByText("Winter route")).toBeVisible();

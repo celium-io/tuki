@@ -11,6 +11,33 @@
   flex: 1;
   flex-direction: column;
 }
+/* Make room for the command with the keyboard up. The message box is
+   reachable below the card instead of squeezing the review to one line. */
+@media (max-height: 480px) {
+  .phone .chat .composer-area:has(.approval:not(.question)) {
+    overflow-y: auto;
+    max-height: 100%;
+  }
+  .phone .composer-panels:has(.approval:not(.question)) {
+    flex-shrink: 0;
+  }
+  .phone .composer-panels > .approval:not(.question):has(> .request-body) {
+    max-height: min(68dvh, 260px);
+  }
+}
+.phone-inbox {
+  position: relative;
+}
+.phone-inbox b {
+  position: absolute;
+  inset: 2px 1px auto auto;
+  min-width: 17px;
+  line-height: 17px;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--surface);
+  background: var(--accent);
+}
 .phone .topbar {
   height: 52px;
   padding: 0 8px;

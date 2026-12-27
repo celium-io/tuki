@@ -668,6 +668,8 @@ impl Thread {
         let suggestion = self.outbox.suggestion.take();
         let draft = std::mem::take(&mut self.meta.draft);
         let draft_files = std::mem::take(&mut self.meta.draft_files);
+        let generation = self.meta.draft_generation;
+        self.meta.draft_generation = generation.wrapping_add(1);
         if let Err(error) = self.save(&hub.store).await {
             // Only a queued submission can be rolled back. An in-flight
             // prompt may have already reached the adapter.
@@ -678,6 +680,7 @@ impl Thread {
                 self.outbox.suggestion = suggestion;
                 self.meta.draft = draft;
                 self.meta.draft_files = draft_files;
+                self.meta.draft_generation = generation;
             }
             return Err(error);
         }

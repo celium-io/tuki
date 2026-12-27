@@ -4,6 +4,7 @@ import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from ".
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
+  LoaderCircle,
   Ellipsis,
   FilePlus2,
   Forward,
@@ -319,7 +320,7 @@ export function Composer({
   const configureAgents = capabilities.configureAgents && onAgents;
   const inputId = secondary ? "side-prompt" : "prompt";
   const { images } = chat;
-  const { attach, reading } = useAttachments(thread, images);
+  const { attach, reading, recovery } = useAttachments(thread, images);
   const editor = usePromptEditor(thread, images, inputId);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
@@ -364,14 +365,19 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLDivElement>(null);
+  const phoneInput =
+    host.platform.phone &&
+    (!host.platform.pairedHost || window.matchMedia("(pointer: coarse)").matches);
   const sendKey = useViewerPreferences((s) => s.sendKey);
   const working = busy(chat);
   const stoppable = working && !chat.applyingModel;
   const ticket = chat.uncertainPrompt;
   const agents = useAgents((state) => state.all);
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
+  const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
-  const ready = !offline && hasProvider && !thread.worktreeProposal && !reading.length;
+  const ready =
+    !offline && hasProvider && !thread.worktreeProposal && !reading.length && !recovery.length;
   const canSend = ready && (!!draft.trim() || images.length > 0);
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
@@ -392,10 +398,10 @@ export function Composer({
   }
   const request = chat.permissions[0];
   const last = chat.entries.at(-1);
-  const sending = useRef(false);
+  const [sending, setSending] = useState(false);
   function send() {
-    if (!canSend || sending.current) return;
-    sending.current = true;
+    if (!canSend || sending) return;
+    setSending(true);
     const side =
       !chat.suggestedDraftId && onSideChat && /^\/(?:side|btw)(?:\s+|$)/.exec(draft.trim());
     const sendingPrompt =
@@ -408,7 +414,7 @@ export function Composer({
             chat.suggestedDraftId,
           );
     void sendingPrompt.finally(() => {
-      sending.current = false;
+      setSending(false);
     });
   }
   function sendPhrase(text: string) {
@@ -417,10 +423,10 @@ export function Composer({
       insertText(inputId, text);
       return;
     }
-    if (sending.current) return;
-    sending.current = true;
+    if (sending) return;
+    setSending(true);
     void submit(thread, text, [], undefined, true).finally(() => {
-      sending.current = false;
+      setSending(false);
     });
   }
   return (
@@ -504,6 +510,20 @@ export function Composer({
             )}
           </div>
         )}
+        {!secondary &&
+          recovered?.map((text, index) => (
+            <details className="queued" key={index}>
+              <summary>Unsynced text from a changed conversation</summary>
+              <p>Check the conversation before copying this text. It may already have been sent.</p>
+              <pre dir="auto">{text}</pre>
+              <button
+                className="soft-btn"
+                onClick={() => host.platform.remote.dismissRecovered?.(text)}
+              >
+                Discard local copy
+              </button>
+            </details>
+          ))}
         <PromptQueue key={id} id={id} chat={chat} />
         {suggestions.popup}
         <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
@@ -528,6 +548,7 @@ export function Composer({
           {(!!editor.unplaced.length || !!reading.length) && (
             <PromptAttachments id={id} images={editor.unplaced} reading={reading} />
           )}
+          {recovery}
           {sharing && (
             <ShareAttachments
               thread={thread}
@@ -551,6 +572,7 @@ export function Composer({
           <div className="prompt-editor">
             <textarea
               dir="auto"
+              enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
               placeholder={
                 prediction ? suggestionLabel(prediction).replace(/\s+/g, " ") : "Ask anything…"
@@ -612,10 +634,10 @@ export function Composer({
                 attach(event.clipboardData.files, at, before);
               }}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                 if (suggestions.handleKey(event)) return;
                 if (
                   prediction &&
-                  !event.nativeEvent.isComposing &&
                   !event.shiftKey &&
                   !event.altKey &&
                   !event.ctrlKey &&
@@ -633,9 +655,9 @@ export function Composer({
                     return;
                   }
                 }
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                if (event.key !== "Enter" || event.shiftKey) return;
+                if ((phoneInput || sendKey === "mod-enter") && !(event.ctrlKey || event.metaKey))
                   return;
-                if (sendKey === "mod-enter" && !(event.ctrlKey || event.metaKey)) return;
                 event.preventDefault();
                 send();
               }}
@@ -809,10 +831,17 @@ export function Composer({
                           : "Send message"
                 }
                 aria-label={queueing ? "Queue message" : "Send message"}
-                disabled={!canSend}
+                aria-busy={sending}
+                disabled={!canSend || sending}
                 onClick={send}
               >
-                {queueing ? <ListPlus /> : <ArrowUp />}
+                {sending ? (
+                  <LoaderCircle className="spin" />
+                ) : queueing ? (
+                  <ListPlus />
+                ) : (
+                  <ArrowUp />
+                )}
               </button>
             )}
           </div>

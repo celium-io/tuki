@@ -83,6 +83,7 @@ export interface State {
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   automatedWorktrees?: string[];
   threads: Record<string, Thread>;
+  recoveredDrafts?: string[];
   hiddenThreadIds?: ReadonlySet<string>;
   chats: Record<string, Conversation>;
   selected: string;

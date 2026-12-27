@@ -17,6 +17,7 @@ import {
   Square,
   Activity,
 } from "lucide-react";
+import { usePhoneBack } from "./usePhoneBack";
 import { AttentionList, useInbox } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
@@ -271,7 +272,12 @@ function PhoneTools({ companion }: { companion: PhoneCompanion }) {
 }
 
 type Screen = "home" | "threads" | "changes" | "menu" | "forget" | "chat" | "timeline";
-type PhoneProps = { origin: string; forget: () => Promise<void>; companion?: PhoneCompanion };
+type PhoneProps = {
+  browser?: boolean;
+  origin: string;
+  forget: () => Promise<void>;
+  companion?: PhoneCompanion;
+};
 export function Phone(props: PhoneProps) {
   return (
     <HostSwitcher>
@@ -279,7 +285,35 @@ export function Phone(props: PhoneProps) {
     </HostSwitcher>
   );
 }
-function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
+
+// Keep the same focused button across screen changes. Only the badge
+// needs to redraw when another thread changes in the background.
+function NavigationButton({ selected, onClick }: { selected?: string; onClick: () => void }) {
+  const threads = useChats((s) => (selected === undefined ? undefined : s.threads));
+  const { items } = useInbox(threads);
+  if (selected === undefined)
+    return (
+      <button className="icon" aria-label="Back to chat" onClick={onClick}>
+        <ArrowLeft />
+      </button>
+    );
+  const others = items.filter(
+    (item) => "computer" in item || ("id" in item && item.id !== selected),
+  ).length;
+  return (
+    <button
+      className="icon phone-inbox"
+      aria-label="Threads"
+      aria-description={others ? others + " waiting" : undefined}
+      onClick={onClick}
+    >
+      <List />
+      {others > 0 && <b>{others}</b>}
+    </button>
+  );
+}
+
+function PhoneWorkspace({ origin, forget, companion, browser = false }: PhoneProps) {
   const host = useHost();
   const { dismissError, newScratch, newThread, onNavigate, revealThread, withHistory } =
     useChatActions();
@@ -308,6 +342,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   const chat = useChats((s) => s.chats[selected]);
   const threads = useChats((s) => (screen === "threads" ? s.threads : undefined));
   const requests = useInbox(threads);
+  usePhoneBack(browser, screen === "forget" ? 2 : screen !== "chat" || finding ? 1 : 0);
   const projects = useChats((s) => s.projects);
   const projectFolders = useChats((s) => s.projectFolders);
   const error = useChats((s) => s.error);
@@ -325,7 +360,9 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   }, [disconnected, chat?.historyStart]);
   useEffect(() => {
     function back(e: Event) {
-      if (screen !== "chat") setScreen("chat");
+      if (e.defaultPrevented) return;
+      if (screen === "forget") setScreen("menu");
+      else if (screen !== "chat") setScreen("chat");
       else if (finding) find(false);
       else return;
       e.preventDefault();
@@ -346,7 +383,13 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
     };
   }, [screen, finding, selected, onNavigate]);
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
-  const action = (next: Screen) => () => setScreen(next);
+  const action = (next: Screen) => () => {
+    if (next === "threads") {
+      setInbox(false);
+      setSearch("");
+    }
+    setScreen(next);
+  };
   const inChat = screen === "chat";
   const waiting = requests.items;
   const visible =
@@ -380,15 +423,10 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
     <div className="center phone">
       {visits.preview}
       <header className="topbar">
-        {inChat ? (
-          <button className="icon" aria-label="Threads" onClick={action("threads")}>
-            <List />
-          </button>
-        ) : (
-          <button className="icon" aria-label="Back to chat" onClick={action("chat")}>
-            <ArrowLeft />
-          </button>
-        )}
+        <NavigationButton
+          selected={inChat ? selected : undefined}
+          onClick={action(inChat ? "threads" : "chat")}
+        />
         <HostPicker />
         <div className="phone-title">
           {inChat && (

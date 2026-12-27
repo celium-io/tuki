@@ -1,4 +1,5 @@
-import { lazy, Suspense, useMemo } from "react";
+import { useHost } from "../host/host";
+import { lazy, Suspense, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { patchSummary, toolDetail } from "./approvalDetail";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { HostName } from "../host/HostSwitcher";
@@ -21,6 +22,32 @@ export function Approval({
   onAnswer: (id: string | null) => void | Promise<unknown>;
 }) {
   const { send, notice, disabled } = useReply();
+  const phone = useHost().platform?.phone;
+  const body = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (
+      !phone ||
+      !element ||
+      request.presentation === "markdown" ||
+      request.presentation === "patch"
+    )
+      return;
+    function measure() {
+      const el = body.current;
+      if (el) setMore(!el.clientHeight || el.scrollTop + el.clientHeight + 1 < el.scrollHeight);
+    }
+    element.scrollTop = 0;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    element.addEventListener("scroll", measure);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", measure);
+    };
+  }, [phone, request.detail, request.presentation]);
   const tool = useMemo(() => toolDetail(request), [request]);
   const patch = useMemo(
     () => (request.presentation === "patch" ? patchSummary(request.detail, workspace) : undefined),
@@ -28,7 +55,7 @@ export function Approval({
   );
   return (
     <section className="approval" role="group" aria-label="Approval required">
-      <div className="request-body">
+      <div className="request-body" ref={body} tabIndex={more ? 0 : undefined}>
         <HostName />
         <small>
           {request.owner ? (
@@ -98,6 +125,7 @@ export function Approval({
           request.detail && <pre dir="ltr">{request.detail}</pre>
         )}
       </div>
+      {more && !notice && <small role="status">Scroll to the end to allow</small>}
       {notice && <small role="status">{notice}</small>}
       <div className="row">
         <button
@@ -111,7 +139,7 @@ export function Approval({
           <button
             key={option.id}
             className={"soft-btn " + (option.kind === "allow_once" ? "approve" : "")}
-            disabled={disabled}
+            disabled={disabled || (more && !option.kind.startsWith("reject"))}
             onClick={() => void send(() => onAnswer(option.id))}
           >
             <bdi>{option.name}</bdi>

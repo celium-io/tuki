@@ -1172,6 +1172,15 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/thread_commands.rs",
+  from: /generation != t\.meta\.draft_generation(?=\s+\|\|)/,
+  to: "false",
+  suite: "queue",
+  pattern: "^one draft generation survives concurrent sends and identical retyping$",
+  messages: ["Reject a consumed generation even when the text matches"],
+});
+
+exerciseClientMutation({
+  file: "runtime/viewers/thread_commands.rs",
   from: "if empty_draft == Some(true)",
   to: "if false",
   suite: "phrases",
@@ -1534,8 +1543,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/connection.rs",
-  from: "Ok(value) if plan_append =>",
-  to: "Ok(value) if plan_append && false =>",
+  from: "Ok(value) if publish_first =>",
+  to: "Ok(value) if publish_first && false =>",
   suite: "diff-comments",
   pattern: "^plan comment receipts survive restart",
   messages: ["Deliver the saved draft before acknowledging plan feedback"],

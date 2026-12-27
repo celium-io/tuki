@@ -1,4 +1,5 @@
-import { pendingDrafts } from "./drafts";
+import { webLink } from "../platform/webLink";
+import { clearPhoneDrafts, pendingDrafts } from "./drafts";
 import { patchHosts } from "../model/linkedHosts";
 import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
@@ -30,6 +31,7 @@ function savedSelection(host: Host, store: "sessionStorage" | "localStorage", id
 }
 
 export function clearSelection() {
+  clearPhoneDrafts();
   savedSelection(localHost, "sessionStorage", null);
   // Restoring an active side chat also subscribes to it on the new connection.
   try {
@@ -119,12 +121,34 @@ export function platform(
       pending.set(id, { resolve: (value) => resolve(value as T), reject });
     });
   }
-  const { drafts, flush, syncDrafts, setDraft, discardDrafts } = pendingDrafts(
+  const sending = new Set<string>();
+  const {
+    drafts,
+    recover,
+    recovered,
+    dismissRecovered,
+    markSubmitted,
+    remove,
+    restore,
+    flush,
+    syncDrafts,
+    setDraft,
+    discardDrafts,
+  } = pendingDrafts(
     send,
     (id) => ready && !host.chats.getState().hiddenThreadIds?.has(id),
     report,
+    (id) => (sending.has(id) ? undefined : host.chats.getState().threads[id]?.draftGeneration),
   );
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
+    if (
+      ready &&
+      command.type === "thread" &&
+      command.action.type === "submit" &&
+      command.action.draftGeneration !== undefined &&
+      drafts.get(command.threadId)?.draft.trim() === command.action.text.trim()
+    )
+      markSubmitted(command.threadId, command.action.draftGeneration);
     if (command.type === "watchThread") watching = command.threadId;
     if (
       [
@@ -152,6 +176,11 @@ export function platform(
       drafts.has(command.threadId)
     )
       return Promise.reject(new Error("Check your draft before adding comments."));
+    if (ready && command.type === "thread" && command.action.type === "submit") {
+      const id = command.threadId;
+      sending.add(id);
+      return send<T>(command).finally(() => sending.delete(id));
+    }
     return send(command);
   }
   function apply(view: View) {
@@ -184,14 +213,22 @@ export function platform(
       const typed = drafts.get(state.selected)?.draft;
       const opened = threads[selected];
       const closed = ready ? threads[state.selected] === null : !threads[state.selected];
-      if (typed && closed && !hidden?.has(state.selected) && opened?.transient && !opened.draft) {
-        drafts.delete(state.selected);
+      if (
+        typed &&
+        (ready || !phone) &&
+        closed &&
+        !hidden?.has(state.selected) &&
+        opened?.transient &&
+        !opened.draft
+      ) {
+        remove(state.selected);
         setDraft(selected, typed);
       }
       const drop = (id: string) => {
+        if (phone) return recover(id);
         if (drafts.get(id)?.draft.trim())
           unsaved = "The thread closed before your text was saved. Type it again.";
-        drafts.delete(id);
+        remove(id);
       };
       const next = ready ? { ...state.threads } : {};
       for (const [id, thread] of Object.entries(threads)) {
@@ -204,6 +241,11 @@ export function platform(
         }
         if (ready && !limited && host === localHost)
           notifyThread(native?.notifications, state.threads[id], thread, selected);
+        // Another viewer may have sent an older version while our last
+        // edit was in flight. Keep a separate copy, never a sendable draft.
+        const edit = drafts.get(id);
+        const base = edit?.submitted ?? edit?.base;
+        if (base !== undefined && base !== thread.draftGeneration) recover(id);
         const pending = drafts.get(id);
         if (pending) {
           // Keep the local edit but reconcile files added or removed by another viewer.
@@ -222,6 +264,7 @@ export function platform(
         sweepSketches(host, (id) => !!next[id] || !!hidden?.has(id));
       }
       changes.threads = next;
+      if (recovered().length) changes.recoveredDrafts = recovered();
     }
     if (!ready || view.jobs) changes.jobs = view.jobs ?? [];
     if (!ready || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
@@ -321,6 +364,33 @@ export function platform(
         };
         const deadline = limited ? setTimeout(refreshSocket, 15000) : undefined;
         if (limited) refresh = refreshSocket;
+        let idle: ReturnType<typeof setTimeout> | undefined;
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        function heard() {
+          if (!phone || typeof document === "undefined" || document.hidden || timeout) return;
+          clearTimeout(idle);
+          idle = setTimeout(() => {
+            if (document.hidden) return;
+            // Require a round trip. An incoming stream alone cannot prove
+            // that the server still receives commands from this device.
+            const probe = setTimeout(refreshSocket, 3000);
+            timeout = probe;
+            const answered = () => {
+              if (socket !== ws || timeout !== probe) return;
+              clearTimeout(timeout);
+              timeout = undefined;
+              heard();
+            };
+            void send({ type: "ping" }).then(answered, answered);
+          }, 5000);
+        }
+        function visibility() {
+          if (document.hidden) {
+            clearTimeout(idle);
+            clearTimeout(timeout);
+            timeout = undefined;
+          } else heard();
+        }
         let announcedWatch: string | null = null;
         ws.onopen = () => {
           announcedWatch = watching;
@@ -382,6 +452,7 @@ export function platform(
                 return;
               }
               grant = current;
+              if (!started && phone && !link && grant?.id) restore(grant.id);
               if (phone && !link) bindSketchPairing(host, grant?.id);
               if ((link || phone?.cookie) && grant?.workspace === true) {
                 Object.assign(capabilities, workspaceCapabilities);
@@ -391,6 +462,10 @@ export function platform(
             apply(packet.view);
             ready = true;
             if (initial) {
+              if (phone && typeof document !== "undefined") {
+                document.addEventListener("visibilitychange", visibility);
+                heard();
+              }
               // A side chat can close between the greeting and the first snapshot.
               if (watching !== announcedWatch)
                 void send({ type: "watchThread", threadId: watching }).catch(report);
@@ -409,12 +484,17 @@ export function platform(
           const job = pending.get(packet.id);
           if (!job) return;
           pending.delete(packet.id);
+          heard();
           if (packet.error) job.reject(new Error(packet.error));
           else job.resolve(packet.value);
         };
         ws.onclose = (event) => disconnected(event.code, true);
         function disconnected(code: number, socketClosed = false) {
           if (socket !== ws) return;
+          clearTimeout(idle);
+          clearTimeout(timeout);
+          if (phone && typeof document !== "undefined")
+            document.removeEventListener("visibilitychange", visibility);
           socket = undefined;
           refresh = undefined;
           ws.onopen = ws.onmessage = ws.onclose = null;
@@ -486,11 +566,13 @@ export function platform(
   }
   return {
     capabilities,
-    openExternal: limited
+    phone: !!phone,
+    openExternal: link
       ? undefined
       : (native?.openExternal ??
         (async (url) => {
-          window.open(url, "_blank", "noopener,noreferrer");
+          const safe = webLink(url);
+          if (safe) window.open(safe, "_blank", "noopener,noreferrer");
         })),
     managePhones: native ? (action) => request({ type: "phones", ...action }) : undefined,
     board: link ? undefined : (threadId, action) => request({ type: "board", threadId, action }),
@@ -527,6 +609,9 @@ export function platform(
           }
         : undefined,
       request,
+      dismissRecovered(value) {
+        host.chats.setState({ recoveredDrafts: dismissRecovered(value) });
+      },
       setDraft,
       async syncDraft(threadId) {
         const edit = drafts.get(threadId);
