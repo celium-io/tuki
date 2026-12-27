@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ProjectTask } from "@tuki/protocol";
-import { projectTasks } from "./projectTasks.ts";
+import { blockerChoices, pendingBlockers, projectTasks } from "./projectTasks.ts";
 
 const task = (
   taskId: string,
@@ -47,4 +47,17 @@ test("long chains are iterative and do not change the order of the server snapsh
   ).reverse();
   assert.equal(projectTasks(tasks, "0").items.length, 10000);
   assert.equal(tasks[0]?.taskId, "9999");
+});
+
+test("closed tasks keep links without warnings and still prevent indirect cycles", () => {
+  const root = task("root"),
+    done = task("done", ["root"], "completed"),
+    cancelled = task("cancelled", ["done"], "cancelled"),
+    other = task("other");
+  const tasks = [root, done, cancelled, other];
+  const { byId } = projectTasks(tasks, "");
+  assert.equal(pendingBlockers(done, byId), 0);
+  assert.equal(pendingBlockers(task("closed", ["root"], "cancelled"), byId), 0);
+  assert.equal(pendingBlockers(task("open", ["cancelled"]), byId), 1);
+  assert.deepEqual(blockerChoices(tasks, root), [other]);
 });
