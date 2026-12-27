@@ -187,6 +187,7 @@ const Transcript = memo(function Transcript({
     list.scrollToEnd();
   }, [list]);
   useLayoutEffect(() => {
+    if (sent) setHighlight(undefined);
     follow();
   }, [follow, sent]);
   useLayoutEffect(() => {
@@ -515,7 +516,10 @@ export function Chat({
   const composer = (
     <Composer
       replacePrompt={replacePrompt}
-      onSent={() => setSent((n) => n + 1)}
+      onSent={() => {
+        closeSearch?.();
+        setSent((n) => n + 1);
+      }}
       onComment={review.comment}
       welcome={empty}
       modelPicker={modelPicker}

@@ -381,6 +381,36 @@ test("Local sends follow attachments and bring a scrolled reader back", async ({
   }
 });
 
+test("Sending from a search result follows the delayed reply", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  await page.locator(".transcript-scroll").evaluate((el) => el.scrollBy(0, -800));
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+  await page.keyboard.press("Control+f");
+  const search = page.getByRole("searchbox", { name: "Find in thread" });
+  await search.fill("Sample:");
+  await expect(page.locator('[data-search-match="true"][data-position="10"]')).toBeInViewport();
+  const gate = join(workspace.dir, ".hold-follow-up");
+  await writeFile(gate, "");
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  try {
+    await input.fill("delayed follow-up");
+    await input.press("Enter");
+    await expect(page.locator(".message.user").getByText("delayed follow-up")).toBeInViewport();
+    await expect(search).toHaveCount(0, { timeout: 3000 });
+  } finally {
+    await rm(gate);
+  }
+  await expect(page.getByText("Received: delayed follow-up")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+});
+
 test("Adding a line to 10,000 messages stays fast with 300 sidebar threads", async ({
   workspace,
 }) => {
