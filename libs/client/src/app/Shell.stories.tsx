@@ -69,6 +69,7 @@ export const LinkedComputers = meta.story({
     const studio = canvas.getByRole("region", { name: "Studio · View only" });
     const cabin = canvas.getByRole("region", { name: "Cabin · View only" });
     await expect(studio).toHaveTextContent("Needs attention");
+    await expect(studio.querySelector("time")).toHaveTextContent("5m");
     await expect(cabin).toHaveTextContent("Offline");
     await expect(cabin).not.toHaveTextContent("Needs attention");
     await userEvent.click(within(studio).getByText("Survey the east trail"));
@@ -77,6 +78,26 @@ export const LinkedComputers = meta.story({
     await userEvent.click(within(cabin).getByText("Trails"));
     await expect(within(cabin).getByText("Winter route")).not.toBeVisible();
     await expect(within(studio).getByText("Survey the east trail")).toBeVisible();
+  },
+});
+
+export const LinkedInbox = meta.story({
+  beforeEach() {
+    useChats.setState({
+      hosts: sampleHosts(thread.id, thread.workspace),
+      threads: { map: { ...thread, waiting: true } },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
+    const list = within(canvas.getByRole("region", { name: "Needs attention" }));
+    await expect(list.getByRole("button")).toHaveTextContent("Check crossings");
+    await expect(list.getByRole("button")).toHaveTextContent("Desk");
+    await expect(list.getByText("Survey the east trail")).toBeVisible();
+    await expect(list.getByText("Studio").parentElement).toHaveTextContent("View only");
+    await expect(list.getByRole("status")).toHaveTextContent("Offline · Cabin");
+    await expect(list.queryByText("Winter route")).toBeNull();
+    await expect(request).not.toHaveBeenCalled();
   },
 });
 

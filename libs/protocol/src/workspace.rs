@@ -147,6 +147,21 @@ pub struct WorkspaceTools {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct IdleAgent {
+    pub id: String,
+    pub title: String,
+    pub granted: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct IdleAgentReview {
+    pub revision: String,
+    pub threads: Vec<IdleAgent>,
+}
+
 /// Only the requesting viewer receives this catalog. A missing ID means the
 /// agent reported a skill without a local file Tuki can safely preview.
 #[derive(Debug, Serialize, TS)]
@@ -234,6 +249,28 @@ pub enum PromptSuggestions {
     },
 }
 
+#[derive(Debug, Copy, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AgentMessages {
+    Off,
+    OnRequest,
+    Automatic,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AgentMessageRequest {
+    pub request_id: String,
+    pub target_id: String,
+    pub title: String,
+    pub provider: String,
+    pub message: String,
+    pub attachments: Vec<String>,
+    pub output_schema: Option<String>,
+}
+
 /// Partial changes to shared defaults. Per-project overrides have their own
 /// commands so an older viewer cannot replace another project's settings.
 #[derive(Serialize, Deserialize, TS)]
@@ -273,6 +310,9 @@ pub struct PreferencePatch {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_workspace_tools: Option<bool>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_messages: Option<AgentMessages>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
@@ -386,9 +426,17 @@ pub struct MessageMatch {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceCommand {
+    ReviewIdleAgents,
+    DisconnectIdleAgents {
+        revision: String,
+    },
     Board {
         thread_id: String,
         action: BoardAction,
+    },
+    RemoteChoices {
+        thread_id: String,
+        host: String,
     },
     RunRemote {
         thread_id: String,
@@ -551,6 +599,11 @@ pub enum WorkspaceCommand {
     DraftIssue {
         draft: GithubIssueDraft,
     },
+    AnswerAgentMessage {
+        thread_id: String,
+        request_id: String,
+        approve: bool,
+    },
     AnswerGithub {
         thread_id: String,
         request_id: String,
@@ -630,6 +683,9 @@ pub enum WorkspaceCommand {
     },
     WatchThread {
         thread_id: Option<String>,
+    },
+    ThreadImpact {
+        thread_id: String,
     },
     Worktrees {
         #[ts(optional)]
@@ -925,6 +981,23 @@ pub struct WorktreeInfo {
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
+pub struct ThreadImpact {
+    pub tasks: usize,
+    pub unfinished: usize,
+    pub remote_tasks: usize,
+    pub subthreads: usize,
+    pub checkout: Option<RetainedCheckout>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct RetainedCheckout {
+    pub dirty: Option<bool>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorktreeList {
     pub bases: Vec<WorktreeBase>,
     pub checkouts: Vec<WorktreeInfo>,
@@ -982,6 +1055,9 @@ pub struct DraftFile {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum PlanCommentSource {
+    Pending {
+        id: String,
+    },
     Current {
         #[ts(type = "number")]
         position: i64,

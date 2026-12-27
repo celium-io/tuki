@@ -1,9 +1,95 @@
+import { useState } from "react";
+import type { IdleAgentReview } from "@tuki/protocol";
+import { useHost } from "../host/host";
 import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "./store";
 
+function IdleAgents() {
+  const { platform } = useHost();
+  const [review, setReview] = useState<IdleAgentReview>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  if (!platform.capabilities.manageHost) return null;
+
+  async function check(confirmed?: IdleAgentReview) {
+    setPending(true);
+    setNotice("");
+    setError("");
+    setReview(undefined);
+    try {
+      if (confirmed) {
+        await platform.remote.request({
+          type: "disconnectIdleAgents",
+          revision: confirmed.revision,
+        });
+        const count = confirmed.threads.length;
+        setNotice(count === 1 ? "Disconnected 1 agent." : "Disconnected " + count + " agents.");
+      } else {
+        const result = await platform.remote.request<IdleAgentReview>({ type: "reviewIdleAgents" });
+        if (result.threads.length) setReview(result);
+        else setNotice("No idle agents are available to disconnect.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not check idle agents.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="idle-agents">
+      <div className="prefs-field">
+        <span>
+          Idle agents
+          <small>
+            After 15 minutes out of view, Tuki disconnects compatible agents with no work or session
+            access. Sending a message reconnects them.
+          </small>
+        </span>
+        {!review && (
+          <button className="text-action" disabled={pending} onClick={() => void check()}>
+            Review idle agents
+          </button>
+        )}
+      </div>
+      {review && (
+        <div role="group" aria-label="Disconnect idle agents">
+          <p>
+            Disconnect these agents? Tuki will check their model and approval mode before sending
+            your next message.
+          </p>
+          <ul>
+            {review.threads.map((item) => (
+              <li key={item.id}>
+                <bdi>{item.title || "Untitled thread"}</bdi>
+                {item.granted && " · Session access will end"}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Browser control and workspace tools will need permission again. The agent may forget
+            remembered choices.
+          </p>
+          <div className="access-choices">
+            <button className="text-action" onClick={() => setReview(undefined)}>
+              Cancel
+            </button>
+            <button className="text-action" onClick={() => void check(review)}>
+              Disconnect idle agents
+            </button>
+          </div>
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export function AgentAccess() {
   const { setBrowserAccess, setWorkspaceTools } = useChatActions();
-  const { defaultBrowserAccess, defaultWorkspaceTools, labScheduledTasks, update } =
+  const { agentMessages, defaultBrowserAccess, defaultWorkspaceTools, labScheduledTasks, update } =
     usePreferences();
   const thread = useChats((s) => s.threads[s.selected]);
   const chat = useChats((s) => s.chats[s.selected]);
@@ -50,8 +136,8 @@ export function AgentAccess() {
           Workspace tools
           <small>
             Allow agents to manage projects, settings, {labScheduledTasks && "schedules, "}and
-            worktrees, read and message threads, edit queues, send attachments, read GitHub data and
-            launch agents. GitHub changes and credential requests still need approval.
+            worktrees, read threads, edit queues, send messages and attachments, read GitHub data
+            and launch agents. GitHub changes and credential requests still need approval.
           </small>
           {thread && chat && (
             <small>
@@ -89,11 +175,37 @@ export function AgentAccess() {
           </label>
         </div>
       </div>
+      <div className="prefs-field" role="group" aria-label="Agent messages">
+        <span>
+          Agent messages
+          <small>
+            Let agents with workspace tools start a turn in an existing thread on this host. On
+            request asks you to review each message in the sending thread.
+          </small>
+          <small>
+            New delegations, task results and completion notices still work in every mode.
+          </small>
+        </span>
+        <div className="access-choices">
+          {(["off", "onRequest", "automatic"] as const).map((mode) => (
+            <label key={mode}>
+              <input
+                type="radio"
+                name="agent-messages"
+                checked={agentMessages === mode}
+                onChange={() => update({ agentMessages: mode })}
+              />
+              {{ off: "Off", onRequest: "On request", automatic: "Automatic" }[mode]}
+            </label>
+          ))}
+        </div>
+      </div>
       <p>
         New thread defaults apply to chats you start on this host. Handoffs, delegated tasks and
         automated runs start with both permissions off. Revoking access leaves running tasks and
         saved schedules in place.
       </p>
+      <IdleAgents />
     </section>
   );
 }

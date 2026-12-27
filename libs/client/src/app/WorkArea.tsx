@@ -484,6 +484,7 @@ export function Chat({
   const modelPicker = useState(false);
   const composer = (
     <Composer
+      onComment={review.comment}
       welcome={empty}
       modelPicker={modelPicker}
       visible={visible}

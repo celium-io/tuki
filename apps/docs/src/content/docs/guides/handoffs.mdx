@@ -35,6 +35,8 @@ If available, **Thread menu → Fork agent session** starts a linked conversatio
 
 Agents using ACP v1 can offer a fork. **Rewind here** requires an ACP v2 agent that offers rewind at that checkpoint.
 
+Check **Before** or **After** beside the message excerpt to see where the checkpoint falls.
+
 An agent can also rewind on its own. Tuki updates the conversation when the agent reports the change. The session plan, settings and usage stay in place. When you import an ACP v2 session, the agent can restore checkpoints along with its messages. After reconnecting, only checkpoints the agent offers again are available.
 
 If Tuki disconnects during a rewind, check the agent's history before you continue. The agent may have moved back even if Tuki still shows later messages. Tuki keeps your local history until it can save the change. A message queued during rewind waits for the change to be saved. If the queue pauses, check the conversation before choosing **Resume queue**.

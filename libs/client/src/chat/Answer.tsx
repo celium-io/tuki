@@ -2,7 +2,8 @@ import { useState, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { Play } from "lucide-react";
+import { MessageSquarePlus, Play } from "lucide-react";
+import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
 import { revealMatch, type SearchHit } from "./revealMatch";
@@ -113,7 +114,11 @@ export default function Answer({
   onFile,
   streaming,
   match,
+  onComment,
+  planSource,
 }: {
+  onComment?: (step: Step) => void;
+  planSource?: PlanSource;
   match?: SearchHit;
   text: string;
   onFile?: (path: string) => void;
@@ -121,7 +126,51 @@ export default function Answer({
 }) {
   const host = useHost();
   const [source, setSource] = useState<{ text: string; query: string }>();
-  const components = useMemo(() => renderers(host, onFile), [host, onFile]);
+  const components = useMemo(() => {
+    const base = renderers(host, onFile);
+    if (!onComment || planSource === undefined) return base;
+    const source = planSource;
+    // Use Markdown source offsets, including list markers and inline formatting.
+    // The first paragraph of a loose list item inherits direction from its li.
+    function comment(position?: {
+      start: { line: number; offset?: number };
+      end: { offset?: number };
+    }) {
+      if (position?.start.offset === undefined || position.end.offset === undefined) return null;
+      const { start, end } = position;
+      const label = "Comment on plan line " + start.line;
+      return (
+        <button
+          type="button"
+          className="icon plan-comment"
+          aria-label={label}
+          data-tooltip={label}
+          onClick={() =>
+            onComment?.({
+              source,
+              index: start.line - 1,
+              quote: text.slice(start.offset, end.offset),
+            })
+          }
+        >
+          <MessageSquarePlus />
+        </button>
+      );
+    }
+    base.li = ({ node, children, ...props }) => (
+      <li {...props}>
+        {comment(node?.position)}
+        {children}
+      </li>
+    );
+    base.p = ({ node, children, ...props }) => (
+      <p {...props}>
+        {props.dir && comment(node?.position)}
+        {children}
+      </p>
+    );
+    return base;
+  }, [host, onFile, onComment, planSource, text]);
   const content = useMemo(
     () => (
       <Markdown

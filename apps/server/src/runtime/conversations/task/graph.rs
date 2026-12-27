@@ -4,8 +4,8 @@ use crate::runtime::{Data, delegation::task_thread};
 use crate::storage::Operation::SaveTaskBlockers;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
-use tuki_protocol::{ProjectTask, TaskGraph, TaskSource};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use tuki_protocol::{ArchivedBlocker, ProjectTask, TaskGraph, TaskSource};
 
 const CHANGED: &str = "Tasks changed. Refresh the project tasks and try again.";
 
@@ -21,11 +21,9 @@ impl Data {
 
     fn visible_tasks(&self, selected: &str, root: &str, agent: bool) -> Result<TaskGraph> {
         self.check_project(root)?;
-        if self
-            .threads
-            .get(selected)
-            .is_none_or(|t| t.meta.workspace != root || t.meta.fields["archived"] == true)
-        {
+        if self.threads.get(selected).is_none_or(|t| {
+            t.meta.workspace != root || (agent && t.meta.fields["archived"] == true)
+        }) {
             return Err("Working folder changed.".into());
         }
         let project = self
@@ -36,16 +34,17 @@ impl Data {
             |path: &str| self.folder(path).and_then(|f| f.id.as_ref()) == Some(project);
         let delegated = agent && self.threads[selected].has_active_task();
         let mut tasks = Vec::new();
+        let mut hidden = HashMap::new();
         for child in self.threads.values() {
             if !in_project(&child.meta.workspace) || (delegated && child.meta.id != selected) {
                 continue;
             }
             if (!agent || child.meta.workspace == root)
-                && child.meta.fields["archived"] != true
+                && (!agent || child.meta.fields["archived"] != true)
                 && child.meta.fields["sideChat"] != true
                 && child.composer.is_none()
             {
-                child.append_work(&mut tasks);
+                child.append_work(&mut tasks, &mut hidden);
             }
             if delegated {
                 tasks.retain(|task| child.own_work(&task.task_id));
@@ -70,26 +69,39 @@ impl Data {
                     continue;
                 }
                 if !in_project(&parent.meta.workspace)
-                    || self.task_target(&run.owner, &child.meta.id).is_err()
+                    || (if agent {
+                        self.task_target(&run.owner, &child.meta.id)
+                    } else {
+                        self.task_link(&run.owner, &child.meta.id)
+                    })
+                    .is_err()
                     || task_thread(&run.id)? != child.meta.id
                 {
+                    continue;
+                }
+                let title = run
+                    .launch_title
+                    .as_deref()
+                    .or_else(|| child.meta.fields["title"].as_str())
+                    .unwrap_or("Task");
+                let status = child.task_display(entry, run).0;
+                if (parent.meta.fields["archived"] == true || child.meta.fields["archived"] == true)
+                    && !child.owns_active_task(&run.id)
+                {
+                    hidden.insert(&run.id, (title, status));
                     continue;
                 }
                 tasks.push(ProjectTask {
                     task_id: run.id.clone(),
                     child_id: child.id(),
                     parent_id: run.owner.clone(),
-                    title: run
-                        .launch_title
-                        .as_deref()
-                        .or_else(|| child.meta.fields["title"].as_str())
-                        .unwrap_or("Task")
-                        .to_owned(),
+                    title: title.to_owned(),
                     time: run
                         .started
                         .or_else(|| entry.fields["time"].as_u64())
                         .unwrap_or_default(),
-                    status: child.task_display(entry, run).0,
+                    created: None,
+                    status,
                     blockers: run.blockers.clone(),
                     source: Some(TaskSource::Delegation),
                     stage: None,
@@ -116,6 +128,7 @@ impl Data {
             digest.update(serde_json::to_vec(&(
                 &task.task_id,
                 &task.parent_id,
+                self.threads[&task.parent_id].meta.fields["archived"] == true,
                 &task.title,
                 &task.status,
                 &task.stage,
@@ -125,9 +138,80 @@ impl Data {
                 digest.update(nonce.as_bytes());
             }
         }
+        // Only send archived prerequisites linked from a visible card. A missing
+        // prerequisite counts as blocked, even if it was completed before archive.
+        let mut archived = BTreeMap::new();
+        if !hidden.is_empty() {
+            for id in tasks.iter().flat_map(|t| &t.blockers) {
+                if let Some((title, status)) = hidden.remove(id.as_str()) {
+                    archived.insert(
+                        id.clone(),
+                        ArchivedBlocker {
+                            title: title.to_owned(),
+                            status,
+                        },
+                    );
+                }
+            }
+        }
+        if !archived.is_empty() {
+            digest.update(serde_json::to_vec(&archived)?);
+        }
         Ok(TaskGraph {
             revision: URL_SAFE_NO_PAD.encode(digest.finalize()),
             tasks,
+            archived_blockers: (!archived.is_empty()).then_some(archived),
+        })
+    }
+
+    pub(in crate::runtime) fn thread_impact(
+        &self,
+        id: &str,
+    ) -> Result<tuki_protocol::ThreadImpact> {
+        let t = self.threads.get(id).ok_or("Unknown thread")?;
+        let work = if self.is_scratch(&t.meta.workspace) || t.meta.fields["sideChat"] == true {
+            &[][..]
+        } else {
+            t.meta.work.as_slice()
+        };
+        let mut tasks = work.len();
+        let mut unfinished = work.iter().filter(|item| item.unfinished()).count();
+        let mut subthreads = 0;
+        for child in self.threads.values() {
+            if child.meta.fields["parentId"] == id && child.meta.fields["sideChat"] != true {
+                subthreads += 1;
+            }
+            if !child.has_receipts {
+                continue;
+            }
+            for run in child.entries.iter().filter_map(|entry| entry.task.as_ref()) {
+                if (run.owner == id || child.meta.id == id)
+                    && self.task_link(&run.owner, &child.meta.id).is_ok()
+                {
+                    tasks += 1;
+                    unfinished += usize::from(child.owns_active_task(&run.id));
+                }
+            }
+        }
+        Ok(tuki_protocol::ThreadImpact {
+            tasks,
+            unfinished,
+            remote_tasks: self.remote_task_count(id),
+            subthreads,
+            checkout: None,
+        })
+    }
+
+    // Include archived work and delegated receipts outside the visible graph.
+    pub(in crate::runtime) fn used_as_blocker(&self, id: &str) -> bool {
+        let linked = |links: &[String]| links.iter().any(|b| b == id);
+        self.threads.values().any(|t| {
+            t.meta.work.iter().any(|i| linked(&i.blockers))
+                || (t.has_receipts
+                    && t.entries
+                        .iter()
+                        .filter_map(|e| e.task.as_ref())
+                        .any(|r| linked(&r.blockers) && self.threads.contains_key(&r.owner)))
         })
     }
 
@@ -174,15 +258,17 @@ impl Data {
             .iter()
             .find(|t| t.task_id == task_id)
             .ok_or(CHANGED)?;
-        if task.source == Some(TaskSource::Turn) {
+        if task.source == Some(TaskSource::Turn)
+            || self.threads[&task.parent_id].meta.fields["archived"] == true
+        {
             return Err(CHANGED.into());
         }
         if blocked {
-            if !graph
-                .tasks
-                .iter()
-                .any(|t| t.task_id == blocker_id && t.source != Some(TaskSource::Turn))
-            {
+            if !graph.tasks.iter().any(|t| {
+                t.task_id == blocker_id
+                    && t.source != Some(TaskSource::Turn)
+                    && self.threads[&t.parent_id].meta.fields["archived"] != true
+            }) {
                 return Err(CHANGED.into());
             }
             if self.reaches(&blocker_id, task_id) {

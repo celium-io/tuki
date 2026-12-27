@@ -1,5 +1,7 @@
-import { expect, within, waitFor } from "storybook/test";
+import { expect, fn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
+import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
+import { createHost, HostContext } from "../host/host";
 import { AgentAccess } from "./AgentAccess";
 import { useChats } from "../chat/store";
 import {
@@ -29,6 +31,28 @@ export const WorkspaceTools = meta.story({
   render: accessSettings,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.queryByRole("heading")).toBeNull();
+    const selected = canvas.getByRole("radio", { name: "On request" });
+    await expect(selected).toBeChecked();
+    const row = canvas.getByRole("group", { name: "Agent messages" });
+    const panel = row.closest<HTMLElement>(".prefs-body")!;
+    panel.style.width = "340px";
+    try {
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+      await expect(row.querySelector("span")!.clientWidth).toBeGreaterThan(200);
+    } finally {
+      panel.style.removeProperty("width");
+    }
+    for (const [name, agentMessages] of [
+      ["Off", "off"],
+      ["Automatic", "automatic"],
+    ] as const) {
+      await userEvent.click(canvas.getByRole("radio", { name }));
+      await expect(request).toHaveBeenLastCalledWith({
+        type: "preferences",
+        changes: { agentMessages },
+      });
+      await expect(selected).toBeChecked();
+    }
     for (const name of ["Browser control", "Workspace tools"]) {
       const row = within(canvas.getByRole("group", { name }));
       await expect(row.getByRole("checkbox", { name: name + " for this session" })).toBeVisible();
@@ -54,6 +78,124 @@ export const WorkspaceTools = meta.story({
       threadId: thread.id,
       revision: "current",
       enabled: true,
+    });
+  },
+});
+export const ReviewIdleAgents = meta.story({
+  render: accessSettings,
+  play: async ({ canvas, userEvent }) => {
+    const review = async () => {
+      request.mockResolvedValueOnce({
+        revision: "current",
+        threads: [
+          { id: "one", title: "Update trail notes", granted: true },
+          { id: "two", title: "Check map labels", granted: false },
+        ],
+      });
+      await userEvent.click(canvas.getByRole("button", { name: "Review idle agents" }));
+      await expect(await canvas.findByText("Update trail notes")).toBeVisible();
+      await expect(canvas.getByText(/Session access will end/)).toBeVisible();
+    };
+    await review();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await expect(request).toHaveBeenCalledTimes(1);
+    let finish!: (result: unknown) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const trigger = canvas.getByRole("button", { name: "Review idle agents" });
+    await userEvent.click(trigger);
+    await expect(trigger).toBeDisabled();
+    finish({ revision: "empty", threads: [] });
+    await expect(
+      await canvas.findByText("No idle agents are available to disconnect."),
+    ).toBeVisible();
+    await review();
+    request.mockRejectedValueOnce(new Error("The idle agents changed. Review them again."));
+    await userEvent.click(canvas.getByRole("button", { name: "Disconnect idle agents" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("The idle agents changed.");
+    await expect(canvas.queryByRole("button", { name: "Disconnect idle agents" })).toBeNull();
+    await review();
+    await userEvent.click(canvas.getByRole("button", { name: "Disconnect idle agents" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "disconnectIdleAgents",
+      revision: "current",
+    });
+    await expect(await canvas.findByText("Disconnected 2 agents.")).toBeVisible();
+    await review();
+  },
+});
+const review = {
+  requestId: "review",
+  targetId: "report",
+  title: "Search report",
+  provider: "codex",
+  message: "Can you check the revised search results?",
+  attachments: ["results.txt (text/plain)"],
+  outputSchema: null,
+};
+const linkedRequest = fn(async () => {
+  throw new Error("Request expired.");
+});
+let linked: ReturnType<typeof createHost>;
+export const MessageReview = meta.story({
+  beforeEach() {
+    const platform = { ...window.tuki, remote: { ...window.tuki.remote, request: linkedRequest } };
+    linked = createHost("orchard", () => platform);
+    linked.chats.setState(useChats.getState());
+  },
+  render: () => (
+    <HostContext value={linked}>
+      <AgentMessageApproval threadId={thread.id} request={review} />
+    </HostContext>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Review message" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByText(review.message)).toBeVisible();
+    await expect(dialog.getByText(review.attachments[0]!)).toBeVisible();
+    const send = dialog.getByRole("button", { name: "Send once" });
+    linked.chats.setState({ disconnected: true });
+    await waitFor(() => expect(send).toBeDisabled());
+    await expect(dialog.getByRole("button", { name: "Decline" })).toBeDisabled();
+    await expect(linkedRequest).not.toHaveBeenCalled();
+    linked.chats.setState({ disconnected: false });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    await expect(linkedRequest).toHaveBeenCalledExactlyOnceWith({
+      type: "answerAgentMessage",
+      threadId: thread.id,
+      requestId: review.requestId,
+      approve: true,
+    });
+    await expect(request).not.toHaveBeenCalled();
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Request expired.");
+  },
+});
+export const DeclineMessage = meta.story({
+  tags: ["phone"],
+  render: () => <AgentMessageApproval threadId={thread.id} request={review} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Review message" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByRole("button", { name: "Decline" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Send once" })).toBeEnabled();
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+export const RejectedMessage = meta.story({
+  render: () => <AgentMessageApproval threadId={thread.id} request={review} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Review message" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "Decline" }));
+    await expect(request).toHaveBeenCalledExactlyOnceWith({
+      type: "answerAgentMessage",
+      threadId: thread.id,
+      requestId: review.requestId,
+      approve: false,
     });
   },
 });

@@ -837,7 +837,7 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/phones/devices.rs",
-  from: "PhoneAction::Revoke { id } => d.revoke(&id)?,",
+  from: 'PhoneAction::Revoke { id } => reply["revoked"] = json!(d.revoke(&id)?),',
   to: "PhoneAction::Revoke { .. } => (),",
   suite: "phones",
   pattern: "^revocation disconnects only the selected phone and persists after restart$",
@@ -1004,6 +1004,15 @@ exerciseClientMutation({
   suite: "agent-tools",
   pattern: "^agents curate project resources",
   messages: ["Saving a resource must publish the exact reference to another viewer"],
+});
+
+exerciseClientMutation({
+  file: "runtime/agents/agent_tools/threads/message.rs",
+  from: 'AgentMessages::Off => return Err("Agent messages are off on this host.".into()),',
+  to: "AgentMessages::Off => {},",
+  suite: "agent-tools",
+  pattern: "^agent messages need one live review",
+  messages: ["Off must refuse a follow-up before it starts a turn"],
 });
 
 exerciseClientMutation({
@@ -1308,6 +1317,22 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/task/graph.rs",
+  from: "&& !child.owns_active_task(&run.id)",
+  to: "&& true",
+  suite: "delegation",
+  pattern: "^archive keeps a waiting delegation",
+  messages: ["Show a waiting delegation after archiving its parent"],
+});
+exerciseClientMutation({
+  file: "runtime/conversations/history.rs",
+  from: "impact.unfinished > 0",
+  to: "false",
+  suite: "delegation",
+  pattern: "^archive preserves unfinished",
+  messages: ["Refuse to delete unfinished tasks"],
+});
+exerciseClientMutation({
+  file: "runtime/conversations/task/graph.rs",
   from: "digest.update(serde_json::to_vec(&self.threads[selected].active_task)?);",
   to: "digest.update([]);",
   suite: "delegation",
@@ -1457,8 +1482,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/queue.rs",
-  from: "if current.as_ref() != Some(&version) {",
-  to: "if false && current.as_ref() != Some(&version) {",
+  from: "current.as_ref() == Some(&version)",
+  to: "true || current.as_ref() == Some(&version)",
   suite: "diff-comments",
   pattern: "^plan comment receipts survive restart",
   messages: ["Do not save an unconfirmed quote from a missing plan"],

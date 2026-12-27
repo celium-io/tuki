@@ -156,7 +156,13 @@ impl Hub {
         }
         v.release_idle_composers(&mut d);
         if !d.threads.contains_key(&v.selected) {
-            v.selected = d.latest(None).unwrap_or_default();
+            let previous = v
+                .previous
+                .threads
+                .get(&v.selected)
+                .and_then(|t| t["workspace"].as_str())
+                .unwrap_or_default();
+            v.selected = d.after_removal(previous).unwrap_or_default();
         }
         let Some(t) = d.threads.get(&v.selected) else {
             return WorkspacePatch::default();
@@ -224,6 +230,12 @@ impl Hub {
         view.preferences = changed(&mut prev.preferences, preferences);
         let mut updates = std::collections::BTreeMap::new();
         let mut task_signal = DefaultHasher::new();
+        if !phone {
+            // Remote work affects deletion even though it has no local board card.
+            for task in d.remote_tasks.iter().filter_map(std::sync::Weak::upgrade) {
+                ("remote", &task.owner).hash(&mut task_signal);
+            }
+        }
         for (id, thread) in &d.threads {
             if thread.composer.is_some() && id != &v.selected {
                 continue;
@@ -374,6 +386,9 @@ impl Hub {
             .collect();
         d.predictions.viewing(&v.connection, open.clone());
         for id in &open {
+            if let Some(t) = d.threads.get_mut(id) {
+                t.reset_idle_timer();
+            }
             self.predict(&mut d, id);
         }
         view
@@ -436,6 +451,9 @@ impl Transcript {
                 && !t.chat.paused
             {
                 chat["interruptedTask"] = json!({"taskId":id,"message":message});
+            }
+            if let Some(pending) = &t.message_approval {
+                chat["agentMessageRequest"] = json!(pending.request);
             }
             if let Some(pending) = &t.github_approval {
                 chat["githubRequest"] = json!(pending.request);

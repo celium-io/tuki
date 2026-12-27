@@ -149,9 +149,22 @@ export const CameraUnavailable = meta.story({
   },
 });
 
+async function nameBrowser(userEvent: {
+  clear: (element: HTMLElement) => Promise<void>;
+  type: (element: HTMLElement, text: string) => Promise<void>;
+}) {
+  const name = within(document.body).getByLabelText("Device name");
+  await expect((name as HTMLInputElement).value).toMatch(/^[a-zA-Z ]+ [0-9A-F]{4}$/);
+  await userEvent.clear(name);
+  await userEvent.type(name, "Workshop browser");
+  await expect(name).toHaveValue("Workshop browser");
+  name.blur();
+}
+
 export const InvalidPairingLink = meta.story({
   render: () => <PairPhone value="" error="" browser connect={connect} />,
   play: async ({ canvas, userEvent }) => {
+    await nameBrowser(userEvent);
     await userEvent.type(canvas.getByLabelText("Private pairing link"), link);
     await expect(canvas.getByRole("alert")).toHaveTextContent("from your computer for this site");
     await expect(canvas.getByRole("button", { name: "Pair device" })).toBeDisabled();
@@ -247,6 +260,7 @@ export const Disconnected = meta.story({
   play: async ({ userEvent }) => {
     await userEvent.click(await reviewDisconnect(userEvent.click));
     await expectUnpaired();
+    await nameBrowser(userEvent);
     await expect(forget).toHaveBeenCalledOnce();
   },
 });
@@ -278,6 +292,7 @@ export const DisconnectRetry = meta.story({
   play: async ({ userEvent }) => {
     await userEvent.click(await failedDisconnect(userEvent.click));
     await expectUnpaired();
+    await nameBrowser(userEvent);
     await expect(forget).toHaveBeenCalledTimes(2);
   },
 });
@@ -444,7 +459,7 @@ export const LinkedComputers = meta.story({
       },
     });
     for (const inbox of [false, true]) {
-      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
+      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 3" }));
       request.mockClear();
       await userEvent.click(await canvas.findByRole("button", { name: /^Ridge notes/ }));
       await userEvent.click(canvas.getByRole("button", { name: /^Trail map/ }));
@@ -452,7 +467,7 @@ export const LinkedComputers = meta.story({
         request.mock.calls.map(([cmd]) => (cmd as { threadId: string }).threadId),
       ).toEqual(["ridge", "maps"]);
       await userEvent.click(canvas.getByRole("button", { name: "Threads" }));
-      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 2" }));
+      if (inbox) await userEvent.click(canvas.getByRole("button", { name: "Inbox 3" }));
     }
     useChats.setState({ threads: original });
     await expect(canvas.getByText("Winter route")).toBeVisible();

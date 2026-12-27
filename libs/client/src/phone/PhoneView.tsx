@@ -17,8 +17,7 @@ import {
   Square,
   Activity,
 } from "lucide-react";
-import { attentionItems } from "../model/attention";
-import { AttentionList } from "../app/AttentionList";
+import { AttentionList, useInbox } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
@@ -28,6 +27,7 @@ import { useAppearance } from "../preferences/appearance";
 import { usePreferences, useProjectIcon, useProjectLabel } from "../preferences/store";
 import { useButtonTooltips } from "../app/useButtonTooltips";
 import { useThreadVisits } from "../app/useThreadVisits";
+import { browserName } from "./browserName";
 import { pairingLink } from "./phoneLink";
 import mark from "../marks/tuki.svg";
 import { useHost } from "../host/host";
@@ -49,7 +49,11 @@ type PairProps = {
 export function PairPhone(props: PairProps) {
   useButtonTooltips();
   const [value, setValue] = useState(props.value);
-  const [name, setName] = useState(props.browser ? "Web browser" : "My phone");
+  const [name, setName] = useState(() =>
+    props.browser
+      ? browserName(navigator.userAgent, crypto.randomUUID().slice(0, 4).toUpperCase())
+      : "My phone",
+  );
   const [error, setError] = useState(props.error);
   const [pending, setPending] = useState<"scan" | "connect">();
   const busy = !!pending;
@@ -303,6 +307,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
   const threads = useChats((s) => (screen === "threads" ? s.threads : undefined));
+  const requests = useInbox(threads);
   const projects = useChats((s) => s.projects);
   const projectFolders = useChats((s) => s.projectFolders);
   const error = useChats((s) => s.error);
@@ -343,7 +348,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
   const action = (next: Screen) => () => setScreen(next);
   const inChat = screen === "chat";
-  const waiting = threads ? attentionItems(threads).items : [];
+  const waiting = requests.items;
   const visible =
     threads && !inbox
       ? Object.values(threads)
@@ -436,7 +441,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
           </div>
           {inbox ? (
             <AttentionList
-              items={waiting}
+              {...requests}
               onOpen={(id) => {
                 if (id === selected) setScreen("chat");
               }}
@@ -469,7 +474,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
                   </select>
                 </label>
               )}
-              <LocalHostLabel />
+              <LocalHostLabel search={search} />
               {(["active", "snoozed", "settled"] as const).map((group) => {
                 const rows = visible.filter(
                   (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,

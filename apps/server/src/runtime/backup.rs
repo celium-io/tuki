@@ -126,6 +126,10 @@ enum Content {
         has_input: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         has_diff: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        declined_plan: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        child_plan: Option<bool>,
         id: String,
         owner: String,
         kind: String,
@@ -152,6 +156,8 @@ enum Content {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Settings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_messages: Option<tuki_protocol::AgentMessages>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_resume: Option<bool>,
     #[serde(default)]
@@ -424,7 +430,14 @@ impl Backup {
         {
             return Err("Incomplete workspace".into());
         }
-        let settings: Settings = serde_json::from_value(self.preferences.take())?;
+        let mut settings: Settings = serde_json::from_value(self.preferences.take())?;
+        // Carry a restriction to another host, never an unattended sending permission.
+        if matches!(
+            settings.agent_messages,
+            Some(tuki_protocol::AgentMessages::Automatic)
+        ) {
+            settings.agent_messages = None;
+        }
         if !(12..=22).contains(&settings.font_size)
             || !provider(&settings.provider)
             || !settings.overrides.values().all(|id| provider(id))
@@ -607,6 +620,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
                 json!({"threadId":id,"position":3,"type":"activity","id":"plan:b",
                     "owner":"provider-only","title":"Plan","text":"Check paths","planEntries":[
                         {"content":"Check paths","status":"pending","priority":"high"}]}),
+                json!({"threadId":id,"position":4,"type":"work","id":"plan","owner":"provider-only",
+                    "kind":"tool","status":"failed","title":"Plan","text":"Details","declinedPlan":"# Read this","childPlan":true}),
             ],
             outbox: json!({
                 "suggestion":{"provider":"claude","layout":layout},
@@ -617,7 +632,9 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         schedules: vec![],
         usage: vec![],
     };
+    backup.preferences["agentMessages"] = json!("automatic");
     backup.validate()?;
+    assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
     assert!(!std::str::from_utf8(&portable)?.contains("provider-only"));
     let with_positions = || -> Result<Backup> {
@@ -639,6 +656,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     assert_eq!(c.entries[1]["planEntries"][0]["content"], "Check routes");
     assert_eq!(c.entries[2]["text"], "Check paths");
     assert!(c.entries[2].get("planEntries").is_none());
+    assert_eq!(c.entries[3]["declinedPlan"], "# Read this");
+    assert_eq!(c.entries[3]["childPlan"], true);
     assert_eq!(c.outbox["queue"][0]["fileOffsets"], json!([1, 3]));
     for invalid in [
         json!([{"id":"gone","at":1}]),

@@ -25,6 +25,7 @@ import {
 import type { Visual } from "../platform/session";
 import { childMessages, imageUrl, inCurrentSession, promptParts, type Entry } from "./history";
 import { useChats, useChatActions } from "./store";
+import { useSwitcher } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
 import { useProviderName } from "../agents/agents";
 import { steps, type Step } from "./planComments";
@@ -289,6 +290,28 @@ function DelegatedThread({ id }: { id: string }) {
     </button>
   );
 }
+function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }) {
+  const current = useHost();
+  const switcher = useSwitcher();
+  const worker =
+    current === switcher?.home && !switcher.hidden.has(host)
+      ? switcher.directory?.linked.get(host)
+      : undefined;
+  const thread = worker?.threads.get(threadId);
+  if (!thread || thread.archived || worker?.status !== "connected" || !worker.control)
+    return <small>Remote thread unavailable</small>;
+  return (
+    <button
+      className="text-action remote-thread-link"
+      onClick={() => switcher?.open(host, threadId)}
+    >
+      <Laptop aria-hidden="true" />
+      <bdi>{worker.name}</bdi> / <bdi>{thread.title || "Open remote thread"}</bdi>
+      <ArrowUpRight aria-hidden="true" />
+    </button>
+  );
+}
+
 function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
   if (/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType))
     return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
@@ -469,6 +492,28 @@ export const Message = memo(function Message({
   }
   switch (entry.type) {
     case "work": {
+      if (entry.declinedPlan)
+        return (
+          <section className="declined-plan">
+            <strong>{entry.childPlan ? "Subagent plan declined" : "Plan declined"}</strong>
+            <Suspense fallback={<pre>{entry.declinedPlan}</pre>}>
+              <Answer
+                text={entry.declinedPlan}
+                onComment={entry.childPlan ? undefined : onComment}
+                planSource={entry}
+              />
+            </Suspense>
+            {(entry.text || entry.attachments.length > 0) && (
+              <details>
+                <summary>Agent details</summary>
+                <ToolOutput text={entry.text} />
+                {entry.attachments.map((file, i) => (
+                  <Attachment key={i} file={file} />
+                ))}
+              </details>
+            )}
+          </section>
+        );
       const terminal = linked?.kind === "terminal" ? linked : entry;
       const tool = terminal === entry ? linked : entry;
       return (
@@ -520,6 +565,7 @@ export const Message = memo(function Message({
         </div>
       );
     case "notice":
+      if (entry.remoteThread) return <RemoteThreadLink {...entry.remoteThread} />;
       if (entry.text === "Stopped" && !entry.resumeId)
         return <small className="stopped">Stopped</small>;
       return (

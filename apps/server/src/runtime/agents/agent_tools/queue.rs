@@ -119,7 +119,7 @@ async fn prepare(hub: &Hub, caller: &Caller, path: &str) -> Result<Value> {
     let file = Attachment::from(PromptImage {
         mime_type,
         data,
-        name: None,
+        name: Some(name),
     });
     Thread::check_attachments(&thread.uploads, std::slice::from_ref(&file.image))?;
     let response = json!({"id":file.id,"mimeType":file.image.mime_type});

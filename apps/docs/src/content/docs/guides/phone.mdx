@@ -63,6 +63,8 @@ Check the address under **Phone access**. If it still says **Off**, check which 
 
 <GuideShot src="/images/phone-pairing.png" width={748} height={852} alt="The phone app shows the computer’s address below Device name so you can check it before tapping Pair device." />
 
+When pairing in a browser, check the suggested name, such as **Chrome on Windows 73A2**. The last four characters are random for each pairing. You can replace the suggestion before you pair.
+
 Browser access lasts up to 30 days. Add the private HTTPS site to your home screen to install the web app. It may need its own pairing. Use a fresh link if prompted.
 
 The native iOS and Android apps are available as local builds only. They use protected storage. If strong biometrics are available when you pair, you’ll need a fingerprint or face scan when opening or returning to the app.
@@ -136,7 +138,7 @@ In the native app, open **Thread options** and tap **Read latest reply** or **Re
 
 With the CLI, run `tuki devices list` and then `tuki devices revoke DEVICE_ID` with the ID of the device you want to disconnect.
 
-On desktop, open **Settings → Phone access → Refresh devices**. Choose **Revoke → Confirm revoke** beside the device. You can review and revoke saved devices even when **Phone access** is **Off**. A revoked device must pair again to reconnect. Revoke each pairing for a lost phone.
+On desktop, open **Settings → Phone access → Refresh devices**. Choose **Revoke → Confirm revoke** beside the device. You can review and revoke saved devices even when **Phone access** is **Off**. If another window already revoked the device, Tuki tells you and refreshes the list. A revoked device must pair again to reconnect. Revoke each pairing for a lost phone.
 
 <GuideShot src="/images/phone-access.png" width={720} height={566} alt="Desktop Phone access settings with a Revoke button beside the paired device named Workshop phone." />
 

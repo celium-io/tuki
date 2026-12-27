@@ -91,6 +91,8 @@ for (const scenario of [
   "preview-session-state",
   "unknown-session-state",
   "session-status",
+  "session-summary",
+  "checkpoint-excerpt",
   "nested-agent",
   "directed-message",
   "unknown-extension",
@@ -133,6 +135,7 @@ for (const scenario of [
   "authentication-link",
   "historical-child",
   "workspace-tools",
+  "review-idle-agents",
   "revoke-workspace-tools",
   "child-approval",
 ])

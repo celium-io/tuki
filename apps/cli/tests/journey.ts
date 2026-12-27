@@ -128,11 +128,37 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
       timeout: 15000,
       windowsHide: true,
     });
+  const human = (...args: string[]) => {
+    const result = spawnSync(program, args, { env, encoding: "utf8", windowsHide: true });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /^\s*[[{]/);
+    return result.stdout;
+  };
+  assert.match(human("--help"), /hosts +.*preview/i);
+  assert.match(human("doctor"), /Server +No active profile\. Run tuki serve first\.\s*$/m);
+  assert.equal(
+    JSON.parse(invoke("status").stderr).error,
+    "No active profile. Run tuki serve first.",
+  );
   const run = (...args: string[]) => {
     const call = invoke(...args);
     assert.equal(call.status, 0, call.stderr);
     return JSON.parse(call.stdout);
   };
+  function unchanged(group: "hosts" | "devices", id: string) {
+    const plain = spawnSync(program, [group, "revoke", id], {
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    assert.equal(plain.status, 1);
+    assert.equal(plain.stdout, "");
+    assert.ok(plain.stderr.includes("tuki " + group + " list"));
+    const call = invoke(group, "revoke", id);
+    assert.equal(call.status, 1, "A missing grant must not report success");
+    assert.equal(call.stdout, "");
+    assert.match(JSON.parse(call.stderr).error, new RegExp("Nothing revoked.*" + group + " list"));
+  }
   assert.notEqual(invoke("status").status, 0);
   assert.equal(run("doctor").web, true);
   assert.notEqual(invoke("serve", "--lan", "--origin", "http://host.example").status, 0);
@@ -269,6 +295,12 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     assert.equal((await redeem()).status, 401);
     const [device] = run("devices", "list").devices;
     assert.equal(device.name, "Laptop");
+    const listing = human("devices", "list");
+    assert.ok(
+      listing.includes(device.id) && listing.includes("Laptop") && listing.includes("Workspace"),
+    );
+    assert.ok(human("projects", "list").includes(realpathSync.native(project)));
+    assert.ok(human("agents", "list").includes("registry-sample"));
     assert.equal(device.workspace, true);
     assert.equal(device.terminal, false);
     const socket = new BrowserSocket("ws://127.0.0.1:" + port + "/client", {
@@ -282,11 +314,13 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     assert.equal(other.status, 204);
     oldCookie = other.headers.get("set-cookie")!.split(";")[0]!;
     lost = run("devices", "list").devices[0].id;
+    unchanged("devices", "missing");
   });
   await start(["serve", "--local", "--exit-on-stdin-eof"], async () => {
     assert.equal(run("status").origin, null);
     assert.equal(run("devices", "list").devices[0].id, lost);
     assert.deepEqual(run("devices", "revoke", lost).devices, []);
+    unchanged("devices", lost);
     assert.notEqual(invoke("pair").status, 0);
   });
   await start(args, async () => {
@@ -382,6 +416,7 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     env.TUKI_DATA_DIR = viewer;
     try {
       await start(["serve", "--exit-on-stdin-eof"], async () => {
+        unchanged("devices", "missing");
         const link = (url: string) =>
           spawnSync(program, ["--json", "hosts", "link", "--stdin"], {
             env,
@@ -392,12 +427,16 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
           });
         const source = (...args: string[]) => run("--data-dir", empty, "hosts", ...args);
         assert.equal(run("hosts", "rename", "Desk").name, "Desk");
+        assert.match(human("hosts", "rename", "Desk"), /This computer +Desk/);
         const accepted = link(first);
         assert.equal(accepted.status, 0, accepted.stderr);
         assert.ok(!/secret|#host-link=/.test(accepted.stdout));
         const [saved] = run("hosts", "list").links;
         assert.equal(saved.name, "host");
         assert.equal(saved.control, false);
+        const readable = human("hosts", "list");
+        assert.ok(readable.includes(saved.id) && readable.includes(saved.revision));
+        assert.match(readable, /View only/);
         // Hold the first connection before its hello. No other link change
         // should wait behind it and exhaust the CLI's administration deadline.
         await using slow = createServer();
@@ -429,7 +468,9 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
         }
         const [grant] = source("list").grants;
         assert.equal(grant.name, "Desk");
+        unchanged("hosts", "missing");
         assert.deepEqual(source("revoke", grant.id).grants, []);
+        assert.equal(invoke("--data-dir", empty, "hosts", "revoke", grant.id).status, 1);
         const stale = invoke("hosts", "unlink", saved.id, "old");
         assert.equal(stale.status, 1);
         assert.match(stale.stderr, /This link changed/);

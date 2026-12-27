@@ -281,6 +281,7 @@ function InterruptedTask({
 }
 
 interface Props {
+  onComment?: (step: import("./planComments").Step) => void;
   welcome?: boolean;
   visible?: boolean;
   modelPicker?: PickerVisibility;
@@ -297,6 +298,7 @@ function focusSidePrompt(input: HTMLTextAreaElement | null) {
 }
 
 export function Composer({
+  onComment,
   welcome,
   visible = true,
   modelPicker,
@@ -458,6 +460,8 @@ export function Composer({
           <Approval
             key={request.requestId}
             request={request}
+            workspace={thread.workspace}
+            onComment={onComment}
             onAnswer={(option) => respond(id, request.requestId, option)}
           />
         )}
@@ -795,7 +799,9 @@ export function Composer({
                   reading.length
                     ? "Attaching files"
                     : offline
-                      ? "Reconnecting to Tuki"
+                      ? host.id
+                        ? "Reconnecting to the linked computer"
+                        : "Reconnecting to Tuki"
                       : !hasProvider
                         ? "Select a model before sending"
                         : queueing

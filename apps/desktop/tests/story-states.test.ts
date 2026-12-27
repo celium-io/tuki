@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
+test("stale revocation checks both the notice and the updated list", () => {
+  for (const id of [
+    "preferences-phones--already-revoked",
+    "preferences-linked-hosts--already-revoked",
+  ]) {
+    assert.throws(
+      () => checkStoryAssertions(id, ["click", "click", "toHaveTextContent"]),
+      /toBeNull/,
+    );
+  }
+});
+
 test("board access needs an assertion on the grant sent for the selected thread", () => {
   const steps = ["click", "toHaveValue", "selectOptions", "toHaveBeenCalledWith"];
   checkStoryAssertions("workspace-whiteboard--board-access", steps);
@@ -120,6 +132,17 @@ test("Home checks delayed selections and saves, the remaining Inbox and linked c
 test("host switching needs a verified destination and control needs explicit consent", () => {
   for (const [id, ...steps] of [
     [
+      "chat-message--remote-thread",
+      "toBeVisible",
+      "toBeNull",
+      "toBeVisible",
+      "toHaveLength",
+      "toBeNull",
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledWith",
+    ],
+    [
       "hosts-remote-thread--computer",
       "toBeDisabled",
       "toBeDisabled",
@@ -182,6 +205,19 @@ test("host switching needs a verified destination and control needs explicit con
       /missing successful interaction/,
     );
   }
+});
+
+test("linked Inbox checks names, view-only access and the offline computer", () => {
+  const id = "workspace-navigation--linked-inbox";
+  const rows = [
+    "click",
+    "toHaveTextContent",
+    "toHaveTextContent",
+    "toBeVisible",
+    "toHaveTextContent",
+  ];
+  checkStoryAssertions(id, [...rows, "toHaveTextContent", "toBeNull"]);
+  assert.throws(() => checkStoryAssertions(id, [...rows, "toBeNull"]), /toHaveTextContent/);
 });
 
 test("unlink and revoke each check the request, removal and surviving neighbor", () => {
@@ -814,12 +850,30 @@ test("cancelling a whiteboard picture needs a held picture and proof that nothin
   );
 });
 
-test("a plan heading alone does not verify rendered steps", () => {
-  checkStoryAssertions("workspace-client--plan-approval", ["toBeVisible", "toHaveLength"]);
+test("plan approval requires the declined plan, rendered steps and comment interaction", () => {
+  const id = "workspace-client--plan-approval";
+  const declined = ["toBeVisible", "toBeVisible", "toBeNull"];
+  const heading = [...declined, "toBeVisible"];
+  const calls = [
+    ...heading,
+    "toHaveLength",
+    "click",
+    "toHaveBeenCalledWith",
+    "toBeNull",
+    "toBeVisible",
+  ];
+  checkStoryAssertions(id, calls);
   assert.throws(
-    () => checkStoryAssertions("workspace-client--plan-approval", ["toBeVisible"]),
-    /toHaveLength/,
+    () => checkStoryAssertions(id, heading),
+    /missing successful interaction: toHaveLength/,
   );
+  for (const index of calls.keys()) {
+    assert.throws(
+      () => checkStoryAssertions(id, calls.toSpliced(index, 1)),
+      /missing successful interaction:/,
+      "omitted plan interaction at index " + index,
+    );
+  }
 });
 
 test("phone stories cannot silently switch to desktop checks", () => {

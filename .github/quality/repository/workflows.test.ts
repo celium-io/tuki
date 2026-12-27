@@ -67,7 +67,7 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.ok(measure && !measure.if);
   const reports = sites.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
   assert.ok(reports);
-  assert.equal(reports.if, "always()");
+  assert.equal(reports.if, "${{ !cancelled() }}");
   assert.equal(reports.with["if-no-files-found"], "error");
   assert.equal(reports.with["include-hidden-files"], true);
   assert.equal(
@@ -138,11 +138,8 @@ test("quality jobs own their checks and install only the tools they use", async 
   const artifact = (step: Step) => step.uses?.startsWith("actions/upload-artifact@");
   assert.equal(groups.steps.find(install)!.if, "matrix.name != 'verify-backend'");
   const [visuals, journeys, ...others] = groups.steps.filter(artifact);
-  assert.equal(visuals!.if, "always() && matrix.name == 'verify-storybook'");
-  assert.equal(
-    journeys!.if,
-    "(failure() || cancelled()) && startsWith(matrix.name, 'verify-e2e-')",
-  );
+  assert.equal(visuals!.if, "${{ !cancelled() && matrix.name == 'verify-storybook' }}");
+  assert.equal(journeys!.if, "failure() && !cancelled() && startsWith(matrix.name, 'verify-e2e-')");
   assert.equal(journeys!.with.path, "e2e/test-results/");
   assert.deepEqual(others, []);
   assert.doesNotMatch(JSON.stringify([groups, ui, coverage]), /llvm/);
@@ -172,7 +169,10 @@ test("quality jobs own their checks and install only the tools they use", async 
     assert.equal(download.with.path, producer === ui ? "coverage/ui" : "coverage");
   }
   assert.deepEqual(coverage.needs, ["plan", "coverage-server", "coverage-ui"]);
-  assert.equal(coverage.if, "${{ always() && needs.plan.outputs.coverage != 'none' }}");
+  assert.equal(
+    coverage.if,
+    "${{ (!cancelled() || failure()) && needs.plan.outputs.coverage != 'none' }}",
+  );
   const script = coverage.steps[0]?.run;
   assert.ok(script);
   for (const [scope, expected] of [
@@ -191,7 +191,10 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(mutations.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(mutations.strategy.matrix.cases, "${{ fromJSON(needs.plan.outputs.mutations) }}");
   assert.deepEqual(gate.needs, ["plan", "mutation-cases"]);
-  assert.equal(gate.if, "${{ always() && needs.plan.outputs.mutations != '[]' }}");
+  assert.equal(
+    gate.if,
+    "${{ (!cancelled() || failure()) && needs.plan.outputs.mutations != '[]' }}",
+  );
   assert.equal(gate.steps[0]!.env.RESULT, "${{ needs.mutation-cases.result }}");
   assert.equal(gate.steps[0]!.run, 'test "$PLAN/$RESULT" = success/success');
   const driver = mutations.steps.findIndex(
@@ -214,6 +217,12 @@ test("quality jobs own their checks and install only the tools they use", async 
     "Install the dependencies of each mutation workspace before running its tests",
   );
   assert.equal(mutations.steps[driver]!.env.MOON_SKIP_INSTALL_DEPS, "javascript");
+  const rustCache = mutations.steps.findIndex((step) =>
+    step.uses?.startsWith("Swatinem/rust-cache@"),
+  );
+  assert.ok(rustCache >= 0 && rustCache < driver);
+  assert.equal(mutations.steps[driver]!.env.CARGO_INCREMENTAL, "1");
+  assert.equal(workflow.env.CARGO_INCREMENTAL, undefined);
 });
 
 test("Verify requires every scheduled group and the repository checks", async () => {
@@ -284,7 +293,7 @@ test("Verify requires every scheduled group and the repository checks", async ()
   assert.equal(desktop["install-chromium"]!.options.runInCI, "only");
   assert.equal(desktop["install-chromium"]!.command, "playwright install chromium --only-shell");
   assert.deepEqual(verify.needs, ["plan", "repository", "licenses", "groups", "sites"]);
-  assert.equal(verify.if, "${{ always() }}");
+  assert.equal(verify.if, "${{ !cancelled() || failure() }}");
   assert.equal(verify.steps[0]!.if, undefined);
   assert.deepEqual(verify.steps[0]!.env, {
     PLAN: "${{ needs.plan.result }}",
@@ -364,6 +373,15 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
   assert.deepEqual(actions.directories, ["/", "/.github/actions/*"]);
 });
 
+test("new commits supersede only Quality runs for the same PR or main push", async () => {
+  const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
+  assert.deepEqual(concurrency, {
+    group: "quality-${{ github.event_name }}-${{ github.ref }}",
+    "cancel-in-progress":
+      "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}",
+  });
+});
+
 test("only workers request cancellation after a pull request failure", async () => {
   const { jobs, permissions } = await readYaml<Workflow>(".github/workflows/quality.yml");
   assert.deepEqual(permissions, { contents: "read" });
@@ -384,7 +402,7 @@ test("only workers request cancellation after a pull request failure", async () 
     assert.deepEqual(
       job.steps.at(-1),
       {
-        if: "failure() && github.event_name == 'pull_request'",
+        if: "failure() && !cancelled() && github.event_name == 'pull_request'",
         run: "gh run cancel ${{ github.run_id }}",
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" },
       },

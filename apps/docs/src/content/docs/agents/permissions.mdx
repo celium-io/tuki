@@ -13,7 +13,11 @@ To change when the agent asks, open the model picker between turns and check [**
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
-When the agent supplies a patch, review the added and removed lines. For a command, check the full command in the approval even if the conversation shows a shorter title. A proposed plan can include headings, lists and code. Scroll through the details above the action buttons. If the request is truncated, cancel it and ask the agent to split the work.
+For a tool request, check the server and tool name, destination and inputs. Expand **HTML source** to inspect a visual and **Full input** to see the original request. Each tool call can need its own approval. Your agent decides when to ask.
+
+<GuideShot src="/images/tool-review.png" width={371} height={302} alt="A phone shows the Preview HTML request with the HTML source expanded and Full input below." />
+
+When the agent supplies a patch, check the file operation and read the added and removed lines. Project files use shorter paths. Files outside the project keep their full paths. Choose **Full patch** to inspect folded headers. For a command, check the full command in the approval even if the conversation shows a shorter title. A proposed plan can include headings, lists and code. Scroll through the details above the action buttons. If the request is truncated, cancel it and ask the agent to split the work.
 
 When you’re offline, wait for Tuki to reconnect before answering. If you see **Delivery unconfirmed**, check whether the request is still waiting. Tuki never sends your decision again automatically.
 
@@ -29,11 +33,11 @@ For a link, check the address before choosing **Copy URL**. If copying fails, se
 
 Open the thread in the main view and choose **Settings → Agent access**. Check the thread name at the top. On the **Workspace tools** row, select **This session**. Everyone viewing this thread shares the change.
 
-This turns on [workspace tools](/agents/tools). The [shared whiteboard](/guides/attachments#share-a-board) also requires **Agent in this thread** access on that board. The board remembers your choice when the workspace session ends. The agent can read and message other chats in the same working folder and change shared settings. If you turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), agents with access can also schedule future work. Only allow access for an agent you trust.
+This turns on [workspace tools](/agents/tools). The [shared whiteboard](/guides/attachments#share-a-board) also requires **Agent in this thread** access on that board. The board remembers your choice when the workspace session ends. The agent can read other chats in the same working folder and change shared settings. If you turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab), agents with access can also schedule future work. Only allow access for an agent you trust.
 
 Use **New threads** beside each permission to set the default for future chats on this host. **Browser control** and **Workspace tools** start on for new main chats you create. Existing sessions keep their current permissions. Handoffs, delegated tasks and automated runs start with both off.
 
-<GuideShot src="/images/workspace-tools.png" width={1360} height={792} alt="Each permission has separate This session and New threads controls." />
+<GuideShot src="/images/workspace-tools.png" width={1360} height={1204} alt="Agent access shows session permissions, the Agent messages setting and Review idle agents." />
 
 A [delegated task](/agents/delegation) can start a new turn in this thread when it finishes or needs a form filled in. The parent can answer ordinary forms. Approvals and credentials still need you.
 
@@ -47,6 +51,32 @@ From a side tab, choose **Open in main view**. [Connect the agent](/agents/setup
 </details>
 
 Use **Browser control** to manage [browser access](/guides/browser) separately. The agent's own tools can reach outside your project, depending on its [mode](/agents/setup#change-speed-and-approvals).
+
+## Control agent messages
+
+Open **Settings → Agent access** and choose **Agent messages** on the computer running the sending thread. Update the server as well as the app before relying on this setting. The setting applies immediately to every thread on that host.
+
+- **Off** blocks agent messages to existing threads, including follow-ups to a delegated task.
+- **On request** asks before each send. New and existing profiles start here.
+- **Automatic** allows sends within the agent's current workspace access. The destination must still be idle, with an empty queue and no extra permissions.
+
+On the sending host, open the thread in the desktop or web app and choose **Review message**. Check the destination, agent, text and any attachment names and types. Choose **Send once** to start a turn there or **Decline** to leave the thread untouched.
+
+<GuideShot src="/images/agent-message.png" width={1032} height={576} alt="A request to send a message and a text file to the Search report thread, with Decline and Send once buttons." />
+
+The first answer counts. If your app goes offline, wait for it to reconnect and check whether the request is still open. Tuki never resends an answer automatically. A request expires after 45 seconds, even while you're offline.
+
+Changing the setting, revoking workspace access, disconnecting the agent or restarting the server cancels pending requests. A turn that already started can finish.
+
+You can still send your own messages, delegate a new task and read its results in every mode. Tuki can notify the parent when a task finishes or needs input. The parent can answer ordinary task questions. Safety approvals still need you.
+
+## Disconnect idle agents
+
+In **Settings → Agent access**, choose **Review idle agents**. Check the thread names and choose **Disconnect idle agents** to free memory. **Cancel** leaves them connected. Browser control and workspace tools end on disconnect. The agent may also forget remembered approval choices. Turn them back on under **This session** if needed.
+
+After 15 minutes with nobody viewing a finished thread, Tuki can disconnect the agent automatically. It leaves agents with session access connected. Both options skip active work, requests, queues, delegated tasks and elevated approval modes. Only compatible ACP v2 sessions are eligible.
+
+Send another message to reconnect. While the server stays open, Tuki asks the agent to resume the same session and checks the model and approval mode before sending. If it cannot confirm them, it holds the message. Check the model and approval mode before resuming the queue. If the old model is unavailable, copy the held message into a new thread and choose an available model.
 
 ## Handle a credential request
 

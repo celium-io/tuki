@@ -116,6 +116,11 @@ const welcome = [
 ];
 
 const required = new Map<string, string[]>([
+  ["preferences-phones--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
+  [
+    "preferences-linked-hosts--already-revoked",
+    ["click", "click", "toHaveTextContent", "toBeNull"],
+  ],
   [
     "workspace-client--application",
     [
@@ -147,8 +152,33 @@ const required = new Map<string, string[]>([
       "toHaveValue",
     ],
   ],
-  ["workspace-client--edit-approval", ["toHaveTextContent", "toBeVisible"]],
-  ["workspace-client--plan-approval", ["toBeVisible", "toHaveLength"]],
+  [
+    "workspace-client--edit-approval",
+    [
+      "toBeVisible",
+      "toBeVisible",
+      "toBeNull",
+      "click",
+      "toBeVisible",
+      "click",
+      "toHaveTextContent",
+      "toBeVisible",
+    ],
+  ],
+  [
+    "workspace-client--plan-approval",
+    [
+      "toBeVisible",
+      "toBeVisible",
+      "toBeNull",
+      "toBeVisible",
+      "toHaveLength",
+      "click",
+      "toHaveBeenCalledWith",
+      "toBeNull",
+      "toBeVisible",
+    ],
+  ],
   [
     "workspace-client--incomplete-approval",
     ["toBeNull", "toBeEnabled", "toBeVisible", "toBeDisabled"],
@@ -166,6 +196,19 @@ const required = new Map<string, string[]>([
       "toBeEnabled",
       "toHaveBeenCalled",
       "click",
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledWith",
+    ],
+  ],
+  [
+    "chat-message--remote-thread",
+    [
+      "toBeVisible",
+      "toBeNull",
+      "toBeVisible",
+      "toHaveLength",
+      "toBeNull",
       "toBeNull",
       "click",
       "toHaveBeenCalledWith",
@@ -244,6 +287,18 @@ const required = new Map<string, string[]>([
   [
     "workspace-phone--linked-computers",
     ["click", "toBeVisible", "type", "toBeNull", "toBeVisible", "clear", "toBeVisible"],
+  ],
+  [
+    "workspace-navigation--linked-inbox",
+    [
+      "click",
+      "toHaveTextContent",
+      "toHaveTextContent",
+      "toBeVisible",
+      "toHaveTextContent",
+      "toHaveTextContent",
+      "toBeNull",
+    ],
   ],
   [
     "workspace-navigation--linked-computers",
@@ -1400,6 +1455,11 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--project-file-switch":
       await expect(button("Edit file")).toHaveCount(0);
       return expect(alert).toContainText("File no longer exists.");
+    case "preferences-phones--already-revoked":
+    case "preferences-linked-hosts--already-revoked":
+      await expect(button("Revoke")).toBeEnabled();
+      await expect(page.getByText(/sample-2/)).toBeVisible();
+      return expect(page.getByRole("status")).toContainText("was already removed");
     case "preferences-phones--revoke-offline":
       await expect(button("Pair a phone")).toHaveCount(0);
       return expect(button("Revoke")).toBeEnabled();

@@ -219,7 +219,7 @@ pub(super) fn preview(
     }
 }
 
-fn is_review_mode(mode: &str) -> bool {
+pub(crate) fn is_review_mode(mode: &str) -> bool {
     matches!(mode, "default" | "read-only" | "plan")
 }
 

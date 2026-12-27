@@ -31,6 +31,7 @@ impl Thread {
         self.receive(store, serde_json::from_value(value)?).await
     }
     pub async fn receive(&mut self, store: &Store, event: Event) -> Result<Option<Value>> {
+        self.idle_since = None;
         let importing = self.meta.fields["pendingSession"]["type"] == "import";
         if matches!(&event, Event::Usage(_)) {
             self.update_usage(project(event), importing);
@@ -89,6 +90,9 @@ impl Thread {
                 can_fork,
             } => {
                 mask(&mut session_id);
+                if !resumed || self.meta.fields["sessionId"] != session_id {
+                    self.idle_resume = None;
+                }
                 for e in std::mem::take(&mut self.replay) {
                     self.content(e, true);
                 }
@@ -307,6 +311,19 @@ impl Thread {
                     &label[..label.floor_char_boundary(256)]
                 });
                 self.meta.fields["lastModel"] = json!(label);
+                if let Some(id) = confirmed_config.as_deref()
+                    && let Some(resume) = &mut self.idle_resume
+                    && let Some(old) = resume.options.iter_mut().find(|o| o.id == id)
+                    && let Some(current) = options.iter().find(|o| o.id == id)
+                {
+                    // An explicitly confirmed change replaces only that setting.
+                    // Never retain newly elevated authority across a disconnect.
+                    if id == "mode" && !crate::agent::is_review_mode(&current.value) {
+                        self.idle_resume = None;
+                    } else {
+                        old.value.clone_from(&current.value);
+                    }
+                }
                 self.chat.options = options;
                 self.chat.configured = true;
                 if confirmed_config.as_deref() == Some("model")
@@ -379,6 +396,7 @@ impl Thread {
                 mask(&mut outcome);
                 self.reconcile_work(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
+                self.message_approval = None;
                 self.github_approval = None;
                 self.secret = None;
                 self.turn += 1;

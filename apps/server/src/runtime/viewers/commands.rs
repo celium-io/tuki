@@ -65,7 +65,7 @@ impl Hub {
                 v.check_connected()?;
                 return Ok(serde_json::to_value(view)?);
             }
-            Cmd::RunRemote { thread_id, run } => {
+            Cmd::RemoteChoices { thread_id, host } => {
                 if v.selected != thread_id {
                     return Err("Selected conversation changed.".into());
                 }
@@ -74,7 +74,28 @@ impl Hub {
                 }
                 let hub = self.clone();
                 v.remote = Some(Box::pin(async move {
-                    hub.run_remote(&thread_id, run, None).await
+                    Ok(serde_json::to_value(
+                        hub.remote_choices(&thread_id, &host).await?,
+                    )?)
+                }));
+                return Ok(Value::Null);
+            }
+            Cmd::RunRemote { thread_id, run } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                if v.remote.is_some() {
+                    return Err("A remote request is in progress.".into());
+                }
+                let hub = self.clone();
+                let connection = v.connection.clone();
+                v.remote = Some(Box::pin(async move {
+                    hub.run_remote(
+                        &thread_id,
+                        run,
+                        super::hosts::RemoteOrigin::Viewer(&connection),
+                    )
+                    .await
                 }));
                 return Ok(Value::Null);
             }
@@ -128,6 +149,37 @@ impl Hub {
                 }
                 return Ok(serde_json::to_value(readings)?);
             }
+            Cmd::ThreadImpact { thread_id } => {
+                let (root, checkout) = {
+                    let data = self.data.lock().await;
+                    let root = &data
+                        .threads
+                        .get(&thread_id)
+                        .ok_or("Unknown thread")?
+                        .meta
+                        .workspace;
+                    (
+                        root.clone(),
+                        data.folder(root)
+                            .is_some_and(|f| f.kind == tuki_protocol::ProjectFolderKind::Worktree),
+                    )
+                };
+                let status = if checkout {
+                    Some(tuki_protocol::RetainedCheckout {
+                        dirty: worktrees::has_local_files(&root).await.ok(),
+                    })
+                } else {
+                    None
+                };
+                v.check_connected()?;
+                let data = self.data.lock().await;
+                let mut impact = data.thread_impact(&thread_id)?;
+                if root != data.threads[&thread_id].meta.workspace {
+                    return Err("Thread moved. Review it again.".into());
+                }
+                impact.checkout = status;
+                return Ok(serde_json::to_value(impact)?);
+            }
             Cmd::TaskGraph { thread_id, root } => {
                 if v.selected != thread_id {
                     return Err("Selected conversation changed.".into());
@@ -156,7 +208,14 @@ impl Hub {
                 {
                     return Err("Tasks changed. Refresh the project tasks and try again.".into());
                 }
-                if let tuki_protocol::WorkEdit::Create { title } = &mut edit {
+                if let tuki_protocol::WorkEdit::Delete { task_id } = &edit
+                    && data.used_as_blocker(task_id)
+                {
+                    return Err("Remove this task as a blocker before deleting it.".into());
+                }
+                if let tuki_protocol::WorkEdit::Create { title }
+                | tuki_protocol::WorkEdit::Rename { title, .. } = &mut edit
+                {
                     agent_tools::secrets::redact_text(title, 0, &mut 0);
                 }
                 data.thread(&owner_id)?
@@ -407,6 +466,19 @@ impl Hub {
                 self.draft_issue(v, draft).await?;
                 self.notify();
                 return Ok(json!(v.selected));
+            }
+            Cmd::AnswerAgentMessage {
+                thread_id,
+                request_id,
+                approve,
+            } => {
+                if thread_id != v.selected {
+                    return Err("Select the requesting thread first.".into());
+                }
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                d.thread(&thread_id)?
+                    .answer_agent_message(&request_id, approve)?;
             }
             Cmd::AnswerGithub {
                 thread_id,
@@ -713,6 +785,19 @@ impl Hub {
                 self.validate_target(&v.selected, &root, target.as_ref())
                     .await?;
                 return workspace::repository(self, &root, action, target.as_ref()).await;
+            }
+            Cmd::ReviewIdleAgents => {
+                v.require_owner()?;
+                let (review, reply) = self.data.lock().await.review_idle_agents();
+                v.idle_review = Some(review);
+                return Ok(serde_json::to_value(reply)?);
+            }
+            Cmd::DisconnectIdleAgents { revision } => {
+                v.require_owner()?;
+                self.data
+                    .lock()
+                    .await
+                    .disconnect_idle_agents(v.idle_review.take(), &revision)?;
             }
             Cmd::Imported { source } => {
                 v.require_owner()?;

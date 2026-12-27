@@ -49,8 +49,12 @@ impl Item {
         self.stage = stage;
     }
 
-    fn view(&self, t: &Thread) -> ProjectTask {
-        let status = match self.stage {
+    pub(super) fn unfinished(&self) -> bool {
+        !matches!(self.stage, Stage::Completed | Stage::Cancelled)
+    }
+
+    fn status(&self, t: &Thread) -> Status {
+        match self.stage {
             Stage::Completed => Status::Completed,
             Stage::Cancelled => Status::Cancelled,
             Stage::Interrupted => Status::Interrupted,
@@ -58,14 +62,18 @@ impl Item {
                 Status::Running
             }
             _ => Status::Waiting,
-        };
+        }
+    }
+
+    fn view(&self, t: &Thread) -> ProjectTask {
         ProjectTask {
             task_id: self.id.clone(),
             parent_id: t.id(),
             child_id: t.id(),
             title: self.title.clone(),
             time: self.started.unwrap_or(self.created),
-            status,
+            created: Some(self.created),
+            status: self.status(t),
             source: Some(self.source),
             stage: Some(self.stage),
             blockers: self.blockers.clone(),
@@ -116,8 +124,22 @@ impl Thread {
             .any(|i| i.id == id && i.run == self.active_task && i.source == Source::Agent)
     }
 
-    pub(super) fn append_work(&self, tasks: &mut Vec<ProjectTask>) {
-        tasks.extend(self.meta.work.iter().map(|item| item.view(self)));
+    pub(super) fn append_work<'a>(
+        &'a self,
+        tasks: &mut Vec<ProjectTask>,
+        hidden: &mut std::collections::HashMap<&'a str, (&'a str, Status)>,
+    ) {
+        let archived = self.meta.fields["archived"] == true;
+        for item in &self.meta.work {
+            if archived && !item.unfinished() {
+                hidden.insert(&item.id, (&item.title, item.status(self)));
+            } else {
+                tasks.push(item.view(self));
+            }
+        }
+        if archived {
+            return;
+        }
         if self.has_active_task()
             || self.meta.work.iter().any(|i| {
                 i.source != Source::Manual && matches!(i.stage, Stage::Running | Stage::Waiting)
@@ -135,6 +157,7 @@ impl Thread {
                     |label| format!("Unclassified work · {label}"),
                 ),
                 time,
+                created: None,
                 source: Some(Source::Turn),
                 stage: None,
                 status: if self.needs_attention(false) {
@@ -240,14 +263,35 @@ impl Thread {
             return Err("Choose an active, saved thread.".into());
         }
         let mut work = self.meta.work.clone();
+        let valid_title = |title: &str| {
+            !title.is_empty()
+                && title.chars().count() <= 160
+                && !title.chars().any(char::is_control)
+        };
         let id = match edit {
+            WorkEdit::Rename { task_id, title } => {
+                let title = title.trim();
+                if !valid_title(title) {
+                    return Err("Use a task title of 1 to 160 characters.".into());
+                }
+                let item = work
+                    .iter_mut()
+                    .find(|i| !agent && i.id == task_id && i.source == Source::Manual)
+                    .ok_or("Only manual tasks can be renamed.")?;
+                item.title = title.into();
+                task_id
+            }
+            WorkEdit::Delete { task_id } => {
+                let index = work
+                    .iter()
+                    .position(|i| !agent && i.id == task_id && i.source == Source::Manual)
+                    .ok_or("Only manual tasks can be deleted.")?;
+                work.remove(index);
+                task_id
+            }
             WorkEdit::Create { title } => {
                 let title = title.trim();
-                if title.is_empty()
-                    || title.chars().count() > 160
-                    || title.chars().any(char::is_control)
-                    || work.len() >= MAX_ITEMS
-                {
+                if !valid_title(title) || work.len() >= MAX_ITEMS {
                     return Err(
                         "Use a short task title. Each thread holds up to 256 work items.".into(),
                     );
@@ -271,7 +315,10 @@ impl Thread {
                     || (!agent
                         && item.source == Source::Agent
                         && !matches!(status, Stage::Completed | Stage::Cancelled))
-                    || item.source == Source::Plan
+                    || (item.source == Source::Plan
+                        && (agent
+                            || self.busy()
+                            || !matches!(status, Stage::Completed | Stage::Cancelled)))
                     || matches!(status, Stage::Review | Stage::Interrupted)
                 {
                     return Err("Cannot update this task.".into());

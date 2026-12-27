@@ -309,12 +309,19 @@ fn presentation(
         Subject::ToolCall(subject) => {
             let call = &subject.tool_call;
             let parts = call.content.value().map(Vec::as_slice).unwrap_or_default();
+            // A named tool can itself accept a command argument. Keep its identity and
+            // every argument together, and never grant watch approval for that shape.
+            let named_tool = call.name.value().is_some_and(|name| {
+                !name.trim().is_empty()
+                    && (call.kind.value().is_none() || name.starts_with("mcp__"))
+            });
             match call.kind.value() {
                 Some(ToolKind::Execute) | None
-                    if call
-                        .raw_input
-                        .value()
-                        .is_some_and(|input| input.get("command").is_some()) =>
+                    if !named_tool
+                        && call
+                            .raw_input
+                            .value()
+                            .is_some_and(|input| input.get("command").is_some()) =>
                 {
                     let input = call.raw_input.value()?;
                     let command = input.get("command")?.as_str()?;
@@ -342,6 +349,30 @@ fn presentation(
                         .collect::<Option<Vec<_>>>()?;
                     (Format::Markdown, lines.join("\n\n"))
                 }
+                _ if parts.is_empty()
+                    && call
+                        .name
+                        .value()
+                        .is_some_and(|name| !name.trim().is_empty())
+                    && call
+                        .raw_input
+                        .value()
+                        .is_some_and(serde_json::Value::is_object)
+                    && call.locations.value().is_none_or(Vec::is_empty)
+                    && call.raw_output.value().is_none() =>
+                {
+                    // Keep the exact request under the same size and permission
+                    // checks. Only this tagged shape can be summarized by viewers.
+                    return Some((Format::Tool, permission_input(request).to_string()));
+                }
+                _ if named_tool
+                    && call
+                        .raw_input
+                        .value()
+                        .is_some_and(|input| input.get("command").is_some()) =>
+                {
+                    return None;
+                }
                 _ => {
                     let patches = parts
                         .iter()
@@ -364,6 +395,10 @@ fn presentation(
         _ => text,
     };
     Some((format, detail))
+}
+
+fn permission_input(request: &v::RequestPermissionRequest) -> serde_json::Value {
+    serde_json::json!({"description": request.description, "subject": request.subject})
 }
 
 fn permission_request(
@@ -412,7 +447,7 @@ fn permission_request(
         "toolCall": {
             "toolCallId": tool_id,
             "title": request.title,
-            "rawInput": {"description": request.description, "subject": request.subject}
+            "rawInput": permission_input(&request)
         },
         "options": request.options
     }))
@@ -799,6 +834,11 @@ async fn drive(
             .mcp_servers(servers)
             .config_options(settings)
             .system_prompt(system);
+        if let Some(expected) = &launch.idle_settings
+            && caps.options.is_some()
+        {
+            r.config_options = reopen::initial(expected)?;
+        }
         if suppress {
             r.meta = Some(reopen::suggestions_off());
         }
@@ -844,12 +884,20 @@ async fn drive(
             .await?
             .ok_or_else(super::unsafe_mode)?;
     }
+    if let Some(expected) = &launch.idle_settings {
+        if !resumed {
+            return Err(super::unsafe_mode());
+        }
+        reopen::confirm_idle(&cx, &id, expected, &mut initial).await?;
+    }
     request.session_id = id.clone();
     let mut reopen = reopen::Reopen {
         request,
         suggesting,
         saved: resumed,
     };
+    let mut expected_settings = launch.idle_settings;
+    let mut changed_on_resume = false;
     let mut settings = initial.clone();
     let mut skills = HashSet::new();
     let emit = async |msg| {
@@ -1053,6 +1101,11 @@ async fn drive(
                     v::SessionUpdate::ReplayComplete(_) => {}
                     v::SessionUpdate::ConfigOptionUpdate(c) if root => {
                         settings = root_options(c.config_options)?;
+                        // Reapplying a mode may send a second update restoring it.
+                        // Keep the earlier mismatch until the prompt is held.
+                        if let Some(expected) = &expected_settings {
+                            changed_on_resume |= reopen::verify(expected, &settings).is_err();
+                        }
                         emit(Msg::Config { options: settings.clone(), confirmed_config: None, confirmed_mode: None }).await?;
                     }
                     _ => forward(n, &id, &events, &mut work, true).await?,
@@ -1081,6 +1134,16 @@ async fn drive(
                         }
                         emit(Msg::TurnEnded { stop_reason: "cancelled".into() }).await?;
                         continue;
+                    }
+                    // Notifications can change settings between the resume reply
+                    // and the first queued prompt. Never send under a different mode.
+                    if let Some(expected) = expected_settings.take()
+                        && (changed_on_resume || reopen::verify(&expected, &settings).is_err())
+                    {
+                        if let Some(s) = submission {
+                            s.record(Receipt::ChangedSettings(s.position)).await?;
+                        }
+                        return Err(super::unsafe_mode());
                     }
                     if !supports_prompt(caps.prompt.as_ref(), &blocks) {
                         if let Some(s) = submission {
@@ -1126,6 +1189,13 @@ async fn drive(
                     let options = set_config(&cx, &id, key.clone(), value, boolean).await?;
                     if let Some(options) = &options {
                         settings.clone_from(options);
+                        if let Some(expected) = &mut expected_settings
+                            && matches!(key.as_str(), "mode" | "model")
+                            && let Some(old) = expected.iter_mut().find(|o| o.id == key)
+                            && let Some(new) = options.iter().find(|o| o.id == key)
+                        {
+                            old.value.clone_from(&new.value);
+                        }
                     }
                     emit(super::setup::setting_reply(key, confirmed_mode, options)).await?;
                 }

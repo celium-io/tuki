@@ -1,5 +1,9 @@
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
+import { sampleHosts } from "../../.storybook/hosts";
+import { HostSwitcher } from "../host/HostSwitcher";
+import { createHost, HostContext } from "../host/host";
+import { patchHosts } from "../model/linkedHosts";
 import { localCapabilities } from "../platform/platform";
 import { Message } from "./Message";
 
@@ -83,6 +87,84 @@ export const Handoff = meta.story({
   args: { entry: { ...base, type: "handoff", from: "claude", to: "codex" } },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Claude Code → Codex")).toBeVisible();
+  },
+});
+let home: ReturnType<typeof createHost>;
+const studio = { origin: "https://studio.example", status: "connected", control: "first" } as const;
+export const RemoteThread = meta.story({
+  args: {
+    entry: {
+      ...base,
+      type: "notice",
+      text: "Remote thread started",
+      remoteThread: { host: "studio", threadId: "survey" },
+    },
+  },
+  beforeEach() {
+    localStorage.setItem("tuki.hiddenHosts", JSON.stringify(["cabin"]));
+    return () => localStorage.removeItem("tuki.hiddenHosts");
+  },
+  render(args) {
+    home = createHost("", () => window.tuki);
+    home.openLink = fn(() => ({
+      host: createHost("studio", () => window.tuki),
+      ready: new Promise<void>(() => {}),
+      close: fn(),
+    }));
+    home.chats.setState({
+      hosts: patchHosts(sampleHosts("survey", "/trails"), {
+        linked: {
+          studio,
+          cabin: { origin: "https://cabin.example", status: "connected", control: "second" },
+        },
+      }),
+    });
+    return (
+      <HostContext value={home}>
+        <HostSwitcher>
+          <div style={{ width: 280, maxWidth: "100%", display: "grid", gap: 12, padding: 12 }}>
+            <Message {...args} />
+            <Message
+              reuse={args.reuse}
+              entry={{
+                ...base,
+                position: 1,
+                type: "notice",
+                text: "Remote thread started",
+                remoteThread: { host: "cabin", threadId: "survey" },
+              }}
+            />
+          </div>
+        </HostSwitcher>
+      </HostContext>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const hosts = home.chats.getState().hosts!;
+    const survey = hosts.linked.get("studio")!.threads.get("survey")!;
+    const link = { name: /Studio .*Survey the east trail/ };
+    await expect(canvas.getByText("Remote thread unavailable")).toBeVisible();
+    await expect(canvas.queryByText("Winter route")).toBeNull();
+    for (const change of [
+      { status: "offline" },
+      { control: undefined },
+      { threads: { survey: { ...survey, archived: true } } },
+    ] as const) {
+      await expect(await canvas.findByRole("button", link)).toBeVisible();
+      home.chats.setState({
+        hosts: patchHosts(hosts, { linked: { studio: { ...studio, ...change } } }),
+      });
+      await waitFor(() => expect(canvas.getAllByText("Remote thread unavailable")).toHaveLength(2));
+      await expect(canvas.queryByRole("button")).toBeNull();
+      await expect(canvas.queryByText(survey.title)).toBeNull();
+      home.chats.setState({ hosts });
+    }
+    await userEvent.click(await canvas.findByRole("button", link));
+    await expect(home.openLink).toHaveBeenCalledWith(
+      { id: "studio", revision: "first" },
+      "survey",
+      expect.any(Function),
+    );
   },
 });
 export const RichAnswer = meta.story({

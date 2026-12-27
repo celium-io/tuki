@@ -18,6 +18,7 @@ test("rename, pin, archive, restore and delete a thread without losing a second 
   await expect(page.locator(".center .crumb strong")).toHaveText("New thread");
   await prompt().fill("Keep this draft");
   await action("Theme choices", "Archive");
+  await button("Archive").click();
   await expect(button("Archived")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText("Theme choices", { exact: true })).toHaveCount(0);
   await button("Archived").click();

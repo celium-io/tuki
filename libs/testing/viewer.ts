@@ -33,12 +33,14 @@ interface Replies {
   loadProfile: ThreadProfile;
   searchMessages: MessageMatch[];
   taskGraph: TaskGraph;
+  threadImpact: import("@tuki/protocol").ThreadImpact;
   editWork: null;
   hostResources: import("@tuki/protocol").HostResources;
   setTaskBlocker: null;
   account: Awaited<ReturnType<Platform["agents"]["account"]>>;
   board: import("@tuki/protocol").BoardView;
   hosts: HostSettings;
+  remoteChoices: import("@tuki/protocol").RemoteChoices;
   runRemote: RemoteReceipt & { commit: string; branch: string };
   remoteResult: RemoteReceipt;
   phones: Awaited<ReturnType<NonNullable<Platform["managePhones"]>>>;
@@ -46,6 +48,8 @@ interface Replies {
   trackRepository: TrackedRepository[];
   untrackRepository: TrackedRepository[];
   agents: InstalledAgent[];
+  reviewIdleAgents: import("@tuki/protocol").IdleAgentReview;
+  disconnectIdleAgents: null;
   saveAgent: InstalledAgent[];
   enable: InstalledAgent[];
   uninstallAgent: InstalledAgent[];

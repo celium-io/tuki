@@ -1,4 +1,4 @@
-import { expect, fn, spyOn, waitFor } from "storybook/test";
+import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import { setupWorkspace, thread } from "../../.storybook/workspace";
 import { Sidebar } from "../app/Sidebar";
 import { chatActions, useChats } from "../chat/store";
@@ -120,9 +120,32 @@ export const ActiveHost = meta.story({
     await expect(canvas.queryByRole("alert")).toBeNull();
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue("studio"));
     await expect(studio.chats.getState().selected).toBe("survey");
+    await expect(canvas.getByRole("button", { name: "Return to Desk" })).toBeVisible();
+    await expect(canvas.getByText("Original host")).toBeVisible();
     // End that viewer, then change the local selection during a new handshake.
     fresh.mock.calls[0]![2]();
+    await expect(
+      await canvas.findByText(/Access to/, { selector: ".host-ended" }),
+    ).toHaveTextContent("Access to Studio ended.");
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue(""));
+    await userEvent.selectOptions(canvas.getByRole("combobox"), "studio");
+    await userEvent.click(await canvas.findByRole("button", { name: "Return to Desk" }));
+    await userEvent.click(await canvas.findByText("Show hosts"));
+    const visible = canvas.getByRole("checkbox", { name: "Studio" });
+    await userEvent.click(visible);
+    const cached = home.chats.getState().hosts!;
+    const rowBefore = cached.linked.get("studio")!;
+    home.chats.setState({
+      hosts: patchHosts(cached, {
+        linked: { studio: { origin: rowBefore.origin, status: "ended" } },
+      }),
+    });
+    await waitFor(() => expect(canvas.getByRole("checkbox", { name: /Studio/ })).not.toBeChecked());
+    await new Promise(requestAnimationFrame);
+    await waitFor(() => expect(canvas.queryByText(/Access to/)).toBeNull());
+    home.chats.setState({ hosts: cached });
+    await userEvent.click(visible);
+    await userEvent.click(canvas.getByText("Show hosts"));
     let release!: () => void;
     const ready = new Promise<void>((resolve) => {
       release = resolve;
@@ -182,7 +205,23 @@ export const ActiveHost = meta.story({
     // Leave Studio after an ordinary sidebar request is acknowledged but
     // before the new selection arrives. Explicitly reopen the cached thread.
     await userEvent.selectOptions(canvas.getByRole("combobox"), "studio");
-    studio.chats.setState({ projects: [thread.workspace] });
+    // The active viewer can disconnect while its directory entry still says connected.
+    const resolved = studio.chats.getState().threads;
+    studio.chats.setState({
+      projects: [thread.workspace],
+      threads: { ...resolved, survey: { ...resolved.survey!, waiting: true } },
+    });
+    await userEvent.click(await canvas.findByRole("button", { name: "Inbox 1" }));
+    const inbox = canvas.getByRole("region", { name: "Needs attention" });
+    await expect(within(inbox).queryByRole("button")).toBeVisible();
+    studio.chats.setState({ disconnected: true });
+    await waitFor(() => expect(inbox).toHaveTextContent(/Offline.*Studio/));
+    await expect(within(inbox).queryByRole("button")).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Inbox" })).toBeVisible();
+    studio.chats.setState({ disconnected: false, threads: resolved });
+    await waitFor(() => expect(inbox).not.toHaveTextContent("Studio"));
+    await expect(within(inbox).queryByRole("button")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Inbox" }));
     select.mockClear();
     select.mockResolvedValueOnce(undefined);
     await userEvent.click(await canvas.findByRole("button", { name: /Check the diversion/ }));
@@ -331,6 +370,25 @@ export const ActiveHost = meta.story({
 export const ViewOnly = meta.story({
   args: { control: false },
   play: async ({ canvas, userEvent }) => {
+    const hosts = home.chats.getState().hosts!;
+    const studio = hosts.linked.get("studio")!;
+    const survey = studio.threads.get("survey")!;
+    home.chats.setState({
+      hosts: patchHosts(hosts, {
+        linked: {
+          studio: {
+            ...studio,
+            threads: {
+              survey: { ...survey, updated: 0 },
+              detour: { ...studio.threads.get("detour")!, updated: 2 ** 63 },
+            },
+          },
+        },
+      }),
+    });
+    await waitFor(() => expect(canvas.getAllByRole("time")).toHaveLength(1));
+    home.chats.setState({ hosts });
+    await waitFor(() => expect(canvas.getAllByRole("time")).toHaveLength(3));
     await expect(canvas.getByRole("option", { name: /Studio/ })).toBeDisabled();
     await expect(canvas.queryByRole("button", { name: /Survey/ })).toBeNull();
     await userEvent.click(canvas.getByText("Show hosts"));

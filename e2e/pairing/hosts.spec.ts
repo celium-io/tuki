@@ -58,6 +58,7 @@ test("create remote threads from desktop and web in separate checkouts", async (
     await expect(desktop.getByText("Received: Another trail", { exact: true })).toBeVisible();
     await openThreadActions(desktop, "Trail planning");
     await desktop.getByRole("menuitem", { name: "Archive", exact: true }).click();
+    await button(desktop, "Archive").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await button(desktop, "Archived").click();
     const archived = desktop.getByRole("navigation", { name: "Archived" });
@@ -86,8 +87,8 @@ test("create remote threads from desktop and web in separate checkouts", async (
       await client.getByRole("menuitem", { name: "New remote thread" }).click();
       const dialog = client.getByRole("dialog");
       await dialog.getByLabel("Run on").selectOption(client === desktop ? { index: 1 } : "auto");
-      if (client === page) await dialog.getByLabel("Required tools").fill("git");
-      await dialog.getByLabel("Agent ID").fill("claude");
+      await dialog.getByRole("combobox", { name: "Agent", exact: true }).selectOption("claude");
+      if (client === page) await dialog.getByRole("checkbox", { name: "git", exact: true }).check();
       await dialog.getByLabel("New branch").fill(branch);
       const title = branch.padEnd(119, "t") + "\u{1F600}";
       const task = ("Inspect " + branch).padEnd(31_999, "x") + "\u{1F600}";
@@ -100,7 +101,11 @@ test("create remote threads from desktop and web in separate checkouts", async (
       expect(await name.inputValue()).toBe(title);
       expect(await message.inputValue()).toBe(task);
       await dialog.getByRole("button", { name: "Start thread" }).click();
-      await dialog.getByRole("button", { name: "Open thread" }).click();
+      await expect(dialog.getByRole("button", { name: "Open thread" })).toBeEnabled();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      const link = client.locator(".transcript").getByRole("button", { name: new RegExp(branch) });
+      await expect(link).toContainText("studio");
+      await link.click();
       await expect(client.getByText(/^Received: Inspect /)).toHaveText("Received: " + task);
       expect(
         studio.owner.views.some((view) =>
@@ -243,6 +248,60 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
   }
 });
 
+test("switching keeps computer order, names reconnects and leaves the composer clear", async ({
+  workspace,
+}) => {
+  const studio = await openLinkedHost("studio", workspace.dir);
+  try {
+    const desktop = await workspace.open(peer, { TUKI_LINKED_HOSTS: "1" });
+    const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Local project");
+    await message.press("Enter");
+    await expect(desktop.getByText("Received: Local project", { exact: true })).toBeVisible();
+    await studio.owner.request({
+      type: "thread",
+      threadId: studio.owner.views[0].selected,
+      action: { type: "submit", text: "Survey trail" },
+    });
+    const { invitation } = await studio.manage({ action: "inviteControl" });
+    await button(desktop, "Settings").click();
+    await desktop.getByLabel(/This host.s name/).fill("Desk");
+    await button(desktop, "Save name").click();
+    await expect(button(desktop, "Save name")).toBeDisabled();
+    await desktop
+      .getByLabel("Private host link")
+      .fill(invitation!.replace("https://studio.example.org", studio.remote));
+    await button(desktop, "Link host").click();
+    await expect(button(desktop, "Unlink")).toBeVisible();
+    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    const names = desktop.locator(".linked-heading bdi");
+    await expect(names).toHaveText(["Desk", "studio"]);
+    await desktop.locator(".linked-thread").filter({ hasText: "Survey trail" }).click();
+    await expect(desktop.getByLabel("Active host")).not.toHaveValue("");
+    await expect(names).toHaveText(["Desk", "studio"]);
+    const desk = desktop.getByRole("region", { name: "Desk · This computer" });
+    await expect(desk.locator("time")).toBeVisible();
+    await expect(button(desktop, "Settings")).toHaveCount(0);
+    await button(desktop, "Return to Desk").click();
+    await expect(button(desktop, "Settings")).toBeVisible();
+    await desktop.locator(".linked-thread").filter({ hasText: "Survey trail" }).click();
+    await expect(desktop.getByLabel("Active host")).not.toHaveValue("");
+    await studio.stop();
+    await expect(desktop.getByText(/Reconnecting to studio/)).toBeVisible();
+    await studio.start();
+    await expect(message).toBeEnabled({ timeout: 30000 });
+    const [grant] = (await studio.manage({ action: "list" })).grants;
+    await studio.manage({ action: "revoke", id: grant!.id });
+    await expect(desktop.getByLabel("Active host")).toHaveValue("");
+    await expect(desktop.getByText("Access ended", { exact: true })).toBeVisible();
+    await expect(desktop.locator(".host-error")).toHaveCount(0);
+    await expect(desktop.locator(".host-ended")).toHaveCount(0, { timeout: 12000 });
+    await button(desktop, "Settings").click();
+  } finally {
+    await studio.dispose();
+  }
+});
+
 for (const via of ["thread", "picker"]) {
   test(`opening an unread thread on a fresh link via the ${via} marks it read on the sharing host`, async ({
     workspace,
@@ -304,6 +363,87 @@ for (const via of ["thread", "picker"]) {
     }
   });
 }
+
+test("Inbox follows a linked request across access changes and reconnects", async ({
+  workspace,
+  context,
+  page,
+}) => {
+  const studio = await openLinkedHost("studio", workspace.dir);
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 320, height: 640 });
+  try {
+    const { desktop, close } = await openPhone(
+      { open: (script, env) => workspace.open(script, { ...env, TUKI_LINKED_HOSTS: "1" }) },
+      phone,
+    );
+    try {
+      const threadId = studio.owner.views[0].selected;
+      await studio.owner.request({
+        type: "thread",
+        threadId,
+        action: { type: "submit", text: "approval" },
+      });
+      const viewers = [desktop, page, phone];
+      const inbox = (client: typeof page) =>
+        client.getByRole("region", { name: "Needs attention" });
+      const link = async (control: boolean) => {
+        await button(desktop, "Settings").click();
+        if (control) {
+          await button(desktop, "Unlink").click();
+          await button(desktop, "Confirm unlink").click();
+          await expect(button(desktop, "Unlink")).toHaveCount(0);
+        }
+        const { invitation } = await studio.manage({
+          action: control ? "inviteControl" : "invite",
+        });
+        await desktop
+          .getByLabel("Private host link")
+          .fill(invitation!.replace("https://studio.example.org", studio.remote));
+        await button(desktop, "Link host").click();
+        await expect(button(desktop, "Unlink")).toBeVisible();
+        await desktop.getByRole("button", { name: /Back to chat/ }).click();
+      };
+      await link(false);
+      await button(phone, "Threads").click();
+      for (const client of viewers) {
+        await expect(
+          client.locator(".linked-thread").filter({ hasText: "Needs attention" }),
+        ).toBeVisible();
+        await button(client, "Inbox 1").click();
+        await expect(inbox(client)).toContainText("studio");
+        await expect(inbox(client)).toContainText("View only");
+        await expect(inbox(client).getByRole("button")).toHaveCount(0);
+        await button(client, "Inbox 1").click();
+      }
+      await link(true);
+      for (const client of viewers) {
+        await button(client, "Inbox 1").click();
+        await inbox(client)
+          .getByRole("button", { name: /approval.*studio/i })
+          .click();
+        await expect(client.locator(".approval-host")).toContainText("studio");
+        await expect(button(client, "Allow once")).toBeVisible();
+      }
+      await expect(button(desktop, "Inbox 1")).toBeVisible();
+      await desktop.getByLabel("Active host").selectOption({ index: 0 });
+      await button(desktop, "Inbox 1").click();
+      await button(phone, "Allow once").click();
+      await expect(inbox(desktop)).toContainText("Nothing needs your attention.");
+      await expect(button(desktop, "Inbox")).toBeVisible();
+      await studio.stop();
+      await expect(inbox(desktop)).toContainText(/offline.*studio/i);
+      await expect(button(desktop, "Inbox")).toBeVisible();
+      await studio.start();
+      await expect(inbox(desktop)).not.toContainText(/offline/i);
+    } finally {
+      await close();
+    }
+  } finally {
+    await phone.close();
+    await studio.dispose();
+  }
+});
 
 test("switching hosts leaves drafts and pending approvals on their own computer", async ({
   workspace,

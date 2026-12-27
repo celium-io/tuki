@@ -142,6 +142,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/agent/steering.rs", ["steering"]],
   ["apps/server/src/runtime/conversations/task/graph.rs", ["delegation"]],
   ["apps/server/src/runtime/conversations/work.rs", ["delegation"]],
+  ["apps/server/src/runtime/conversations/history.rs", ["delegation", "worktrees"]],
   ["apps/server/tests/session-options.ts", ["session-options", "delegation"]],
   [
     "apps/server/src/runtime/conversations/next_model.rs",
@@ -163,6 +164,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/agent/preview/management.rs", ["providers", "sessions", "session-actions"]],
   ["apps/server/src/runtime/boards.rs", ["boards", "agent-tools"]],
   ["apps/server/src/runtime/agents/agent_tools/board.rs", ["agent-tools"]],
+  ["apps/server/src/runtime/agents/agent_tools/threads/message.rs", ["agent-tools", "queue"]],
   ["apps/server/src/runtime/viewers/phones/devices.rs", ["phones", "phones-workspace", "hosts"]],
   ...[
     "hosts",
