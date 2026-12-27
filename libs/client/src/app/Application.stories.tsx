@@ -35,7 +35,8 @@ export const Application = meta.story({
     useChats.setState({ threads: { demo: thread, notes: other } });
     await expect(await canvas.findByText("Project notes")).toBeVisible();
     const selected = canvas.getByRole("button", { current: "page", name: /Review changes/ });
-    const neighbor = canvas.getByRole("button", { name: /Project notes/ });
+    const neighbor = canvas.getByRole("button", { name: /^Project notes\b/ });
+    await expect(canvas.getByRole("button", { name: "Actions for Project notes" })).toBeEnabled();
     await expect(getComputedStyle(selected).fontWeight).toBe(getComputedStyle(neighbor).fontWeight);
     title.mockClear();
     const message = canvas.getByRole("textbox", { name: "Message" });
