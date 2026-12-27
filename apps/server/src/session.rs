@@ -86,6 +86,7 @@ pub(super) struct Session {
     after_load: std::collections::VecDeque<Event>,
     startup_commands: Option<(acp::SessionId, acp::AvailableCommandsUpdate)>,
     turn: Turn,
+    browser_stop: Option<tokio::sync::watch::Sender<bool>>,
     calls: tuki_protocol::Usage,
     child_cancel: mpsc::Sender<String>,
     children: std::collections::HashMap<String, Child>,
@@ -100,7 +101,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub fn start(launch: Launch) -> Self {
+    pub fn start(launch: Launch, access: Option<&crate::mcp::Access>) -> Self {
         let (commands, rx) = mpsc::channel(4);
         let (tx, events) = mpsc::channel(32);
         let replay = launch.resume.clone();
@@ -137,6 +138,7 @@ impl Session {
             after_load: Default::default(),
             startup_commands: None,
             turn: Turn::Idle,
+            browser_stop: access.map(crate::mcp::Access::browser_stop),
             calls: Default::default(),
             child_cancel,
             children: Default::default(),

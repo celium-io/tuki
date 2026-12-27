@@ -14,11 +14,13 @@ export interface Frame {
   image: Blob;
 }
 
+export type Picker = Extract<BrowserEvent, { type: "picker" }>;
+
 type Pending = {
-  resolve: (event: Exclude<BrowserEvent, { type: "state" }>) => void;
+  resolve: (event: Exclude<BrowserEvent, { type: "state" | "picker" }>) => void;
   reject: (error: Error) => void;
 };
-type Action = "activate" | "close" | "back" | "forward" | "reload" | "stop";
+type Action = "close" | "back" | "forward" | "reload" | "stop";
 
 type Input = Extract<BrowserCommand, { type: "mouse" | "key" | "insertText" }>;
 type Request = Exclude<BrowserCommand, Input | { type: "watch" | "captureComparison" }>;
@@ -37,6 +39,8 @@ class BrowserClient {
   private watching: string | null = null;
   private retry = 0;
   private states = new Set<(state: BrowserState) => void>();
+  private pickers = new Set<(event: Picker) => void>();
+  private selected?: string;
   private frames = new Set<(frame: Frame) => void>();
   private shows = new Set<() => void>();
 
@@ -79,9 +83,12 @@ class BrowserClient {
   }
 
   private receive(event: BrowserEvent) {
+    if (event.type === "picker") {
+      if (event.tab === this.watching) for (const listener of this.pickers) listener(event);
+      return;
+    }
     if (event.type === "state") {
-      this.state = event.state;
-      for (const listener of this.states) listener(event.state);
+      this.publish(event.state);
       return;
     }
     const pending = this.pending.get(event.id);
@@ -89,6 +96,23 @@ class BrowserClient {
     this.pending.delete(event.id);
     if (event.type === "reply" && event.error) pending.reject(new Error(event.error));
     else pending.resolve(event);
+  }
+
+  private publish(state: BrowserState) {
+    const activeId = state.tabs.find((t) => t.id === this.selected)?.id ?? state.activeId;
+    this.selected = activeId ?? undefined;
+    this.state = { ...state, activeId };
+    for (const listener of this.states) listener(this.state);
+  }
+
+  select(id: string) {
+    this.selected = id;
+    if (this.state?.tabs.some((t) => t.id === id)) this.publish(this.state);
+  }
+
+  onPicker(listener: (event: Picker) => void) {
+    this.pickers.add(listener);
+    return () => void this.pickers.delete(listener);
   }
 
   private async frame(data: Blob) {
@@ -110,6 +134,12 @@ class BrowserClient {
 
   /** Sends a command and resolves with its reply value. */
   request(command: Request): Promise<string | undefined> {
+    if (
+      this.socket?.readyState !== WebSocket.OPEN &&
+      command.type !== "open" &&
+      command.type !== "render"
+    )
+      return Promise.reject(new Error("Browser disconnected."));
     const id = this.next++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, {
@@ -195,6 +225,7 @@ class BrowserClient {
   private async openTab(command: Extract<Request, { type: "open" | "render" }>) {
     const id = await this.request(command);
     if (!id) throw new Error("The browser did not return a tab.");
+    this.select(id);
     for (const listener of this.shows) listener();
     return id;
   }

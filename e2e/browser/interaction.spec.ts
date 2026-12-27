@@ -1,0 +1,252 @@
+import { expect, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { peer } from "@tuki/testing/paths";
+import { test as base } from "../fixtures/scripted-workspace.ts";
+
+const test = base.extend<{ site: { url: string; events: string[] } }>({
+  site: async ({ page }, use) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const events: string[] = [];
+    const server = createServer((req, res) => {
+      if (req.url === "/download") {
+        res.writeHead(200, { "Content-Disposition": "attachment; filename=example.txt" });
+        res.end("sample");
+        return;
+      }
+      if (req.url === "/pending") return;
+      if (req.url?.startsWith("/event/")) {
+        events.push(decodeURIComponent(req.url.slice(7)));
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end(`<title>${req.url === "/child" ? "Child" : "Garden"}</title><meta name="viewport" content="width=device-width">
+ <style>body{margin:0}body>*:not(script){display:block;box-sizing:border-box;margin:0;height:32px;width:200px}</style>
+ <input value="Dahlia"><input type="range" value="10"><select><option>Spring</option><option>Summer</option></select>
+ <input type="date"><input type="color"><input type="file">
+ <a target="_blank" href="/child">More</a><a download href="/download">Download</a><p>Garden catalogue</p>
+ <button onclick="document.getElementById('hidden').click()">Browse</button>
+ <input type="file" id="hidden" style="display:none">
+ ${req.url === "/slow" ? '<img src="/pending">' : ""}
+ <script>
+ const send=value=>fetch('/event/'+encodeURIComponent(value));
+ addEventListener('copy',e=>e.preventDefault());addEventListener('change',e=>send(e.target.type+'='+e.target.value));
+ document.querySelector("select").addEventListener("focus",()=>{
+ if(location.hash==="#replace")queueMicrotask(()=>document.querySelector("select").options[1].label="Winter")
+ });
+ addEventListener('dblclick',()=>send('double'));
+ addEventListener('mouseup',()=>{if(String(getSelection()).length) send('selected')});
+ addEventListener('resize',()=>send('width='+innerWidth));send('width='+innerWidth)
+ </script>`);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      await use({
+        url: "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/",
+        events,
+      });
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  },
+});
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+async function visit(page: Page, url: string) {
+  await page.keyboard.press("Control+t");
+  const address = page.getByLabel("Browser address");
+  await address.fill(url);
+  await address.press("Enter");
+  await expect(button(page, "Garden")).toBeVisible();
+  await expect(button(page, "Save before")).toBeEnabled();
+}
+test("menus and settings hide only the native view", async ({ workspace, site }) => {
+  const d = await workspace.open(peer);
+  await visit(d, site.url);
+  const visible = () =>
+    workspace.application.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.contentView.children.some((c) => c.getVisible()),
+    );
+  await expect.poll(visible).toBe(true);
+  await button(d, "Add tab").click();
+  await expect(d.getByRole("menuitem", { name: "Files" })).toBeVisible();
+  await expect.poll(visible).toBe(false);
+  await d.keyboard.press("Escape");
+  await expect.poll(visible).toBe(true);
+  for (const name of ["Session setup", "Agent account"]) {
+    await button(d, "Thread menu").click();
+    await d.getByRole("menuitem", { name, exact: true }).click();
+    await expect.poll(visible).toBe(false);
+    await d.keyboard.press("Escape");
+    await expect.poll(visible).toBe(true);
+  }
+  await button(d, "Use phone width").click();
+  await button(d, "Save before").click();
+  await expect(button(d, "Compare with current")).toBeEnabled();
+  await d.keyboard.press("Control+Comma");
+  await expect.poll(visible).toBe(false);
+  await d.keyboard.press("Escape");
+  await expect(button(d, "Compare with current")).toBeEnabled();
+  await expect(button(d, "Use full width")).toBeVisible();
+});
+test("two windows choose tabs independently and share actual page size", async ({
+  workspace,
+  page,
+  site,
+}) => {
+  const d = await workspace.open(peer);
+  await visit(d, site.url);
+  await page.keyboard.press("Control+Shift+b");
+  await expect(page.getByLabel("Browser address")).toHaveValue(site.url);
+  await expect(button(page, "Use phone width")).toBeDisabled();
+  await d.keyboard.press("Control+Shift+b");
+  await button(page, "Use phone width").click();
+  await expect.poll(() => site.events).toContain("width=390");
+  await d.keyboard.press("Control+Shift+b");
+  await expect(button(d, "Garden")).toBeVisible();
+  await page.keyboard.press("Control+t");
+  await expect(page.getByLabel("Browser address")).toHaveValue("");
+  await expect(d.getByLabel("Browser address")).toHaveValue(site.url);
+});
+for (const mode of ["desktop", "headless"]) {
+  test(mode + " keeps page shortcuts after navigating", async ({ workspace, site }) => {
+    const d = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
+    await visit(d, site.url);
+    await d.keyboard.press("Control+f");
+    await expect(d.getByRole("searchbox", { name: "Find in page" })).toBeFocused();
+    await d.keyboard.press("Escape");
+    await d.keyboard.press("Control+l");
+    await expect(d.getByLabel("Browser address")).toBeFocused();
+    if (mode === "desktop")
+      await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
+        const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
+          c.getVisible(),
+        );
+        if (!(child instanceof WebContentsView)) throw Error("Missing guest");
+        child.webContents.focus();
+        for (const type of ["keyDown", "keyUp"] as const)
+          child.webContents.sendInputEvent({ type, keyCode: "B", modifiers: ["control", "shift"] });
+      });
+    else {
+      await click(d, 16);
+      await d.keyboard.press("Control+Shift+b");
+    }
+    await expect(d.getByLabel("Browser address")).toHaveCount(0);
+  });
+  test(mode + " explains a blocked download", async ({ workspace, site }) => {
+    const d = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
+    await visit(d, site.url);
+    if (mode === "desktop")
+      await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
+        const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
+          c.getVisible(),
+        );
+        if (child instanceof WebContentsView)
+          return child.webContents.executeJavaScript(
+            "document.querySelector('a[download]').click()",
+          );
+        throw Error("Missing view");
+      });
+    else await click(d, 240);
+    await expect(d.getByText(/Downloads are blocked/)).toBeVisible();
+    await expect(button(d, "Open in external browser")).toBeVisible();
+  });
+}
+async function click(d: Page, y: number, x = 20) {
+  await expect(d.locator(".bp-stream-wait")).toHaveCount(0);
+  await d.locator(".bp-stream canvas").click({ position: { x, y }, delay: 80 });
+}
+test("streamed page rejects a choice after the options change", async ({ workspace, site }) => {
+  const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+  await visit(d, site.url + "#replace");
+  await click(d, 80);
+  await d.getByLabel("Page value").selectOption({ label: "Summer" });
+  await button(d, "Apply").click();
+  await expect(d.getByRole("alert")).toContainText(/control changed/);
+  expect(site.events.some((e) => e.startsWith("select-one="))).toBe(false);
+});
+test("streamed select works while an image is still loading", async ({ workspace, site }) => {
+  const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+  await d.keyboard.press("Control+t");
+  await d.getByLabel("Browser address").fill(site.url + "slow");
+  await d.getByLabel("Browser address").press("Enter");
+  await expect.poll(() => site.events.length).toBeGreaterThan(0);
+  await click(d, 80);
+  await d.getByLabel("Page value").selectOption({ label: "Summer" });
+  await button(d, "Apply").click();
+  await expect.poll(() => site.events).toContain("select-one=Summer");
+});
+
+for (const kind of [
+  "link",
+  "hidden file",
+  "select",
+  "date",
+  "color",
+  "file",
+  "copy",
+  "drag",
+  "double",
+]) {
+  test("streamed page handles " + kind, async ({ workspace, site }) => {
+    const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+    await visit(d, site.url);
+    const canvas = d.locator(".bp-stream canvas");
+    await expect(canvas).toBeVisible();
+    await expect(d.locator(".bp-stream-wait")).toHaveCount(0);
+    if (kind === "link") {
+      await click(d, 208);
+      await expect(button(d, "Child")).toHaveCount(1);
+      await expect(button(d, "Garden")).toBeVisible();
+    } else if (kind === "file" || kind === "hidden file") {
+      await click(d, kind === "file" ? 176 : 304);
+      await expect(d.getByText(/File uploads/)).toBeVisible();
+      await expect(button(d, "Open in external browser")).toBeVisible();
+    } else if (kind === "copy") {
+      const writes = await d.evaluateHandle(() => {
+        const values: string[] = [];
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (t: string) => {
+              values.push(t);
+            },
+          },
+        });
+        return values;
+      });
+      await click(d, 16);
+      await d.keyboard.press("ControlOrMeta+a");
+      await d.keyboard.press("Control+c");
+      await expect.poll(() => writes.jsonValue()).toEqual(["Dahlia"]);
+    } else if (kind === "drag") {
+      const r = (await canvas.boundingBox())!;
+      for (const [x, y] of [
+        [26, 48],
+        [23, 268],
+      ] as const) {
+        await d.mouse.move(r.x + x, r.y + y);
+        await d.mouse.down();
+        await d.mouse.move(r.x + 165, r.y + y, { steps: 12 });
+        await d.mouse.up();
+      }
+      await expect.poll(() => site.events.some((e) => /^range=[78]\d$/.test(e))).toBe(true);
+      await expect.poll(() => site.events).toContain("selected");
+    } else if (kind === "double") {
+      await canvas.dblclick({ position: { x: 20, y: 268 } });
+      await expect.poll(() => site.events).toContain("double");
+    } else {
+      await click(d, kind === "select" ? 80 : kind === "date" ? 112 : 144, 175);
+      const field = d.getByLabel("Page value");
+      const value = kind === "select" ? "Summer" : kind === "date" ? "2030-06-21" : "#116688";
+      if (kind === "select") await field.selectOption({ label: value });
+      else await field.fill(value);
+      await button(d, "Apply").click();
+      await expect
+        .poll(() => site.events)
+        .toContain((kind === "select" ? "select-one" : kind) + "=" + value);
+    }
+  });
+}

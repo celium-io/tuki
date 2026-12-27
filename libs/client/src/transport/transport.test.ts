@@ -1922,6 +1922,70 @@ test("quoted file contents cannot attach a second file when submitted", async ()
   await sent;
 });
 
+test("only ordinary shells reconnect, with no replay of input or private logins", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const api = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  await tick();
+  const view = { selected: "active", chat: {}, outbox: { queue: [], images: [] } };
+  const first = currentSocket();
+  first.open();
+  first.receive({ view });
+  await start;
+  const { workspace } = api;
+  const events: unknown[] = [];
+  const privateEvents: unknown[] = [];
+  const shell = { type: "open", id: "shell", root: "project", cols: 80, rows: 24 } as const;
+  workspace.onTerminal(shell.id, (event) => events.push(event));
+  workspace.terminal(shell);
+  first.receive({ id: first.last.id, value: "receipt" });
+  workspace.onTerminal("login", (event) => privateEvents.push(event));
+  workspace.terminal({ ...shell, id: "login", login: "account" });
+  first.receive({ id: first.last.id, value: null });
+  await tick();
+  workspace.terminal({ type: "write", id: shell.id, data: "once" });
+  first.close();
+  assert.equal(privateEvents.length, 1);
+  assert.deepEqual(events, [{ queued: true }]);
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  assert.equal(next.sent.length, 1);
+  next.receive({ view });
+  assert.deepEqual(
+    next.sent.slice(1).map((p) => p.command),
+    [
+      {
+        type: "terminal",
+        command: { type: "resume", id: "shell", key: "receipt", cols: 80, rows: 24 },
+      },
+    ],
+  );
+  // The replacement socket can arrive before its predecessor closes.
+  next.receive({ id: next.last.id, error: "Shell unavailable" });
+  await tick();
+  t.mock.timers.tick(250);
+  await tick();
+  assert.equal(next.sent.length, 3);
+  assert.deepEqual(next.last.command, next.sent[1]?.command);
+  next.receive({ id: next.last.id, value: null });
+  await tick();
+  next.receive({ terminal: shell.id, event: { data: "continued" } });
+  assert.deepEqual(events, [{ queued: true }, { queued: false }, { data: "continued" }]);
+  next.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const expired = currentSocket();
+  t.mock.timers.tick(31000);
+  expired.open();
+  expired.receive({ view });
+  expired.receive({ id: expired.last.id, error: "Shell expired" });
+  await tick();
+  assert.deepEqual(events.at(-1), { exitCode: -1, error: "Error: Shell expired" });
+});
+
 test("rejected terminal edits do not close a live shell", async () => {
   const { remote, workspace } = platform(async () => ({ url: "mock", token: "test" }));
   setWindow({ tuki: { remote } });

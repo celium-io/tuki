@@ -46,7 +46,7 @@ test("web navigation, search, isolation and interrupted loading", ({ desktop: { 
   browserFlow(page, app));
 
 test("MCP controls only the agent's own tabs and revocation cancels a pending read", async ({
-  desktop: { page, button, send },
+  desktop: { page, button, send, app },
 }) => {
   const fixture = createServer((req, res) => {
     if (req.url === "/hold") return;
@@ -67,9 +67,30 @@ test("MCP controls only the agent's own tabs and revocation cancels a pending re
     await access.click();
     await expect(access).toBeChecked();
     await page.keyboard.press("Escape");
+    const address = page.getByLabel("Browser address");
+    await address.fill(url + "/mine");
+    await address.press("Enter");
+    await expect(button("Reload")).toBeEnabled();
     await send("browse " + url);
     await expect(page.getByText("Prior tabs 0. Result Edited")).toBeVisible();
+    await expect(address).toHaveValue(url + "/mine");
+    const agentTabs = page.locator(".bp-select[data-agent=true]");
+    await agentTabs.first().click();
+    async function desktopWidth() {
+      return app.evaluate(({ BrowserWindow, WebContentsView }) => {
+        const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
+          c.getVisible(),
+        );
+        if (child instanceof WebContentsView)
+          return child.webContents.executeJavaScript("innerWidth");
+      });
+    }
+    await button("Use phone width").click();
+    await button("Use full width").click();
+    await expect.poll(desktopWidth).toBeGreaterThan(390);
     await send("browse " + url + "/hold");
+    await expect(agentTabs).toHaveCount(2);
+    await agentTabs.last().click();
     await expect(page.getByLabel("Browser address")).toHaveValue(url + "/hold");
     await page.keyboard.press("Control+Comma");
     await button("Agent access").click();

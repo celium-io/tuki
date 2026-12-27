@@ -28,6 +28,18 @@ export function browserShortcut(
   }
 }
 
+/** App commands reserved even when the inspected page has keyboard focus. */
+export function workspaceShortcut(code: string, command: boolean, alt: boolean, shift: boolean) {
+  return (
+    command &&
+    !alt &&
+    (["KeyK", "KeyB", "KeyN", "KeyJ", "KeyP", "KeyO", "KeyU", "Comma", "Backquote"].includes(
+      code,
+    ) ||
+      (shift && ["KeyE", "KeyG", "KeyD"].includes(code)))
+  );
+}
+
 export interface BrowserBounds {
   x: number;
   y: number;
@@ -57,6 +69,15 @@ export function addressUrl(input: string): string | null {
   if (!authority || /\s/.test(authority)) return null;
   if (/^https?:\/\//i.test(value)) return webUrl(value);
   if (/^[a-z][\w+.-]*:/i.test(value) && !/^[\w.-]+:\d+(?:[/?#]|$)/.test(value)) return null;
-  const local = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?=[:/?#]|$)/i.test(value);
+  const host = URL.parse("https://" + value)?.hostname;
+  if (!host) return null;
+  const local =
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "[::1]" ||
+    host === "0.0.0.0" ||
+    (/^(?:127|10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./.test(host) &&
+      /^\d+\.\d+\.\d+\.\d+$/.test(host)) ||
+    /^\[f[cd][a-f0-9]{2}:/.test(host);
   return webUrl((local ? "http://" : "https://") + value);
 }

@@ -93,6 +93,9 @@ function TerminalSession({
     system.addEventListener("change", syncTheme);
     terminal.attachCustomKeyEventHandler((event) => {
       if (!event.ctrlKey && !event.metaKey) return true;
+      // Let the viewer's native paste event reach xterm. Sending ^V can ask
+      // a remote PowerShell prompt to read the host's clipboard instead.
+      if (event.code === "KeyV" && !event.altKey) return false;
       if (event.code === "KeyF" && event.shiftKey) {
         event.preventDefault();
         if (event.type === "keydown") setFinding(true);
@@ -234,7 +237,9 @@ function TerminalSession({
       </div>
       {queued && (
         <div className="ws-toolbar" role="status">
-          Waiting for capacity. Choose Kill terminal to cancel.
+          {action
+            ? "Waiting for capacity. Choose Kill terminal to cancel."
+            : "Reconnecting to shell…"}
         </div>
       )}
       {finding && (

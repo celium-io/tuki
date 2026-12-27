@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { websiteDialogs } from "./browser-dialogs";
 import { session, WebContentsView, type BrowserWindow } from "electron";
 import { z } from "zod";
-import { browserShortcut, webUrl } from "@tuki/client/shared/browser";
+import { browserShortcut, webUrl, workspaceShortcut } from "@tuki/client/shared/browser";
 
 /**
  * Hosts the server's browser tabs as native views so the desktop app shows them
@@ -59,26 +61,22 @@ const bounds = z
   })
   .nullable();
 
-const dialogReply = z.object({
-  id: z.uuid(),
-  message: z.string().max(4096),
-  accept: z.boolean(),
-  promptText: z.string().max(4096),
-});
-
 interface Tab {
   view: WebContentsView;
   html?: string;
-  dialog?: z.infer<typeof dialogReply> & { expires: number };
+  dialogs?: ReturnType<typeof websiteDialogs>;
 }
 
-function privateSession() {
+function privateSession(blocked?: (source: Electron.WebContents) => void) {
   const partition = session.fromPartition(randomUUID(), { cache: false });
   partition.setPermissionCheckHandler(() => false);
   partition.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   partition.setDevicePermissionHandler(() => false);
   partition.setDisplayMediaRequestHandler((_request, reply) => reply(null));
-  partition.on("will-download", (event) => event.preventDefault());
+  partition.on("will-download", (event, _item, source) => {
+    event.preventDefault();
+    blocked?.(source);
+  });
   return partition;
 }
 
@@ -107,7 +105,13 @@ export function installBrowserHost(win: BrowserWindow) {
 
   function webSession(context: string) {
     let partition = contexts.get(context);
-    if (!partition) contexts.set(context, (partition = privateSession()));
+    if (!partition) {
+      partition = privateSession((source) => {
+        for (const [id, tab] of tabs)
+          if (tab.view.webContents === source) emit("Tuki.download", {}, id);
+      });
+      contexts.set(context, partition);
+    }
     return partition;
   }
 
@@ -123,10 +127,13 @@ export function installBrowserHost(win: BrowserWindow) {
         webviewTag: false,
         webSecurity: true,
         disableDialogs: true,
+        ...(!preview && { preload: join(__dirname, "../preload/browser-dialogs.js") }),
       },
     });
     const contents = view.webContents;
     const tab: Tab = { view, html: preview ? (html ?? "") : undefined };
+    if (!preview)
+      tab.dialogs = websiteDialogs(contents, (params) => emit("Tuki.dialog", params, id));
     tabs.set(id, tab);
     view.setVisible(false);
     // Agents can capture a tab before the panel has ever laid it out.
@@ -153,34 +160,37 @@ export function installBrowserHost(win: BrowserWindow) {
         input.alt,
         input.shift,
       );
-      if (!action || shown !== id) return;
+      if (shown !== id) return;
+      if (!action) {
+        if (!workspaceShortcut(input.code, input.control || input.meta, input.alt, input.shift))
+          return;
+        event.preventDefault();
+        host.focus();
+        const modifiers: Electron.KeyboardInputEvent["modifiers"] = [];
+        if (input.control) modifiers.push("control");
+        if (input.meta) modifiers.push("meta");
+        if (input.shift) modifiers.push("shift");
+        host.sendInputEvent({ type: "keyDown", keyCode: input.key, modifiers });
+        host.sendInputEvent({ type: "keyUp", keyCode: input.key, modifiers });
+        return;
+      }
       event.preventDefault();
       host.focus();
       host.send("tuki:browser:shortcut", action);
     });
     contents.on("render-process-gone", () => emit("Tuki.crashed", { tabId: id }));
     contents.once("destroyed", () => {
-      if (tabs.delete(id)) emit("Tuki.tabClosed", { tabId: id });
+      if (!tabs.delete(id)) return;
+      if (shown === id) shown = null;
+      if (!win.isDestroyed()) win.contentView.removeChildView(view);
+      emit("Tuki.tabClosed", { tabId: id });
     });
     const tap = contents.debugger;
     tap.attach("1.3");
     tap.on("message", (_event, method, params) => {
-      if (method === "Page.frameNavigated" && !params.frame.parentId) delete tab.dialog;
-      if (method === "Page.javascriptDialogOpening") {
-        // Electron dismisses native dialogs before a server round trip can answer.
-        // Reply synchronously from the debugger and leave disableDialogs enabled.
-        const reply = tab.dialog;
-        delete tab.dialog;
-        if (reply && reply.message === params.message && Date.now() < reply.expires) {
-          void tap
-            .sendCommand("Page.handleJavaScriptDialog", {
-              accept: reply.accept,
-              promptText: reply.promptText,
-            })
-            .catch(() => {});
-        }
+      // Native dialogs are disabled. Only the guest preload can ask for a reply.
+      if (method === "Page.javascriptDialogOpening" || method === "Page.javascriptDialogClosed")
         return;
-      }
       emit(method, params, id);
     });
     tap.on("detach", () => {
@@ -195,10 +205,13 @@ export function installBrowserHost(win: BrowserWindow) {
     const tab = tabs.get(id);
     if (!tab) return;
     tabs.delete(id);
+    tab.dialogs?.dismiss();
     if (shown === id) shown = null;
     if (!win.isDestroyed()) win.contentView.removeChildView(tab.view);
     const contents = tab.view.webContents;
-    if (!contents.isDestroyed()) contents.close();
+    // The debugger can detach during a site-approved close, after Electron
+    // has already released the view's WebContents.
+    if (contents && !contents.isDestroyed()) contents.close();
     emit("Tuki.tabClosed", { tabId: id });
   }
 
@@ -213,15 +226,31 @@ export function installBrowserHost(win: BrowserWindow) {
     if (method === "Tuki.closeTab") return (close(z.uuid().parse(params.tabId)), {});
     const tab = sessionId && tabs.get(sessionId);
     if (!tab) throw new Error("This tab has been closed.");
-    if (method === "Tuki.armDialog") {
-      tab.dialog = { ...dialogReply.parse(params), expires: Date.now() + 15_000 };
+    if (method === "Tuki.requestClose") {
+      tab.view.webContents.close({ waitForBeforeUnload: true });
       return {};
     }
-    if (method === "Tuki.disarmDialog") {
-      if (tab.dialog?.id === params.id) delete tab.dialog;
+    if (method === "Tuki.answerDialog") {
+      if (!tab.dialogs) throw new Error("This tab has no website messages.");
+      tab.dialogs.answer(params);
       return {};
+    }
+    if (method === "Tuki.streamViewport") {
+      if (shown === sessionId) return {};
+      return tab.view.webContents.debugger.sendCommand(
+        "Emulation.setDeviceMetricsOverride",
+        params,
+      );
     }
     return tab.view.webContents.debugger.sendCommand(method, params);
+  }
+
+  function hide(id: string) {
+    tabs.get(id)?.view.setVisible(false);
+    if (shown === id) {
+      shown = null;
+      emit("Tuki.visibility", { visible: false }, id);
+    }
   }
 
   /** Lays out the visible tab over the panel's slot. Every other tab is hidden. */
@@ -229,11 +258,10 @@ export function installBrowserHost(win: BrowserWindow) {
     if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
     const tabId = z.uuid().parse(id);
     const slot = bounds.parse(input);
-    for (const [other, tab] of tabs) if (other !== tabId) tab.view.setVisible(false);
+    if (slot && shown && shown !== tabId) hide(shown);
     const tab = tabs.get(tabId);
     if (!tab || !slot) {
-      tab?.view.setVisible(false);
-      if (shown === tabId) shown = null;
+      hide(tabId);
       return;
     }
     const scale = host.getZoomFactor();
@@ -242,13 +270,19 @@ export function installBrowserHost(win: BrowserWindow) {
     const y = Math.max(0, Math.round(slot.y * scale));
     const w = Math.min(width - x, Math.round(slot.width * scale));
     const h = Math.min(height - y, Math.round(slot.height * scale));
-    if (w < 1 || h < 1) return tab.view.setVisible(false);
+    if (w < 1 || h < 1) return hide(tabId);
+    if (shown !== tabId || w !== tab.view.getBounds().width) {
+      void tab.view.webContents.debugger
+        .sendCommand("Emulation.clearDeviceMetricsOverride")
+        .catch(() => {});
+    }
+    if (shown !== tabId) emit("Tuki.visibility", { visible: true }, tabId);
     tab.view.setBounds({ x, y, width: w, height: h });
     tab.view.setVisible(true);
     shown = tabId;
   });
   host.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument) for (const tab of tabs.values()) tab.view.setVisible(false);
+    if (isMainFrame && !isSameDocument && shown) hide(shown);
   });
 
   return {

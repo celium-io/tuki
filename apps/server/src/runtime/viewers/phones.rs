@@ -323,6 +323,7 @@ fn workspace_allowed(
                 && matches!(
                     command,
                     TerminalCommand::Open { login: None, .. }
+                        | TerminalCommand::Resume { .. }
                         | TerminalCommand::Resize { .. }
                         | TerminalCommand::Write { .. }
                         | TerminalCommand::Close { .. }

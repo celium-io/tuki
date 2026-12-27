@@ -171,6 +171,15 @@ impl Browser {
             // Chromium only streams repaints, so a still page would never show up.
             tokio::spawn(self.clone().first_frame(id.to_owned()));
         }
+        // A scripted button can invoke a hidden file input. Block the chooser
+        // at the browser boundary for the lifetime of the stream.
+        if matches!((count, delta > 0), (1, true) | (0, false)) {
+            cdp.send(
+                Some(&session),
+                "Page.setInterceptFileChooserDialog",
+                json!({"enabled":count > 0}),
+            );
+        }
         match (count, delta > 0) {
             (1, true) => start_screencast(&cdp, &session),
             (0, false) => cdp.send(Some(&session), "Page.stopScreencast", json!({})),
@@ -178,7 +187,7 @@ impl Browser {
         }
     }
 
-    /// Sizes a headless tab's viewport to its viewer. Desktop tabs keep their view size.
+    /// Native views keep their own size while visible. The desktop relay checks again when applying.
     pub async fn viewport(
         &self,
         id: &str,
@@ -187,10 +196,16 @@ impl Browser {
         scale: f64,
         mobile: bool,
     ) -> Result<(), String> {
-        if self.0.kind != BrowserHost::Headless {
+        if self
+            .tabs()
+            .tabs
+            .get(id)
+            .is_some_and(|tab| tab.desktop_visible)
+        {
             return Ok(());
         }
-        self.set_viewport(id, width, height, scale, mobile).await
+        self.set_viewport(id, width, height, scale, mobile, true)
+            .await
     }
 
     pub(super) async fn set_viewport(
@@ -200,12 +215,17 @@ impl Browser {
         height: u32,
         scale: f64,
         mobile: bool,
+        from_viewer: bool,
     ) -> Result<(), String> {
         let _viewport = self.lock_viewport(id).await?;
         let (cdp, session) = self.session(id).await?;
         cdp.call(
             Some(&session),
-            "Emulation.setDeviceMetricsOverride",
+            if from_viewer && self.0.kind == BrowserHost::Desktop {
+                "Tuki.streamViewport"
+            } else {
+                "Emulation.setDeviceMetricsOverride"
+            },
             json!({
                 "width": width.clamp(200, 3840),
                 "height": height.clamp(200, 2160),
@@ -336,7 +356,7 @@ mod tests {
         assert_eq!(shot["method"], "Page.captureScreenshot");
         assert_eq!(shot["sessionId"], tab);
 
-        let mut resize = pin!(browser.set_viewport(&tab, 640, 480, 1., false));
+        let mut resize = pin!(browser.set_viewport(&tab, 640, 480, 1., false, false));
         assert!(poll!(&mut resize).is_pending());
         assert!(outgoing.try_recv().is_err(), "resize raced the screenshot");
         reply(&shot, json!({"data":"/9j/2Q=="}));

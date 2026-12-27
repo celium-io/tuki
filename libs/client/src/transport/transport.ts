@@ -100,6 +100,10 @@ export function platform(
     };
   }
   const terminals = new Map<string, (event: TerminalEvent) => void>();
+  // Private to this window and host. A reload, another tab or a fresh
+  // pairing never inherits the ability to reconnect to these processes.
+  type Shell = { key: string; cols: number; rows: number; deadline?: number };
+  const shells = new Map<string, Shell>();
   const pending = new Map<
     number,
     { resolve: (value: unknown) => void; reject: (error: Error) => void }
@@ -119,6 +123,31 @@ export function platform(
       socket.send(JSON.stringify({ id, command }));
       pending.set(id, { resolve: (value) => resolve(value as T), reject });
     });
+  }
+  async function resumeShell(ws: WebSocket, id: string, shell: Shell) {
+    // The replacement can reach the server before the old socket closes.
+    // Only retry attachment, and only in the original recovery window.
+    const current = () => socket === ws && shells.get(id) === shell;
+    for (let delay = 250; current(); delay = Math.min(4000, delay * 2)) {
+      const { key, cols, rows } = shell;
+      try {
+        await send({ type: "terminal", command: { type: "resume", id, key, cols, rows } });
+      } catch (error) {
+        if (!current()) return;
+        if (shell.deadline && Date.now() + delay < shell.deadline) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+        shells.delete(id);
+        terminals.get(id)?.({ exitCode: -1, error: String(error) });
+        return;
+      }
+      if (current()) {
+        delete shell.deadline;
+        terminals.get(id)?.({ queued: false });
+      }
+      return;
+    }
   }
   let draftWarning: { threadId: string; message: string } | undefined;
   const { drafts, flush, syncDrafts, setDraft, discardDrafts } = pendingDrafts(
@@ -406,6 +435,7 @@ export function platform(
             apply(packet.view);
             ready = true;
             if (initial) {
+              for (const [id, shell] of shells) void resumeShell(ws, id, shell);
               // A side chat can close between the greeting and the first snapshot.
               if (watching !== announcedWatch)
                 void send({ type: "watchThread", threadId: watching }).catch(report);
@@ -418,6 +448,7 @@ export function platform(
             return;
           }
           if (packet.terminal) {
+            if ("exitCode" in packet.event) shells.delete(packet.terminal);
             terminals.get(packet.terminal)?.(packet.event);
             return;
           }
@@ -461,9 +492,19 @@ export function platform(
           });
           for (const job of pending.values()) job.reject(err);
           pending.clear();
-          for (const receive of terminals.values()) receive({ exitCode: -1, error: err.message });
-          terminals.clear();
-          if (code === 4401 || (limited && code === 4406)) {
+          const ended = code === 4401 || (limited && code === 4406);
+          if (ended) shells.clear();
+          for (const [id, receive] of terminals) {
+            const shell = shells.get(id);
+            if (shell) {
+              shell.deadline ??= Date.now() + 30000;
+              receive({ queued: true });
+            } else {
+              receive({ exitCode: -1, error: err.message });
+              terminals.delete(id);
+            }
+          }
+          if (ended) {
             if (!limited && !native && started) {
               const { threads } = host.chats.getState();
               const ids = new Set([selected, ...drafts.keys()]);
@@ -581,14 +622,36 @@ export function platform(
       query: (root, query, target) => request({ type: "query", root, query, target }),
       git: (root, action, target) => request({ type: "git", root, action, target }),
       terminal: (cmd) => {
-        void request({ type: "terminal", command: cmd }).catch((e) => {
-          host.report(e);
-          if (cmd.type === "open") terminals.get(cmd.id)?.({ exitCode: -1, error: String(e) });
-        });
+        if (cmd.type === "close") shells.delete(cmd.id);
+        const shell = shells.get(cmd.id);
+        if (cmd.type === "resize" && shell) {
+          shell.cols = cmd.cols;
+          shell.rows = cmd.rows;
+          if (!ready) return;
+        }
+        const receiver = terminals.get(cmd.id);
+        void request<unknown>({ type: "terminal", command: cmd }).then(
+          (key) => {
+            if (
+              cmd.type === "open" &&
+              !cmd.login &&
+              typeof key === "string" &&
+              receiver &&
+              terminals.get(cmd.id) === receiver
+            ) {
+              shells.set(cmd.id, { key, cols: cmd.cols, rows: cmd.rows });
+            }
+          },
+          (e) => {
+            host.report(e);
+            if (cmd.type === "open") terminals.get(cmd.id)?.({ exitCode: -1, error: String(e) });
+          },
+        );
       },
       onTerminal(id, receive) {
         terminals.set(id, receive);
         return () => {
+          shells.delete(id);
           terminals.delete(id);
         };
       },

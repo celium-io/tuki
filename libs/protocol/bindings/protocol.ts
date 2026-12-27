@@ -34,6 +34,8 @@ export type AgentMessages = "off" | "onRequest" | "automatic";
 
 export type ArchivedBlocker = { title: string, status: DelegatedTaskStatus, };
 
+export type BlockedTransfer = { "kind": "download", id: string, } | { "kind": "upload", id: string, };
+
 export type BoardAccess = "off" | "view" | "edit";
 
 export type BoardAction = { "type": "read", known?: string, } | { "type": "publish", elements: unknown[], } | { "type": "save", revision: string, elements: unknown[], } | { "type": "join", host: string, revision: string, thread: string, } | { "type": "grant", id: string, revision: string, access: BoardAccess, } | { "type": "agent", revision: string, access: BoardAccess, } | { "type": "leave", revision: string, };
@@ -54,19 +56,12 @@ export type BoardView = { state: BoardState, revision: string, access: BoardAcce
 /**
  * A browser command from a client. Tab IDs come from [`BrowserState`].
  */
-export type BrowserCommand = { "type": "open", url?: string, } | { "type": "render", html: string, title?: string, } | { "type": "navigate", id: string, url: string, } | { "type": "back", id: string, } | { "type": "forward", id: string, } | { "type": "reload", id: string, } | { "type": "stop", id: string, } | { "type": "close", id: string, } | { "type": "activate", id: string, } | { "type": "find", id: string, text: string, forward?: boolean, } | { "type": "source", id: string, } | { "type": "capture", id: string, } | { "type": "captureComparison", id: string, } | { "type": "watch", id?: string, } | { "type": "viewport", id: string, width: number, height: number, scale: number, mobile: boolean, } | { "type": "mouse", id: string, action: MouseAction, x: number, y: number, 
+export type BrowserCommand = { "type": "open", url?: string, } | { "type": "render", html: string, title?: string, } | { "type": "navigate", id: string, url: string, } | { "type": "back", id: string, } | { "type": "forward", id: string, } | { "type": "reload", id: string, } | { "type": "stop", id: string, } | { "type": "close", id: string, } | { "type": "selection", id: string, } | { "type": "choose", id: string, picker: string, value: string, } | { "type": "answerDialog", id: string, dialogId: string, accept: boolean, promptText: string, } | { "type": "find", id: string, text: string, forward?: boolean, } | { "type": "source", id: string, } | { "type": "capture", id: string, } | { "type": "captureComparison", id: string, } | { "type": "watch", id?: string, } | { "type": "viewport", id: string, width: number, height: number, scale: number, mobile: boolean, } | { "type": "mouse", id: string, action: MouseAction, x: number, y: number, button: string, buttons: number, clickCount: number, modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: string, action: KeyAction, key: string, code: string, keyCode: number, modifiers: number, text?: string, } | { "type": "insertText", id: string, text: string, };
+
 /**
- * `none`, `left`, `middle` or `right`.
+ * A website request pending in one tab. A reply is valid only for this ID.
  */
-button: string, 
-/**
- * Pressed buttons as a DOM `MouseEvent.buttons` bit mask.
- */
-buttons: number, clickCount: number, 
-/**
- * Alt 1, Ctrl 2, Meta 4, Shift 8.
- */
-modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: string, action: KeyAction, key: string, code: string, keyCode: number, modifiers: number, text?: string, } | { "type": "insertText", id: string, text: string, };
+export type BrowserDialog = { id: string, origin: string, kind: PageDialogKind, message: string, defaultPrompt: string, };
 
 /**
  * A text message from the server on the browser WebSocket.
@@ -74,7 +69,7 @@ modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: stri
  * Streamed frames arrive as binary messages instead: a big-endian `u16` header
  * length, a JSON [`FrameHeader`], then the JPEG bytes.
  */
-export type BrowserEvent = { "type": "comparison", id: number, shot: BrowserShot, } | { "type": "state", state: BrowserState, } | { "type": "reply", id: number, value?: string, error?: string, };
+export type BrowserEvent = { "type": "picker", tab: string, picker: string, control: PagePicker, } | { "type": "comparison", id: number, shot: BrowserShot, } | { "type": "state", state: BrowserState, } | { "type": "reply", id: number, value?: string, error?: string, };
 
 /**
  * Where the environment's browser tabs run.
@@ -99,7 +94,7 @@ export type BrowserState = { host: BrowserHost, activeId: string | null, tabs: A
 /**
  * One browser tab as clients display it.
  */
-export type BrowserTab = { id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, matches: FindMatches | null, };
+export type BrowserTab = { id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
 
 /**
  * A missing section retains the viewer's previous value.
@@ -371,6 +366,15 @@ export type MouseAction = "down" | "up" | "move" | "wheel";
  */
 export type NextModel = { model: string, effort?: string, };
 
+export type PageDialogKind = "alert" | "confirm" | "prompt" | "beforeunload";
+
+export type PageOption = { label: string, disabled: boolean, };
+
+/**
+ * A transient control on a streamed page, scoped to the requesting viewer.
+ */
+export type PagePicker = { "kind": "select", options: Array<PageOption>, selected: number, } | { "kind": "date", value: string, min: string, max: string, step: string, } | { "kind": "color", value: string, };
+
 /**
  * One explicit choice offered by the provider.
  */
@@ -546,7 +550,7 @@ export type TaskGraph = { revision: string, tasks: Array<ProjectTask>, archivedB
 
 export type TaskSource = "manual" | "agent" | "plan" | "delegation" | "turn";
 
-export type TerminalCommand = { "type": "open", id: string, root: string, login?: string, cols: number, rows: number, } | { "type": "resize", id: string, cols: number, rows: number, } | { "type": "write", id: string, data: string, } | { "type": "close", id: string, };
+export type TerminalCommand = { "type": "resume", id: string, key: string, cols: number, rows: number, } | { "type": "open", id: string, root: string, login?: string, cols: number, rows: number, } | { "type": "resize", id: string, cols: number, rows: number, } | { "type": "write", id: string, data: string, } | { "type": "close", id: string, };
 
 export type TerminalEvent = { queued: boolean, } | { data: string, } | { preview: string, } | { exitCode: number, error?: string, };
 

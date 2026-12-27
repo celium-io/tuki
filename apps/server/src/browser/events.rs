@@ -33,8 +33,10 @@ impl Browser {
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
                     tab.frame = frame["id"].as_str().map(str::to_owned);
+                    tab.blocked_transfer = None;
                     tab.world = None;
                     tab.dialog = None;
+                    tab.pending_dialog = None;
                     tab.matches = None;
                     if url.starts_with("chrome-error://") {
                         tab.error
@@ -84,12 +86,13 @@ impl Browser {
                     self.refresh(id);
                 }
             }
-            "Page.javascriptDialogOpening" => {
-                let reply = session
-                    .and_then(|s| self.tabs().by_session(s)?.dialog.take())
-                    .and_then(|dialog| dialog.respond(text("message")))
-                    .unwrap_or_else(|| json!({ "accept": false }));
-                cdp.send(session, "Page.handleJavaScriptDialog", reply);
+            "Page.javascriptDialogOpening" | "Tuki.dialog" => {
+                if let Some(session) = session {
+                    self.open_dialog(cdp, session, params);
+                }
+            }
+            "Page.javascriptDialogClosed" => {
+                self.on_session(session, |tab| tab.pending_dialog = None);
             }
             "Page.screencastFrame" => {
                 cdp.send(
@@ -112,6 +115,7 @@ impl Browser {
             "Fetch.requestPaused" => self.serve_preview(cdp, session, params),
             "Inspector.targetCrashed" => {
                 self.on_session(session, |tab| {
+                    tab.pending_dialog = None;
                     tab.loading = false;
                     tab.error = Some("This tab stopped. Reload to try again.".into());
                 });
@@ -121,14 +125,45 @@ impl Browser {
                     .tabs()
                     .by_session(text("sessionId"))
                     .map(|tab| tab.id.clone());
-                if let Some(id) = gone {
-                    self.forget(&id);
+                if let Some(tab) = gone.and_then(|id| self.forget(&id)) {
+                    let browser = self.clone();
+                    tokio::spawn(async move { browser.release_context(tab.context).await });
+                }
+            }
+            "Page.windowOpen" if self.0.kind == BrowserHost::Headless => {
+                // Target creation precedes navigation and often reports an empty URL.
+                let opener = session.and_then(|s| self.tabs().by_session(s).map(|t| t.id.clone()));
+                if let Some(opener) = opener {
+                    self.popup(&opener, text("url"));
+                }
+            }
+            "Tuki.visibility" => {
+                self.on_session(session, |tab| {
+                    tab.desktop_visible = params["visible"] == true;
+                    if tab.desktop_visible {
+                        tab.mobile = false;
+                    }
+                });
+            }
+            "Tuki.download" | "Browser.downloadWillBegin" | "Page.fileChooserOpened" => {
+                let mut tabs = self.tabs();
+                if let Some(tab) = tabs.tabs.values_mut().find(|tab| match session {
+                    Some(id) => tab.session == id,
+                    None => tab.frame.as_deref() == Some(text("frameId")),
+                }) {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    tab.blocked_transfer = Some(if event.method == "Page.fileChooserOpened" {
+                        tuki_protocol::BlockedTransfer::Upload { id }
+                    } else {
+                        tuki_protocol::BlockedTransfer::Download { id }
+                    });
+                    self.publish(&tabs);
                 }
             }
             "Target.targetCreated" => {
                 let info = &params["targetInfo"];
                 let opener = info["openerId"].as_str();
-                let Some(opener) = opener.and_then(|o| {
+                let Some(_) = opener.and_then(|o| {
                     let tabs = self.tabs();
                     tabs.tabs
                         .values()
@@ -142,12 +177,14 @@ impl Browser {
                     "Target.closeTarget",
                     json!({ "targetId": info["targetId"] }),
                 );
-                self.popup(&opener, info["url"].as_str().unwrap_or_default());
             }
             // Desktop relay events.
             "Tuki.popup" => self.popup(text("tabId"), text("url")),
-            "Tuki.tabClosed" => self.forget(text("tabId")),
+            "Tuki.tabClosed" => {
+                self.forget(text("tabId"));
+            }
             "Tuki.crashed" => self.update(text("tabId"), |tab| {
+                tab.pending_dialog = None;
                 tab.loading = false;
                 tab.error = Some("This tab stopped. Reload to try again.".into());
             }),
@@ -266,21 +303,12 @@ impl Browser {
     }
 
     /// Removes a tab whose page is already gone.
-    pub(super) fn forget(&self, id: &str) {
+    pub(super) fn forget(&self, id: &str) -> Option<Tab> {
         let mut tabs = self.tabs();
-        if tabs.tabs.remove(id).is_none() {
-            return;
-        }
-        let index = tabs.order.iter().position(|t| t == id).unwrap_or(0);
+        let tab = tabs.tabs.remove(id)?;
         tabs.order.retain(|t| t != id);
         tabs.watchers.remove(id);
-        if tabs.active.as_deref() == Some(id) {
-            tabs.active = tabs
-                .order
-                .get(index)
-                .or(tabs.order.get(index.wrapping_sub(1)))
-                .cloned();
-        }
         self.publish(&tabs);
+        Some(tab)
     }
 }

@@ -104,6 +104,17 @@ export const SearchClosed = meta.story({
   },
 });
 
+export const Reconnecting = meta.story({
+  play: async ({ canvas }) => {
+    await output();
+    const shell = terminal.mock.calls[0]![0].id;
+    listeners.get(shell)!({ queued: true });
+    await expect(await canvas.findByRole("status")).toHaveTextContent("Reconnecting to shell");
+    await expect(canvas.queryByRole("button", { name: "Restart shell" })).toBeNull();
+    await expect(document.querySelector(".xterm-rows")).toHaveTextContent("Check labels");
+  },
+});
+
 export const ShellExited = meta.story({
   play: async ({ canvas, userEvent }) => {
     await output();

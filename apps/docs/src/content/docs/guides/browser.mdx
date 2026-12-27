@@ -5,15 +5,23 @@ description: "Test a site at phone width or send a screenshot to your agent."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-1. Click a web link in a chat or [terminal](/guides/terminal). Links open in the sidebar by default. You can [change the default](/guides/settings#choose-where-links-open) or right-click and choose **Open in external browser**. To enter an address yourself, press **Ctrl+T**. For a local site, enter just the port. For example, `3000` opens `http://localhost:3000/`. Enter a web address instead of search terms.
-2. Switch between **Use phone width** and **Use full width**. Press **Ctrl+F** to find text.
+1. Click a web link in a chat or [terminal](/guides/terminal). Links open in the sidebar by default. You can [change the default](/guides/settings#choose-where-links-open) or right-click and choose **Open in external browser**. To enter an address yourself, press **Ctrl+T**. For a local site, enter just the port. For example, `3000` opens `http://localhost:3000/`. Short addresses on private networks and names ending in `.localhost` use HTTP. Include `https://` for a secure site. Enter a web address instead of search terms.
+2. Switch between **Use phone width** and **Use full width**. Press **Ctrl+F** to find text, **Ctrl+L** to select the address or **Ctrl+R** to reload.
 3. Choose **Attach screenshot to draft**. Check the visible area for private details before sending.
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page inside a wider Browser panel. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-Opening a tab shows the panel only in the window you used. Tabs opened in another window or by an agent stay available under **Browser** without covering your chat. **Hide browser** leaves tabs open across connected windows. Close unused tabs if you reach 24.
+Opening a tab shows the panel only in the window you used. Each window keeps its own selected tab. Agent tabs open in the background with a colored dot. Select one to see the **Agent** label. Everyone viewing the same tab sees the same page and edits. **Hide browser** leaves tabs open across connected windows. Close unused tabs if you reach 24.
 
 Desktop uses its built-in browser by default. If you start the web server first or enable streaming, the first tab may [download a browser](/reference/configuration#streamed-tabs).
+
+If the desktop app is showing the same tab, it controls the page size. Hide the desktop panel or switch to another tab there before choosing **Use phone width** on the web. Switch back to **Use full width** to reset a size set by an agent.
+
+Website messages show the site's address inside the tab. For unsaved changes, choose **Stay** to keep editing or **Leave** to continue. After a minute without a reply, Tuki dismisses the message and keeps unsaved changes.
+
+<GuideShot src="/images/browser-leave.png" width={390} height={166} alt="Website message with the site address and Stay and Leave buttons" caption="Check the website address before answering." />
+
+On a streamed page, select an option, date or color and choose **Apply**. Use **Ctrl+C** to copy selected text. For downloads and streamed file uploads, choose **Open in external browser** and repeat the action there. You may need to sign in again.
 
 If you started Tuki from the desktop app, quitting it closes the tabs for everyone connected to that server. If you started the web server first, the tabs stay open until you stop the server.
 
@@ -38,4 +46,4 @@ Use test data. The agent can visit local services, click, type, scroll, drag, ha
 
 Ask it to change screen size or theme, take screenshots or record a silent WebP clip. Recordings stop at 30 seconds or 12 MiB and go to your computer's temporary folder.
 
-Clear **This session** beside **Browser control** to stop web control and cancel pending reads. The agent can still use its [offline previews](/guides/previews). [Other permissions](/agents/permissions) stay the same.
+**Stop** interrupts a browser wait and leaves browser access enabled. Clear **This session** beside **Browser control** to stop web control and cancel pending reads. The agent can still use its [offline previews](/guides/previews). [Other permissions](/agents/permissions) stay the same.

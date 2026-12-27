@@ -543,7 +543,7 @@ fn dispatch(
             }
             _ => {}
         }
-        *agent = Some(Session::start(launch));
+        *agent = Some(Session::start(launch, access));
     }
     match agent {
         Some(agent) => agent.handle(message),

@@ -283,7 +283,8 @@ pub(super) async fn session(
                     _ => break,
                 };
                 let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
-                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "registerPush" | "hosts"));
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "registerPush" | "hosts"))
+                    || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
                 let command = serde_json::from_value(req["command"].take());
@@ -336,6 +337,8 @@ pub(super) async fn session(
     if let Some(task) = folder_check {
         task.abort();
     }
+    drop(frames);
+    viewer.detach_shells(&h);
     viewer.pending_actions.clear();
     if !viewer.held_composers.is_empty() {
         viewer.release_idle_composers(&mut *h.data.lock().await);

@@ -682,6 +682,14 @@ button.attachment:hover {
   resize: vertical;
   background: white;
 }
+.visual-link a {
+  color: var(--accent);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+}
 .inline-visual pre,
 .code-block pre,
 .tool pre,

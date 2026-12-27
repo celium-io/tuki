@@ -11,8 +11,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
-/// Longest wait for any single CDP reply. Navigation replies arrive at commit,
-/// so even slow pages answer well within this.
+/// Default limit for a CDP reply. Navigation may pause for user input.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Synthetic event sent once when the transport closes.
@@ -70,6 +69,16 @@ impl Cdp {
         self.out.is_closed()
     }
 
+    fn command(&self, session: Option<&str>, method: &str, params: Value) -> (u64, String) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut message = json!({ "id": id, "method": method, "params": params });
+        if let Some(session) = session {
+            message["sessionId"] = session.into();
+        }
+        tracing::trace!(%method, session, id, "CDP command");
+        (id, message.to_string())
+    }
+
     /// Sends a command and waits for its result.
     pub async fn call(
         &self,
@@ -77,35 +86,45 @@ impl Cdp {
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let mut message = json!({ "id": id, "method": method, "params": params });
-        if let Some(session) = session {
-            message["sessionId"] = session.into();
-        }
-        tracing::trace!(%method, session, id, "CDP command");
-        let (done, result) = oneshot::channel();
+        self.call_with_grace(session, method, params, || Duration::ZERO)
+            .await
+    }
+
+    pub(super) async fn call_with_grace(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        grace: impl FnOnce() -> Duration,
+    ) -> Result<Value, String> {
+        let (id, message) = self.command(session, method, params);
+        let (done, mut result) = oneshot::channel();
         self.pending.lock().expect("lock poisoned").insert(id, done);
         let _pending = PendingCall(&self.pending, id);
-        if self.out.send(message.to_string()).is_err() {
+        if self.out.send(message).is_err() {
             return Err("The browser is not running.".into());
         }
-        match tokio::time::timeout(CALL_TIMEOUT, result).await {
+        let mut reply = tokio::time::timeout(CALL_TIMEOUT, &mut result).await;
+        if reply.is_err() {
+            let extra = grace();
+            if !extra.is_zero() {
+                reply = tokio::time::timeout(extra, result).await;
+            }
+        }
+        match reply {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err("The browser closed during the request.".into()),
             Err(_) => Err(format!("The browser did not answer {method} in time.")),
         }
     }
 
-    /// Sends a command without waiting. Errors are only logged.
+    /// Enqueue input synchronously. Spawning a task per event lets a release
+    /// overtake a press, and a following page read race both of them.
     pub fn send(&self, session: Option<&str>, method: &str, params: Value) {
-        let cdp = self.clone();
-        let session = session.map(str::to_owned);
-        let method = method.to_owned();
-        tokio::spawn(async move {
-            if let Err(error) = cdp.call(session.as_deref(), &method, params).await {
-                tracing::debug!(%method, %error, "CDP command failed");
-            }
-        });
+        let (_, message) = self.command(session, method, params);
+        if self.out.send(message).is_err() {
+            tracing::debug!(%method,"Browser disconnected");
+        }
     }
 
     /// Handles one message from the transport.
@@ -164,6 +183,25 @@ impl Cdp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn fire_and_forget_input_is_enqueued_in_order_before_returning() {
+        let (cdp, mut messages) = Cdp::new();
+        for kind in ["mousePressed", "mouseMoved", "mouseReleased"] {
+            cdp.send(
+                Some("tab"),
+                "Input.dispatchMouseEvent",
+                json!({"type":kind}),
+            );
+        }
+        for kind in ["mousePressed", "mouseMoved", "mouseReleased"] {
+            let frame: Value =
+                serde_json::from_str(&messages.try_recv().expect("input not queued")).unwrap();
+            assert_eq!(frame["params"]["type"], kind);
+            assert_eq!(frame["sessionId"], "tab");
+        }
+        assert!(cdp.pending.lock().unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn cancelled_calls_do_not_retain_a_pending_reply() {

@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { link, mkdir, readFile, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 import type { WorkspaceCommand } from "@tuki/protocol";
 import {
@@ -126,6 +127,92 @@ test("a local-only host can revoke saved devices without enabling pairing", asyn
   const restored = await kept.login();
   assert.equal(restored.views[0].remoteAccess.id, neighbor);
   await restored.request({ type: "phones", action: "forget" });
+});
+
+async function shellPid(t: TestContext, viewer: Awaited<ReturnType<typeof connect>>, id: string) {
+  const write = (data: string) =>
+    viewer.request({ type: "terminal", command: { type: "write", id, data } });
+  if (process.platform === "win32") await write("\x1b[1;1R");
+  await write(`node -p "'shell-'+process.ppid+'-ready'"\r`);
+  const processId = () => {
+    const output = viewer.terminals
+      .map(({ event }) => ("data" in event ? event.data : ""))
+      .join("");
+    return Number(/shell-(\d+)-ready/.exec(output)?.[1]);
+  };
+  await t.waitFor(() => assert.ok(processId() > 0), { timeout: 15000 });
+  return processId();
+}
+
+test("a detached shell exits after 30 seconds and refuses late reattachment", async (t) => {
+  const viewer = await connect();
+  const id = crypto.randomUUID();
+  const root = (await viewer.request({ type: "projects" })).root;
+  assert.ok(root);
+  const size = { cols: 80, rows: 24 };
+  const key = await viewer.request({
+    type: "terminal",
+    command: { type: "open", id, root, ...size },
+  });
+  assert.ok(typeof key === "string");
+  const pid = await shellPid(t, viewer, id);
+  await viewer.close();
+  // A real PTY must outlive a short drop, then die even without another command.
+  await delay(25000);
+  assert.equal(process.kill(pid, 0), true);
+  await t.waitFor(() => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }), {
+    timeout: 10000,
+  });
+  await assert.rejects(
+    primary.request({ type: "terminal", command: { type: "resume", id, key, ...size } }),
+    /expired/,
+  );
+});
+
+test("a detached shell requires the same grant and private receipt", async (t) => {
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, noAdapters: true });
+  const owner = await browser(port, true);
+  const other = await browser(port, true);
+  const id = crypto.randomUUID();
+  const root = (await primary.request({ type: "projects" })).root;
+  assert.ok(root);
+  const size = { cols: 80, rows: 24 };
+  const key = await owner.viewer.request({
+    type: "terminal",
+    command: { type: "open", id, root, ...size },
+  });
+  assert.ok(typeof key === "string" && key !== id);
+  assert.ok(!JSON.stringify(owner.viewer.views).includes(key));
+  const resume = { type: "resume", id, key, ...size } as const;
+  const resumeShell = (viewer: typeof owner.viewer) =>
+    viewer.request({ type: "terminal", command: resume });
+  await assert.rejects(resumeShell(await owner.login()), /expired/);
+  await owner.viewer.close();
+  await assert.rejects(resumeShell(other.viewer), /expired/);
+  const next = await owner.login();
+  await assert.rejects(
+    next.request({
+      type: "terminal",
+      command: { ...resume, key: crypto.randomUUID() },
+    }),
+    /expired/,
+  );
+  await resumeShell(next);
+  await assert.rejects(resumeShell(await owner.login()), /expired/);
+  const pid = await shellPid(t, next, id);
+  assert.deepEqual(other.viewer.terminals, []);
+  await next.close();
+  // Signal zero checks liveness without sending a signal.
+  assert.equal(process.kill(pid, 0), true);
+  await primary.request({
+    type: "phones",
+    action: "revoke",
+    id: next.views[0].remoteAccess.id,
+  });
+  await assert.rejects(owner.login(), /4401/);
+  await t.waitFor(() => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }));
+  await other.viewer.request({ type: "phones", action: "forget" });
 });
 
 test("only the owner can issue a workspace grant and the terminal is a separate opt-in", async (t) => {
