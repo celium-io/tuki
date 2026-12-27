@@ -73,6 +73,7 @@ export interface Conversation {
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  openWorkflow?: import("./attention").WorkflowGate;
   workflows: import("@tuki/protocol").Workflow[];
   schedules: import("@tuki/protocol").ScheduledTask[];
   projects: string[];
