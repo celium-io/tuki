@@ -235,7 +235,8 @@ impl Hub {
         }
         let recheck_origin = matches!(
             action,
-            GithubAction::LookupPull { .. }
+            GithubAction::DefaultBranch
+                | GithubAction::LookupPull { .. }
                 | GithubAction::History { .. }
                 | GithubAction::Trends { .. }
                 | GithubAction::SearchPulls { .. }
@@ -243,6 +244,15 @@ impl Hub {
         );
         let result = match action {
             GithubAction::Project => unreachable!(),
+            GithubAction::DefaultBranch => {
+                let metadata = cli::get(repo, "").await?;
+                json!(
+                    metadata["default_branch"]
+                        .as_str()
+                        .filter(|name| !name.is_empty())
+                        .ok_or("Choose a base branch.")?
+                )
+            }
             GithubAction::List { kind, page, state } => {
                 read::list(repo, kind, page, &state).await?
             }

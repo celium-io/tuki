@@ -856,6 +856,13 @@ pub enum WorkspaceCommand {
         revision: String,
         delete_folder: bool,
     },
+    File {
+        root: String,
+        action: FileAction,
+    },
+    CancelGit {
+        job: String,
+    },
     SaveDocument {
         root: String,
         path: String,
@@ -903,6 +910,7 @@ pub enum WorkspaceCommand {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum RepositoryAction {
+    Initialize,
     Inspect,
     Clone {
         url: String,
@@ -918,20 +926,56 @@ pub enum RepositoryAction {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum GitOperation {
-    Fetch { remote: String },
-    Push { remote: String },
-    CreateBranch { name: String, from: String },
-    SwitchBranch { name: String },
-    RenameBranch { name: String },
-    DeleteBranch { name: String },
-    AddRemote { name: String, url: String },
-    SetRemote { name: String, url: String },
-    RemoveRemote { name: String },
+    Fetch {
+        remote: String,
+    },
+    Push {
+        remote: String,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
+    },
+    Pull {
+        remote: String,
+    },
+    CreateBranch {
+        name: String,
+        from: String,
+    },
+    SwitchBranch {
+        name: String,
+    },
+    RenameBranch {
+        name: String,
+    },
+    DeleteBranch {
+        name: String,
+    },
+    AddRemote {
+        name: String,
+        url: String,
+    },
+    SetRemote {
+        name: String,
+        url: String,
+    },
+    RemoveRemote {
+        name: String,
+    },
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct RepositoryInfo {
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<usize>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub behind: Option<usize>,
     pub snapshot: String,
     pub branch: Option<String>,
     pub head: Option<String>,

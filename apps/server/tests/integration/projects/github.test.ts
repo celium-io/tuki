@@ -40,6 +40,7 @@ const repo = "example/project";
 const git = (root: string, ...args: string[]) =>
   execFileSync("git", ["-C", root, ...args], { windowsHide: true });
 interface GithubReplies {
+  defaultBranch: string;
   project: { repo: string; links: GithubLink[]; branch: string; head: string };
   list: { items: GithubItem[]; more: boolean };
   history: GithubHistory;
@@ -81,6 +82,25 @@ test("GitHub actions never accept arbitrary repositories or credential-bearing o
   );
 });
 
+test("pull requests use the repository default and explain an unpublished head", async () => {
+  const id = primary.views[0].selected;
+  assert.equal(await github(id, { type: "defaultBranch" }), "trunk");
+  await assert.rejects(
+    github(id, {
+      type: "write",
+      change: {
+        type: "createPull",
+        title: "Change",
+        body: "",
+        branch: "unpublished",
+        base: "trunk",
+        head,
+        draft: false,
+      },
+    }),
+    /Publish/,
+  );
+});
 test("issues, PRs and workflows use the reviewed data and reject stale operations", async () => {
   const id = primary.views[0].selected;
   const op = <A extends GithubAction>(action: A) => github(id, action);

@@ -143,6 +143,9 @@ async fn inspect(root: &Path) -> Result<RepositoryInfo> {
     }
     let mut info = RepositoryInfo {
         snapshot: String::new(),
+        ahead: None,
+        behind: None,
+        upstream: None,
         head: None,
         branch: None,
         dirty: false,
@@ -155,6 +158,13 @@ async fn inspect(root: &Path) -> Result<RepositoryInfo> {
             info.branch = (branch != "(detached)").then(|| branch.into());
         } else if let Some(head) = line.strip_prefix("# branch.oid ") {
             info.head = (head != "(initial)").then(|| head.into());
+        } else if let Some(upstream) = line.strip_prefix("# branch.upstream ") {
+            info.upstream = Some(upstream.into())
+        } else if let Some(counts) = line.strip_prefix("# branch.ab +")
+            && let Some((ahead, behind)) = counts.split_once(" -")
+        {
+            info.ahead = ahead.parse().ok();
+            info.behind = behind.parse().ok();
         } else if !line.starts_with("# ") {
             info.dirty = true;
             break;
@@ -198,7 +208,14 @@ async fn inspect(root: &Path) -> Result<RepositoryInfo> {
     Ok(info)
 }
 
-async fn update(root: &Path, info: &RepositoryInfo, operation: GitOperation) -> Result<()> {
+async fn update(
+    hub: &Hub,
+    project: &str,
+    target: Option<&tuki_protocol::RepositoryTarget>,
+    root: &Path,
+    info: &RepositoryInfo,
+    operation: GitOperation,
+) -> Result<()> {
     use GitOperation::*;
     let remote = |name: &str| {
         info.remotes
@@ -242,7 +259,63 @@ async fn update(root: &Path, info: &RepositoryInfo, operation: GitOperation) -> 
             .await
             .map_err(|_| "Fetch failed. Check the remote and your Git credentials.")?;
         }
-        Push { remote: name } => {
+        Pull { remote: name } => {
+            super::check_profile(hub, project, root).await?;
+            clean()?;
+            let branch = current()?;
+            let prefix = format!("{name}/");
+            let upstream = info
+                .upstream
+                .as_deref()
+                .and_then(|s| s.strip_prefix(&prefix))
+                .ok_or("Select the upstream remote before pulling.")?;
+            remote(&name)?
+                .fetch
+                .as_ref()
+                .ok_or("Check the fetch address.")?;
+            check_branch(root, upstream).await?;
+            let reference = format!("refs/remotes/{name}/{upstream}");
+            let source = format!("refs/heads/{upstream}:{reference}");
+            git(
+                root,
+                &[
+                    "fetch",
+                    "--atomic",
+                    "--no-recurse-submodules",
+                    "--no-tags",
+                    "--refmap=",
+                    "--",
+                    &name,
+                    &source,
+                ],
+            )
+            .await
+            .map_err(|_| "Fetch failed. Review the upstream before pulling.")?;
+            let updated = inspect(root).await?;
+            if updated.dirty
+                || updated.branch.as_deref() != Some(branch)
+                || updated.head != info.head
+                || updated.upstream != info.upstream
+            {
+                return Err("The checkout changed during fetch. Review it before pulling.".into());
+            }
+            let commit = git(root, &["rev-parse", "--verify", &reference]).await?;
+            hub.data.lock().await.check_target(project, target)?;
+            git(
+                root,
+                &[
+                    "merge",
+                    "--ff-only",
+                    "--no-autostash",
+                    "--no-overwrite-ignore",
+                    "--",
+                    commit.trim(),
+                ],
+            )
+            .await
+            .map_err(|_| "Cannot fast-forward safely. Review local and upstream changes in Git.")?;
+        }
+        Push { remote: name, .. } => {
             remote(&name)?
                 .push
                 .as_ref()
@@ -253,15 +326,29 @@ async fn update(root: &Path, info: &RepositoryInfo, operation: GitOperation) -> 
                 return Err("Create a commit before publishing this branch.".into());
             }
             let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
-            git(root, &["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--set-upstream", "--", &name, &refs]).await
-                .map_err(|_| "Push failed. Check your credentials and hooks, then fetch and reconcile any remote changes.")?;
+            super::git::execute(
+                root,
+                &[
+                    "push",
+                    "--no-force",
+                    "--no-follow-tags",
+                    "--recurse-submodules=no",
+                    "--set-upstream",
+                    "--",
+                    &name,
+                    &refs,
+                ],
+                None,
+                true,
+            )
+            .await?;
         }
         CreateBranch { name, from } => {
             check_branch(root, &name).await?;
-            clean()?;
             let start = if from == "HEAD" && info.head.is_some() {
                 "HEAD".to_owned()
             } else if info.tracking.contains(&from) {
+                clean()?;
                 format!("refs/remotes/{from}")
             } else {
                 return Err("Choose HEAD or a fetched remote branch.".into());
@@ -344,6 +431,19 @@ pub(in crate::runtime) async fn repository(
 ) -> Result<Value> {
     let root = &tokio::fs::canonicalize(project).await?;
     match action {
+        RepositoryAction::Initialize => {
+            super::check_profile(hub, project, root).await?;
+            let _guard = lock_path(root.clone()).await;
+            hub.data.lock().await.check_target(project, target)?;
+            if root.join(".git").try_exists()?
+                || git(root, &["rev-parse", "--git-dir"]).await.is_ok()
+            {
+                return Err("This folder already belongs to a Git repository.".into());
+            }
+            git(root, &["init", "--quiet", "--template="]).await?;
+            hub.refresh_branch(project).await;
+            Ok(Value::Null)
+        }
         RepositoryAction::Inspect => Ok(serde_json::to_value(inspect(root).await?)?),
         RepositoryAction::Clone { url, folder } => {
             require_address(&url)?;
@@ -362,8 +462,27 @@ pub(in crate::runtime) async fn repository(
             tokio::fs::create_dir(root.join(&folder))
                 .await
                 .map_err(|_| "Choose a new folder. This name is taken or unavailable.")?;
-            git(root, &["clone", "--no-local", "--no-recurse-submodules", "--", &url, &folder]).await
-                .map_err(|_| "Clone failed. Check the address and Git credentials. Inspect the new folder before retrying.")?;
+            if git(
+                root,
+                &[
+                    "clone",
+                    "--no-local",
+                    "--no-recurse-submodules",
+                    "--",
+                    &url,
+                    &folder,
+                ],
+            )
+            .await
+            .is_err()
+            {
+                // Never remove content another process placed in the reserved folder.
+                let _ = tokio::fs::remove_dir(root.join(&folder)).await;
+                return Err(
+                    "Clone failed. Check the address and access. Any nonempty folder was kept."
+                        .into(),
+                );
+            }
             Ok(json!(Path::new(project).join(folder)))
         }
         RepositoryAction::Update {
@@ -376,7 +495,7 @@ pub(in crate::runtime) async fn repository(
                 return Err("The repository changed. Refresh and review the action again.".into());
             }
             hub.data.lock().await.check_target(project, target)?;
-            update(root, &info, operation).await?;
+            update(hub, project, target, root, &info, operation).await?;
             hub.refresh_branch(project).await;
             Ok(Value::Null)
         }

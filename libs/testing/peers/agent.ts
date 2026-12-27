@@ -261,6 +261,25 @@ for await (const line of createInterface({ input: process.stdin })) {
         capabilities: { fork: {} },
       });
     }
+    if (text.startsWith("Update garden notes ")) {
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "garden",
+        kind: "edit",
+        title: "Update notes",
+        status: "in_progress",
+      });
+      writeFileSync(join(cwd, "notes.txt"), text);
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "garden",
+        status: "completed",
+      });
+      while (existsSync(join(cwd, ".hold-edit"))) await delay(10);
+      say("Saved garden notes");
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
     if (text === "hold command" || text === "crash command") {
       update({
         sessionUpdate: "tool_call",

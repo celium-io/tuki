@@ -119,6 +119,8 @@ const request = fn(async (cmd: WorkspaceCommand) => {
   if (cmd.type !== "github") return;
   if (cmd.threadId === "offline") throw new Error("Configure one GitHub origin.");
   switch (cmd.action.type) {
+    case "defaultBranch":
+      return "trunk";
     case "project":
       return { repo, head, branch: "topic", links: [] };
     case "list":
@@ -901,7 +903,7 @@ export const DraftPull = meta.story({
           type: "createPull",
           title: "Fix search",
           body: "",
-          base: "main",
+          base: "trunk",
           head,
           branch: "topic",
           draft: true,

@@ -862,6 +862,15 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/phones.rs",
+  from: "GitAction::Stage { .. } | GitAction::Unstage { .. }",
+  to: "GitAction::StageAll { .. } | GitAction::Stage { .. } | GitAction::Unstage { .. }",
+  suite: "phones-workspace",
+  pattern: "^workspace edits require the reviewed text and Git acts on the selected project$",
+  messages: ["Keep bulk staging local"],
+});
+
+exerciseClientMutation({
+  file: "runtime/viewers/phones.rs",
   from: /terminal\s*&& matches!\(\s*command,/,
   to: "matches!(command,",
   suite: "phones-workspace",

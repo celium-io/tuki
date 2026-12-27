@@ -29,6 +29,7 @@ export interface Conversation {
   preparing?: boolean;
   startingAt?: number | null;
   cursors?: Cursor[];
+  toolRevision?: number;
   entries: Entry[];
   commandGroups?: import("./transcript").CommandGroups;
   /** Number of earlier entries still on the host for this viewer. */

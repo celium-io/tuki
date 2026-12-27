@@ -67,7 +67,7 @@ function versionedDrafts<T>(describe: (draft: T) => string) {
 }
 const useMessageDraft = versionedDrafts<MessageDraft>((d) => d.body || d.event);
 const useLineDraft = versionedDrafts<LineDraft>((d) => d.body);
-type Fields = { title: string; body: string; state: string; base: string; draft: boolean };
+type Fields = { title: string; body: string; state: string; base?: string; draft: boolean };
 const useFields = versionedDrafts<Fields>((d) => [d.title, d.body].join("\n\n"));
 const useIssueDraft = versionedDrafts<{ title: string; description: string }>((d) =>
   [d.title, d.description].join("\n\n"),
@@ -190,6 +190,28 @@ function GithubPanel({
   const [notice, setNotice] = useState("");
   const repo = project?.repo;
   const replies = useReviewReplies(repo, scope);
+  const [base, setBase] = useState<{ repo: string; branch: string }>();
+  useEffect(() => {
+    if (!repo || tab !== "pull" || target) return;
+    let current = true;
+    void host.platform.remote
+      .request<string>({
+        type: "github",
+        threadId,
+        trackedId,
+        repo,
+        action: { type: "defaultBranch" },
+      })
+      .then((branch) => {
+        if (current) setBase({ repo, branch });
+      })
+      .catch(() => {
+        if (current) setBase(undefined);
+      });
+    return () => {
+      current = false;
+    };
+  }, [host, threadId, trackedId, repo, tab, target]);
 
   const item = detail?.item;
   const messageKey = draftKey(repo, target?.kind, item);
@@ -526,6 +548,7 @@ function GithubPanel({
             />
           ) : edit && project && (kind === "pull" || kind === "issue") ? (
             <Editor
+              defaultBranch={base?.repo === project.repo ? base.branch : ""}
               fields={fields}
               write={writeFields}
               kind={kind}
@@ -924,6 +947,7 @@ function RunHistory({
 }
 
 function Editor({
+  defaultBranch,
   fields,
   write,
   kind,
@@ -932,6 +956,7 @@ function Editor({
   review,
   cancel,
 }: {
+  defaultBranch: string;
   fields?: Fields;
   write: (next: Fields | undefined) => void;
   kind: "pull" | "issue";
@@ -944,11 +969,11 @@ function Editor({
     title: detail?.item.title ?? "",
     body: detail?.body ?? "",
     state: detail?.item.state ?? "open",
-    base: "main",
+    base: undefined,
     draft: false,
   };
   const current = fields ?? defaults;
-  const { title, body, state, base, draft } = current;
+  const { title, body, state, base = defaultBranch, draft } = current;
   const guard = useDiscard(!!fields, true);
   function change(patch: Partial<Fields>) {
     const next = { ...current, ...patch };

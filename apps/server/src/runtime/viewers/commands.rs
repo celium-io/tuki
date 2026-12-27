@@ -741,6 +741,10 @@ impl Hub {
             } => {
                 return workspace::checkpoints::command(self, v, &thread_id, root, action).await;
             }
+            Cmd::CancelGit { .. } => return Err("This Git operation is no longer running.".into()),
+            Cmd::File { root, action } => {
+                return workspace::file_action(self, v, &root, action).await;
+            }
             Cmd::SaveDocument {
                 root,
                 path,

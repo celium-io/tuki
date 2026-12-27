@@ -39,7 +39,11 @@ pub enum FileRevision {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceQuery {
-    Paths,
+    Paths {
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+    },
     Files {
         path: String,
     },
@@ -77,9 +81,53 @@ impl WorkspaceQuery {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum GitAction {
-    Stage { path: String },
-    Unstage { path: String },
-    Commit { message: String, snapshot: String },
+    Stage {
+        path: String,
+    },
+    Unstage {
+        path: String,
+    },
+    Commit {
+        message: String,
+        snapshot: String,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
+    },
+    StageAll {
+        paths: Vec<String>,
+    },
+    UnstageAll {
+        paths: Vec<String>,
+    },
+    ReviewDiscard {
+        path: String,
+    },
+    Discard {
+        path: String,
+        version: String,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum FileAction {
+    Create {
+        path: String,
+    },
+    Review {
+        path: String,
+    },
+    Rename {
+        path: String,
+        to: String,
+        version: String,
+    },
+    Delete {
+        path: String,
+        version: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, TS)]
@@ -160,6 +208,9 @@ pub enum WorkspacePage {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         version: Option<String>,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
     },
 }
 

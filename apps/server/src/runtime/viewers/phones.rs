@@ -312,7 +312,9 @@ fn workspace_allowed(
         } => parent == selected,
         Cmd::Query { query, .. } => matches!(
             query,
-            WorkspaceQuery::Paths | WorkspaceQuery::Files { .. } | WorkspaceQuery::Document { .. }
+            WorkspaceQuery::Paths { .. }
+                | WorkspaceQuery::Files { .. }
+                | WorkspaceQuery::Document { .. }
         ),
         Cmd::Git { action, .. } => matches!(
             action,

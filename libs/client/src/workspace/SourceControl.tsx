@@ -10,14 +10,16 @@ interface Actions {
 export function StageButton({
   path,
   revision,
+  index,
   busy,
   run,
-}: Pick<Change, "path" | "revision"> & Actions) {
+}: { index?: number } & Pick<Change, "path" | "revision"> & Actions) {
   const staged = revision === "staged";
   const name = (staged ? "Unstage " : "Stage ") + path;
   return (
     <button
       className="ws-action"
+      data-index={index}
       title={name}
       aria-label={name}
       disabled={busy}
@@ -36,6 +38,7 @@ interface CommitProps extends Actions {
 
 export function Commit({ page, message, setMessage, busy, run }: CommitProps) {
   const { snapshot, branch, blocked } = page;
+  const tooLong = Array.from(message).length > 8000;
   const staged = page.changes.filter((file) => file.revision === "staged");
   if (blocked)
     return (
@@ -51,17 +54,18 @@ export function Commit({ page, message, setMessage, busy, run }: CommitProps) {
         <textarea
           dir="auto"
           rows={2}
-          maxLength={8000}
+          aria-invalid={tooLong}
           value={message}
           disabled={busy}
           placeholder="Describe the staged changes"
           onChange={(event) => setMessage(event.target.value)}
         />
       </label>
-      <Dialog.Root>
+      {tooLong && <p role="alert">Use at most 8,000 characters.</p>}
+      <Dialog.Root key={snapshot}>
         <Dialog.Trigger
           className="primary-btn"
-          disabled={!message.trim() || busy}
+          disabled={!message.trim() || tooLong || busy}
           aria-label="Commit staged"
         >
           <GitCommitHorizontal size={16} />
