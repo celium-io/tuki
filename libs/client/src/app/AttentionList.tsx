@@ -1,8 +1,12 @@
-import { LoaderCircle, ShieldQuestion, Workflow } from "lucide-react";
+import { useMemo } from "react";
+import { useStore } from "zustand";
+import type { Workflow as WorkflowRecord } from "@tuki/protocol";
+import { Eye, LoaderCircle, ShieldQuestion, Workflow } from "lucide-react";
 import { AgentIcon } from "../agents/AgentIcon";
 import { useChats, useChatActions } from "../chat/store";
-import { isWaiting, type AttentionItem, type WorkflowGate } from "../model/attention";
-import { hasDraft, threadUpdated } from "../model/model";
+import { useSwitcher } from "../host/HostSwitcher";
+import { inboxItems, isWaiting, type InboxItem, type WorkflowGate } from "../model/attention";
+import { hasDraft, threadUpdated, type Thread } from "../model/model";
 import { useProjectLabel } from "../preferences/store";
 import "./attention-list.css";
 import { type Host, useHost } from "../host/host";
@@ -14,16 +18,86 @@ export function openWorkflowApproval(host: Host, gate: WorkflowGate) {
     host.chats.setState({ openWorkflow: gate });
 }
 
-/** Work across projects, with the project shown on every row. */
+export function useInbox(
+  threads: Record<string, Thread> | undefined,
+  workflows?: WorkflowRecord[],
+) {
+  const host = useHost();
+  const switcher = useSwitcher();
+  const home = switcher?.home ?? host;
+  const disconnected = useChats((s) => s.disconnected);
+  const original = useStore(home.chats, (s) => (threads && host.id ? s.threads : undefined));
+  const directory = useStore(home.chats, (s) => (threads && !s.disconnected ? s.hosts : undefined));
+  const hidden = switcher?.hidden;
+  return useMemo(
+    () =>
+      inboxItems(threads, workflows, {
+        active: host.id,
+        disconnected,
+        directory,
+        hidden,
+        original,
+      }),
+    [threads, workflows, host.id, disconnected, directory, hidden, original],
+  );
+}
+
+function ComputerRequest({ item }: { item: Extract<InboxItem, { computer: string }> }) {
+  const switcher = useSwitcher();
+  const { computer, control, name, id, title, sideChat } = item;
+  const readOnly = !!computer && !control;
+  const body = (
+    <>
+      {readOnly ? (
+        <Eye aria-hidden="true" />
+      ) : (
+        <ShieldQuestion className="needs-review" aria-hidden="true" />
+      )}
+      <span>
+        <strong dir="auto" title={title}>
+          {title || "New thread"}
+        </strong>
+        <small>
+          {readOnly && "View only · "}
+          <bdi>{name}</bdi>
+          {sideChat && " · Side chat"}
+        </small>
+      </span>
+    </>
+  );
+  if (readOnly) return <div className="inbox-read-only">{body}</div>;
+  return (
+    <button
+      onClick={() => {
+        if (!switcher || switcher.hidden.has(computer)) return;
+        const state = switcher.home.chats.getState();
+        if (state.disconnected) return;
+        const link = state.hosts?.linked.get(computer);
+        if (computer && (link?.status !== "connected" || link.control !== control)) return;
+        const current = computer ? link?.threads.get(id) : state.threads[id];
+        if (!current?.waiting || current.archived) return;
+        switcher.open(computer, id);
+      }}
+    >
+      {body}
+    </button>
+  );
+}
+
+/** Project labels belong to the current host. Other hosts supply their own names. */
 export function ThreadList({
   label,
   empty,
   items,
+  currentName,
+  offline,
   onOpen,
 }: {
   label: string;
   empty: string;
-  items: AttentionItem[];
+  items: InboxItem[];
+  currentName?: string;
+  offline?: string[];
   onOpen?: (id: string) => void;
 }) {
   const host = useHost();
@@ -32,9 +106,11 @@ export function ThreadList({
   const selected = useChats((s) => s.selected);
   return (
     <section className="attention-list" aria-label={label}>
-      {!items.length && <p role="status">{empty}</p>}
+      {!items.length && !offline?.length && <p role="status">{empty}</p>}
       {items.map((t) =>
-        "gate" in t ? (
+        "computer" in t ? (
+          <ComputerRequest key={JSON.stringify([t.computer, t.id])} item={t} />
+        ) : "gate" in t ? (
           <button key={JSON.stringify(t.gate)} onClick={() => openWorkflowApproval(host, t.gate)}>
             <Workflow className="needs-review" />
             <span>
@@ -42,6 +118,11 @@ export function ThreadList({
                 {t.title}
               </strong>
               <small>
+                {currentName && (
+                  <>
+                    <bdi>{currentName}</bdi> ·{" "}
+                  </>
+                )}
                 Workflow approval · <bdi>{project(t.workspace)}</bdi>
               </small>
             </span>
@@ -72,6 +153,11 @@ export function ThreadList({
                 {t.title}
               </strong>
               <small>
+                {currentName && (
+                  <>
+                    <bdi>{currentName}</bdi> ·{" "}
+                  </>
+                )}
                 <bdi>{project(t.workspace)}</bdi>
                 {t.sideChat && " · Side chat"}
                 {!t.waiting && !t.busy && hasDraft(t) && " · Draft"}
@@ -82,10 +168,16 @@ export function ThreadList({
           </button>
         ),
       )}
+      {offline?.length ? <p role="status">Offline · {offline.join(", ")}</p> : null}
     </section>
   );
 }
 
-export function AttentionList(props: { items: AttentionItem[]; onOpen?: (id: string) => void }) {
+export function AttentionList(props: {
+  items: InboxItem[];
+  currentName?: string;
+  offline?: string[];
+  onOpen?: (id: string) => void;
+}) {
   return <ThreadList label="Needs attention" empty="Nothing needs your attention." {...props} />;
 }

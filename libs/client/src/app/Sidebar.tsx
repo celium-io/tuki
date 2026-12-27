@@ -4,8 +4,8 @@ import {
   type History,
   type HistoryRow,
 } from "../model/automationHistory";
-import { attentionItems, type WorkflowGate } from "../model/attention";
-import { AttentionList, openWorkflowApproval } from "./AttentionList";
+import type { WorkflowGate } from "../model/attention";
+import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -372,7 +372,8 @@ export const Sidebar = memo(function Sidebar({
   const [folded, setFolded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>();
   const [inbox, setInbox] = useState(false);
-  const { items: waiting, workflowCount } = attentionItems(threads, workflows);
+  const requests = useInbox(threads, workflows);
+  const { items: waiting, workflowCount } = requests;
   const gates = new Map<string, WorkflowGate>();
   for (const item of waiting) if ("gate" in item) gates.set(item.gate.runId, item.gate);
   const list = Object.values(threads)
@@ -584,11 +585,7 @@ export const Sidebar = memo(function Sidebar({
           <IconButton icon={FolderOpen} title="Open project" run={onOpenProject} />
         )}
       </div>
-      {inbox ? (
-        <AttentionList items={waiting} onOpen={onChat} />
-      ) : (
-        projectList("active", "Projects")
-      )}
+      {inbox ? <AttentionList {...requests} onOpen={onChat} /> : projectList("active", "Projects")}
       {!inbox && (
         <div className="archive-section">
           {emptyArchive && expanded === "archived" && projectList("archived", "Archived")}
