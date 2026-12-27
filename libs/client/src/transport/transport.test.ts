@@ -1704,6 +1704,51 @@ test("notifications require a new live event and never replay a snapshot", async
   assert.equal(calls.length, 2);
 });
 
+test("workflow alerts follow new live gates, including a second step in the same run", async (t) => {
+  const show = t.mock.fn(async () => {});
+  const { remote } = platform(async () => ({ url: "mock", token: "test" }), {
+    notifications: { show },
+  } as unknown as Native);
+  const localStorage = storage();
+  localStorage.setItem("tuki.notifications", "attention");
+  setWindow({ tuki: { remote }, localStorage });
+  const start = remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  const send = (id: string, step: string) =>
+    ws.receive({
+      view: {
+        selected: "main",
+        outbox: { queue: [], images: [] },
+        workflows: [
+          {
+            id: "flow",
+            definition: { name: "Review" },
+            runs: [{ id, status: "waiting", steps: [{ id: step, status: "waiting" }] }],
+          },
+        ],
+      },
+    });
+  send("one", "first");
+  await start;
+  send("one", "first");
+  assert.equal(show.mock.callCount(), 0);
+  send("one", "second");
+  send("one", "second");
+  localStorage.setItem("tuki.notifications", "all");
+  send("two", "second");
+  localStorage.setItem("tuki.notifications", "off");
+  send("three", "second");
+  assert.deepEqual(
+    show.mock.calls.map((call) => call.arguments),
+    [
+      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow"],
+      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow"],
+    ],
+  );
+});
+
 test("quoted file contents cannot attach a second file when submitted", async () => {
   setWindow({ tuki: platform(async () => ({ url: "mock", token: "test" })) });
   const start = window.tuki.remote.start();
@@ -1776,7 +1821,12 @@ test("message search waits for its selection and rejects a position reused after
     outbox: { queue: [], images: [] },
     entries: { start: 0, length: 1, changed: [[0, { position: 42, type: "agent", text }]] },
   });
-  socket.receive({ view: view("source", "Same wording") });
+  socket.receive({
+    view: {
+      ...view("source", "Same wording"),
+      threads: { source: { id: "source" }, target: { id: "target" } },
+    },
+  });
   await start;
   const match = { threadId: "target", position: 42, excerpt: "Same wording" };
   const jumps: unknown[] = [];
@@ -1785,9 +1835,10 @@ test("message search waits for its selection and rejects a position reused after
   };
   const pending = selectMessage(match, jump);
   socket.receive({ id: socket.last.id, value: null });
-  await pending;
+  await tick();
   assert.equal(jumps.length, 0);
   socket.receive({ view: view("target", "Replacement") });
+  await pending;
   assert.equal(jumps.length, 0);
   assert.match(useChats.getState().error ?? "", /message changed/);
   selectMessage({ ...match, excerpt: "…" }, jump);
@@ -2089,33 +2140,75 @@ test("a new thread can supersede a sidebar selection before its snapshot", async
   assert.equal(other.chats.getState().error, undefined);
 });
 
-for (const hostId of ["", "orchard"]) {
-  test(`a menu action supersedes a pending ${hostId ? "linked menu" : "local sidebar"} switch`, async () => {
+for (const source of ["local sidebar", "local search", "linked menu", "new scratch"]) {
+  test(`a menu action supersedes a pending ${source} switch`, async () => {
     setWindow({
       tuki: platform(async () => ({ url: "local", token: "a" })),
       localStorage: storage(),
     });
-    const other = createHost(hostId, () => api);
+    const other = createHost(source === "linked menu" ? "orchard" : "", () => api);
     const api = platform(async () => ({ url: "other", token: "b" }), undefined, undefined, other);
     const socket = await openHost(api.remote, "Orchard");
-    socket.receive({ view: { selected: "id", threads: { b: { id: "b" } } } });
+    if (source !== "new scratch")
+      socket.receive({ view: { selected: "id", threads: { b: { id: "b" } } } });
     const actions = chatActions(other);
     const started: string[] = [];
-    const first = hostId
-      ? actions.selectForAction("b", () => started.push("b"))
-      : actions.selectThread("b");
-    socket.receive({ id: socket.last.id, value: null });
+    function switchAway() {
+      switch (source) {
+        case "new scratch":
+          return actions.newScratch();
+        case "local search":
+          return actions.selectMessage({ threadId: "b", position: 4, excerpt: "River" }, () =>
+            started.push("search"),
+          );
+        case "linked menu":
+          return actions.selectThread("b", () => started.push("b"));
+        default:
+          return actions.selectThread("b");
+      }
+    }
+    const first = switchAway();
+    socket.receive({ id: socket.last.id, value: source === "new scratch" ? "b" : null });
     await tick();
-    const next = actions.selectForAction("id", () => started.push("id"));
+    const parent = other.chats.getState().threads.id!;
+    const next = actions.selectThread("id", () => {
+      started.push("id");
+      actions.continueThread(parent);
+    });
     assert.deepEqual(started, [], "Wait for the viewer to return to the menu target");
+    assert.deepEqual(socket.last.command, {
+      type: "thread",
+      threadId: "id",
+      handoffPosition: 7,
+      action: { type: "selectThread" },
+    });
     const current = socket.last.id;
-    socket.receive({ view: { selected: "b", chat: {}, outbox: { queue: [], images: [] } } });
+    socket.receive({
+      view: {
+        selected: "b",
+        threads: { b: { id: "b" } },
+        chat: {},
+        outbox: { queue: [], images: [] },
+        entries: {
+          start: 0,
+          length: 1,
+          changed: [[0, { position: 4, type: "agent", text: "River" }]],
+        },
+      },
+    });
     socket.receive({ id: current, value: null });
     await tick();
     assert.deepEqual(started, []);
     socket.receive({ view: { selected: "id", chat: {}, outbox: { queue: [], images: [] } } });
     await Promise.all([first, next]);
     assert.deepEqual(started, ["id"]);
+    assert.deepEqual(socket.last.command, {
+      type: "continueThread",
+      parentId: "id",
+      provider: "orchard",
+      handoffPosition: 7,
+    });
+    socket.receive({ id: socket.last.id, value: null });
   });
 }
 

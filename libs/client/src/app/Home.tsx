@@ -23,7 +23,8 @@ import {
   useViewerPreferences,
 } from "../preferences/store";
 import { hostStore, perHost, useHost } from "../host/host";
-import { AttentionList, ThreadList, waitingThreads } from "./AttentionList";
+import { attentionItems } from "../model/attention";
+import { AttentionList, ThreadList } from "./AttentionList";
 import "./home.css";
 
 const message = (reason: unknown) => String(reason).replace(/^Error: /, "");
@@ -270,9 +271,10 @@ export function Home({ onChat }: { onChat: () => void }) {
   }, [opening, selected, onChat]);
   const threads = useChats((s) => s.threads);
   const layout = usePreferences((s) => s.homeLayout);
+  const workflows = useChats((s) => s.workflows);
   const lists = useMemo(
-    () => ({ attention: waitingThreads(threads), ...homeThreads(threads) }),
-    [threads],
+    () => ({ attention: attentionItems(threads, workflows).items, ...homeThreads(threads) }),
+    [threads, workflows],
   );
   const customize = useRef<HTMLButtonElement>(null);
   const [arranging, setArranging] = useState(false);

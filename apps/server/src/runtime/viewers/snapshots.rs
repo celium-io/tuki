@@ -255,6 +255,18 @@ impl Hub {
             if phone {
                 phones::filter_thread(&mut summary);
             }
+            // Summaries must also cover unselected conversations and files without inline anchors.
+            if thread.entries.is_empty()
+                && thread.outbox.queue.is_empty()
+                && thread.outbox.stash.is_empty()
+                && thread.outbox.pending.is_none()
+                && !meta.fields["pendingSession"].is_object()
+            {
+                summary["noHistory"] = json!(true);
+            }
+            if !thread.outbox.images.is_empty() {
+                summary["hasAttachments"] = json!(true);
+            }
             if thread.composer.is_some() {
                 summary["transient"] = json!(true);
             }

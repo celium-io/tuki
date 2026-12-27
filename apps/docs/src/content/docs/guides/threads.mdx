@@ -46,7 +46,7 @@ If the session is unavailable, check the workspace before starting again. Unconf
 
 ## Review requests across projects
 
-Choose **Inbox** beside **Projects**. The count shows how many conversations need your attention. Select a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Unread messages alone stay out of the inbox.
+Choose **Inbox** beside **Projects**. The count includes conversations and, on the host’s desktop and web app, [workflow approvals](/guides/workflows). Select a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Unread messages alone stay out of the inbox.
 
 <GuideShot src="/images/attention-inbox.png" width={300} height={300} alt="The inbox lists a thread in trails and a side chat in coast." />
 
@@ -59,9 +59,9 @@ Turn on **Settings → Lab → Home**, then choose **Home** in the left sidebar 
 <GuideShot src="/images/home.png" width={1512} height={1270} alt="Home shows a prompt box for the trails project, two conversations that need attention, one running in coast and two recent ones." />
 
 - **New prompt** starts a conversation in the project you choose, or in **No Project**. If someone closes that project while you type, Home keeps your text and asks you to choose another destination. Choose **Open thread** to check the agent and model first. Nothing is sent until you press **Send**.
-- **Needs attention** lists the same conversations as **Inbox**. Select one to answer it in its own conversation.
+- **Needs attention** shows the same requests as **Inbox**. Select a row to open the conversation or the workflow step that needs approval.
 - **Running** shows threads with an agent at work.
-- **Recent work** shows the last eight threads that aren’t running or waiting. Archived threads stay out of Home. Side chats, settled threads and snoozed threads appear only when they need you.
+- **Recent work** shows up to eight recent conversations and drafts that aren’t running or waiting. Empty threads stay out of this list and **Ctrl+K**. Choose **Back to chat** to return to the empty thread you just opened. Archived threads stay out of Home. Side chats, settled threads and snoozed threads appear only when they need you.
 
 ### Move or hide sections
 
@@ -79,9 +79,19 @@ On the host, select a thread in the working folder you want to search. Press **C
 
 Results include up to 40 messages from you and your agents in the current folder, starting with recently updated threads. Refine the phrase to narrow the list. Drafts, side chats, archived threads, tool output and other working folders are excluded. On a paired device, use Find in the open thread.
 
+## Return to a recent thread
+
+Choose **Thread menu (⋯) → Previous thread** at the top of the conversation or press **Ctrl+K** and search for **Previous thread**. Choose it again to switch back. On a phone, tap **Thread options (⋯) → Previous thread**.
+
+<GuideShot src="/images/previous-thread.png" width={454} height={908} alt="Previous thread at the top of the thread menu, above Rename thread." />
+
+Hold **Ctrl** and press **Tab** to preview the last thread you visited. Tap **Tab** again to go farther back or **Shift+Tab** to reverse. Release **Ctrl** to open the thread or press **Esc** to cancel. Previewing leaves unread messages and drafts alone.
+
+Each window remembers up to ten recent visits per computer until you reload. New replies don’t change the order. Archived threads, side chats and unsaved conversations stay out of the list. If your browser takes **Ctrl+Tab**, use the menu. In Tuki’s Browser panel, the shortcut switches browser tabs.
+
 ## Find the right thread
 
-- **Ctrl+K** finds projects, threads and commands. Recently used commands move to the top in this window. Type part of a name to highlight a match. Search for **Light theme**, **Dark theme** or **System theme** to switch appearance.
+- **Ctrl+K** finds projects, threads and commands. Look for **Draft** beside the project name to resume an unsent message, even if it contains only a file. Recently used commands move to the top in this window. Type part of a name to highlight a match. Search for **Light theme**, **Dark theme** or **System theme** to switch appearance.
 - **Ctrl+F** searches the open thread. Each occurrence counts, including repeated words in a single reply or code block. Press **Enter** for the next match, **Shift+Enter** for the previous one or **Esc** to close.
 
 <GuideShot src="/images/find-command.png" width={940} height={342} alt="Typing “find” highlights the match in Find in thread." />

@@ -336,6 +336,18 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       });
       const invitation = (await studio.manage({ action: "inviteControl" })).invitation!;
       const local = desktop.getByRole("textbox", { name: "Message", exact: true });
+      await local.fill("Local trail");
+      await local.press("Enter");
+      await expect(desktop.locator(".message.agent").last()).toContainText("Received: Local trail");
+      await button(desktop, "New thread in No Project").click();
+      await expect(desktop.locator(".crumb strong")).toHaveText("New thread");
+      await local.fill("Local bridge");
+      await local.press("Enter");
+      await expect(desktop.locator(".message.agent").last()).toContainText(
+        "Received: Local bridge",
+      );
+      await desktop.locator(".thread-name").filter({ hasText: "Local trail" }).click();
+      await expect(desktop.locator(".crumb strong")).toHaveText("Local trail");
       await local.fill("Stay on Desk");
       await button(desktop, "Settings").click();
       await desktop
@@ -363,7 +375,15 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
         await expect(button(client, "Allow once")).toBeVisible();
       }
       await expect.poll(() => watches.at(-1)).toBeNull();
+      await button(desktop, "Thread menu").click();
+      await expect(desktop.getByRole("menuitem", { name: "Rename thread" })).toBeVisible();
+      await expect(desktop.getByRole("menuitem", { name: "Previous thread" })).toHaveCount(0);
+      await desktop.keyboard.press("Escape");
       await desktop.getByLabel("Active host").selectOption({ index: 0 });
+      await expect(local).toHaveValue("Stay on Desk");
+      await desktop.keyboard.press("Control+Tab");
+      await expect(desktop.locator(".crumb strong")).toHaveText("Local bridge");
+      await desktop.keyboard.press("Control+Tab");
       await expect(local).toHaveValue("Stay on Desk");
       await button(desktop, "Terminal").click();
       await expect(output).toContainText("shell-before-switch");

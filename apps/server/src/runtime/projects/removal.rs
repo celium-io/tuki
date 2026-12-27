@@ -141,7 +141,7 @@ impl Data {
                 .any(|w| roots.contains(&w.root) && workflows::active(w))
             || self.threads.values().any(|t| {
                 roots.contains(&t.meta.workspace)
-                    && (t.busy_including_scheduled_work()
+                    && (t.schedule_active()
                         || t.needs_attention(false)
                         || t.has_active_task()
                         || self.remote_task_count(&t.meta.id) > 0

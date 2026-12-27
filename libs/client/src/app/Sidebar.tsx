@@ -1,4 +1,5 @@
-import { AttentionList, waitingThreads } from "./AttentionList";
+import { attentionItems } from "../model/attention";
+import { AttentionList } from "./AttentionList";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -445,7 +446,8 @@ export const Sidebar = memo(function Sidebar({
   const [folded, setFolded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>();
   const [inbox, setInbox] = useState(false);
-  const waiting = waitingThreads(threads);
+  const workflows = useChats((s) => s.workflows);
+  const { items: waiting, workflowCount } = attentionItems(threads, workflows);
   const list = Object.values(threads)
     .filter((t) => !t.transient && !t.sideChat)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
@@ -669,6 +671,9 @@ export const Sidebar = memo(function Sidebar({
           >
             <Icon />
             {title}
+            {id === "workflows" && workflowCount > 0 && (
+              <b className="workflow-count">{workflowCount}</b>
+            )}
           </button>
         ))}
         <button data-tooltip="Search threads and commands" onClick={onSearch}>
@@ -681,7 +686,7 @@ export const Sidebar = memo(function Sidebar({
         <button
           className="text-action inbox-toggle"
           aria-pressed={inbox}
-          data-tooltip="Show threads that need attention"
+          data-tooltip="Show requests that need attention"
           onClick={() => setInbox(!inbox)}
         >
           Inbox{waiting.length > 0 && <b>{waiting.length}</b>}

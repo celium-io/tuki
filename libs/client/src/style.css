@@ -735,6 +735,25 @@ kbd {
   padding: var(--gutter);
   outline: none;
 }
+.thread-preview-empty {
+  position: fixed;
+  width: 0;
+  height: 0;
+}
+.thread-preview {
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+}
+.thread-preview small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.thread-preview > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .dialog h2 {
   font-size: 16px;
   margin: 0;
