@@ -7,6 +7,37 @@
   container: chat / inline-size;
   font-size: var(--chat-size);
 }
+.fork-origin {
+  display: grid;
+  gap: 4px;
+  padding: 10px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.fork-origin button,
+.fork-origin > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  white-space: nowrap;
+  text-align: start;
+  justify-self: start;
+}
+@media (pointer: coarse) {
+  .fork-origin .text-action {
+    min-height: 44px;
+  }
+}
+.fork-origin small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .welcome {
   flex: 1;
   min-height: 0;

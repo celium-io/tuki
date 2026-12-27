@@ -20,6 +20,7 @@ import {
   Ellipsis,
   Folder,
   FolderOpen,
+  GitFork,
   FolderPlus,
   Inbox,
   LoaderCircle,
@@ -114,6 +115,7 @@ const ThreadItem = memo(function ThreadItem({
         ) : (
           <AgentIcon provider={identified ? t.provider : undefined} />
         )}
+        {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
         <span dir="auto">{label ? label + " · " + providerName(t.provider) : t.title}</span>
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
