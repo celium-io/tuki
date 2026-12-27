@@ -56,6 +56,9 @@ test("preview visits without following activity, reading or replacing drafts", a
   await desktop.locator(".thread-name").filter({ hasText: "Plan route" }).hover();
   await desktop.getByRole("button", { name: "Actions for Plan route" }).click();
   await desktop.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  const archive = desktop.getByRole("dialog", { name: "Archive this thread?" });
+  await expect(archive).toContainText("Plan route");
+  await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(desktop.locator(".thread-name").filter({ hasText: "Plan route" })).toBeHidden();
   await keys.press("Control+k");
   await desktop.getByRole("combobox").fill("Previous thread");
