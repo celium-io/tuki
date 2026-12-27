@@ -691,29 +691,27 @@ impl Hub {
                         && parent.github_approval.is_none()
                         && !parent.schedule_active()
                     {
+                        // A delivered child may already be archived or deleted.
+                        // Only the remaining results still need access checks.
                         let Ok(statuses) = ids
                             .iter()
+                            .filter(|id| parent.awaits_result(id))
                             .map(|id| d.task_status(&caller.id, id))
                             .collect::<Result<Vec<_>>>()
                         else {
                             break;
                         };
+                        if statuses.is_empty() {
+                            break;
+                        }
                         let done = statuses.iter().all(finished);
                         let event = if done {
                             let key = group.as_ref().unwrap_or(&ids[0]);
-                            let unread = ids
-                                .iter()
-                                .zip(&statuses)
-                                .filter_map(|(id, s)| parent.awaits_result(id).then_some(s))
-                                .collect::<Vec<_>>();
-                            if unread.is_empty() {
-                                break;
-                            }
-                            let children = unread
+                            let children = statuses
                                 .iter()
                                 .map(|s| s["threadId"].as_str().expect("task thread").to_owned())
                                 .collect::<Vec<_>>();
-                            let tasks = unread
+                            let tasks = statuses
                                 .iter()
                                 .map(|s| json!({"taskId":s["taskId"],"status":s["status"]}))
                                 .collect::<Vec<_>>();

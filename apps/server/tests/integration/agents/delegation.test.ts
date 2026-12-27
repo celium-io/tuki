@@ -1254,10 +1254,16 @@ test("a partial group wait or timeout leaves one wake for unread results", async
       assert.equal(partial.tasks[1].status, "running");
       assert.equal(partial.timedOut, read === "timeout");
     }
+    if (read === "any") {
+      const child = thread(await connect(first.threadId), first.threadId);
+      await child.act({ type: "setArchived", archived: true });
+      assert.ok((await p.call(t, "task_status", { taskId: first.taskId })).error);
+    }
     await worker.accept();
     await t.waitFor(async () => assert.equal((await wakes(p.threadId)).length, 1));
     const [wake] = await wakes(p.threadId);
     assert.ok(wake);
+    assert.deepEqual("wakeChildren" in wake && wake.wakeChildren, [last.threadId]);
     assert.ok(wake.text.includes(last.taskId));
     assert.ok(!wake.text.includes(first.taskId));
     assert.deepEqual((await snapshot(p.threadId)).threads[first.threadId]?.unread ?? false, false);
