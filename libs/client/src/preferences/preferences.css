@@ -175,6 +175,23 @@
   border-block-end: 1px solid var(--line);
   margin-block-end: 12px;
 }
+.idle-agents .prefs-field {
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.idle-agents .prefs-field span {
+  flex: 1 1 260px;
+}
+@media (pointer: coarse) {
+  .idle-agents .text-action {
+    min-height: 44px;
+  }
+}
+.idle-agents ul {
+  max-height: 12rem;
+  overflow: auto;
+  padding-inline-start: 20px;
+}
 .access-choices,
 .access-choices label {
   display: flex;

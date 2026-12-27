@@ -202,6 +202,7 @@ pub async fn routes(
     hub.start_scheduler();
     hub.start_context_sync();
     hub.start_github_watches();
+    hub.start_idle_checks();
     hub.start_links().await?;
     let remote = phone_endpoint.map(|endpoint| endpoint.routes(hub.clone()));
     let local = Router::new()

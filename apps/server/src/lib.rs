@@ -374,6 +374,7 @@ async fn adapter_launch(
         proxies: state.proxy_chains.for_provider(agent_id),
         env,
         cwd,
+        idle_settings: None,
         resume: None,
         purpose: agent::Purpose::Session,
         setup: None,

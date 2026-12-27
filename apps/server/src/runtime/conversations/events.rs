@@ -31,6 +31,7 @@ impl Thread {
         self.receive(store, serde_json::from_value(value)?).await
     }
     pub async fn receive(&mut self, store: &Store, event: Event) -> Result<Option<Value>> {
+        self.idle_since = None;
         let importing = self.meta.fields["pendingSession"]["type"] == "import";
         if matches!(&event, Event::Usage(_)) {
             self.update_usage(project(event), importing);
@@ -88,6 +89,7 @@ impl Thread {
                 can_title,
                 can_fork,
             } => {
+                self.idle_resume = None;
                 mask(&mut session_id);
                 for e in std::mem::take(&mut self.replay) {
                     self.content(e, true);

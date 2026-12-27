@@ -106,6 +106,7 @@ async function conversation(t: TestContext, viewer?: RpcClient, provider = "clau
   const chat = () => requiredChat(client, shared.threadId);
   return {
     ...shared,
+    client,
     chat,
     suggestions: () => chat().suggestions?.map((s) => s.text),
     submit: (text: string) => shared.act({ type: "submit", text }),
@@ -605,6 +606,78 @@ async function claude(t: TestContext) {
     suggested: (texts?: string[]) =>
       t.waitFor(() => assert.deepEqual(chat.suggestions(), texts), wait),
   };
+}
+
+for (const scenario of ["normal", "stuck", "no-options", "changed"]) {
+  test(
+    "idle agent release checks the session before sending, on reconnect: " + scenario,
+    async (t) => {
+      const chat = await claude(t);
+      const review = () => request({ type: "reviewIdleAgents" });
+      const local = await connect(chat.threadId, true);
+      await assert.rejects(local.request({ type: "reviewIdleAgents" }), /profile owner/);
+      local.close();
+      await chat.act({ type: "setBrowserAccess", enabled: true });
+      await chat.finish("first");
+      await chat.set("model", "small");
+      await chat.set("mode", "plan");
+      assert.deepEqual((await review()).threads, []);
+      const { root } = await chat.client.request({ type: "projects" });
+      const other = await chat.client.request({
+        type: "newThread",
+        root,
+        provider: "claude",
+        parentId: null,
+        draft: "",
+      });
+      await t.waitFor(() => assert.equal(chat.client.views.at(-1)?.selected, other), wait);
+      const pending = await review();
+      assert.deepEqual(
+        pending.threads.map((t) => t.id),
+        [chat.threadId],
+      );
+      assert.ok(pending.threads[0]?.granted);
+      const reopened = await connect(chat.threadId);
+      t.after(() => reopened.close());
+      await assert.rejects(
+        request({ type: "disconnectIdleAgents", revision: pending.revision }),
+        /changed/,
+      );
+      reopened.close();
+      await t.waitFor(async () => assert.equal((await review()).threads.length, 1), wait);
+      const current = await review();
+      await request({ type: "disconnectIdleAgents", revision: current.revision });
+      await assert.rejects(
+        request({ type: "disconnectIdleAgents", revision: current.revision }),
+        /changed/,
+      );
+      const next = await connect(chat.threadId);
+      t.after(() => next.close());
+      assert.equal(requiredChat(next, chat.threadId).browserAccess, false);
+      if (scenario !== "normal") writeFileSync(chat.own + "." + scenario, "");
+      await thread(next, chat.threadId).act({ type: "submit", text: "second" });
+      await t.waitFor(() => assert.ok(chat.rows().some((r) => r.event === "resume")), wait);
+      if (scenario !== "normal") {
+        await t.waitFor(() => assert.equal(requiredChat(next, chat.threadId).status, "idle"), wait);
+        assert.equal(chat.prompted().length, 1);
+        const held = await connect(chat.threadId);
+        assert.equal(held.views[0].outbox.queue[0]?.text, "second");
+        assert.equal(held.views[0].chat.paused, true);
+        held.close();
+        if (scenario === "no-options") {
+          const params = chat.rows().find((r) => r.event === "resume")?.params;
+          assert.ok(params && !("configOptions" in params));
+        }
+      } else {
+        await t.waitFor(() => assert.equal(chat.prompted().length, 2), wait);
+        assert.deepEqual(chat.prompted()[1]?.settings, {
+          model: "small",
+          effort: "medium",
+          mode: "plan",
+        });
+      }
+    },
+  );
 }
 
 test("a connected Claude stops and starts predicting without losing the thread's access", async (t) => {

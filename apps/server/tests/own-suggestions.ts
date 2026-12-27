@@ -55,7 +55,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({
       protocolVersion: 2,
       info: { name: "own", version: "1" },
-      capabilities: { session: { prompt: {}, mcp: { http: {} }, options: {} } },
+      capabilities: {
+        session: {
+          prompt: {},
+          mcp: { http: {} },
+          ...(existsSync(log + ".no-options") ? {} : { options: {} }),
+        },
+      },
     });
   } else if (method === "session/new" || method === "session/resume") {
     const event = method.slice(8);
@@ -74,6 +80,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     // The real adapter repeats the current state before it answers.
     if (event === "resume") update("state_update", { state: "idle" });
     reply({ sessionId: "own", configOptions: configOptions(), availableCommands: [] });
+    if (event === "resume" && existsSync(log + ".changed")) {
+      settings.mode = "default";
+      update("config_option_update", { configOptions: configOptions() });
+    }
   } else if (method === "session/close") {
     record("close");
     open = false;

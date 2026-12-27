@@ -147,7 +147,7 @@ export const accountRequest = fn(
   }),
 );
 export const setDraft = fn();
-export const request = fn(async (..._args: unknown[]) => {});
+export const request = fn(async (..._args: unknown[]): Promise<unknown> => undefined);
 export const threadCommand = (action: ThreadAction) => ({
   type: "thread",
   threadId: "demo",

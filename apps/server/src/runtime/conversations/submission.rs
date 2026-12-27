@@ -148,6 +148,10 @@ impl Hub {
                 let _ = input.reply.send(Ok(()));
                 return Ok(());
             }
+            Receipt::ChangedSettings(position) => {
+                t.profile.reject();
+                return t.hold_unsent(&self.store, position).await;
+            }
             Receipt::NotSent => {
                 // Preserve any earlier delivery ticket. The following terminal
                 // event saves the retraction with the existing error handling.

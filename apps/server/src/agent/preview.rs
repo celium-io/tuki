@@ -799,6 +799,11 @@ async fn drive(
             .mcp_servers(servers)
             .config_options(settings)
             .system_prompt(system);
+        if let Some(expected) = &launch.idle_settings
+            && caps.options.is_some()
+        {
+            r.config_options = reopen::initial(expected)?;
+        }
         if suppress {
             r.meta = Some(reopen::suggestions_off());
         }
@@ -844,12 +849,19 @@ async fn drive(
             .await?
             .ok_or_else(super::unsafe_mode)?;
     }
+    if let Some(expected) = &launch.idle_settings {
+        if !resumed {
+            return Err(super::unsafe_mode());
+        }
+        reopen::verify(expected, &initial)?;
+    }
     request.session_id = id.clone();
     let mut reopen = reopen::Reopen {
         request,
         suggesting,
         saved: resumed,
     };
+    let mut expected_settings = launch.idle_settings;
     let mut settings = initial.clone();
     let mut skills = HashSet::new();
     let emit = async |msg| {
@@ -1082,6 +1094,16 @@ async fn drive(
                         emit(Msg::TurnEnded { stop_reason: "cancelled".into() }).await?;
                         continue;
                     }
+                    // Notifications can change settings between the resume reply
+                    // and the first queued prompt. Never send under a different mode.
+                    if let Some(expected) = expected_settings.take()
+                        && let Err(error) = reopen::verify(&expected, &settings)
+                    {
+                        if let Some(s) = submission {
+                            s.record(Receipt::ChangedSettings(s.position)).await?;
+                        }
+                        return Err(error);
+                    }
                     if !supports_prompt(caps.prompt.as_ref(), &blocks) {
                         if let Some(s) = submission {
                             s.record(Receipt::NotSent).await?;
@@ -1126,6 +1148,13 @@ async fn drive(
                     let options = set_config(&cx, &id, key.clone(), value, boolean).await?;
                     if let Some(options) = &options {
                         settings.clone_from(options);
+                        if let Some(expected) = &mut expected_settings
+                            && matches!(key.as_str(), "mode" | "model")
+                            && let Some(old) = expected.iter_mut().find(|o| o.id == key)
+                            && let Some(new) = options.iter().find(|o| o.id == key)
+                        {
+                            old.value.clone_from(&new.value);
+                        }
                     }
                     emit(super::setup::setting_reply(key, confirmed_mode, options)).await?;
                 }

@@ -131,6 +131,7 @@ for (const scenario of [
   "authentication-link",
   "historical-child",
   "workspace-tools",
+  "review-idle-agents",
   "revoke-workspace-tools",
   "child-approval",
 ])

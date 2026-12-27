@@ -1043,6 +1043,34 @@ impl Thread {
             self.chat.paused = true;
             self.notice("Codex restarted. Your message is first in the paused queue.");
         }
+        self.save_recovery(store, position).await
+    }
+
+    pub(super) async fn hold_unsent(&mut self, store: &Store, position: i64) -> Result<()> {
+        let Some(index) = self.entries.iter().position(|e| {
+            e.position == position
+                && e.fields["type"] == "user"
+                && e.fields["taskId"].is_null()
+                && e.fields["automated"] != true
+        }) else {
+            return Ok(());
+        };
+        let prompt = serde_json::from_value(self.entries[index].fields.clone())?;
+        self.entries.remove(index);
+        self.profile.detach(&[position]);
+        self.outbox_mut().queue.push_front(QueuedPrompt {
+            queued_at: Some(now()),
+            next_model: None,
+            id: uuid(),
+            revision: None,
+            prompt,
+        });
+        self.chat.paused = true;
+        self.notice("The agent changed settings on reconnect. Check the model and approval mode before resuming the queue.");
+        self.save_recovery(store, position).await
+    }
+
+    async fn save_recovery(&mut self, store: &Store, position: i64) -> Result<()> {
         store
             .run(Recover {
                 thread: json!(self.meta),

@@ -57,6 +57,52 @@ export const WorkspaceTools = meta.story({
     });
   },
 });
+export const ReviewIdleAgents = meta.story({
+  render: accessSettings,
+  play: async ({ canvas, userEvent }) => {
+    const review = async () => {
+      request.mockResolvedValueOnce({
+        revision: "current",
+        threads: [
+          { id: "one", title: "Update trail notes", granted: true },
+          { id: "two", title: "Check map labels", granted: false },
+        ],
+      });
+      await userEvent.click(canvas.getByRole("button", { name: "Review idle agents" }));
+      await expect(await canvas.findByText("Update trail notes")).toBeVisible();
+      await expect(canvas.getByText(/Session access will end/)).toBeVisible();
+    };
+    await review();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await expect(request).toHaveBeenCalledTimes(1);
+    let finish!: (result: unknown) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const trigger = canvas.getByRole("button", { name: "Review idle agents" });
+    await userEvent.click(trigger);
+    await expect(trigger).toBeDisabled();
+    finish({ revision: "empty", threads: [] });
+    await expect(
+      await canvas.findByText("No idle agents are available to disconnect."),
+    ).toBeVisible();
+    await review();
+    request.mockRejectedValueOnce(new Error("The idle agents changed. Review them again."));
+    await userEvent.click(canvas.getByRole("button", { name: "Disconnect idle agents" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("The idle agents changed.");
+    await expect(canvas.queryByRole("button", { name: "Disconnect idle agents" })).toBeNull();
+    await review();
+    await userEvent.click(canvas.getByRole("button", { name: "Disconnect idle agents" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "disconnectIdleAgents",
+      revision: "current",
+    });
+    await expect(await canvas.findByText("Disconnected 2 agents.")).toBeVisible();
+    await review();
+  },
+});
 export const ArchivedAccess = meta.story({
   beforeEach() {
     useChats.setState({

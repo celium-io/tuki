@@ -17,7 +17,7 @@ mod prompt;
 mod setup;
 pub(crate) mod steering;
 use prompt::prompt;
-pub(crate) use setup::{duplicate_modes, initial_settings};
+pub(crate) use setup::{duplicate_modes, initial_settings, is_review_mode};
 use setup::{initialize, open, review_mode, session_settings, set_config, set_mode, unsafe_mode};
 mod preview;
 pub(crate) mod submission;
@@ -169,6 +169,7 @@ pub(super) struct Launch {
     pub fork: Option<String>,
     pub cursor: Option<String>,
     pub import: bool,
+    pub idle_settings: Option<Vec<tuki_protocol::ConfigOption>>,
     pub resume: Option<String>,
     pub mcp: Option<(String, String)>,
 }
@@ -295,6 +296,9 @@ pub(super) async fn run(
     else {
         return Ok(());
     };
+    if launch.idle_settings.is_some() {
+        return Err(unsafe_mode());
+    }
     let adapter = crate::proxy::endpoint(config, &proxies);
     let relay_endpoint = McpRelay::default();
     let bridge = relay_endpoint.clone();

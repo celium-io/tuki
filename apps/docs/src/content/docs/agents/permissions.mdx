@@ -42,6 +42,14 @@ From a side tab, choose **Open in main view**. [Connect the agent](/agents/setup
 
 Use **Browser control** to manage [browser access](/guides/browser) separately. The agent's own tools can reach outside your project, depending on its [mode](/agents/setup#change-speed-and-approvals).
 
+## Disconnect idle agents
+
+In **Settings → Agent access**, choose **Review idle agents**. Check the thread names and choose **Disconnect idle agents** to free memory. **Cancel** leaves them connected. Browser control and workspace tools end on disconnect. The agent may also forget remembered approval choices. Turn them back on under **This session** if needed.
+
+After 15 minutes with nobody viewing a finished thread, Tuki can disconnect the agent automatically. It leaves agents with session access connected. Both options skip active work, requests, queues, delegated tasks and elevated approval modes. Only compatible ACP v2 sessions are eligible.
+
+Send another message to reconnect. While the server stays open, Tuki asks the agent to resume the same session and checks the model and approval mode before sending. If it cannot confirm them, it holds the message. Check the model and approval mode before resuming the queue. If the old model is unavailable, copy the held message into a new thread and choose an available model.
+
 ## Handle a credential request
 
 Only share with an agent you trust. Check its reason, then **Decline** or enter one line in the masked field and choose **Share once** within 50 seconds.

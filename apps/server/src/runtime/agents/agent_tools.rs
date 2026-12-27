@@ -210,6 +210,7 @@ impl Thread {
         if current.enabled != enabled {
             current.enabled = enabled;
             current.revision = uuid();
+            self.reset_idle_timer();
             if let Some(approval) = self.github_approval.take() {
                 self.profile.answer(&approval.request.request_id);
             }
