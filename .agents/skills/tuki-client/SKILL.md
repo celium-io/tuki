@@ -149,7 +149,9 @@ The Files preview stays mounted during streaming. Scanning line endings on every
 
 In the [pending lookup story](../../../libs/client/src/chat/PromptTools.stories.tsx), wait for the exact lookup request before pressing Enter. The loading label appears before the request starts. An early Enter once left Send waiting on the mock intended for the lookup. Check the submitted text and that Send becomes available again.
 
-The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
+The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. The [file reference test](../../../e2e/conversations/references.spec.ts) once read the old draft before Send finished. With no match, wait for the literal text in the agent reply and an empty composer before typing again. Check the single sent message from the other viewer after completing a matching reference.
+
+Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
 
