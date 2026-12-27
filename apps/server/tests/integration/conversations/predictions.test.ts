@@ -664,6 +664,17 @@ for (const scenario of ["normal", "stuck", "no-options", "changed"]) {
         assert.equal(held.views[0].outbox.queue[0]?.text, "second");
         assert.equal(held.views[0].chat.paused, true);
         held.close();
+        if (scenario === "changed") {
+          rmSync(chat.own + ".changed");
+          await thread(next, chat.threadId).act({ type: "resumeQueue" });
+          await t.waitFor(() => assert.equal(chat.prompted().length, 2), wait);
+          assert.deepEqual(chat.prompted()[1]?.settings, {
+            model: "small",
+            effort: "medium",
+            mode: "plan",
+          });
+          assert.equal(chat.prompted()[1]?.text, "second");
+        }
         if (scenario === "no-options") {
           const params = chat.rows().find((r) => r.event === "resume")?.params;
           assert.ok(params && !("configOptions" in params));

@@ -11,7 +11,7 @@ const LIMIT: Duration = Duration::from_secs(15 * 60);
 pub(super) struct Resume {
     provider: String,
     session: String,
-    options: Vec<ConfigOption>,
+    pub(super) options: Vec<ConfigOption>,
 }
 
 #[derive(PartialEq, Eq)]

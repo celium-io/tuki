@@ -338,3 +338,204 @@ test("the arrangement follows a keyboard, a touch screen and a restart", async (
     await close();
   }
 });
+
+test("Home and the palette keep drafts and skip unused projects", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  for (const name of ["Meadow", "Harbor"]) {
+    await button(desktop, "New project").click();
+    await desktop.getByRole("textbox", { name: "Project name" }).fill(name);
+    await button(desktop, "Create project").click();
+    await expect(desktop.locator(".center .crumb span")).toHaveText(name);
+    if (name === "Meadow") await message(desktop).fill("Unsent field notes");
+  }
+  await home(desktop).click();
+  const rows = section(desktop, "Recent work").getByRole("button");
+  await expect(rows).toHaveText([/Meadow.*Draft/]);
+  await button(desktop, "Back to chat").click();
+  await expect(desktop.locator(".center .crumb span")).toHaveText("Harbor");
+  await expect(message(desktop)).toHaveValue("");
+  await web.keyboard.press("Control+k");
+  const choices = web.locator('[cmdk-group][data-value="Threads"] [role=option]');
+  await expect(choices).toHaveText([/Meadow.*Draft/]);
+  await choices.click();
+  await expect(message(web)).toHaveValue("Unsent field notes");
+  await message(web).press("Enter");
+  await expect(web.getByText("Received: Unsent field notes")).toBeVisible();
+  await home(desktop).click();
+  await expect(rows).toHaveText([/Unsent field notes.*Meadow/]);
+  await expect(rows).not.toContainText("Draft");
+});
+
+test("workflow requests open the exact approval from Inbox, Home and desktop alerts", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await desktop.keyboard.press("Control+Comma");
+  await desktop.getByRole("switch", { name: "Workflows" }).click();
+  await desktop.keyboard.press("Escape");
+  await workspace.application.evaluate(({ Notification }) => {
+    Notification.isSupported = () => true;
+    const alerts: InstanceType<typeof Notification>[] = [];
+    Reflect.set(globalThis, "workflowAlerts", alerts);
+    Notification.prototype.show = function () {
+      alerts.push(this);
+    };
+  });
+  await desktop.evaluate(() => localStorage.setItem("tuki.notifications", "attention"));
+  const alerts = () =>
+    workspace.application.evaluate(() =>
+      Reflect.get(globalThis, "workflowAlerts").map((alert: { body: string }) => alert.body),
+    );
+  const clickAlert = (index = 0) =>
+    workspace.application.evaluate((_electron, index) => {
+      Reflect.get(globalThis, "workflowAlerts")[index].emit("click");
+    }, index);
+  await home(desktop).click();
+  await button(web, "Workflows").click();
+  for (const name of ["Map", "Trail"]) {
+    await button(web, "New workflow").click();
+    await button(web, "JSON").click();
+    await web.getByLabel("Template JSON").fill(
+      JSON.stringify({
+        name,
+        trigger: { type: "manual" },
+        steps: [{ id: "decision", run: { type: "approval", question: "Approve " + name + "?" } }],
+      }),
+    );
+    await web.getByRole("checkbox", { name: /reviewed the steps/ }).check();
+    await button(web, "Save template").click();
+    const row = web.locator(".schedule-row").filter({ hasText: name });
+    await buttonIn(row, "Run now").click();
+    await expect(row.locator(".workflow-gate")).toBeVisible();
+  }
+  await expect(workflowButton(desktop)).toHaveText("Workflows2");
+  await expect.poll(alerts).toEqual(["A workflow needs approval.", "A workflow needs approval."]);
+  const requests = section(desktop, "Needs attention");
+  await expect(requests.getByRole("button")).toHaveCount(2);
+  await button(desktop, "Inbox 2").click();
+  const inbox = desktop.locator(".sidebar .attention-list");
+  await inbox.getByRole("button", { name: /Trail/ }).click();
+  const gate = (page: Page, name: string) =>
+    page.locator(".workflow-gate").filter({ hasText: "Approve " + name + "?" });
+  await expect(gate(desktop, "Trail")).toBeFocused();
+  await button(desktop, "New workflow").click();
+  const name = desktop.getByLabel("Workflow name");
+  await name.fill("Keep my template");
+  await clickAlert();
+  await expect(gate(desktop, "Map")).toBeFocused();
+  await expect(name).toHaveValue("Keep my template");
+  await button(desktop, "Cancel").click();
+  await home(desktop).click();
+  await requests.getByRole("button", { name: /Trail/ }).click();
+  await expect(gate(desktop, "Trail")).toBeFocused();
+  await home(desktop).click();
+  await buttonIn(gate(web, "Trail"), "Approve").click();
+  for (const list of [inbox, requests]) await expect(list.getByRole("button")).toHaveText([/Map/]);
+  await buttonIn(gate(web, "Map"), "Reject").click();
+  for (const list of [inbox, requests])
+    await expect(list).toHaveText("Nothing needs your attention.");
+  await expect(workflowButton(desktop)).toHaveText("Workflows");
+  await expect(button(desktop, "Inbox")).toBeVisible();
+  await expect.poll(alerts).toHaveLength(2);
+  // The old alert must not land on a later run of the same step.
+  await buttonIn(web.locator(".schedule-row").filter({ hasText: "Trail" }), "Run now").click();
+  await expect.poll(alerts).toHaveLength(3);
+  await clickAlert(1);
+  await expect(requests.getByRole("button")).toHaveText([/Trail/]);
+  await clickAlert(2);
+  await expect(gate(desktop, "Trail")).toBeFocused();
+});
+
+const workflowButton = (page: Page) =>
+  page.locator(".shortcuts").getByRole("button", { name: /^Workflows/ });
+const buttonIn = (row: import("@playwright/test").Locator, name: string) =>
+  row.getByRole("button", { name, exact: true });
+
+test("a late selection and invalid template cannot hide a workflow decision or its error", async ({
+  workspace,
+  page: web,
+}) => {
+  const selection = Promise.withResolvers<() => void>();
+  await web.routeWebSocket("**/*", (socket) => {
+    const server = socket.connectToServer();
+    let hold = false;
+    let first = true;
+    const held: (string | Buffer)[] = [];
+    socket.onMessage((frame) => {
+      const { id, command } = JSON.parse(String(frame));
+      if (command?.type === "answerWorkflow")
+        return socket.send(JSON.stringify({ id, error: "Review the updated run." }));
+      if (first && command?.action?.type === "selectThread") {
+        first = false;
+        hold = true;
+      }
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      if (!hold) return socket.send(frame);
+      held.push(frame);
+      if (JSON.parse(String(frame)).view?.selected)
+        selection.resolve(() => {
+          hold = false;
+          for (const message of held) socket.send(message);
+        });
+    });
+  });
+  const desktop = await workspace.open(peer);
+  await desktop.evaluate(async () => {
+    const api = window.tuki.remote;
+    const { root } = await window.tuki.projects();
+    await api.request({ type: "preferences", changes: { labWorkflows: true, labHome: true } });
+    const flow = await api.request<import("@tuki/protocol").Workflow>({
+      type: "createWorkflow",
+      root,
+      definition: {
+        name: "Survey",
+        trigger: { type: "manual" },
+        steps: [{ id: "review", run: { type: "approval", question: "Share the map?" } }],
+      },
+    });
+    await api.request({
+      type: "runWorkflow",
+      target: { id: flow.id, root, revision: flow.revision },
+    });
+  });
+  await button(desktop, "New project").click();
+  await desktop.getByRole("textbox", { name: "Project name" }).fill("Ridge");
+  await button(desktop, "Create project").click();
+  await expect(desktop.locator(".center .crumb span")).toHaveText("Ridge");
+  await requestApproval(desktop);
+  await home(web).click();
+  const requests = section(web, "Needs attention");
+  await requests.getByRole("button", { name: /Ridge/ }).click();
+  const deliver = await selection.promise;
+  await requests.getByRole("button", { name: /Survey/ }).click();
+  const question = web.locator(".workflow-gate");
+  await expect(question).toBeFocused();
+  deliver();
+  await expect(web.locator(".sidebar .thread-name[aria-current=page]")).toContainText("approval");
+  await expect(question).toBeFocused();
+  await button(web, "New workflow").click();
+  const name = web.getByLabel("Workflow name");
+  await name.fill("");
+  await expect(web.locator(".workflow-editor [role=alert]")).toBeVisible();
+  await button(web, "Inbox 2").click();
+  await web
+    .locator(".sidebar")
+    .getByRole("button", { name: /Survey/ })
+    .click();
+  await expect(question).toBeFocused();
+  await button(web, "Approve").click();
+  await expect(web.getByText("Review the updated run.")).toBeVisible();
+  await name.fill("Keep my changes");
+  await expect(web.getByText("Review the updated run.")).toBeVisible();
+  await expect(name).toHaveValue("Keep my changes");
+  await web.locator(".sidebar").getByRole("button", { name: /Ridge/ }).click();
+  await expect(button(web, "Allow once")).toBeVisible();
+});

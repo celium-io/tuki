@@ -165,6 +165,9 @@ impl Hub {
                     t.profile.reject();
                     return Err("Prompt no longer belongs to this session.".into());
                 }
+                // A resume reply can be followed by a changed configuration
+                // before dispatch. Keep the original settings for a paused retry.
+                t.idle_resume = None;
                 t.prompt_receipts = true;
                 t.outbox.pending.replace(pending)
             }

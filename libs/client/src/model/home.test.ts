@@ -50,6 +50,22 @@ test("moving a section keeps its visibility and the order of the others", () => 
   assert.deepEqual(moveSection(moved, 2, 0), layout);
 });
 
+test("unused threads never displace messages and drafts from the recent limit", () => {
+  const threads = [
+    ...Array.from({ length: 10 }, (_, at) =>
+      thread("empty " + at, { noHistory: true, updated: 100 + at }),
+    ),
+    thread("text", { noHistory: true, draft: "notes" }),
+    thread("file", { noHistory: true, hasAttachments: true }),
+    thread("message", { title: "New thread" }),
+    thread("running", { noHistory: true, busy: true }),
+    thread("blank", { noHistory: true, draft: "   " }),
+  ];
+  const lists = homeThreads(Object.fromEntries(threads.map((item) => [item.id, item])));
+  assert.deepEqual(ids(lists.recent), ["file", "message", "text"]);
+  assert.deepEqual(ids(lists.running), ["running"]);
+});
+
 test("threads that need nothing are listed once, newest first by the time shown", () => {
   const threads = [
     thread("side request", { waiting: true, sideChat: true, updated: 2 }),
