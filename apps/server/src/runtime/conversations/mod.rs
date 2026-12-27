@@ -76,14 +76,17 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    fn is_delegation_notice(&self) -> bool {
+        self.fields["type"] == "user"
+            && (self.fields["wakeId"].is_string() || self.fields["delegationNotice"].is_string())
+    }
+
     // Automatic delegation prompts belong to the agent session, not the user's messages.
     pub(in crate::runtime) fn visible_message(&self) -> Option<(&str, &str)> {
         let role @ ("user" | "agent") = self.fields["type"].as_str()? else {
             return None;
         };
-        if role == "user"
-            && (self.fields["wakeId"].is_string() || self.fields["delegationNotice"].is_string())
-        {
+        if self.is_delegation_notice() {
             return None;
         }
         Some((role, self.fields["text"].as_str()?))

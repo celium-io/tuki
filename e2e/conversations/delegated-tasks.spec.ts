@@ -233,7 +233,12 @@ test("a delegated model and live task stay visible to the parent while another v
   const checkpoints = desktop.getByRole("dialog", { name: "Conversation checkpoints" });
   await expect(checkpoints.getByText("1 delegated task finished", { exact: true })).toBeVisible();
   await expect(checkpoints).not.toContainText("Tuki delegation finished");
-  await checkpoints.getByRole("button", { name: "Close" }).click();
+  await checkpoints.getByRole("button", { name: "Fork here" }).click();
+  const fork = desktop.locator(".fork-origin");
+  await expect(fork).toBeVisible();
+  await expect(fork.locator("small")).toHaveText("At a checkpoint · 1 delegated task finished");
+  await fork.getByRole("button", { name: "Forked from Prepare review" }).click();
+  await expect(desktop.getByText("1 delegated task finished", { exact: true })).toBeVisible();
   const origin = web.locator(".task-origin");
   await origin.getByRole("button", { name: "Prepare review" }).click();
   await expect(web.getByText("1 delegated task finished", { exact: true })).toBeVisible();
