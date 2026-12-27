@@ -47,6 +47,24 @@ const meta = preview.meta({
   ],
 });
 
+export const AlreadyRevoked = meta.story({
+  args: {
+    manage: async (action) =>
+      action.action === "revoke"
+        ? { origin, links: [], grants: [{ ...grant, id: "sample-2" }], revoked: false }
+        : { origin, links: [], grants: [grant] },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Revoke" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Confirm revoke" }));
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "That grant was already removed. Check for other grants.",
+    );
+    await expect(canvas.queryByText(/sample-1/)).toBeNull();
+    await expect(canvas.getByText(/sample-2/)).toBeVisible();
+  },
+});
+
 export const Share = meta.story({
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText(/full folder paths/)).toBeVisible();
