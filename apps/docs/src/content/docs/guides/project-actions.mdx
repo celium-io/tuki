@@ -49,6 +49,30 @@ Check that the port is free. Tuki waits up to a minute for a connection before o
 
 </details>
 
+## Manage builds and tests
+
+Open **Project actions** to see **Jobs on this host** while work is active. The same list appears in project activity. **Running** means the process started. **Waiting** means Tuki will start it automatically when it can. Each Tuki server shares one queue across its projects and local windows.
+
+<GuideShot src="/images/managed-jobs.png" width={1312} height={1504} alt="A build is running while a rendering benchmark waits in Jobs on this host." />
+
+When you add or edit a local action, choose **Resource use**. For a shared action, add the corresponding `resource` field in `tuki.json`.
+
+- **Automatic** (omit the field) recognizes common commands such as `cargo build`, `npm test`, `node --test`, `moon run root:verify` and `cargo bench`. Unknown commands start immediately. For Vitest, use `vitest run` or `vitest bench --run`. A plain `vitest` can keep watching for changes, so it bypasses the queue.
+- **Light** (`"light"`) starts immediately. Use it for quick checks and long-lived development servers.
+- **Heavy** (`"heavy"`) shares capacity with other builds and tests. Choose it for a custom script that runs a full build.
+- **Performance** (`"performance"`) waits for earlier jobs to finish and holds back later heavy jobs and benchmarks until it exits. Light work can continue.
+
+The same rules apply to trusted workflow actions and worktree hooks. Tuki also checks direct commands an agent asks it to launch through ACP after you choose **Allow once**. It does not inspect scripts, commands typed into a shell or processes launched by an agent itself. Other programs can still affect measurements.
+
+Use **Kill terminal** to cancel your action, **Stop** for an agent turn or cancel the workflow. You can switch conversations while an action waits. Closing its window cancels the terminal. Tuki checks the checkout and trust again before starting queued actions. A server restart clears the queue and never repeats a command.
+
+<details>
+<summary>When does Tuki slow down?</summary>
+
+With capacity available, Tuki can start as many heavy jobs as there are logical processors available to the server. Each command can use multiple processors. At 85% CPU use or above, or when available memory falls below 10% of total RAM or 1 GiB, Tuki holds new heavy jobs and checks again every second. Running jobs continue. After ten seconds of waiting, the oldest job can start alone if no managed process is running. If sampling fails, jobs run one at a time.
+
+</details>
+
 ## Set up or clean up a worktree
 
 Choose **Setup** or **Cleanup** under **Worktree hook**. For a shared action, add `"hook": "setup"` or `"hook": "cleanup"`.

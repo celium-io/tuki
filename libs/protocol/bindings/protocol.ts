@@ -321,6 +321,8 @@ export type HostsPatch = { execution?: boolean, name?: string, linked: { [key in
  */
 export type IconColor = "default" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
 
+export type JobResource = "light" | "heavy" | "performance";
+
 /**
  * A key event for a streamed tab.
  */
@@ -336,6 +338,8 @@ export type LaunchEvent = { "event": "chooseProject" } | { "event": "listening",
  * For a lost connection, seen records the last reply until this host exits.
  */
 export type LinkedHostPatch = { control?: string, origin: string, status: HostStatus, seen?: number, name?: string, projects?: Array<HostProject>, threads?: { [key in string]: HostThread | null }, };
+
+export type ManagedJob = { id: string, label: string, resource: JobResource, threadId: string | null, workflowId: string | null, running: boolean, };
 
 export type MessageMatch = { threadId: string, position: number, excerpt: string, };
 
@@ -409,7 +413,7 @@ export type ProfileTotals = { workedMs: number, waitedMs: number, betweenMs: num
 
 export type ProfileTurn = { id: string, started: number, durationMs: number, queuedMs: number, betweenMs: number, entry: number, prompt: string | null, rewound: boolean, active: boolean, flags: Array<ProfileFlag>, categories: Array<ProfileCategory>, spans?: Array<ProfileSpan>, };
 
-export type ProjectAction = { id: string, label: string, command: string, hook: WorktreeHook | null, preview: string | null, };
+export type ProjectAction = { id: string, label: string, command: string, resource?: JobResource, hook: WorktreeHook | null, preview: string | null, };
 
 export type ProjectActionCommand = { "type": "inspect" } | { "type": "save", revision: string, action: ProjectAction, } | { "type": "delete", revision: string, id: string, } | { "type": "trust", revision: string, id: string, trusted: boolean, } | { "type": "run", revision: string, id: string, terminalId: string, };
 
@@ -523,7 +527,7 @@ export type TaskSource = "manual" | "agent" | "plan" | "delegation" | "turn";
 
 export type TerminalCommand = { "type": "open", id: string, root: string, login?: string, cols: number, rows: number, } | { "type": "resize", id: string, cols: number, rows: number, } | { "type": "write", id: string, data: string, } | { "type": "close", id: string, };
 
-export type TerminalEvent = { data: string, } | { preview: string, } | { exitCode: number, error?: string, };
+export type TerminalEvent = { queued: boolean, } | { data: string, } | { preview: string, } | { exitCode: number, error?: string, };
 
 /**
  * Agent-supplied additions to the approved ACP invocation for interactive login.
@@ -592,7 +596,7 @@ export type WorkspaceCommand = { "type": "board", threadId: string, action: Boar
 
 export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: boolean, } | { "type": "files", path: string, entries: Array<FileEntry>, } | { "type": "changes" } & WorkspaceChanges | { "type": "diffVersion", path: string, version: string, } | { "type": "document", path: string, text: string, version?: string, };
 
-export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, resourceRevision?: string, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, builtinProviders?: Array<string>, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths" } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, revision?: FileRevision, };
 
