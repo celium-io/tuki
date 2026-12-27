@@ -353,6 +353,27 @@ test("Actions filters workflow history and opens the latest failed attempt", asy
   }
 });
 
+test("refreshing a rejected issue draft keeps the text for review", async ({ workspace }) => {
+  const page = await openProject(workspace);
+  await button(page, "Changes").click();
+  await button(page, "GitHub").click();
+  await button(page, "Issues").click();
+  const panel = page.getByRole("dialog", { name: "GitHub" });
+  await panel.getByRole("button", { name: /Workspace search/ }).click();
+  await button(page, "Draft thread").click();
+  await panel.getByLabel("Description").fill("Keep these notes");
+  writeFileSync(join(workspace.dir, "issue-edited"), "");
+  await button(page, "Open draft").click();
+  await expect(panel.getByRole("alert")).toContainText(/changed/i);
+  await expect(panel.getByLabel("Description")).toHaveValue("Keep these notes");
+  await button(page, "Cancel").click();
+  await button(page, "Refresh").click();
+  await expect(panel.getByText("Handle quotes")).toBeVisible();
+  await expect(panel.getByLabel("Earlier draft")).toHaveValue(/Keep these notes/);
+  await button(page, "Draft thread").click();
+  await expect(panel.getByLabel("Description")).toHaveValue("Handle quotes");
+});
+
 for (const surface of ["desktop", "web"]) {
   test("issue draft opens unsent in " + surface, async ({ workspace, page: web }) => {
     const desktop = await openProject(workspace);

@@ -123,6 +123,7 @@ test("commit draft survives Files and switching threads", async ({ workspace }) 
   writeFileSync(join(workspace.dir, "map.txt"), "Trail");
   execFileSync("git", ["-C", workspace.dir, "add", "map.txt"]);
   const p = await workspace.open(peer);
+  await p.setViewportSize({ width: 1024, height: 768 });
   await field(p, "Message").fill("Trail map");
   await field(p, "Message").press("Enter");
   await expect(p.locator(".message.agent").last()).toContainText("Received: Trail map");
@@ -132,16 +133,19 @@ test("commit draft survives Files and switching threads", async ({ workspace }) 
   await button(p, "Files").click();
   await button(p, "Changes").click();
   await expect(msg).toHaveValue("Describe the route");
+  // On a narrow desktop the tools panel replaces the project sidebar.
+  await button(p, "Changes").click();
   await button(p, "New thread in " + basename(workspace.dir)).click();
   await expect(p.locator(".crumb strong")).toHaveText("New thread");
+  await button(p, "Changes").click();
+  await expect(msg).toHaveValue("");
+  await button(p, "Changes").click();
   await p
     .getByRole("navigation", { name: "Projects" })
-    .getByRole("button", { name: /Trail map/ })
-    .first()
+    .getByRole("button", { name: /^Trail map/ })
     .click();
   await expect(p.locator(".message.agent").last()).toContainText("Received: Trail map");
-  if ((await button(p, "Changes").getAttribute("aria-pressed")) !== "true")
-    await button(p, "Changes").click();
+  await button(p, "Changes").click();
   await expect(msg).toHaveValue("Describe the route");
 });
 

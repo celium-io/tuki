@@ -432,7 +432,7 @@ function GithubPanel({
       writeIssue(undefined, issueDraft);
       close();
     } catch (reason) {
-      setError(String(reason) + " Close and reopen the GitHub panel to refresh the issue.");
+      setError(String(reason) + " To refresh the issue, cancel this draft first.");
     } finally {
       setRunning(false);
     }
@@ -510,8 +510,16 @@ function GithubPanel({
               root={root}
               repo={repo}
               cancel={() => {
-                setDrafting(false);
-                setError("");
+                const back = () => {
+                  setDrafting(false);
+                  setError("");
+                };
+                // Refresh is only available outside the form. Keep rejected edits for comparison.
+                if (error) return back();
+                guard.confirm(() => {
+                  writeIssue(undefined);
+                  back();
+                }, !!issueDraft);
               }}
               linked={!!linked}
               confirm={openDraft}
@@ -1061,7 +1069,6 @@ function IssueDraft({
     description: bounded(detail.body, 4000),
   };
   const { title, description } = saved ?? original;
-  const guard = useDiscard(!!saved, true);
   function change(title: string, description: string) {
     write(
       title === original.title && description === original.description
@@ -1119,16 +1126,7 @@ function IssueDraft({
         </p>
       )}
       <div className="row">
-        {guard.dialog}
-        <button
-          className="soft-btn"
-          onClick={() =>
-            guard.confirm(() => {
-              write(undefined);
-              cancel();
-            })
-          }
-        >
+        <button className="soft-btn" onClick={cancel}>
           Cancel
         </button>
         <button

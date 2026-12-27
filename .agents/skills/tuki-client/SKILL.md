@@ -61,6 +61,8 @@ Exercise a dirty and an unchanged dismissal, reopening and switching targets in 
 
 Follow dismissal through the next action. The [Home approval](../../../e2e/conversations/home.spec.ts) and [paired file](../../../e2e/pairing/workspace.spec.ts) tests once clicked Cancel and tried to navigate behind a confirmation. Check that Keep editing preserves the rejected text and that Discard changes closes the editor before continuing.
 
+When refreshing requires leaving a rejected form, keep the edits available for comparison. Follow the instructions in the [GitHub issue test](../../../e2e/conversations/github-history.spec.ts) and check the earlier draft separately from the refreshed issue. For the commit message journey, use a 1024 px window and close Changes before selecting another thread. At this width the panel hides the project sidebar.
+
 ## Choose the regression check
 
 An adapter can report a failed tool after a person declines a plan. Keep the Markdown from the actual approval and associate a decision only with the matching owner and tool after an explicit rejection. Never infer it from a title, status or output text. In the [display journey](../../../e2e/conversations/display.spec.ts), check that the original Markdown quote reaches both drafts without deciding the request. Hold a comment until another viewer declines the plan. Validate the request or saved row on the server before appending and reserve reviewed quotes for explicit confirmation. Deliver a failure update and reload to verify the plan without live permission controls.

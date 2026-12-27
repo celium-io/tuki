@@ -420,7 +420,9 @@ if (args[3] === "graphql") {
         ...Object.fromEntries(discussions.map((row) => ["pulls/comments/" + row.id, row])),
         "pulls/comments/502": reply,
         "pulls/comments/503": outdated,
-        "issues/7": item,
+        "issues/7": existsSync(join(dir, "issue-edited"))
+          ? { ...item, body: "Handle quotes" }
+          : item,
         "issues/17": {
           ...item,
           number: 17,
