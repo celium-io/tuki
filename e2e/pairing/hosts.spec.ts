@@ -87,8 +87,8 @@ test("create remote threads from desktop and web in separate checkouts", async (
       await client.getByRole("menuitem", { name: "New remote thread" }).click();
       const dialog = client.getByRole("dialog");
       await dialog.getByLabel("Run on").selectOption(client === desktop ? { index: 1 } : "auto");
-      if (client === page) await dialog.getByLabel("Required tools").fill("git");
-      await dialog.getByLabel("Agent ID").fill("claude");
+      await dialog.getByRole("combobox", { name: "Agent", exact: true }).selectOption("claude");
+      if (client === page) await dialog.getByRole("checkbox", { name: "git", exact: true }).check();
       await dialog.getByLabel("New branch").fill(branch);
       const title = branch.padEnd(119, "t") + "\u{1F600}";
       const task = ("Inspect " + branch).padEnd(31_999, "x") + "\u{1F600}";
@@ -101,7 +101,11 @@ test("create remote threads from desktop and web in separate checkouts", async (
       expect(await name.inputValue()).toBe(title);
       expect(await message.inputValue()).toBe(task);
       await dialog.getByRole("button", { name: "Start thread" }).click();
-      await dialog.getByRole("button", { name: "Open thread" }).click();
+      await expect(dialog.getByRole("button", { name: "Open thread" })).toBeEnabled();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      const link = client.locator(".transcript").getByRole("button", { name: new RegExp(branch) });
+      await expect(link).toContainText("studio");
+      await link.click();
       await expect(client.getByText(/^Received: Inspect /)).toHaveText("Received: " + task);
       expect(
         studio.owner.views.some((view) =>

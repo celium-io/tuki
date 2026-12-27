@@ -5,7 +5,7 @@ use crate::runtime::{
 };
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use tuki_protocol::{ExecutionReply, HostCapacity, HostOperation, RemoteRun};
+use tuki_protocol::{ExecutionReply, HostCapacity, HostOperation, RemoteChoices, RemoteRun};
 
 pub(in crate::runtime) fn enabled() -> bool {
     ["TUKI_LINKED_HOSTS", "TUKI_REMOTE_EXECUTION"]
@@ -40,34 +40,34 @@ pub(super) fn validate(run: &RemoteRun) -> Result<()> {
     delegation::validate_task(&run.title, &run.message, run.model.as_deref())?;
     if run.branch.len() > 240
         || run.provider.len() > 256
-        || run.tools.as_ref().is_some_and(|v| v.len() > 12)
+        || run.tools.as_ref().is_some_and(|v| v.len() > TOOLS.len())
     {
         return Err("Check the branch, agent and required tools.".into());
     }
     Ok(())
 }
 
-fn tools_available(tools: &[String]) -> bool {
-    if tools.len() > 12 {
-        return false;
-    }
+const MAX_AGENTS: usize = 24;
+const MAX_MODELS: usize = 48;
+const TOOLS: [&str; 12] = [
+    "git",
+    "node",
+    "pnpm",
+    "cargo",
+    "rustc",
+    "xcodebuild",
+    "python",
+    "python3",
+    "docker",
+    "go",
+    "java",
+    "swift",
+];
+
+fn tool_available(tool: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    tools.iter().all(|tool| {
-        matches!(
-            tool.as_str(),
-            "git"
-                | "node"
-                | "pnpm"
-                | "cargo"
-                | "rustc"
-                | "xcodebuild"
-                | "python"
-                | "python3"
-                | "docker"
-                | "go"
-                | "java"
-                | "swift"
-        ) && std::env::split_paths(&path)
+    TOOLS.contains(&tool)
+        && std::env::split_paths(&path)
             .filter(|dir| dir.is_absolute())
             .any(|dir| {
                 let extensions: &[&str] = if cfg!(windows) {
@@ -88,7 +88,34 @@ fn tools_available(tools: &[String]) -> bool {
                     path.is_file()
                 })
             })
-    })
+}
+
+fn model_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._:".contains(&b))
+}
+
+pub(super) fn include_choices(result: &mut RemoteChoices, choices: RemoteChoices) {
+    for (id, models) in choices.agents {
+        if !tuki_protocol::valid_agent_id(&id)
+            || result.agents.len() >= MAX_AGENTS && !result.agents.contains_key(&id)
+        {
+            continue;
+        }
+        let list = result.agents.entry(id).or_default();
+        for model in models {
+            if list.len() < MAX_MODELS && model_id(&model) && !list.contains(&model) {
+                list.push(model);
+            }
+        }
+    }
+    for tool in choices.tools {
+        if TOOLS.contains(&tool.as_str()) && !result.tools.contains(&tool) {
+            result.tools.push(tool);
+        }
+    }
 }
 
 pub(super) fn eligible(run: &RemoteRun, info: &HostCapacity) -> bool {
@@ -114,30 +141,13 @@ fn receipt(value: Value, branch: Option<String>) -> Result<ExecutionReply> {
 }
 
 impl Hub {
-    async fn capacity(
+    async fn matching_checkout(
         &self,
         repository: &str,
-        provider: &str,
-        branch: &str,
-        tools: Vec<String>,
+        branch: Option<&str>,
         project: Option<&str>,
-    ) -> Result<(HostCapacity, String)> {
-        if !tokio::task::spawn_blocking(move || tools_available(&tools)).await? {
-            return Err("Missing tools.".into());
-        }
-        let (folders, busy) = {
-            let d = self.data.lock().await;
-            if !self.available_provider(&d, provider) {
-                return Err("Agent unavailable.".into());
-            }
-            (
-                d.folders.clone(),
-                d.threads
-                    .values()
-                    .filter(|t| t.busy_including_scheduled_work())
-                    .count() as u32,
-            )
-        };
+    ) -> Result<(String, String)> {
+        let folders = self.data.lock().await.folders.clone();
         let mut chosen = None;
         for folder in folders.into_iter().filter(|f| f.primary) {
             let Some(id) = folder.id else { continue };
@@ -146,9 +156,10 @@ impl Hub {
             {
                 continue;
             }
-            if crate::runtime::worktrees::can_host(Path::new(&folder.root), branch)
-                .await
-                .is_err()
+            if let Some(branch) = branch
+                && crate::runtime::worktrees::can_host(Path::new(&folder.root), branch)
+                    .await
+                    .is_err()
             {
                 continue;
             }
@@ -156,7 +167,73 @@ impl Hub {
                 return Err("More than one matching checkout.".into());
             }
         }
-        let (id, root) = chosen.ok_or("No matching checkout.")?;
+        chosen.ok_or_else(|| "No matching checkout.".into())
+    }
+
+    async fn worker_choices(&self, repository: &str) -> Result<RemoteChoices> {
+        let (project, root) = self.matching_checkout(repository, None, None).await?;
+        let tools = tokio::task::spawn_blocking(|| {
+            TOOLS
+                .into_iter()
+                .filter(|id| tool_available(id))
+                .map(String::from)
+                .collect()
+        })
+        .await?;
+        let d = self.data.lock().await;
+        d.check(&root)?;
+        if d.worktree_project(&root)? != project {
+            return Err("Checkout changed.".into());
+        }
+        let agents = d
+            .provider_ids()
+            .filter(|id| tuki_protocol::valid_agent_id(id) && self.available_provider(&d, id))
+            .take(MAX_AGENTS)
+            .map(|id| {
+                let models = d
+                    .observed_session(&root, id, None)
+                    .map(|t| t.chat.options.as_slice())
+                    .or_else(|| d.cached_options(&root, id))
+                    .and_then(|opts| opts.iter().find(|o| o.id == "model"))
+                    .into_iter()
+                    .flat_map(|o| &o.choices)
+                    .filter(|choice| model_id(&choice.id))
+                    .take(MAX_MODELS)
+                    .map(|choice| choice.id.clone())
+                    .collect();
+                (id.to_owned(), models)
+            })
+            .collect();
+        Ok(RemoteChoices { agents, tools })
+    }
+
+    async fn capacity(
+        &self,
+        repository: &str,
+        provider: &str,
+        branch: &str,
+        tools: Vec<String>,
+        project: Option<&str>,
+    ) -> Result<(HostCapacity, String)> {
+        if tools.len() > TOOLS.len()
+            || !tokio::task::spawn_blocking(move || tools.iter().all(|tool| tool_available(tool)))
+                .await?
+        {
+            return Err("Missing tools.".into());
+        }
+        let busy = {
+            let d = self.data.lock().await;
+            if !self.available_provider(&d, provider) {
+                return Err("Agent unavailable.".into());
+            }
+            d.threads
+                .values()
+                .filter(|t| t.busy_including_scheduled_work())
+                .count() as u32
+        };
+        let (id, root) = self
+            .matching_checkout(repository, Some(branch), project)
+            .await?;
         let report = super::super::resources::capacity().await?;
         Ok((
             HostCapacity {
@@ -185,6 +262,11 @@ impl Hub {
         live()?;
         let key = |owner: &str| format!("linked:{}:{owner}", grant.id);
         match operation {
+            HostOperation::Choices { repository } => {
+                let choices = self.worker_choices(&repository).await?;
+                live()?;
+                Ok(ExecutionReply::Choices { choices })
+            }
             HostOperation::Probe {
                 repository,
                 provider,
