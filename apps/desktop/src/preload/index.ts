@@ -10,7 +10,8 @@ const api: Native = {
     supported: () => ipcRenderer.invoke("notifications:supported"),
     show: (id, kind) => ipcRenderer.invoke("notifications:show", id, kind),
     onOpen(handler) {
-      const open = (_event: Electron.IpcRendererEvent, id: string) => handler(id);
+      const open = (_event: Electron.IpcRendererEvent, id: Parameters<typeof handler>[0]) =>
+        handler(id);
       ipcRenderer.on("notifications:open", open);
       return () => {
         ipcRenderer.removeListener("notifications:open", open);

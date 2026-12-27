@@ -199,12 +199,21 @@ async function main() {
     });
     host.ipc.handle("notifications:show", (event, target, type) => {
       trusted(event);
-      const id = z.string().min(1).max(256).parse(target);
-      const kind = z.enum(["attention", "completed"]).parse(type);
+      const kind = z.enum(["attention", "completed", "workflow"]).parse(type);
+      const key = z.string().min(1).max(256);
+      const id =
+        kind === "workflow"
+          ? z.strictObject({ workflowId: key, runId: key, stepId: key }).parse(target)
+          : key.parse(target);
       if (!Notification.isSupported()) return;
       const alert = new Notification({
         title: "Tuki",
-        body: kind === "attention" ? "A thread needs your attention." : "A turn finished.",
+        body:
+          kind === "workflow"
+            ? "A workflow needs approval."
+            : kind === "attention"
+              ? "A thread needs your attention."
+              : "A turn finished.",
       });
       alert.once("click", () => {
         if (win.isDestroyed()) return;

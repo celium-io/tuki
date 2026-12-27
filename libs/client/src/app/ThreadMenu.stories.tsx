@@ -177,6 +177,7 @@ export const NewSubthread = meta.story({
     ).toBeNull();
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("");
     await userEvent.click(canvas.getByRole("button", { name: "Thread menu" }));
+    await expect(await popup.findByRole("menuitem", { name: "Previous thread" })).toBeEnabled();
     await expect(await popup.findByRole("menuitem", { name: copyAnswer })).toHaveAttribute(
       "aria-disabled",
       "true",

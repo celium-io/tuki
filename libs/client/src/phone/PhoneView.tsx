@@ -16,7 +16,8 @@ import {
   Square,
   Activity,
 } from "lucide-react";
-import { AttentionList, waitingThreads } from "../app/AttentionList";
+import { attentionItems } from "../model/attention";
+import { AttentionList } from "../app/AttentionList";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { WorkspacePanel } from "../workspace";
 import { activity, activityTitle } from "../model/activity";
@@ -25,6 +26,7 @@ import { basename, threadMarkdown } from "../chat/history";
 import { useAppearance } from "../preferences/appearance";
 import { usePreferences, useProjectIcon, useProjectLabel } from "../preferences/store";
 import { useButtonTooltips } from "../app/useButtonTooltips";
+import { useThreadVisits } from "../app/useThreadVisits";
 import { pairingLink } from "./phoneLink";
 import mark from "../marks/tuki.svg";
 import { useHost } from "../host/host";
@@ -281,6 +283,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const [screen, setScreen] = useState<Screen>("chat");
+  const visits = useThreadVisits(screen === "chat", () => setScreen("chat"));
   const home = usePreferences((s) => s.labHome);
   if ((!profiler && screen === "timeline") || (!home && screen === "home")) setScreen("chat");
   const [search, setSearch] = useState("");
@@ -339,7 +342,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
   const action = (next: Screen) => () => setScreen(next);
   const inChat = screen === "chat";
-  const waiting = threads ? waitingThreads(threads) : [];
+  const waiting = threads ? attentionItems(threads).items : [];
   const visible =
     threads && !inbox
       ? Object.values(threads)
@@ -369,6 +372,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
   };
   return (
     <div className="center phone">
+      {visits.preview}
       <header className="topbar">
         {inChat ? (
           <button className="icon" aria-label="Threads" onClick={action("threads")}>
@@ -509,6 +513,7 @@ function PhoneWorkspace({ origin, forget, companion }: PhoneProps) {
       )}
       {screen === "menu" && (
         <div className="phone-list">
+          {visits.previous && <button onClick={visits.previous}>Previous thread</button>}
           <button
             disabled={!chat.entries.length}
             onClick={() =>

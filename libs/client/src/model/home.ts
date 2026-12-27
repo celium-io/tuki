@@ -1,6 +1,6 @@
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
 import { activityStatus, isListed } from "./activity.ts";
-import { threadUpdated, type Thread } from "./model.ts";
+import { hasWork, threadUpdated, type Thread } from "./model.ts";
 
 export const homeSections = {
   prompt: "New prompt",
@@ -32,7 +32,7 @@ const recentLimit = 8;
 /** Sorts the summaries this viewer already has. Waiting threads belong to the inbox instead. */
 export function homeThreads(threads: Record<string, Thread>) {
   const listed = Object.values(threads)
-    .filter((thread) => isListed(thread) && !thread.waiting)
+    .filter((thread) => isListed(thread) && !thread.waiting && hasWork(thread))
     .sort((a, b) => threadUpdated(b) - threadUpdated(a) || a.id.localeCompare(b.id));
   const isRunning = (thread: Thread) => activityStatus(thread) === "running";
   return {
