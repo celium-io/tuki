@@ -64,7 +64,14 @@ impl Thread {
 
 impl Data {
     // Only follow the parent that moved this row. A manual change clears that link.
-    fn descendants(&self, id: &str, archive: bool, undo: bool, local: bool) -> Vec<String> {
+    fn descendants(
+        &self,
+        id: &str,
+        archive: bool,
+        undo: bool,
+        local: bool,
+        jobs: &HashSet<String>,
+    ) -> Vec<String> {
         let Some(source) = self.threads.get(id) else {
             return vec![];
         };
@@ -86,7 +93,7 @@ impl Data {
                 continue;
             };
             if t.meta.fields["sideChat"] == true {
-                if t.schedule_active() || t.needs_attention(false) {
+                if t.schedule_active() || t.needs_attention(false) || jobs.contains(&t.meta.id) {
                     busy_sides.insert(parent);
                 }
             } else if t.meta.workspace == *root
@@ -119,6 +126,7 @@ impl Data {
                     }
                 } else if fields["archived"] == true
                     || !child.finished_child()
+                    || jobs.contains(&child.meta.id)
                     || delegating.contains(&child.meta.id)
                     || (!archive && !fields["organization"].is_null() && !linked)
                 {
@@ -138,6 +146,7 @@ impl Data {
         state: tuki_protocol::ThreadOrganization,
     ) -> Result<()> {
         use tuki_protocol::ThreadOrganization::*;
+        let jobs = self.jobs.thread_ids();
         let t = self.thread(id)?;
         if t.composer.is_some()
             || t.meta.fields["archived"] == true
@@ -148,7 +157,7 @@ impl Data {
         match state {
             Active => (),
             _ if t.needs_attention(false) => return Err("Answer the pending request first.".into()),
-            Settled if t.schedule_active() => {
+            Settled if t.schedule_active() || jobs.contains(id) => {
                 return Err("Wait for this thread to finish.".into());
             }
             Snoozed { until } if until <= now() || until > MAX_WAKE_TIME => {
@@ -157,7 +166,7 @@ impl Data {
             _ => (),
         }
         let active = state == Active;
-        let mut ids = self.descendants(id, false, active, false);
+        let mut ids = self.descendants(id, false, active, false, &jobs);
         ids.push(id.to_owned());
         let changes: Vec<_> = ids
             .iter()
@@ -240,9 +249,10 @@ impl Data {
     }
 
     fn family(&self, id: &str, change: &Change, local: bool) -> Result<HashSet<String>> {
+        let jobs = self.jobs.thread_ids();
         let mut ids = HashSet::from([id.to_owned()]);
         if let Change::Archive(archived) = change {
-            ids.extend(self.descendants(id, true, !archived, local));
+            ids.extend(self.descendants(id, true, !archived, local, &jobs));
         }
         for side in self
             .threads
@@ -260,6 +270,11 @@ impl Data {
             }
             ids.insert(side.id());
         }
+        if !ids.is_disjoint(&jobs) {
+            return Err(
+                "Finish or cancel queued and running jobs before archiving or deleting.".into(),
+            );
+        }
         if ids.iter().any(|key| self.threads[key].schedule_active()) {
             return Err(
                 "Stop this turn and any running side chats or background work before archiving or deleting.".into(),
@@ -271,7 +286,8 @@ impl Data {
     pub(in crate::runtime) fn needs_replacement(&self, id: &str, archive: bool) -> bool {
         let mut ids = HashSet::from([id.to_owned()]);
         if archive {
-            ids.extend(self.descendants(id, true, false, false));
+            // A job can finish before the archive commits. Allow for its child moving too.
+            ids.extend(self.descendants(id, true, false, false, &HashSet::new()));
         }
         !self.visible_threads().any(|t| !ids.contains(&t.meta.id))
     }

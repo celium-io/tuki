@@ -217,6 +217,107 @@ test("a performance action fences heavy jobs across projects without blocking th
   await assert.rejects(thread(fresh, empty).act({ type: "selectThread" }), /Unknown thread/i);
 });
 
+test("archiving a parent preserves children with running and queued project actions", async (t) => {
+  const { root } = project(t);
+  writeFileSync(
+    join(root, "hold.cjs"),
+    [
+      'const fs = require("node:fs");',
+      'fs.writeFileSync("started", "");',
+      'setInterval(() => { if (fs.existsSync("release")) process.exit(0) }, 30);',
+      "setTimeout(() => process.exit(1), 45000);",
+    ].join("\n"),
+  );
+  writeFileSync(join(root, "build.cjs"), "require('node:fs').appendFileSync('proof', 'built')");
+  writeFileSync(
+    join(root, "tuki.json"),
+    JSON.stringify({
+      actions: [
+        { ...action, resource: "performance", command: "node hold.cjs" },
+        {
+          ...action,
+          id: "build",
+          resource: "heavy",
+          command: "node build.cjs",
+        },
+      ],
+    }),
+  );
+  const { viewer, actions, scope } = await open(root);
+  const parent = thread(viewer, scope.threadId);
+  await parent.act({ type: "setDraft", draft: "Parent" });
+  const reviewed = await actions(trust((await actions(inspect)).revision));
+  const { revision } = await actions(trust(reviewed.revision, "build"));
+  const worker = await connect(scope.threadId);
+  async function start(id: string) {
+    const threadId = await worker.request({
+      type: "newThread",
+      root,
+      parentId: scope.threadId,
+      provider: "claude",
+      draft: id,
+    });
+    await thread(worker, threadId).act({ type: "submit", text: id });
+    await t.waitFor(
+      () => {
+        const child = worker.views.findLast((v) => v.threads?.[threadId])?.threads?.[threadId];
+        assert.ok(child?.hasLocalTurn && !child.busy);
+      },
+      { timeout: 15000 },
+    );
+    const operation = run(revision, id);
+    await worker.request({ type: "projectActions", root, threadId, operation });
+    return { threadId, terminal: operation.terminalId };
+  }
+  const benchmark = await start("test");
+  try {
+    await t.waitFor(() => assert.ok(existsSync(join(root, "started"))), {
+      timeout: 15000,
+    });
+    const build = await start("build");
+    await t.waitFor(() =>
+      assert.ok(
+        worker.terminals.some(
+          ({ terminal, event }) => terminal === build.terminal && "queued" in event && event.queued,
+        ),
+      ),
+    );
+    const before = (await connect()).views[0].threads;
+    const settle = (id: string) =>
+      thread(viewer, id).act({
+        type: "setOrganization",
+        revision: before[id]!.organizationRevision!,
+        state: { type: "settled" },
+      });
+    await assert.rejects(settle(build.threadId), /finish/);
+    const queued = thread(worker, build.threadId);
+    await assert.rejects(queued.act({ type: "setArchived", archived: true }), /jobs/);
+    await assert.rejects(queued.act({ type: "deleteThread" }), /jobs/);
+    await settle(scope.threadId);
+    const settled = (await connect()).views[0].threads;
+    assert.equal(settled[scope.threadId]?.organization?.type, "settled");
+    assert.equal(settled[build.threadId]?.organization, undefined);
+    assert.equal(settled[benchmark.threadId]?.organization, undefined);
+    await parent.act({ type: "setArchived", archived: true });
+    const { threads } = (await connect()).views[0];
+    assert.ok(threads[scope.threadId]?.archived);
+    assert.ok(!existsSync(join(root, "proof")));
+    writeFileSync(join(root, "release"), "");
+    assert.equal((await outcome(t, worker, build.terminal)).code, 0);
+    assert.equal(readFileSync(join(root, "proof"), "utf8"), "built");
+    for (const { threadId } of [benchmark, build]) {
+      assert.ok(threads[threadId] && !threads[threadId].archived);
+    }
+    await parent.act({ type: "setArchived", archived: false });
+    await parent.act({ type: "setArchived", archived: true });
+    const after = (await connect()).views[0].threads;
+    assert.ok(after[benchmark.threadId]?.archived && after[build.threadId]?.archived);
+  } finally {
+    writeFileSync(join(root, "release"), "");
+    assert.equal((await outcome(t, worker, benchmark.terminal)).code, 0);
+  }
+});
+
 test("only the selected project can review exact commands, observe output and authorize a new revision", async (t) => {
   const { root, git } = project(t);
   const file = join(root, "tuki.json");

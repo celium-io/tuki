@@ -78,6 +78,7 @@ pub async fn routes(
         store.run(AddProject { root: root.clone() }).await?;
     }
     let mut data = Data {
+        jobs: app.jobs.clone(),
         resource_revision: crate::runtime::uuid(),
         startup_thread: None,
         action_reviews: HashMap::new(),
