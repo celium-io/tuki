@@ -53,6 +53,21 @@ async function open(t: TestContext, codexFlag = "--v1", remotePort?: number) {
   return client;
 }
 
+async function stop(t: TestContext, id: string, viewer = primary) {
+  const before = requests().length;
+  await thread(viewer, id).act({ type: "stop" });
+  // Stop can return before the adapter writes to the log shared across restarts.
+  await t.waitFor(() => {
+    assert.equal(latestChat(viewer, id)?.status, "ready");
+    assert.deepEqual(
+      requests()
+        .slice(before)
+        .map((r) => r.method),
+      ["session/cancel"],
+    );
+  });
+}
+
 test("ACP v1 steering targets one live turn, preserves the queue, attachment and draft and survives reopening", async (t) => {
   const start = requests().length;
   const { act, actRaw, threadId: id } = await open(t);
@@ -117,9 +132,8 @@ test("ACP v1 steering targets one live turn, preserves the queue, attachment and
     /could not be confirmed/,
   );
   await t.waitFor(() => assert.equal(requests().at(-1)?.params.prompt[0].text, "hold"));
-  await act({ type: "stop" });
+  await stop(t, id);
   await held;
-  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
   assert.equal(turn(), undefined);
   await restartAfter(0, setup);
   const restored = (await connect(id)).views[0];
@@ -131,7 +145,7 @@ test("ACP v1 steering targets one live turn, preserves the queue, attachment and
 
 test("a paired viewer can steer only its selected live turn, and an old grant cannot steer a reloaded session", async (t) => {
   const port = await freePort();
-  const { act, threadId: id } = await open(t, "--v1", port);
+  const { threadId: id } = await open(t, "--v1", port);
   const url = "ws://127.0.0.1:" + port + "/client";
   const { pair } = await primary.request({ type: "phones", action: "pair" });
   const device = await exchange(url, pair);
@@ -147,8 +161,7 @@ test("a paired viewer can steer only its selected live turn, and an old grant ca
   await assert.rejects(thread(phone, "unselected").act(action), /unavailable on a paired phone/);
   await thread(phone, id).act(action);
   assert.equal(requests().length, calls + 1);
-  await act({ type: "stop" });
-  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
+  await stop(t, id);
   await restartAfter(0, setup);
   const viewer = await connect(id);
   const saved = thread(viewer, id);
@@ -165,7 +178,7 @@ test("a paired viewer can steer only its selected live turn, and an old grant ca
       .map((r) => r.method),
     ["_session/steering", "session/cancel", "session/prompt", "_session/steering"],
   );
-  await saved.act({ type: "stop" });
+  await stop(t, id, viewer);
 });
 
 for (const mode of ["--v1", "--v2-codex"]) {
@@ -226,7 +239,7 @@ test("a late response cannot acknowledge a direction on the next queued turn", a
       .map((r) => r.method),
     ["_session/steering", "session/prompt", "_session/steering"],
   );
-  await act({ type: "stop" });
+  await stop(t, threadId);
 });
 
 test("a malformed steering result never shows success or leaks the response", async (t) => {
@@ -241,7 +254,7 @@ test("a malformed steering result never shows success or leaks the response", as
   assert.equal(snapshot.chat.status, "working");
   assert.equal(snapshot.chat.steeringTurn, undefined);
   assert.doesNotMatch(JSON.stringify(snapshot), /private adapter data|malformed/);
-  await act({ type: "stop" });
+  await stop(t, threadId);
 });
 
 test("Codex v2 only steers an active turn and keeps idle refusals out of the transcript", async (t) => {
@@ -289,9 +302,8 @@ test("Codex v2 only steers an active turn and keeps idle refusals out of the tra
     /could not be confirmed/,
   );
   await t.waitFor(() => assert.equal(requests().at(-1)?.params.prompt[0].text, "hold"));
-  await act({ type: "stop" });
+  await stop(t, id);
   await held;
-  await t.waitFor(() => assert.equal(latestChat(primary, id)?.status, "ready"));
   assert.equal(turn(), undefined);
   assert.equal(
     requests()
@@ -330,7 +342,6 @@ for (const mode of [
       /no longer available/,
     );
     assert.equal(requests().at(-1)?.method, "session/prompt");
-    await act({ type: "stop" });
-    await t.waitFor(() => assert.equal(latestChat(primary, threadId)?.status, "ready"));
+    await stop(t, threadId);
   });
 }
