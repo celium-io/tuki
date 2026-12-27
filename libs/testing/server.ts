@@ -21,6 +21,7 @@ import {
 } from "./viewer.ts";
 interface StartOptions {
   dataDir?: string;
+  workspace?: string;
   codexFlag?: string;
   codexScript?: string;
   noAdapters?: boolean;
@@ -56,6 +57,7 @@ export function useServer() {
 
 async function start({
   dataDir = profile.path,
+  workspace = profile.path,
   codexFlag = "--login-form",
   codexScript = "capabilities.ts",
   noAdapters = false,
@@ -94,7 +96,7 @@ async function start({
           ? undefined
           : JSON.stringify([process.execPath, join(serverTests, codexScript), codexFlag]),
         TUKI_WORKFLOW_KEYS_FILE: join(profile.path, "workflow-keys.json"),
-        TUKI_WORKSPACE: scratch ? undefined : profile.path,
+        TUKI_WORKSPACE: scratch ? undefined : workspace,
         TUKI_MANAGED_HOME: undefined,
         TUKI_DATA_DIR: dataDir,
         TUKI_TOKEN: token,

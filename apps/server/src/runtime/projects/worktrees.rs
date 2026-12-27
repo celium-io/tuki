@@ -768,6 +768,12 @@ fn check_delete_access(root: PathBuf) -> std::io::Result<()> {
 }
 
 impl Hub {
+    fn startup_blocker(&self, root: &str) -> Option<&'static str> {
+        (self.app.workspace == Path::new(root)).then_some(
+            "Tuki started in this checkout. Restart Tuki in another folder to remove it.",
+        )
+    }
+
     // Existing profiles may have registered a symlink, a junction or a path
     // containing "..". Resolve projects without holding the workspace mutex.
     pub(in crate::runtime) async fn resolved_projects(
@@ -873,6 +879,7 @@ impl Hub {
                     .check_checkout_setup(path, &resolved)
                     .err()
                     .map(|e| e.to_string())
+                    .or_else(|| self.startup_blocker(path).map(String::from))
                     .or_else(|| d.checkout_dependency(path, &resolved).map(String::from));
                 row.in_use = dependency.is_some();
                 if row.managed {
@@ -1165,9 +1172,11 @@ impl Hub {
             if d.projects != projects
                 || !resolved.contains_key(&target.path)
                 || !d.managed_worktrees.contains(&target.path)
-                || self.app.workspace == Path::new(&target.path)
             {
                 return Err(CHANGED.into());
+            }
+            if let Some(reason) = self.startup_blocker(&target.path) {
+                return Err(reason.into());
             }
             d.check_checkout_setup(&target.path, &resolved)?;
             if d.removing_worktree.is_some()

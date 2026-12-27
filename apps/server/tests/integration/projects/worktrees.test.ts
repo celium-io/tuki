@@ -81,6 +81,35 @@ test("checkout removal explains the live blocker before any removal request", as
   assert.equal(readFileSync(join(path, "note.txt"), "utf8"), "Keep this note");
 });
 
+test("a checkout used at startup explains why removal must wait for restart", async (t) => {
+  const { root } = repository(t);
+  const source = await open(root);
+  const list = { type: "worktrees", ...source } as const;
+  const branch = "feature/startup";
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base: baseFor(await request(list)),
+    branch,
+    mode: "child",
+  });
+  const workspace = savedThread((await connect(id)).views[0], id).workspace;
+  await restartAfter(0, { workspace });
+  await act(source.threadId, { type: "selectThread" });
+  await act(id, { type: "deleteThread" });
+  const row = checkoutFor(await request(list), branch);
+  assert.match(row.removalBlocker ?? "", /restart Tuki/i);
+  const remove = { type: "removeWorktree", ...source, target: row } as const;
+  await assert.rejects(request(remove), /restart Tuki/i);
+  assert.equal(readFileSync(join(workspace, "tracked"), "utf8"), "base");
+  await restartAfter(0);
+  const other = await connect(source.threadId);
+  const ready = checkoutFor(await other.request(list), branch);
+  assert.ok(!ready.inUse && !ready.removalBlocker);
+  await other.request({ ...remove, target: ready });
+  assert.ok(!existsSync(workspace));
+});
+
 test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
   const { root } = repository(t);
   const source = await open(root);

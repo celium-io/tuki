@@ -37,6 +37,8 @@ From another checkout, select the trash icon. Choose **Review cleanup hooks** if
 
 Git can refuse even a clean checkout that contains submodule metadata. Keep the checkout and inspect its submodules before trying again.
 
+If Tuki started in the checkout, restart Tuki in a different folder before removing it. Switching threads leaves the startup folder in use.
+
 On Windows, close any programs using the checkout before removing it. If Tuki reports a file in use, close it and try again. The checkout stays in place.
 
 If Git stops partway through removal, choose **Refresh worktrees**. Tuki drops the project folder when Git confirms the checkout is gone. Check the original folder for leftover files before cleaning up any stale Git records. Tuki leaves those files and records for you to review.
