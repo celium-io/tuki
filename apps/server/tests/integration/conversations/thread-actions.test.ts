@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempDisposableSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ThreadAction, WorkspaceCommand } from "@tuki/protocol";
 import {
   useServer,
@@ -12,6 +15,57 @@ import {
 } from "@tuki/testing/workspace-rpc";
 
 useServer();
+
+test("a ready subthread with a background job stays active when its parent moves", async (t) => {
+  const data = mkdtempDisposableSync(join(tmpdir(), "tuki-running-child-"));
+  t.after(async () => {
+    await restartAfter(0);
+    data.remove();
+  });
+  const log = join(data.path, "trace");
+  await restartAfter(0, { dataDir: data.path, codexScript: "own-suggestions.ts", codexFlag: log });
+  const { root } = await primary.request({ type: "projects" });
+  const parent = primary.views[0].selected;
+  await thread(primary, parent).act({ type: "setDraft", draft: "Parent" });
+  const owner = await connect(parent);
+  const child = await primary.request({
+    type: "newThread",
+    provider: "codex",
+    root,
+    parentId: parent,
+    draft: "Start",
+  });
+  const { act } = thread(primary, child);
+  async function reply(text: string, background: number) {
+    await act({ type: "submit", text });
+    await t.waitFor(
+      () => {
+        const chat = latestChat(primary, child);
+        assert.equal(chat?.status, "ready");
+        assert.equal(chat.workState?.background.length ?? 0, background);
+      },
+      { timeout: 15000 },
+    );
+  }
+  writeFileSync(log + ".background", "");
+  await reply("Start", 1);
+  await thread(owner, parent).act({
+    type: "setOrganization",
+    revision: owner.views[0].threads[parent]!.organizationRevision!,
+    state: { type: "settled" },
+  });
+  assert.equal((await connect(child)).views[0].threads[child]?.organization, undefined);
+  await thread(owner, parent).act({ type: "setArchived", archived: true });
+  const view = (await connect(child)).views[0];
+  assert.ok(view.threads[parent]?.archived);
+  assert.ok(view.threads[child] && !view.threads[child].archived);
+  await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
+  await assert.rejects(act({ type: "deleteThread" }), /background work/);
+  rmSync(log + ".background");
+  await reply("Finish", 0);
+  await act({ type: "setArchived", archived: true });
+  assert.ok((await connect()).views[0].threads[child]?.archived);
+});
 
 test("finished descendants follow only their parent's own organization changes", async (t) => {
   const viewer = await connect();
