@@ -163,6 +163,7 @@ pub async fn routes(
         )
         .await?
     } else {
+        data.load_removed_projects();
         Vec::new()
     };
     let changed = app.jobs.changed.clone();
