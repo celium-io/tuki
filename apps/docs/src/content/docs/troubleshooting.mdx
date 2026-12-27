@@ -18,6 +18,8 @@ If the folder you picked is unavailable, reopen **Tuki** and choose an existing 
 
 For a [Windows source build](/quickstart#run-from-source) with a missing linker or SDK, install **Desktop development with C++** and open a fresh PowerShell window.
 
+If a Windows source build stops with **running scripts is disabled on this system**, run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` in that PowerShell window and try again. The setting ends when you close the window.
+
 For a [Linux source build](/quickstart#run-from-source), match the message in the terminal.
 
 - **The SUID sandbox helper binary was found, but is not configured correctly** — Ubuntu 24.04 and later limit the sandbox that Electron uses. Run these commands from the Tuki folder, then start Tuki again. Repeat them if an update replaces Electron. Never start Tuki with `--no-sandbox`.

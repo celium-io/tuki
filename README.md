@@ -31,7 +31,7 @@ Tuki opens your first chat in **No Project**. [Choose an agent](https://docs.tuk
 
 ## Build from source
 
-Install [Git](https://git-scm.com/downloads), [moon](https://moonrepo.dev/docs/install), [rustup](https://rustup.rs/) and the build tools for your system.
+Install [Git](https://git-scm.com/downloads), the build tools for your system, [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/install), in that order.
 
 | System | Build tools |
 | --- | --- |
@@ -39,11 +39,14 @@ Install [Git](https://git-scm.com/downloads), [moon](https://moonrepo.dev/docs/i
 | macOS | Xcode Command Line Tools (`xcode-select --install`) |
 | Linux | Your distribution’s C/C++ toolchain, such as `build-essential` on Ubuntu or Debian |
 
-Open a new terminal in the repository root so it can find the tools you installed. Install the pinned Node.js, pnpm, Rust and project dependencies. Use the commands for your shell. If rustup asks for a toolchain name, update rustup and try again.
+Open a new terminal so it can find the tools you installed. If you already have a checkout, open its folder and skip `git clone` and the line after it. Install the pinned Node.js, pnpm, Rust and project dependencies. If rustup asks for a toolchain name, update rustup and try again. If the install stops with `fetch failed`, run the last command again. On Windows, the first line allows local scripts in this terminal only. Run it again in each new terminal before you start Tuki.
 
 **Windows · PowerShell**
 
 ```powershell
+Set-ExecutionPolicy -Scope Process RemoteSigned -Force
+git clone https://github.com/yuvalb/tuki.git
+Set-Location tuki
 moon setup
 rustup toolchain install
 $env:Path = (Split-Path (moon bin node)) + ";" + $env:Path
@@ -53,6 +56,8 @@ $env:Path = (Split-Path (moon bin node)) + ";" + $env:Path
 **macOS and Linux · Unix shell**
 
 ```sh
+git clone https://github.com/yuvalb/tuki.git
+cd tuki
 moon setup
 rustup toolchain install
 export PATH="$(dirname "$(moon bin node)"):$PATH"
@@ -65,11 +70,7 @@ Start the desktop app in the same terminal. The first build can take several min
 moon run desktop:start
 ```
 
-For the web app, run this command and open the private link it prints. It starts the server if needed. If the command keeps running, leave that terminal open.
-
-```sh
-moon run web:start
-```
+For the web app, run `moon run web:start` and open the private link it prints. It starts the server if needed. If the command keeps running, leave that terminal open.
 
 > [!WARNING]
 > The link grants access to your files, terminal and agents. Keep it private. Never forward this port.

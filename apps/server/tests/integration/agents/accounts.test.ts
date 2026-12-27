@@ -70,7 +70,8 @@ async function start(t: TestContext, provider: string) {
         assert.equal(latestChat(viewer, threadId)?.status, "ready");
         return reply.text.slice(prefix.length);
       },
-      { timeout: 15000 },
+      // A loaded CI runner once needed more than 15 seconds.
+      { timeout: 60000 },
     );
   }
   return { threadId, act, ask, viewer };

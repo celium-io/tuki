@@ -12,7 +12,7 @@ With the [CLI](/guides/headless), run `tuki` on the host to open a local browser
 
 To use Tuki in a browser, follow the [setup steps for Windows, macOS and Linux](/quickstart#run-from-source).
 
-Start web first to keep agents working after you quit desktop.
+Start web first to keep agents working after you quit desktop. On Windows, run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` in each new terminal before `moon run`.
 
 1. With Tuki closed, run `moon run web:start` in the Tuki folder.
 2. Open the **Private Tuki link**. Keep the terminal open and the link private.

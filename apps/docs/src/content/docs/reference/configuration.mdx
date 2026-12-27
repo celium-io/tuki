@@ -12,6 +12,7 @@ To start with a separate history, set `TUKI_DATA_DIR` to an absolute path before
 **Windows (PowerShell)**
 
 ```powershell
+Set-ExecutionPolicy -Scope Process RemoteSigned -Force
 $env:TUKI_DATA_DIR = Join-Path $env:LOCALAPPDATA "Tuki-Work"
 moon run web:start
 ```

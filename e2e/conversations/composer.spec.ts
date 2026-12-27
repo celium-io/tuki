@@ -80,6 +80,7 @@ test("No Project groups separate scratch folders in Usage", async ({ workspace, 
   await expect(desktop.getByText("Received: Project neighbor")).toBeVisible();
   for (const title of ["First note", "Another note"]) {
     await button(desktop, "New thread in No Project").click();
+    await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
     await input(desktop).fill(title);
     await input(desktop).press("Enter");
     await expect(desktop.getByText("Received: " + title)).toBeVisible();

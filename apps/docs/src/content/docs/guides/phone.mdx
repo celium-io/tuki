@@ -43,6 +43,7 @@ $env:TUKI_REMOTE_ORIGIN = Read-Host "Private HTTPS address"
 In that same window, run `& (Read-Host "Full path to Tuki.exe")` and enter the installed app’s path without quotes. If you [run from source](/quickstart#run-from-source), use these commands in the Tuki folder instead.
 
 ```powershell
+Set-ExecutionPolicy -Scope Process RemoteSigned -Force
 moon run web:build
 moon run desktop:start
 ```
