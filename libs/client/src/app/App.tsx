@@ -501,7 +501,7 @@ function Workspace({
                     <div className="prefs-body">
                       <Suspense fallback={<p>Opening {view.title}…</p>}>
                         {view.id === "workflows" ? (
-                          <Workflows onClose={showChat} />
+                          <Workflows onClose={showChat} focus={navigation.gate} />
                         ) : (
                           <Schedules onClose={showChat} />
                         )}
