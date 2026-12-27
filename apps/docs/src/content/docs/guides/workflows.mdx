@@ -17,7 +17,7 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
 ]} />
 
 1. Choose **Workflows** under **New thread** in the left sidebar, then **New workflow** in the main area. Select a folder in a [named project](/guides/projects) under **Project** and give the workflow a name.
-2. In **review**, read both prompts. The starter uses Claude Code and Codex. [Connect both agents](/agents/setup) or choose an enabled agent for each review and the **summary** step.
+2. In **review**, read both prompts. The starter prefers your project’s default agent and adds a second enabled agent when available. With one enabled agent, both reviews run in separate conversations with that agent. If the editor opens with no steps, [connect an agent](/agents/setup) and start a new workflow to get the review template.
 3. Check **I reviewed the steps and destination project** and choose **Save template**. Automatic triggers start paused.
 4. Choose **Run now**. Open the numbered conversations to read each reply or handle an agent's permission request.
 5. Select the workflow in **Inbox** or **Home → Needs attention** to open the approval question. At **Needs approval**, choose **Approve** to send both reviews for a summary or **Reject** to stop.
@@ -25,6 +25,8 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
 The count beside **Workflows** shows pending workflow approvals. Answering one clears it in every connected desktop and web window. Paired devices can still answer individual agent requests, but workflow decisions stay on the host.
 
 <GuideShot src="/images/workflow.png" width={1110} height={930} alt="A saved workflow waiting at Needs approval with Approve and Reject buttons." caption="In this saved example the approval step is called publish. Check the question before approving the next step." />
+
+Expand the workflow in the project sidebar to see each run by time, with numbered agent conversations under each step. If a run ends before any agent starts, its outcome appears under the time. **Needs approval** stays visible in Projects even if you collapse the group, settle every review thread or reach an approval before the first agent starts. Choose **Review approval** to focus that run’s question. If you’re editing a template, your draft stays open.
 
 Agents can spend credits and change files in the same folder. Review shared templates before running them. Keep secrets out of prompts. Workspace tools and browser control start off.
 
@@ -38,7 +40,7 @@ Open a step to edit it. Use the arrows to change the order. Each step waits for 
 
 Open **summary** in the starter. Under **Include replies from**, select `review` if it isn't already checked. The agent receives the successful replies from that step in order. If none are available, the summary fails before the agent starts.
 
-The starter uses Claude Code for the summary. This example uses Codex and a shorter prompt.
+The starter uses the first reviewer for the summary. This example uses Codex and a shorter prompt.
 
 <GuideShot src="/images/workflow-editor.png" width={1102} height={1078} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
 
@@ -102,7 +104,7 @@ Use up to 64 templates per profile, 16 steps and 32 KB per template, eight agent
 ## Run a project action
 
 1. Open [Project actions](/guides/project-actions) in the destination project. Create the example `check` action, review the command and choose **Trust command**. The same ID can run a different command in another project. Automatic runs use your operating system account too.
-2. Open **Workflows → New workflow**. To run just the command, remove **summary** first, then **decision** and **review**.
+2. Open **Workflows → New workflow** and give it a name. With no agents enabled, the editor starts empty. You can still add project actions and approvals or paste a JSON template. If the review template appears, remove **summary** first, then **decision** and **review** to run just the command.
 3. Choose **Add project action**. Set **Step ID** to `verify` and **Action ID** to `check`. Review the project and steps, then choose **Save template → Run now**.
 
 A running workflow can be waiting for capacity. Check [Jobs on this host](/guides/project-actions#manage-builds-and-tests) before starting another run. Cancelling the workflow also removes its waiting action.
