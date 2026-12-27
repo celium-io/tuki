@@ -55,6 +55,7 @@ test("unused threads never displace messages and drafts from the recent limit", 
     ...Array.from({ length: 10 }, (_, at) =>
       thread("empty " + at, { noHistory: true, updated: 100 + at }),
     ),
+    thread("fork", { noHistory: true, forkOrigin: { threadId: "message", checkpoint: true } }),
     thread("text", { noHistory: true, draft: "notes" }),
     thread("file", { noHistory: true, hasAttachments: true }),
     thread("message", { title: "New thread" }),
@@ -62,7 +63,7 @@ test("unused threads never displace messages and drafts from the recent limit", 
     thread("blank", { noHistory: true, draft: "   " }),
   ];
   const lists = homeThreads(Object.fromEntries(threads.map((item) => [item.id, item])));
-  assert.deepEqual(ids(lists.recent), ["file", "message", "text"]);
+  assert.deepEqual(ids(lists.recent), ["file", "fork", "message", "text"]);
   assert.deepEqual(ids(lists.running), ["running"]);
 });
 

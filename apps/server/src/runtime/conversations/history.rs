@@ -37,17 +37,21 @@ impl Thread {
             || self.meta.fields["resumeId"].is_string()
     }
 
+    fn has_pending_work(&self) -> bool {
+        !self.meta.draft.is_empty()
+            || !self.meta.draft_files.is_empty()
+            || !self.outbox.images.is_empty()
+            || self.outbox.pending.is_some()
+            || !self.outbox.queue.is_empty()
+            || !self.meta.fields["quotaPause"].is_null()
+            || self.meta.work.iter().any(|i| i.unfinished())
+            || self.has_active_task()
+    }
+
     fn finished_child(&self) -> bool {
         self.composer.is_none()
             && self.meta.fields["hasLocalTurn"] == true
-            && self.meta.draft.is_empty()
-            && self.meta.draft_files.is_empty()
-            && self.outbox.images.is_empty()
-            && self.outbox.pending.is_none()
-            && self.outbox.queue.is_empty()
-            && self.meta.fields["quotaPause"].is_null()
-            && !self.meta.work.iter().any(|i| i.unfinished())
-            && !self.has_active_task()
+            && !self.has_pending_work()
             && !self.active_or_waiting()
     }
 
@@ -99,7 +103,10 @@ impl Data {
                 continue;
             };
             if t.meta.fields["sideChat"] == true {
-                if t.active_or_waiting() || jobs.contains(&t.meta.id) {
+                if t.active_or_waiting()
+                    || jobs.contains(&t.meta.id)
+                    || (!undo && t.has_pending_work())
+                {
                     busy_sides.insert(parent);
                 }
             } else if t.meta.workspace == *root
@@ -389,6 +396,9 @@ impl Data {
                             fields.remove("organizedWith");
                             fields.remove("archivedWith");
                         }
+                        if let Some(origin) = other.meta.fields["forkOrigin"].as_object_mut() {
+                            origin.remove("excerpt");
+                        }
                     }
                 }
             }
@@ -470,12 +480,45 @@ impl Data {
         {
             return Err("Cannot fork this session".into());
         }
+        // Keep the original identity even when deleting a parent reparents its
+        // children. Never put entries, attachments or live grants in the fork.
+        let boundary = cursor
+            .as_deref()
+            .and_then(|key| t.checkpoint(key))
+            .map(|(point, position)| (position, point["before"] == true));
+        let excerpt = t.entries[t.session_start()..]
+            .iter()
+            .rev()
+            .filter(|entry| {
+                boundary.is_none_or(|(pos, before)| {
+                    entry.position < pos || (!before && entry.position == pos)
+                })
+            })
+            .filter(|entry| matches!(entry.fields["type"].as_str(), Some("user" | "agent")))
+            .find_map(|entry| {
+                entry.fields["text"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .map(|text| {
+                let mut chars = text.chars();
+                let mut label: String = chars.by_ref().take(120).collect();
+                if chars.next().is_some() {
+                    if let Some(end) = label.rfind(char::is_whitespace) {
+                        label.truncate(end);
+                    }
+                    label.push('…');
+                }
+                label
+            });
         let root = t.meta.workspace.clone();
         let provider = t.meta.provider.clone();
         let extra = json!({
             "setup": t.meta.fields["setup"],
             "title": format!("Fork of {}", string(&t.meta.fields["title"])?),
             "parentId": id,
+            "forkOrigin": {"threadId":id, "checkpoint":cursor.is_some(), "excerpt":excerpt},
             "pendingSession": {
                 "type": if cursor.is_some() { "forkAt" } else { "fork" },
                 "sessionId": t.meta.fields["sessionId"],
