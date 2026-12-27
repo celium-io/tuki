@@ -1,11 +1,12 @@
 //! The profile stores definitions only. Reviews are scoped to this server and checkout.
 use crate::runtime::{
-    Arc, Data, Hub, PathBuf, Result, Value, Viewer, json, terminal, uuid, workflows, workspace,
-    worktrees,
+    Arc, Data, Hub, PathBuf, Result, Value, Viewer,
+    jobs::{self, Ticket},
+    json, terminal, uuid, workflows, workspace, worktrees,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tokio::{fs, io::AsyncReadExt};
 use tuki_protocol::{
     ProjectAction, ProjectActionCommand, ProjectActions, WorktreeHook, WorktreeTarget,
@@ -23,7 +24,7 @@ struct File {
 pub(in crate::runtime) struct Review {
     digest: [u8; 32],
     revision: String,
-    trusted: HashSet<String>,
+    trusted: HashMap<String, String>,
 }
 
 pub(in crate::runtime) fn valid_id(id: &str) -> bool {
@@ -207,7 +208,7 @@ impl Data {
             .or_insert_with(|| Review {
                 digest,
                 revision: uuid(),
-                trusted: HashSet::new(),
+                trusted: HashMap::new(),
             });
         if review.digest != digest {
             review.digest = digest;
@@ -219,7 +220,7 @@ impl Data {
             conflict: conflict(&shared, &local),
             shared,
             local,
-            trusted: review.trusted.iter().cloned().collect(),
+            trusted: review.trusted.keys().cloned().collect(),
         })
     }
 }
@@ -230,8 +231,14 @@ pub(in crate::runtime) struct Owner<'a> {
     pub checkout: Option<&'a WorktreeTarget>,
 }
 
-pub(in crate::runtime) enum Caller<'a> {
-    Viewer(Owner<'a>, &'a str),
+enum Launch {
+    Started(terminal::Run, Option<String>),
+    Waiting(Ticket, String),
+}
+
+#[derive(Clone, Copy)]
+enum Caller<'a> {
+    Viewer(Owner<'a>, Option<&'a str>, &'a str),
     Workflow(&'a workflows::ActionRun),
 }
 
@@ -304,17 +311,91 @@ impl Hub {
         &self,
         root: &str,
         id: &str,
-        caller: Caller<'_>,
+        job: &workflows::ActionRun,
     ) -> Result<(terminal::Run, Option<String>)> {
+        let caller = Caller::Workflow(job);
+        let launch = self.prepare_action(root, id, caller, None).await?;
+        match launch {
+            Launch::Started(run, preview) => Ok((run, preview)),
+            Launch::Waiting(mut ticket, grant) => {
+                // Only interrupt the slot wait. Polling a second data.lock() while
+                // validation is already in the mutex queue could block both forever.
+                let mut changed = self.changed.subscribe();
+                let mut shutdown = self.app.shutdown.clone();
+                loop {
+                    if !job.current(&*self.data.lock().await, root, id) || *shutdown.borrow() {
+                        return Err("Workflow is no longer active.".into());
+                    }
+                    tokio::select! {
+                        _ = shutdown.changed() => return Err("Server shutting down.".into()),
+                        _ = changed.changed() => {},
+                        ready = ticket.wait() => {ready?; break;}
+                    }
+                }
+                self.start_action(root, id, caller, ticket, grant).await
+            }
+        }
+    }
+
+    pub(in crate::runtime) async fn resume_action(
+        &self,
+        terminal_id: &str,
+        pending: terminal::PendingAction,
+    ) -> Result<(terminal::Run, Option<String>)> {
+        let source = worktrees::Source {
+            selected: &pending.thread,
+            id: &pending.thread,
+            root: &pending.project,
+            tracked_id: pending.tracked.as_deref(),
+        };
+        let owner = Owner {
+            source,
+            checkout: pending.checkout.as_ref(),
+        };
+        let root = owner.checkout.map_or(source.root, |t| t.path.as_str());
+        self.start_action(
+            root,
+            &pending.action,
+            Caller::Viewer(owner, None, terminal_id),
+            pending.ticket,
+            pending.grant,
+        )
+        .await
+    }
+
+    async fn start_action(
+        &self,
+        root: &str,
+        id: &str,
+        caller: Caller<'_>,
+        ticket: Ticket,
+        grant: String,
+    ) -> Result<(terminal::Run, Option<String>)> {
+        match self
+            .prepare_action(root, id, caller, Some((ticket, grant)))
+            .await?
+        {
+            Launch::Started(run, preview) => Ok((run, preview)),
+            Launch::Waiting(..) => unreachable!(),
+        }
+    }
+
+    async fn prepare_action(
+        &self,
+        root: &str,
+        id: &str,
+        caller: Caller<'_>,
+        admitted: Option<(Ticket, String)>,
+    ) -> Result<Launch> {
         let files = self.action_files(root).await?;
         let viewer = match caller {
-            Caller::Viewer(owner, revision) => Some((owner, revision)),
+            Caller::Viewer(owner, revision, terminal) => Some((owner, revision, terminal)),
             Caller::Workflow(job) => {
                 job.check_origin().await?;
                 None
             }
         };
-        let owner = viewer.map(|(owner, _)| owner);
+        let owner = viewer.map(|(owner, _, _)| owner);
         if let Some(owner) = owner
             && let Some(target) = owner.checkout
         {
@@ -334,7 +415,11 @@ impl Hub {
             return Err("Workflow is no longer active.".into());
         }
         let actions = d.catalog(root, files.shared, files.digest)?;
-        if viewer.is_some_and(|(_, revision)| actions.revision != revision) {
+        if *self.app.shutdown.borrow()
+            || viewer
+                .and_then(|(_, revision, _)| revision)
+                .is_some_and(|revision| actions.revision != revision)
+        {
             return Err(CHANGED.into());
         }
         if let Some(conflict) = actions.conflict {
@@ -346,8 +431,14 @@ impl Hub {
             .chain(&actions.local)
             .find(|a| a.id == id)
             .ok_or(CHANGED)?;
-        if !actions.trusted.iter().any(|key| key == id) {
-            return Err("Review and trust this action before running it.".into());
+        let grant = d
+            .action_reviews
+            .get(root)
+            .and_then(|review| review.trusted.get(id))
+            .cloned()
+            .ok_or("Review and trust this action before running it.")?;
+        if admitted.as_ref().is_some_and(|(_, token)| *token != grant) {
+            return Err(CHANGED.into());
         }
         if owner.is_some_and(|o| o.checkout.is_some()) && action.hook != Some(WorktreeHook::Cleanup)
         {
@@ -358,11 +449,35 @@ impl Hub {
         if owner.is_some_and(|o| o.checkout.is_some()) && d.action_in_use(&directory) {
             return Err("Worktree in use. Wait for the running action to finish.".into());
         }
+        if admitted.is_none() {
+            let resource = action.resource.unwrap_or_else(|| {
+                let mut words = action.command.split_whitespace();
+                jobs::classify(words.next().unwrap_or_default(), words)
+            });
+            if resource != tuki_protocol::JobResource::Light {
+                let thread = owner.map(|o| o.source.id.to_owned());
+                let ticket = self.app.jobs.enqueue(
+                    resource,
+                    action.label.clone(),
+                    thread,
+                    match caller {
+                        Caller::Viewer(..) => None,
+                        Caller::Workflow(job) => Some(job.flow.clone()),
+                    },
+                    viewer.map(|(_, _, terminal)| terminal),
+                )?;
+                return Ok(Launch::Waiting(ticket, grant));
+            }
+        }
         d.active_actions
             .push((root.to_owned(), Arc::downgrade(&directory)));
         drop(d);
-        Ok((
-            terminal::action(directory, &action.command)?,
+        Ok(Launch::Started(
+            terminal::action(
+                directory,
+                &action.command,
+                admitted.map(|(ticket, _)| ticket),
+            )?,
             action.preview.clone(),
         ))
     }
@@ -388,11 +503,36 @@ impl Hub {
         } = op
         {
             viewer.check_terminal(&terminal_id)?;
-            let (mut run, preview) = self
-                .run_project_action(root, &id, Caller::Viewer(owner, &revision))
+            let launch = self
+                .prepare_action(
+                    root,
+                    &id,
+                    Caller::Viewer(owner, Some(&revision), &terminal_id),
+                    None,
+                )
                 .await?;
-            run.terminal.thread = Some(viewer.selected.clone());
-            viewer.attach_terminal(terminal_id, run, preview);
+            match launch {
+                Launch::Started(mut run, preview) => {
+                    run.terminal.thread = Some(viewer.selected.clone());
+                    viewer.attach_terminal(terminal_id, run, preview);
+                }
+                Launch::Waiting(ticket, grant) => {
+                    viewer.pending_actions.insert(
+                        terminal_id,
+                        terminal::PendingAction {
+                            announced: false,
+                            ticket,
+                            grant,
+                            action: id,
+                            size: None,
+                            thread: owner.source.id.to_owned(),
+                            project: owner.source.root.to_owned(),
+                            tracked: owner.source.tracked_id.map(str::to_owned),
+                            checkout: owner.checkout.cloned(),
+                        },
+                    );
+                }
+            }
             return Ok(Value::Null);
         }
         let files = self.action_files(root).await?;
@@ -440,7 +580,7 @@ impl Hub {
                 }
                 let review = d.action_reviews.get_mut(root).ok_or(CHANGED)?;
                 if trusted {
-                    review.trusted.insert(id);
+                    review.trusted.entry(id).or_insert_with(uuid);
                 } else {
                     review.trusted.remove(&id);
                 }

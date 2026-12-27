@@ -133,6 +133,7 @@ impl Data {
             .filter(|_| self.resource_revision == revision)
             .ok_or("Project changed. Open the menu again.")?;
         let roots = self.project_roots(project);
+        let jobs = self.jobs.thread_ids();
         if self.removing_worktree.is_some()
             || roots.iter().any(|root| self.action_in_use(Path::new(root)))
             || self
@@ -141,7 +142,8 @@ impl Data {
                 .any(|w| roots.contains(&w.root) && workflows::active(w))
             || self.threads.values().any(|t| {
                 roots.contains(&t.meta.workspace)
-                    && (t.schedule_active()
+                    && (jobs.contains(&t.meta.id)
+                        || t.schedule_active()
                         || t.needs_attention(false)
                         || t.has_active_task()
                         || self.remote_task_count(&t.meta.id) > 0
@@ -151,7 +153,7 @@ impl Data {
                         || t.meta.fields["scheduleStatus"] == "running")
             })
         {
-            return Err("Finish or stop active work, answer requests and clear queued messages before removing this project.".into());
+            return Err("Finish or stop running and queued work, answer requests and clear queued messages before removing this project.".into());
         }
         Ok((folder.root.clone(), roots))
     }

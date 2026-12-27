@@ -12,6 +12,7 @@ import type {
 import type { TerminalEvent } from "../platform/workspace";
 import { useChats } from "../chat/state";
 import { usePreferences } from "../preferences/store";
+import { ManagedJobs } from "./ManagedJobs";
 import "./worktrees.css";
 import "./project-actions.css";
 import { useHost } from "../host/host";
@@ -153,6 +154,7 @@ export function ProjectActions({
             </Dialog.Close>
           </div>
           <Dialog.Description>{checkout?.path ?? root}</Dialog.Description>
+          <ManagedJobs />
           {error && (
             <div className="error-strip" role="alert">
               {error}
@@ -190,6 +192,7 @@ export function ProjectActions({
                         <strong dir="auto">{action.label}</strong>
                         <span>
                           {local ? "Local" : "tuki.json"}
+                          {action.resource && " · " + action.resource}
                           {action.hook && " · " + action.hook}
                         </span>
                         <small>ID · {action.id}</small>
@@ -256,6 +259,9 @@ export function ProjectActions({
                           id: value("id"),
                           label: value("label"),
                           command: value("command"),
+                          ...(value("resource") && {
+                            resource: value("resource") as ProjectAction["resource"],
+                          }),
                           preview: value("preview") || null,
                           hook: (value("hook") || null) as WorktreeHook | null,
                         },
@@ -292,6 +298,15 @@ export function ProjectActions({
                           defaultValue={edit.command}
                           placeholder="moon run root:verify --force"
                         />
+                      </label>
+                      <label>
+                        Resource use
+                        <select name="resource" defaultValue={edit.resource ?? ""}>
+                          <option value="">Automatic</option>
+                          <option value="light">Light · start immediately</option>
+                          <option value="heavy">Heavy · build or test</option>
+                          <option value="performance">Performance · run alone</option>
+                        </select>
                       </label>
                       <label>
                         Worktree hook

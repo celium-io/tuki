@@ -9,6 +9,91 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 test.use({ ignoreHTTPSErrors: true, trace: "retain-on-failure" });
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 
+test("a disconnected phone cannot answer a pending approval", async ({ workspace, page }) => {
+  let offline = false;
+  let drop = () => {};
+  await page.routeWebSocket("**/client", (socket) => {
+    if (offline) return void socket.close();
+    socket.connectToServer();
+    drop = () => void socket.close();
+  });
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await prompt(desktop).fill("approval");
+    await prompt(desktop).press("Enter");
+    const allow = button(page, "Allow once");
+    await expect(allow).toBeVisible();
+    offline = true;
+    drop();
+    await expect(page.getByText(/Disconnected.*Reconnecting/)).toBeVisible();
+    for (const label of ["Allow once", "Deny", "Cancel request"])
+      await expect(button(page, label)).toBeDisabled();
+    await expect(page.locator(".approval")).toContainText("Wait for reconnection");
+    offline = false;
+    await expect(allow).toBeEnabled();
+    await button(desktop, "Deny").click();
+    await expect(page.getByText("Permission: deny")).toBeVisible();
+    await expect(allow).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
+
+test("a lost approval reply stays unconfirmed and is never repeated", async ({
+  workspace,
+  page,
+}) => {
+  let attempts = 0;
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (JSON.parse(String(message)).command?.action?.type === "respond") {
+        attempts++;
+        void socket.close();
+      } else server.send(message);
+    });
+  });
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await prompt(desktop).fill("approval");
+    await prompt(desktop).press("Enter");
+    await button(page, "Allow once").click();
+    await expect(page.getByText(/Delivery unconfirmed/)).toBeVisible();
+    await expect(button(page, "Deny")).toBeEnabled();
+    await button(desktop, "Deny").click();
+    await expect(page.getByText("Permission: deny")).toBeVisible();
+    expect(attempts).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+for (const scenario of ["pick a route", "unnamed route"])
+  test("a phone must confirm skipping a question: " + scenario, async ({ workspace, page }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    const { desktop, close } = await openPhone(workspace, page);
+    try {
+      await prompt(desktop).fill(scenario);
+      await prompt(desktop).press("Enter");
+      await page.getByRole("radio", { name: "Spring" }).check();
+      await button(page, "Send answers").click();
+      await expect(page.getByText("1 of 2 answered")).toBeInViewport();
+      await expect(button(desktop, "Send answers")).toBeVisible();
+      await expect(page.getByText("Which route?")).toBeInViewport();
+      await page.getByRole("radio", { name: "Lake" }).check();
+      await expect(page.getByText("2 of 2 answered")).toBeVisible();
+      await page
+        .getByRole("group", { name: "Which route?" })
+        .getByRole("radio", { name: "Skip this question" })
+        .check();
+      await button(page, "Send answers").click();
+      await button(page, "Skip 1 and send").click();
+      await expect(desktop.getByText('Report accept {"question_0":"Spring"}')).toBeVisible();
+    } finally {
+      await close();
+    }
+  });
+
 test.describe("New thread on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 

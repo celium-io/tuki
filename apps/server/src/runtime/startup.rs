@@ -7,7 +7,7 @@ use super::{
     Accounts, AddProject, Agents, AppState, Arc, Data, Entries, HashMap, Hub, LoadAgentAccounts,
     ManagedWorktrees, Mutex, Outbox, PathBuf, PhoneEndpoint, Preferences, ProjectFolders, Projects,
     Result, Router, Schedules, StartupThread, Store, Thread, Threads, Value, Workflows,
-    agent_tools, get, json, post, projects, string, uuid, watch, workflows,
+    agent_tools, get, json, post, projects, string, uuid, workflows,
 };
 pub enum Startup {
     Source,
@@ -78,6 +78,7 @@ pub async fn routes(
         store.run(AddProject { root: root.clone() }).await?;
     }
     let mut data = Data {
+        jobs: app.jobs.clone(),
         resource_revision: crate::runtime::uuid(),
         startup_thread: None,
         action_reviews: HashMap::new(),
@@ -159,6 +160,7 @@ pub async fn routes(
     } else {
         Vec::new()
     };
+    let changed = app.jobs.changed.clone();
     let hub = Arc::new(Hub {
         app,
         store,
@@ -166,7 +168,7 @@ pub async fn routes(
         context_writes: Mutex::new(()),
         model_reads: tokio::sync::Semaphore::new(2),
         predictions: tokio::sync::Semaphore::new(2),
-        changed: watch::channel(0).0,
+        changed,
         origin,
         visuals: Mutex::default(),
         phones: phone_endpoint.as_ref().map(|p| p.registry.clone()),

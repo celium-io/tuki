@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { HostName } from "../host/HostSwitcher";
+import { useReply } from "./useReply";
 import { ShieldQuestion } from "lucide-react";
 import type { ServerMessage } from "@tuki/protocol";
 
@@ -12,8 +13,9 @@ export function Approval({
   onAnswer,
 }: {
   request: Request;
-  onAnswer: (id: string | null) => void;
+  onAnswer: (id: string | null) => void | Promise<unknown>;
 }) {
+  const { send, notice, disabled } = useReply();
   return (
     <section className="approval" role="group" aria-label="Approval required">
       <div className="request-body">
@@ -41,15 +43,21 @@ export function Approval({
           request.detail && <pre dir="ltr">{request.detail}</pre>
         )}
       </div>
+      {notice && <small role="status">{notice}</small>}
       <div className="row">
-        <button className="soft-btn" onClick={() => onAnswer(null)}>
+        <button
+          disabled={disabled}
+          className="soft-btn"
+          onClick={() => void send(() => onAnswer(null))}
+        >
           Cancel request
         </button>
         {request.options.map((option) => (
           <button
             key={option.id}
             className={"soft-btn " + (option.kind === "allow_once" ? "approve" : "")}
-            onClick={() => onAnswer(option.id)}
+            disabled={disabled}
+            onClick={() => void send(() => onAnswer(option.id))}
           >
             <bdi>{option.name}</bdi>
           </button>
