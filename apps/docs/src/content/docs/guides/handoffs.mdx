@@ -7,13 +7,15 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Switch in place
 
-1. Finish active work, resolve approvals and empty the [queue](/guides/queue). Wait for [remote tasks](/agents/delegation#delegate-to-another-computer) from this thread to finish too. If the model shows **Next**, open the picker and choose **Reset**.
+1. Finish active work and resolve approvals. Wait for [remote tasks](/agents/delegation#delegate-to-another-computer) from this thread to finish too. If the model shows **Next**, open the picker and choose **Reset**.
 2. Click the model or **Select model** beside the microphone. Use the provider buttons to filter the list, then choose a model. If its models aren’t listed yet, select the agent under **Load models**. Your draft and attachments stay put.
 3. Once the new agent connects, check the model and [**Effort**](/agents/setup#choose-a-model-or-mode). Review [**Approvals**](/agents/setup#change-speed-and-approvals) and choose **Done**. Browser control and workspace tools start off.
 
 If your draft came from a [suggested follow-up](/guides/messages#review-a-suggested-follow-up), edit it before sending. The new agent gets the text and files you review. Check any commands, skills and file references in the edited draft.
 
 <GuideShot src="/images/agent-handoff.png" width={1360} height={894} alt="The model picker lists models above Load models and warns that switching providers resets access and shares history on your next message." />
+
+Messages that no agent has received stay in the paused [queue](/guides/queue). Check them, then choose **Resume queue** to send them to the new agent. **Resume queue** also shares history.
 
 **Your next message shares conversation history.** The new agent can also request older messages. To limit what it sees, use an editable handoff.
 

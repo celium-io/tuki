@@ -6,6 +6,9 @@ use crate::runtime::{
 use jiff::{Timestamp, civil::Time, tz::TimeZone};
 use tuki_protocol::{Prompt, ScheduleSpec, ScheduledTask, Timing};
 
+// Starting every overdue task together can exhaust memory and account limits.
+const CONCURRENT: usize = 4;
+
 pub(in crate::runtime) enum Change {
     Create(ScheduleSpec),
     Update(String, String, ScheduleSpec),
@@ -108,6 +111,35 @@ impl Data {
             .as_ref()
             .and_then(|id| self.threads.get(id))
             .is_some_and(Thread::schedule_active)
+    }
+
+    /// Runs that still use a slot. One that waits for a person can wait all night,
+    /// so it does not hold back the rest.
+    fn working_schedules(&self) -> usize {
+        self.threads
+            .values()
+            .filter(|t| t.live.is_some() && t.meta.fields["scheduleId"].is_string())
+            .filter(|t| t.schedule_active() && !t.needs_attention(false))
+            .count()
+    }
+
+    fn due_schedules(&self, now: u64) -> Vec<(String, String)> {
+        let mut due: Vec<_> = self
+            .schedules
+            .values()
+            .filter(|s| s.enabled)
+            .filter_map(|s| Some((s.next_run_at.filter(|at| *at <= now)?, s)))
+            .filter(|(_, s)| agent_tools::validate_provider(self, &s.spec.provider).is_ok())
+            .filter(|(_, s)| !self.previous_run_active(s))
+            .collect();
+        if due.is_empty() {
+            return vec![];
+        }
+        due.sort_by_key(|(at, _)| *at);
+        due.truncate(CONCURRENT.saturating_sub(self.working_schedules()));
+        due.into_iter()
+            .map(|(_, s)| (s.id.clone(), s.revision.clone()))
+            .collect()
     }
 
     fn validate_schedule(&self, spec: &ScheduleSpec, scope: Option<&str>) -> Result<()> {
@@ -304,7 +336,7 @@ impl Hub {
                 }
                 let Some(hub) = weak.upgrade() else { break };
                 hub.advance_workflows().await;
-                let due: Vec<_> = {
+                let due = {
                     let mut data = hub.data.lock().await;
                     let now = now();
                     hub.resume_due_quotas(&mut data, now).await;
@@ -314,13 +346,7 @@ impl Hub {
                     if !data.lab_enabled(LabFeature::ScheduledTasks) {
                         continue;
                     }
-                    data.schedules
-                        .values()
-                        .filter(|s| s.enabled && s.next_run_at.is_some_and(|at| at <= now))
-                        .filter(|s| agent_tools::validate_provider(&data, &s.spec.provider).is_ok())
-                        .filter(|s| !data.previous_run_active(s))
-                        .map(|s| (s.id.clone(), s.revision.clone()))
-                        .collect()
+                    data.due_schedules(now)
                 };
                 for (id, revision) in due {
                     if *shutdown.borrow() {

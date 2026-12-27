@@ -8,7 +8,10 @@ test("a dropped acknowledgement survives restart, keeps the queue paused and ret
   const image = { mimeType: "image/png", data: "AQID" };
   await w.request({ type: "attachImages", images: [image] });
   const { images } = await w.wait((c) => c.images?.length === 1);
-  await w.submit("lose", { links: ["file:///a.md"], attachmentIds: [images[0]!.id] });
+  await w.submit("lose", {
+    links: ["file:///a.md"],
+    attachmentIds: [images[0]!.id],
+  });
   await w.submit("next");
   const failed = await w.wait((c) => c.status === "idle" && !!c.uncertainPrompt);
   assert.equal(failed.paused, true);
@@ -89,7 +92,10 @@ test("a handoff retry preserves its exact history and accepts the new session's 
 test("quota recovery keeps the queue, attachments and newer drafts separate", async (t) => {
   const w = await start(t);
   const release = w.hold("prompt");
-  await w.request({ type: "attachImages", images: [{ mimeType: "image/png", data: "AQID" }] });
+  await w.request({
+    type: "attachImages",
+    images: [{ mimeType: "image/png", data: "AQID" }],
+  });
   const { images } = await w.wait((c) => c.images?.length === 1);
   await w.submit("quota switch", { attachmentIds: [images[0]!.id] });
   await w.submit("next");
@@ -298,7 +304,7 @@ test("confirmed rejection is never offered for retry", async (t) => {
   const connected = await w.wait((c) => c.status === "ready");
   assert.ok(!connected.uncertainPrompt);
   assert.doesNotMatch(JSON.stringify(w.entries()), /private rejection detail/);
-  assert.ok(w.entries().some((e) => e.type === "notice" && e.text.includes("Invalid params")));
+  assert.ok(w.entries().some((e) => e.type === "notice" && e.text.includes("(error -32602)")));
   assert.deepEqual((await w.profile()).turns, []);
   assert.equal(w.requests().length, 1);
 });
@@ -408,7 +414,12 @@ test("legacy import preserves history, attachments and queue without trusting a 
   const id = crypto.randomUUID();
   const images = [{ mimeType: "text/plain", data: "YQ==" }];
   const queue = [{ id: "legacy", text: "wait" }];
-  const pending = { key: "forged", position: 0, session: "root", digest: Array(32).fill(0) };
+  const pending = {
+    key: "forged",
+    position: 0,
+    session: "root",
+    digest: Array(32).fill(0),
+  };
   await w.command({
     type: "importThread",
     data: {

@@ -56,10 +56,18 @@ pub struct ProjectActions {
     pub revision: String,
     pub shared: Vec<ProjectAction>,
     pub local: Vec<ProjectAction>,
+    /// Reviewed for this server run and the exact files on disk.
     pub trusted: Vec<String>,
+    /// Workflows may run these after a restart or a commit, until the
+    /// approved definition, branch or checkout changes.
+    pub unattended: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub conflict: Option<String>,
+    /// Why tuki.json supplies no actions. Local actions remain available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub problem: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, TS)]
@@ -84,6 +92,11 @@ pub enum ProjectActionCommand {
         revision: String,
         id: String,
         trusted: bool,
+    },
+    Unattended {
+        revision: String,
+        id: String,
+        allowed: bool,
     },
     Run {
         revision: String,

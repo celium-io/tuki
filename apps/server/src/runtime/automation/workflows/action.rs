@@ -2,7 +2,7 @@
 //! text, trust grant or preview. Only the process outcome enters its history.
 use super::{
     Arc, Data, Duration, Failed, Hub, Interrupted, Result, Running, Succeeded, Workflow,
-    WorkflowAction, WorkflowTrigger, github,
+    WorkflowAction, WorkflowTrigger, github, pause, project_actions::Blocked,
 };
 
 pub(in crate::runtime) struct ActionRun {
@@ -46,7 +46,7 @@ impl ActionRun {
         if let Some(repo) = &self.repo
             && github::origin(&self.root).await? != *repo
         {
-            return Err("The GitHub origin changed.".into());
+            return Err(Blocked(super::run::ORIGIN.into()).into());
         }
         Ok(())
     }
@@ -80,9 +80,10 @@ impl ActionRun {
                 .run_project_action(&self.root, &self.action, &self)
                 .await
             {
-                Err(_) => Err(
-                    "Check the project, action ID and command trust before starting another run.",
-                ),
+                Err(error) => Err(error.downcast::<Blocked>().map_or_else(
+                    |_| "Tuki could not start this command. Check the project folder and the action in Project actions.".to_owned(),
+                    |reason| reason.0,
+                )),
                 Ok((mut process, _)) => {
                     let mut reading = true;
                     loop {
@@ -97,7 +98,7 @@ impl ActionRun {
                             chunk = process.output.recv(), if reading => reading = chunk.is_some(),
                             code = &mut process.exit => break match code {
                                 Ok(code) if code >= 0 => Ok(code),
-                                _ => Err("Tuki lost the exit status. Check what ran before trying again."),
+                                _ => Err("Tuki lost the exit status. Check what ran before trying again.".to_owned()),
                             }
                         }
                     }
@@ -112,17 +113,17 @@ impl ActionRun {
                 let mut flow = data.workflows[&self.flow].clone();
                 let run = &mut flow.runs[0];
                 let step = run.steps.last_mut().expect("checked current step");
-                match outcome {
+                match &outcome {
                     Ok(code) => {
+                        let code = *code;
                         step.exit_code = Some(code);
                         step.status = if code == 0 { Succeeded } else { Failed };
                     }
                     Err(message) => {
-                        step.message = Some(message.into());
+                        step.message = Some(message.clone());
                         step.status = Interrupted;
                         run.status = Interrupted;
-                        flow.enabled = false;
-                        flow.next_run_at = None;
+                        pause(&mut flow, message);
                     }
                 }
                 if hub.checkpoint(&mut data, flow, None, &[]).await.is_ok() {

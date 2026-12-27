@@ -210,6 +210,64 @@ export const RunHistory = meta.story({
     await expect(canvas.queryByRole("button", { name: "Reject" })).toBeNull();
   },
 });
+const reason =
+  "‘Check’ changed since you approved it, or this project is on another branch. Review it in Project actions and choose Allow unattended runs again.";
+const pausedWorkflow: Workflow = {
+  ...workflow,
+  definition: {
+    name: "Nightly check",
+    trigger: { type: "schedule", timing: { type: "interval", minutes: 60 } },
+    steps: [{ id: "check", run: { type: "projectAction", actionId: "check" } }],
+  },
+  paused: reason,
+  runs: [
+    {
+      id: "stopped",
+      source: "Scheduled",
+      startedAt: Date.now(),
+      status: "interrupted",
+      steps: [{ id: "check", status: "interrupted", tasks: [], message: reason }],
+    },
+  ],
+};
+
+export const PausedTrigger = meta.story({
+  args: { focus: { workflowId: target.id, runId: "stopped", stepId: "check" } },
+  play: async ({ canvas, userEvent, args }) => {
+    await canvas.findByRole("region", { name: "Saved workflows" });
+    useChats.setState({ workflows: [pausedWorkflow] });
+    const notice = await canvas.findByRole("group", { name: "Paused: Nightly check" });
+    await expect(notice).toHaveTextContent("Tuki paused this trigger. " + reason);
+    await expect(canvas.queryByRole("button", { name: "Enable trigger" })).toBeNull();
+    await expect(canvas.getByText(/choose Allow unattended runs for each action/)).toBeVisible();
+    await userEvent.click(within(notice).getByRole("button", { name: "Keep paused" }));
+    await expect(args.request).toHaveBeenLastCalledWith({
+      type: "setWorkflowEnabled",
+      target,
+      enabled: false,
+    });
+    await userEvent.click(within(notice).getByRole("button", { name: "Resume trigger" }));
+    await expect(args.request).toHaveBeenLastCalledWith({
+      type: "setWorkflowEnabled",
+      target,
+      enabled: true,
+    });
+  },
+});
+
+export const PausedOneTimeRun = meta.story({
+  play: async ({ canvas }) => {
+    await canvas.findByRole("region", { name: "Saved workflows" });
+    const trigger = { type: "schedule", timing: { type: "once", at: 1 } } as const;
+    useChats.setState({
+      workflows: [{ ...pausedWorkflow, definition: { ...pausedWorkflow.definition, trigger } }],
+    });
+    const notice = await canvas.findByRole("group", { name: "Paused: Nightly check" });
+    await expect(within(notice).queryByRole("button", { name: "Resume trigger" })).toBeNull();
+    await expect(within(notice).getByRole("button", { name: "Dismiss" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Run now" })).toBeEnabled();
+  },
+});
 export const ReviewedCopy = meta.story({
   play: async ({ canvas, userEvent, args }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Use as template" }));

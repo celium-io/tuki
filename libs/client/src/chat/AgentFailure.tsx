@@ -1,0 +1,88 @@
+import { useProviderName } from "../agents/agents";
+import { useHost } from "../host/host";
+import type { Thread } from "./history";
+import { type Conversation, busy, useChatActions, useChats } from "./store";
+
+/** Why the agent cannot answer, with the one action that can fix it. */
+export function AgentFailure({
+  thread,
+  chat,
+  signIn,
+  onAgents,
+  switchAgent,
+}: {
+  thread: Thread;
+  chat: Conversation;
+  signIn: () => void;
+  onAgents?: () => void;
+  switchAgent?: () => void;
+}) {
+  const host = useHost();
+  const providerName = useProviderName();
+  const failure = thread.agentFailure;
+  // A retry replaces the reason, so an old one would only mislead meanwhile.
+  if (!failure || busy(chat)) return null;
+  const local = host.platform.capabilities.configureAgents;
+  return (
+    <section className="queued agent-failure" role="alert">
+      <div>{failure.text}</div>
+      {!local ? (
+        <small>
+          {failure.kind === "signIn"
+            ? "Sign in on the computer running Tuki. Then resume here."
+            : "Check the agent on the computer running Tuki."}
+        </small>
+      ) : (
+        <div className="quota-actions">
+          {failure.kind === "signIn" ? (
+            <button className="soft-btn" onClick={signIn}>
+              Sign in to {providerName(thread.provider)}
+            </button>
+          ) : (
+            // Tuki explains any other problem and where to fix it.
+            failure.kind !== "other" &&
+            onAgents && (
+              <button className="soft-btn" onClick={onAgents}>
+                Agent Providers
+              </button>
+            )
+          )}
+          {switchAgent && (
+            <button className="soft-btn" onClick={switchAgent}>
+              Switch agent
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** An archived conversation keeps its draft but cannot reach an agent. */
+export function ArchivedConversation({ thread, chat }: { thread: Thread; chat: Conversation }) {
+  const host = useHost();
+  const { setArchived } = useChatActions();
+  const offline = useChats((s) => s.disconnected);
+  const unsent = !!thread.draft.trim() || chat.images.length > 0 || chat.queue.length > 0;
+  return (
+    <div className="composer-area">
+      <section className="queued archived-conversation" aria-label="Archived conversation">
+        <div>
+          <strong>This conversation is archived</strong>
+          {unsent && <div>Your unsent message is saved with it.</div>}
+        </div>
+        {host.platform.capabilities.browseProject ? (
+          <button
+            className="soft-btn"
+            disabled={offline}
+            onClick={() => void setArchived(thread, false)}
+          >
+            Restore conversation
+          </button>
+        ) : (
+          <small>Restore it on the computer running Tuki to continue.</small>
+        )}
+      </section>
+    </div>
+  );
+}

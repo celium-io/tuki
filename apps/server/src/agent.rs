@@ -11,6 +11,7 @@ use tokio::time::timeout;
 use tuki_protocol::{ConfigOption, ServerMessage, Usage};
 
 use crate::updates::{config_options, wire_name};
+pub(crate) mod failure;
 mod management;
 pub(crate) mod predict;
 mod prompt;
@@ -83,9 +84,6 @@ fn request_error(mut error: Error, prompt_session: Option<&str>) -> Error {
         {
             EMPTY_CODEX_SESSION.into()
         }
-        ErrorCode::AUTH_REQUIRED => {
-            "Authentication required. Open Agent account to sign in.".into()
-        }
         code => code.to_string(),
     };
     error
@@ -95,8 +93,8 @@ fn resume_failed(error: Error) -> Error {
     Error::new(
         error.code,
         format!(
-            "Could not resume this session ({}). Retry or start a new thread.",
-            error.message
+            "Could not reopen this session (error {}). Try again or start a new thread.",
+            i32::from(error.code)
         ),
     )
 }
@@ -494,13 +492,13 @@ pub(super) async fn run(
             .map_err(|_| {
                 Error::new(
                     ErrorCode::INTERNAL_ERROR,
-                    "Timed out opening the agent session.",
+                    "The agent took too long to open the session. Try again. If it keeps happening, update the agent in Settings > Agent Providers.",
                 )
             })??;
             loop {
                 let command=tokio::select! {
                     // The provider can exit after replying while its background work is still live.
-                    ()=cx.peer.incoming_closed()=>return Err(Error::new(ErrorCode::INTERNAL_ERROR, "Agent disconnected. Check what ran before retrying.")),
+                    ()=cx.peer.incoming_closed()=>return Err(Error::new(ErrorCode::INTERNAL_ERROR, failure::DISCONNECTED)),
                     Some(child)=children.recv()=>{cx.peer.send_notification(acp::CancelNotification::new(child))?;continue}
                     item=commands.recv()=>match item { Some(c)=>c,None=>break }
                 };
@@ -528,7 +526,7 @@ pub(super) async fn run(
                             if let Some(s) = submission {
                                 s.record(submission::Receipt::NotSent).await?;
                             }
-                            ServerMessage::Error { message: message.into() }
+                            ServerMessage::error(message)
                         } else {
                             if let Some(history) = history {
                                 blocks.insert(0, acp::ContentBlock::Text(acp::TextContent::new(history)));

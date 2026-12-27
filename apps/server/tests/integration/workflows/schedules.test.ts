@@ -58,7 +58,10 @@ test("turning off Scheduled tasks hides and pauses tasks but leaves an active th
     { timeout: 15000 },
   );
 
-  await web.request({ type: "preferences", changes: { labScheduledTasks: true } });
+  await web.request({
+    type: "preferences",
+    changes: { labScheduledTasks: true },
+  });
   const restored = (await connect()).views[0];
   const paused = restored.schedules[0];
   assert.ok(paused);
@@ -85,7 +88,11 @@ test("a scheduled adapter survives its foreground reply until an uncancellable c
       timing: { type: "interval", minutes: 10 },
     },
   });
-  const task: ScheduledTask = await request({ type: "runSchedule", id, revision });
+  const task: ScheduledTask = await request({
+    type: "runSchedule",
+    id,
+    revision,
+  });
   const threadId = task.lastThreadId;
   assert.ok(threadId);
   const viewer = await connect(threadId);
@@ -108,7 +115,11 @@ test("a scheduled adapter survives its foreground reply until an uncancellable c
     /still active/,
   );
   await assert.rejects(
-    viewer.request({ type: "thread", threadId, action: { type: "deleteThread" } }),
+    viewer.request({
+      type: "thread",
+      threadId,
+      action: { type: "deleteThread" },
+    }),
     /before archiving/,
   );
   await t.waitFor(
@@ -194,7 +205,11 @@ test("schedules belong to the server, never replay a stale run and keep viewer s
 test("a one-time task fires automatically without replacing the user's draft", async (t) => {
   const { root } = await request({ type: "projects" });
   const threadId = primary.views[0].selected;
-  await request({ type: "thread", threadId, action: { type: "setDraft", draft: "keep this" } });
+  await request({
+    type: "thread",
+    threadId,
+    action: { type: "setDraft", draft: "keep this" },
+  });
   const task = await request({
     type: "createSchedule",
     spec: {
@@ -259,7 +274,11 @@ test("a pending approval blocks overlapping runs and a stop releases the schedul
     timeout: 15000,
   });
   await assert.rejects(run(first), /still active/);
-  await viewer.request({ type: "thread", threadId: firstId, action: { type: "stop" } });
+  await viewer.request({
+    type: "thread",
+    threadId: firstId,
+    action: { type: "stop" },
+  });
   await t.waitFor(
     () => assert.ok(viewer.views.some((v) => v.threads?.[firstId]?.scheduleStatus === "stopped")),
     { timeout: 15000 },
@@ -267,7 +286,11 @@ test("a pending approval blocks overlapping runs and a stop releases the schedul
   const second = await run(first);
   assert.ok(second.lastThreadId);
   assert.notEqual(second.lastThreadId, firstId);
-  await request({ type: "deleteSchedule", id: second.id, revision: second.revision });
+  await request({
+    type: "deleteSchedule",
+    id: second.id,
+    revision: second.revision,
+  });
   const stopped = await connect(second.lastThreadId);
   await t.waitFor(() => assert.ok(stopped.views.some((v) => v.chat?.permissions.length === 1)), {
     timeout: 15000,
@@ -277,6 +300,65 @@ test("a pending approval blocks overlapping runs and a stop releases the schedul
     threadId: second.lastThreadId,
     action: { type: "stop" },
   });
+});
+
+test("missed tasks start four at a time in due order while a decision frees its slot", async (t) => {
+  const { root } = await request({ type: "projects" });
+  const at = Date.now() + 5000;
+  const names: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const { id } = await request({
+      type: "createSchedule",
+      spec: {
+        name: "Task " + i,
+        root,
+        provider: "claude",
+        // The second task asks for a decision. The others keep working until stopped.
+        prompt: i === 1 ? "approval" : "hold command",
+        // Creation order is the reverse of the due order.
+        timing: { type: "once", at: at - i * 100 },
+      },
+    });
+    names.push(id);
+  }
+  names.reverse();
+  await restartAfter(at);
+  const tasks = () => {
+    const current = primary.views.findLast((v) => v.schedules)?.schedules ?? [];
+    return names.map((id) => current.find((task) => task.id === id));
+  };
+  const started = () => tasks().map((task) => !!task?.lastThreadId);
+  // The approval is the sixth in due order, so four working tasks fill every slot first.
+  await t.waitFor(() => assert.ok(started().filter(Boolean).length >= 4), {
+    timeout: 15000,
+  });
+  // Several timer ticks must not start the rest.
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.deepEqual(
+    started(),
+    [true, true, true, true, false, false, false],
+    "Only four scheduled tasks may work at once",
+  );
+  await t.waitFor(async () => {
+    const { threads } = (await connect()).views[0];
+    const running = tasks().filter((task) => threads[task?.lastThreadId ?? ""]?.running);
+    assert.equal(running.length, 4);
+  });
+  const stop = async (index: number) => {
+    const threadId = tasks()[index]?.lastThreadId;
+    assert.ok(threadId);
+    await request({ type: "thread", threadId, action: { type: "stop" } });
+  };
+  await stop(0);
+  await t.waitFor(() => assert.deepEqual(started(), [true, true, true, true, true, false, false]), {
+    timeout: 15000,
+  });
+  await stop(1);
+  // The sixth task waits for a decision, which lets the last one start.
+  await t.waitFor(() => assert.deepEqual(started(), Array(7).fill(true)), {
+    timeout: 15000,
+  });
+  for (const index of [2, 3, 4, 5, 6]) await stop(index);
 });
 
 test("restart runs a missed occurrence once and never replays its interrupted approval", async (t) => {
@@ -364,7 +446,11 @@ test("scheduled runs confirm the saved model before dispatch and fail unsent on 
     };
     const task = await request({ type: "createSchedule", spec });
     assert.equal(task.spec.model, model);
-    const run = await request({ type: "runSchedule", id: task.id, revision: task.revision });
+    const run = await request({
+      type: "runSchedule",
+      id: task.id,
+      revision: task.revision,
+    });
     const id = run.lastThreadId!;
     const success = scenario === "queued" && model === "plus";
     await t.waitFor(
@@ -395,6 +481,10 @@ test("scheduled runs confirm the saved model before dispatch and fail unsent on 
       saved.entries.changed.some(([, e]) => e.type === "user"),
       success,
     );
-    await request({ type: "deleteSchedule", id: task.id, revision: run.revision });
+    await request({
+      type: "deleteSchedule",
+      id: task.id,
+      revision: run.revision,
+    });
   }
 });

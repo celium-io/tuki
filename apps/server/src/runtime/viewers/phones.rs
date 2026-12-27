@@ -478,6 +478,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "handoffPosition"
                 | "restoredThrough"
                 | "quotaPause"
+                | "agentFailure"
                 | "parentId"
                 | "forkOrigin"
                 | "sideChat"

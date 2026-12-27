@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxItems } from "./attention.ts";
+import type { Workflow, WorkflowStatus } from "@tuki/protocol";
+import { inboxItems, isWaiting } from "./attention.ts";
 import { patchHosts } from "./linkedHosts.ts";
 
 const request = {
@@ -86,4 +87,27 @@ test("Inbox omits hidden and ended links and never counts cached offline request
     assert.deepEqual(inboxItems({}, [], { active: "", directory: stale, hidden }).offline, []);
     assert.deepEqual(inboxItems(local, [], { active: "studio", directory: stale }).items, []);
   }
+});
+
+test("a paused workflow asks for attention with its reason until it runs or resumes", () => {
+  const flow = (status: WorkflowStatus, paused?: string): Workflow => ({
+    id: "nightly",
+    root: "/trails",
+    revision: "one",
+    enabled: false,
+    nextRunAt: null,
+    paused,
+    definition: { name: "Nightly", trigger: { type: "webhook" }, steps: [] },
+    runs: [{ id: "run", source: "Signed webhook", startedAt: 1, status, steps: [] }],
+  });
+  const inbox = (workflow: Workflow) => inboxItems({}, [workflow], { active: "" });
+  const gate = { workflowId: "nightly", runId: "run", stepId: "start" };
+  const { items, workflowCount } = inbox(flow("interrupted", "Tuki restarted."));
+  assert.equal(workflowCount, 1);
+  assert.deepEqual(items, [
+    { gate, paused: "Tuki restarted.", workspace: "/trails", title: "Nightly", updated: 1 },
+  ]);
+  assert.ok(isWaiting([flow("interrupted", "Tuki restarted.")], gate));
+  assert.deepEqual(inbox(flow("interrupted")).items, []);
+  assert.deepEqual(inbox(flow("running", "Tuki restarted.")).items, []);
 });

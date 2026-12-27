@@ -105,6 +105,7 @@ pub(super) fn loaded(value: &Value) -> Value {
         "projectIcons",
         "customThemes",
         "projectActions",
+        "unattendedActions",
         "trackedRepositories",
     ] {
         if !prefs[key].is_object() {
@@ -247,6 +248,7 @@ impl Data {
             "projectIcons",
             "overrides",
             "projectActions",
+            "unattendedActions",
             "trackedRepositories",
         ] {
             apply_override(&mut preferences, key, root, Some(None));

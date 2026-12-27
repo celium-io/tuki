@@ -54,6 +54,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/runtime/mod.rs`, `src/runtime/startup.rs` | Share one state owner and restore profiles before opening listeners |
 | `src/runtime/viewers/` | Authenticate connections, dispatch viewer and thread commands and publish snapshots |
 | `src/runtime/conversations/` | Manage threads, adapter lifecycle, events, queues, transcript, continuation and handoff |
+| [Agent failures](src/runtime/conversations/failure.rs) | Explain a failure and the next step in Tuki’s own words. The [transport half](src/agent/failure.rs) sorts agent errors by kind and code and drops their text and data, which can contain secrets. Match on the kind and never show the original wording. Check the message, the paused queue and the saved thread in the [failure tests](tests/integration/conversations/failures.test.ts). |
 | [src/runtime/jobs.rs](src/runtime/jobs.rs) | Share admission across reviewed actions, workflow steps and approved ACP terminal creation. Keep the ticket until the process waiter sees exit. |
 | `src/runtime/projects/`, `src/runtime/workspace/` | Manage folders, worktrees and project actions. Handle files, repositories, GitHub and terminals in the workspace. |
 | `src/runtime/agents/`, `src/runtime/automation/` | Manage installation, sessions and tools. Run schedules and workflows independently of viewers. |

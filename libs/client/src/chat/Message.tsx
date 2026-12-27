@@ -48,6 +48,7 @@ import {
   type Entry,
 } from "./history";
 import { useChats, useChatActions } from "./store";
+import { useFolder } from "./state";
 import { useSwitcher } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
 import { useProviderName } from "../agents/agents";
@@ -553,6 +554,21 @@ function ResumeButton({ threadId, resumeId }: { threadId: string; resumeId: stri
   );
 }
 
+function NewThreadButton({ threadId }: { threadId: string }) {
+  const { newScratch, newThread } = useChatActions();
+  const thread = useChats((s) => s.threads[threadId]);
+  const scratch = useFolder(thread?.workspace)?.kind === "scratch";
+  if (!thread) return null;
+  return (
+    <button
+      className="soft-btn"
+      onClick={() => (scratch ? newScratch() : newThread(thread.workspace, thread.provider))}
+    >
+      New thread
+    </button>
+  );
+}
+
 export const Message = memo(function Message({
   entry,
   onSuggestions,
@@ -568,7 +584,7 @@ export const Message = memo(function Message({
   onComment?: (step: Step) => void;
   linked?: Work;
   onFile?: (path: string) => void;
-  reuse: (text: string) => void;
+  reuse?: (text: string) => void;
   match?: SearchHit;
   streaming?: boolean;
 }) {
@@ -722,6 +738,7 @@ export const Message = memo(function Message({
             {entry.steered && <strong>Direction accepted </strong>}
             {entry.text}
           </div>
+          {entry.newThread && <NewThreadButton threadId={entry.threadId} />}
           {host.platform.capabilities.controlSessions && entry.resumeId && (
             <ResumeButton threadId={entry.threadId} resumeId={entry.resumeId} />
           )}
@@ -798,7 +815,7 @@ export const Message = memo(function Message({
               {new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
             </time>
             <CopyButton getText={() => entry.text} />
-            {entry.type === "user" && (
+            {reuse && entry.type === "user" && (
               <button
                 className="icon"
                 aria-label="Reuse prompt"

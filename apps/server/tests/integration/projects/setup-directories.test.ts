@@ -105,17 +105,17 @@ for (const version of ["v1", "v2"]) {
                 .map((row) => JSON.parse(row))
             : [];
         const before = calls().length;
-        const notices = () =>
+        const failure = () =>
           client.views
             .slice(1)
-            .flatMap((v) => v.entries?.changed ?? [])
-            .flatMap(([, e]) => (e.type === "notice" ? [e.text] : []));
+            .flatMap((v) => v.threads?.[id]?.agentFailure?.text ?? [])
+            .at(-1);
         await act({ type: "connect" });
-        await t.waitFor(() => assert.ok(notices().length || calls().length > before), {
+        await t.waitFor(() => assert.ok(failure() || calls().length > before), {
           timeout: 10000,
         });
         assert.equal(calls().length, before, "a closed folder reached the adapter");
-        assert.match(notices().at(-1) ?? "", /Reopen the folders in Session setup or remove them/);
+        assert.match(failure() ?? "", /Reopen the folders in Session setup or remove them/);
         assert.ok(!JSON.stringify(client.views).includes("Review the project outline"));
         const restored = (await connect(id, true)).views[0];
         assert.ok(restored.threads[id]);

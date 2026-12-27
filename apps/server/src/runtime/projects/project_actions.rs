@@ -1,10 +1,10 @@
 //! The profile stores definitions only. Reviews are scoped to this server and checkout.
 use crate::runtime::{
-    Arc, Data, Hub, PathBuf, Result, Value, Viewer,
+    Arc, Data, Hub, PathBuf, Result, Store, Value, Viewer,
     jobs::{self, Ticket},
     json, terminal, uuid, workflows, workspace, worktrees,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use tokio::{fs, io::AsyncReadExt};
@@ -16,6 +16,28 @@ mod verification;
 
 const CHANGED: &str = "Project actions or checkout changed. Refresh and review again.";
 const LIMIT: u64 = 64 * 1024;
+const UNATTENDED: &str = "unattendedActions";
+
+/// A sentence written by Tuki. A workflow can save it in its history, unlike
+/// errors that may carry Git or file system output.
+#[derive(Debug)]
+pub(in crate::runtime) struct Blocked(pub String);
+
+impl std::fmt::Display for Blocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Blocked {}
+
+/// A standing permission for workflows only. The token identifies one approval,
+/// so revoking and allowing again cannot release an action that already waits.
+#[derive(Clone, Serialize, Deserialize)]
+struct Grant {
+    token: String,
+    scope: String,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,30 +58,34 @@ pub(in crate::runtime) fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
 }
 
+fn readable(c: char) -> bool {
+    !c.is_control()
+        && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
 fn validate(actions: &[ProjectAction]) -> Result<()> {
     if actions.len() > 32 {
         return Err("Keep at most 32 actions per project.".into());
     }
     let mut ids = HashSet::new();
-    let readable = |text: &str| {
-        !text.trim().is_empty() && !text.chars().any(|c|
-        c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
-    };
-    for action in actions {
+    let readable = |text: &str| !text.trim().is_empty() && text.chars().all(readable);
+    for (index, action) in actions.iter().enumerate() {
+        let place = index + 1;
         if !valid_id(&action.id) || !ids.insert(&action.id) {
-            return Err(
-                "Use a unique action ID of up to 64 letters, digits, dashes or underscores.".into(),
-            );
+            return Err(format!(
+                "Action {place}: Use a unique action ID of up to 64 letters, digits, dashes or underscores."
+            )
+            .into());
         }
         if !readable(&action.label)
             || action.label.len() > 80
             || !readable(&action.command)
             || action.command.len() > 4096
         {
-            return Err(
-                "Use a single visible line for the label and command (80 and 4096 bytes maximum)."
-                    .into(),
-            );
+            return Err(format!(
+                "Action {place}: Use a single visible line for the label and command (80 and 4096 bytes maximum)."
+            )
+            .into());
         }
         if let Some(preview) = &action.preview {
             let valid = preview.len() <= 2048
@@ -74,7 +100,7 @@ fn validate(actions: &[ProjectAction]) -> Result<()> {
                         && url.fragment().is_none()
                 });
             if !valid {
-                return Err("Use a loopback HTTP(S) preview with an explicit port and no credentials, query or fragment.".into());
+                return Err(format!("Action {place}: Use a loopback HTTP(S) preview with an explicit port and no credentials, query or fragment.").into());
             }
         }
     }
@@ -83,12 +109,19 @@ fn validate(actions: &[ProjectAction]) -> Result<()> {
 
 // A branch can introduce a shared ID that already exists locally. Keep the
 // catalog readable so the user can remove local actions one at a time.
-fn conflict(shared: &[ProjectAction], local: &[ProjectAction]) -> Option<String> {
-    if let Some(action) = local.iter().find(|a| shared.iter().any(|b| a.id == b.id)) {
-        return Some(format!(
+fn duplicate(shared: &[ProjectAction], local: &[ProjectAction]) -> Option<String> {
+    local
+        .iter()
+        .find(|a| shared.iter().any(|b| a.id == b.id))
+        .map(|action| format!(
             "The action ID ‘{}’ must be unique. Delete the local action or change its ID in tuki.json.",
             action.id
-        ));
+        ))
+}
+
+fn conflict(shared: &[ProjectAction], local: &[ProjectAction]) -> Option<String> {
+    if let Some(found) = duplicate(shared, local) {
+        return Some(found);
     }
     (shared.len() + local.len() > 32)
         .then(|| "Delete local actions or edit tuki.json to keep at most 32 actions.".into())
@@ -97,7 +130,11 @@ fn conflict(shared: &[ProjectAction], local: &[ProjectAction]) -> Option<String>
 struct Definitions {
     directory: PathBuf,
     shared: Vec<ProjectAction>,
+    // The file exists but none of its commands can be trusted to mean what it says.
+    problem: Option<String>,
     digest: [u8; 32],
+    // The checkout and branch, without its commit or file times.
+    scope: Sha256,
     // Keep Tuki checkout changes serialized through validation and process creation.
     _guard: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
@@ -105,7 +142,7 @@ struct Definitions {
 async fn load(root: &str) -> Result<Definitions> {
     let path = fs::canonicalize(root)
         .await
-        .map_err(|_| "Project folder is missing.")?;
+        .map_err(|_| Blocked("Project folder is missing.".into()))?;
     let meta = fs::metadata(&path).await?;
     if !meta.is_dir() {
         return Err("Project folder is missing.".into());
@@ -113,6 +150,7 @@ async fn load(root: &str) -> Result<Definitions> {
     let mut hash = Sha256::new();
     hash.update(path.as_os_str().as_encoded_bytes());
     hash.update(format!("{:?}", meta.created().ok()));
+    let mut scope = hash.clone();
     let mut guard = None;
     for dir in path.ancestors() {
         if fs::try_exists(dir.join(".git")).await? {
@@ -135,10 +173,15 @@ async fn load(root: &str) -> Result<Definitions> {
         hash.update(fs::read(&head).await?);
         hash.update(format!("{:?}", meta.modified()?));
         let commit = git(&path, &["rev-parse", "--verify", "HEAD"]).await;
+        let branch = git(&path, &["symbolic-ref", "HEAD"]).await;
+        // A detached checkout has no branch to approve, so its commit stands in.
+        match (&branch, &commit) {
+            (Ok(branch), _) => scope.update(branch),
+            (_, Ok(commit)) => scope.update(commit),
+            _ => return Err("Cannot verify this checkout.".into()),
+        }
         if let Ok(commit) = commit {
             hash.update(commit);
-        } else if git(&path, &["symbolic-ref", "HEAD"]).await.is_err() {
-            return Err("Cannot verify this checkout.".into());
         }
     }
     let file = path.join("tuki.json");
@@ -148,14 +191,26 @@ async fn load(root: &str) -> Result<Definitions> {
             return Ok(Definitions {
                 directory: path,
                 shared: vec![],
+                problem: None,
                 digest: hash.finalize().into(),
+                scope,
                 _guard: guard,
             });
         }
         Err(err) => return Err(err.into()),
     };
+    hash.update(format!("{:?}{}", meta.modified()?, meta.len()));
     if !meta.is_file() || meta.len() > LIMIT || fs::canonicalize(&file).await? != file {
-        return Err("Use a regular tuki.json file of at most 64 KiB in the project root.".into());
+        return Ok(Definitions {
+            directory: path,
+            shared: vec![],
+            problem: Some(
+                "tuki.json must be a regular file of at most 64 KiB in the project root.".into(),
+            ),
+            digest: hash.finalize().into(),
+            scope,
+            _guard: guard,
+        });
     }
     let mut bytes = Vec::new();
     fs::File::open(&file)
@@ -166,16 +221,51 @@ async fn load(root: &str) -> Result<Definitions> {
     if bytes.len() as u64 > LIMIT {
         return Err("tuki.json exceeds 64 KiB.".into());
     }
-    hash.update(format!("{:?}", meta.modified()?));
     hash.update(&bytes);
-    let config: File = serde_json::from_slice(&bytes)
-        .map_err(|_| "Invalid tuki.json. Check the project actions guide.")?;
+    let (shared, problem) = match serde_json::from_slice::<File>(&bytes) {
+        Ok(config) => {
+            let problem = validate(&config.actions)
+                .err()
+                .map(|error| format!("tuki.json: {error}"));
+            (config.actions, problem)
+        }
+        Err(error) => (vec![], Some(parse_problem(&error))),
+    };
     Ok(Definitions {
         directory: path,
-        shared: config.actions,
+        shared,
+        problem,
         digest: hash.finalize().into(),
+        scope,
         _guard: guard,
     })
+}
+
+// The parser can quote the file. Keep one short visible line.
+fn parse_problem(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    let detail = text.split(" at line ").next().unwrap_or_default();
+    let detail: String = detail
+        .chars()
+        .map(|c| if readable(c) { c } else { '?' })
+        .take(160)
+        .collect();
+    format!(
+        "tuki.json, line {}, column {}: {detail}.",
+        error.line(),
+        error.column()
+    )
+}
+
+// Identify one definition in one place. Editing a neighbour or committing other
+// work leaves it alone. A shared and a local action never stand in for each other.
+fn grant_scope(scope: &Sha256, shared: bool, action: &ProjectAction) -> Result<String> {
+    let digest = scope
+        .clone()
+        .chain_update([0, u8::from(shared)])
+        .chain_update(serde_json::to_vec(action)?)
+        .finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 impl Data {
@@ -187,20 +277,60 @@ impl Data {
         serde_json::from_value(value.clone()).map_err(|_| "Invalid local project actions.".into())
     }
 
-    fn catalog(
+    fn unattended(&self, root: &str) -> HashMap<String, Grant> {
+        serde_json::from_value(self.preferences[UNATTENDED][root].clone()).unwrap_or_default()
+    }
+
+    async fn set_unattended(
         &mut self,
+        store: &Store,
         root: &str,
-        shared: Vec<ProjectAction>,
-        digest: [u8; 32],
-    ) -> Result<ProjectActions> {
+        id: &str,
+        grant: Option<Grant>,
+    ) -> Result<()> {
+        let mut grants = self.unattended(root);
+        let changed = match grant {
+            Some(grant) => {
+                grants.insert(id.to_owned(), grant);
+                true
+            }
+            None => grants.remove(id).is_some(),
+        };
+        if changed {
+            let mut prefs = self.preferences.clone();
+            prefs[UNATTENDED][root] = json!(grants);
+            self.save_preferences(store, prefs).await?;
+        }
+        Ok(())
+    }
+
+    fn catalog(&mut self, root: &str, files: &Definitions) -> Result<ProjectActions> {
         self.check(root)?;
         let local = self.local_actions(root)?;
-        if let Err(err) = validate(&shared).and_then(|()| validate(&local)) {
+        if let Err(err) = validate(&local) {
             self.action_reviews.remove(root);
             return Err(err);
         }
+        // An unreadable list offers nothing to run. An ID it shares with a local
+        // action is still ambiguous, so that conflict keeps blocking.
+        let (shared, conflict) = if files.problem.is_some() {
+            (vec![], duplicate(&files.shared, &local))
+        } else {
+            (files.shared.clone(), conflict(&files.shared, &local))
+        };
+        let grants = self.unattended(root);
+        let mut unattended = Vec::new();
+        for (own, list) in [(true, &shared), (false, &local)] {
+            for action in list {
+                if let Some(grant) = grants.get(&action.id)
+                    && grant.scope == grant_scope(&files.scope, own, action)?
+                {
+                    unattended.push(action.id.clone());
+                }
+            }
+        }
         let digest: [u8; 32] = Sha256::new()
-            .chain_update(digest)
+            .chain_update(files.digest)
             .chain_update(serde_json::to_vec(&local)?)
             .finalize()
             .into();
@@ -219,10 +349,12 @@ impl Data {
         }
         Ok(ProjectActions {
             revision: review.revision.clone(),
-            conflict: conflict(&shared, &local),
+            conflict,
+            problem: files.problem.clone(),
             shared,
             local,
             trusted: review.trusted.keys().cloned().collect(),
+            unattended,
         })
     }
 }
@@ -308,12 +440,13 @@ impl Hub {
         if data.projects != projects || resolved.get(root) != Some(&files.directory) {
             return Err(CHANGED.into());
         }
-        data.check_checkout_setup(root, &resolved)?;
+        data.check_checkout_setup(root, &resolved)
+            .map_err(|error| Blocked(error.to_string()))?;
         Ok(data)
     }
 
-    /// Both callers need an existing review. A workflow must still own the
-    /// running checkpoint after every filesystem and checkout check.
+    /// Both callers need an existing review. A workflow can also use a standing
+    /// permission. It must still own the running checkpoint after every check.
     pub(in crate::runtime) async fn run_project_action(
         self: &Arc<Self>,
         root: &str,
@@ -459,7 +592,7 @@ impl Hub {
         {
             return Err("Workflow is no longer active.".into());
         }
-        let actions = d.catalog(root, files.shared, files.digest)?;
+        let actions = d.catalog(root, &files)?;
         if *self.app.shutdown.borrow()
             || viewer
                 .and_then(|(_, revision, _)| revision)
@@ -468,20 +601,48 @@ impl Hub {
             return Err(CHANGED.into());
         }
         if let Some(conflict) = actions.conflict {
-            return Err(conflict.into());
+            return Err(Blocked(conflict).into());
         }
-        let action = actions
+        let Some(action) = actions
             .shared
             .iter()
             .chain(&actions.local)
             .find(|a| a.id == id)
-            .ok_or(CHANGED)?;
-        let grant = d
-            .action_reviews
-            .get(root)
-            .and_then(|review| review.trusted.get(id))
-            .cloned()
-            .ok_or("Review and trust this action before running it.")?;
+        else {
+            return Err(match (actions.problem, caller) {
+                (Some(problem), _) => Blocked(problem).into(),
+                (None, Caller::Viewer(..)) => CHANGED.into(),
+                (None, Caller::Workflow(_)) => Blocked(format!(
+                    "The project action ‘{id}’ no longer exists in this checkout."
+                ))
+                .into(),
+            });
+        };
+        let standing = match caller {
+            Caller::Workflow(_) => d.unattended(root).remove(id),
+            Caller::Viewer(..) => None,
+        };
+        let approved = actions.unattended.iter().any(|allowed| allowed == id);
+        let changed = standing.is_some() && !approved;
+        let grant = standing.filter(|_| approved).map(|g| g.token).or_else(|| {
+            let review = d.action_reviews.get(root)?;
+            review.trusted.get(id).cloned()
+        });
+        let Some(grant) = grant else {
+            return Err(match caller {
+                Caller::Viewer(..) => "Review and trust this action before running it.".into(),
+                Caller::Workflow(_) if changed => Blocked(format!(
+                    "‘{}’ changed since you approved it, or this project is on another branch. Review it in Project actions and choose Allow unattended runs again.",
+                    action.label
+                ))
+                .into(),
+                Caller::Workflow(_) => Blocked(format!(
+                    "‘{}’ needs your approval. Review it in Project actions, then trust it for now or choose Allow unattended runs.",
+                    action.label
+                ))
+                .into(),
+            });
+        };
         if admitted.as_ref().is_some_and(|(_, token)| *token != grant) {
             return Err(CHANGED.into());
         }
@@ -542,7 +703,8 @@ impl Hub {
             .checkout
             .map_or(owner.source.root, |target| target.path.as_str());
         owner.check(&*self.data.lock().await, root)?;
-        if owner.checkout.is_some() && matches!(op, Save { .. } | Delete { .. }) {
+        if owner.checkout.is_some() && matches!(op, Save { .. } | Delete { .. } | Unattended { .. })
+        {
             return Err("Edit actions from the checkout itself.".into());
         }
         if let Run {
@@ -594,12 +756,15 @@ impl Hub {
         let grant = match &op {
             Trust {
                 id, trusted: true, ..
+            }
+            | Unattended {
+                id, allowed: true, ..
             } => Some(id.as_str()),
             _ => None,
         };
         let mut d = self.action_state(root, &files, grant).await?;
         owner.check(&d, root)?;
-        let mut catalog = d.catalog(root, files.shared, files.digest)?;
+        let mut catalog = d.catalog(root, &files)?;
         match &op {
             Inspect => {
                 if let Some(resolved) = &checkout {
@@ -607,7 +772,10 @@ impl Hub {
                 }
                 return Ok(json!(catalog));
             }
-            Save { revision, .. } | Delete { revision, .. } | Trust { revision, .. }
+            Save { revision, .. }
+            | Delete { revision, .. }
+            | Trust { revision, .. }
+            | Unattended { revision, .. }
                 if *revision != catalog.revision =>
             {
                 return Err(CHANGED.into());
@@ -620,14 +788,20 @@ impl Hub {
                 if let Some(conflict) = catalog.conflict {
                     return Err(conflict.into());
                 }
-                let action = catalog
+                let Some(action) = catalog
                     .shared
                     .iter()
                     .chain(&catalog.local)
                     .find(|a| a.id == id)
-                    .ok_or(CHANGED)?;
+                else {
+                    return Err(catalog.problem.map_or(CHANGED.into(), Into::into));
+                };
                 if owner.checkout.is_some() && action.hook != Some(WorktreeHook::Cleanup) {
                     return Err(CHANGED.into());
+                }
+                if !trusted {
+                    // Withdrawing trust must not leave the wider permission behind.
+                    d.set_unattended(&self.store, root, &id, None).await?;
                 }
                 let review = d.action_reviews.get_mut(root).ok_or(CHANGED)?;
                 if trusted {
@@ -637,7 +811,31 @@ impl Hub {
                 }
                 review.revision = uuid();
             }
+            Unattended { id, allowed, .. } => {
+                let grant = if allowed {
+                    if let Some(conflict) = catalog.conflict {
+                        return Err(conflict.into());
+                    }
+                    let shared = catalog.shared.iter().find(|a| a.id == id);
+                    let action = shared
+                        .or_else(|| catalog.local.iter().find(|a| a.id == id))
+                        .ok_or(CHANGED)?;
+                    if !catalog.trusted.contains(&id) {
+                        return Err("Review and trust this action first.".into());
+                    }
+                    Some(Grant {
+                        token: uuid(),
+                        scope: grant_scope(&files.scope, shared.is_some(), action)?,
+                    })
+                } else {
+                    None
+                };
+                d.set_unattended(&self.store, root, &id, grant).await?;
+                let review = d.action_reviews.get_mut(root).ok_or(CHANGED)?;
+                review.revision = uuid();
+            }
             Save { .. } | Delete { .. } => {
+                let mut removed = None;
                 match op {
                     Save { action, .. } => {
                         if let Some(previous) = catalog.local.iter_mut().find(|a| a.id == action.id)
@@ -658,15 +856,21 @@ impl Hub {
                             .position(|a| a.id == id)
                             .ok_or(CHANGED)?;
                         catalog.local.remove(index);
+                        removed = Some(id);
                     }
                     _ => unreachable!(),
                 }
                 let mut prefs = d.preferences.clone();
+                if let Some(id) = removed
+                    && let Some(grants) = prefs[UNATTENDED][root].as_object_mut()
+                {
+                    grants.remove(&id);
+                }
                 prefs["projectActions"][root] = json!(catalog.local);
                 d.save_preferences(&self.store, prefs).await?;
                 d.action_reviews.remove(root);
             }
         }
-        Ok(json!(d.catalog(root, catalog.shared, files.digest)?))
+        Ok(json!(d.catalog(root, &files)?))
     }
 }

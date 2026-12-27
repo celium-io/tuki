@@ -554,7 +554,7 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
                               .filter(Boolean)
                               .join(" / ")}
                             disabled={
-                              changing || queued || (active ? busy(chat) && !working : !canSwitch)
+                              changing || (active ? busy(chat) && !working : !canSwitch)
                             }
                             aria-busy={(active && chat.pendingModel === choice.id) || undefined}
                             aria-current={selected || undefined}
@@ -692,7 +692,11 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
               {thread.quotaPause && (
                 <small className="handoff-note">
                   Similar models are estimates. Models on one account may share a limit.
-                  {chat.queue.length > 0 && " Empty the queue before switching providers."}
+                </small>
+              )}
+              {queued && (
+                <small className="handoff-note">
+                  Queued messages stay paused. Resume the queue to send them to the agent you choose.
                 </small>
               )}
               {history && canSwitch && providers.some((a) => a.enabled && a.id !== provider) && (

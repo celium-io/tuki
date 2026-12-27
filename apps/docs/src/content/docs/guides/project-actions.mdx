@@ -21,6 +21,8 @@ If you press **Escape** or click outside while editing a command, choose **Keep 
 
 You can also [run a trusted action from a workflow](/guides/workflows#run-a-project-action). A workflow uses the action ID in its own project and records the exit code. Check which automatic triggers could run the command before trusting it.
 
+If Tuki can’t read `tuki.json`, it shows the line and column. Fix the file and choose **Refresh project actions**. Your local actions still work.
+
 <details>
 <summary>Share buttons with your team</summary>
 
@@ -50,6 +52,20 @@ Enter your server command in **Command**. Set **Optional preview** to its addres
 Check that the port is free. Tuki waits up to a minute for a connection before opening a [browser tab](/guides/browser). If your app uses another port, open the address in the terminal output. Use a loopback HTTP or HTTPS address with an explicit non-default port and no credentials, query or fragment.
 
 </details>
+
+## Allow unattended runs
+
+Trust normally ends when the server restarts or you make a commit. Allow unattended runs to let [workflows](/guides/workflows#start-automatically) keep using an action after either one.
+
+1. Review the command and choose **Trust command**.
+2. Choose **Allow unattended runs** and read the warning.
+3. Choose **Trust future code and allow**. The action shows **unattended runs allowed**.
+
+<GuideShot src="/images/unattended-runs.png" width={1120} height={1536} alt="A warning below the Check action says that you also trust future code it runs, with Cancel and Trust future code and allow." />
+
+**You also trust future code this command runs.** If an agent or a teammate changes a script it calls, the next workflow runs the new version without asking.
+
+Tuki asks for a new review if the command, branch or checkout folder changes. Running the action yourself still needs **Trust command** after a restart. Choose **Stop unattended runs** or **Revoke trust** to end the permission. [Backups](/guides/backups) leave it out.
 
 ## Record a local check
 

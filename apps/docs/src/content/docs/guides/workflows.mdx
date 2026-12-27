@@ -113,7 +113,7 @@ A running workflow can be waiting for capacity. Check [Jobs on this host](/guide
 
 Look for **Exit code 0** beside **verify**. A nonzero exit code marks the step failed. To ask an agent to investigate, add an agent step after **verify** and set **Run when** to **On failure**. Include the command in the prompt if needed. Agents don't receive terminal output.
 
-If the action is missing, needs a new review or has no confirmed result, the run stops as **interrupted** and automatic triggers pause. Check the project for changes and review the command again before starting a new run.
+If the action is missing, needs a new review or has no confirmed result, the run stops as **interrupted** and [automatic triggers pause](#resume-a-paused-trigger). Check the project for changes and review the command again before starting a new run.
 
 If the action is a cleanup hook, Tuki also interrupts the run when another thread uses that folder in [Session setup](/agents/sessions). Remove the folder from that thread’s setup and save before starting a new run.
 
@@ -122,6 +122,8 @@ If the action is a cleanup hook, Tuki also interrupts the run when another threa
 Under **Trigger**, choose **Schedule** and set **Repeat**, or choose **Signed webhook**. For a GitHub issue or pull request, select the event and enter the project's GitHub repository as `owner/repository`.
 
 Save the template and set up a signing key for webhook or GitHub deliveries. Select **Enable trigger** after reviewing it. Keep [Tuki running](/desktop-and-web). **Pause trigger** stops future events. You can still choose **Run now**. A workflow’s own schedule works even when **Scheduled tasks** is off.
+
+If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
 
 <details>
 <summary>Schedule and webhook examples</summary>
@@ -155,12 +157,24 @@ Tuki returns 202 for an accepted delivery and 200 for a duplicate ID or opened i
 
 </details>
 
+## Resume a paused trigger
+
+When Tuki can’t continue safely, it pauses the trigger and keeps the reason until you act. Look for **Review and resume** in **Inbox** or **Home → Needs attention**.
+
+1. Select the workflow and read why it paused.
+2. Fix the cause. For a changed command, review it in **Project actions** and allow unattended runs again.
+3. Choose **Resume trigger**, or **Keep paused** to clear the notice.
+
+<GuideShot src="/images/workflow-paused.png" width={1240} height={1092} alt="Tuki paused the Nightly check trigger because the Check action changed, with Resume trigger and Keep paused." />
+
+Resuming waits for the next scheduled time or event. Choose **Run now** to start immediately. The interrupted step never repeats on its own.
+
 ## Recover or stop a run
 
 **Cancel run** blocks later steps, asks active agents to stop and closes a running action's terminal. Check for changes already made. **Earlier runs** shows previous results. Tuki keeps the latest 20 runs.
 
 Finish or cancel every run, including any waiting for approval, before turning off **Workflows** in **Lab**. Tuki keeps templates and history and pauses all triggers. After turning **Workflows** back on, choose **Enable trigger** for each one you want to resume.
 
-After a restart, a waiting approval still needs your decision. If an agent or project action was running, look for **interrupted**. Review the project before enabling the paused trigger or starting again from the beginning.
+After a restart, a waiting approval still needs your decision. If an agent or project action was running, look for **interrupted**. Review the project before [resuming the paused trigger](#resume-a-paused-trigger) or starting again from the beginning.
 
 A [restored backup](/guides/backups) keeps the conversations as history. Save a new template in the copy. Set up a fresh signing key before enabling a webhook.

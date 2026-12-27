@@ -726,7 +726,47 @@ pub enum ServerMessage {
     /// The server or the agent could not handle the client's last message.
     Error {
         message: String,
+        #[serde(default)]
+        kind: FailureKind,
+        /// The agent's error code. Its own wording can hold private data.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        code: Option<i32>,
     },
+}
+
+impl ServerMessage {
+    pub fn error(message: impl Into<String>) -> Self {
+        Self::failure(FailureKind::Other, message)
+    }
+    pub fn failure(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self::Error {
+            message: message.into(),
+            kind,
+            code: None,
+        }
+    }
+}
+
+/// What Tuki knows about a failure. The viewer uses it to offer the next step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum FailureKind {
+    /// The agent needs an account.
+    SignIn,
+    /// Tuki could not launch the agent with its current settings.
+    Setup,
+    /// The agent and Tuki share no protocol version.
+    Incompatible,
+    /// The agent answered a request with an error code.
+    Rejected,
+    /// The agent process or its connection ended.
+    Stopped,
+    /// The agent kept working after it was told to stop.
+    Unresponsive,
+    #[default]
+    Other,
 }
 
 /// Private profile descriptor for local launchers. Never print or export it.

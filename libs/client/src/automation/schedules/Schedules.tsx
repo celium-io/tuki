@@ -281,6 +281,7 @@ export function Schedules({
       setPending(false);
     }
   }
+  const now = Date.now();
   const sorted = tasks.toSorted(
     (a, b) =>
       (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) ||
@@ -290,8 +291,8 @@ export function Schedules({
     <div className="schedules">
       <div className="schedule-header">
         <p>
-          Tasks run while the Tuki server is online. Missed runs are combined into one when it
-          returns.
+          Tasks run while the Tuki server is online. Up to four work at once and the rest wait in
+          the order they are due. Missed runs are combined into one.
         </p>
         {!edit && (
           <button
@@ -353,7 +354,9 @@ export function Schedules({
                   <div className="schedule-state">
                     <span className={enabled ? "schedule-next" : undefined}>
                       {task.nextRunAt
-                        ? "Next · " + dateLabel(task.nextRunAt)
+                        ? active || task.nextRunAt > now
+                          ? "Next · " + dateLabel(task.nextRunAt)
+                          : "Waiting to start · due " + dateLabel(task.nextRunAt)
                         : finished
                           ? "Finished"
                           : "Paused"}

@@ -26,6 +26,8 @@ import {
   threadActions,
   promptRecovery,
   promptRewind,
+  schedules,
+  workflowActions,
 } from "./mutations.ts";
 import { localMutations } from "./plan.ts";
 import {
@@ -1639,6 +1641,53 @@ exerciseClientMutation({
   suite: "predictions",
   pattern: "^a stuck restart sends nothing, and the next message reconnects$",
   messages: ["an unconfirmed session must not get the message"],
+});
+
+exerciseClientMutation({
+  file: "runtime/viewers/thread_commands.rs",
+  from: 'if t.meta.fields["archived"] == true && needs_agent(&action) {',
+  to: "if false && needs_agent(&action) {",
+  suite: "failures",
+  pattern: "^an archived conversation keeps its draft and queue until it is restored$",
+  messages: ["An archived conversation must not reach an agent"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/failure.rs",
+  from: "if !signed_in(state) {",
+  to: "if true {",
+  suite: "failures",
+  pattern: "^signing in clears the warning and keeps the message paused \\(signin v1\\)$",
+  messages: ["A confirmed account must clear the warning"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/transcript.rs",
+  from: "if !files && text.starts_with(&repeat.seen) {",
+  to: "if false && !files && text.starts_with(&repeat.seen) {",
+  suite: "failures",
+  pattern: "^compacting never repeats an earlier answer$",
+  messages: ["Compacting must not repeat an earlier answer"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/schedules.rs",
+  from: "due.truncate(CONCURRENT.saturating_sub(self.working_schedules()));",
+  to: "let _ = (CONCURRENT, self.working_schedules());",
+  suite: "workflows",
+  spec: schedules,
+  pattern: "^missed tasks start four at a time",
+  messages: ["Only four scheduled tasks may work at once"],
+});
+
+exerciseClientMutation({
+  file: "runtime/projects/project_actions.rs",
+  from: "&& grant.scope == grant_scope(&files.scope, own, action)?",
+  to: "&& grant_scope(&files.scope, own, action).is_ok()",
+  suite: "workflows",
+  spec: workflowActions,
+  pattern: "^an unattended action survives a restart and a commit",
+  messages: ["An unattended approval covers only the reviewed command"],
 });
 
 if (clientMutations.length) {

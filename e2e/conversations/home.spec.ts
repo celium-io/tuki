@@ -436,7 +436,9 @@ test("workflow requests open the exact approval from Inbox, Home and desktop ale
     await expect(row.locator(".workflow-gate")).toBeVisible();
   }
   await expect(workflowButton(desktop)).toHaveText("Workflows2");
-  await expect.poll(alerts).toEqual(["A workflow needs approval.", "A workflow needs approval."]);
+  await expect
+    .poll(alerts)
+    .toEqual(["A workflow needs your attention.", "A workflow needs your attention."]);
   const requests = section(desktop, "Needs attention");
   await expect(requests.getByRole("button")).toHaveCount(2);
   await button(desktop, "Inbox 2").click();

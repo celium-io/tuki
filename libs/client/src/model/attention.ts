@@ -8,11 +8,15 @@ export interface WorkflowGate {
   stepId: string;
 }
 
+/** The step that needs a decision, or the one that made Tuki pause the trigger. */
 function waitingGate(workflow: Workflow): WorkflowGate | undefined {
   const run = workflow.runs[0];
-  const step = run?.steps.at(-1);
-  if (run?.status === "waiting" && step?.status === "waiting")
-    return { workflowId: workflow.id, runId: run.id, stepId: step.id };
+  if (!run) return;
+  const step = run.steps.at(-1);
+  const waiting = run.status === "waiting" && step?.status === "waiting";
+  const paused = workflow.paused && run.status !== "running" && run.status !== "waiting";
+  if (waiting || paused)
+    return { workflowId: workflow.id, runId: run.id, stepId: step?.id ?? "start" };
 }
 
 export function waitingWorkflows(workflows: Workflow[]) {
@@ -22,6 +26,7 @@ export function waitingWorkflows(workflows: Workflow[]) {
       ? [
           {
             gate,
+            paused: workflow.runs[0]!.status === "waiting" ? undefined : workflow.paused,
             workspace: workflow.root,
             title: workflow.definition.name,
             updated: workflow.runs[0]!.startedAt,

@@ -4,7 +4,7 @@ import {
   type History,
   type HistoryRow,
 } from "../model/automationHistory";
-import type { WorkflowGate } from "../model/attention";
+import type { waitingWorkflows } from "../model/attention";
 import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
@@ -57,6 +57,8 @@ import type { Selection } from "./ThreadDialog";
 import { useHost } from "../host/host";
 import { RelativeTime } from "./RelativeTime";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
+
+type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 
 interface SidebarProps {
   view?: WorkspaceView;
@@ -446,7 +448,7 @@ function RunHistory({
   render,
 }: {
   history: History;
-  gates: ReadonlyMap<string, WorkflowGate>;
+  gates: ReadonlyMap<string, WaitingWorkflow>;
   selected: string;
   render: (row: HistoryRow) => ReactNode;
 }) {
@@ -479,7 +481,11 @@ function RunHistory({
         </small>
         {(approval || waiting || busy) && (
           <strong className={approval || waiting ? "needs-review" : undefined}>
-            {approval ? "Needs approval" : waiting ? "Needs attention" : "Running"}
+            {approval && !approval.paused
+              ? "Needs approval"
+              : approval || waiting
+                ? "Needs attention"
+                : "Running"}
           </strong>
         )}
       </button>
@@ -488,12 +494,12 @@ function RunHistory({
           runs.map((run) => (
             <div className="automation-run" key={run.id}>
               <time>{new Date(run.started).toLocaleString()}</time>
-              {approval?.runId === run.id ? (
+              {approval?.gate.runId === run.id ? (
                 <button
                   className="text-action"
-                  onClick={() => openWorkflowApproval(host, approval)}
+                  onClick={() => openWorkflowApproval(host, approval.gate)}
                 >
-                  Review approval
+                  {approval.paused ? "Review and resume" : "Review approval"}
                 </button>
               ) : (
                 !run.rows.length && <small>{run.status}</small>
@@ -560,8 +566,8 @@ export const Sidebar = memo(function Sidebar({
   const [inbox, setInbox] = useState(false);
   const requests = useInbox(threads, workflows);
   const { items: waiting, workflowCount } = requests;
-  const gates = new Map<string, WorkflowGate>();
-  for (const item of waiting) if ("gate" in item) gates.set(item.gate.runId, item.gate);
+  const gates = new Map<string, WaitingWorkflow>();
+  for (const item of waiting) if ("gate" in item) gates.set(item.gate.runId, item);
   const list = Object.values(threads)
     .filter((t) => !t.transient && !t.sideChat)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));

@@ -810,7 +810,10 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         usage: vec![],
     };
     backup.preferences["agentMessages"] = json!("automatic");
+    backup.preferences["unattendedActions"] =
+        json!({"/example":{"check":{"token":"a","scope":"b"}}});
     backup.validate()?;
+    assert!(backup.preferences.get("unattendedActions").is_none());
     assert!(backup.preferences.get("agentMessages").is_none());
     let portable = backup.encode()?;
     assert!(!std::str::from_utf8(&portable)?.contains("provider-only"));

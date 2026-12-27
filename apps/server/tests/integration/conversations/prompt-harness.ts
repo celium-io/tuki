@@ -31,7 +31,10 @@ export const answers = (entries: PromptEntry[]) =>
 export async function sendCommand(client: Socket, id: number, command: WorkspaceCommand) {
   // Keep listening while skipping patches. A new once() loses later frames
   // when the socket dispatches multiple messages before our next await.
-  const messages = on(client, "message", { signal: AbortSignal.timeout(5000), close: ["close"] });
+  const messages = on(client, "message", {
+    signal: AbortSignal.timeout(5000),
+    close: ["close"],
+  });
   client.send(JSON.stringify({ id, command }));
   for await (const [event] of messages) {
     const reply = JSON.parse(event.data);
@@ -137,6 +140,8 @@ export async function start(
         db.close();
       }
     },
+    // Choose what the scripted agent does next.
+    set: (name: string, value: string) => writeFileSync(log + "." + name, value),
     hold(method: string) {
       writeFileSync(log + "." + method, "");
       return () => unlinkSync(log + "." + method);
@@ -152,6 +157,8 @@ export async function start(
         ticket: initial.chat.uncertainPrompt,
         close: () => other.close(),
         request: (action: ThreadAction) => request(action, other),
+        send: (threadId: string, action: ThreadAction) =>
+          command({ type: "thread", threadId, action }, other),
       };
     },
     request,
@@ -176,6 +183,7 @@ export async function start(
       while (!check({ ...view.chat, ...view.outbox })) await once(socket, "message", { signal });
       return { ...view.chat, ...view.outbox };
     },
+    thread: () => view.threads[view.selected],
     pause: () => view.threads[view.selected]?.quotaPause,
     waiting: () => view.threads[view.selected]?.waiting,
     metadata: () => entries.filter((e) => e.type === "user").map((e) => e.metadata),
@@ -193,7 +201,9 @@ export async function start(
 
 export async function waitForPrompts(t: TestContext, w: Harness, expected: string[]) {
   // The submit reply can precede adapter startup. Wait for the peer's actual requests.
-  await t.waitFor(() => assert.ok(w.requests().length >= expected.length), { timeout: 15000 });
+  await t.waitFor(() => assert.ok(w.requests().length >= expected.length), {
+    timeout: 15000,
+  });
   assert.deepEqual(
     w.requests().map((r) => r.prompt[0].text),
     expected,

@@ -258,10 +258,9 @@ impl Hub {
         if phone {
             phones::filter_preferences(&mut preferences);
         } else {
-            preferences
-                .as_object_mut()
-                .unwrap()
-                .remove("projectActions");
+            let fields = preferences.as_object_mut().unwrap();
+            fields.remove("projectActions");
+            fields.remove("unattendedActions");
         }
         view.preferences = changed(&mut prev.preferences, preferences);
         let mut updates = std::collections::BTreeMap::new();
@@ -517,8 +516,7 @@ impl Transcript {
                 .expect("chat is an object")
                 .remove("workspaceTools");
         }
-        chat["canHandoff"] =
-            json!(!phone && t.can_handoff() && !d.has_running_children(&t.meta.id));
+        chat["canHandoff"] = json!(!phone && t.can_switch() && !d.has_running_children(&t.meta.id));
         if phone {
             phones::filter_chat(&mut chat);
         } else if let Some(account) = d

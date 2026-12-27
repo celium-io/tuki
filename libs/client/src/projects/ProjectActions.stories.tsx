@@ -18,7 +18,13 @@ const action = {
   hook: null,
   preview: null,
 };
-const catalog: Catalog = { revision: "first", shared: [action], local: [], trusted: [] };
+const catalog: Catalog = {
+  revision: "first",
+  shared: [action],
+  local: [],
+  trusted: [],
+  unattended: [],
+};
 const request = fn(async (command: WorkspaceCommand) => {
   if (command.type !== "projectActions") return;
   const op = command.operation;
@@ -31,6 +37,13 @@ const request = fn(async (command: WorkspaceCommand) => {
       return catalog;
     case "trust":
       return { ...catalog, revision: "second", trusted: op.trusted ? [op.id] : [] };
+    case "unattended":
+      return {
+        ...catalog,
+        revision: "third",
+        trusted: ["check"],
+        unattended: op.allowed ? [op.id] : [],
+      };
     case "run":
       return;
   }
@@ -203,6 +216,81 @@ export const ConflictingLocalAction = meta.story({
     await expect(dialog.getByText("echo trail-ready")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Trust command" })).toBeEnabled();
     await expect(started).not.toHaveBeenCalled();
+  },
+});
+export const BrokenConfiguration = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...catalog,
+      shared: [],
+      problem: "tuki.json, line 4, column 7: trailing comma.",
+      local: [{ ...action, label: "Local check" }],
+    });
+  },
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "tuki.json, line 4, column 7: trailing comma. Fix the file, then refresh to use its actions. Local actions still work.",
+    );
+    await expect(dialog.getByRole("button", { name: "Trust command" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Add local action" })).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh project actions" }));
+    await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+    await expect(await dialog.findByRole("button", { name: "Run Check" })).toBeVisible();
+    request.mockResolvedValueOnce({
+      ...catalog,
+      shared: [],
+      problem: "tuki.json, line 4, column 7: trailing comma.",
+      local: [{ ...action, label: "Local check" }],
+    });
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh project actions" }));
+    await expect(await dialog.findByRole("alert")).toBeVisible();
+  },
+});
+export const BrokenSetupHook = meta.story({
+  args: { context: { ...context, hook: "setup" } },
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...catalog,
+      shared: [],
+      problem: "tuki.json, line 4, column 7: trailing comma.",
+    });
+  },
+  play: async ({ args }) => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("line 4, column 7");
+    await expect(dialog.getByRole("button", { name: "Skip setup" })).toBeEnabled();
+    await expect(args.close).not.toHaveBeenCalled();
+  },
+});
+export const AllowUnattendedRuns = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    const button = (name: string) => dialog.getByRole("button", { name });
+    await dialog.findByRole("button", { name: "Trust command" });
+    await expect(dialog.queryByRole("button", { name: "Allow unattended runs" })).toBeNull();
+    await userEvent.click(button("Trust command"));
+    await userEvent.click(await dialog.findByRole("button", { name: "Allow unattended runs" }));
+    // Opening the explanation grants nothing.
+    await expect(request).toHaveBeenCalledTimes(2);
+    await expect(dialog.getByText("You also trust future code it runs.")).toBeVisible();
+    await userEvent.click(button("Cancel"));
+    await expect(dialog.queryByRole("group", { name: "Allow unattended runs" })).toBeNull();
+    await userEvent.click(button("Allow unattended runs"));
+    await userEvent.click(button("Trust future code and allow"));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: { type: "unattended", revision: "second", id: "check", allowed: true },
+    });
+    await expect(await dialog.findByText(/unattended runs allowed/)).toBeVisible();
+    await userEvent.click(button("Stop unattended runs"));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: { type: "unattended", revision: "third", id: "check", allowed: false },
+    });
+    await userEvent.click(await dialog.findByRole("button", { name: "Allow unattended runs" }));
   },
 });
 export const RunReviewed = meta.story({

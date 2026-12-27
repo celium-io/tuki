@@ -33,6 +33,10 @@
   color: var(--muted);
   font-size: 12px;
 }
+.attention-list .pause-reason {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .attention-list p {
   overflow-wrap: anywhere;
   text-align: center;

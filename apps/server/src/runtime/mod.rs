@@ -161,8 +161,10 @@ impl Data {
                 account: account.clone(),
             })
             .await?;
+        let state = account["state"].as_str().unwrap_or_default().to_owned();
+        let provider = key.0.clone();
         self.accounts.insert(key, account);
-        Ok(())
+        self.clear_sign_in(store, &provider, &state).await
     }
     fn discard_composer(&mut self, id: &str) {
         // Keep the adapter and its reservation until the last change is resolved.
