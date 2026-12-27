@@ -116,6 +116,14 @@ Choose **Thread menu → Export Markdown**. Check for private text, images and t
 
 ## Archive or delete
 
-When work stops, choose **… → Archive** to hide the thread and its side chats. Expand **Archived** near the bottom of the sidebar. Find the thread under its project and choose **… → Restore** to bring it and its side chats back.
+Choose **… → Archive** and review the tasks before confirming. The thread and its side chats move to **Archived**. Unfinished tasks stay on the project board. Choose **Restore** on the board or in **Archived** to edit tasks and see finished work again.
 
-**Delete** permanently removes the thread, side chats and drafts from Tuki. Files stay on disk, including those created in **No Project**. The agent’s own history remains.
+<GuideShot src="/images/archive-tasks.png" width={440} height={208} alt="Archive confirmation for three tasks. One unfinished task stays on the board." />
+
+**Delete** permanently removes the conversation, drafts, side chats, saved visuals, local usage and task entries. Subthreads remain available separately. Complete or cancel unfinished tasks first. For a plan that needs review, wait until the turn ends, then select the item in **Project activity** and choose **Completed** or **Cancelled**.
+
+The dialog counts [remote work](/desktop-and-web#start-a-remote-thread) separately from local board tasks. Archiving leaves it running on the other computer. Wait for it to finish before deleting the original thread.
+
+Project files, No Project folders and the agent’s own history stay intact. Deleting a worktree thread keeps its checkout, even when it has local changes. Review it separately in **Git worktrees**.
+
+After archiving or deleting the open thread, Tuki prefers another conversation in the same folder, then another folder in the same project, before switching projects.

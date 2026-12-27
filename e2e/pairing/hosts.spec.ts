@@ -58,6 +58,7 @@ test("create remote threads from desktop and web in separate checkouts", async (
     await expect(desktop.getByText("Received: Another trail", { exact: true })).toBeVisible();
     await openThreadActions(desktop, "Trail planning");
     await desktop.getByRole("menuitem", { name: "Archive", exact: true }).click();
+    await button(desktop, "Archive").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await button(desktop, "Archived").click();
     const archived = desktop.getByRole("navigation", { name: "Archived" });

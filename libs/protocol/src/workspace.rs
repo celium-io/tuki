@@ -665,6 +665,9 @@ pub enum WorkspaceCommand {
     WatchThread {
         thread_id: Option<String>,
     },
+    ThreadImpact {
+        thread_id: String,
+    },
     Worktrees {
         #[ts(optional)]
         tracked_id: Option<String>,
@@ -954,6 +957,23 @@ pub struct WorktreeInfo {
     pub missing: bool,
     pub managed: bool,
     pub in_use: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ThreadImpact {
+    pub tasks: usize,
+    pub unfinished: usize,
+    pub remote_tasks: usize,
+    pub subthreads: usize,
+    pub checkout: Option<RetainedCheckout>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct RetainedCheckout {
+    pub dirty: Option<bool>,
 }
 
 #[derive(Debug, Serialize, TS)]

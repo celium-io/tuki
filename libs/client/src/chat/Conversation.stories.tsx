@@ -134,8 +134,9 @@ export const EmptySideChat = meta.story({
     await expect(canvasElement.querySelector(".prompt-grass")).toBeNull();
   },
 });
+const editThread = fn();
 export const BackgroundApproval = meta.story({
-  render: () => <Sidebar onOpenProject={noop} onEdit={noop} onPage={noop} onSearch={noop} />,
+  render: () => <Sidebar onOpenProject={noop} onEdit={editThread} onPage={noop} onSearch={noop} />,
   play: async ({ canvas, userEvent }) => {
     const other = { ...thread, id: "other", title: "Other thread", busy: true, waiting: true };
     useChats.setState({ threads: { demo: thread, other } });
@@ -161,11 +162,13 @@ export const BackgroundApproval = meta.story({
     row.focus();
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Other thread" }));
     await userEvent.click(await within(document.body).findByRole("menuitem", { name: "Archive" }));
-    await expect(request).toHaveBeenCalledWith({
-      type: "thread",
-      threadId: "other",
-      action: { type: "setArchived", archived: true },
+    await expect(editThread).toHaveBeenCalledWith({
+      type: "archive",
+      thread: expect.objectContaining({ id: "other", waiting: false, busy: false }),
     });
+    await expect(request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: { type: "setArchived", archived: true } }),
+    );
   },
 });
 const sideThread = {
