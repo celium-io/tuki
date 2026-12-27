@@ -146,9 +146,8 @@ export function Workflows({
         {!editor && (
           <button
             className="schedule-primary"
-            disabled={pending || !selected || !example}
-            title={example ? undefined : "Enable an agent to create a workflow."}
-            onClick={() => selected && example && edit(example, selected)}
+            disabled={pending || !selected}
+            onClick={() => selected && edit(example, selected)}
           >
             <Plus /> New workflow
           </button>
@@ -173,7 +172,11 @@ export function Workflows({
             <div className="schedule-empty">
               <WorkflowIcon />
               <strong>No workflows yet</strong>
-              <p>Start with a parallel code review or paste a JSON template.</p>
+              <p>
+                {example.steps.length
+                  ? "Start with a parallel code review or paste a JSON template."
+                  : "Add a project action or approval, or paste a JSON template."}
+              </p>
             </div>
           )}
           {workflows.map(({ id, root, revision, definition, enabled, nextRunAt, runs }) => {

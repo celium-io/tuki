@@ -1,7 +1,7 @@
 import type { WorkflowDefinition } from "@tuki/protocol";
-export function starter(providers: string[], preferred: string): WorkflowDefinition | undefined {
+export function starter(providers: string[], preferred: string): WorkflowDefinition {
   const first = providers.includes(preferred) ? preferred : providers[0];
-  if (!first) return;
+  if (!first) return { name: "", trigger: { type: "manual" }, steps: [] };
   const second = providers.find((id) => id !== first) ?? first;
   return {
     name: "Review changes",

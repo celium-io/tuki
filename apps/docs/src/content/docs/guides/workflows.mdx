@@ -17,7 +17,7 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
 ]} />
 
 1. Choose **Workflows** under **New thread** in the left sidebar, then **New workflow** in the main area. Select a folder in a [named project](/guides/projects) under **Project** and give the workflow a name.
-2. In **review**, read both prompts. The starter prefers your project’s default agent and adds a second enabled agent when available. With one enabled agent, both reviews run in separate conversations with that agent. [Connect an agent](/agents/setup) if you have none enabled.
+2. In **review**, read both prompts. The starter prefers your project’s default agent and adds a second enabled agent when available. With one enabled agent, both reviews run in separate conversations with that agent. If the editor opens with no steps, [connect an agent](/agents/setup) and start a new workflow to get the review template.
 3. Check **I reviewed the steps and destination project** and choose **Save template**. Automatic triggers start paused.
 4. Choose **Run now**. Open the numbered conversations to read each reply or handle an agent's permission request.
 5. Select the workflow in **Inbox** or **Home → Needs attention** to open the approval question. At **Needs approval**, choose **Approve** to send both reviews for a summary or **Reject** to stop.
@@ -104,7 +104,7 @@ Use up to 64 templates per profile, 16 steps and 32 KB per template, eight agent
 ## Run a project action
 
 1. Open [Project actions](/guides/project-actions) in the destination project. Create the example `check` action, review the command and choose **Trust command**. The same ID can run a different command in another project. Automatic runs use your operating system account too.
-2. Open **Workflows → New workflow**. To run just the command, remove **summary** first, then **decision** and **review**.
+2. Open **Workflows → New workflow** and give it a name. With no agents enabled, the editor starts empty. You can still add project actions and approvals or paste a JSON template. If the review template appears, remove **summary** first, then **decision** and **review** to run just the command.
 3. Choose **Add project action**. Set **Step ID** to `verify` and **Action ID** to `check`. Review the project and steps, then choose **Save template → Run now**.
 
 A running workflow can be waiting for capacity. Check [Jobs on this host](/guides/project-actions#manage-builds-and-tests) before starting another run. Cancelling the workflow also removes its waiting action.

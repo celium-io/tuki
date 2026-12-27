@@ -4,7 +4,7 @@ import { starter } from "./starter.ts";
 
 test("the starter chooses only enabled agents and prefers the project's account", () => {
   const agents = (ids: string[], preferred: string) =>
-    starter(ids, preferred)?.steps.flatMap((s) =>
+    starter(ids, preferred).steps.flatMap((s) =>
       s.run.type === "agents" ? s.run.agents.map((a) => a.provider) : [],
     );
   assert.deepEqual(agents(["single"], "codex"), ["single", "single", "single"]);
@@ -13,5 +13,5 @@ test("the starter chooses only enabled agents and prefers the project's account"
     "first",
     "preferred",
   ]);
-  assert.equal(starter([], "missing"), undefined);
+  assert.deepEqual(starter([], "missing").steps, []);
 });
