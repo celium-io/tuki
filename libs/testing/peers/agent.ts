@@ -101,7 +101,7 @@ if (process.argv.includes("--test-login") && process.env.TUKI_FIXTURE_LOGIN === 
   process.exit(0);
 }
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params, result } = JSON.parse(line);
+  const { id, method, params, result, error: rpcError } = JSON.parse(line);
   if (method === "initialize")
     reply(id, {
       protocolVersion: 1,
@@ -417,6 +417,38 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (text === "pick a route" || text === "unnamed route") {
+      pending = id;
+      send({
+        id: "report",
+        method: "elicitation/create",
+        params: {
+          sessionId,
+          message: "Plan a walk",
+          mode: "form",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              question_0: {
+                type: "string",
+                title: "Which season?",
+                enum: ["Spring", "Summer", "Autumn", "Winter"],
+              },
+              question_0_custom: { type: "string", title: "Other" },
+              [text === "unnamed route" ? "" : "question_1"]: {
+                type: "string",
+                title: "Which route?",
+                enum: ["Lake", "Hill"],
+              },
+              ...(text === "pick a route" && {
+                question_1_custom: { type: "string", title: "Other" },
+              }),
+            },
+          },
+        },
+      });
+      continue;
+    }
     if (text === "pick a report") {
       pending = id;
       send({
@@ -519,7 +551,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if (text === "measure command") {
+    if (text === "missing benchmark") {
+      pending = id;
+      send({
+        id: "missing",
+        method: "terminal/create",
+        params: { sessionId, command: join(process.cwd(), "missing", "cargo"), args: ["bench"] },
+      });
+      continue;
+    }
+    if (text === "measure command" || text === "managed test") {
       pending = id;
       send({
         id: "measure",
@@ -527,10 +568,13 @@ for await (const line of createInterface({ input: process.stdin })) {
         params: {
           sessionId,
           command: process.execPath,
-          args: [
-            "-e",
-            "setInterval(()=>{if(!require('node:fs').existsSync('.hold-command'))process.exit(0)},50);setTimeout(()=>process.exit(1),20000)",
-          ],
+          args:
+            text === "managed test"
+              ? ["--test", "--test-isolation=none", "managed.cjs"]
+              : [
+                  "-e",
+                  "setInterval(()=>{if(!require('node:fs').existsSync('.hold-command'))process.exit(0)},50);setTimeout(()=>process.exit(1),20000)",
+                ],
         },
       });
       continue;
@@ -828,6 +872,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         outputByteLimit: 3,
       },
     });
+  if (id === "missing") {
+    say(rpcError ? "Launch failed" : "Unexpected launch");
+    reply(pending, { stopReason: "end_turn" });
+  }
   if (id === "measure" && result) {
     send({
       id: "measured",

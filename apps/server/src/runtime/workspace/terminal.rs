@@ -86,6 +86,7 @@ fn start(
     mut program: CommandBuilder,
     env: HashMap<String, String>,
     size: PtySize,
+    ticket: Option<crate::runtime::jobs::Ticket>,
 ) -> Result<Run> {
     // Windows PowerShell cannot resolve relative file operations from a
     // verbatim drive path. Keep the canonical target while using shell syntax.
@@ -105,6 +106,9 @@ fn start(
     let mut reader = pair.master.try_clone_reader()?;
     let writer = pair.master.take_writer()?;
     let mut child = pair.slave.spawn_command(program)?;
+    if let Some(slot) = &ticket {
+        slot.started();
+    }
     drop(pair.slave);
     let pid = child.process_id();
     let killer = child.clone_killer();
@@ -120,6 +124,7 @@ fn start(
         let handle = owner.lock().unwrap().take();
         drop(handle);
         drop(root);
+        drop(ticket);
         let _ = done.send(code);
     });
     let (tx, output) = mpsc::channel(32);
@@ -163,7 +168,11 @@ fn powershell() -> CommandBuilder {
     )
 }
 
-pub(in crate::runtime) fn action(root: Arc<Path>, command: &str) -> Result<Run> {
+pub(in crate::runtime) fn action(
+    root: Arc<Path>,
+    command: &str,
+    ticket: Option<crate::runtime::jobs::Ticket>,
+) -> Result<Run> {
     let program = if cfg!(windows) {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let script = format!(
@@ -184,7 +193,7 @@ pub(in crate::runtime) fn action(root: Arc<Path>, command: &str) -> Result<Run> 
         shell.args(["-c", command]);
         shell
     };
-    let mut run = start(root, program, HashMap::new(), PtySize::default())?;
+    let mut run = start(root, program, HashMap::new(), PtySize::default(), ticket)?;
     // ConPTY asks for the initial cursor position. A workflow has no xterm
     // attached to answer that query, so start each action at the top left.
     if cfg!(windows) {
@@ -218,10 +227,58 @@ async fn wait_for_preview(preview: Option<&str>) -> bool {
     .is_ok()
 }
 
+pub(in crate::runtime) struct PendingAction {
+    pub announced: bool,
+    pub ticket: crate::runtime::jobs::Ticket,
+    pub action: String,
+    pub grant: String,
+    pub project: String,
+    pub tracked: Option<String>,
+    pub checkout: Option<tuki_protocol::WorktreeTarget>,
+    pub size: Option<PtySize>,
+    pub thread: String,
+}
+
 impl Viewer {
+    pub(in crate::runtime) fn finish_action(
+        &mut self,
+        id: String,
+        thread: String,
+        size: Option<PtySize>,
+        result: Result<(Run, Option<String>)>,
+    ) -> Frame {
+        match result {
+            Ok((mut run, preview)) => {
+                run.terminal.thread = Some(thread);
+                if let Some(size) = size
+                    && let Some(master) = run.terminal.master.lock().unwrap().as_ref()
+                {
+                    let _ = master.resize(size);
+                }
+                self.attach_terminal(id.clone(), run, preview);
+                Frame {
+                    terminal: id,
+                    generation: String::new(),
+                    event: TerminalEvent::Queued { queued: false },
+                }
+            }
+            Err(error) => Frame {
+                terminal: id,
+                generation: String::new(),
+                event: TerminalEvent::Exit {
+                    exit_code: -1,
+                    error: Some(error.to_string()),
+                },
+            },
+        }
+    }
+
     pub(in crate::runtime) fn check_terminal(&self, id: &str) -> Result<()> {
         uuid::Uuid::parse_str(id)?;
-        if self.terminals.len() >= 16 || self.terminals.contains_key(id) {
+        if self.terminals.len() + self.pending_actions.len() >= 16
+            || self.terminals.contains_key(id)
+            || self.pending_actions.contains_key(id)
+        {
             return Err("Close another terminal first.".into());
         }
         Ok(())
@@ -323,15 +380,20 @@ impl Viewer {
                     program,
                     login.map(|l| l.env).unwrap_or_default(),
                     dimensions,
+                    None,
                 )?;
                 run.terminal.thread = owner;
                 self.attach_terminal(id, run, None);
             }
             Close { id } => {
+                self.pending_actions.remove(&id);
                 self.terminals.remove(&id);
             }
             Resize { id, cols, rows } => {
                 let dimensions = size(cols, rows)?;
+                if let Some(pending) = self.pending_actions.get_mut(&id) {
+                    pending.size = Some(dimensions);
+                }
                 if let Some(pty) = self.terminals.get(&id)
                     && let Some(master) = pty.master.lock().unwrap().as_ref()
                 {
