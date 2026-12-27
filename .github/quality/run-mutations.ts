@@ -1466,8 +1466,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/queue.rs",
-  from: "if current.as_ref() != Some(&version) {",
-  to: "if false && current.as_ref() != Some(&version) {",
+  from: "current.as_ref() == Some(&version)",
+  to: "true || current.as_ref() == Some(&version)",
   suite: "diff-comments",
   pattern: "^plan comment receipts survive restart",
   messages: ["Do not save an unconfirmed quote from a missing plan"],
