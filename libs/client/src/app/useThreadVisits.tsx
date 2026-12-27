@@ -4,12 +4,49 @@ import { canRevisit, visits } from "../host/visits";
 import { useChats, useChatActions } from "../chat/store";
 import { useProjectLabel } from "../preferences/store";
 
-export function useThreadVisits(visible: boolean, onOpen: (id: string) => void) {
+function useThreadVisibility(mainId: string | null, sideId: string | null) {
+  const host = useHost();
+  const canReport = useChats((s) => s.supportsVisibility && !s.disconnected);
+  useEffect(() => {
+    if (!canReport) return;
+    function reportVisibility() {
+      const visible = document.visibilityState === "visible";
+      void host.platform.remote
+        .request({
+          type: "visibleThreads",
+          main: visible ? mainId : null,
+          side: visible ? sideId : null,
+        })
+        .catch(host.report);
+    }
+    reportVisibility();
+    document.addEventListener("visibilitychange", reportVisibility);
+    return () => document.removeEventListener("visibilitychange", reportVisibility);
+  }, [host, canReport, mainId, sideId]);
+  // Switching hosts leaves the old connection alive for sidebar updates.
+  useEffect(
+    () => () => {
+      const state = host.chats.getState();
+      if (state.supportsVisibility && !state.disconnected)
+        void host.platform.remote
+          .request({ type: "visibleThreads", main: null, side: null })
+          .catch(host.report);
+    },
+    [host],
+  );
+}
+
+export function useThreadVisits(
+  visible: boolean,
+  onOpen: (id: string) => void,
+  sideId: string | null = null,
+) {
   const host = useHost();
   const { visit, choices, navigating } = visits(host);
   const { selectThread, onNavigate } = useChatActions();
   const selected = useChats((s) => s.selected);
   const ready = useChats((s) => !!s.chats[s.selected] && !s.disconnected);
+  useThreadVisibility(visible && ready ? selected : null, sideId);
   const transient = useChats((s) => s.threads[s.selected]?.transient);
   const label = useProjectLabel();
   useLayoutEffect(() => onNavigate(navigating), [onNavigate, navigating]);

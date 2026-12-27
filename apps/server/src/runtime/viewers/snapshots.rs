@@ -251,6 +251,7 @@ impl Hub {
         // Explicit host commands last for the connection. Saved installations can change.
         if prev.main.selected.is_empty() {
             view.remote_access = v.role.phone().map(phones::Grant::access);
+            view.supports_visibility = Some(true);
             view.builtin_providers = Some(d.configured.iter().map(|id| id.to_string()).collect());
         }
         let mut preferences = d.preferences.clone();
@@ -426,6 +427,13 @@ impl Hub {
             .chain(&v.watching)
             .cloned()
             .collect();
+        if let Some((_, visible)) = d
+            .visible
+            .iter_mut()
+            .find(|(viewer, _)| viewer.as_ptr() == std::sync::Arc::as_ptr(&v.connection))
+        {
+            visible.retain(|id| open.contains(id));
+        }
         d.predictions.viewing(&v.connection, open.clone());
         for id in &open {
             if let Some(t) = d.threads.get_mut(id) {

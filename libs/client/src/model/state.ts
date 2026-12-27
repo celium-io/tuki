@@ -73,6 +73,7 @@ export interface Conversation {
 export interface State {
   hosts?: import("./linkedHosts").HostDirectory;
   disconnected?: boolean;
+  supportsVisibility?: boolean;
   hostWarning?: string;
   expiredDrafts?: { id: string; title: string; draft: string }[];
   openWorkflow?: import("./attention").WorkflowGate;

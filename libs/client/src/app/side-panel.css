@@ -125,7 +125,7 @@
   min-height: var(--row-height);
   color: var(--fg);
 }
-.center:has(.quick-tools [aria-pressed="true"]) .thread-sidebar-toggle {
+.thread-sidebar-toggle[data-quick-active="true"] {
   background: transparent;
   color: var(--muted);
 }

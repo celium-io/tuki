@@ -298,6 +298,21 @@ test.describe("paired phone", () => {
       await expect(code.locator(".hljs-keyword").first()).toHaveText("function");
       await expect(phone.getByText("Finished streaming.")).toBeInViewport();
       await expect(input).toHaveValue("Keep this draft");
+      await phone.locator(".composer input[type=file]").setInputFiles({
+        name: "note.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Notes"),
+      });
+      await expect(phone.getByRole("button", { name: /Remove.*note.txt/ })).toBeVisible();
+      await expect
+        .poll(() =>
+          phone
+            .locator(".transcript-scroll")
+            .evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
+        )
+        .toBeLessThan(2);
+      await button(phone, "Send message").tap();
+      await expect(phone.getByText("Received: Keep this draft")).toBeInViewport();
     } finally {
       await phone.close();
       await close();
@@ -333,4 +348,120 @@ test("project messages open the precise result in another thread", async ({
     expect(rendered).toBeGreaterThan(0);
     expect(rendered).toBeLessThan(80);
   }
+});
+
+test("Local sends follow attachments and bring a scrolled reader back", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  const scroll = page.locator(".transcript-scroll");
+  for (const text of ["Reading earlier", "Attached one", "Attached two", "Attached three"]) {
+    if (text === "Reading earlier") {
+      await scroll.evaluate((el) => el.scrollBy(0, -600));
+      await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+    } else {
+      await page
+        .locator(".composer input[type=file]")
+        .setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Notes") });
+      await expect(page.getByRole("button", { name: /Remove.*note.txt/ })).toBeVisible();
+      await expect
+        .poll(() => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+        .toBeLessThan(2);
+    }
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(page.getByText("Received: " + text)).toBeInViewport({ timeout: 4000 });
+    await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+  }
+});
+
+test("Sending from a search result follows the delayed reply", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  await page.locator(".transcript-scroll").evaluate((el) => el.scrollBy(0, -800));
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+  await page.keyboard.press("Control+f");
+  const search = page.getByRole("searchbox", { name: "Find in thread" });
+  await search.fill("Sample:");
+  await expect(page.locator('[data-search-match="true"][data-position="10"]')).toBeInViewport();
+  const gate = join(workspace.dir, ".hold-follow-up");
+  await writeFile(gate, "");
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  try {
+    await input.fill("delayed follow-up");
+    await input.press("Enter");
+    await expect(page.locator(".message.user").getByText("delayed follow-up")).toBeInViewport();
+    await expect(search).toHaveCount(0, { timeout: 3000 });
+  } finally {
+    await rm(gate);
+  }
+  await expect(page.getByText("Received: delayed follow-up")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+});
+
+test("Adding a line to 10,000 messages stays fast with 300 sidebar threads", async ({
+  workspace,
+}) => {
+  test.setTimeout(120000);
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir);
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  await expect(page.getByText("Field log 9999")).toBeInViewport();
+  const measure = () =>
+    page
+      .locator(".message.agent .prose")
+      .last()
+      .evaluate((el) => {
+        const times = [];
+        for (let i = 0; i < 25; i++) {
+          const line = document.createElement("p");
+          line.textContent = "Next row";
+          const start = performance.now();
+          el.append(line);
+          void line.offsetHeight;
+          times.push(performance.now() - start);
+          line.remove();
+          void el.clientHeight;
+        }
+        return times.sort((a, b) => a - b)[12]!;
+      });
+  const small = await measure();
+  await page.evaluate(async (dir) => {
+    for (let i = 0; i < 300; i++) {
+      const thread = {
+        id: crypto.randomUUID(),
+        title: "Report " + i,
+        workspace: dir,
+        provider: "claude",
+        updated: Date.now(),
+      };
+      const entries = [
+        { threadId: thread.id, position: 0, time: thread.updated, type: "user", text: "Check" },
+      ];
+      await window.tuki.remote.request({
+        type: "importThread",
+        data: { thread, entries, usage: [] },
+      });
+    }
+  }, workspace.dir);
+  expect(await page.locator(".thread-line").count()).toBeGreaterThanOrEqual(301);
+  const large = await measure();
+  console.log({ small, large });
+  expect(large).toBeLessThan(4 + 3 * small);
 });

@@ -430,7 +430,7 @@ impl Conversation {
     pub(crate) fn validate(&mut self, parents: &mut Family) -> Result<()> {
         // Reuse startup recovery, including expiry of delegated prompts. Never carry
         // pending delivery tickets into a new provider session.
-        let thread = Thread::new(
+        let thread = Thread::from_snapshot(
             self.thread.take(),
             std::mem::take(&mut self.entries),
             self.outbox.take(),

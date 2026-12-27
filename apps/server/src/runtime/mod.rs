@@ -133,6 +133,8 @@ struct Data {
     agents: Value,
     models: session_options::ModelCatalog,
     predictions: predictions::Pace,
+    // A selection survives hiding the window. Only rendered conversations count as read.
+    visible: Vec<(std::sync::Weak<()>, Vec<String>)>,
     // The last sign-in and limits each agent reported, by provider and project.
     accounts: HashMap<(String, String), Value>,
     agent_accounts: std::collections::BTreeMap<String, accounts::AgentAccount>,
@@ -294,6 +296,10 @@ impl Hub {
         if matches!(&event, Event::Suggestions { .. }) && (automated || !d.agent_suggestions()) {
             return Ok(());
         }
+        let finished_unseen = t.ends_user_turn(&event)
+            && !d.visible.iter().any(|(viewer, threads)| {
+                viewer.strong_count() > 0 && threads.iter().any(|thread| thread == id)
+            });
         if !t.chat.pending_session_changes.is_empty() && d.session_event(id, &event)? {
             self.notify();
             return Ok(());
@@ -347,6 +353,9 @@ impl Hub {
                 .add(json!({"type":"delegation","childId":child_id,"title":child["title"]}));
         }
         let thread = d.thread(id)?;
+        if finished_unseen {
+            thread.meta.fields["unread"] = json!(true);
+        }
         // The event itself can disconnect the agent and advance its generation.
         // Only a change after that transition supersedes this save.
         let save_generation = thread.generation;

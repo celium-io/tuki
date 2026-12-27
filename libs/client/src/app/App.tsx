@@ -397,10 +397,15 @@ function ConnectedWorkspace({
     setSide(side === which ? undefined : which);
   };
   const openTab = () => void browser.open().catch(host.report);
-  const visits = useThreadVisits(!page && !view && !(compact && (showSidebar || side)), (id) => {
-    showChat();
-    if (compact) setSide(undefined, id);
-  });
+  const mainVisible = !page && !view && !(compact && (showSidebar || side));
+  const visits = useThreadVisits(
+    mainVisible,
+    (id) => {
+      showChat();
+      if (compact) setSide(undefined, id);
+    },
+    !page && !view && side && sideChat ? watching : null,
+  );
   const { markMain, markSide } = useWorkspaceShortcuts(
     !!(selection || remoteThread || projectDialog || palette || worktrees || projectActions),
     (event, lastChat) => {
@@ -790,6 +795,9 @@ function ConnectedWorkspace({
                 </div>
                 <button
                   className="icon thread-sidebar-toggle"
+                  data-quick-active={
+                    terminal || side === "files" || side === "changes" || side === "browser"
+                  }
                   ref={sidebarButton}
                   aria-controls={side ? "tools" : undefined}
                   aria-expanded={!!side}
@@ -824,7 +832,7 @@ function ConnectedWorkspace({
                 </div>
               )}
               <Chat
-                visible={!page && !view && !(compact && (showSidebar || side))}
+                visible={mainVisible}
                 key={selected}
                 onAgents={() => setPage("agents")}
                 onSideChat={canCreate ? panel.create : undefined}

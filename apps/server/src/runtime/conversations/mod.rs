@@ -317,6 +317,14 @@ impl Thread {
         Some((point, entry.position))
     }
     pub fn new(meta: Value, entries: Vec<Value>, outbox: Value) -> Result<Self> {
+        let mut thread = Self::from_snapshot(meta, entries, outbox)?;
+        thread.cancel_open_tools(true);
+        Ok(thread)
+    }
+
+    // A backup can capture a running tool. Only mark it cancelled when the
+    // conversation opens, after checking the original archive's canonical bytes.
+    pub(super) fn from_snapshot(meta: Value, entries: Vec<Value>, outbox: Value) -> Result<Self> {
         let outbox: Outbox = serde_json::from_value::<Option<Outbox>>(outbox)?.unwrap_or_default();
         let mut thread = Self {
             profile: Default::default(),
@@ -577,6 +585,7 @@ impl Thread {
     }
 
     pub fn disconnect(&mut self) {
+        self.cancel_open_tools(true);
         self.processes = Default::default();
         self.reconcile_work(true);
         self.profile.finish(true);
@@ -1154,6 +1163,7 @@ mod tests {
         );
         assert_eq!(reopened.entries.len(), 2);
         assert_eq!(reopened.entries[1].fields["text"], "Hello");
+        assert_eq!(reopened.entries[1].fields["status"], "cancelled");
         assert!(reopened.chat.fields["liveWork"].is_null());
         let mut replacement = snapshot;
         replacement["images"] = json!([]);

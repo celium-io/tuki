@@ -5,13 +5,17 @@ use std::{fs, path::PathBuf};
 mod profiles;
 
 #[test]
-fn snoozes_expire_only_in_the_restored_copy_across_backup_versions() -> Result<()> {
+fn recovery_preserves_canonical_backups_across_versions() -> Result<()> {
     let (dir, _, parent) = legacy()?;
     let mut backup = snapshot(&dir.0)?;
     let child = Uuid::new_v4().to_string();
     let independent = Uuid::new_v4().to_string();
     let future = 8_000_000_000_000_000_u64;
     backup.conversations[0].thread["organization"] = json!({"type":"snoozed","until":future});
+    backup.conversations[0].entries.push(json!({
+        "threadId":parent,"position":4,"type":"tool","id":"search","title":"Search",
+        "status":"completed","detail":"Looking up files"
+    }));
     for id in [&child, &independent] {
         let mut thread = json!({
             "id":id,"workspace":backup.projects[0],"provider":"claude","title":"Linked",
@@ -29,6 +33,8 @@ fn snoozes_expire_only_in_the_restored_copy_across_backup_versions() -> Result<(
     }
     // Produce canonical records as if the file had been written before the wake time.
     backup.validate()?;
+    // Older exports could capture a tool before its final update.
+    backup.conversations[0].entries[2]["status"] = json!("in_progress");
     for c in &mut backup.conversations[..2] {
         c.thread["organization"]["until"] = json!(1);
     }
@@ -59,6 +65,8 @@ fn snoozes_expire_only_in_the_restored_copy_across_backup_versions() -> Result<(
         }
         let active = threads.iter().find(|t| t["id"] == independent).unwrap();
         assert_eq!(active["organization"]["until"], future);
+        let entries = db.execute(Entries { id: parent.clone() })?;
+        assert_eq!(entries[2]["detail"], "Looking up files");
         assert_eq!(fs::read(&path)?, bytes);
     }
     Ok(())

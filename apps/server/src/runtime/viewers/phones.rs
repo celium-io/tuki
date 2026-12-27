@@ -347,6 +347,7 @@ pub(in crate::runtime) fn allowed(selected: &str, watched: Option<&str>, command
         Cmd::LoadProfile { thread_id, .. } => thread_id == selected || watched == Some(thread_id),
         Cmd::Projects
         | Cmd::Agents
+        | Cmd::VisibleThreads { .. }
         | Cmd::WatchThread { .. }
         | Cmd::LoadHistory { .. }
         | Cmd::RegisterPush { .. }

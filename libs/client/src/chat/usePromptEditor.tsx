@@ -1,5 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { promptText } from "./promptText";
+import {
+  useImperativeHandle,
+  type Ref,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
+import { write } from "./insertText";
+import { moveFile, promptText } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 import type { Thread } from "./history";
 
@@ -39,7 +47,12 @@ export function useEditStart(inputId?: string) {
   return replacing;
 }
 
-export function usePromptEditor(thread: Thread, images: Conversation["images"], inputId: string) {
+export function usePromptEditor(
+  thread: Thread,
+  images: Conversation["images"],
+  inputId: string,
+  replacePrompt?: Ref<(text: string) => void>,
+) {
   const { removeImage, setDraft } = useChatActions();
   const { id, draft, draftFiles } = thread;
   const editor = useMemo(() => promptText(draft, draftFiles, images), [draft, draftFiles, images]);
@@ -47,6 +60,33 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
   const caret = useRef<{ id: string; draft: string; at: number; before?: string } | null>(null);
   const previous = useRef(editor);
   const replacing = useEditStart(inputId);
+  // Browser undo knows text only. For whole-prompt edits keep the exact file
+  // positions on either side of the edit, never infer files from typed labels.
+  const layouts = useRef(
+    new Map<string, { draft: string; files: NonNullable<Thread["draftFiles"]> }>(),
+  );
+  const replacingPrompt = useRef(false);
+  useImperativeHandle(
+    replacePrompt,
+    () => (text: string) => {
+      const input = document.getElementById(inputId);
+      if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
+      let value = text;
+      if (draftFiles?.length) {
+        const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
+        value = promptText(text, files, images).value;
+        layouts.current.set(editor.value, { draft, files: draftFiles });
+        layouts.current.set(value, { draft: text, files });
+      }
+      replacingPrompt.current = true;
+      try {
+        write(input, 0, input.value.length, value);
+      } finally {
+        replacingPrompt.current = false;
+      }
+    },
+    [inputId, editor, draft, draftFiles, images],
+  );
   function remember(input: HTMLTextAreaElement) {
     const offset = input.selectionStart;
     const at = editor.plain(offset);
@@ -59,6 +99,12 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
     const changed = previous.current.value !== editor.value;
     previous.current = editor;
     if (!input) return;
+    // Updating defaultValue after each keystroke splits native undo groups.
+    // Only write back a remote draft or a corrected attachment projection.
+    if (input.value !== editor.value) {
+      layouts.current.clear();
+      input.value = editor.value;
+    }
     if (changed && input === document.activeElement && saved?.id === id && saved.draft === draft) {
       const pos =
         editor.labels.find((l) => l.id === saved.before)?.start ?? editor.displayed(saved.at);
@@ -75,9 +121,18 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
       input.setSelectionRange(input.value.length, input.value.length);
   }, [id, inputId]);
 
-  function change(input: HTMLTextAreaElement) {
+  function change(input: HTMLTextAreaElement, inputType: string) {
     const selectionStart = replacing.current;
-    const next = editor.edit(input.value, input.selectionStart, selectionStart);
+    const layout =
+      replacingPrompt.current || inputType === "historyUndo" || inputType === "historyRedo"
+        ? layouts.current.get(input.value)
+        : undefined;
+    const next =
+      layout &&
+      layout.files.length === draftFiles?.length &&
+      layout.files.every((f, i) => f.id === draftFiles[i]?.id)
+        ? { ...layout, removed: [], caret: input.selectionStart }
+        : editor.edit(input.value, input.selectionStart, selectionStart);
     replacing.current = undefined;
     for (const label of next.removed) void removeImage(id, label.id);
     const updated = next.files ? promptText(next.draft, next.files, images) : undefined;
@@ -165,7 +220,16 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
   }, [editor, id, inputId, draft]);
   return {
     projection: editor,
-    value: editor.value,
+    // Native insertion can skip beforeinput. Keep the replaced range for
+    // file reads that finish after the command has been completed.
+    complete(input: HTMLTextAreaElement, start: number, end: number, text: string) {
+      replacing.current = start;
+      try {
+        write(input, start, end, text);
+      } finally {
+        replacing.current = undefined;
+      }
+    },
     decoration,
     change,
     selection,

@@ -464,7 +464,7 @@ kbd {
       transition-property: block-size;
     }
     /* Let the surrounding scroller reveal a focused control immediately. */
-    details[open]:has(:focus:not(summary))::details-content {
+    details[open]:focus-within::details-content {
       overflow: visible;
       transition: none;
     }
@@ -648,7 +648,7 @@ kbd {
   font-size: 10.5px;
   color: var(--muted);
 }
-.thread-line:is(:hover, :focus-within, :has([data-state="open"])) time {
+.thread-line:is(:hover, :focus-within, [data-menu-open="true"]) time {
   visibility: hidden;
 }
 .thread-line .needs-review {
@@ -677,7 +677,7 @@ kbd {
     min-width: var(--touch);
     min-height: var(--touch);
   }
-  .project:has(.project-more) > .project-more ~ .icon:not(:last-child) {
+  .project > .project-more ~ .icon:not(:last-child) {
     display: none;
   }
   .thread-line .thread-name {
@@ -701,6 +701,8 @@ kbd {
     display: none;
   }
 }
+.phone-threads i,
+.linked-thread i,
 .thread-name i {
   background: var(--lime);
   width: 6px;

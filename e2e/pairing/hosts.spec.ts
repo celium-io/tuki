@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { peer } from "@tuki/testing/paths";
 import { basename, join } from "node:path";
@@ -290,6 +290,7 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
 
 test("switching keeps computer order, names reconnects and leaves the composer clear", async ({
   workspace,
+  page: web,
 }) => {
   const studio = await openLinkedHost("studio", workspace.dir);
   try {
@@ -316,11 +317,19 @@ test("switching keeps computer order, names reconnects and leaves the composer c
     await desktop.getByRole("button", { name: /Back to chat/ }).click();
     const names = desktop.locator(".linked-heading bdi");
     await expect(names).toHaveText(["Desk", "studio"]);
+    await web.goto("about:blank");
+    const gate = join(workspace.dir, ".hold-follow-up");
+    await writeFile(gate, "");
+    await message.fill("delayed follow-up");
+    await message.press("Enter");
+    await expect(desktop.locator(".composer .stop")).toBeVisible();
     await desktop.locator(".linked-thread").filter({ hasText: "Survey trail" }).click();
     await expect(desktop.getByLabel("Active host")).not.toHaveValue("");
     await expect(names).toHaveText(["Desk", "studio"]);
     const desk = desktop.getByRole("region", { name: "Desk · This computer" });
     await expect(desk.locator("time")).toBeVisible();
+    await rm(gate);
+    await expect(desk.getByLabel("Unread")).toBeVisible();
     await expect(button(desktop, "Settings")).toHaveCount(0);
     await button(desktop, "Return to Desk").click();
     await expect(button(desktop, "Settings")).toBeVisible();
