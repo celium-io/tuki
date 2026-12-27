@@ -799,7 +799,9 @@ export function Composer({
                   reading.length
                     ? "Attaching files"
                     : offline
-                      ? "Reconnecting to Tuki"
+                      ? host.id
+                        ? "Reconnecting to the linked computer"
+                        : "Reconnecting to Tuki"
                       : !hasProvider
                         ? "Select a model before sending"
                         : queueing

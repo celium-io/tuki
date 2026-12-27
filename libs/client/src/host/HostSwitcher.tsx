@@ -95,6 +95,13 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       // Keep the choice for this window even if persistence is unavailable.
     }
   }, [hidden]);
+  const [ended, setEnded] = useState<{ id: string; name: string }>();
+  const endedVisible = ended && !hidden.has(ended.id);
+  useEffect(() => {
+    if (!ended) return;
+    const timer = setTimeout(() => setEnded(undefined), 6000);
+    return () => clearTimeout(timer);
+  }, [ended]);
   const [error, setError] = useState("");
   const row = directory?.linked.get(active.id);
   const shown =
@@ -152,6 +159,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       if (row?.control === session.revision && row.status !== "ended" && row.status !== "replaced")
         continue;
       sessions.current.delete(id);
+      if (row?.status === "ended") setEnded({ id, name: row.name });
       session.close();
       setActive((old) => (old === session.host ? home : old));
     }
@@ -169,6 +177,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
   async function open(id: string, thread?: string) {
     const ticket = ++turn.current;
     setError("");
+    setEnded(undefined);
     setNotice(undefined);
     // The active viewer already has a connection. Send its alert click in
     // order with sidebar clicks and New thread, even before a snapshot arrives.
@@ -202,7 +211,7 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
             if (sessions.current.get(id)?.host !== connection.host) return;
             sessions.current.delete(id);
             setActive((old) => (old === connection.host ? home : old));
-            setError("Access to " + row.name + " ended.");
+            setEnded({ id, name: home.chats.getState().hosts?.linked.get(id)?.name ?? row.name });
           });
           session = { ...connection, revision, opening: { thread } };
           sessions.current.set(id, session);
@@ -286,7 +295,13 @@ export function HostSwitcher({ children }: { children: ReactNode }) {
       <HostContext key={shown.id} value={shown}>
         {children}
       </HostContext>
-      {!error &&
+      {endedVisible && !error && (
+        <div className="host-ended" role="status">
+          Access to <bdi>{ended.name}</bdi> ended.
+        </div>
+      )}
+      {!endedVisible &&
+        !error &&
         notice &&
         notified?.status === "connected" &&
         !hidden.has(notice.host) &&
