@@ -404,6 +404,7 @@ const illustratedSections: Record<string, string[]> = {
     "review-requests-across-projects",
     "see-every-project-in-home",
     "search-project-messages",
+    "return-to-a-recent-thread",
     "find-the-right-thread",
     "set-a-thread-aside",
   ],
