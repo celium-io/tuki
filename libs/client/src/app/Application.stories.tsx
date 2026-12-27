@@ -11,6 +11,7 @@ import {
   thread,
   entry,
   chat,
+  request,
 } from "../../.storybook/workspace";
 import { localHost } from "../host/host";
 
@@ -59,6 +60,41 @@ export const Application = meta.story({
     await expect(providers).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(await canvas.findByRole("textbox", { name: "Message" })).toBeVisible();
+    await userEvent.click(neighbor);
+    useChats.setState({ selected: "notes", chats: { demo: chat, notes: chat } });
+    await expect(
+      await canvas.findByRole("button", { current: "page", name: /Project notes/ }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: /Review changes/ }));
+    useChats.setState({
+      selected: "demo",
+      threads: { demo: thread, notes: { ...other, unread: true } },
+    });
+    await expect(
+      await canvas.findByRole("button", { current: "page", name: /Review changes/ }),
+    ).toBeVisible();
+    request.mockClear();
+    await userEvent.keyboard("{Control>}{Tab}");
+    await expect(await page.findByRole("status", { name: "Recent threads" })).toHaveTextContent(
+      "Project notes",
+    );
+    await userEvent.keyboard("{Escape}{/Control}");
+    await expect(page.getByRole("status", { name: "Recent threads" })).toBeEmptyDOMElement();
+    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.getByLabelText("Unread")).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    await userEvent.keyboard("{Control>}{Tab}");
+    await expect(page.getByRole("status", { name: "Recent threads" })).toHaveTextContent(
+      "Project notes",
+    );
+    useChats.setState({ threads: { demo: thread } });
+    await waitFor(() =>
+      expect(page.getByRole("status", { name: "Recent threads" })).toBeEmptyDOMElement(),
+    );
+    await userEvent.keyboard("{/Control}");
+    await expect(request).not.toHaveBeenCalled();
+    useChats.setState({ threads: { demo: thread, notes: other } });
+    await expect(await canvas.findByText("Project notes")).toBeVisible();
   },
 });
 const pairedHost = { origin: "https://workshop.example", forget: fn(async () => {}) };
