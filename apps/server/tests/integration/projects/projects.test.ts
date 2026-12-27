@@ -193,9 +193,11 @@ test("removing a project waits for another viewer's first draft through reconnec
   await t.waitFor(() => assert.ok(writer.views.some((v) => v.threads?.[id]?.transient)));
   const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
   await assert.rejects(request(remove), /new thread/i);
-  writer.close();
+  await writer.close();
   await assert.rejects(request(remove), /new thread/i);
   const again = await connect(id);
+  assert.equal(again.views[0].selected, id);
+  assert.equal(again.views[0].threads[id]?.transient, true);
   await thread(again, id).act({ type: "setDraft", draft: "First words" });
   await request({ ...remove, revision: (await snapshot()).resourceRevision });
   await request({ type: "addRoot", root });
