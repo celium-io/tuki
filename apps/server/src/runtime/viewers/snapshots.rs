@@ -439,6 +439,9 @@ impl Transcript {
             {
                 chat["interruptedTask"] = json!({"taskId":id,"message":message});
             }
+            if let Some(pending) = &t.message_approval {
+                chat["agentMessageRequest"] = json!(pending.request);
+            }
             if let Some(pending) = &t.github_approval {
                 chat["githubRequest"] = json!(pending.request);
             }

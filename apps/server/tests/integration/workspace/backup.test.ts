@@ -127,7 +127,12 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
   const source = (await connect(id)).views[0];
   await web.request({
     type: "preferences",
-    changes: { labThreadProfiler: true, labPinnedPhrases: true, labHome: true },
+    changes: {
+      labThreadProfiler: true,
+      labPinnedPhrases: true,
+      labHome: true,
+      agentMessages: "off",
+    },
   });
   const homeLayout = [
     { section: "recent", hidden: false },
@@ -209,6 +214,7 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
   assert.equal(primary.views[0].preferences.labThreadProfiler, false);
   assert.equal(primary.views[0].preferences.labPinnedPhrases, false);
   assert.equal(primary.views[0].preferences.labHome, false);
+  assert.equal(primary.views[0].preferences.agentMessages, "off");
   assert.deepEqual(primary.views[0].preferences.homeLayout, homeLayout);
   assert.deepEqual(
     primary.views[0].preferences.pinnedPhrases.map(({ content }) => content),

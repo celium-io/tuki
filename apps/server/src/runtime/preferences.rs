@@ -41,9 +41,18 @@ impl LabFeature {
     }
 }
 
+pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
+    use tuki_protocol::AgentMessages::*;
+    match prefs.get("agentMessages").and_then(Value::as_str) {
+        Some("automatic") => Automatic,
+        Some("onRequest") => OnRequest,
+        _ => Off,
+    }
+}
+
 pub(super) fn defaults() -> Value {
     json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},
-        "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,
+        "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
         "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
 }
@@ -102,6 +111,7 @@ pub(super) fn loaded(value: &Value) -> Value {
             prefs[key] = json!({});
         }
     }
+    prefs["agentMessages"] = json!(agent_messages(&prefs));
     prefs["promptSuggestions"] = json!(predictions::choice(&prefs));
     // Saved separately from the defaults so a reset keeps the user's phrases.
     if !prefs["pinnedPhrases"].is_array() {
@@ -394,6 +404,11 @@ impl Data {
 
     pub(super) fn apply_preferences(&mut self, value: Value) {
         let suggestions = predictions::choice(&value) != predictions::choice(&self.preferences);
+        if self.preferences["agentMessages"] != value["agentMessages"] {
+            for t in self.threads.values_mut() {
+                t.clear_message_request();
+            }
+        }
         self.preferences = value;
         if suggestions {
             self.reset_suggestions();

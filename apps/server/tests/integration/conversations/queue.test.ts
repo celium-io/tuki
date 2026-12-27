@@ -411,6 +411,7 @@ test("viewer and agent reject stale attachment destinations after a round-trip h
     { timeout: 15000 },
   );
   await waitReady("claude", info.handoffPosition);
+  await agent.client.request({ type: "preferences", changes: { agentMessages: "automatic" } });
   assert.ok((await sendTool(info.handoffPosition)).taskId);
   await waitForAnswer(t, to.client, "image/png:QUJD");
 });
@@ -637,7 +638,27 @@ test("staged agent uploads are grant-scoped, single-use and delivered through ta
   await second.act({ type: "setBrowserAccess", enabled: false });
   assert.match((await send([staged.id, staged.id])).error, /Invalid arguments/);
   assert.match((await send([staged.id, "missing"])).error, /expired upload/);
-  const result = await send();
+  await first.client.request({
+    type: "preferences",
+    changes: { agentMessages: "off" },
+  });
+  assert.match((await send()).error, /messages are off/i);
+  await first.client.request({
+    type: "preferences",
+    changes: { agentMessages: "onRequest" },
+  });
+  const pending = send();
+  const review = () => first.client.views.findLast((v) => v.chat)?.chat?.agentMessageRequest;
+  await t.waitFor(() => assert.ok(review()));
+  assert.deepEqual(review()!.attachments, ["a.png (image/png)", "a.png (image/png)"]);
+  assert.equal((await snapshot(second.threadId)).outbox.queue.length, 0);
+  await first.client.request({
+    type: "answerAgentMessage",
+    threadId: first.threadId,
+    requestId: review()!.requestId,
+    approve: true,
+  });
+  const result = await pending;
   assert.ok(result.taskId);
   await waitForAnswer(t, second.client, "image/png:REVG,image/png:QUJD");
   assert.equal((await snapshot(second.threadId)).threads[second.threadId]?.draft, "unsent");
