@@ -69,6 +69,7 @@ export const LinkedComputers = meta.story({
     const studio = canvas.getByRole("region", { name: "Studio · View only" });
     const cabin = canvas.getByRole("region", { name: "Cabin · View only" });
     await expect(studio).toHaveTextContent("Needs attention");
+    await expect(studio.querySelector("time")).toHaveTextContent("5m");
     await expect(cabin).toHaveTextContent("Offline");
     await expect(cabin).not.toHaveTextContent("Needs attention");
     await userEvent.click(within(studio).getByText("Survey the east trail"));

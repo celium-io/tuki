@@ -270,6 +270,60 @@ test("only the desktop owner links a host and all viewers lose its list on revoc
   }
 });
 
+test("switching keeps computer order, names reconnects and leaves the composer clear", async ({
+  workspace,
+}) => {
+  const studio = await openLinkedHost("studio", workspace.dir);
+  try {
+    const desktop = await workspace.open(peer, { TUKI_LINKED_HOSTS: "1" });
+    const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Local project");
+    await message.press("Enter");
+    await expect(desktop.getByText("Received: Local project", { exact: true })).toBeVisible();
+    await studio.owner.request({
+      type: "thread",
+      threadId: studio.owner.views[0].selected,
+      action: { type: "submit", text: "Survey trail" },
+    });
+    const { invitation } = await studio.manage({ action: "inviteControl" });
+    await button(desktop, "Settings").click();
+    await desktop.getByLabel(/This host.s name/).fill("Desk");
+    await button(desktop, "Save name").click();
+    await expect(button(desktop, "Save name")).toBeDisabled();
+    await desktop
+      .getByLabel("Private host link")
+      .fill(invitation!.replace("https://studio.example.org", studio.remote));
+    await button(desktop, "Link host").click();
+    await expect(button(desktop, "Unlink")).toBeVisible();
+    await desktop.getByRole("button", { name: /Back to chat/ }).click();
+    const names = desktop.locator(".linked-heading bdi");
+    await expect(names).toHaveText(["Desk", "studio"]);
+    await desktop.locator(".linked-thread").filter({ hasText: "Survey trail" }).click();
+    await expect(desktop.getByLabel("Active host")).not.toHaveValue("");
+    await expect(names).toHaveText(["Desk", "studio"]);
+    const desk = desktop.getByRole("region", { name: "Desk · This computer" });
+    await expect(desk.locator("time")).toBeVisible();
+    await expect(button(desktop, "Settings")).toHaveCount(0);
+    await button(desktop, "Return to Desk").click();
+    await expect(button(desktop, "Settings")).toBeVisible();
+    await desktop.locator(".linked-thread").filter({ hasText: "Survey trail" }).click();
+    await expect(desktop.getByLabel("Active host")).not.toHaveValue("");
+    await studio.stop();
+    await expect(desktop.getByText(/Reconnecting to studio/)).toBeVisible();
+    await studio.start();
+    await expect(message).toBeEnabled({ timeout: 30000 });
+    const [grant] = (await studio.manage({ action: "list" })).grants;
+    await studio.manage({ action: "revoke", id: grant!.id });
+    await expect(desktop.getByLabel("Active host")).toHaveValue("");
+    await expect(desktop.getByText("Access ended", { exact: true })).toBeVisible();
+    await expect(desktop.locator(".host-error")).toHaveCount(0);
+    await expect(desktop.locator(".host-ended")).toHaveCount(0, { timeout: 12000 });
+    await button(desktop, "Settings").click();
+  } finally {
+    await studio.dispose();
+  }
+});
+
 for (const via of ["thread", "picker"]) {
   test(`opening an unread thread on a fresh link via the ${via} marks it read on the sharing host`, async ({
     workspace,
