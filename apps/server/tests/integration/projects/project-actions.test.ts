@@ -359,7 +359,18 @@ test("archiving a parent preserves children with running and queued project acti
     const queued = thread(worker, build.threadId);
     await assert.rejects(queued.act({ type: "setArchived", archived: true }), /jobs/);
     await assert.rejects(queued.act({ type: "deleteThread" }), /jobs/);
-    await settle(scope.threadId);
+    const { settlement } = await viewer.request({
+      type: "threadImpact",
+      threadId: scope.threadId,
+      settle: true,
+    });
+    assert.ok(settlement?.needsReview);
+    await parent.act({
+      type: "setOrganization",
+      revision: before[scope.threadId]!.organizationRevision!,
+      state: { type: "settled" },
+      review: settlement.revision,
+    });
     const settled = (await connect()).views[0].threads;
     assert.equal(settled[scope.threadId]?.organization?.type, "settled");
     assert.equal(settled[build.threadId]?.organization, undefined);

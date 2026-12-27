@@ -732,6 +732,10 @@ async function checkOrganization(desktop: Page, web: Page, dir: string) {
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
   await choose(desktop, "Projects", "Settle");
+  await desktop
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Settle( anyway)?$/ })
+    .click();
   await web.getByRole("button", { name: "Settled", exact: true }).click();
   await choose(web, "Settled", "Reopen");
   await expect(desktop.getByRole("button", { name: "Settled", exact: true })).toHaveCount(0);

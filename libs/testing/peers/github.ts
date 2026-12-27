@@ -405,6 +405,8 @@ if (args[3] === "graphql") {
           { ...pull, pull_request: {} },
         ],
         "actions/runs?per_page=20&page=1": { workflow_runs: [run] },
+        "pulls?state=open&per_page=100&head=example%3Amain": [],
+        "pulls?state=open&per_page=100&head=example%3Atopic": pull.state === "open" ? [pull] : [],
         "pulls/12": pull,
         "pulls/12/files?per_page=100": [{ filename: root.path, patch: root.diff_hunk }],
         "pulls/42": older,

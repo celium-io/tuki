@@ -150,6 +150,15 @@ const fixtures: Record<string, Fixture> = {
       await page.evaluate(() => window.scrollTo(0, 0));
     },
   },
+  "settle-review": {
+    story: "workspace-client--thread-menu",
+    prepare: async (page) => {
+      await page.getByRole("menuitem", { name: "Settle" }).click();
+      await page.getByRole("button", { name: "Settle anyway" }).waitFor();
+    },
+    crop: "[role=dialog]",
+    width: 510,
+  },
   "thread-groups": {
     story: "workspace-navigation--snoozed-and-settled",
     crop: ".sidebar",

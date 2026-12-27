@@ -188,22 +188,21 @@ impl Data {
         result
     }
 
-    pub(in crate::runtime) async fn organize(
-        &mut self,
-        store: &Store,
+    pub(super) fn organization_ids(
+        &self,
         id: &str,
-        state: tuki_protocol::ThreadOrganization,
-    ) -> Result<()> {
+        state: &tuki_protocol::ThreadOrganization,
+    ) -> Result<Vec<String>> {
         use tuki_protocol::ThreadOrganization::*;
         let jobs = self.jobs.thread_ids();
-        let t = self.thread(id)?;
+        let t = self.threads.get(id).ok_or("Unknown thread")?;
         if t.composer.is_some()
             || t.meta.fields["archived"] == true
             || t.meta.fields["sideChat"] == true
         {
             return Err("Choose a saved, active thread.".into());
         }
-        match state {
+        match *state {
             Active => (),
             _ if t.needs_attention(false) => return Err("Answer the pending request first.".into()),
             Settled if t.schedule_active() || jobs.contains(id) => {
@@ -214,9 +213,20 @@ impl Data {
             }
             _ => (),
         }
-        let active = state == Active;
+        let active = *state == Active;
         let mut ids = self.descendants(id, false, active, false, &jobs);
         ids.push(id.to_owned());
+        Ok(ids)
+    }
+
+    pub(in crate::runtime) async fn organize(
+        &mut self,
+        store: &Store,
+        id: &str,
+        state: tuki_protocol::ThreadOrganization,
+    ) -> Result<()> {
+        let ids = self.organization_ids(id, &state)?;
+        let active = state == tuki_protocol::ThreadOrganization::Active;
         let changes: Vec<_> = ids
             .iter()
             .map(|key| {

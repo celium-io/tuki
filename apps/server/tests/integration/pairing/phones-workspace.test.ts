@@ -155,6 +155,24 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   const project = viewer.views[0].projectFolders.find((folder) => folder.primary);
   assert.ok(project?.id);
   assert.equal(viewer.views[0].taskGraphRevision, undefined);
+  const threadId = viewer.views[0].selected;
+  await thread(primary, threadId).act({ type: "setDraft", draft: "Check the map" });
+  const scope = { threadId, root };
+  await primary.request({
+    type: "editWork",
+    ...scope,
+    ownerId: threadId,
+    revision: (await primary.request({ type: "taskGraph", ...scope })).revision,
+    edit: { action: "create", title: "Private work item" },
+  });
+  const review = await viewer.request({ type: "threadImpact", threadId, settle: true });
+  assert.ok(review.settlement?.unknown && review.settlement.needsReview);
+  assert.deepEqual(review.settlement.tasks, []);
+  assert.deepEqual(review.settlement.pulls, []);
+  assert.deepEqual(review.settlement.repositories, []);
+  assert.equal(review.tasks, 0);
+  assert.equal(review.unfinished, 0);
+  await assert.rejects(viewer.request({ type: "threadImpact", threadId }), /unavailable/);
   for (const forbidden of [
     {
       type: "answerAgentMessage",

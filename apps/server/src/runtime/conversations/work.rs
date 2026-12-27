@@ -11,7 +11,7 @@ const MAX_ITEMS: usize = 256;
 #[serde(rename_all = "camelCase")]
 pub(in crate::runtime) struct Item {
     pub(super) id: String,
-    title: String,
+    pub(super) title: String,
     source: Source,
     stage: Stage,
     created: u64,

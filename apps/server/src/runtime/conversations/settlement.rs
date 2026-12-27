@@ -1,0 +1,323 @@
+//! Review exactly the family that organization would move. Never fetch or update a ref.
+use crate::runtime::{Data, Duration, Hub, Result, github, tracked, workspace::git};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, path::Path};
+use tokio::time::{Instant, timeout, timeout_at};
+use tuki_protocol::{
+    GithubItem, GithubKind, Settlement, SettlementPull, SettlementRepository, SettlementTask,
+    ThreadImpact, ThreadOrganization,
+};
+
+#[derive(Default)]
+struct Review {
+    evidence: Settlement,
+    roots: BTreeMap<String, (String, bool)>,
+    links: BTreeMap<(String, String), (Option<String>, String, bool)>,
+    digest: Sha256,
+}
+
+impl Data {
+    fn review_inputs(&self, id: &str) -> Result<(ThreadImpact, Review)> {
+        let mut ids = self.organization_ids(id, &ThreadOrganization::Settled)?;
+        ids.sort();
+        let mut review = Review::default();
+        let mut tasks = BTreeMap::new();
+        let impact = self.visit_impact(id, |thread, task, title| {
+            tasks.insert(
+                task.to_owned(),
+                SettlementTask {
+                    thread_id: thread.to_owned(),
+                    title: title.to_owned(),
+                },
+            );
+        })?;
+        review
+            .digest
+            .update(serde_json::to_vec(&(&tasks, impact.remote_tasks))?);
+        review.evidence.tasks = tasks.into_values().collect();
+        for key in ids {
+            let thread = &self.threads[&key];
+            let root = &thread.meta.workspace;
+            review.digest.update(serde_json::to_vec(&(
+                &key,
+                root,
+                &thread.organization_revision,
+                &thread.meta.draft,
+                &thread.meta.draft_files,
+                thread.meta.draft_generation,
+                &thread.task_revision,
+                &thread.meta.work,
+                &thread.meta.fields["githubLinks"],
+            ))?);
+            if key == id || !review.roots.contains_key(root) {
+                review
+                    .roots
+                    .insert(root.clone(), (key.clone(), self.is_worktree(root)));
+            }
+            for link in github::links(thread)?
+                .into_iter()
+                .filter(|l| l.kind == GithubKind::Pull)
+            {
+                let source = self
+                    .repository_root(&key, link.tracked_id.as_deref())
+                    .ok()
+                    .map(str::to_owned);
+                review.links.insert(
+                    (link.repo, link.id),
+                    (source, link.title, link.tracked_id.is_some()),
+                );
+            }
+        }
+        review.digest.update(serde_json::to_vec(
+            &review.links.values().collect::<Vec<_>>(),
+        )?);
+        Ok((impact, review))
+    }
+}
+
+impl Hub {
+    pub(in crate::runtime) async fn settlement(
+        &self,
+        id: &str,
+        restricted: bool,
+    ) -> Result<(tokio::sync::MutexGuard<'_, Data>, ThreadImpact)> {
+        let (mut impact, mut review) = self.data.lock().await.review_inputs(id)?;
+        let original = review.digest.clone().finalize();
+        if restricted {
+            // A workspace grant allows organization but not task, GitHub or arbitrary folder reads.
+            review.evidence.tasks.clear();
+            review.evidence.unknown = true;
+            impact.tasks = 0;
+            impact.unfinished = 0;
+            impact.remote_tasks = 0;
+        } else {
+            review.inspect().await;
+        }
+        let data = self.data.lock().await;
+        if data.review_inputs(id)?.1.digest.finalize() != original {
+            return Err("Work changed. Review this thread again.".into());
+        }
+        let mut evidence = review.evidence;
+        evidence.needs_review = evidence.unknown
+            || !evidence.tasks.is_empty()
+            || impact.remote_tasks > 0
+            || !evidence.pulls.is_empty()
+            || evidence
+                .repositories
+                .iter()
+                .any(|r| r.dirty != Some(false) || r.ahead != Some(0));
+        review.digest.update(serde_json::to_vec(&evidence)?);
+        evidence.revision = URL_SAFE_NO_PAD.encode(review.digest.finalize());
+        impact.settlement = Some(evidence);
+        Ok((data, impact))
+    }
+}
+
+impl Review {
+    fn record(&mut self, repo: String, item: GithubItem) {
+        self.digest.update(item.head.as_bytes());
+        if !self
+            .evidence
+            .pulls
+            .iter()
+            .any(|p| p.repo == repo && p.id == item.id)
+        {
+            self.evidence.pulls.push(SettlementPull {
+                repo,
+                id: item.id,
+                title: item.title,
+                open: Some(true),
+                base: Some(item.base),
+            });
+        }
+    }
+
+    async fn inspect(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        for ((repo, id), (root, title, tracked)) in std::mem::take(&mut self.links) {
+            let check = async {
+                let path = root.as_deref().ok_or("Repository unavailable")?;
+                if tracked {
+                    tracked::validate_repository(path).await?;
+                }
+                if github::origin(path).await? != repo {
+                    return Err("Origin changed".into());
+                }
+                let item = github::lookup_pull(&repo, &id).await?;
+                if github::origin(path).await? != repo {
+                    return Err("Origin changed".into());
+                }
+                Result::Ok(item)
+            };
+            match timeout_at(deadline, check).await {
+                Ok(Ok(Some(item))) => self.record(repo, item),
+                Ok(Ok(None)) => (),
+                _ => self.evidence.pulls.push(SettlementPull {
+                    repo,
+                    id,
+                    title,
+                    open: None,
+                    base: None,
+                }),
+            }
+        }
+        for (root, (thread_id, managed)) in std::mem::take(&mut self.roots) {
+            let path = Path::new(&root);
+            let mut row = SettlementRepository {
+                thread_id,
+                dirty: None,
+                ahead: None,
+                target: None,
+            };
+            match timeout_at(deadline, self.checkout(path, managed, &mut row)).await {
+                Ok(Ok(false)) => continue,
+                Ok(Ok(true)) => (),
+                _ => self.evidence.unknown = true,
+            }
+            self.evidence.repositories.push(row);
+        }
+    }
+
+    async fn checkout(
+        &mut self,
+        path: &Path,
+        managed: bool,
+        row: &mut SettlementRepository,
+    ) -> Result<bool> {
+        if !tokio::fs::metadata(path).await?.is_dir() {
+            return Err("Missing folder".into());
+        }
+        if managed && !tokio::fs::try_exists(path.join(".git")).await? {
+            return Err("Missing worktree metadata".into());
+        }
+        let mut found = false;
+        for parent in path.ancestors() {
+            if tokio::fs::try_exists(parent.join(".git")).await? {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Ok(false);
+        }
+        let root = path.to_str().ok_or("Unknown path")?;
+        let read_status = || {
+            git(
+                path,
+                &[
+                    "--no-lazy-fetch",
+                    "status",
+                    "--porcelain=v2",
+                    "--branch",
+                    "-z",
+                    "--untracked-files=all",
+                    "--ignore-submodules=none",
+                ],
+            )
+        };
+        let status = read_status().await?;
+        self.digest.update(status.as_bytes());
+        row.dirty = Some(
+            status
+                .split('\0')
+                .any(|line| !line.is_empty() && !line.starts_with("# ")),
+        );
+        let branch = status
+            .split('\0')
+            .find_map(|line| line.strip_prefix("# branch.head "))
+            .ok_or("Missing branch")?;
+        let mut base = None;
+        if let Ok(repo) = github::origin(root).await {
+            self.digest.update(repo.as_bytes());
+            if branch == "(detached)" {
+                self.evidence.unknown = true;
+            } else {
+                match timeout(Duration::from_secs(3), github::branch_pulls(&repo, branch)).await {
+                    Ok(Ok(items)) => {
+                        for item in items {
+                            if base.as_ref().is_some_and(|name| name != &item.base) {
+                                self.evidence.unknown = true;
+                            }
+                            base = Some(item.base.clone());
+                            self.record(repo.clone(), item);
+                        }
+                    }
+                    _ => self.evidence.unknown = true,
+                }
+                if github::origin(root).await? != repo || read_status().await? != status {
+                    row.dirty = None;
+                    return Err("Checkout changed during review.".into());
+                }
+            }
+        } else if !git(path, &["remote"]).await?.is_empty() {
+            self.evidence.unknown = true;
+        }
+        let default = git(
+            path,
+            &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+        )
+        .await
+        .ok();
+        let names = if let Some(name) = base.or_else(|| {
+            default
+                .as_deref()?
+                .trim()
+                .strip_prefix("refs/remotes/origin/")
+                .map(str::to_owned)
+        }) {
+            vec![name]
+        } else {
+            vec!["main".into(), "master".into()]
+        };
+        let mut refs = Vec::new();
+        for name in names {
+            refs.push((
+                format!("refs/remotes/origin/{name}"),
+                format!("origin/{name}"),
+            ));
+            refs.push((format!("refs/heads/{name}"), name));
+        }
+        for (reference, name) in refs {
+            let Ok(target) = git(
+                path,
+                &[
+                    "--no-lazy-fetch",
+                    "rev-parse",
+                    "--verify",
+                    "--end-of-options",
+                    &format!("{reference}^{{commit}}"),
+                ],
+            )
+            .await
+            else {
+                continue;
+            };
+            self.digest.update(target.as_bytes());
+            row.target = Some(name);
+            let head = status
+                .strip_prefix("# branch.oid ")
+                .and_then(|s| s.split('\0').next())
+                .ok_or("Missing commit")?;
+            row.ahead = Some(
+                git(
+                    path,
+                    &[
+                        "--no-lazy-fetch",
+                        "rev-list",
+                        "--count",
+                        head,
+                        "--not",
+                        target.trim(),
+                        "--",
+                    ],
+                )
+                .await?
+                .trim()
+                .parse()?,
+            );
+            break;
+        }
+        Ok(true)
+    }
+}

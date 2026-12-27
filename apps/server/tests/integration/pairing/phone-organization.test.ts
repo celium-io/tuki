@@ -34,6 +34,10 @@ test("a phone sees organization across reconnect without receiving edit authorit
   await t.waitFor(() => assert.deepEqual(latest()?.organization, state));
   assert.equal(latest()?.pinned, true);
   assert.equal(latest()?.organizationRevision, undefined);
+  await assert.rejects(
+    phone.request({ type: "threadImpact", threadId: id, settle: true }),
+    /unavailable on a paired phone/,
+  );
   const mobile = thread(phone, id).act;
   const revision = await snapshot();
   await assert.rejects(mobile({ type: "pin", pinned: false }), /unavailable on a paired phone/);

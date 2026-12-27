@@ -116,6 +116,30 @@ const welcome = [
 ];
 
 const required = new Map<string, string[]>([
+  [
+    "workspace-client--thread-menu",
+    [
+      "click",
+      "toBeEnabled",
+      "toHaveAttribute",
+      "toHaveFocus",
+      "click",
+      "toBeNull",
+      "click",
+      "click",
+      "toHaveTextContent",
+      "toBeDisabled",
+      "click",
+      "toBeVisible",
+      "click",
+      "toHaveBeenCalledWith",
+      "toHaveTextContent",
+      "toBeDisabled",
+      "click",
+      "click",
+      "toBeVisible",
+    ],
+  ],
   ["preferences-phones--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
   [
     "preferences-linked-hosts--already-revoked",

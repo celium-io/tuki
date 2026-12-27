@@ -291,7 +291,7 @@ export function OrganizationItems({
           {t.organization?.type !== "settled" && (
             <Menu.Item
               disabled={working || waiting}
-              onSelect={() => void setOrganization(t, { type: "settled" })}
+              onSelect={() => onEdit({ type: "settle", thread: t })}
             >
               <CheckCircle />
               Settle

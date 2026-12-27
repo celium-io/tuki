@@ -110,6 +110,64 @@ test("a checkout used at startup explains why removal must wait for restart", as
   assert.ok(!existsSync(workspace));
 });
 
+test("settling checks the actual checkout and refuses stale or missing reviews", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId, true);
+  const base = baseFor(await viewer.request({ type: "worktrees", ...source }));
+  const threadId = await request({
+    type: "createWorktree",
+    ...source,
+    base,
+    branch: "feature/review",
+    mode: "child",
+  });
+  const read = async () => savedThread((await connect(threadId)).views[0], threadId);
+  const { workspace: path, organizationRevision } = await read();
+  const inspect = async () => {
+    const { settlement } = await viewer.request({ type: "threadImpact", threadId, settle: true });
+    assert.ok(settlement, "Return the settlement review for the requested checkout");
+    return settlement;
+  };
+  const settle = (review?: string) =>
+    act(threadId, {
+      type: "setOrganization",
+      revision: organizationRevision!,
+      state: { type: "settled" },
+      review,
+    });
+  writeFileSync(join(path, "cache"), "ignored");
+  const clean = await inspect();
+  assert.equal(clean.needsReview, false);
+  const marker = join(path, ".git");
+  const metadata = readFileSync(marker);
+  unlinkSync(marker);
+  try {
+    const unavailable = await inspect();
+    assert.equal(unavailable.repositories[0]?.dirty, null);
+    assert.ok(unavailable.needsReview);
+  } finally {
+    writeFileSync(marker, metadata);
+  }
+  git("-C", path, "commit", "--allow-empty", "-qm", "Only on this branch");
+  const ahead = await inspect();
+  assert.deepEqual(ahead.repositories, [{ threadId, dirty: false, ahead: 1, target: "main" }]);
+  assert.equal(ahead.needsReview, true);
+  await assert.rejects(settle(), /review/i);
+  await assert.rejects(settle(clean.revision), /review/i);
+  writeFileSync(join(path, "draft.md"), "Keep me");
+  await assert.rejects(settle(ahead.revision), /review/i);
+  assert.equal((await read()).organization, undefined);
+  const dirty = await inspect();
+  assert.equal(dirty.repositories[0]?.dirty, true);
+  const head = git("-C", path, "rev-parse", "HEAD");
+  await settle(dirty.revision);
+  assert.equal((await read()).organization?.type, "settled");
+  assert.equal(git("-C", path, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(path, "draft.md"), "utf8"), "Keep me");
+  assert.equal(savedThread((await connect()).views[0], source.threadId).organization, undefined);
+});
+
 test("deleting a worktree thread reports local changes and keeps the checkout", async (t) => {
   const { root } = repository(t);
   const source = await open(root);
@@ -346,6 +404,18 @@ test("isolated child uses reviewed commit and cwd, stale and unsafe removals fai
       ),
     ),
   );
+  writeFileSync(join(meta.workspace, "trail.md"), "Uncommitted");
+  const family = await other.request({
+    type: "threadImpact",
+    threadId: source.threadId,
+    settle: true,
+  });
+  assert.equal(
+    family.settlement?.repositories.find((row) => row.threadId === id)?.dirty,
+    true,
+    "Review a finished child checkout before moving its parent",
+  );
+  unlinkSync(join(meta.workspace, "trail.md"));
   assert.deepEqual(await child.request({ ...context, threadId: id }), { ...saved, applied: true });
   for (const text of [saved.instructions, saved.memory, saved.notes]) {
     assert.ok(!JSON.stringify(child.views).includes(text));
