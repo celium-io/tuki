@@ -5,8 +5,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempDisposableSync,
+  readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,12 +60,14 @@ function exercise(reset: (cwd: string, target: string) => void) {
       source!,
     );
   }
+  writeFileSync(join(first, "server/build.rs"), "fn main() {}");
   const cargo = (cwd: string, ...args: string[]) =>
     execFileSync("cargo", args, {
       cwd,
       env: {
         ...mutationEnvironment(target, { ...process.env, CARGO_BUILD_BUILD_DIR: shared }),
         CARGO_PROFILE_DEV_DEBUG: "0",
+        CARGO_INCREMENTAL: "1",
       },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -85,9 +89,17 @@ function exercise(reset: (cwd: string, target: string) => void) {
       )
       .filter((message) => message.reason === "compiler-artifact");
   build(first);
+  const incremental = join(target, "debug", "incremental");
+  const previous = readdirSync(incremental);
+  for (const prefix of ["tuki_cli-", "tuki_server-", "tuki_protocol-", "build_script_build-"])
+    assert.ok(
+      previous.some((name) => name.startsWith(prefix)),
+      prefix,
+    );
   assert.equal(existsSync(shared), false, "Keep intermediate artifacts inside the locked target");
   rmSync(first, { recursive: true });
   reset(second, target);
+  const retained = existsSync(incremental) ? readdirSync(incremental) : [];
   assert.equal(existsSync(shared), false, "Keep cleanup inside the locked target");
   const artifacts = build(second);
   assert.equal(
@@ -107,6 +119,7 @@ function exercise(reset: (cwd: string, target: string) => void) {
       "Executable must use the current disposable workspace",
     );
   }
+  assert.deepEqual(retained, [], "Remove the previous workspace's incremental compilation");
 }
 
 test("mutation cache retains dependencies and rebuilds every owned package for the new workspace", () =>
@@ -114,4 +127,16 @@ test("mutation cache retains dependencies and rebuilds every owned package for t
 
 test("the cache regression detects omitted workspace cleanup", () => {
   assert.throws(() => exercise(() => {}), /Executable must use the current disposable workspace/);
+});
+
+test("mutation cleanup refuses incremental artifacts outside the locked target", () => {
+  using fixture = mkdtempDisposableSync(join(tmpdir(), "mutation-link-"));
+  const root = realpathSync(fixture.path);
+  const target = join(root, "target");
+  const shared = join(root, "shared");
+  mkdirSync(target);
+  mkdirSync(join(shared, "incremental"), { recursive: true });
+  symlinkSync(shared, join(target, "debug"), "junction");
+  assert.throws(() => resetMutationWorkspaceArtifacts(root, target), /link or not a directory/);
+  assert.ok(existsSync(join(shared, "incremental")));
 });

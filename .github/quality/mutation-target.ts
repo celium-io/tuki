@@ -1,7 +1,16 @@
 import { Worker } from "node:worker_threads";
-import { closeSync, existsSync, mkdirSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { requireLocalDirectory } from "./clean.ts";
 
 // Cargo can place intermediate artifacts outside the target. Keep both
 // directories under the same lock, including during package cleanup.
@@ -10,6 +19,12 @@ export function mutationEnvironment(target: string, inherited = process.env) {
 }
 
 export function resetMutationWorkspaceArtifacts(cwd: string, target: string) {
+  // Package cleanup leaves the build script's incremental files behind.
+  const debug = join(target, "debug");
+  requireLocalDirectory(target);
+  requireLocalDirectory(debug);
+  const incremental = join(debug, "incremental");
+  if (requireLocalDirectory(incremental)) rmSync(incremental, { recursive: true, maxRetries: 8 });
   execFileSync(
     "cargo",
     ["clean", "--package", "tuki-server", "--package", "tuki-protocol", "--package", "tuki-cli"],
