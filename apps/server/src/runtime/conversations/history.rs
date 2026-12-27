@@ -81,6 +81,8 @@ impl Thread {
             || !self.meta.fields["quotaPause"].is_null()
             || self.meta.work.iter().any(|i| i.unfinished())
             || self.has_active_task()
+            // A finished task can still be waiting for its owner's model choice.
+            || self.pending_results.values().any(|watch| watch.strong_count() > 0)
     }
 
     fn finished_child(&self) -> bool {

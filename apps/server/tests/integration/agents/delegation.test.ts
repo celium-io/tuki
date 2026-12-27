@@ -972,7 +972,8 @@ for (const version of ["v1", "v2"]) {
 }
 
 test("a child wake waits through model rejection for an explicit confirmed selection", async (t) => {
-  const p = await parent(t);
+  const ancestor = await savedParent(t);
+  const p = await parent(t, undefined, ancestor.threadId);
   const child = await launch(t, p);
   const worker = await pending(t, child.threadId);
   const { root } = await p.client.request({ type: "projects" });
@@ -1003,6 +1004,11 @@ test("a child wake waits through model rejection for an explicit confirmed selec
     unlinkSync(gate);
   }
   await t.waitFor(() => assert.match(chat().modelError ?? "", /Choose another model/));
+  await ancestor.act({ type: "setArchived", archived: true });
+  const { threads } = await snapshot(p.threadId);
+  assert.ok(threads[ancestor.threadId]?.archived);
+  const owner = threads[p.threadId];
+  assert.ok(owner && !owner.archived, "Keep the pending completion active");
   await p.act({ type: "setDraft", draft: "Keep this draft" });
   assert.deepEqual(await wakes(p.threadId), [], "a refusal must not wake the previous model");
   assert.deepEqual(trace(), [change]);
@@ -1034,6 +1040,11 @@ test("a child wake waits through model rejection for an explicit confirmed selec
   assert.equal(calls[2].params.sessionId, "test-session");
   assert.equal(calls[2].params.prompt[0].text, delivery.text);
   assert.equal((await snapshot(p.threadId)).threads[p.threadId]?.draft, "Keep this draft");
+  await t.waitFor(() => assert.equal(chat().status, "ready"));
+  await p.act({ type: "setDraft", draft: "" });
+  await ancestor.act({ type: "setArchived", archived: false });
+  await ancestor.act({ type: "setArchived", archived: true });
+  assert.ok((await snapshot(p.threadId)).threads[p.threadId]?.archived);
 });
 
 test("a busy parent runs queued user work before the notification and keeps unsent files", async (t) => {
