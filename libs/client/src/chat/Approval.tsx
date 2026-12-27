@@ -125,7 +125,7 @@ export function Approval({
           request.detail && <pre dir="ltr">{request.detail}</pre>
         )}
       </div>
-      {more && !notice && <small role="status">Scroll to the end to allow</small>}
+      {more && !notice && <small role="status">Scroll for more</small>}
       {notice && <small role="status">{notice}</small>}
       <div className="row">
         <button
@@ -139,7 +139,7 @@ export function Approval({
           <button
             key={option.id}
             className={"soft-btn " + (option.kind === "allow_once" ? "approve" : "")}
-            disabled={disabled || (more && !option.kind.startsWith("reject"))}
+            disabled={disabled}
             onClick={() => void send(() => onAnswer(option.id))}
           >
             <bdi>{option.name}</bdi>
