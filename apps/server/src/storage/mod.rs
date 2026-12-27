@@ -200,8 +200,13 @@ pub enum Operation {
         outbox: Value,
         consume_command: bool,
     },
+    OrganizeThreads {
+        changes: Vec<(String, Option<Value>)>,
+        state: Option<Value>,
+    },
     ArchiveThreads {
         ids: Vec<String>,
+        owner: String,
         archived: bool,
         replacement: Option<(tuki_protocol::ProjectFolder, Value)>,
     },

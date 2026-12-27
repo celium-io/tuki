@@ -14,6 +14,8 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 3. Write the assertion against the effect, not the acknowledgement. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
 4. Reproduce the bug first at the boundary where it is observable. For agent and shared state flows, use the scripted adapter through the real WebSocket. Keep the failing output locally. A test that passed before the fix proves nothing.
 
+When testing thread removal, distinguish live work from permission to stop it. An idle foreground reply once let a parent archive a child with a running terminal or tool because the agent offered no cancellation and omitted the background list. In [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), send each in-progress update without a cancel grant. Archive the parent, check the child from another viewer and finish the work before archiving the child. In the [transcript tests](../../../apps/server/src/runtime/conversations/transcript.rs), verify that replay and disconnection leave no live work.
+
 | Area | Typical check | Focused rerun |
 | --- | --- | --- |
 | Rust server and protocol | `apps/server/tests/*.rs` and tests in each crate | `moon run server:test --force` for the server, `moon run protocol:test --force` for the protocol and `moon run server:test-browser --force` for Chromium |

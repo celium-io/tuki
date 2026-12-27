@@ -118,6 +118,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       content: { type: "text", text: "Received: " + text },
     });
     const background = existsSync(log + ".background");
+    if (existsSync(log + ".terminal")) {
+      update("terminal_update", {
+        terminalId: "build",
+        command: "build",
+        ...(text === "Finish terminal" && { exitStatus: { exitCode: 0 } }),
+      });
+    }
+    if (existsSync(log + ".tool")) {
+      update("tool_call_update", {
+        toolCallId: "build",
+        title: "Build",
+        status: text === "Finish tool" ? "completed" : "in_progress",
+      });
+    }
     update("state_update", {
       state: "idle",
       stopReason: "end_turn",

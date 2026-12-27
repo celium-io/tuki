@@ -23,6 +23,7 @@ import {
   integrationSuites,
   mutationShards,
   mutationWorkers,
+  threadActions,
   promptRecovery,
   promptRewind,
 } from "./mutations.ts";
@@ -665,7 +666,7 @@ interface ClientMutation {
   from: string | RegExp;
   to: string;
   suite: string;
-  spec?: typeof promptRecovery | typeof promptRewind;
+  spec?: typeof promptRecovery | typeof promptRewind | typeof threadActions;
   pattern: string;
   messages: string[];
 }
@@ -1322,6 +1323,15 @@ exerciseClientMutation({
   suite: "delegation",
   pattern: "^archive keeps a waiting delegation",
   messages: ["Show a waiting delegation after archiving its parent"],
+});
+exerciseClientMutation({
+  file: "runtime/conversations/history.rs",
+  from: "self.descendants(id, false, active, false, &jobs)",
+  to: "Vec::<String>::new()",
+  suite: "delegation",
+  spec: threadActions,
+  pattern: "^finished descendants follow",
+  messages: ["Settle the finished child with its parent"],
 });
 exerciseClientMutation({
   file: "runtime/conversations/history.rs",

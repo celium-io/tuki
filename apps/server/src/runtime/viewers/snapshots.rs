@@ -242,6 +242,10 @@ impl Hub {
             }
             let meta = &thread.meta;
             let mut summary = meta.fields.clone();
+            if let Some(fields) = summary.as_object_mut() {
+                fields.remove("organizedWith");
+                fields.remove("archivedWith");
+            }
             summary["id"] = json!(meta.id);
             summary["workspace"] = json!(meta.workspace);
             summary["provider"] = json!(meta.provider);

@@ -36,8 +36,14 @@ struct Summary {
     archived: bool,
     #[serde(default)]
     unread: bool,
+    #[serde(default)]
+    has_local_turn: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     organization: Option<tuki_protocol::ThreadOrganization>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    organized_with: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archived_with: Option<String>,
     #[serde(default)]
     custom_title: bool,
     #[serde(default)]
@@ -540,6 +546,12 @@ impl Backup {
                 }
                 if until <= now() {
                     summary.organization = None;
+                    summary.organized_with = None;
+                }
+            }
+            for link in [&summary.organized_with, &summary.archived_with] {
+                if link.is_some() && link != &summary.parent_id {
+                    return Err("Invalid organization parent".into());
                 }
             }
             if let Some(proposal) = &summary.worktree_proposal {
@@ -809,6 +821,22 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
         });
         assert_eq!(candidate.validate().is_ok(), workspace == "/example");
     }
+    let mut family: Backup = serde_json::from_slice(&portable)?;
+    family.conversations.push(Conversation {
+        profile: vec![],
+        thread: json!({"id":uuid(),"workspace":"/example","provider":"claude","title":"Done",
+            "parentId":id,"hasLocalTurn":true,"organization":{"type":"settled"},
+            "organizedWith":id,"archived":true,"archivedWith":id}),
+        entries: vec![],
+        outbox: Value::Null,
+    });
+    family.validate()?;
+    let mut reopened: Backup = serde_json::from_slice(&family.encode()?)?;
+    reopened.validate()?;
+    let child = &reopened.conversations[1].thread;
+    assert_eq!(child["hasLocalTurn"], true);
+    assert_eq!(child["organizedWith"], id);
+    assert_eq!(child["archivedWith"], id);
     let future = now() + 60_000;
     for until in [future, 1, u64::MAX] {
         let mut candidate: Backup = serde_json::from_slice(&portable)?;

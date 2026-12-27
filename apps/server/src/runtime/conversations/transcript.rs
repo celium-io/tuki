@@ -217,7 +217,8 @@ impl Thread {
                 let key = json!([m["owner"], m["kind"], m["id"]]);
                 let live = array(&mut self.chat.fields["liveWork"]);
                 live.retain(|k| k != &key);
-                if !importing && m["cancellable"] == true {
+                // Tools and terminals can outlast the turn without a cancel grant.
+                if !importing && (m["cancellable"] == true || m["status"] == "in_progress") {
                     live.push(key);
                 }
                 index = self.last_in_session(|e| {
@@ -317,6 +318,24 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replayed_work_does_not_keep_a_thread_active() {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"codex"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        let work = json!({"type":"work","owner":"root","kind":"terminal","id":"build",
+            "status":"in_progress","cancellable":false,"text":"","attachments":[]});
+        t.content(work.clone(), true);
+        assert!(!t.background_work());
+        t.content(work, false);
+        assert!(t.background_work());
+        t.disconnect();
+        assert!(!t.background_work());
+    }
 
     #[test]
     fn only_the_matching_tool_keeps_the_declined_plan_across_updates() {
