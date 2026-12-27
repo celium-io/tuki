@@ -1,4 +1,4 @@
-//! Sample only on request. Process arguments, paths and environments never enter the report.
+//! Sample for resource requests and while managed jobs wait. Process arguments, paths and environments never enter the report.
 use crate::runtime::{Data, Result, Viewer};
 use std::{
     collections::HashMap,
@@ -61,10 +61,14 @@ static SAMPLE: Mutex<Option<Sample>> = Mutex::new(None);
 
 fn snapshot(roots: HashMap<u32, String>) -> Result<HostResources> {
     let mut cached = SAMPLE.lock().map_err(|_| "Host sampling unavailable.")?;
-    if cached
-        .as_ref()
-        .is_none_or(|s| s.taken.elapsed() >= Duration::from_secs(1))
-    {
+    if cached.as_ref().is_none_or(|s| {
+        let interval = if s.warm {
+            Duration::from_secs(1)
+        } else {
+            sysinfo::MINIMUM_CPU_UPDATE_INTERVAL
+        };
+        s.taken.elapsed() >= interval
+    }) {
         let warm = cached
             .as_ref()
             .is_some_and(|s| s.taken.elapsed() < Duration::from_secs(15));
@@ -181,12 +185,12 @@ async fn gpu() -> Option<u32> {
 }
 
 /// Scheduling needs a CPU interval even on a cold server. Do not start a GPU utility.
-pub(super) async fn capacity() -> Result<HostResources> {
+pub(in crate::runtime) async fn capacity() -> Result<HostResources> {
     let report = tokio::task::spawn_blocking(|| snapshot(HashMap::new())).await??;
     if report.host.cpu.is_some() {
         return Ok(report);
     }
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
     tokio::task::spawn_blocking(|| snapshot(HashMap::new())).await?
 }
 

@@ -26,6 +26,46 @@ interface Schema {
 export const precisionError =
   "Use a newer browser to answer this question without rounding large integers.";
 
+// A choice and its optional custom answer represent one question. Keep the
+// original field names when sending, including a note alongside a choice.
+export function questionProgress(schema: Schema, data: FormData) {
+  const { properties, required } = schema;
+  const remaining: string[] = [];
+  let total = 0;
+  const answered = (name: string) => data.getAll(name).some((value) => String(value).trim());
+  function companion(name: string) {
+    const field = properties[name];
+    const other = name + "_custom";
+    const custom = properties[other];
+    return /^question_\d+$/.test(name) &&
+      (field?.oneOf || field?.anyOf || field?.enum || field?.items) &&
+      custom?.type === "string" &&
+      !custom.enum &&
+      !custom.oneOf &&
+      !custom.anyOf &&
+      !custom.format &&
+      !required?.includes(other)
+      ? other
+      : undefined;
+  }
+  for (const name of Object.keys(properties)) {
+    if (name.endsWith("_custom") && companion(name.slice(0, -7))) continue;
+    total++;
+    const other = companion(name);
+    if (
+      !answered(name) &&
+      !(other && answered(other)) &&
+      !(
+        required?.includes(name) &&
+        properties[name]?.type === "array" &&
+        !properties[name]?.minItems
+      )
+    )
+      remaining.push(name);
+  }
+  return { total, remaining };
+}
+
 export function parseSchema(schema: string): Schema | null {
   // ACP integer bounds and defaults are signed 64-bit values. The reviver's
   // source is the original JSON token, before conversion to a JS number.
@@ -60,8 +100,8 @@ export function formAnswer(
       continue;
     }
     const value = values[0];
-    if (!value && required) return { error: "Complete all required fields." };
-    if (!value) continue;
+    if (!value?.trim() && required) return { error: "Complete all required fields." };
+    if (!value?.trim()) continue;
     if (field.type === "integer") {
       const min = BigInt(field.minimum ?? -9223372036854775808n);
       const max = BigInt(field.maximum ?? 9223372036854775807n);
