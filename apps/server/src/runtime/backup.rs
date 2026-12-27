@@ -581,6 +581,7 @@ impl Backup {
             if task.enabled
                 || task.next_run_at.is_some()
                 || !provider(&task.spec.provider)
+                || !schedules::valid_model(&task.spec)
                 || task.revision.is_empty()
                 || !self.projects.contains(&task.spec.root)
                 || task.spec.name.trim().is_empty()

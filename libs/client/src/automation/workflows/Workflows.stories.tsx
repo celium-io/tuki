@@ -455,6 +455,36 @@ export const InterruptedRun = meta.story({
 export const ReviewedProjectAction = meta.story({
   play: async ({ canvas, userEvent, args }) => {
     await canvas.findByText("Ready to draft a summary?");
+    const { all } = useAgents.getState();
+    try {
+      useAgents.setState({ all: [] });
+      const button = (name: string) => canvas.getByRole("button", { name });
+      await userEvent.click(button("New workflow"));
+      await expect(button("Add agents")).toBeDisabled();
+      await userEvent.type(canvas.getByLabelText("Workflow name"), "Build project");
+      await userEvent.click(button("Add project action"));
+      await userEvent.type(canvas.getByLabelText("Action ID"), "build");
+      await userEvent.click(button("JSON"));
+      const code = canvas.getByLabelText("Template JSON");
+      const draft = (code as HTMLTextAreaElement).value;
+      await fireEvent.change(code, { target: { value: JSON.stringify(workflow.definition) } });
+      await expect(button("Save template")).toBeDisabled();
+      await expect(canvas.getByRole("alert")).toHaveTextContent("Choose an enabled agent");
+      await fireEvent.change(code, { target: { value: draft } });
+      await userEvent.click(canvas.getByRole("checkbox", { name: /reviewed the steps/ }));
+      await userEvent.click(button("Save template"));
+      await expect(args.request).toHaveBeenCalledWith({
+        type: "createWorkflow",
+        root,
+        definition: {
+          name: "Build project",
+          trigger: { type: "manual" },
+          steps: [{ id: "action", run: { type: "projectAction", actionId: "build" } }],
+        },
+      });
+    } finally {
+      useAgents.setState({ all });
+    }
     const check: Workflow = {
       ...workflow,
       definition: {

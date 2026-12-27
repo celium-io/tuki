@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { serverTests } from "@tuki/testing/paths";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import type { ScheduleSpec, ScheduledTask } from "@tuki/protocol";
@@ -311,4 +315,72 @@ test("restart runs a missed occurrence once and never replays its interrupted ap
     1,
   );
   assert.equal(Object.values(restored.threads).filter((v) => v.scheduleId === id).length, 1);
+});
+
+test("scheduled runs confirm the saved model before dispatch and fail unsent on refusal", async (t) => {
+  const { root } = await request({ type: "projects" });
+  const log = join(root, "requests.jsonl");
+  for (const [scenario, model] of [
+    ["queued", "plus"],
+    ["rejected", "plus"],
+    ["unconfirmed", "plus"],
+    ["queued", "removed"],
+  ] as const) {
+    const provider = "registry-" + randomUUID();
+    await request({
+      type: "saveAgent",
+      revision: null,
+      id: provider,
+      agent: {
+        name: "Scheduled review",
+        enabled: true,
+        version: "1",
+        command: [process.execPath, join(serverTests, "session-options.ts"), "v2-" + scenario],
+        env: {},
+      },
+    });
+    writeFileSync(log, "");
+    const spec: ScheduleSpec = {
+      root,
+      name: "Review changes",
+      provider,
+      model,
+      prompt: "Review notes",
+      timing: { type: "interval", minutes: 60 },
+    };
+    const task = await request({ type: "createSchedule", spec });
+    assert.equal(task.spec.model, model);
+    const run = await request({ type: "runSchedule", id: task.id, revision: task.revision });
+    const id = run.lastThreadId!;
+    const success = scenario === "queued" && model === "plus";
+    await t.waitFor(
+      async () =>
+        assert.equal(
+          (await connect(id)).views[0].threads[id]?.scheduleStatus,
+          success ? "completed" : "failed",
+        ),
+      { timeout: 15000, interval: 150 },
+    );
+    const trace = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      trace.map((row) => row.method),
+      [
+        "session/new",
+        ...(model === "plus" ? ["session/set_config_option"] : []),
+        ...(success ? ["session/prompt"] : []),
+      ],
+    );
+    if (model === "plus") assert.equal(trace[1].params.value, model);
+    if (success) assert.equal(trace[2].params.prompt[0].text, spec.prompt);
+    const saved = (await connect(id)).views[0];
+    assert.deepEqual(saved.outbox.queue, []);
+    assert.equal(
+      saved.entries.changed.some(([, e]) => e.type === "user"),
+      success,
+    );
+    await request({ type: "deleteSchedule", id: task.id, revision: run.revision });
+  }
 });

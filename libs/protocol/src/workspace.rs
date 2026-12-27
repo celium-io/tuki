@@ -1429,6 +1429,9 @@ pub enum Timing {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct ScheduleSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<String>,
     pub name: String,
     pub root: String,
     pub provider: String,
