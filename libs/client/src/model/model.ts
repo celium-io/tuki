@@ -101,6 +101,7 @@ type Content =
       text: string;
       taskParent?: string;
       linkedTask?: boolean;
+      remoteThread?: { host: string; threadId: string };
       resumeId?: string;
       steered?: boolean;
     }

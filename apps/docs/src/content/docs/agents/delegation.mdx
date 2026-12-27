@@ -78,7 +78,7 @@ Use up to 120 characters for the title and 32,000 for the task, just as you woul
 
 Restarting the source with linked hosts enabled restores the count for confirmed launches. It does not restore permission to prompt the parent. If you turn off remote execution, Tuki pauses result checks and keeps those slots reserved. Turn it back on and reconnect to check for completion, or unlink the computer to release its slots. Unlinking leaves work running on the other computer.
 
-While the session and link remain active, an idle parent receives a completion notice only if it still needs the result. Select the task title to open it on the linked computer. The worker shows that the task came from a linked computer without sharing the parent’s title. The parent can read the answer using the computer and task IDs. Answers stop at 32,000 bytes. If `truncated` is true, open the worker thread to read the rest. Check that thread directly if access ends or the launch reply is lost. Never repeat an uncertain start without checking the worker first.
+While the session and link remain active, an idle parent receives a completion notice only if it still needs the result. Select the computer and task name in the notice to open the thread. If the link is unavailable, check **Show hosts** and make sure the computer is connected with control access. The worker shows that the task came from a linked computer without sharing the parent’s title. The parent can read the answer using the computer and task IDs. Answers stop at 32,000 bytes. If `truncated` is true, open the worker thread to read the rest. Check that thread directly if access ends or the launch reply is lost. Never repeat an uncertain start without checking the worker first.
 
 ## Track task dependencies
 

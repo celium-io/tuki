@@ -282,31 +282,14 @@ export function ToolCall({
   );
 }
 
-function TaskLink({
-  id,
-  remote,
-  parent = false,
-}: {
-  id: string;
-  remote?: string;
-  parent?: boolean;
-}) {
+function TaskLink({ id, parent = false }: { id: string; parent?: boolean }) {
   const { selectThread } = useChatActions();
-  const host = useHost();
-  const switcher = useSwitcher();
-  const local = useChats((s) => (remote ? undefined : s.threads[id]));
-  const link =
-    remote && host === switcher?.home ? switcher.directory?.linked.get(remote) : undefined;
-  const target = remote ? link?.threads.get(id) : local;
+  const target = useChats((s) => s.threads[id]);
   if (!target) return <span>{parent ? "Parent unavailable" : "Task unavailable"}</span>;
   const title = <bdi>{target.title}</bdi>;
-  if (target.archived || (remote && (!link?.control || link.status !== "connected")))
-    return <span>{title} (unavailable)</span>;
+  if (target.archived) return <span>{title} (unavailable)</span>;
   return (
-    <button
-      className="text-action"
-      onClick={() => (remote ? switcher?.open(remote, id) : void selectThread(id))}
-    >
+    <button className="text-action" onClick={() => void selectThread(id)}>
       {title}
       <ArrowUpRight aria-hidden="true" />
     </button>
@@ -362,6 +345,29 @@ const taskIcons = {
   draft: ["Review draft", GitBranch],
   open: ["Open subthread", ArrowUpRight],
 } as const;
+
+function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }) {
+  const current = useHost();
+  const switcher = useSwitcher();
+  const worker =
+    current === switcher?.home && !switcher.hidden.has(host)
+      ? switcher.directory?.linked.get(host)
+      : undefined;
+  const thread = worker?.threads.get(threadId);
+  if (!thread || thread.archived || worker?.status !== "connected" || !worker.control)
+    return <small>Remote thread unavailable</small>;
+  return (
+    <button
+      className="text-action remote-thread-link"
+      onClick={() => switcher?.open(host, threadId)}
+    >
+      <Laptop aria-hidden="true" />
+      <bdi>{worker.name}</bdi> / <bdi>{thread.title || "Open remote thread"}</bdi>
+      <ArrowUpRight aria-hidden="true" />
+    </button>
+  );
+}
+
 function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
   if (/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType))
     return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
@@ -605,6 +611,7 @@ export const Message = memo(function Message({
             />
           </div>
         );
+      if (entry.remoteThread) return <RemoteThreadLink {...entry.remoteThread} />;
       if (entry.text === "Stopped" && !entry.resumeId)
         return <small className="stopped">Stopped</small>;
       return (
@@ -628,9 +635,13 @@ export const Message = memo(function Message({
         return (
           <div className="task-wake">
             <span>{wakeLabel(entry)}</span>
-            {entry.wakeChildren?.map((id) => (
-              <TaskLink key={id} id={id} remote={entry.wakeHost} />
-            ))}
+            {entry.wakeChildren?.map((id) =>
+              entry.wakeHost != null ? (
+                <RemoteThreadLink key={id} host={entry.wakeHost} threadId={id} />
+              ) : (
+                <TaskLink key={id} id={id} />
+              ),
+            )}
           </div>
         );
       return (
