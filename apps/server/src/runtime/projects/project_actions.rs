@@ -12,6 +12,8 @@ use tuki_protocol::{
     ProjectAction, ProjectActionCommand, ProjectActions, WorktreeHook, WorktreeTarget,
 };
 
+mod verification;
+
 const CHANGED: &str = "Project actions or checkout changed. Refresh and review again.";
 const LIMIT: u64 = 64 * 1024;
 
@@ -238,7 +240,12 @@ enum Launch {
 
 #[derive(Clone, Copy)]
 enum Caller<'a> {
-    Viewer(Owner<'a>, Option<&'a str>, &'a str),
+    Viewer(
+        Owner<'a>,
+        Option<&'a str>,
+        &'a str,
+        Option<&'a tuki_protocol::VerificationTarget>,
+    ),
     Workflow(&'a workflows::ActionRun),
 }
 
@@ -308,7 +315,7 @@ impl Hub {
     /// Both callers need an existing review. A workflow must still own the
     /// running checkpoint after every filesystem and checkout check.
     pub(in crate::runtime) async fn run_project_action(
-        &self,
+        self: &Arc<Self>,
         root: &str,
         id: &str,
         job: &workflows::ActionRun,
@@ -338,7 +345,7 @@ impl Hub {
     }
 
     pub(in crate::runtime) async fn resume_action(
-        &self,
+        self: &Arc<Self>,
         terminal_id: &str,
         pending: terminal::PendingAction,
     ) -> Result<(terminal::Run, Option<String>)> {
@@ -356,7 +363,7 @@ impl Hub {
         self.start_action(
             root,
             &pending.action,
-            Caller::Viewer(owner, None, terminal_id),
+            Caller::Viewer(owner, None, terminal_id, pending.verification.as_ref()),
             pending.ticket,
             pending.grant,
         )
@@ -364,7 +371,7 @@ impl Hub {
     }
 
     async fn start_action(
-        &self,
+        self: &Arc<Self>,
         root: &str,
         id: &str,
         caller: Caller<'_>,
@@ -381,15 +388,46 @@ impl Hub {
     }
 
     async fn prepare_action(
-        &self,
+        self: &Arc<Self>,
         root: &str,
         id: &str,
         caller: Caller<'_>,
         admitted: Option<(Ticket, String)>,
     ) -> Result<Launch> {
+        // Probe only reviewed actions. Load the catalog and recheck trust after
+        // the potentially slow file scan, including on admission from the queue.
+        let verification = match caller {
+            Caller::Viewer(owner, _, _, Some(target)) => {
+                if owner.checkout.is_some() || owner.source.tracked_id.is_some() {
+                    return Err(CHANGED.into());
+                }
+                {
+                    let data = self.data.lock().await;
+                    owner.check(&data, root)?;
+                    if !data
+                        .action_reviews
+                        .get(root)
+                        .is_some_and(|review| review.trusted.contains_key(id))
+                    {
+                        return Err("Review and trust this action before running it.".into());
+                    }
+                }
+                let directory = fs::canonicalize(root).await?;
+                Some(
+                    verification::prepare(
+                        directory.to_str().ok_or(CHANGED)?,
+                        owner.source.id,
+                        id,
+                        target,
+                    )
+                    .await?,
+                )
+            }
+            _ => None,
+        };
         let files = self.action_files(root).await?;
         let viewer = match caller {
-            Caller::Viewer(owner, revision, terminal) => Some((owner, revision, terminal)),
+            Caller::Viewer(owner, revision, terminal, _) => Some((owner, revision, terminal)),
             Caller::Workflow(job) => {
                 job.check_origin().await?;
                 None
@@ -402,10 +440,17 @@ impl Hub {
             self.cleanup_root(owner.source, target).await?;
         }
         // An alias can be redirected while waiting for the checkout lock.
-        if fs::canonicalize(root).await? != files.directory {
+        if fs::canonicalize(root).await? != files.directory
+            || verification
+                .as_ref()
+                .is_some_and(|c| std::path::Path::new(&c.root) != files.directory)
+        {
             return Err(CHANGED.into());
         }
         let mut d = self.action_state(root, &files, Some(id)).await?;
+        if let Some(check) = &verification {
+            check.validate(&d)?;
+        }
         if let Some(owner) = owner {
             owner.check(&d, root)?;
         }
@@ -469,21 +514,25 @@ impl Hub {
                 return Ok(Launch::Waiting(ticket, grant));
             }
         }
+        if let Some(check) = &verification {
+            check.begin(&mut d, &self.store).await?;
+        }
         d.active_actions
             .push((root.to_owned(), Arc::downgrade(&directory)));
         drop(d);
-        Ok(Launch::Started(
-            terminal::action(
-                directory,
-                &action.command,
-                admitted.map(|(ticket, _)| ticket),
-            )?,
-            action.preview.clone(),
-        ))
+        let mut run = terminal::action(
+            directory,
+            &action.command,
+            admitted.map(|(ticket, _)| ticket),
+        )?;
+        if let Some(check) = verification {
+            check.observe(self, &mut run);
+        }
+        Ok(Launch::Started(run, action.preview.clone()))
     }
 
     pub(in crate::runtime) async fn project_actions(
-        &self,
+        self: &Arc<Self>,
         viewer: &mut Viewer,
         owner: Owner<'_>,
         op: ProjectActionCommand,
@@ -500,6 +549,7 @@ impl Hub {
             revision,
             id,
             terminal_id,
+            verification,
         } = op
         {
             viewer.check_terminal(&terminal_id)?;
@@ -507,7 +557,7 @@ impl Hub {
                 .prepare_action(
                     root,
                     &id,
-                    Caller::Viewer(owner, Some(&revision), &terminal_id),
+                    Caller::Viewer(owner, Some(&revision), &terminal_id, verification.as_ref()),
                     None,
                 )
                 .await?;
@@ -520,6 +570,7 @@ impl Hub {
                     viewer.pending_actions.insert(
                         terminal_id,
                         terminal::PendingAction {
+                            verification,
                             announced: false,
                             ticket,
                             grant,

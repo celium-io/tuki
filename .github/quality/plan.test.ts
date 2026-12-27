@@ -20,7 +20,7 @@ const clientShards = [
   "prompt session-options queue diff-comments phrases predictions steering phones",
   "phones-workspace home hosts boards",
   "agent-tools context-unifier workflows session-actions delegation accounts",
-  "project-context projects worktrees github checkpoints",
+  "project-context projects project-actions worktrees github checkpoints",
 ];
 const all = [
   "draft diff-progress scores whiteboard speech stories web-host watch status providers",
@@ -595,7 +595,14 @@ test("Moon selects the required checks from the actual PR diff", () => {
       .filter((t) => t.startsWith("mobile:")),
     ["mobile:typecheck", "mobile:build", "mobile:test"],
   );
-  assert.deepEqual(change("apps/server/tests/integration/projects/project-actions.test.ts"), node);
+  assert.deepEqual(change("apps/server/tests/integration/projects/project-actions.test.ts"), {
+    ...node,
+    mutations: ["project-actions"],
+  });
+  assert.deepEqual(
+    change("apps/server/src/runtime/projects/project_actions/verification.rs").mutations,
+    ["project-actions"],
+  );
   for (const file of ["build.ts", "installer.nsh", "smoke.ts", "speech-notices/NOTICES.txt"]) {
     assert.deepEqual(change("apps/desktop/packaging/" + file), full, file);
   }

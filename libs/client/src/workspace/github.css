@@ -192,3 +192,17 @@
   padding-block: 6px;
   border-top: 1px solid var(--line);
 }
+
+.gh-local-check {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.gh-local-check code,
+.gh-local-check time {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.gh-local-check code {
+  font-family: var(--mono);
+}

@@ -231,6 +231,9 @@ pub struct GithubItem {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub struct GithubDetail {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_checks: Option<Vec<LocalCheck>>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue_revision: Option<String>,

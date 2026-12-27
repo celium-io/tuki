@@ -256,7 +256,34 @@ impl Hub {
             GithubAction::List { kind, page, state } => {
                 read::list(repo, kind, page, &state).await?
             }
-            GithubAction::Read { kind, id } => read::detail(repo, kind, &id).await?,
+            GithubAction::Read { kind, id: number } => {
+                let mut detail = read::detail(repo, kind, &number).await?;
+                if kind == Pull && caller.is_none() && tracked_id.is_none() {
+                    if cli::origin(&root).await? != repo {
+                        return Err(CHANGED.into());
+                    }
+                    let data = self.data.lock().await;
+                    check(&data)?;
+                    let thread = &data.threads[id];
+                    if let Some(link) = links(thread)?.into_iter().find(|l| {
+                        l.kind == Pull
+                            && l.repo == repo
+                            && l.id == number
+                            && l.tracked_id.as_deref() == tracked_id
+                    }) {
+                        detail.local_checks = Some(
+                            thread
+                                .meta
+                                .local_checks
+                                .iter()
+                                .filter(|c| c.link_revision == link.revision && c.repo == repo)
+                                .cloned()
+                                .collect(),
+                        );
+                    }
+                }
+                json!(detail)
+            }
             GithubAction::LookupPull { id } => json!(read::lookup_pull(repo, &id).await?),
             GithubAction::Trends {
                 workflow_id,
@@ -351,7 +378,28 @@ impl Hub {
                         status: item.state,
                     });
                 }
-                watch::save(d.thread(id)?, &self.store, &links).await?;
+                let thread = d.thread(id)?;
+                // Watch changes replace the revision. Carry the history only across
+                // this exact replacement, never across unlink and relink.
+                let previous = thread.meta.local_checks.clone();
+                if let Some(old) = revision {
+                    thread.meta.local_checks.retain_mut(|record| {
+                        if record.link_revision != old {
+                            return true;
+                        }
+                        if mode == GithubLinkMode::Remove {
+                            return false;
+                        }
+                        record
+                            .link_revision
+                            .clone_from(&links.last().expect("replacement link").revision);
+                        true
+                    });
+                }
+                if let Err(error) = watch::save(thread, &self.store, &links).await {
+                    thread.meta.local_checks = previous;
+                    return Err(error);
+                }
                 d.resource_revision = uuid();
                 self.notify();
                 links.retain(|l| l.repo == repo && l.tracked_id.as_deref() == tracked_id);
