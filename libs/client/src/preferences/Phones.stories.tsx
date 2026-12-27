@@ -53,16 +53,17 @@ export const AlreadyRevoked = meta.story({
   args: {
     manage: async (action) =>
       action.action === "revoke"
-        ? { origin, devices: [], revoked: false }
+        ? { origin, devices: [{ ...phone, id: "sample-2" }], revoked: false }
         : { origin, devices: [phone] },
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Revoke" }));
     await userEvent.click(canvas.getByRole("button", { name: "Confirm revoke" }));
     await expect(await canvas.findByRole("status")).toHaveTextContent(
-      "This device no longer had access.",
+      "That pairing was already removed. Check for other pairings.",
     );
-    await expect(canvas.queryByText(phone.name)).toBeNull();
+    await expect(canvas.queryByText(/sample-1/)).toBeNull();
+    await expect(canvas.getByText(/sample-2/)).toBeVisible();
   },
 });
 

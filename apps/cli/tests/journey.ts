@@ -134,6 +134,14 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     return JSON.parse(call.stdout);
   };
   function unchanged(group: "hosts" | "devices", id: string) {
+    const plain = spawnSync(program, [group, "revoke", id], {
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    assert.equal(plain.status, 1);
+    assert.equal(plain.stdout, "");
+    assert.ok(plain.stderr.includes("tuki " + group + " list"));
     const call = invoke(group, "revoke", id);
     assert.equal(call.status, 1, "A missing grant must not report success");
     assert.equal(call.stdout, "");

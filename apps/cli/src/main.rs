@@ -165,6 +165,17 @@ fn ask(prompt: &str) -> Result<String> {
     Ok(answer.trim().to_owned())
 }
 
+#[test]
+fn older_servers_cannot_confirm_a_revocation() {
+    let result = check_revocation(&json!({"devices":[]}), "devices");
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("Cannot confirm revocation")
+    );
+}
+
 fn check_revocation(reply: &Value, group: &str) -> Result<()> {
     match reply["revoked"].as_bool() {
         Some(true) => Ok(()),

@@ -212,7 +212,9 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
           ) : (
             <p>Set up a private HTTPS address to share this host.</p>
           )}
-          {info.revoked === false && <p role="status">The other computer no longer had access.</p>}
+          {info.revoked === false && (
+            <p role="status">That grant was already removed. Check for other grants.</p>
+          )}
           {info.grants.map(({ id, name, connected, used, control }) => (
             <div className="prefs-field" key={id}>
               <span>
