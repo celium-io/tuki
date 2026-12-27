@@ -6,7 +6,7 @@ export function sampleHosts(id: string, root: string) {
     workspace: root,
     provider: "agent",
     title: "Survey the east trail",
-    updated: 1,
+    updated: Date.now() - 5 * 60_000,
     waiting: true,
     busy: true,
     unread: false,

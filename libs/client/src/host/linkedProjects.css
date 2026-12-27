@@ -24,6 +24,33 @@
   margin-inline-start: auto;
   flex: none;
 }
+.linked-projects .linked-thread small {
+  display: flex;
+  flex-direction: column;
+  text-align: end;
+}
+.host-return {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.host-return button bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.host-return small {
+  white-space: normal;
+  color: var(--muted);
+}
+.phone .host-return small {
+  white-space: normal;
+}
+.phone .host-return button {
+  min-height: 44px;
+}
 .linked-heading bdi,
 .linked-projects bdi {
   overflow: hidden;
@@ -70,6 +97,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .linked-thread small {
+    text-align: start;
     margin-inline-start: 0;
   }
 }
@@ -137,9 +165,11 @@ button.linked-thread:hover {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.host-ended,
 .host-error {
   position: fixed;
-  inset: auto 12px 12px;
+  inset: 52px 12px auto auto;
+  max-width: min(360px, calc(100% - 24px));
   z-index: 50;
   display: flex;
   flex-wrap: wrap;
@@ -151,6 +181,9 @@ button.linked-thread:hover {
   color: var(--fg);
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
+}
+.host-ended {
+  pointer-events: none;
 }
 .phone .host-picker select,
 .phone .host-filter label,
