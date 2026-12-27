@@ -56,10 +56,9 @@ function reviewTools(cwd: string) {
     },
     {
       toolCallId: "other",
-      kind: "other",
       name: "mcp__sample__publish",
       title: "sample: publish",
-      rawInput: { destination: "example.org", options: { public: true } },
+      rawInput: { command: "post", destination: "example.org", options: { public: true } },
     },
   ];
 }
@@ -72,7 +71,7 @@ function ask() {
     id: toolCall.toolCallId,
     params: {
       sessionId,
-      title: toolCall.title,
+      title: toolCall.toolCallId === "other" ? "Review action" : toolCall.title,
       subject: { type: "tool_call", toolCall },
       options: [
         { kind: "allow_once", optionId: "once", name: "Allow once" },

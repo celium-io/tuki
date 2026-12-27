@@ -26,10 +26,11 @@ export function toolDetail(request: Request) {
         return value;
       },
     );
-    const { name, rawInput } = subject.toolCall;
+    const { name, rawInput, title: callTitle } = subject.toolCall;
     if (
       subject.type !== "tool_call" ||
       typeof name !== "string" ||
+      (callTitle != null && typeof callTitle !== "string") ||
       !rawInput ||
       typeof rawInput !== "object" ||
       Array.isArray(rawInput) ||
@@ -39,6 +40,7 @@ export function toolDetail(request: Request) {
     const title = actions.get(name);
     return {
       title: title ?? request.title,
+      callTitle: callTitle !== request.title && callTitle !== title ? callTitle : undefined,
       name,
       description,
       fields: Object.entries(rawInput).map(([key, value]) => ({
@@ -76,6 +78,10 @@ export function patchSummary(text: string, root: string) {
     }
     const [, operation, path] = match;
     const paths = operation === "move" || operation === "copy" ? path!.split(" -> ") : [path!];
+    if (paths.length > 2 || paths.some((p) => !p)) {
+      result.push(line);
+      continue;
+    }
     result.push(operation + " " + paths.map((p) => displayPath(p, root)).join(" -> "));
     if (paths.length !== 1) continue;
     // A Git header may disagree with the operation, contain mode changes,
