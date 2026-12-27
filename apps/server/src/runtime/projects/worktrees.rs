@@ -660,8 +660,8 @@ async fn remove_checkout(root: &Path, target: &WorktreeTarget) -> Result<Removal
     Ok(Removal::Complete)
 }
 
-async fn require_clean(path: &str) -> Result<()> {
-    if !git(
+pub(in crate::runtime) async fn has_local_files(path: &str) -> Result<bool> {
+    Ok(!git(
         Path::new(path),
         &[
             "status",
@@ -673,8 +673,11 @@ async fn require_clean(path: &str) -> Result<()> {
         ],
     )
     .await?
-    .is_empty()
-    {
+    .is_empty())
+}
+
+async fn require_clean(path: &str) -> Result<()> {
+    if has_local_files(path).await? {
         return Err(
             "Keep this checkout until all edits, untracked and ignored files are moved or saved."
                 .into(),

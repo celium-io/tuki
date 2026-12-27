@@ -33,6 +33,7 @@ interface Replies {
   loadProfile: ThreadProfile;
   searchMessages: MessageMatch[];
   taskGraph: TaskGraph;
+  threadImpact: import("@tuki/protocol").ThreadImpact;
   editWork: null;
   hostResources: import("@tuki/protocol").HostResources;
   setTaskBlocker: null;

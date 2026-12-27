@@ -19,6 +19,152 @@ import {
 
 useServer();
 
+test("archive preserves unfinished work and deletion checks the current tasks", async (t) => {
+  const p = await savedParent(t);
+  const sibling = await savedParent(t);
+  const { root } = await sibling.client.request({ type: "projects" });
+  const scope = { root, threadId: sibling.threadId };
+  const graph = () => sibling.client.request({ type: "taskGraph", ...scope });
+  const work = async () => (await graph()).tasks.filter((item) => item.parentId === p.threadId);
+  const edit = async (edit: import("@tuki/protocol").WorkEdit) =>
+    sibling.client.request({
+      type: "editWork",
+      ...scope,
+      ownerId: p.threadId,
+      revision: (await graph()).revision,
+      edit,
+    });
+  await edit({ action: "create", title: "Keep the draft" });
+  const item = (await work())[0]!;
+  const before = await graph();
+  await p.act({ type: "setArchived", archived: true });
+  assert.deepEqual(await work(), [item], "Archive keeps pending tasks on the board");
+  assert.notEqual((await graph()).revision, before.revision);
+  await assert.rejects(
+    edit({ action: "rename", taskId: item.taskId, title: "Changed while archived" }),
+    /active, saved thread/,
+  );
+  await assert.rejects(edit({ action: "delete", taskId: item.taskId }), /active, saved thread/);
+  assert.deepEqual(await work(), [item]);
+  await sibling.client.request({
+    ...scope,
+    type: "editWork",
+    ownerId: sibling.threadId,
+    revision: (await graph()).revision,
+    edit: { action: "create", title: "Neighbor" },
+  });
+  const current = await graph();
+  const neighbor = current.tasks.find((t) => t.title === "Neighbor")!;
+  await assert.rejects(
+    sibling.client.request({
+      ...scope,
+      type: "setTaskBlocker",
+      taskId: neighbor.taskId,
+      blockerId: item.taskId,
+      blocked: true,
+      revision: current.revision,
+    }),
+    /changed/,
+  );
+  await assert.rejects(
+    sibling.client.request({
+      ...scope,
+      type: "setTaskBlocker",
+      taskId: item.taskId,
+      blockerId: neighbor.taskId,
+      blocked: true,
+      revision: current.revision,
+    }),
+    /changed/,
+  );
+  await assert.rejects(
+    p.act({ type: "deleteThread" }),
+    /unfinished/i,
+    "Refuse to delete unfinished tasks",
+  );
+  await p.act({ type: "setArchived", archived: false });
+  await edit({ action: "update", taskId: item.taskId, status: "running" });
+  await assert.rejects(p.act({ type: "deleteThread" }), /unfinished/i);
+  await edit({ action: "update", taskId: item.taskId, status: "completed" });
+  await p.act({ type: "setArchived", archived: true });
+  assert.deepEqual(await work(), []);
+  await p.act({ type: "setArchived", archived: false });
+  assert.equal((await work())[0]?.stage, "completed");
+  await p.act({ type: "deleteThread" });
+  assert.equal((await snapshot(sibling.threadId)).threads[p.threadId], undefined);
+});
+
+test("archive keeps only linked prerequisite details on the viewer board", async (t) => {
+  const owner = await savedParent(t);
+  const other = await savedParent(t);
+  const { root } = await other.client.request({ type: "projects" });
+  const scope = { threadId: other.threadId, root };
+  const graph = () => other.client.request({ type: "taskGraph", ...scope });
+  const run = await launch(t, owner, "Check links");
+  await owner.call(t, "task_wait", { taskId: run.taskId });
+  const edit = async (ownerId: string, edit: import("@tuki/protocol").WorkEdit) =>
+    other.client.request({
+      type: "editWork",
+      ...scope,
+      ownerId,
+      revision: (await graph()).revision,
+      edit,
+    });
+  const create = async (ownerId: string, title: string) => {
+    await edit(ownerId, { action: "create", title });
+    return (await graph()).tasks.find((t) => t.parentId === ownerId && t.title === title)!.taskId;
+  };
+  const taskId = await create(other.threadId, "Publish");
+  const cancelled = await create(owner.threadId, "Check paths");
+  const unrelated = await create(owner.threadId, "Check spelling");
+  await edit(owner.threadId, { action: "update", taskId: cancelled, status: "cancelled" });
+  await edit(owner.threadId, { action: "update", taskId: unrelated, status: "completed" });
+  for (const blockerId of [cancelled, run.taskId]) {
+    await other.client.request({
+      type: "setTaskBlocker",
+      ...scope,
+      revision: (await graph()).revision,
+      taskId,
+      blockerId,
+      blocked: true,
+    });
+  }
+  const title = (await graph()).tasks.find((t) => t.taskId === run.taskId)!.title;
+  await owner.act({ type: "setArchived", archived: true });
+  const archived = await graph();
+  assert.deepEqual(archived.archivedBlockers, {
+    [run.taskId]: { title, status: "completed" },
+    [cancelled]: { title: "Check paths", status: "cancelled" },
+  });
+  assert.ok(!archived.tasks.some((t) => t.parentId === owner.threadId));
+  const list = await other.call(t, "tuki_tasks", { action: "list" });
+  assert.deepEqual(list.tasks.find((t: { taskId: string }) => t.taskId === taskId).blockers, []);
+  await owner.act({ type: "setArchived", archived: false });
+  assert.equal((await graph()).archivedBlockers, undefined);
+});
+
+test("archive keeps a waiting delegation visible without granting tools", async (t) => {
+  const p = await savedParent(t);
+  const sibling = await savedParent(t);
+  const { root } = await sibling.client.request({ type: "projects" });
+  const child = await launch(t, p);
+  const worker = await pending(t, child.threadId);
+  await p.act({ type: "setArchived", archived: true });
+  const graph = await sibling.client.request({
+    type: "taskGraph",
+    threadId: sibling.threadId,
+    root,
+  });
+  assert.equal(
+    graph.tasks.find((task) => task.taskId === child.taskId)?.status,
+    "waiting",
+    "Show a waiting delegation after archiving its parent",
+  );
+  await assert.rejects(p.act({ type: "deleteThread" }), /unfinished/i);
+  await worker.accept();
+  await worker.ready();
+});
+
 async function parent(t: TestContext, project?: string) {
   const client = await connect();
   const { root } = await client.request({ type: "projects" });

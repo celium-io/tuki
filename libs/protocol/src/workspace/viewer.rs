@@ -213,9 +213,20 @@ pub struct ProjectTask {
 
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct ArchivedBlocker {
+    pub title: String,
+    pub status: DelegatedTaskStatus,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct TaskGraph {
     pub revision: String,
     pub tasks: Vec<ProjectTask>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archived_blockers: Option<std::collections::BTreeMap<String, ArchivedBlocker>>,
 }
 
 /// A missing section retains the viewer's previous value.

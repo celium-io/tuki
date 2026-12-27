@@ -18,7 +18,7 @@ export const visits = perHost(() => {
   function visit(state: State) {
     const { selected } = state;
     if (!selected || state.disconnected || !state.chats[selected]) return;
-    // After removal the server picks the latest active thread for this viewer.
+    // After removal the server prefers a replacement in the same project.
     if (last !== selected) {
       fallback = last && requested !== selected && !canRevisit(state, last) ? selected : undefined;
       requested = undefined;
