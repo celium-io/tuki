@@ -128,6 +128,6 @@ The v2 steering refusal test needs a working session. Without a session capabili
 - [Run the checks](../../DEVELOPMENT.md#run-the-checks)
 - [Before calling an ACP capability complete](../../AGENTS.md#before-calling-an-acp-capability-complete)
 
-Use `moon run server:typecheck server:lint-ts server:format-ts` for the TypeScript integration suites. Shared Node helpers come from [testing](../../libs/testing/README.md).
+Use `moon run server:typecheck server:lint-ts server:format-ts` for the TypeScript integration suites. These [static checks can resume](../../DEVELOPMENT.md#resuming-checks). Pass `--force` to rerun them. The integration suites themselves always run when selected. Shared Node helpers come from [testing](../../libs/testing/README.md).
 
 Keep agent events typed from [dispatch](src/runtime/conversations/lifecycle.rs) through [handling](src/runtime/conversations/events.rs). Converting a variant to JSON and parsing it again can hide field drift. Mask sensitive values before storing typed fields or projecting JSON. Streaming text also requires masking across chunk boundaries. Run `moon run server:test server:integration-agents server:integration-conversations` and verify replay and live controls separately.

@@ -64,13 +64,13 @@ pub(in crate::runtime::agents::agent_tools) fn definitions() -> Vec<Value> {
         ),
         tool(
             "tuki_thread_send",
-            "Run one follow-up on another idle, unprivileged thread in this project or a worktree agent you started. Returns a new taskId. Preserves the viewer's draft.",
+            "Subject to Agent messages and one-use user review. Do not retry a refusal. Run one follow-up on another idle, unprivileged thread in this project or a worktree agent you started. Returns a new taskId. Preserves the viewer's draft.",
             json!({"threadId":id,"message":message,"outputSchema":contract}),
             &["threadId", "message"],
         ),
         tool(
             "tuki_thread_send_attachments",
-            "Run a follow-up on another idle, unprivileged thread. From tuki_thread_list or tuki_thread_read pass provider as targetProvider and any handoffPosition as targetHandoffPosition. Supply single-use IDs from tuki_attachment_prepare_upload in delivery order. Returns a taskId and preserves both drafts.",
+            "Subject to Agent messages and one-use user review. Do not retry a refusal. Run a follow-up on another idle, unprivileged thread. From tuki_thread_list or tuki_thread_read pass provider as targetProvider and any handoffPosition as targetHandoffPosition. Supply single-use IDs from tuki_attachment_prepare_upload in delivery order. Returns a taskId and preserves both drafts.",
             json!({"threadId":id,"targetProvider":id,"targetHandoffPosition":{"type":"integer","minimum":0},"message":message,"outputSchema":contract,"attachmentIds":{"type":"array","items":id,"uniqueItems":true,"minItems":1,"maxItems":8}}),
             &["threadId", "targetProvider", "message", "attachmentIds"],
         ),

@@ -47,8 +47,23 @@ export function seedChecks(source: string, cwd = process.cwd()) {
   }
   let imported = 0;
   using staging = mkdtempDisposableSync(join(outputs, "import-"));
-  for (const project of ["client", "testing", "e2e", "desktop", "mobile", "web", "packaging"]) {
-    const tasks = ["format", "lint", "typecheck"];
+  const projects = [
+    "client",
+    "testing",
+    "e2e",
+    "desktop",
+    "mobile",
+    "web",
+    "packaging",
+    "root",
+    "cli",
+    "server",
+  ];
+  for (const project of projects) {
+    const tasks =
+      project === "cli" || project === "server"
+        ? ["format-ts", "lint-ts", "typecheck"]
+        : ["format", "lint", "typecheck"];
     if (["testing", "e2e"].includes(project)) tasks.push("test-resume");
     for (const task of tasks) {
       const state = join(cache, "states", project, task, "lastRun.json");

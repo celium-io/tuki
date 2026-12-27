@@ -222,7 +222,7 @@ export function moveAll(moves: [string, string][]) {
   }
 }
 
-function requireLocalDirectory(path: string) {
+export function requireLocalDirectory(path: string) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return false;
   if (!stat.isDirectory() || realpathSync.native(path) !== path)

@@ -415,6 +415,19 @@ impl Hub {
                 self.notify();
                 return Ok(json!(v.selected));
             }
+            Cmd::AnswerAgentMessage {
+                thread_id,
+                request_id,
+                approve,
+            } => {
+                if thread_id != v.selected {
+                    return Err("Select the requesting thread first.".into());
+                }
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                d.thread(&thread_id)?
+                    .answer_agent_message(&request_id, approve)?;
+            }
             Cmd::AnswerGithub {
                 thread_id,
                 request_id,

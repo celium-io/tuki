@@ -6,6 +6,7 @@ import { plan } from "./plan.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempDisposableSync,
   readdirSync,
@@ -42,7 +43,10 @@ test("Moon resumes a failed graph across commits and invalidates changed inputs"
   git("config", "core.autocrlf", "false");
   mkdirSync(file(".moon/tasks"), { recursive: true });
   write(".gitignore", ".moon/cache/\ncalls\noutput\n");
-  write(".moon/workspace.yml", 'projects: {sources: {testing: ".", root: "tools"}}');
+  write(
+    ".moon/workspace.yml",
+    'projects: {sources: {testing: ".", root: "tools"}}\nvcs: {defaultBranch: main}',
+  );
   mkdirSync(file("tools"));
   write(
     "tools/moon.yml",
@@ -153,6 +157,29 @@ if (task === "dependent") fs.accessSync("output");`,
   assert.deepEqual(verify(0, "--force"), all);
   commit();
   git("update-ref", "refs/remotes/origin/main", "HEAD");
+  // Mirror the workflow: a forced main run seeds only the outputs directory.
+  env.CI = "true";
+  env.MOON_FORCE = "true";
+  assert.deepEqual(verify(), all);
+  using runner = mkdtempDisposableSync(join(tmpdir(), "ci-runner-"));
+  write("README.md", "unrelated");
+  commit();
+  git("worktree", "add", "--detach", "-q", runner.path, "HEAD");
+  cwd = runner.path;
+  const outputs = ".moon/cache/outputs";
+  cpSync(file(outputs), join(cwd, outputs), { recursive: true });
+  env.MOON_FORCE = "false";
+  assert.deepEqual(verify(), [], "A clean PR runner restores the main archives");
+  assert.equal(readFileSync(join(cwd, "output"), "utf8"), "new");
+  writeFileSync(join(cwd, "source"), "bad");
+  assert.deepEqual(verify(1), ["build"]);
+  writeFileSync(join(cwd, "source"), "repaired");
+  assert.deepEqual(verify(), ["build", "dependent"]);
+  assert.equal(readFileSync(join(cwd, "output"), "utf8"), "repaired");
+  cwd = dir.path;
+  delete env.CI;
+  delete env.MOON_FORCE;
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
   write("README.md", "updated");
   commit();
   driver = true;
@@ -197,6 +224,51 @@ if (task === "dependent") fs.accessSync("output");`,
   env.TUKI_CHECK_RUNTIME = checkRuntime(false, cwd);
   writeFileSync(join(cwd, "fixture"), "different");
   assert.deepEqual(verify(), ["unit"]);
+});
+
+test("linked checkouts can seed tooling checks without importing Rust or integration results", () => {
+  using source = mkdtempDisposableSync(join(tmpdir(), "static-source-"));
+  using other = mkdtempDisposableSync(join(tmpdir(), "static-other-"));
+  const cwd = source.path;
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git(
+    "-c",
+    "user.name=Example",
+    "-c",
+    "user.email=test@example.org",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "fixture",
+  );
+  git("worktree", "add", "--detach", "-q", other.path, "HEAD");
+  const outputs = ".moon/cache/outputs";
+  mkdirSync(join(cwd, outputs), { recursive: true });
+  const targets = [
+    "root:format",
+    "server:lint-ts",
+    "cli:typecheck",
+    "server:lint",
+    "cli:format",
+    "server:integration-agents",
+  ];
+  for (const [index, target] of targets.entries()) {
+    const hash = String(index).repeat(64);
+    const path = ".moon/cache/states/" + target.replace(":", "/");
+    mkdirSync(join(cwd, path), { recursive: true });
+    writeFileSync(join(cwd, path, "lastRun.json"), JSON.stringify({ hash, target, exitCode: 0 }));
+    const logs = ["stdout", "stderr"].map((name) => path + "/" + name + ".log");
+    for (const log of logs) writeFileSync(join(cwd, log), "");
+    execFileSync("tar", ["-czf", outputs + "/" + hash + ".tar.gz", ...logs], { cwd });
+  }
+  assert.equal(seedChecks(cwd, other.path), 3);
+  assert.deepEqual(
+    readdirSync(join(other.path, outputs)).sort(),
+    ["0", "1", "2"].map((n) => n.repeat(64) + ".tar.gz"),
+  );
 });
 
 test("real local CLI forwards explicit force and rejects malformed arguments", () => {

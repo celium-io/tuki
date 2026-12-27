@@ -215,6 +215,7 @@ pub(super) struct Thread {
     // Agent uploads belong to this live grant, never to a viewer's draft or SQLite.
     pub uploads: Vec<Attachment>,
     pub secret: Option<agent_tools::secrets::Secret>,
+    pub message_approval: Option<agent_tools::MessageApproval>,
     pub github_approval: Option<github::Approval>,
     pub turn: u64,
     steering: Option<crate::agent::steering::Offer>,
@@ -296,6 +297,7 @@ impl Thread {
             processes: Default::default(),
             uploads: Vec::new(),
             secret: None,
+            message_approval: None,
             github_approval: None,
             turn: 0,
             steering: None,
@@ -414,6 +416,7 @@ impl Thread {
             return Err("A session change is in progress.".into());
         }
         self.wake_epoch += 1;
+        self.clear_message_request();
         self.secret = None;
         if self.workflow_turn_end.is_some() {
             self.finish_task(Err("cancelled"));
@@ -547,6 +550,7 @@ impl Thread {
         self.processes = Default::default();
         self.reconcile_work(true);
         self.profile.finish(true);
+        self.message_approval = None;
         self.github_approval = None;
         self.requested_model = None;
         self.uploads.clear();
