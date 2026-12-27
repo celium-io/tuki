@@ -171,8 +171,8 @@ export function DependencyGraph({
     ]),
   );
   const disabled = offline || saving;
-  return (
-    <div className={onClose ? "task-graph" : undefined}>
+  const content = (
+    <>
       <div className="row">
         <Network aria-hidden="true" />
         {onClose ? (
@@ -332,6 +332,7 @@ export function DependencyGraph({
           );
         })}
       </ul>
-    </div>
+    </>
   );
+  return onClose ? <div className="task-graph">{content}</div> : content;
 }
