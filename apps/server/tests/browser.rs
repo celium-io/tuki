@@ -427,16 +427,31 @@ async fn agents_preview_and_drive_their_own_tabs() {
         "old"
     );
     let close = json!({"id":55, "command":{"type":"close","id":temporary}});
+    // The viewer may still have screencast frames buffered from the first tab.
+    // Read through them and require both the close reply and the resulting state.
     viewer.send(Message::text(close.to_string())).await.unwrap();
-    eventually(async || {
-        fixture
-            .browser
-            .list()
-            .tabs
-            .iter()
-            .all(|t| t.id != temporary)
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (mut observed, mut acknowledged, mut removed) = (false, false, false);
+        while !acknowledged || !removed {
+            let Message::Text(text) = viewer.next().await.unwrap().unwrap() else {
+                continue;
+            };
+            match serde_json::from_str::<BrowserEvent>(&text).unwrap() {
+                BrowserEvent::Reply { id: 55, error, .. } => {
+                    assert_eq!(error, None, "close failed");
+                    acknowledged = true;
+                }
+                BrowserEvent::State { state } => {
+                    let open = state.tabs.iter().any(|t| t.id == temporary);
+                    observed |= open;
+                    removed = observed && !open;
+                }
+                _ => {}
+            }
+        }
     })
-    .await;
+    .await
+    .expect("viewer did not observe the close");
     let fresh = open().await;
     assert_eq!(
         fixture

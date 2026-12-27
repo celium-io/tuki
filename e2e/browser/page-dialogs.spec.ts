@@ -52,12 +52,29 @@ for (const mode of ["desktop", "headless"]) {
         const dialog = page.getByRole("dialog", { name: "Website message" });
         const answer = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
         const chat = (p: Page) => p.getByRole("textbox", { name: "Message", exact: true });
+        if (scenario === "messages") {
+          await chat(page).fill("Check the order");
+          await chat(page).press("Enter");
+          await expect(page.locator(".message.agent").last()).toContainText(
+            "Received: Check the order",
+          );
+          await page.getByRole("button", { name: "New thread in No Project" }).click();
+          await expect(page.locator(".crumb strong")).toHaveText("New thread");
+        }
         await page.keyboard.press("Control+t");
         if (scenario === "messages") {
           await visit("/messages");
           await expect(dialog).toContainText(origin);
           await expect(dialog).toContainText("Check the order.");
           await chat(page).fill("Keep this draft");
+          await page.keyboard.down("Control");
+          await page.keyboard.press("Tab");
+          await expect(page.getByRole("status", { name: "Recent threads" })).toContainText(
+            "Check the order",
+          );
+          await page.keyboard.press("Escape");
+          await page.keyboard.up("Control");
+          await expect(dialog).toContainText("Check the order.");
           const other = page === desktop ? web : desktop;
           await other.keyboard.press("Control+Shift+b");
           const second = other.getByRole("dialog", { name: "Website message" });

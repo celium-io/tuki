@@ -72,6 +72,10 @@ export const LinkConfirmation = meta.story({
     await expect(canvas.queryByRole("link", { name: url })).toBeNull();
     frame.focus();
     show();
-    await expect(await canvas.findByRole("link", { name: url })).toHaveAttribute("href", url);
+    const link = await canvas.findByRole("link", { name: url });
+    await expect(link).toHaveAttribute("href", url);
+    frame.blur();
+    await expect(frame).not.toHaveFocus();
+    await expect(link).toBeVisible();
   },
 });

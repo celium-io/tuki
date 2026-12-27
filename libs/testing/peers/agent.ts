@@ -832,11 +832,6 @@ for await (const line of createInterface({ input: process.stdin })) {
             const confirmation = await act("evaluate", { expression: "confirm('Continue?')" });
             if (confirmation.result !== true)
               throw new Error("The browser ignored the dialog reply.");
-            await act("dialog", { accept: true, message: "Continue?" });
-            const reply = await act("evaluate", {
-              expression: "confirm('Continue?')",
-            });
-            if (reply.result !== true) throw new Error("The browser ignored the dialog reply.");
             await act("fill", { ref: input.ref, value: "Edite" });
             await act("press", { ref: input.ref, key: "d" });
             await act("hover", { ref: button.ref });

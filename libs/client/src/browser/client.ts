@@ -99,7 +99,11 @@ class BrowserClient {
   }
 
   private publish(state: BrowserState) {
-    const activeId = state.tabs.find((t) => t.id === this.selected)?.id ?? state.activeId;
+    // An open panel can contain an unfinished address or HTML without a tab.
+    // Keep that empty selection until this viewer opens or selects a tab.
+    const editingBlank = this.states.size > 0 && this.state?.activeId === null;
+    const activeId =
+      state.tabs.find((t) => t.id === this.selected)?.id ?? (editingBlank ? null : state.activeId);
     this.selected = activeId ?? undefined;
     this.state = { ...state, activeId };
     for (const listener of this.states) listener(this.state);

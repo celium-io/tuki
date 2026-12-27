@@ -394,6 +394,8 @@
    to hide only that view, keeping browser tools and drafts mounted. */
 body:has(
     dialog[open],
+    .dialog,
+    .popup,
     [aria-modal="true"],
     [role="menu"],
     [role="dialog"],

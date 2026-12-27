@@ -15,6 +15,7 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
         res.end("sample");
         return;
       }
+      if (req.url === "/child") events.push("child");
       if (req.url === "/pending") return;
       if (req.url?.startsWith("/event/")) {
         events.push(decodeURIComponent(req.url.slice(7)));
@@ -34,7 +35,8 @@ const test = base.extend<{ site: { url: string; events: string[] } }>({
  const send=value=>fetch('/event/'+encodeURIComponent(value));
  addEventListener('copy',e=>e.preventDefault());addEventListener('change',e=>send(e.target.type+'='+e.target.value));
  document.querySelector("select").addEventListener("focus",()=>{
- if(location.hash==="#replace")queueMicrotask(()=>document.querySelector("select").options[1].label="Winter")
+ if(location.hash==="#replace")queueMicrotask(()=>document.querySelector("select").options[1].label="Winter");
+ if(location.hash==="#value")queueMicrotask(()=>document.querySelector("select").options[1].value="winter")
  });
  addEventListener('dblclick',()=>send('double'));
  addEventListener('mouseup',()=>{if(String(getSelection()).length) send('selected')});
@@ -65,11 +67,25 @@ async function visit(page: Page, url: string) {
 }
 test("menus and settings hide only the native view", async ({ workspace, site }) => {
   const d = await workspace.open(peer);
+  const composer = d.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("Visit the garden");
+  await composer.press("Enter");
+  await expect(d.locator(".message.agent").last()).toContainText("Received: Visit the garden");
+  await d.getByRole("button", { name: "New thread in No Project" }).click();
+  await expect(d.locator(".crumb strong")).toHaveText("New thread");
   await visit(d, site.url);
   const visible = () =>
     workspace.application.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]!.contentView.children.some((c) => c.getVisible()),
     );
+  await expect.poll(visible).toBe(true);
+  await composer.focus();
+  await d.keyboard.down("Control");
+  await d.keyboard.press("Tab");
+  await expect(d.getByRole("status", { name: "Recent threads" })).toContainText("Visit the garden");
+  await expect.poll(visible).toBe(false);
+  await d.keyboard.press("Escape");
+  await d.keyboard.up("Control");
   await expect.poll(visible).toBe(true);
   await button(d, "Add tab").click();
   await expect(d.getByRole("menuitem", { name: "Files" })).toBeVisible();
@@ -92,6 +108,20 @@ test("menus and settings hide only the native view", async ({ workspace, site })
   await expect(button(d, "Compare with current")).toBeEnabled();
   await expect(button(d, "Use full width")).toBeVisible();
 });
+test("a tab in another window leaves the first address draft alone", async ({
+  workspace,
+  page,
+  site,
+}) => {
+  const desktop = await workspace.open(peer);
+  await desktop.keyboard.press("Control+Shift+b");
+  const address = desktop.getByLabel("Browser address");
+  await address.fill("localhost:3001/notes");
+  await visit(page, site.url);
+  await expect(button(desktop, "Garden")).toBeVisible();
+  await expect(address).toHaveValue("localhost:3001/notes");
+});
+
 test("two windows choose tabs independently and share actual page size", async ({
   workspace,
   page,
@@ -159,15 +189,39 @@ async function click(d: Page, y: number, x = 20) {
   await expect(d.locator(".bp-stream-wait")).toHaveCount(0);
   await d.locator(".bp-stream canvas").click({ position: { x, y }, delay: 80 });
 }
-test("streamed page rejects a choice after the options change", async ({ workspace, site }) => {
-  const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
-  await visit(d, site.url + "#replace");
-  await click(d, 80);
-  await d.getByLabel("Page value").selectOption({ label: "Summer" });
-  await button(d, "Apply").click();
-  await expect(d.getByRole("alert")).toContainText(/control changed/);
-  expect(site.events.some((e) => e.startsWith("select-one="))).toBe(false);
+for (const change of ["replace", "value"])
+  test("streamed page rejects a stale option " + change, async ({ workspace, site }) => {
+    const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
+    await visit(d, site.url + "#" + change);
+    await click(d, 80);
+    await d.getByLabel("Page value").selectOption({ label: "Summer" });
+    await button(d, "Apply").click();
+    await expect(d.getByRole("alert")).toContainText(/control changed/);
+    expect(site.events.some((e) => e.startsWith("select-one="))).toBe(false);
+  });
+test("the local page explains why uploads are paused while watched remotely", async ({
+  workspace,
+  page,
+  site,
+}) => {
+  const desktop = await workspace.open(peer);
+  await visit(desktop, site.url);
+  await page.keyboard.press("Control+Shift+b");
+  await expect(page.locator(".bp-stream canvas")).toBeVisible();
+  await expect(page.locator(".bp-stream-wait")).toHaveCount(0);
+  const canvas = page.locator(".bp-stream canvas");
+  const position = await canvas.evaluate((frame: HTMLCanvasElement) => {
+    const scale = Math.min(frame.clientWidth / frame.width, frame.clientHeight / frame.height);
+    return {
+      x: (frame.clientWidth - frame.width * scale) / 2 + scale * 60,
+      y: (frame.clientHeight - frame.height * scale) / 2 + scale * 304,
+    };
+  });
+  await canvas.click({ position });
+  await expect(page.getByText(/File uploads/)).toBeVisible();
+  await expect(desktop.getByText(/Stop streaming this tab/)).toBeVisible();
 });
+
 test("streamed select works while an image is still loading", async ({ workspace, site }) => {
   const d = await workspace.open(peer, { TUKI_BROWSER_HOST: "headless" });
   await d.keyboard.press("Control+t");
@@ -200,6 +254,7 @@ for (const kind of [
     if (kind === "link") {
       await click(d, 208);
       await expect(button(d, "Child")).toHaveCount(1);
+      expect(site.events.filter((e) => e === "child")).toHaveLength(1);
       await expect(button(d, "Garden")).toBeVisible();
     } else if (kind === "file" || kind === "hidden file") {
       await click(d, kind === "file" ? 176 : 304);

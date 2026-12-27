@@ -20,6 +20,7 @@ type PageAction =
       id: string;
       element: HTMLSelectElement | HTMLInputElement;
       snapshot: string;
+      options?: { element: HTMLOptionElement; value: string; label: string }[];
     };
     tukiControls?: Map<string, HTMLElement>;
     tukiFindStyle?: CSSStyleSheet;
@@ -93,6 +94,15 @@ type PageAction =
       id: action.picker,
       element: field,
       snapshot: JSON.stringify(control),
+      // Keep option identity and unabridged content private to this world.
+      options:
+        field instanceof HTMLSelectElement
+          ? Array.from(field.options, (element) => ({
+              element,
+              value: element.value,
+              label: element.label,
+            }))
+          : undefined,
     };
     return control;
   }
@@ -101,6 +111,15 @@ type PageAction =
     if (
       !picker ||
       picker.id !== action.picker ||
+      picker.options?.some(
+        ({ element, value, label }, index) =>
+          element.index !== index ||
+          !element.isConnected ||
+          element.value !== value ||
+          element.label !== label ||
+          !(picker.element instanceof HTMLSelectElement) ||
+          picker.element.options[index] !== element,
+      ) ||
       picker.snapshot !== JSON.stringify(describe(picker.element))
     )
       throw Error("The page control changed. Choose again.");

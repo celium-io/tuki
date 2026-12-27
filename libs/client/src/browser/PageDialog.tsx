@@ -39,6 +39,7 @@ export function PageDialog({
   return (
     <section
       role="dialog"
+      aria-modal="false"
       aria-label="Website message"
       className="bp-dialog"
       onKeyDown={(event) => {

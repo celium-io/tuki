@@ -1032,7 +1032,9 @@ export function BrowserPanel({
         <div className="bp-error" role="status">
           <span>
             {transfer.kind === "upload"
-              ? "File uploads are unavailable in streamed pages."
+              ? native
+                ? "Stop streaming this tab in other windows to upload a file here."
+                : "File uploads are unavailable in streamed pages."
               : "Downloads are blocked in this panel."}
           </span>
           {tab.kind === "web" && tab.url && (
