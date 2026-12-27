@@ -167,34 +167,48 @@ impl Hub {
     ) -> Result<()> {
         let mut d = self.data.lock().await;
         let (root, roots) = d.check_close(project, revision)?;
-        if !d
+        let replacement = if !d
             .visible_threads()
             .any(|t| !roots.contains(&t.meta.workspace))
         {
             drop(d);
             let folder = projects::scratch_folder().await?;
             d = self.data.lock().await;
-            let (_, current) = d.check_close(project, revision)?;
-            if current != roots {
-                return Err("Project changed. Open the menu again.".into());
+            Some(folder)
+        } else {
+            None
+        };
+        let scratch = replacement.as_ref().map(|f| f.root.clone());
+        let result = async {
+            if let Some(folder) = replacement {
+                let (_, current) = d.check_close(project, revision)?;
+                if current != roots {
+                    return Err("Project changed. Open the menu again.".into());
+                }
+                if !d
+                    .visible_threads()
+                    .any(|t| !roots.contains(&t.meta.workspace))
+                {
+                    d.register_conversation(&self.store, folder, None, String::new())
+                        .await?;
+                }
             }
-            if !d
-                .visible_threads()
-                .any(|t| !roots.contains(&t.meta.workspace))
-            {
-                d.register_conversation(&self.store, folder, None, String::new())
-                    .await?;
-            }
+            let mut prefs = d.preferences.clone();
+            prefs["removedProjects"] = json!(
+                d.removed
+                    .keys()
+                    .chain(std::iter::once(&root))
+                    .collect::<Vec<_>>()
+            );
+            d.pause_project(&self.store, prefs, &roots).await?;
+            d.hide_project(root, &roots);
+            Ok(())
         }
-        let mut prefs = d.preferences.clone();
-        prefs["removedProjects"] = json!(
-            d.removed
-                .keys()
-                .chain(std::iter::once(&root))
-                .collect::<Vec<_>>()
-        );
-        d.pause_project(&self.store, prefs, &roots).await?;
-        d.hide_project(root, &roots);
-        Ok(())
+        .await;
+        if let Some(path) = scratch.filter(|path| d.folder(path).is_none()) {
+            drop(d);
+            let _ = tokio::fs::remove_dir(path).await;
+        }
+        result
     }
 }

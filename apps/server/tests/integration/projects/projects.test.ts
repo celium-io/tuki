@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdtempDisposableSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -132,7 +133,24 @@ async function isolatedProfile(t: TestContext) {
     data.remove();
   });
   await restartAfter(0, { dataDir: data.path });
+  return data.path;
 }
+
+test("two viewers removing the last project leave one replacement folder", async (t) => {
+  const profile = await isolatedProfile(t);
+  const other = await connect();
+  const view = other.views[0];
+  const projectId = folder(view).id;
+  assert.ok(projectId);
+  const remove = { type: "removeProject", projectId, revision: view.resourceRevision } as const;
+  const results = await Promise.allSettled([request(remove), other.request(remove)]);
+  const stale = results.filter((r) => r.status === "rejected");
+  assert.equal(stale.length, 1);
+  assert.match(String(stale[0]?.reason), /Project changed/);
+  const replacement = folder(await snapshot());
+  assert.equal(replacement.kind, "scratch");
+  assert.deepEqual(readdirSync(join(profile, "managed", "scratch")), [basename(replacement.root)]);
+});
 
 test("project removal waits for background work after the foreground reply", async (t) => {
   await isolatedProfile(t);
