@@ -123,6 +123,7 @@ test("removing an attachment from a stale view preserves a newer attachment", as
   await act(stale, remove);
   await assert.rejects(act(primary, remove), /already removed/);
   const state = (await connect(threadId)).views[0];
+  assert.equal(state.threads[threadId]?.hasAttachments, true);
   assert.equal(state.outbox.images.length, 1);
   assert.ok(state.outbox.images[0]);
   assert.notEqual(state.outbox.images[0].id, old.id);
@@ -131,6 +132,7 @@ test("removing an attachment from a stale view preserves a newer attachment", as
   assert.deepEqual(state.outbox.queue, []);
   assert.equal(state.entries.length, 0);
   await act(primary, { type: "removeImage", id: state.outbox.images[0].id });
+  assert.equal((await connect(threadId)).views[0].threads[threadId]?.hasAttachments, undefined);
 });
 
 test("a rejected screenshot pair leaves every attachment and the draft intact", async (t) => {
