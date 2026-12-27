@@ -1,6 +1,7 @@
 pub(in crate::runtime) mod delegation;
 mod events;
 pub(in crate::runtime) mod history;
+pub(super) mod idle;
 mod lifecycle;
 pub(in crate::runtime) mod new_thread;
 mod search;
@@ -115,6 +116,8 @@ pub(super) struct ConversationState {
     // The current connection has reported its settings, even an empty list.
     #[serde(skip)]
     pub configured: bool,
+    #[serde(skip)]
+    remembered_choice: bool,
     pub options: Vec<tuki_protocol::ConfigOption>,
     #[serde(skip)]
     pub skills: Option<Vec<tuki_protocol::AdvertisedSkill>>,
@@ -149,6 +152,7 @@ impl ConversationState {
     fn new(paused: bool) -> Self {
         Self {
             configured: false,
+            remembered_choice: false,
             options: vec![],
             next_model: None,
             applying: None,
@@ -260,6 +264,8 @@ pub(super) struct Thread {
     pub(super) pending_folder: Option<tuki_protocol::ProjectFolder>,
     pub(super) board_binding: std::sync::Weak<()>,
     pub(super) composer: Option<Composer>,
+    idle_since: Option<tokio::time::Instant>,
+    idle_resume: Option<idle::Resume>,
     prompt_receipts: bool,
     pub generation: u64,
     pub outbox: Outbox,
@@ -333,6 +339,8 @@ impl Thread {
             pending_folder: None,
             board_binding: std::sync::Weak::new(),
             composer: None,
+            idle_since: None,
+            idle_resume: None,
             prompt_receipts: false,
             release_after_run: false,
             warm_until: None,
@@ -587,6 +595,7 @@ impl Thread {
         self.steering = None;
         self.resuming = false;
         self.project_instructions = None;
+        self.idle_since = None;
         self.prompt_receipts = false;
         self.retrying = false;
         self.generation += 1;

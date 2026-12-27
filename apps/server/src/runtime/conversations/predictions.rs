@@ -73,7 +73,7 @@ impl Pace {
         self.screens.push((viewer, threads));
     }
 
-    fn viewed(&self, id: &str) -> bool {
+    pub(in crate::runtime) fn viewed(&self, id: &str) -> bool {
         self.screens
             .iter()
             .any(|(viewer, threads)| viewer.strong_count() > 0 && threads.iter().any(|t| t == id))
