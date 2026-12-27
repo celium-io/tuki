@@ -106,6 +106,7 @@ const ThreadItem = memo(function ThreadItem({
   return (
     <div
       className="thread-line"
+      data-menu-open={menu || undefined}
       {...contextActions(() => setMenu(true), focus)}
       data-active={active}
       style={{ marginLeft: Math.min(depth, 5) * 10 }}

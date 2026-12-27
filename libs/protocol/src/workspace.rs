@@ -681,6 +681,10 @@ pub enum WorkspaceCommand {
         draft: String,
         command: Option<String>,
     },
+    VisibleThreads {
+        main: Option<String>,
+        side: Option<String>,
+    },
     WatchThread {
         thread_id: Option<String>,
     },

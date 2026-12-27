@@ -99,7 +99,10 @@ export const FileSuggestions = meta.story({
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await expect(input).toHaveValue('Review this @"tests/filters.test.ts" ');
     await expect(request).not.toHaveBeenCalled();
-    await userEvent.keyboard("@fil");
+    // userEvent caches the text from before the native completion.
+    // Continue at the actual browser caret and verify both references.
+    document.execCommand("insertText", false, "@fil");
+    await expect(input).toHaveValue('Review this @"tests/filters.test.ts" @fil');
     await expect(await canvas.findByRole("option", { name: /filters.ts/ })).toBeVisible();
     await expect(input).toHaveFocus();
     const row = canvas.getByRole("option", { name: /filters.ts/ }).getBoundingClientRect();
@@ -147,7 +150,11 @@ export const FileSearchFailed = meta.story({
     await expect(await canvas.findByText("Could not read project files.")).toBeVisible();
     await userEvent.keyboard("{Enter}");
     await expect(input).toHaveValue("Review this @map");
-    await expect(request).not.toHaveBeenCalled();
+    await expect(request).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: expect.objectContaining({ type: "submit", text: "Review this @map" }),
+      }),
+    );
   },
 });
 export const NoMatchingFiles = meta.story({
@@ -305,11 +312,18 @@ export const ExactPullRequest = meta.story({
 export const CheckingPullRequest = meta.story({
   render: () => <SuggestionEditor />,
   play: async ({ canvas, userEvent }) => {
-    pullSearch().mockReturnValueOnce(new Promise(() => {}));
+    const query = pullSearch()
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue(undefined);
     const input = canvas.getByLabelText("Message");
     await userEvent.type(input, " #42");
     await expect(await canvas.findByText("Checking #42…")).toBeVisible();
     await userEvent.keyboard("{Enter}");
+    await expect(query).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({ type: "submit", text: "Review this #42" }),
+      }),
+    );
     await expect(input).toHaveValue("Review this #42");
     await expect(canvas.queryByRole("option")).toBeNull();
     await expect(input).not.toHaveAttribute("aria-activedescendant");
@@ -343,7 +357,13 @@ export const ChangedPullRequest = meta.story({
       repo: "example/maps",
       action: { type: "lookupPull", id: "423" },
     });
+    query.mockResolvedValueOnce(undefined);
     await userEvent.keyboard("{Enter}");
+    await expect(query).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({ type: "submit", text: "Review this #423" }),
+      }),
+    );
     await expect(canvas.queryByRole("option")).toBeNull();
     await expect(input).toHaveValue("Review this #423");
   },
@@ -1153,7 +1173,8 @@ export const References = meta.story({
     await userEvent.keyboard("{Enter}");
     await expect(input).toHaveValue('Review this Thread sibling (Release review @\\"notes.md") ');
     await expect(request).not.toHaveBeenCalled();
-    await userEvent.keyboard("#12");
+    // Keep the native caret and completed text, as in FileSuggestions.
+    document.execCommand("insertText", false, "#12");
     await expect(await canvas.findByText(/Check GitHub access/)).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(input).toHaveValue(

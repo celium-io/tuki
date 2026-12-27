@@ -135,7 +135,13 @@ Derive the active search match during render. Keep effects for subscriptions, cl
 
 The Files preview stays mounted during streaming. Scanning line endings on every render repeatedly read the whole file while the editor was closed. Cache the result by file text. To check it, leave a nearly 2 MiB CRLF file open and type during a scripted streaming turn. After the initial preview, the line-ending check should run again only when the content changes. The [workspace test](../../../e2e/pairing/workspace.spec.ts) checks that refreshing a file with corrected line endings enables editing.
 
+The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
+
+Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
+
 ## Evaluate performance
+
+Broad CSS selectors once made every streamed line restyle hundreds of unrelated sidebar rows. Prefer local state for menus and toggles. Run the [transcript journey](../../../e2e/conversations/transcript.spec.ts) with both 10,000 messages and a populated sidebar. Check the cost of adding a line and the distance from the end before and after sending an attachment. A delayed scroll event alone cannot distinguish an expanding transcript from a reader scrolling up.
 
 A small number of mounted messages can still contain thousands of syntax spans. Run [the interaction tests](../../../e2e/conversations/interaction.spec.ts) and measure opening a single 4,000-line code reply and typing after pasting 8,000 paths. Check the exact highlighted text inside the scrolling code block. Lowercasing can change the length of a word such as “İstanbul” and shift later matches even when the scroll position looks right. At 568 × 320, keep an approval, two queued prompts and a multiline draft open together and verify that Queue message stays in view.
 

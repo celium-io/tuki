@@ -324,3 +324,43 @@ test("a phone sends beside the shared draft and sees which conversations are don
   await desktop.request(act({ type: "setOrganization", revision, state: { type: "settled" } }));
   await t.waitFor(() => assert.equal(phoneThreads(phone)[threadId]?.organization?.type, "settled"));
 });
+
+test("a phone can only mark its own visible selection as read", async (t) => {
+  const { desktop, phone, stop } = await startPhoneHost();
+  t.after(stop);
+  assert.equal(phone.views[0].supportsVisibility, true);
+  const threadId = await createThread(t, desktop, "Question");
+  const report = { type: "visibleThreads", main: threadId, side: threadId } as const;
+  await phone.request(report);
+  await desktop.request({ type: "thread", threadId, action: { type: "submit", text: "Question" } });
+  await t.waitFor(() => assert.ok(phoneThreads(phone)[threadId]?.unread), { timeout: 15000 });
+  await phone.request(report);
+  assert.equal((await connect()).views[0].threads[threadId]?.unread, true);
+  await desktop.request({ type: "visibleThreads", main: threadId, side: null });
+  await t.waitFor(() => assert.ok(!phoneThreads(phone)[threadId]?.unread));
+  await phone.request({ type: "thread", threadId, action: { type: "selectThread" } });
+  await desktop.request({ type: "visibleThreads", main: null, side: null });
+  await phone.request({ type: "visibleThreads", main: threadId, side: null });
+  const before = desktop.views.length;
+  await desktop.request({
+    type: "thread",
+    threadId,
+    action: { type: "submit", text: "Follow up" },
+  });
+  await t.waitFor(
+    () => {
+      assert.ok(
+        desktop.views
+          .slice(before)
+          .some((view) =>
+            view.entries?.changed.some(
+              ([, entry]) => entry.type === "agent" && entry.text === "Received: Follow up",
+            ),
+          ),
+      );
+      assert.equal(latestChat(desktop, threadId)?.status, "ready");
+    },
+    { timeout: 15000 },
+  );
+  assert.ok(!(await connect()).views[0].threads[threadId]?.unread);
+});

@@ -18,7 +18,7 @@ export function replaceText(inputId: string, at: number, from: string, to: strin
   if (input.value.startsWith(from, at)) write(input, at, at + from.length, to);
 }
 
-function write(input: HTMLTextAreaElement, start: number, end: number, data: string) {
+export function write(input: HTMLTextAreaElement, start: number, end: number, data: string) {
   input.focus({ preventScroll: true });
   input.setSelectionRange(start, end);
   // Native insertion preserves the textarea's undo history and emits input.

@@ -35,7 +35,6 @@ test("an older open pull request inserts an editable link only after selection",
     const message = input(viewer);
     await message.fill("Review #43");
     await expect(viewer.getByText("No matching open pull requests")).toBeVisible();
-    await message.press("Enter");
     await expect(input(other)).toHaveValue("Review #43");
     await message.fill("Review #44");
     await expect(viewer.getByText(/Could not check #44/)).toBeVisible();
@@ -53,6 +52,38 @@ test("an older open pull request inserts an editable link only after selection",
     await expect(input(other)).toHaveValue(link + "for regressions");
     await expect(viewer.locator(".message.user")).toHaveCount(0);
   }
+});
+
+test("Enter sends a literal number once while GitHub is still looking it up", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await openProject(workspace);
+  const hold = join(workspace.dir, "hold-github-read");
+  await input(desktop).fill("Review #43");
+  await expect(desktop.getByText("No matching open pull requests")).toBeVisible();
+  await input(desktop).press("Enter");
+  await expect(web.getByText("Received: Review #43", { exact: true })).toBeVisible();
+  await expect(input(desktop)).toHaveValue("");
+  await input(desktop).fill("Review #");
+  await expect(desktop.getByRole("option", { name: /#12 Fix search/ })).toBeVisible();
+  writeFileSync(join(workspace.dir, "reading-github"), "");
+  writeFileSync(hold, "");
+  try {
+    await input(desktop).fill("Review #42");
+    await expect
+      .poll(() => readFileSync(join(workspace.dir, "reading-github"), "utf8"))
+      .toContain("pulls/42");
+    await input(desktop).press("Enter");
+    await expect(desktop.locator(".slash")).toHaveCount(0);
+  } finally {
+    unlinkSync(hold);
+  }
+  await expect(web.getByText("Received: Review #42", { exact: true })).toBeVisible();
+  await expect(input(desktop)).toHaveValue("");
+  await input(desktop).fill("New draft");
+  await expect(input(web)).toHaveValue("New draft");
+  await expect(web.locator(".message.user .bubble")).toHaveText(["Review #43", "Review #42"]);
 });
 
 test("title search leaves the draft alone until the chosen pull is inserted", async ({
@@ -126,7 +157,6 @@ test("changing origin invalidates a recent pull before lookup or selection", asy
     else await web.keyboard.insertText(action === "prefix" ? "1" : "12");
     await expect(web.getByText("Check the GitHub repository and type # again.")).toBeVisible();
     await expect(recent).toHaveCount(0);
-    await input(web).press("Enter");
     const expected =
       action === "click" || action === "title"
         ? "Review #"
