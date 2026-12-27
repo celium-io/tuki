@@ -626,7 +626,9 @@ export const NarrowActivity = meta.story({
     const dialog = within(await within(document.body).findByRole("dialog", { name: "Add task" }));
     await userEvent.type(dialog.getByRole("textbox"), "Review notes");
     await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("confirm the task change");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Tasks changed. Refresh the project tasks and try again.",
+    );
     await expect(dialog.getByRole("textbox")).toHaveValue("Review notes");
   },
 });

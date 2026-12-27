@@ -1704,6 +1704,51 @@ test("notifications require a new live event and never replay a snapshot", async
   assert.equal(calls.length, 2);
 });
 
+test("workflow alerts follow new live gates, including a second step in the same run", async (t) => {
+  const show = t.mock.fn(async () => {});
+  const { remote } = platform(async () => ({ url: "mock", token: "test" }), {
+    notifications: { show },
+  } as unknown as Native);
+  const localStorage = storage();
+  localStorage.setItem("tuki.notifications", "attention");
+  setWindow({ tuki: { remote }, localStorage });
+  const start = remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  const send = (id: string, step: string) =>
+    ws.receive({
+      view: {
+        selected: "main",
+        outbox: { queue: [], images: [] },
+        workflows: [
+          {
+            id: "flow",
+            definition: { name: "Review" },
+            runs: [{ id, status: "waiting", steps: [{ id: step, status: "waiting" }] }],
+          },
+        ],
+      },
+    });
+  send("one", "first");
+  await start;
+  send("one", "first");
+  assert.equal(show.mock.callCount(), 0);
+  send("one", "second");
+  send("one", "second");
+  localStorage.setItem("tuki.notifications", "all");
+  send("two", "second");
+  localStorage.setItem("tuki.notifications", "off");
+  send("three", "second");
+  assert.deepEqual(
+    show.mock.calls.map((call) => call.arguments),
+    [
+      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow"],
+      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow"],
+    ],
+  );
+});
+
 test("quoted file contents cannot attach a second file when submitted", async () => {
   setWindow({ tuki: platform(async () => ({ url: "mock", token: "test" })) });
   const start = window.tuki.remote.start();
