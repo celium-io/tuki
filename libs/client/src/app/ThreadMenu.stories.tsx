@@ -115,11 +115,31 @@ export const ThreadMenu = meta.story({
 export const BusyThreadMenu = meta.story({
   beforeEach() {
     menuSubthread(true);
+    useChats.setState({ chats: { demo: { ...chat, status: "ready" } } });
   },
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
+    const page = within(document.body);
+    canvas.getByRole("button", { name: /^Review changes/ }).focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect(await page.findByRole("menuitem", { name: "Fork agent session" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(await canvas.findByRole("button", { name: "Thread menu" }));
-    const popup = within(await within(document.body).findByRole("menu"));
+    const popup = within(await page.findByRole("menu"));
+    await expect(popup.getByRole("menuitem", { name: "Fork agent session" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    menuSubthread(true);
+    await waitFor(() =>
+      expect(popup.getByRole("menuitem", { name: "Disconnect agent" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      ),
+    );
     for (const name of [
       copyAnswer,
       "Disconnect agent",
