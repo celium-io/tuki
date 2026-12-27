@@ -59,6 +59,7 @@ export interface Thread extends SavedMetadata {
   draftFiles?: import("@tuki/protocol").DraftFile[];
   running?: boolean;
   hasLocalTurn?: boolean;
+  workflowRunId?: string;
   scheduleId?: string;
   scheduleStartedAt?: number;
   scheduleStatus?: "running" | "completed" | "failed" | "interrupted" | "stopped";
