@@ -265,6 +265,32 @@ export const RunReviewed = meta.story({
         verification: { linkRevision: "initial", scope: "full" },
       },
     });
+    const linked = useChats.getState().threads;
+    useChats.setState({ threads: {} });
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Choose the pull request again",
+    );
+    const run = dialog.getByRole("button", { name: "Run Check" });
+    await expect(run).toBeDisabled();
+    await userEvent.selectOptions(dialog.getByLabelText("Record local result"), "");
+    await expect(dialog.queryByLabelText("Record local result")).toBeNull();
+    await userEvent.click(run);
+    await waitFor(() => expect(started).toHaveBeenCalledTimes(2));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: {
+        type: "run",
+        id: "check",
+        revision: "second",
+        terminalId: started.mock.calls[1]![0].id,
+      },
+    });
+    // Refresh after the other viewer links the pull request again.
+    request.mockImplementationOnce(async () => {
+      useChats.setState({ threads: linked });
+      return { ...catalog, shared: [{ ...action, command: "npm test" }], trusted: ["check"] };
+    });
   },
 });
 export const EditAndUntrack = meta.story({

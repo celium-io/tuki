@@ -1288,7 +1288,7 @@ function Details({
       )}
       {checks.length > 0 && (
         <section>
-          <h4>GitHub checks</h4>
+          <h4>{link && detail.localChecks ? "GitHub checks" : "Checks"}</h4>
           {checks.map((c, i) => (
             <div key={i}>{c}</div>
           ))}

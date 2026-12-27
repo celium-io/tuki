@@ -389,6 +389,12 @@ const fixtures: Record<string, Fixture> = {
     crop: ".dialog.project-actions",
     width: 760,
     height: 930,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Refresh project actions" }).click();
+      await page.getByLabel("Record local result").selectOption("initial");
+      await page.getByLabel("Check scope").selectOption("full");
+      await page.getByText("npm test", { exact: true }).waitFor();
+    },
   },
   "project-actions": {
     story: "workspace-project-actions--review",

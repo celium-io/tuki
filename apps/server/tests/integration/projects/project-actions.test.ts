@@ -690,6 +690,7 @@ test("tracked Git changes, commits, local push, GitHub and isolated checkout all
   assert.equal(branch, "topic");
   const profile = (await peer.request({ type: "projects" })).root;
   writeFileSync(join(profile, "head"), head);
+  t.after(() => rmSync(join(profile, "head"), { force: true }));
   const change = {
     type: "createPull" as const,
     title: "Service change",
@@ -957,7 +958,13 @@ test("linked pull results use the trusted action, actual checkout and exit, sepa
       command:
         "node -e \"const fs=require('fs');fs.writeFileSync('tracked','changed');fs.writeFileSync('tracked','original')\"",
     },
-    { ...action, id: "hold", command: 'node -e "setTimeout(()=>{},8000)"', resource: "heavy" },
+    {
+      ...action,
+      id: "hold",
+      command:
+        "node -e \"console.log('hold-ready');process.stdin.resume();setTimeout(()=>process.exit(1),60000).unref()\"",
+      resource: "heavy",
+    },
   ];
   writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: definitions }));
   writeFileSync(join(root, "tracked"), "original");
@@ -1035,10 +1042,22 @@ test("linked pull results use the trusted action, actual checkout and exit, sepa
   git("update-index", "--no-assume-unchanged", "tracked");
   git("restore", "tracked");
   const hold = { ...check("hold"), verification: { ...verification, scope: "full" as const } };
+  // Wait for this terminal, then read the durable pending entry once. A slow
+  // GitHub read must not race the end of a fixed-duration action.
+  const waitForStart = (id: string) =>
+    t.waitFor(
+      () => {
+        const output = viewer.terminals
+          .filter((frame) => frame.terminal === id)
+          .map(({ event }) => ("data" in event ? event.data : ""))
+          .join("");
+        assert.match(output, /hold-ready/);
+      },
+      { timeout: 15000 },
+    );
   await actions(hold);
-  await t.waitFor(async () => assert.equal((await read()).localChecks?.[0]?.exit, "unconfirmed"), {
-    timeout: 10000,
-  });
+  await waitForStart(hold.terminalId);
+  assert.equal((await read()).localChecks?.[0]?.exit, "unconfirmed");
   await viewer.request({ type: "terminal", command: { type: "close", id: hold.terminalId } });
   await t.waitFor(async () => assert.equal((await read()).localChecks?.[0]?.exit, "interrupted"), {
     timeout: 15000,
@@ -1053,14 +1072,10 @@ test("linked pull results use the trusted action, actual checkout and exit, sepa
     verification: { ...verification, linkRevision: watch!.revision },
   };
   await actions(pending);
-  await t.waitFor(
-    async () => {
-      const entry = (await read()).localChecks?.[0];
-      assert.equal(entry?.actionId, "hold");
-      assert.equal(entry?.exit, "unconfirmed");
-    },
-    { timeout: 10000 },
-  );
+  await waitForStart(pending.terminalId);
+  const entry = (await read()).localChecks?.[0];
+  assert.equal(entry?.actionId, "hold");
+  assert.equal(entry?.exit, "unconfirmed");
   await restartAfter(0);
   const reopened = await connect(scope.threadId);
   const restored = (await read(reopened)).localChecks!;
