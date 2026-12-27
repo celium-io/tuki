@@ -22,6 +22,7 @@ import { useHost } from "../host/host";
 import { useProjectLabel } from "../preferences/store";
 import { DependencyGraph, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
+import { ManagedJobs } from "../projects/ManagedJobs";
 import "./project-activity.css";
 
 type Scope = { threadId: string; root: string };
@@ -399,6 +400,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           Links never start or pause work.
         </small>
       )}
+      <ManagedJobs />
       {graph && recent.length > 0 && (
         <section className="pa-recent" aria-label="Recently finished">
           <h3>Recently finished</h3>

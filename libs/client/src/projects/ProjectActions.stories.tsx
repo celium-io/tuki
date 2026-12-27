@@ -3,6 +3,7 @@ import type { ProjectActions as Catalog, WorkspaceCommand } from "@tuki/protocol
 import preview from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
 import { ProjectActions, type ActionTab } from "./ProjectActions";
+import { ManagedJobs } from "./ManagedJobs";
 import { useChats } from "../chat/state";
 import { usePreferences } from "../preferences/store";
 import { WorkspacePanel, TerminalPanel } from "../workspace";
@@ -34,11 +35,36 @@ const request = fn(async (command: WorkspaceCommand) => {
       return;
   }
 });
+function showJobs() {
+  useChats.setState({
+    jobs: [
+      {
+        id: "build",
+        label: "Build trail maps",
+        resource: "heavy",
+        running: true,
+        workflowId: "build",
+        threadId: null,
+      },
+      {
+        id: "perf",
+        label: "Measure rendering",
+        resource: "performance",
+        running: false,
+        threadId: context.threadId,
+        workflowId: null,
+      },
+    ],
+  });
+  return catalog;
+}
+
 const query = fn(async (folder: string) => ({
   type: "changes",
   changes: [],
   branch: folder === root ? "main" : "fix/trails",
 }));
+let emit: ((event: import("@tuki/protocol").TerminalEvent) => void) | undefined;
 const started = fn<(tab: ActionTab) => void>();
 const meta = preview.meta({
   title: "Workspace/Project actions",
@@ -64,7 +90,16 @@ const meta = preview.meta({
       tuki: {
         capabilities: localCapabilities,
         remote: { request },
-        workspace: { query, onTerminal: () => () => {}, terminal: fn() },
+        workspace: {
+          query,
+          onTerminal: (_: string, receive: typeof emit) => {
+            emit = receive;
+            return () => {
+              emit = undefined;
+            };
+          },
+          terminal: fn(),
+        },
       },
     });
     return () => {
@@ -136,6 +171,7 @@ export const Review = meta.story({
     await expect(await dialog.findByRole("button", { name: "Run Check" })).toBeDisabled();
     await expect(dialog.getByText("echo trail-ready")).toBeVisible();
     await expect(request).toHaveBeenCalledTimes(1);
+    request.mockImplementationOnce(async () => showJobs());
   },
 });
 export const ConflictingLocalAction = meta.story({
@@ -182,6 +218,12 @@ export const RunReviewed = meta.story({
     await expect(await dialog.findByRole("button", { name: "Revoke trust" })).toBeEnabled();
     await userEvent.click(dialog.getByRole("button", { name: "Run Check" }));
     await waitFor(() => expect(started).toHaveBeenCalledOnce());
+    showJobs();
+    await expect(await dialog.findByText("Running")).toBeVisible();
+    await expect(dialog.getByText("Waiting")).toBeVisible();
+    await expect(dialog.getByText("Measure rendering")).toBeVisible();
+    useChats.setState({ jobs: [] });
+    await waitFor(() => expect(dialog.queryByText("Jobs on this host")).toBeNull());
     const [tab] = started.mock.calls[0]!;
     await expect(tab.id).toMatch(/^[a-f0-9-]{36}$/);
     await expect(tab.label).toBe("Check");
@@ -199,9 +241,18 @@ export const EditAndUntrack = meta.story({
     await userEvent.type(dialog.getByLabelText("Action ID"), "start");
     await userEvent.type(dialog.getByLabelText("Button label"), "Start");
     await userEvent.type(dialog.getByLabelText("Command"), "npm run dev");
+    await userEvent.selectOptions(dialog.getByLabelText("Resource use"), "light");
     await userEvent.type(dialog.getByLabelText("Optional preview"), "http://localhost:3000");
     await userEvent.click(dialog.getByRole("button", { name: "Save action" }));
     await expect(await dialog.findByRole("button", { name: "Run Start" })).toBeDisabled();
+    await expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        operation: expect.objectContaining({
+          action: expect.objectContaining({ resource: "light" }),
+        }),
+      }),
+    );
+    await expect(dialog.getByText(/Local · light/)).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
     await expect(dialog.queryByRole("button", { name: "Run Start" })).toBeNull();
     await userEvent.click(dialog.getByRole("button", { name: "Untrack" }));
@@ -229,21 +280,50 @@ export const RepositoryPicker = meta.story({
     await expect(query).toHaveBeenLastCalledWith(root, { type: "changes" }, undefined);
   },
 });
+const queuedCheck = {
+  id: "check",
+  label: "Check",
+  resource: "heavy",
+  running: false,
+  threadId: context.threadId,
+  workflowId: null,
+} as const;
 export const ActionTerminal = meta.story({
+  beforeEach() {
+    useChats.setState({ jobs: [queuedCheck] });
+  },
   render: () => (
-    <TerminalPanel
-      root={root}
-      action={{
-        root,
-        id: "sample",
-        label: "Check",
-        pending: [{ data: "trail-ready" }, { exitCode: 0 }],
-      }}
-      onClose={fn()}
-    />
+    <>
+      <ManagedJobs />
+      <TerminalPanel
+        root={root}
+        action={{
+          root,
+          id: "sample",
+          label: queuedCheck.label,
+          pending: [{ queued: true }],
+        }}
+        onClose={fn()}
+      />
+    </>
   ),
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole("button", { name: "Terminal Check" })).toBeVisible();
+    const jobs = within(canvas.getByRole("region", { name: "Jobs on this host" }));
+    await expect(jobs.getByRole("listitem")).toHaveTextContent(/Check.*Heavy.*Waiting/);
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      /Waiting for capacity.*Kill terminal/,
+    );
+    emit?.({ queued: false });
+    useChats.setState({ jobs: [{ ...queuedCheck, running: true }] });
+    await expect(await jobs.findByText("Running")).toBeVisible();
+    await waitFor(() => expect(canvas.queryByText(/Waiting for capacity/)).toBeNull());
+    emit?.({ data: "trail-ready" });
+    emit?.({ exitCode: 0 });
+    useChats.setState({ jobs: [] });
+    await waitFor(() =>
+      expect(canvas.queryByRole("region", { name: "Jobs on this host" })).toBeNull(),
+    );
     await waitFor(() =>
       expect(document.querySelector(".xterm-rows")).toHaveTextContent(
         /trail-ready.*Shell exited with code 0/,

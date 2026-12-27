@@ -1,3 +1,4 @@
+import type { ProjectActions } from "@tuki/protocol";
 import { test, type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempDisposableSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -148,6 +149,102 @@ test("resource reports count only terminals bound to the requested project and v
   assert.equal((await p.client.request(scope)).threads[p.threadId], undefined);
 });
 
+test("only approved ACP tests queue behind a project benchmark and Stop withdraws them", async (t) => {
+  const p = await savedParent(t);
+  const { root } = await p.client.request({ type: "projects" });
+  const viewer = await connect(p.threadId, true);
+  const jobs = () => viewer.views.findLast((v) => v.jobs)?.jobs;
+  const scope = { type: "projectActions", root, threadId: p.threadId } as const;
+  const initial: ProjectActions = await viewer.request({
+    ...scope,
+    operation: { type: "inspect" },
+  });
+  const saved: ProjectActions = await viewer.request({
+    ...scope,
+    operation: {
+      type: "save",
+      revision: initial.revision,
+      action: {
+        id: "hold",
+        label: "Benchmark",
+        command: "node wait.cjs",
+        resource: "performance",
+        hook: null,
+        preview: null,
+      },
+    },
+  });
+  const trusted: ProjectActions = await viewer.request({
+    ...scope,
+    operation: {
+      type: "trust",
+      id: "hold",
+      revision: saved.revision,
+      trusted: true,
+    },
+  });
+  writeFileSync(
+    join(root, "wait.cjs"),
+    "setTimeout(()=>process.exit(1),45000);setInterval(()=>{if(require('node:fs').existsSync('release'))process.exit(0)},50)",
+  );
+  writeFileSync(join(root, "managed.cjs"), "require('node:fs').appendFileSync('ran','once')");
+  await viewer.request({
+    ...scope,
+    operation: {
+      type: "run",
+      id: "hold",
+      revision: trusted.revision,
+      terminalId: randomUUID(),
+    },
+  });
+  await t.waitFor(() => assert.equal(jobs()?.[0]?.running, true), {
+    timeout: 15000,
+  });
+  const other = await savedParent(t);
+  await other.act({ type: "submit", text: "missing benchmark" });
+  const missing = await pending(t, other.threadId);
+  await missing.accept();
+  await t.waitFor(() => assert.equal(jobs()?.[1]?.threadId, other.threadId));
+  for (const cancel of [true, false]) {
+    await p.act({ type: "submit", text: "managed test" });
+    const command = await pending(t, p.threadId);
+    assert.equal(jobs()?.length, 2);
+    await command.accept();
+    await t.waitFor(() =>
+      assert.deepEqual(
+        jobs()?.map((j) => [j.resource, j.running]),
+        [
+          ["performance", true],
+          ["performance", false],
+          ["heavy", false],
+        ],
+      ),
+    );
+    assert.ok(!JSON.stringify(jobs()).includes("managed.cjs"));
+    if (cancel) {
+      await p.act({ type: "stop" });
+      await command.ready();
+      await t.waitFor(() => assert.equal(jobs()?.length, 2));
+    } else {
+      writeFileSync(join(root, "release"), "");
+      await missing.ready();
+      await t.waitFor(() =>
+        assert.ok(
+          other.client.views.some((v) =>
+            v.entries?.changed.some(
+              ([, e]) =>
+                e.type === "agent" && e.threadId === other.threadId && e.text === "Launch failed",
+            ),
+          ),
+        ),
+      );
+      await command.ready();
+    }
+  }
+  await t.waitFor(() => assert.deepEqual(jobs(), []));
+  assert.equal(readFileSync(join(root, "ran"), "utf8"), "once");
+});
+
 test("an approved agent command appears across viewers and is removed at process exit", async (t) => {
   const p = await savedParent(t);
   const { root } = await p.client.request({ type: "projects" });
@@ -175,7 +272,10 @@ test("an approved agent command appears across viewers and is removed at process
     () =>
       assert.ok(
         p.client.views.some((v) =>
-          v.entries?.changed.some(([, e]) => e.type === "agent" && e.text === "Command released"),
+          v.entries?.changed.some(
+            ([, e]) =>
+              e.type === "agent" && e.threadId === p.threadId && e.text === "Command released",
+          ),
         ),
       ),
     { timeout: 15000 },

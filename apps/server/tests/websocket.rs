@@ -41,6 +41,7 @@ async fn spawn_server(configure: impl FnOnce(&mut AppState)) -> std::net::Socket
     let addr = listener.local_addr().expect("local addr");
     let (shutdown_tx, shutdown) = watch::channel(false);
     let mut state = AppState {
+        jobs: Default::default(),
         storage: None,
         client: None,
         token: Some(TOKEN.into()),
