@@ -456,3 +456,86 @@ const workflowButton = (page: Page) =>
   page.locator(".shortcuts").getByRole("button", { name: /^Workflows/ });
 const buttonIn = (row: import("@playwright/test").Locator, name: string) =>
   row.getByRole("button", { name, exact: true });
+
+test("a late selection and invalid template cannot hide a workflow decision or its error", async ({
+  workspace,
+  page: web,
+}) => {
+  const selection = Promise.withResolvers<() => void>();
+  await web.routeWebSocket("**/*", (socket) => {
+    const server = socket.connectToServer();
+    let hold = false;
+    let first = true;
+    const held: (string | Buffer)[] = [];
+    socket.onMessage((frame) => {
+      const { id, command } = JSON.parse(String(frame));
+      if (command?.type === "answerWorkflow")
+        return socket.send(JSON.stringify({ id, error: "Review the updated run." }));
+      if (first && command?.action?.type === "selectThread") {
+        first = false;
+        hold = true;
+      }
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      if (!hold) return socket.send(frame);
+      held.push(frame);
+      if (JSON.parse(String(frame)).view?.selected)
+        selection.resolve(() => {
+          hold = false;
+          for (const message of held) socket.send(message);
+        });
+    });
+  });
+  const desktop = await workspace.open(peer);
+  await desktop.evaluate(async () => {
+    const api = window.tuki.remote;
+    const { root } = await window.tuki.projects();
+    await api.request({ type: "preferences", changes: { labWorkflows: true, labHome: true } });
+    const flow = await api.request<import("@tuki/protocol").Workflow>({
+      type: "createWorkflow",
+      root,
+      definition: {
+        name: "Survey",
+        trigger: { type: "manual" },
+        steps: [{ id: "review", run: { type: "approval", question: "Share the map?" } }],
+      },
+    });
+    await api.request({
+      type: "runWorkflow",
+      target: { id: flow.id, root, revision: flow.revision },
+    });
+  });
+  await button(desktop, "New project").click();
+  await desktop.getByRole("textbox", { name: "Project name" }).fill("Ridge");
+  await button(desktop, "Create project").click();
+  await expect(desktop.locator(".center .crumb span")).toHaveText("Ridge");
+  await requestApproval(desktop);
+  await home(web).click();
+  const requests = section(web, "Needs attention");
+  await requests.getByRole("button", { name: /Ridge/ }).click();
+  const deliver = await selection.promise;
+  await requests.getByRole("button", { name: /Survey/ }).click();
+  const question = web.locator(".workflow-gate");
+  await expect(question).toBeFocused();
+  deliver();
+  await expect(web.locator(".sidebar .thread-name[aria-current=page]")).toContainText("approval");
+  await expect(question).toBeFocused();
+  await button(web, "New workflow").click();
+  const name = web.getByLabel("Workflow name");
+  await name.fill("");
+  await expect(web.locator(".workflow-editor [role=alert]")).toBeVisible();
+  await button(web, "Inbox 2").click();
+  await web
+    .locator(".sidebar")
+    .getByRole("button", { name: /Survey/ })
+    .click();
+  await expect(question).toBeFocused();
+  await button(web, "Approve").click();
+  await expect(web.getByText("Review the updated run.")).toBeVisible();
+  await name.fill("Keep my changes");
+  await expect(web.getByText("Review the updated run.")).toBeVisible();
+  await expect(name).toHaveValue("Keep my changes");
+  await web.locator(".sidebar").getByRole("button", { name: /Ridge/ }).click();
+  await expect(button(web, "Allow once")).toBeVisible();
+});

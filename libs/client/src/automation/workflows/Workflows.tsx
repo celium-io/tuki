@@ -140,21 +140,23 @@ export function Workflows({
   const [deleting, setDeleting] = useState<WorkflowTarget>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [editorError, setEditorError] = useState("");
   function edit(definition: WorkflowDefinition, root: string) {
-    setError("");
+    setEditorError("");
     setDeleting(undefined);
     setEditor({ root, definition });
   }
   async function submit(command: WorkspaceCommand) {
     if (pending) return;
-    setError("");
+    const report = command.type === "createWorkflow" ? setEditorError : setError;
+    report("");
     setPending(true);
     try {
       await (request ?? host.platform.remote.request)(command);
       if (command.type === "createWorkflow") setEditor(undefined);
       setDeleting(undefined);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      report(error instanceof Error ? error.message : String(error));
     } finally {
       setPending(false);
     }
@@ -180,11 +182,11 @@ export function Workflows({
         <WorkflowEditor
           initial={editor}
           pending={pending}
-          error={error}
-          clearError={() => setError("")}
+          error={editorError}
+          clearError={() => setEditorError("")}
           cancel={() => {
             setEditor(undefined);
-            setError("");
+            setEditorError("");
           }}
           save={(root, definition) => void submit({ type: "createWorkflow", root, definition })}
         />
@@ -276,6 +278,7 @@ export function Workflows({
                     )}
                     {run.status === "waiting" && step && gate?.type === "approval" && (
                       <div
+                        key={JSON.stringify([run.id, step.id])}
                         className="schedule-buttons workflow-gate"
                         tabIndex={-1}
                         ref={
@@ -388,7 +391,7 @@ export function Workflows({
           })}
         </section>
       )}
-      {!editor && error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }

@@ -18,9 +18,10 @@ export function useNavigation(selected: string, manageHost: boolean) {
     manageHost && location.hash === "#review-contexts" ? "settings" : undefined,
   );
   const features = useEnabledFeatures();
-  const [requestedView, setView] = useState<WorkspaceView>();
+  const [destination, setView] = useState<WorkspaceView | WorkflowGate>();
+  const gate = typeof destination === "object" ? destination : undefined;
+  const requestedView = typeof destination === "object" ? "workflows" : destination;
   const openWorkflow = useChats((s) => s.openWorkflow);
-  const [gate, setGate] = useState<WorkflowGate>();
   const [activity, setActivity] = useState<string>();
   const view =
     activity === selected && manageHost
@@ -32,7 +33,6 @@ export function useNavigation(selected: string, manageHost: boolean) {
     setShowProjects(false);
     setActivity(undefined);
     setView(undefined);
-    setGate(undefined);
   }, []);
   useEffect(() => {
     // HostSwitcher handles workflow alerts, including when another host is active.
@@ -54,7 +54,6 @@ export function useNavigation(selected: string, manageHost: boolean) {
   }, [host, selectThread, showChat]);
   const navigate = useCallback((target: Page | WorkspaceView) => {
     setShowProjects(false);
-    setGate(undefined);
     if (
       target === "home" ||
       target === "contexts" ||
@@ -74,7 +73,7 @@ export function useNavigation(selected: string, manageHost: boolean) {
     else if (document.activeElement === document.body) focusPrompt();
   }, [requestedView, view, gate]);
   useEffect(() => {
-    setView((current) => (current === "home" ? current : undefined));
+    setView((current) => (current === "home" || typeof current === "object" ? current : undefined));
   }, [selected]);
   useEffect(() => {
     if (!openWorkflow) return;
@@ -82,13 +81,17 @@ export function useNavigation(selected: string, manageHost: boolean) {
     const state = host.chats.getState();
     if (!manageHost || state.disconnected || !isWaiting(state.workflows, openWorkflow)) return;
     setPage(undefined);
-    navigate("workflows");
-    setGate({ ...openWorkflow });
-  }, [host, openWorkflow, manageHost, navigate]);
+    setShowProjects(false);
+    setActivity(undefined);
+    setView({ ...openWorkflow });
+  }, [host, openWorkflow, manageHost]);
   useEffect(() => {
     // An earlier click can deliver its snapshot after activity opens.
     // Dismiss on the next navigation, not on an intermediate selection.
-    const stop = onNavigate(() => setActivity(undefined));
+    const stop = onNavigate(() => {
+      setActivity(undefined);
+      setView((current) => (typeof current === "object" ? undefined : current));
+    });
     return () => {
       stop();
     };
