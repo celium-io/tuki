@@ -1050,6 +1050,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/projects/removal.rs",
+  from: "t.has_pending_results()",
+  to: "false",
+  suite: "delegation",
+  pattern: "^a child wake waits through model rejection",
+  messages: ["Keep the project open for a pending delegated result"],
+});
+
+exerciseClientMutation({
   file: "runtime/preferences.rs",
   from: "enabled: workspace,",
   to: "enabled: false,",

@@ -7,6 +7,12 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use tuki_protocol::{DraftFile, DraftInsertion, PlanCommentSource};
 
+struct Wake<'a> {
+    id: &'a str,
+    children: Vec<String>,
+    host: Option<&'a str>,
+}
+
 impl super::Entry {
     // Checklist items have no stable IDs. Bind the visible order and identity
     // to this row without making progress-only updates invalidate a review.
@@ -902,11 +908,14 @@ impl Thread {
         store: &Store,
         id: &str,
         text: String,
+        children: Vec<String>,
+        host: Option<&str>,
     ) -> Result<()> {
         if self.entries.iter().any(|e| e.fields["wakeId"] == id) {
             return Ok(());
         }
-        self.dispatch_saved(store, Some(id), text).await
+        self.dispatch_saved(store, Some(Wake { id, children, host }), text)
+            .await
     }
 
     pub(super) async fn continue_turn(&mut self, store: &Store) -> Result<()> {
@@ -919,9 +928,10 @@ impl Thread {
     async fn dispatch_saved(
         &mut self,
         store: &Store,
-        wake: Option<&str>,
+        notification: Option<Wake<'_>>,
         text: String,
     ) -> Result<()> {
+        let wake = notification.as_ref().map(|w| w.id);
         let previous = self.meta.fields.clone();
         let slot = self
             .live
@@ -969,7 +979,13 @@ impl Thread {
             wake,
         );
         self.chat.start_turn(true);
-        if wake.is_none() {
+        if let Some(Wake { children, host, .. }) = notification {
+            let entry = &mut self.entries.last_mut().expect("recorded wake").fields;
+            entry["wakeChildren"] = json!(children);
+            if let Some(host) = host {
+                entry["wakeHost"] = json!(host);
+            }
+        } else {
             self.entries
                 .last_mut()
                 .expect("recorded continuation")

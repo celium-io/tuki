@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { InitialOptions, parseInitial } from "./InitialOptions";
 import * as Dialog from "@radix-ui/react-dialog";
-import { basename, inCurrentSession, type Thread } from "./history";
+import {
+  basename,
+  delegationNotice,
+  inCurrentSession,
+  wakeLabel,
+  type Entry,
+  type Thread,
+} from "./history";
 import { useChats, type Conversation, anchorFor, useChatActions } from "./store";
 
 const sessionTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -347,7 +354,9 @@ export function SessionSetup({
   );
 }
 
-function checkpointLabel(raw: string) {
+function checkpointLabel(entry: Entry) {
+  if (entry.type === "user" && delegationNotice(entry)) return wakeLabel(entry);
+  const raw = "text" in entry ? entry.text : entry.type === "tool" ? entry.title : entry.type;
   const text = raw.replaceAll("`", "").replace(/\s+/g, " ").trim();
   if (!text) return "Message";
   if (text.length <= 120) return text;
@@ -401,12 +410,7 @@ export function Checkpoints({
           {points?.map(({ entry, c }) => (
             <section key={c.cursorId}>
               <p>
-                {c.before ? "Before" : "After"} /{" "}
-                <bdi>
-                  {checkpointLabel(
-                    "text" in entry ? entry.text : entry.type === "tool" ? entry.title : entry.type,
-                  )}
-                </bdi>
+                {c.before ? "Before" : "After"} / <bdi>{checkpointLabel(entry)}</bdi>
               </p>
               <div className="row">
                 {c.fork && thread.canFork && (

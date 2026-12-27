@@ -19,7 +19,7 @@ An agent running a delegated task can use `tuki_tasks` during its own turn to li
 
 In **Settings → Agent access**, **Workspace tools** [enables these tools for the session](/agents/permissions#allow-workspace-tools). This is on by default for new main chats you create. Only you can change the access defaults. The agent can use the tools during a turn. Reloading a window keeps the grant. Disconnecting the agent or restarting Tuki's server ends it.
 
-<GuideShot src="/images/workspace-tools.png" width={1360} height={1204} alt="Agent access has separate controls for Browser control and Workspace tools." caption="This session changes the current conversation. New threads sets the default for future ones." />
+<GuideShot src="/images/workspace-tools.png" width={1360} height={1242} alt="Agent access has separate controls for Browser control and Workspace tools." caption="This session changes the current conversation. New threads sets the default for future ones." />
 
 - **Across projects**, the agent can see registered folders, add or remove project listings, and change shared settings and themes.
 - **In this working folder**, it can search, read, rename and message other threads. It can also pin or unpin them, mark them read or unread, and archive idle threads with their side chats. It can restore a thread using the revision returned by archiving it. It can't read side chats, archives, or drafts through these tools. [Linking a folder](/guides/projects#work-in-another-folder) doesn’t extend that access.
@@ -31,6 +31,8 @@ In **Settings → Agent access**, **Workspace tools** [enables these tools for t
 Only people using desktop or web can change [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) or manage [workflows](/guides/workflows). When **Scheduled tasks** is on, the agent can also view and manage [schedules](/guides/scheduled-tasks) in its working folder.
 
 When you [delegate work](/agents/delegation), the agent can check available agents and models seen in this working folder, start a group, wait for results, and answer ordinary forms in its own tasks.
+
+If your agent supports rules for individual tools, you can allow just `task_group_wait` to wait for a group without another prompt. This lets the agent read the group’s responses automatically. Leave launch and write tools subject to approval. Check the exact tool name and scope in your agent’s settings. For example, see [Claude Code permissions](https://code.claude.com/docs/en/permissions).
 
 With [remote execution](/agents/delegation#delegate-to-another-computer) enabled, `tuki_remote_hosts` lists connected computers with control access. The agent can run `tuki_run_remote` to start an isolated task and `tuki_remote_result` to read its status and answer. These tools require a writable session. The other computer uses its own agent installation and accounts.
 

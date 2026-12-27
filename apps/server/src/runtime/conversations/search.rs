@@ -81,9 +81,7 @@ impl Hub {
                 let end = before.min(thread.entries.len());
                 before = end.saturating_sub(256);
                 for entry in thread.entries[before..end].iter().rev() {
-                    let fields = &entry.fields;
-                    if matches!(fields["type"].as_str(), Some("user" | "agent"))
-                        && let Some(text) = fields["text"].as_str()
+                    if let Some((_, text)) = entry.visible_message()
                         && let Some(excerpt) = excerpt(text, &needle)
                     {
                         hits.push(MessageMatch {

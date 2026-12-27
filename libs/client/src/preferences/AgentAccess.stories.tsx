@@ -31,6 +31,9 @@ export const WorkspaceTools = meta.story({
   render: accessSettings,
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.queryByRole("heading")).toBeNull();
+    await expect(
+      canvas.getByText(/agent may still ask for approval to start a task or wait/),
+    ).toBeVisible();
     const selected = canvas.getByRole("radio", { name: "On request" });
     await expect(selected).toBeChecked();
     const row = canvas.getByRole("group", { name: "Agent messages" });
