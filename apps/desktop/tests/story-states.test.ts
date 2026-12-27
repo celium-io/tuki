@@ -958,3 +958,21 @@ test("comparison retry checks the entire pair in one attachment call", () => {
     "omitted pair attachment assertion",
   );
 });
+
+test("file and Git stories require the decisive control after the review", () => {
+  for (const [id, steps] of [
+    [
+      "workspace-files-and-changes--discard-review",
+      ["toBeEnabled", "click", "toBeVisible", "toBeEnabled"],
+    ],
+    ["workspace-files-and-changes--create-file", ["click", "toBeDisabled", "type", "toBeEnabled"]],
+    ["workspace-files-and-changes--read-only-encoding", ["toBeVisible", "toBeNull"]],
+    ["workspace-repository--fast-forward", ["click", "toBeVisible", "toBeEnabled"]],
+  ] as const) {
+    checkStoryAssertions(id, steps);
+    assert.throws(
+      () => checkStoryAssertions(id, steps.slice(0, -1)),
+      /missing successful interaction/,
+    );
+  }
+});
