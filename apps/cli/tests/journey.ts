@@ -128,6 +128,18 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
       timeout: 15000,
       windowsHide: true,
     });
+  const human = (...args: string[]) => {
+    const result = spawnSync(program, args, { env, encoding: "utf8", windowsHide: true });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /^\s*[[{]/);
+    return result.stdout;
+  };
+  assert.match(human("--help"), /hosts +.*preview/i);
+  assert.match(human("doctor"), /Server +No active profile\. Run tuki serve first\.\s*$/m);
+  assert.equal(
+    JSON.parse(invoke("status").stderr).error,
+    "No active profile. Run tuki serve first.",
+  );
   const run = (...args: string[]) => {
     const call = invoke(...args);
     assert.equal(call.status, 0, call.stderr);
@@ -295,6 +307,12 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     assert.equal((await redeem()).status, 401);
     const [device] = run("devices", "list").devices;
     assert.equal(device.name, "Laptop");
+    const listing = human("devices", "list");
+    assert.ok(
+      listing.includes(device.id) && listing.includes("Laptop") && listing.includes("Workspace"),
+    );
+    assert.ok(human("projects", "list").includes(realpathSync.native(project)));
+    assert.ok(human("agents", "list").includes("registry-sample"));
     assert.equal(device.workspace, true);
     assert.equal(device.terminal, false);
     const socket = new BrowserSocket("ws://127.0.0.1:" + port + "/client", {
@@ -421,12 +439,16 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
           });
         const source = (...args: string[]) => run("--data-dir", empty, "hosts", ...args);
         assert.equal(run("hosts", "rename", "Desk").name, "Desk");
+        assert.match(human("hosts", "rename", "Desk"), /This computer +Desk/);
         const accepted = link(first);
         assert.equal(accepted.status, 0, accepted.stderr);
         assert.ok(!/secret|#host-link=/.test(accepted.stdout));
         const [saved] = run("hosts", "list").links;
         assert.equal(saved.name, "host");
         assert.equal(saved.control, false);
+        const readable = human("hosts", "list");
+        assert.ok(readable.includes(saved.id) && readable.includes(saved.revision));
+        assert.match(readable, /View only/);
         // Hold the first connection before its hello. No other link change
         // should wait behind it and exhaust the CLI's administration deadline.
         await using slow = createServer();

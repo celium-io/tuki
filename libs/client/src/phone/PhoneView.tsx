@@ -26,6 +26,7 @@ import { useAppearance } from "../preferences/appearance";
 import { usePreferences, useProjectIcon, useProjectLabel } from "../preferences/store";
 import { useButtonTooltips } from "../app/useButtonTooltips";
 import { useThreadVisits } from "../app/useThreadVisits";
+import { browserName } from "./browserName";
 import { pairingLink } from "./phoneLink";
 import mark from "../marks/tuki.svg";
 import { useHost } from "../host/host";
@@ -47,7 +48,11 @@ type PairProps = {
 export function PairPhone(props: PairProps) {
   useButtonTooltips();
   const [value, setValue] = useState(props.value);
-  const [name, setName] = useState(props.browser ? "Web browser" : "My phone");
+  const [name, setName] = useState(() =>
+    props.browser
+      ? browserName(navigator.userAgent, crypto.randomUUID().slice(0, 4).toUpperCase())
+      : "My phone",
+  );
   const [error, setError] = useState(props.error);
   const [pending, setPending] = useState<"scan" | "connect">();
   const busy = !!pending;

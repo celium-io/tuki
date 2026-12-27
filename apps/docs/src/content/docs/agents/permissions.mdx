@@ -13,7 +13,11 @@ To change when the agent asks, open the model picker between turns and check [**
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
-When the agent supplies a patch, review the added and removed lines. For a command, check the full command in the approval even if the conversation shows a shorter title. A proposed plan can include headings, lists and code. Scroll through the details above the action buttons. If the request is truncated, cancel it and ask the agent to split the work.
+For a tool request, check the server and tool name, destination and inputs. Expand **HTML source** to inspect a visual and **Full input** to see the original request. Each tool call can need its own approval. Your agent decides when to ask.
+
+<GuideShot src="/images/tool-review.png" width={371} height={302} alt="A phone shows the Preview HTML request with the HTML source expanded and Full input below." />
+
+When the agent supplies a patch, check the file operation and read the added and removed lines. Project files use shorter paths. Files outside the project keep their full paths. Choose **Full patch** to inspect folded headers. For a command, check the full command in the approval even if the conversation shows a shorter title. A proposed plan can include headings, lists and code. Scroll through the details above the action buttons. If the request is truncated, cancel it and ask the agent to split the work.
 
 When you’re offline, wait for Tuki to reconnect before answering. If you see **Delivery unconfirmed**, check whether the request is still waiting. Tuki never sends your decision again automatically.
 

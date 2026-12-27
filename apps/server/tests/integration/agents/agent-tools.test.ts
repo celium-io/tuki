@@ -954,11 +954,26 @@ test("delegation returns the right turn, preserves drafts and scopes task owners
     { timeout: 15000 },
   );
   const handoff = { type: "handoff" as const, from: "claude", provider: "codex" };
-  assert.equal((await connect(parent)).views[0].chat.canHandoff, false);
+  const observer = await connect(parent);
+  assert.equal(observer.views[0].chat.canHandoff, false);
   await assert.rejects(parentAction(handoff), /delegated tasks/);
   assert.ok((await call(t, "tuki_thread_interrupt", { threadId, taskId: blocked.taskId })).error);
   assert.ok((await stranger.call(t, "task_cancel", { taskId: blocked.taskId })).error);
   await call(t, "task_cancel", { taskId: blocked.taskId });
+  // The child can stop before the parent processes its completion notice.
+  await t.waitFor(
+    () => {
+      assert.ok(
+        observer.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => "wakeId" in e && e.wakeId === "completion:" + blocked.taskId,
+          ),
+        ),
+      );
+      assert.equal(requiredChat(observer, parent).canHandoff, true);
+    },
+    { timeout: 15000 },
+  );
   assert.equal((await call(t, "task_wait", { taskId: blocked.taskId })).status, "cancelled");
   await parentAction(handoff);
   const target = await connect(parent);

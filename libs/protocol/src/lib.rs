@@ -27,6 +27,7 @@ pub enum PermissionPresentation {
     Command,
     Patch,
     Markdown,
+    Tool,
 }
 
 /// A message a client sends to the server over the WebSocket.
@@ -451,6 +452,12 @@ pub enum ServerMessage {
         status: String,
         attachments: Vec<PromptImage>,
         cancellable: bool,
+    },
+    PlanDeclined {
+        owner: String,
+        child: bool,
+        id: String,
+        text: String,
     },
     WorkState {
         state: String,

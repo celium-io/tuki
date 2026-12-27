@@ -19,7 +19,7 @@ In another terminal on the host, run `tuki status`. Check the version and remote
 
 For scripted setup, `tuki setup --stdin` reads one answer per prompt from a trusted pipe. Review the prompts first. Never include credentials in the answers.
 
-Use `tuki --help` to see the commands or `tuki serve --help` to check the startup options. Add `--json` for scripts, for example `tuki status --json`. **Keep pairing output private**, including in JSON. It contains a sign-in link.
+Use `tuki --help` to see the commands or `tuki serve --help` to check the startup options. Lists, host names and `tuki doctor` use readable text by default. Add `--json` for scripts, for example `tuki status --json`. **Keep pairing output private**, including in JSON. It contains a sign-in link.
 
 By default, Tuki shares the desktop profile. To keep a separate history, pass `--data-dir` with the same absolute folder on every command, including setup and service commands. Keep external projects and the profile separate. Neither folder should contain the other.
 
