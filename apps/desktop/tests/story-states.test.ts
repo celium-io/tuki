@@ -3,6 +3,48 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
+test("recording requires the selected scope, launch payload and stale result after refresh", () => {
+  const actions = [
+    "click",
+    "toHaveBeenLastCalledWith",
+    "selectOptions",
+    "selectOptions",
+    "click",
+    "toHaveBeenCalledOnce",
+    "toHaveBeenLastCalledWith",
+  ];
+  const pull = [
+    "click",
+    "click",
+    "toBeVisible",
+    "toBeVisible",
+    "click",
+    "toBeVisible",
+    "toBeVisible",
+    "toBeVisible",
+    "toBeVisible",
+    "toBeVisible",
+    "click",
+    "toBeVisible",
+    "toBeVisible",
+  ];
+  for (const [id, calls] of [
+    ["workspace-project-actions--run-reviewed", actions],
+    ["workspace-github--live-checks", pull],
+  ] as const) {
+    checkStoryAssertions(id, calls);
+    for (let i = 0; i < calls.length; i++)
+      assert.throws(
+        () =>
+          checkStoryAssertions(
+            id,
+            calls.filter((_, j) => j !== i),
+          ),
+        /missing successful interaction/,
+      );
+  }
+});
+
 test("stale revocation checks both the notice and the updated list", () => {
   for (const id of [
     "preferences-phones--already-revoked",

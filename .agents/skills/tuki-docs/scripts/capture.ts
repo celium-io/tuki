@@ -389,6 +389,18 @@ const fixtures: Record<string, Fixture> = {
       await page.getByRole("button", { name: "Run Check" }).waitFor();
     },
   },
+  "record-action": {
+    story: "workspace-project-actions--run-reviewed",
+    crop: ".dialog.project-actions",
+    width: 760,
+    height: 930,
+    async prepare(page) {
+      await page.getByRole("button", { name: "Refresh project actions" }).click();
+      await page.getByLabel("Record local result").selectOption("initial");
+      await page.getByLabel("Check scope").selectOption("full");
+      await page.getByText("npm test", { exact: true }).waitFor();
+    },
+  },
   "project-actions": {
     story: "workspace-project-actions--review",
     crop: ".dialog.project-actions",
@@ -604,7 +616,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-github--live-checks",
     crop: ".gh-panel",
     width: 780,
-    height: 1200,
+    height: 1600,
     margin: 20,
     async prepare(page) {
       await page.getByRole("button", { name: /Fix search/ }).click();

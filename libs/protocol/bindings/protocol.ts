@@ -106,6 +106,8 @@ export type BrowserTab = { id: string, kind: TabKind, title: string, url: string
  */
 export type ChatPatch<Row> = { selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
+export type CheckoutState = "clean" | "modified" | "unknown" | "changed";
+
 export type CheckpointAction = { "type": "list" } | { "type": "preview", id: string, } | { "type": "restore", id: string, preview: string, };
 
 export type CheckpointPreview = { preview: string, current: string, restored: string, };
@@ -204,7 +206,7 @@ export type GithubAction = { "type": "project" } | { "type": "list", kind: Githu
 
 export type GithubCountedRun = { id: string, attempt: number, state: string, durationSeconds: number | null, url: string, };
 
-export type GithubDetail = { issueRevision?: string, item: GithubItem, body: string, comments: Array<string>, checks: Array<string>, reviewThreads?: Array<GithubReviewThread>, moreReviewThreads?: boolean, };
+export type GithubDetail = { localChecks?: Array<LocalCheck>, issueRevision?: string, item: GithubItem, body: string, comments: Array<string>, checks: Array<string>, reviewThreads?: Array<GithubReviewThread>, moreReviewThreads?: boolean, };
 
 export type GithubHistory = { items: Array<GithubRun>, more: boolean, };
 
@@ -349,6 +351,8 @@ export type LaunchEvent = { "event": "restoring", completed: number, total: numb
  */
 export type LinkedHostPatch = { control?: string, origin: string, status: HostStatus, seen?: number, name?: string, projects?: Array<HostProject>, threads?: { [key in string]: HostThread | null }, };
 
+export type LocalCheck = { id: string, linkRevision: string, repo: string, actionId: string, scope: VerificationScope, commit: string | null, checkout: CheckoutState, exit: VerificationExit, startedAt: number, };
+
 export type ManagedJob = { id: string, label: string, resource: JobResource, threadId: string | null, workflowId: string | null, running: boolean, };
 
 export type MessageMatch = { threadId: string, position: number, excerpt: string, };
@@ -427,7 +431,7 @@ export type ProfileTurn = { id: string, started: number, durationMs: number, que
 
 export type ProjectAction = { id: string, label: string, command: string, resource?: JobResource, hook: WorktreeHook | null, preview: string | null, };
 
-export type ProjectActionCommand = { "type": "inspect" } | { "type": "save", revision: string, action: ProjectAction, } | { "type": "delete", revision: string, id: string, } | { "type": "trust", revision: string, id: string, trusted: boolean, } | { "type": "run", revision: string, id: string, terminalId: string, };
+export type ProjectActionCommand = { "type": "inspect" } | { "type": "save", revision: string, action: ProjectAction, } | { "type": "delete", revision: string, id: string, } | { "type": "trust", revision: string, id: string, trusted: boolean, } | { "type": "run", revision: string, id: string, terminalId: string, verification?: VerificationTarget, };
 
 export type ProjectActions = { revision: string, shared: Array<ProjectAction>, local: Array<ProjectAction>, trusted: Array<string>, conflict?: string, };
 
@@ -577,6 +581,12 @@ export type TrackedRepository = { id: string, path: string, };
 export type Usage = { metadata?: MetadataPatch, cleared?: Array<UsageField>, cumulative?: Usage & { models?: { model: string, usage: Usage }[] }, clearCumulative?: boolean, used?: number, size?: number, cost?: Cost, inputTokens?: number, outputTokens?: number, totalTokens?: number, thoughtTokens?: number, cachedReadTokens?: number, cachedWriteTokens?: number, };
 
 export type UsageField = "used" | "size" | "cost";
+
+export type VerificationExit = "passed" | "failed" | "interrupted" | "unconfirmed";
+
+export type VerificationScope = "focused" | "full";
+
+export type VerificationTarget = { linkRevision: string, scope: VerificationScope, };
 
 /**
  * A viewer presents credentials. Only the host decides what they authorize.
