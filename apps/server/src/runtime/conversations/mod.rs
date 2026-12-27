@@ -74,6 +74,25 @@ pub(super) struct Entry {
     #[serde(skip)]
     pub revision: u64,
 }
+
+impl Entry {
+    fn is_delegation_notice(&self) -> bool {
+        self.fields["type"] == "user"
+            && (self.fields["wakeId"].is_string() || self.fields["delegationNotice"].is_string())
+    }
+
+    // Automatic delegation prompts belong to the agent session, not the user's messages.
+    pub(in crate::runtime) fn visible_message(&self) -> Option<(&str, &str)> {
+        let role @ ("user" | "agent") = self.fields["type"].as_str()? else {
+            return None;
+        };
+        if self.is_delegation_notice() {
+            return None;
+        }
+        Some((role, self.fields["text"].as_str()?))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct PendingRequest {
     #[serde(rename = "requestId")]
@@ -227,6 +246,8 @@ pub(super) struct Thread {
     pub completed_turn: Option<String>,
     pub organization_revision: String,
     pub wake_epoch: u64,
+    // Only live delegation watchers can owe a notification.
+    pending_results: std::collections::HashMap<String, std::sync::Weak<()>>,
     active_task: Option<String>,
     pub task_revision: Option<String>,
     has_receipts: bool,
@@ -310,6 +331,7 @@ impl Thread {
             completed_turn: None,
             organization_revision: uuid(),
             wake_epoch: 0,
+            pending_results: Default::default(),
             active_task: None,
             task_revision: None,
             has_receipts: false,

@@ -354,7 +354,15 @@ impl Hub {
             let saved = registry
                 .track(link.saved.id.clone(), slot.owner.clone(), id.clone())
                 .await;
-            hub.watch_remote(caller, link, id, slot);
+            let watcher = if let Some(caller) = caller {
+                let mut data = hub.data.lock().await;
+                data.threads
+                    .get_mut(&caller.id)
+                    .map(|t| (caller, t.track_results([format!("{}:{id}", link.saved.id)])))
+            } else {
+                None
+            };
+            hub.watch_remote(watcher, link, id, slot);
             saved.map_err(|_| UNCERTAIN)?;
             Ok(value)
         })
@@ -389,7 +397,7 @@ impl Hub {
     // Only a status read can retry. Never put a remote answer into a new user prompt.
     fn watch_remote(
         self: &Arc<Self>,
-        caller: Option<Caller>,
+        caller: Option<(Caller, Arc<()>)>,
         mut link: Target,
         id: String,
         slot: Arc<RemoteTask>,
@@ -441,7 +449,7 @@ impl Hub {
                     .await;
             }
             drop(hub);
-            let Some(caller) = caller.filter(|_| finished) else {
+            let Some((caller, _watch)) = caller.filter(|_| finished) else {
                 return;
             };
             for _ in 0..2880 {
@@ -451,6 +459,7 @@ impl Hub {
                     return;
                 };
                 if link.status(&hub) != Some(HostStatus::Connected)
+                    || !parent.awaits_result(&format!("{}:{id}", link.saved.id))
                     || !caller.can_wake(parent)
                     || d.check(&parent.meta.workspace).is_err()
                     || !hub.available_provider(&d, &parent.meta.provider)
@@ -469,7 +478,19 @@ impl Hub {
                         link.saved.id
                     );
                     if let Ok(t) = d.thread(&caller.id)
-                        && t.wake(&hub.store, &key, text).await.is_ok()
+                        && t.wake(
+                            &hub.store,
+                            &key,
+                            text,
+                            vec![
+                                crate::runtime::delegation::task_thread(&id)
+                                    .expect("validated task")
+                                    .to_owned(),
+                            ],
+                            Some(&link.saved.id),
+                        )
+                        .await
+                        .is_ok()
                     {
                         hub.notify();
                     }

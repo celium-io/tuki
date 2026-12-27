@@ -258,7 +258,7 @@ pub(crate) fn delegate_definition(workspace: bool) -> Value {
         properties["isolation"] = json!({"type":"string","enum":["shared","worktree"]});
         properties["branch"] = json!({"type":"string","minLength":1,"maxLength":240,"description":"New local branch for worktree isolation. Defaults to tuki/task-<uuid> for immediate launches."});
         properties["base"] = json!({"type":"string","minLength":1,"maxLength":240,"description":"HEAD (default) or a local or fetched branch, short or fully qualified."});
-        "Prepare a linked draft for review. With start:true and workspace tools enabled, launch an agent. Completion or a form question wakes you after this turn. Read task_status. outputSchema is for immediate launches only. Set isolation to worktree for a separate Git checkout. Immediate isolation requires a project at the repository root."
+        "Prepare a linked draft for review. With start:true and workspace tools enabled, launch an agent. An unread result or a form question wakes you after this turn. Read task_status. outputSchema is for immediate launches only. Set isolation to worktree for a separate Git checkout. Immediate isolation requires a project at the repository root."
     } else {
         "Prepare a linked subthread for the user to review and start. This only creates a draft."
     };

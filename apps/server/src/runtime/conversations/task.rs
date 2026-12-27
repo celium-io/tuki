@@ -45,6 +45,14 @@ pub(in crate::runtime) enum State {
     Uncertain(String),
 }
 
+impl Entry {
+    pub(in crate::runtime) fn completed_result(&self, owner: &str) -> Option<&str> {
+        let run = self.task.as_ref()?;
+        (run.owner == owner && matches!(run.state, State::Completed | State::Structured(_)))
+            .then_some(run.id.as_str())
+    }
+}
+
 impl Thread {
     pub(in crate::runtime) fn accepts_delegation(&self) -> bool {
         self.outbox.pending.is_none()
@@ -93,11 +101,13 @@ impl Thread {
         let id = format!("{}:{}", self.meta.id, uuid());
         let marker = self.entries.len();
         if owner.starts_with("linked:") {
-            self.notice("Task from a linked computer");
+            self.add(
+                json!({"type":"notice","text":"Task from a linked computer","linkedTask":true}),
+            );
         } else if self.meta.fields["workflowRunId"] == owner {
             self.notice("Workflow task");
         } else {
-            self.notice(&format!("Task from thread {owner}"));
+            self.add(json!({"type":"notice","text":"Delegated task","taskParent":owner}));
         }
         self.entries[marker].task = Some(Run {
             id: id.clone(),
@@ -213,6 +223,7 @@ impl Thread {
                     .map(|p| p.prompt.text.clone())
                     .unwrap_or_default();
                 run.state = State::Interrupted(message);
+                self.meta.fields["unread"] = json!(true);
                 self.outbox.queue.retain(|p| p.id != run.id);
                 self.dirty.push(i);
             }
@@ -328,6 +339,12 @@ impl Thread {
                 }
             }
         };
+        if matches!(
+            run.state,
+            State::Failed(_) | State::Uncertain(_) | State::Interrupted(_)
+        ) {
+            self.meta.fields["unread"] = json!(true);
+        }
         run.finished = Some(crate::runtime::now());
         run.waited_ms = self.profile.task_timing().map(|(_, _, wait)| wait);
         self.entries[receipt].task = Some(run);

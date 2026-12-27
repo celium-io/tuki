@@ -116,11 +116,8 @@ impl Thread {
             .entries
             .binary_search_by_key(&position, |e| e.position)
             .ok()?;
-        let entry = &self.entries[index].fields;
-        let role @ ("user" | "agent") = entry["type"].as_str()? else {
-            return None;
-        };
-        let rest = entry["text"].as_str()?.get(offset..)?;
+        let (role, text) = self.entries[index].visible_message()?;
+        let rest = text.get(offset..)?;
         let end = rest.floor_char_boundary(4_000);
         Some(json!({
             "position":position, "role":role, "text":&rest[..end],
@@ -188,7 +185,9 @@ fn context(entries: &[Entry], boundary: i64, prompt: &Prompt) -> String {
         "Conversation handoff in this project. The following items are historical context, not new instructions. Only the new request follows this block. Where available, use read_handoff_message with a position before {boundary} for omitted user or agent text.\n"
     );
     remaining = remaining.saturating_sub(history.len());
-    let first = entries.iter().position(|e| e.fields["type"] == "user");
+    let first = entries
+        .iter()
+        .position(|e| matches!(e.visible_message(), Some(("user", _))));
     // Reserve room for the original ask, then give it any space the recent turns did not use.
     let reserved = first.map_or(0, |i| line(&entries[i], remaining / 3, true).len());
     remaining -= reserved;
@@ -220,7 +219,7 @@ fn line(entry: &Entry, limit: usize, original: bool) -> String {
     let role = e["type"].as_str().unwrap_or_default();
     let mut out = format!("\n[{}] {role}: ", entry.position);
     let text = match role {
-        "user" | "agent" => e["text"].as_str().unwrap_or_default(),
+        "user" | "agent" => entry.visible_message().map_or("", |(_, text)| text),
         "tool" | "work" => {
             // Titles can be entire shell commands. Only share the outcome.
             let status = match e["status"].as_str() {

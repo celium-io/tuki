@@ -1,9 +1,11 @@
 use super::{Data, Thread, Value, json};
 
-fn messages(t: &Thread) -> impl DoubleEndedIterator<Item = (i64, &str, &str)> {
+fn messages(
+    t: &Thread,
+) -> impl DoubleEndedIterator<Item = (&crate::runtime::conversations::Entry, &str, &str)> {
     t.entries.iter().filter_map(|e| {
-        let role = e.fields["type"].as_str()?;
-        matches!(role, "user" | "agent").then_some((e.position, role, e.fields["text"].as_str()?))
+        let (role, text) = e.visible_message()?;
+        Some((e, role, text))
     })
 }
 
@@ -45,18 +47,29 @@ pub(super) fn list(d: &Data, root: &str, query: Option<&str>, limit: Option<usiz
     json!({"threads":matches.take(limit.unwrap_or(20)).map(summary).collect::<Vec<_>>()})
 }
 
-pub(super) fn read(t: &Thread, limit: Option<usize>, before: Option<i64>) -> Value {
+pub(super) fn read(
+    t: &Thread,
+    owner: &str,
+    limit: Option<usize>,
+    before: Option<i64>,
+) -> (Value, Vec<String>) {
+    let mut results = vec![];
     let mut data = summary(t);
     let mut remaining = 32_000;
     let mut page = vec![];
-    for (position, role, text) in messages(t)
+    for (entry, role, text) in messages(t)
         .rev()
-        .filter(|(pos, _, _)| before.is_none_or(|n| *pos < n))
+        .filter(|(entry, _, _)| before.is_none_or(|n| entry.position < n))
         .take(limit.unwrap_or(20))
     {
         let end = text.floor_char_boundary(remaining);
+        if end == text.len()
+            && let Some(id) = entry.completed_result(owner)
+        {
+            results.push(id.to_owned());
+        }
         page.push(
-            json!({"position":position,"role":role,"text":&text[..end],"truncated":end<text.len()}),
+            json!({"position":entry.position,"role":role,"text":&text[..end],"truncated":end<text.len()}),
         );
         remaining -= end;
         if end < text.len() || remaining == 0 {
@@ -65,5 +78,5 @@ pub(super) fn read(t: &Thread, limit: Option<usize>, before: Option<i64>) -> Val
     }
     page.reverse();
     data["messages"] = Value::Array(page);
-    data
+    (data, results)
 }

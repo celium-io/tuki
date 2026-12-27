@@ -229,7 +229,8 @@ impl Send {
             .uploads
             .retain(|file| !self.attachment_ids.contains(&file.id));
         let receipt = start(hub, d.thread(&self.thread_id)?, owner, &id).await;
-        hub.watch_tasks(caller.clone(), vec![id], None);
+        let watch = d.thread(owner)?.track_results([id.clone()]);
+        hub.watch_tasks(caller.clone(), vec![id], watch, None);
         Ok(receipt)
     }
 }
