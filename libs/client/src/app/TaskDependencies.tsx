@@ -1,3 +1,4 @@
+import { blockerChoices, pendingBlockers } from "../model/projectTasks";
 import { useHost } from "../host/host";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CheckCircle2, CircleDashed, Network, Plus, RefreshCw, Unlink, X } from "lucide-react";
@@ -31,17 +32,17 @@ export function taskState(task: ProjectTask) {
       return taskLabels[task.status];
   }
 }
-type Scope = { threadId: string; root: string; taskId?: string };
+type Scope = { threadId: string; root: string };
 
 export function TaskDependencies(scope: Scope) {
   return (
     <Dialog.Root>
       <Dialog.Trigger className="text-action">
-        <Network aria-hidden="true" /> {scope.taskId ? "Edit blockers" : "Dependencies"}
+        <Network aria-hidden="true" /> Dependencies
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
-        <DependencyGraph {...scope} />
+        <GraphDialog {...scope} />
       </Dialog.Portal>
     </Dialog.Root>
   );
@@ -90,8 +91,12 @@ export function useTaskGraph({ threadId, root }: Scope) {
         edit,
       });
       return true;
-    } catch {
-      setError("Couldn’t confirm the task change. Check the refreshed tasks.");
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Couldn’t confirm the task change. Check the refreshed tasks.",
+      );
       return false;
     } finally {
       setSaving(false);
@@ -108,14 +113,26 @@ export const stages: { value: WorkStatus; label: string }[] = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-function DependencyGraph({ threadId, root, taskId }: Scope) {
+function GraphDialog(scope: Scope) {
+  const state = useTaskGraph(scope);
+  return (
+    <Dialog.Content className="dialog task-graph" onKeyDown={(event) => event.stopPropagation()}>
+      <DependencyGraph {...scope} state={state} />
+    </Dialog.Content>
+  );
+}
+
+export function DependencyGraph({
+  threadId,
+  root,
+  taskId,
+  state,
+  onClose,
+}: Scope & { state: ReturnType<typeof useTaskGraph>; taskId?: string; onClose?: () => void }) {
   const host = useHost();
   const label = useProjectLabel();
   const threads = useChats((s) => s.threads);
-  const { graph, offline, saving, setSaving, error, setError, setRefresh } = useTaskGraph({
-    threadId,
-    root,
-  });
+  const { graph, offline, saving, setSaving, error, setError, setRefresh } = state;
   const [editing, setEditing] = useState("");
   const [choice, setChoice] = useState("");
   async function change(task: ProjectTask, blockerId: string, blocked: boolean) {
@@ -133,9 +150,11 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
         blocked,
       });
       setEditing("");
-    } catch {
+    } catch (error) {
       setError(
-        "Couldn’t confirm the change. Check the latest links and avoid circular dependencies.",
+        error instanceof Error
+          ? error.message
+          : "Couldn’t confirm the change. Check the refreshed links.",
       );
     } finally {
       // Also read back after an interrupted write. Never repeat the change automatically.
@@ -153,10 +172,14 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
   );
   const disabled = offline || saving;
   return (
-    <Dialog.Content className="dialog task-graph" onKeyDown={(event) => event.stopPropagation()}>
+    <div className={onClose ? "task-graph" : undefined}>
       <div className="row">
         <Network aria-hidden="true" />
-        <Dialog.Title>Task dependencies</Dialog.Title>
+        {onClose ? (
+          <strong>Task dependencies</strong>
+        ) : (
+          <Dialog.Title>Task dependencies</Dialog.Title>
+        )}
         <span className="spacer" />
         <button
           className="icon"
@@ -169,13 +192,26 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
         >
           <RefreshCw />
         </button>
-        <Dialog.Close className="icon" aria-label="Close dependencies">
-          <X />
-        </Dialog.Close>
+        {onClose ? (
+          <button
+            className="icon"
+            aria-label="Close dependencies"
+            disabled={saving}
+            onClick={onClose}
+          >
+            <X />
+          </button>
+        ) : (
+          <Dialog.Close className="icon" aria-label="Close dependencies">
+            <X />
+          </Dialog.Close>
+        )}
       </div>
-      <Dialog.Description>
-        <bdi>{label(root)}</bdi> · Links track blockers. They never pause or start tasks.
-      </Dialog.Description>
+      {!onClose && (
+        <Dialog.Description>
+          <bdi>{label(root)}</bdi> · Links track blockers. They never pause or start tasks.
+        </Dialog.Description>
+      )}
       {offline ? (
         <p role="alert">Reconnect to check dependencies.</p>
       ) : graph === null ? (
@@ -191,16 +227,8 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
         {tasks.map((task, index) => {
           const id = task.taskId;
           if (taskId && taskId !== id) return null;
-          const pending = task.blockers.filter((b) => byId.get(b)?.status !== "completed").length;
-          const options =
-            editing === id
-              ? tasks.filter(
-                  (t) =>
-                    t.taskId !== id &&
-                    t.status !== "unavailable" &&
-                    !task.blockers.includes(t.taskId),
-                )
-              : [];
+          const pending = pendingBlockers(task, byId);
+          const options = editing === id ? blockerChoices(tasks, task) : [];
           return (
             <li key={id}>
               <div className="row">
@@ -212,7 +240,9 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
                   <strong dir="auto">{task.title}</strong>
                   <small>
                     {taskState(task)}{" "}
-                    {pending ? (
+                    {task.blockers.length &&
+                    (task.status === "completed" ||
+                      task.status === "cancelled") ? null : pending ? (
                       <span className="task-blocked"> · Blocked by {pending}</span>
                     ) : task.blockers.length ? (
                       <span className="task-clear"> · Blockers cleared</span>
@@ -225,7 +255,7 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
                   <button
                     className="soft-btn"
                     aria-label={"Add blocker for " + names.get(id)}
-                    disabled={disabled}
+                    disabled={disabled || task.blockers.length >= 64}
                     onClick={() => {
                       setChoice("");
                       setEditing(id);
@@ -302,6 +332,6 @@ function DependencyGraph({ threadId, root, taskId }: Scope) {
           );
         })}
       </ul>
-    </Dialog.Content>
+    </div>
   );
 }

@@ -241,6 +241,19 @@ test("manual and reported work share the board but only their owners can report 
     revision: (await graph()).revision,
     edit: { action: "update", taskId: manual.taskId, status: "running" },
   });
+  const running = (await graph()).tasks.find((item) => item.taskId === manual.taskId);
+  assert.equal(running?.created, manual.time);
+  const rename = {
+    ...create,
+    revision: (await graph()).revision,
+    edit: { action: "rename", taskId: manual.taskId, title: "Review updated notes" },
+  } as const;
+  await observer.request(rename);
+  await assert.rejects(p.client.request(rename), /changed/);
+  assert.equal(
+    (await p.client.request(read)).tasks.find((item) => item.taskId === manual.taskId)?.title,
+    "Review updated notes",
+  );
   const list = () => p.call(t, "tuki_tasks", { action: "list" });
   const start = await list();
   const created = await p.call(t, "tuki_tasks", {
@@ -341,6 +354,32 @@ test("manual and reported work share the board but only their owners can report 
   const saved = restored.tasks.find((item) => item.taskId === created.taskId);
   assert.equal(saved?.stage, "completed");
   assert.deepEqual(saved.blockers, [manual.taskId]);
+  const remove = {
+    ...create,
+    revision: (await fresh.request(read)).revision,
+    edit: { action: "delete", taskId: manual.taskId },
+  } as const;
+  await assert.rejects(fresh.request(remove), /blocker/);
+  await assert.rejects(
+    fresh.request({
+      ...remove,
+      ownerId: p.threadId,
+      edit: { action: "delete", taskId: created.taskId },
+    }),
+    /manual/,
+  );
+  await fresh.request({
+    ...read,
+    type: "setTaskBlocker",
+    revision: remove.revision,
+    taskId: created.taskId,
+    blockerId: manual.taskId,
+    blocked: false,
+  });
+  await assert.rejects(fresh.request(remove), /changed/);
+  await fresh.request({ ...remove, revision: (await fresh.request(read)).revision });
+  assert.ok(!(await fresh.request(read)).tasks.some((t) => t.taskId === manual.taskId));
+
   assert.equal(restored.tasks.find((item) => item.taskId === manual.taskId)?.stage, "running");
   assert.doesNotMatch(JSON.stringify(fresh.views[0].threads), /projectWork|Validate guide/);
 });

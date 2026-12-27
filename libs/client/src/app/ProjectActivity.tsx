@@ -15,12 +15,12 @@ import {
 } from "lucide-react";
 import { openWebLink } from "../WebLink";
 import type { ProjectTask } from "@tuki/protocol";
-import { projectTasks } from "../model/projectTasks";
+import { pendingBlockers, projectTasks } from "../model/projectTasks";
 import { useChats, primaryRoot } from "../chat/state";
 import { useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
 import { useProjectLabel } from "../preferences/store";
-import { TaskDependencies, stages, taskState, useTaskGraph } from "./TaskDependencies";
+import { DependencyGraph, stages, taskState, useTaskGraph } from "./TaskDependencies";
 import { ProjectResourcesPanel, ThreadReading, useReadings } from "./ProjectReadings";
 import "./project-activity.css";
 
@@ -115,14 +115,21 @@ function Arrows({ items }: { items: ProjectTask[] }) {
 
 export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: () => void }) {
   const host = useHost();
-  const { revealThread } = useChatActions();
+  const { revealThread, subthread } = useChatActions();
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
   const label = useProjectLabel();
-  const { graph, sampledAt, offline, saving, error, edit, setRefresh } = useTaskGraph({
-    threadId,
-    root,
-  });
+  const state = useTaskGraph({ threadId, root });
+  const { graph, sampledAt, offline, saving, error, edit, setRefresh } = state;
+  const [more, setMore] = useState(false);
+  const [mode, setMode] = useState<"rename" | "delete" | "links">();
+  const [revision, setRevision] = useState("");
+  function select(id: string) {
+    setSelected(id);
+    setMode(undefined);
+    state.setError("");
+  }
+
   const [timeline, setTimeline] = useState(false);
   const [trace, setTrace] = useState("");
   const [selected, setSelected] = useState("");
@@ -177,7 +184,24 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   }
   const prs = (id: string) =>
     threads[id]?.githubLinks?.filter((l) => l.kind === "pull" || l.kind === "run") ?? [];
+  const recent = focus
+    ? []
+    : eligible
+        .filter(
+          (t) =>
+            t.hasLocalTurn &&
+            !t.busy &&
+            !t.waiting &&
+            !t.parentId &&
+            !t.scheduleId &&
+            !t.workflowRunId &&
+            !groups.has(t.id),
+        )
+        .sort((a, b) => b.updated - a.updated);
+  const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
   const task = byId.get(selected);
+  const ownerThread = task && threads[task.childId];
+  const stale = (mode === "delete" || mode === "rename") && revision !== graph?.revision;
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
@@ -207,6 +231,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           disabled={disabled || !eligible.length}
           onClick={() => {
             setOwner(eligible.some((t) => t.id === threadId) ? threadId : eligible[0]!.id);
+            select("");
+            setTitle("");
             setCreating(true);
           }}
         >
@@ -226,7 +252,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         <div className="pa-impact">
           <GitFork aria-hidden="true" />
           <div>
-            <button onClick={() => setSelected(impact[0])}>
+            <button onClick={() => select(impact[0])}>
               <strong>
                 {name(byId.get(impact[0])!.parentId)} · {byId.get(impact[0])!.title}
               </strong>
@@ -245,15 +271,17 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
         </div>
       )}
       <div className="pa-summary">
-        {groups.size} threads · {items.length} tasks ·{" "}
-        {
+        {count(groups.size + recent.length, "thread")} · {count(items.length, "task")} ·{" "}
+        {count(
           Array.from(groups.keys())
             .flatMap(prs)
-            .filter((l) => l.kind === "pull").length
-        }{" "}
-        PRs
+            .filter((l) => l.kind === "pull").length,
+          "PR",
+        )}
       </div>
-      {graph && !groups.size && <p>No activity yet. Add a task or start work in a thread.</p>}
+      {graph && !groups.size && !recent.length && (
+        <p>No activity yet. Add a task or start work in a thread.</p>
+      )}
       <div className="pa-scroll">
         <div className={timeline ? "pa-lines" : "pa-lanes"}>
           {!timeline && !!items.length && <Arrows items={items} />}
@@ -292,12 +320,12 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                 {list.map((t) => {
                   const time = elapsed(t, now);
                   const waited = waitedFor(t);
-                  const blocked = t.blockers.filter((b) => byId.get(b)?.status !== "completed");
+                  const blocked = pendingBlockers(t, byId);
                   const state = taskState(t);
                   const Icon =
                     t.status === "completed"
                       ? CircleCheck
-                      : blocked.length || t.status === "waiting"
+                      : blocked || t.status === "waiting"
                         ? PauseCircle
                         : CircleDashed;
                   const links = t.blockers
@@ -309,9 +337,9 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       data-run={t.taskId}
                       data-status={t.stage ?? t.status}
                       data-impact={impact?.[0] === t.taskId}
-                      data-blocked={!!blocked.length}
+                      data-blocked={!!blocked}
                       className="pa-node"
-                      onClick={() => setSelected(t.taskId)}
+                      onClick={() => select(t.taskId)}
                       title={
                         source[t.source ?? "delegation"] + (links ? " · Depends on " + links : "")
                       }
@@ -325,9 +353,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       <span className="pa-state">
                         <Icon aria-hidden="true" />
                         {state}
-                        {blocked.length
-                          ? " · " + blocked.length + " blocker" + (blocked.length === 1 ? "" : "s")
-                          : ""}
+                        {blocked ? " · " + blocked + " blocker" + (blocked === 1 ? "" : "s") : ""}
                       </span>
                       {time !== undefined && <small>{duration(time)}</small>}
                       {links && <span className="pa-links">Depends on {links}</span>}
@@ -373,13 +399,30 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           Links never start or pause work.
         </small>
       )}
+      {graph && recent.length > 0 && (
+        <section className="pa-recent" aria-label="Recently finished">
+          <h3>Recently finished</h3>
+          {recent.slice(0, more ? undefined : 5).map((t) => (
+            <button key={t.id} onClick={() => open(t.id)}>
+              <MessageSquare />
+              <span dir="auto">{name(t.id)}</span>
+              <small>{new Date(t.updated).toLocaleString()}</small>
+            </button>
+          ))}
+          {recent.length > 5 && (
+            <button className="text-action" aria-expanded={more} onClick={() => setMore(!more)}>
+              {more ? "Show less" : "Show more"}
+            </button>
+          )}
+        </section>
+      )}
       <ProjectResourcesPanel samples={samples} />
       <Dialog.Root
         open={creating || !!task}
         onOpenChange={(v) => {
           if (!v && !saving) {
             setCreating(false);
-            setSelected("");
+            select("");
           }
         }}
       >
@@ -398,7 +441,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                 ? "Choose the thread responsible for this work."
                 : task && name(task.parentId) + " · " + source[task.source ?? "delegation"]}
             </Dialog.Description>
-            {error && <p role="alert">{error}</p>}
+            {error && mode !== "links" && <p role="alert">{error}</p>}
             {creating ? (
               <form
                 onSubmit={async (e) => {
@@ -484,19 +527,125 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                         ))}
                     </div>
                   )}
+                  {task.source === "manual" &&
+                    (mode === "delete" || mode === "rename" ? (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (disabled || stale) return;
+                          if (
+                            await edit(
+                              task.childId,
+                              mode === "delete"
+                                ? { action: "delete", taskId: task.taskId }
+                                : { action: "rename", taskId: task.taskId, title },
+                            )
+                          ) {
+                            if (mode === "delete") select("");
+                            else setMode(undefined);
+                          }
+                        }}
+                      >
+                        {mode === "rename" ? (
+                          <label>
+                            Task title
+                            <input
+                              autoFocus
+                              required
+                              maxLength={160}
+                              disabled={saving}
+                              value={title}
+                              onChange={(e) => setTitle(e.target.value)}
+                            />
+                          </label>
+                        ) : (
+                          <p>Delete this task? Its thread will stay.</p>
+                        )}
+                        {stale && (
+                          <p role="alert">Tasks changed. Cancel and review the latest task.</p>
+                        )}
+                        <div className="pa-controls">
+                          <button type="button" disabled={saving} onClick={() => select(selected)}>
+                            Cancel
+                          </button>
+                          <button
+                            className="primary-btn"
+                            disabled={disabled || stale || (mode === "rename" && !title.trim())}
+                          >
+                            {mode === "delete" ? "Delete task" : "Save title"}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      !mode && (
+                        <div className="pa-controls">
+                          <button
+                            className="primary-btn"
+                            disabled={disabled || !ownerThread}
+                            title="Open a draft in a new subthread"
+                            onClick={() => {
+                              if (ownerThread) {
+                                subthread(ownerThread, task.title);
+                                onChat();
+                              }
+                            }}
+                          >
+                            Start
+                          </button>
+                          <button
+                            disabled={disabled}
+                            onClick={() => {
+                              setTitle(task.title);
+                              setRevision(graph!.revision);
+                              setMode("rename");
+                            }}
+                          >
+                            Rename
+                          </button>
+                          <button
+                            disabled={disabled}
+                            onClick={() => {
+                              setRevision(graph!.revision);
+                              setMode("delete");
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )
+                    ))}
                   {task.blockers.map((b) => (
-                    <button key={b} disabled={!byId.has(b)} onClick={() => setSelected(b)}>
+                    <button key={b} disabled={!byId.has(b)} onClick={() => select(b)}>
                       Depends on {byId.get(b)?.title ?? "Unavailable task"}
                     </button>
                   ))}
                   {downstream.get(task.taskId)?.map((t) => (
-                    <button key={t.taskId} onClick={() => setSelected(t.taskId)}>
+                    <button key={t.taskId} onClick={() => select(t.taskId)}>
                       Blocks {name(t.parentId)} · {t.title}
                     </button>
                   ))}
-                  {task.source !== "turn" && (
-                    <TaskDependencies threadId={threadId} root={root} taskId={task.taskId} />
-                  )}
+                  {task.source !== "turn" &&
+                    (mode === "links" ? (
+                      <DependencyGraph
+                        key={task.taskId}
+                        threadId={threadId}
+                        root={root}
+                        taskId={task.taskId}
+                        state={state}
+                        onClose={() => select(selected)}
+                      />
+                    ) : (
+                      !mode && (
+                        <button
+                          className="text-action"
+                          disabled={disabled}
+                          onClick={() => setMode("links")}
+                        >
+                          <Network />
+                          Edit blockers
+                        </button>
+                      )
+                    ))}
                   <button
                     className="text-action"
                     disabled={!threads[task.childId]}

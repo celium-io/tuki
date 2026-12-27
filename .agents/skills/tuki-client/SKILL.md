@@ -41,6 +41,8 @@ A rejected terminal resize or write leaves the shell running. Report the error a
 
 Keep feature workflows beside their screens and keep the socket focused on connection lifetime, pending commands and delivery. Shared timing controls belong to both automation screens. Import them from [timing](../../../libs/client/src/automation/timing/TimingFields.tsx) so opening the workflow editor does not load the scheduled tasks screen. Keep reviewed dialog targets stable and dismiss them when the viewer changes thread or agent.
 
+For the project board, keep creation order separate from elapsed time. Starting a pending task changed its timestamp and moved its card. In [the board journey](../../../e2e/conversations/delegated-tasks.spec.ts), start the first of two tasks and check both positions. A completed task keeps its links. Use all links to exclude cycles, including paths through finished tasks, and only unresolved work for warning counts. Check the server rejection too, since an archived task can hide a path from the viewer.
+
 ## Choose the regression check
 
 Disabling the focused button during a save can leave keyboard focus behind the dialog. Keep a focus target inside the dialog while its controls are disabled. In [Changed Plan](../../../libs/client/src/chat/PlanReview.stories.tsx), hold the save across a reorder, check focus and use Tab to reach the confirmation.

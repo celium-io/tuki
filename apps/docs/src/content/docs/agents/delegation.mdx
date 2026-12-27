@@ -82,6 +82,10 @@ In the left sidebar on the host computer, point to the project name or use Tab t
 
 Choose **Task**, pick a thread, enter a title and select **Create task**. Open the new task to change its status. Tuki also shows delegated runs, reported tasks and checklist items from agents that publish a plan. A running turn without a reported step appears as **Unclassified work**. A turn can finish without completing the work. Check **Needs review** items in their original thread. You can mark a reported task **Completed** or **Cancelled**. Only the agent can report that it started or resumed work.
 
+**Recently finished** lists the five most recently updated conversations that finished a turn without a board card. Choose **Show more** for older threads. A finished turn can leave changes to review.
+
+Open a manual task to **Rename** it or **Delete** it after confirmation. Remove it from other tasks’ blockers before deleting it. **Start** opens a new subthread with the title as a draft. Edit it and choose **Send** when ready. Changing the task to **Running** only tracks progress and keeps the card in place.
+
 Choose **Timeline** to compare elapsed time. Stripes show measured waits. A task without a known start and finish or a live timer has no duration bar.
 
 Expand **CPU** and **RAM** under a thread for its local commands. Tuki counts terminals opened in this viewer and agent commands it runs after approval, including their child processes. The figures exclude the agent adapter, commands the agent starts independently and remote checks. A dash means the reading is unavailable.
@@ -90,7 +94,7 @@ Expand **Host resources** to see CPU, RAM and GPU use across all applications. T
 
 <GuideShot src="/images/project-timeline.png" width={1760} height={2038} alt="Timeline compares tasks under each thread and shows host CPU, RAM and GPU usage below." />
 
-To link tasks, open a task and choose **Edit blockers**. To edit multiple tasks, use **Thread details → Delegated tasks → Dependencies**.
+To link tasks, open a task and choose **Edit blockers**. The editor skips choices that would create a cycle. Finished and cancelled tasks keep their links without a warning. To edit multiple tasks, use **Thread details → Delegated tasks → Dependencies**.
 
 1. Beside the task that needs to wait, choose **+ Blocker**.
 2. Pick the task it depends on and choose **Add**. Repeat for each prerequisite.

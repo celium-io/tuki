@@ -405,7 +405,7 @@ export const RejectedDependency = meta.story({
     await userEvent.click(
       await dialog.findByRole("button", { name: /Remove blocker Verify links/ }),
     );
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("Couldn’t confirm");
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Stale change");
     await expect(dialog.getByText("Pending")).toBeVisible();
     await expect(dialog.getByRole("button", { name: /Remove blocker Verify links/ })).toBeEnabled();
     await userEvent.click(dialog.getByRole("button", { name: /Add blocker for Publish/ }));
