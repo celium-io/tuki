@@ -39,6 +39,7 @@ interface Replies {
   account: Awaited<ReturnType<Platform["agents"]["account"]>>;
   board: import("@tuki/protocol").BoardView;
   hosts: HostSettings;
+  remoteChoices: import("@tuki/protocol").RemoteChoices;
   runRemote: RemoteReceipt & { commit: string; branch: string };
   remoteResult: RemoteReceipt;
   phones: Awaited<ReturnType<NonNullable<Platform["managePhones"]>>>;
