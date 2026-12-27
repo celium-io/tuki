@@ -223,6 +223,81 @@ test("nightlies compare the entire package against the last published preview", 
   assert.equal(build(app, docs), true, "a broken task graph cannot justify skipping");
 });
 
+test("documentation tooling and contributor guidance keep their checks in mixed PRs", (t) => {
+  t.mock.property(process, "env", { ...process.env, TUKI_MOBILE_PUSH: "1", TUKI_COVERAGE: "1" });
+  using repo = mkdtempDisposableSync(join(tmpdir(), "docs-plan-"));
+  const { git, file, commit, initial } = workspace(repo.path);
+  let base = initial;
+  function change(...paths: string[]) {
+    git("update-ref", "refs/remotes/origin/main", base);
+    for (const path of paths) writeFileSync(file(path), "change after " + base + "\n");
+    const head = commit();
+    const result = plan(base, head, repo.path);
+    base = head;
+    return result;
+  }
+  const scripts = ".agents/skills/tuki-docs/scripts/";
+  const preview = scripts + "check-preview.ts";
+  const capture = scripts + "capture.ts";
+  const staticOnly = {
+    groups: [{ name: "verify-static", targets: "root:format root:lint root:typecheck" }],
+    sites: [],
+    coverage: "none",
+    mutations: [],
+    full: false,
+    reuse: true,
+  };
+  for (const name of ["capture", "capture-workspace", "compose-workspace"])
+    assert.deepEqual(change(scripts + name + ".ts"), staticOnly);
+  const sites = ["docs", "website"];
+  assert.deepEqual(change(preview), { ...staticOnly, sites });
+  for (const path of [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "SECURITY.md",
+    "GOVERNANCE.md",
+    ".github/pull_request_template.md",
+  ])
+    assert.deepEqual(change(path), { ...staticOnly, groups: [], coverage: "server" }, path);
+  const mixed = change(
+    capture,
+    preview,
+    "AGENTS.md",
+    "apps/desktop/tests/story-states.ts",
+    "libs/client/src/app/App.tsx",
+    "apps/docs/public/images/example.png",
+  );
+  assert.deepEqual(localPlan(repo.path), mixed);
+  assert.deepEqual(
+    { ...mixed, groups: mixed.groups.map((group) => group.name) },
+    {
+      ...staticOnly,
+      groups: [...frontend, "verify-node", ...e2e],
+      sites,
+      coverage: "both",
+      mutations: ["stories"],
+    },
+  );
+  for (const path of [scripts + "unknown.ts", "OTHER.md", "tsconfig.base.json"])
+    assert.deepEqual(change(capture, path), plan());
+  const config = file("apps/website/moon.yml");
+  writeFileSync(config, readFileSync(config, "utf8").replace("/" + preview, "/missing.ts"));
+  base = commit();
+  assert.deepEqual(change(preview), plan());
+  const root = file("moon.yml");
+  writeFileSync(
+    root,
+    readFileSync(root, "utf8")
+      .replace(scripts + '*.ts"', 'missing.ts"')
+      .replace("CONTRIBUTING.md", "missing.md"),
+  );
+  base = commit();
+  assert.deepEqual(change(capture), plan());
+  assert.deepEqual(change("CONTRIBUTING.md"), plan());
+});
+
 test("Moon selects the required checks from the actual PR diff", () => {
   using repo = mkdtempDisposableSync(join(tmpdir(), "quality-plan-"));
   const { git, file, commit, initial } = workspace(repo.path);
@@ -912,7 +987,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "libs/client/.oxlintrc.json",
     "apps/server/Cargo.toml",
     "apps/server/build.rs",
-    ".agents/skills/tuki-docs/scripts/check-preview.ts",
+    ".agents/skills/tuki-docs/scripts/new-preview.ts",
     "apps/website/package.json",
     "apps/website/tsconfig.json",
     "apps/website/moon.yml",
