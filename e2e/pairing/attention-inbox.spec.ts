@@ -87,7 +87,7 @@ test("answer one project from a phone and keep the other request live across rel
     await expect(button(desktop, "Allow once")).toBeVisible();
     await button(web, "Allow once").click();
     for (const page of [desktop, web, phone]) {
-      await expect(inbox(page)).toHaveText("No threads need attention.");
+      await expect(inbox(page)).toHaveText("Nothing needs your attention.");
       await expect(button(page, "Allow once")).toHaveCount(0);
     }
   } finally {

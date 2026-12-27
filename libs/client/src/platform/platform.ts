@@ -92,7 +92,10 @@ export interface Platform {
   notifications?: {
     supported(): Promise<boolean>;
     show(id: string, kind: "attention" | "completed"): Promise<void>;
-    onOpen(handler: (id: string) => void): () => void;
+    show(gate: import("../model/attention").WorkflowGate, kind: "workflow"): Promise<void>;
+    onOpen(
+      handler: (target: string | import("../model/attention").WorkflowGate) => void,
+    ): () => void;
   };
   backups?: {
     daily(enabled?: boolean): Promise<DailyBackup>;

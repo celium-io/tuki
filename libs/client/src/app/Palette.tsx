@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { MessageMatch } from "@tuki/protocol";
 import { MessageSearch } from "./MessageSearch";
-import { threadUpdated } from "../model/model";
+import { hasDraft, hasWork, threadUpdated } from "../model/model";
 import { AgentIcon } from "../agents/AgentIcon";
 import { Archive, Search, X, type LucideIcon } from "lucide-react";
 import { Command, defaultFilter, useCommandState } from "cmdk";
@@ -137,7 +137,7 @@ export function Palette({
             </Command.Group>
             <Command.Group heading="Threads">
               {Object.values(threads)
-                .filter((t) => !t.transient)
+                .filter((t) => !t.transient && hasWork(t))
                 .sort((a, b) => threadUpdated(b) - threadUpdated(a))
                 .map((t) => {
                   const project =
@@ -161,6 +161,7 @@ export function Palette({
                       </span>
                       <small dir="auto">
                         <MatchedText text={project} />
+                        {hasDraft(t) && " · Draft"}
                       </small>
                     </Command.Item>
                   );
