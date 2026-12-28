@@ -759,13 +759,15 @@ test("the saved default theme migrates without replacing either custom palette",
   db.prepare("INSERT OR REPLACE INTO preferences VALUES(1, ?)").run(JSON.stringify(legacy));
   await restart();
   const saved = JSON.parse(String(db.prepare("SELECT data FROM preferences").get()?.data));
+  // The viewer can fall back to Tuki even when migration never updated the profile.
+  assert.equal(saved.theme, "tuki", "Upgrade the saved default theme on restart");
+  assert.deepEqual(saved.customThemes, { "tuki-custom": neighbor, "tuki-custom-2": custom });
   const web = await connect(undefined, true);
   // Older profiles can omit defaults on disk. Both viewers must see the effective policy.
-  assert.equal(primary.views[0].preferences.agentMessages, "onRequest");
-  assert.equal(web.views[0].preferences.agentMessages, "onRequest");
-  for (const prefs of [primary.views[0].preferences, web.views[0].preferences, saved]) {
-    assert.equal(prefs.theme, "tuki", "Upgrade the saved default theme on restart");
-    assert.deepEqual(prefs.customThemes, { "tuki-custom": neighbor, "tuki-custom-2": custom });
+  for (const prefs of [primary.views[0].preferences, web.views[0].preferences]) {
+    assert.equal(prefs.agentMessages, "onRequest");
+    assert.equal(prefs.theme, saved.theme);
+    assert.deepEqual(prefs.customThemes, saved.customThemes);
   }
   db.prepare("UPDATE preferences SET data=?").run(
     JSON.stringify({ ...saved, theme: "tuki-custom" }),

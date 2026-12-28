@@ -10,6 +10,7 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 ## Agent changes and session setup
 
 - A partial palette once hid its own Undo button. Check inherited colors as well as overrides. In the [theme journey](../../../e2e/conversations/themes.spec.ts), verify the notice in both viewers, reject an unreadable replacement and undo the earlier change.
+- A viewer fallback can hide a missing theme migration. In the [migration test](../../../apps/server/tests/integration/agents/agent-tools.test.ts), check the stored theme before comparing both viewers with the saved palettes. The `agent-tools` mutation skips migration and must fail on the stored theme.
 - Session setup once saved a server list that failed only at connection. Exercise the example through [both ACP versions](../../../apps/server/tests/integration/agents/session-options.test.ts). Check the serialized lists, reject repeated fields before a JSON map can discard them and keep input values out of errors.
 - Replaying messages once displayed the import time on every row. In the [session journey](../../../e2e/conversations/sessions.spec.ts), hold the import open to check cancellation, then inspect the message times after reopening. A session update time is not a message time.
 - A fixed label size once clipped text on the board and drew it across arrows in the picture. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), attach the picture before editing. Check wrapped text and both connector ends after saving.
