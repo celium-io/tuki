@@ -185,7 +185,10 @@ test.describe("reading on a paired phone", () => {
     const { desktop, close } = await openPhone(workspace, phone);
     try {
       await seed(desktop, workspace.dir, [
-        { type: "agent", text: "**rain**bow on the [east](src/units.js) bank\n\n- rain\n- bow" },
+        {
+          type: "agent",
+          text: "**rain**bow on the [east](src/units.js) bank\n\n- rain\n- bow\n\n<details><summary>rain</summary>bow</details>",
+        },
       ]);
       await button(phone, "Threads").tap();
       await phone.getByRole("button", { name: /Wetland survey/ }).tap();
@@ -205,6 +208,7 @@ test.describe("reading on a paired phone", () => {
           )
           .toBe(phrase);
         await expect(prose.locator("strong")).toHaveText("rain");
+        await expect(prose.locator("details")).toHaveJSProperty("open", false);
         await expect(prose).toContainText("(src/units.js)");
       }
     } finally {
@@ -212,6 +216,29 @@ test.describe("reading on a paired phone", () => {
       await close();
     }
   });
+});
+
+test("Find visits a formatted name and both hidden link destinations", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const text = "**map**.ts [reference](map.ts) [source](lib/map.ts)";
+  await seed(page, workspace.dir, [{ type: "agent", text }]);
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("searchbox");
+  await find.fill("map.ts");
+  const highlight = () =>
+    page.evaluate(() => {
+      const range = [...(CSS.highlights.get("thread-match") ?? [])][0];
+      return [range?.toString(), range?.startOffset];
+    });
+  await expect(page.locator(".thread-find output")).toHaveText("1 of 3");
+  await expect.poll(highlight).toEqual(["map.ts", 0]);
+  for (const start of [text.indexOf("map.ts"), text.lastIndexOf("map.ts")]) {
+    await find.press("Enter");
+    await expect.poll(highlight).toEqual(["map.ts", start]);
+  }
+  await find.press("Enter");
+  await expect(page.locator(".prose strong")).toHaveText("map");
+  await expect.poll(highlight).toEqual(["map.ts", 0]);
 });
 
 test("a section link opens all enclosing notes", async ({ workspace }) => {

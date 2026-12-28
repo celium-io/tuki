@@ -21,10 +21,12 @@ function offsets(text: string, lower: string, start: number, needle: string, loc
 
 // A virtual row can be taller than the viewport. Locate rendered text
 // after Markdown mounts, including matches split across syntax spans.
-export type SearchHit = { text: string; occurrence: number; total: number };
+export type SearchHit = { text: string; occurrence: number; total: number; source?: boolean };
 function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const nodes: Text[] = [];
+  const nodes: { node: Text; start: number }[] = [];
+  const hasNotes = !!root.querySelector("details");
+  let section: Element | null = null;
   const gaps = new Set<number>();
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -32,17 +34,21 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
       gaps.add(nodes.length);
       continue;
     }
-    nodes.push(node as Text);
+    if (hasNotes) {
+      const next = node.parentElement?.closest("summary,details") ?? null;
+      if (next !== section) text += "\n";
+      section = next;
+    }
+    nodes.push({ node: node as Text, start: text.length });
     text += node.textContent;
   }
   const lower = text.toLocaleLowerCase();
   const limit = lower.length === text.length ? 500 : 0;
-  let offset = 0;
   let index = 0;
   function point(position: number) {
-    while (index + 1 < nodes.length && offset + nodes[index]!.length <= position)
-      offset += nodes[index++]!.length;
-    return [nodes[index]!, position - offset] as const;
+    while (index + 1 < nodes.length && nodes[index + 1]!.start <= position) index++;
+    const { node, start } = nodes[index]!;
+    return [node, position - start] as const;
   }
   const active: Range[] = [];
   const others: Range[] = [];
@@ -65,11 +71,11 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
     // copyable but highlight only the words that form the matching phrase.
     for (let i = first + 1; i <= index; i++) {
       if (!gaps.has(i)) continue;
-      const previous = nodes[i - 1]!;
+      const previous = nodes[i - 1]!.node;
       range.setEnd(previous, previous.length);
       ranges.push(range);
       range = new Range();
-      range.setStart(nodes[i]!, 0);
+      range.setStart(nodes[i]!.node, 0);
     }
     range.setEnd(end, last + 1);
     ranges.push(range);

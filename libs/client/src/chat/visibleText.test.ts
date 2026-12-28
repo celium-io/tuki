@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { visibleText } from "./visibleText.ts";
+import { indexReply } from "./visibleText.ts";
+import { threadMatches } from "./threadMatches.ts";
+
+const visibleText = (source: string) => indexReply(source).text;
+
+test("count each rendered phrase and only the additional source occurrences", () => {
+  for (const prefix of ["", "İ "]) {
+    const text = prefix + "**map**.ts [reference](map.ts) [map.ts](lib/map.ts)";
+    assert.deepEqual(threadMatches(text, "map.ts", indexReply(text)), { total: 4, hidden: [0, 2] });
+    assert.deepEqual(threadMatches(text, "reference", indexReply(text)), { total: 1 });
+  }
+});
 
 test("join inline formatting but keep list items, quotes and table cells separate", () => {
   assert.equal(visibleText("**rain**bow\n\n- rain\n- bow"), "rainbow\nrain\nbow");
+  const note = "**rain**bow\n\n<details><summary>rain</summary>bow</details>";
+  assert.deepEqual(threadMatches(note, "rainbow", indexReply(note)), { total: 1 });
   assert.equal(visibleText("> rain\n>\n> bow"), "rain\nbow");
   assert.equal(visibleText("| A | B |\n|---|---|\n| rain | bow |"), "a\nb\nrain\nbow");
 });

@@ -438,7 +438,8 @@ test("named resources keep their encoded filename and the agent reports a patch"
   const row = w.entries().find((e) => e.type === "tool");
   assert.ok(row?.type === "tool");
   assert.equal(row.kind, "edit");
-  assert.match(row.detail, /@@ .*@@\n River\n-Pond\n\+Lake/);
+  assert.match(row.detail, /^--- .*map\.txt\n\+\+\+ .*map\.txt\n@@ .*@@\n River\n-Pond\n\+Lake/);
+  assert.ok(row.detail.length < 1024, "Keep a small patch readable despite a whole-file input");
   assert.equal(w.thread()?.title, "Review map.txt");
 });
 

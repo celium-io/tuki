@@ -309,11 +309,28 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
-    if(text==="Compare survey"){
-      update({sessionUpdate:"session_info_update",title:"Review `map.txt`"})
-      update({sessionUpdate:"tool_call",toolCallId:"survey",kind:"edit",status:"completed",title:"Edit survey",content:[{type:"diff",path:join(process.cwd(),"map.txt"),oldText:"River\nPond\n",newText:"River\nLake\n"}]})
-      reply({stopReason:"end_turn"})
-      continue
+    if (text === "Compare survey") {
+      update({ sessionUpdate: "session_info_update", title: "Review `map.txt`" });
+      const unchanged = "Unchanged survey line\n".repeat(1800);
+      const newText = "River\nLake\n" + unchanged;
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "survey",
+        kind: "edit",
+        status: "completed",
+        title: "Edit survey",
+        rawInput: { content: newText },
+        content: [
+          {
+            type: "diff",
+            path: join(process.cwd(), "map.txt"),
+            oldText: "River\nPond\n" + unchanged,
+            newText,
+          },
+        ],
+      });
+      reply({ stopReason: "end_turn" });
+      continue;
     }
     if (text === "profile tool") {
       if (version === 2) reply({ messageId: "user-1" });

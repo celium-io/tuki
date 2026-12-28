@@ -310,7 +310,7 @@ export default function Answer({
 }) {
   const host = useHost();
   const prefix = useId() + "-";
-  const [source, setSource] = useState<{ text: string; query: string; total: number }>();
+  const [source, setSource] = useState<SearchHit>();
   const components = useMemo(() => {
     const base = renderers(host, prefix, onFile);
     if (onSuggestions && !streaming) {
@@ -422,21 +422,14 @@ export default function Answer({
     [components, streaming, text, prefix],
   );
   // A URL or fence language can match in Markdown but disappear when rendered.
-  if (match && source?.text === text && source.query === match.text && source.total === match.total)
+  if (match && (match.source || source === match))
     return (
       <div className="prose plain-text" ref={revealMatch(match)}>
         {text}
       </div>
     );
   return (
-    <div
-      className="prose"
-      ref={
-        match
-          ? revealMatch(match, () => setSource({ text, query: match.text, total: match.total }))
-          : undefined
-      }
-    >
+    <div className="prose" ref={match ? revealMatch(match, () => setSource(match)) : undefined}>
       {content}
     </div>
   );

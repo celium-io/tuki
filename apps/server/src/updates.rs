@@ -807,11 +807,11 @@ fn detail(call: &acp::ToolCall) -> String {
     tool_detail(call, false)
 }
 
+const MAX_DETAIL_BYTES: usize = 32 * 1024;
+
 fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
+    let mut patches = Vec::new();
     let mut parts = Vec::new();
-    if let Some(input) = &call.raw_input {
-        parts.push(input.to_string());
-    }
     for item in &call.content {
         match item {
             acp::ToolCallContent::Content(block) => {
@@ -823,7 +823,7 @@ fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
                 let path = diff.path.to_string_lossy();
                 let before = diff.old_text.as_deref().unwrap_or_default();
                 if before.len() + diff.new_text.len() > 2 * 1024 * 1024 {
-                    parts.push(format!("{path}\nChange too large to preview."));
+                    patches.push(format!("{path}\nChange too large to preview."));
                     continue;
                 }
                 let patch = similar::TextDiff::configure()
@@ -832,7 +832,7 @@ fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
                     .unified_diff()
                     .header(&path, &path)
                     .to_string();
-                parts.push(if patch.is_empty() {
+                patches.push(if patch.is_empty() {
                     format!("{path}\nNo changes.")
                 } else {
                     patch
@@ -849,6 +849,17 @@ fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
             _ => {}
         }
     }
+    // Display the changes before supplementary output. A whole-file input
+    // can exhaust the display budget even when only one line changed.
+    // Permission requests never populate patches and keep the full input.
+    if let Some(input) = &call.raw_input {
+        let input = input.to_string();
+        if !patches.is_empty() && input.len() > MAX_DETAIL_BYTES {
+            patches.push("[Large tool input omitted]".into());
+        } else {
+            patches.push(input);
+        }
+    }
     if call.content.is_empty()
         && let Some(output) = &call.raw_output
     {
@@ -863,11 +874,11 @@ fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
             )
         }));
     }
-    parts.join("\n")
+    patches.extend(parts);
+    patches.join("\n")
 }
 
 fn bounded_detail(mut text: String) -> (String, bool) {
-    const MAX_DETAIL_BYTES: usize = 32 * 1024;
     let truncated = text.len() > MAX_DETAIL_BYTES;
     if truncated {
         text.truncate(text.floor_char_boundary(MAX_DETAIL_BYTES));
@@ -994,6 +1005,22 @@ pub(super) fn config_options(options: Vec<acp::SessionConfigOption>) -> Vec<Conf
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn a_small_patch_does_not_hide_oversized_permission_input() {
+        let call: acp::ToolCall = serde_json::from_value(json!({
+            "toolCallId": "survey", "title": "Edit survey", "kind": "edit",
+            "rawInput": {"content": "x".repeat(MAX_DETAIL_BYTES)},
+            "content": [{"type":"diff", "path":"survey.txt", "oldText":"old\n", "newText":"new\n"}]
+        }))
+        .unwrap();
+        let (preview, truncated) = bounded_detail(tool_detail(&call, true));
+        assert!(!truncated && preview.contains("-old\n+new"));
+        let approval = detail(&call);
+        assert!(approval.starts_with("{\"content\":"));
+        assert!(approval.contains("Before\nold\n\nAfter\nnew"));
+        assert!(bounded_detail(approval).1);
+    }
+
     #[test]
     fn default_alias_displays_the_reported_model_without_changing_its_id() {
         let raw = serde_json::from_value(json!([{

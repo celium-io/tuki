@@ -1,5 +1,5 @@
-import { visibleText } from "./visibleText";
+import { indexReply } from "./visibleText";
 
 self.onmessage = ({ data }: { data: string[] }) => {
-  self.postMessage(data.map(visibleText));
+  self.postMessage(data.map(indexReply));
 };

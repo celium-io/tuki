@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { delegationNotice, type Entry } from "./history";
+import { threadMatches, type ReplyIndex } from "./threadMatches";
 import "./find-in-thread.css";
 
-const rendered = new WeakMap<Entry, string>();
+const rendered = new WeakMap<Entry, ReplyIndex>();
 
 // Parse each reply as one Markdown document off the UI thread. Finish the
 // current batch even if streaming replaces the last entry in the meantime.
@@ -36,7 +37,7 @@ function useRenderedText(entries: readonly Entry[], open: boolean) {
       const index = (worker.current ??= new Worker(new URL("./search.worker.ts", import.meta.url), {
         type: "module",
       }));
-      index.onmessage = ({ data }: { data: string[] }) => {
+      index.onmessage = ({ data }: { data: ReplyIndex[] }) => {
         index.onmessage = null;
         data.forEach((text, i) => rendered.set(missing[i]!, text));
         refresh((n) => n + 1);
@@ -50,30 +51,22 @@ function useRenderedText(entries: readonly Entry[], open: boolean) {
   return { revision, pending };
 }
 
-function occurrences(text: string, needle: string) {
-  let count = 0;
-  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))
-    count++;
-  return count;
-}
-
 export function useThreadSearch(entries: readonly Entry[], onClose?: () => void) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const needle = onClose ? query.trim().toLocaleLowerCase() : "";
   const { revision, pending } = useRenderedText(entries, !!onClose);
   const { matches, count } = useMemo(() => {
-    const matches: { entry: number; first: number; end: number }[] = [];
+    const matches: { entry: number; first: number; end: number; hidden?: number[] }[] = [];
     let count = 0;
     if (needle)
       entries.forEach((entry, index) => {
         if (entry.type !== "user" && entry.type !== "agent") return;
         if (delegationNotice(entry)) return;
         const first = count;
-        const source = occurrences(entry.text.toLocaleLowerCase(), needle);
-        const visible = rendered.get(entry);
-        count += visible ? Math.max(source, occurrences(visible, needle)) : source;
-        if (count > first) matches.push({ entry: index, first, end: count });
+        const { total, hidden } = threadMatches(entry.text, needle, rendered.get(entry));
+        count += total;
+        if (total) matches.push({ entry: index, first, end: count, hidden });
       });
     return { matches, count };
   }, [entries, needle, revision]);
@@ -143,12 +136,13 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
     </search>
   );
   const row = useMemo(() => matches.find((item) => item.end > index), [matches, index]);
-  const occurrence = row && index - row.first;
-  const total = row && row.end - row.first;
-  const hit = useMemo(
-    () => (occurrence === undefined || !total ? undefined : { text: needle, occurrence, total }),
-    [needle, occurrence, total],
-  );
+  const hit = useMemo(() => {
+    if (!row) return;
+    const occurrence = index - row.first;
+    const total = row.end - row.first - (row.hidden?.length ?? 0);
+    const raw = occurrence >= total ? row.hidden?.[occurrence - total] : undefined;
+    return { text: needle, occurrence: raw ?? occurrence, total, source: raw !== undefined };
+  }, [row, index, needle]);
   return {
     controls,
     match: row?.entry,
