@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequest, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -146,7 +146,7 @@ impl Tools {
         token
     }
 
-    fn find(&self, headers: &HeaderMap) -> Option<Scope> {
+    fn find<'a>(&self, headers: &'a HeaderMap) -> Option<(Scope, &'a str)> {
         let token = headers
             .get(header::AUTHORIZATION)?
             .to_str()
@@ -156,7 +156,7 @@ impl Tools {
             .lock()
             .expect("lock poisoned")
             .get(token)
-            .cloned()
+            .map(|grant| (grant.clone(), token))
     }
 }
 
@@ -164,12 +164,38 @@ impl Tools {
 pub async fn endpoint(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(message): Json<Value>,
+    request: Request,
 ) -> Response {
     if headers.contains_key(header::ORIGIN) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Some(grant) = state.tools.find(&headers) else {
+    let builder = match state.tools.find(&headers) {
+        Some((Scope::App(app), _)) => app.is_builder(),
+        Some((Scope::Workspace(_), _)) => false,
+        None => return StatusCode::UNAUTHORIZED.into_response(),
+    };
+    // Keep the original JSON for builder calls. A Value loses duplicate keys
+    // before the definition validator can reject them.
+    let mut raw = None;
+    let decoded = if builder {
+        match Json::<Box<serde_json::value::RawValue>>::from_request(request, &()).await {
+            Ok(Json(body)) => {
+                let decoded = Json::<Value>::from_bytes(body.get().as_bytes());
+                raw = Some(body);
+                decoded
+            }
+            Err(error) => return error.into_response(),
+        }
+    } else {
+        Json::<Value>::from_request(request, &()).await
+    };
+    let message = match decoded {
+        Ok(Json(message)) => message,
+        Err(error) => return error.into_response(),
+    };
+    // The session can end while the body is arriving. Only dispatch with
+    // a grant that still exists after the last await.
+    let Some((grant, token)) = state.tools.find(&headers) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let Some(id) = message.get("id").cloned() else {
@@ -220,7 +246,7 @@ pub async fn endpoint(
                 Scope::Workspace(workspace) => {
                     call(&state.browser, workspace, name, arguments).await
                 }
-                Scope::App(app) => app.call(name, arguments).await,
+                Scope::App(app) => app.call_wire(name, arguments, raw.as_deref(), token).await,
             };
             Ok(match reply {
                 Ok(content) => json!({ "content": content }),

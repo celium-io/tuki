@@ -1,7 +1,7 @@
 //! A provider can submit one proposal. Only a successful end of turn can
 //! release it, and only the trusted caller can consume a pending review.
 use super::{DENIED, Grant, Operation, Role, Store};
-use crate::storage::app_writes::{Batch, Policy, Proposal, Settings, Submission};
+use crate::storage::app_writes::{Batch, Plan, Policy, Proposal, Settings, Submission};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -24,7 +24,7 @@ pub enum Outcome {
 /// No clone, serialized ticket, editable payload or approval tool. Drop to decline.
 pub struct Review {
     store: Store,
-    batch: Batch,
+    plan: Plan,
     preview: Value,
     deadline: Instant,
     shutdown: watch::Receiver<bool>,
@@ -38,7 +38,7 @@ impl Review {
     pub async fn approve(self) -> Result<Value, &'static str> {
         let result = submit(
             &self.store,
-            self.batch,
+            self.plan,
             Some(self.preview),
             self.deadline,
             self.shutdown,
@@ -50,14 +50,14 @@ impl Review {
 
 async fn submit(
     store: &Store,
-    batch: Batch,
+    plan: Plan,
     reviewed: Option<Value>,
     deadline: Instant,
     shutdown: watch::Receiver<bool>,
 ) -> Result<Value, &'static str> {
     let live = Arc::new(());
     let submission = Submission {
-        batch,
+        plan,
         reviewed,
         shutdown,
         live: Arc::downgrade(&live),
@@ -79,12 +79,10 @@ struct Request {
 
 impl Grant {
     pub(super) async fn load_settings(&self) -> Result<(), &'static str> {
-        if matches!(self.role, Role::Assistant { .. }) {
+        if let Role::Assistant { id, .. } = &self.role {
             let value = self
                 .store
-                .run(Operation::AppSettings {
-                    app: self.id.clone(),
-                })
+                .run(Operation::AppSettings { app: id.clone() })
                 .await
                 .map_err(|_| DENIED)?;
             let settings: Settings = serde_json::from_value(value).map_err(|_| DENIED)?;
@@ -107,12 +105,25 @@ impl Grant {
         if !(1..=50).contains(&count) {
             return Err(DENIED);
         }
+        let Role::Assistant { id, published } = &self.role else {
+            return Err(DENIED);
+        };
+        self.queue(Plan::Records(Batch {
+            app: id.clone(),
+            published: *published,
+            settings: *self.settings.get().ok_or(DENIED)?,
+            changes: request.changes,
+        }))?;
+        Ok(json!({"staged":count}))
+    }
+
+    pub(super) fn queue(&self, plan: Plan) -> Result<(), &'static str> {
         let mut pending = self.pending.lock().expect("proposal");
         if !self.allowed() || pending.is_some() {
             return Err(DENIED);
         }
-        *pending = Some(request.changes);
-        Ok(json!({"staged":count}))
+        *pending = Some(plan);
+        Ok(())
     }
 
     pub(super) async fn finish(
@@ -120,26 +131,17 @@ impl Grant {
         shutdown: watch::Receiver<bool>,
         deadline: Instant,
     ) -> Result<Outcome, &'static str> {
-        let Some(changes) = self.pending.lock().expect("proposal").take() else {
+        let Some(plan) = self.pending.lock().expect("proposal").take() else {
             return Ok(Outcome::Unchanged);
-        };
-        let Role::Assistant { published } = self.role else {
-            return Err(DENIED);
         };
         if self.refused.load(std::sync::atomic::Ordering::Acquire) {
             return Err(DENIED);
         }
-        let batch = Batch {
-            app: self.id.clone(),
-            published,
-            settings: *self.settings.get().ok_or(DENIED)?,
-            changes,
-        };
-        let result = submit(&self.store, batch.clone(), None, deadline, shutdown.clone()).await?;
+        let result = submit(&self.store, plan.clone(), None, deadline, shutdown.clone()).await?;
         if let Some(preview) = result.get("review") {
             return Ok(Outcome::Review(Review {
                 store: self.store.clone(),
-                batch,
+                plan,
                 preview: preview.clone(),
                 deadline: Instant::now() + Duration::from_secs(300),
                 shutdown,

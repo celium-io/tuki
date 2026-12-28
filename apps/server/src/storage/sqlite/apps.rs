@@ -6,6 +6,8 @@ use crate::storage::AppChange;
 use rusqlite::TransactionBehavior;
 use uuid::Uuid;
 
+pub(super) const MAX_CHECKPOINTS: i64 = 20;
+
 pub(super) mod records;
 pub(super) mod writes;
 
@@ -23,6 +25,11 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             draft TEXT,
             CHECK(published IS NOT NULL OR draft IS NOT NULL),
             FOREIGN KEY(id,published) REFERENCES app_versions(app,version));
+         CREATE TABLE IF NOT EXISTS app_checkpoints(
+            app TEXT NOT NULL REFERENCES apps(id),
+            revision INTEGER NOT NULL CHECK(revision > 0),
+            definition TEXT NOT NULL,
+            PRIMARY KEY(app,revision)) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS app_write_settings(
             app TEXT PRIMARY KEY NOT NULL REFERENCES apps(id),
             revision INTEGER NOT NULL CHECK(revision > 0),
@@ -57,6 +64,15 @@ pub(super) fn list(db: &Connection, after: Option<String>) -> Result<Value> {
         'published',published,'hasDraft',json(iif(draft IS NULL,'false','true')))
         FROM apps WHERE id > ? ORDER BY id LIMIT 50",
         [after.unwrap_or_default()],
+    )
+}
+
+pub(super) fn draft_history(db: &Connection, id: &str) -> Result<Value> {
+    many(
+        db,
+        "SELECT json_object('revision',revision,'name',json_extract(definition,'$.name'))
+        FROM app_checkpoints WHERE app=? ORDER BY revision DESC LIMIT ?",
+        params![id, MAX_CHECKPOINTS],
     )
 }
 
@@ -152,7 +168,19 @@ pub(super) fn change(
     // Take the writer slot before comparing the revision. No other writer
     // can replace the draft between validation and publication.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let mut app = App::load(&tx, id)?;
+    let app = App::load(&tx, id)?;
+    let result = apply(&tx, id, expected, change, app)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+fn apply(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    expected: i64,
+    change: AppChange,
+    mut app: App,
+) -> Result<Value> {
     if app.revision != expected {
         return Err("App changed. Reload before editing.".into());
     }
@@ -160,7 +188,30 @@ pub(super) fn change(
         .revision
         .checked_add(1)
         .ok_or("App revision limit reached")?;
+    // A revision that reaches publication already has a permanent version.
+    // Save displaced drafts and prune only inside the same transaction.
+    if let Some(draft) = &app.draft
+        && !matches!(change, AppChange::Publish)
+        && tx.execute(
+            "INSERT INTO app_checkpoints(app,revision,definition) VALUES(?,?,?)",
+            params![id, expected, serde_json::to_string(draft)?],
+        )? != 1
+    {
+        return Err("Cannot save draft checkpoint".into());
+    }
     let publish = match change {
+        AppChange::RecoverDraft { revision: earlier } => {
+            if earlier >= expected {
+                return Err("Expected an earlier draft".into());
+            }
+            let data: String = tx.query_row(
+                "SELECT definition FROM app_checkpoints WHERE app=? AND revision=?",
+                params![id, earlier],
+                |r| r.get(0),
+            )?;
+            app.draft = Some(validate(app.current.as_ref(), data.as_bytes())?);
+            None
+        }
         AppChange::SaveDraft(bytes) => {
             app.draft = Some(validate(app.current.as_ref(), &bytes)?);
             None
@@ -181,9 +232,12 @@ pub(super) fn change(
                 return Err("Expected an earlier version".into());
             }
             let current = app.current.as_ref().ok_or("No published definition")?;
-            Some(current.restore(&version(&tx, id, earlier)?)?)
+            Some(current.restore(&version(tx, id, earlier)?)?)
         }
     };
+    tx.execute("DELETE FROM app_checkpoints WHERE app=?1 AND revision IN
+        (SELECT revision FROM app_checkpoints WHERE app=?1 ORDER BY revision DESC LIMIT -1 OFFSET ?2)",
+        params![id,MAX_CHECKPOINTS])?;
     if let Some(definition) = publish {
         let number = app
             .published
@@ -214,6 +268,5 @@ pub(super) fn change(
     {
         return Err("App update failed".into());
     }
-    tx.commit()?;
     Ok(json!({"id":id,"revision":revision,"published":app.published}))
 }

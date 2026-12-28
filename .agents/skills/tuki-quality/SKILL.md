@@ -139,6 +139,10 @@ For remote completion notices, keep the scripted parent busy in one turn from la
 
 A view that supports deletion can read records from the bin for recovery. Test assistant access by saving a live ID, deleting the row, then reading that exact ID through the same view. Checking the list alone misses direct lookups. The `app-storage` mutation removes the active-record check in [app queries](../../../apps/server/src/mcp/apps/query.rs).
 
+Send duplicate definition keys as raw JSON in the [scripted app request](../../../apps/server/src/mcp/apps/tests.rs). Decoding the proposal into a JSON value before validation silently kept the last key. Check that both preview and proposal reject it, then stage a valid draft in the same request. Looking up access before awaiting the body once let a delayed upload outlive the session. Revoke access as the body arrives and check for HTTP 401 and no workspace event.
+
+For [builder proposals](../../../apps/server/src/mcp/apps/tests/builder.rs), reveal a hidden field and check both the draft and its checkpoints before answering. The `app-storage` mutation skips the review in the writer. Check recovery of the oldest retained draft at the history limit, since pruning before reading it can lose the requested revision.
+
 For [app writes](../../../apps/server/src/mcp/apps/tests/writes.rs), pair an automatic create with an edit requiring approval. Read the stored rows before answering. Checking only the preview would miss a partial commit. The `app-storage` mutation bypasses mandatory review. Also change settings away and back before approving, then check that the old request fails. A queued write once outlived shutdown because only the waiting caller checked the signal. Hold the storage worker, signal shutdown before or after the transaction without polling the caller, then check both the rows and the reported outcome.
 
 ## 5. Change what CI selects

@@ -327,3 +327,68 @@ fn app_settings_survive_restart_and_reject_stale_changes() -> Result<()> {
     assert!(db.execute(read("missing")).is_err());
     Ok(())
 }
+
+#[test]
+fn recover_drafts_by_revision_after_restart_without_touching_publication() -> Result<()> {
+    let profile = Profile::new();
+    let mut db = profile.open()?;
+    let created = db.execute(create_app(&sample("First")))?;
+    let id = field(&created, "id")?;
+    let history = || DraftHistory { id: id.into() };
+    for revision in 1..=21 {
+        db.execute(edit(
+            id,
+            revision,
+            save(&sample(&format!("Edit {revision}"))),
+        ))?;
+    }
+    let before = db.execute(history())?;
+    assert_eq!(before.as_array().unwrap().len(), 20);
+    assert_eq!(before[0]["revision"], 21);
+    assert_eq!(before[19]["name"], "Edit 1");
+    drop(db);
+    let mut db = profile.open()?;
+    let recover = |revision| RecoverDraft { revision };
+    assert!(db.execute(edit(id, 22, recover(1))).is_err());
+    assert!(db.execute(edit(id, 21, recover(2))).is_err());
+    assert_eq!(db.execute(history())?, before);
+    db.execute(edit(id, 22, recover(2)))?;
+    assert_eq!(db.execute(read_app(id))?["draft"], sample("Edit 1"));
+    assert_eq!(db.execute(history())?[0]["revision"], 22);
+    db.execute(edit(id, 23, Publish))?;
+    db.execute(edit(id, 24, recover(22)))?;
+    let app = db.execute(read_app(id))?;
+    assert_eq!(app["current"], sample("Edit 1"));
+    assert_eq!(app["draft"], sample("Edit 21"));
+    assert_eq!(app["published"], 1);
+    db.execute(edit(id, 25, DiscardDraft))?;
+    assert_eq!(db.execute(history())?[0]["revision"], 25);
+    let other = db.execute(create_app(&sample("Other")))?;
+    let other = field(&other, "id")?;
+    db.execute(edit(other, 1, Publish))?;
+    assert!(db.execute(edit(other, 2, recover(1))).is_err());
+    Ok(())
+}
+
+#[test]
+fn checkpoint_and_draft_are_atomic_and_recovery_obeys_published_schema() -> Result<()> {
+    let mut db = Sqlite::open(Path::new(":memory:"))?;
+    let created = db.execute(create_app(&sample("Original")))?;
+    let id = field(&created, "id")?;
+    let history = || DraftHistory { id: id.into() };
+    let mut replacement = sample("Changed");
+    replacement["collections"][0]["fields"][0]["kind"]["type"] = json!("integer");
+    db.0.execute_batch("CREATE TRIGGER interrupt_edit BEFORE UPDATE ON apps BEGIN SELECT RAISE(ABORT,'interrupted'); END;")?;
+    assert!(db.execute(edit(id, 1, save(&replacement))).is_err());
+    assert_eq!(db.execute(history())?, json!([]));
+    db.0.execute_batch("DROP TRIGGER interrupt_edit;")?;
+    db.execute(edit(id, 1, save(&replacement)))?;
+    db.execute(edit(id, 2, Publish))?;
+    assert!(
+        db.execute(edit(id, 3, RecoverDraft { revision: 1 }))
+            .is_err()
+    );
+    assert_eq!(db.execute(read_app(id))?["current"], replacement);
+    assert_eq!(db.execute(history())?.as_array().unwrap().len(), 1);
+    Ok(())
+}

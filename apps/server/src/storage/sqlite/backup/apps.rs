@@ -9,26 +9,29 @@ use std::collections::HashSet;
 pub(crate) struct Source {
     pub count: i64,
     records: bool,
+    checkpoints: bool,
 }
 
 impl Source {
     pub(crate) fn inspect(db: &Sqlite) -> Result<Option<Self>> {
         // A read-only backup can open a profile from before either schema addition.
-        let (apps, records): (u32, u32) = db.0.query_row(
+        let (apps, records, checkpoints): (u32, u32, bool) = db.0.query_row(
             "SELECT count(*) FILTER (WHERE name IN ('apps','app_versions')),
-                    count(*) FILTER (WHERE name IN ('app_records','app_record_links'))
+                    count(*) FILTER (WHERE name IN ('app_records','app_record_links')),
+                    count(*) FILTER (WHERE name='app_checkpoints')
              FROM sqlite_schema WHERE type='table'",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         match (apps, records) {
-            (0, 0) => return Ok(None),
+            (0, 0) if !checkpoints => return Ok(None),
             (2, 0) | (2, 2) => (),
             _ => return Err("Incomplete app storage".into()),
         }
         let records = records == 2;
-        for table in ["app_versions", "app_records"] {
-            if table == "app_records" && !records {
+        for table in ["app_versions", "app_records", "app_checkpoints"] {
+            if (table == "app_records" && !records) || (table == "app_checkpoints" && !checkpoints)
+            {
                 continue;
             }
             let orphan: bool = db.0.query_row(
@@ -44,7 +47,11 @@ impl Source {
         }
         let count =
             db.0.query_row("SELECT count(*) FROM apps", [], |r| r.get(0))?;
-        Ok((count != 0).then_some(Self { count, records }))
+        Ok((count != 0).then_some(Self {
+            count,
+            records,
+            checkpoints,
+        }))
     }
 
     pub(crate) fn stream(
@@ -68,6 +75,15 @@ impl Source {
             } else {
                 0
             };
+            let checkpoints = if self.checkpoints {
+                db.0.query_row(
+                    "SELECT count(*) FROM app_checkpoints WHERE app=?",
+                    [&id],
+                    |r| r.get::<_, i64>(0),
+                )?
+            } else {
+                0
+            };
             write(AppEntry::App {
                 id: id.clone(),
                 name: row.get(1)?,
@@ -76,6 +92,7 @@ impl Source {
                 published: row.get(4)?,
                 draft: draft.map(|s| serde_json::from_str(&s)).transpose()?,
                 records,
+                checkpoints: (checkpoints > 0).then_some(checkpoints),
             })?;
             let mut history = versions.query([&id])?;
             while let Some(version) = history.next()? {
@@ -85,6 +102,19 @@ impl Source {
                     created: version.get(1)?,
                     definition: serde_json::from_str(&version.get::<_, String>(2)?)?,
                 })?;
+            }
+            if checkpoints > 0 {
+                let mut statement = db.0.prepare(
+                    "SELECT revision,definition FROM app_checkpoints WHERE app=? ORDER BY revision",
+                )?;
+                let mut drafts = statement.query([&id])?;
+                while let Some(saved) = drafts.next()? {
+                    write(AppEntry::Checkpoint {
+                        app: id.clone(),
+                        revision: saved.get(0)?,
+                        definition: serde_json::from_str(&saved.get::<_, String>(1)?)?,
+                    })?;
+                }
             }
             if records > 0 {
                 let mut statement = db.0.prepare(
@@ -162,17 +192,21 @@ impl Target<'_> {
                 published,
                 draft,
                 records,
+                checkpoints,
             } = next()?
             else {
                 return Err("Expected app".into());
             };
             if !valid_id(&id)
                 || records < 0
+                || checkpoints.is_some_and(|n| !(1..=schema::MAX_CHECKPOINTS).contains(&n))
                 || created < 0
                 || !valid_revision(revision)
-                // Creating the app and saving a new draft after publication
-                // each consume a revision independently of the version count.
-                || published.is_some_and(|n| n < 1 || n >= revision - i64::from(draft.is_some()))
+                // Creation, publication, each displaced draft and a draft
+                // saved after publication all consume separate revisions.
+                || published.is_some_and(|n| {
+                    n < 1 || n >= revision - i64::from(draft.is_some()) - checkpoints.unwrap_or(0)
+                })
                 || (published.is_none() && (draft.is_none() || records != 0))
             {
                 return Err("Invalid app metadata".into());
@@ -215,6 +249,29 @@ impl Target<'_> {
                 .transpose()?;
             if current.as_ref().or(pending.as_ref()).map(Definition::name) != Some(&name) {
                 return Err("App name does not match definition".into());
+            }
+            // Prior drafts can predate the published schema. Recheck compatibility
+            // against the current publication only when recovering one.
+            let mut previous = 0;
+            for _ in 0..checkpoints.unwrap_or(0) {
+                let AppEntry::Checkpoint {
+                    app,
+                    revision: saved,
+                    definition,
+                } = next()?
+                else {
+                    return Err("Missing app checkpoint".into());
+                };
+                if app != id || saved <= previous || saved >= revision {
+                    return Err("Invalid draft history".into());
+                }
+                previous = saved;
+                let bytes = definition.to_string();
+                Definition::parse(bytes.as_bytes())?;
+                inserted(db.execute(
+                    "INSERT INTO app_checkpoints(app,revision,definition) VALUES(?,?,?)",
+                    params![id, saved, bytes],
+                )?)?;
             }
             if let Some(definition) = current {
                 for _ in 0..records {
