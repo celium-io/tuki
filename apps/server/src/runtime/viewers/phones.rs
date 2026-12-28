@@ -319,6 +319,10 @@ fn workspace_allowed(
             WorkspaceQuery::Paths { .. }
                 | WorkspaceQuery::Files { .. }
                 | WorkspaceQuery::Document { .. }
+                | WorkspaceQuery::DiffVersion {
+                    revision: tuki_protocol::FileRevision::Untracked,
+                    ..
+                }
         ),
         Cmd::Git { action, .. } => matches!(
             action,

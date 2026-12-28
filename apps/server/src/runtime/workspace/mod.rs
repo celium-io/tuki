@@ -12,12 +12,13 @@ use tuki_protocol::{
 };
 
 pub(crate) mod checkpoints;
+mod comparison;
 mod document;
 mod files;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;
-pub(super) use repository::{git_lock, repository};
+pub(super) use repository::{git_lock, merging, repository};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 fn relative(path: &str) -> Result<&Path> {
@@ -64,7 +65,8 @@ pub(super) async fn tracked_index(path: &Path) -> Option<(PathBuf, String)> {
 }
 
 async fn changes(root: &Path) -> Result<WorkspaceChanges> {
-    let (prefix, status, diff) = tokio::join!(
+    let (pending, prefix, status, diff) = tokio::join!(
+        merging(root),
         git(root, &["rev-parse", "--show-prefix"]),
         git(
             root,
@@ -150,7 +152,13 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
         snapshot: None,
     };
     if conflict {
-        page.blocked = Some("Resolve merge conflicts in the terminal before committing.".into())
+        page.blocked =
+            Some("Open Repository to review merge conflicts, ask the agent or abort.".into())
+    } else if pending? {
+        page.blocked = Some(
+            "Review the staged resolutions, then choose Repository and Complete merge on the host."
+                .into(),
+        )
     } else if !diff.is_empty() {
         let paths: std::collections::HashSet<_> = diff.split('\0').skip(1).step_by(2).collect();
         if paths != staged {
@@ -444,39 +452,45 @@ pub(super) async fn query(
         }
         args.extend(["--", &path]);
         // Hash the same patch the reviewer sees, including complete binary blob IDs.
-        let (patch, checkout) = tokio::join!(git(&root, &args), review_checkout(&root));
-        let checkout = checkout?;
-        let text = match patch {
-            Ok(value) => value,
-            Err(error) if error.is::<std::string::FromUtf8Error>() && !version_only => {
-                let warning = "This diff contains non-UTF-8 text. Review it with an editor that supports its encoding.";
-                return Ok(WorkspacePage::Document {
-                    path,
-                    text: String::new(),
-                    version: None,
-                    warning: Some(warning.into()),
-                });
-            }
-            Err(error) => return Err(error),
+        let (patch, checkout) = tokio::try_join!(
+            git::bytes(&root, &args, None, false),
+            review_checkout(&root)
+        )?;
+        let raw = String::from_utf8_lossy(&patch);
+        let encoded = matches!(raw, std::borrow::Cow::Owned(_));
+        let comparison = if encoded || raw.lines().any(|line| line.starts_with("Binary files ")) {
+            comparison::preview(&root, &path, side, &raw)
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        let warning = encoded
+            .then(|| "Read-only comparison. Non-UTF-8 text may use another encoding.".into());
+        let text = if comparison.is_some() || encoded {
+            String::new()
+        } else {
+            raw.into_owned()
         };
         let pairing = viewer
             .role
             .phone()
             .map(|grant| grant.access().id)
             .unwrap_or_default();
-        let version = if text.is_empty() {
+        let version = if patch.is_empty() {
             String::new()
         } else {
-            Sha256::new()
+            let mut hash = Sha256::new()
                 .chain_update(format!(
                     "{pairing}\0{}\0{checkout}\0{path}\0{side:?}\0",
                     root.display()
                 ))
-                .chain_update(&text)
-                .finalize()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect()
+                .chain_update(&patch);
+            if let Some(preview) = &comparison {
+                hash.update(serde_json::to_vec(preview)?);
+            }
+            files::hex(hash)
         };
         return Ok(if version_only {
             WorkspacePage::DiffVersion { path, version }
@@ -485,13 +499,30 @@ pub(super) async fn query(
                 path,
                 text,
                 version: Some(version),
-                warning: None,
+                comparison,
+                warning,
             }
         });
     }
-    if version_only {
-        return Err("Select a working or staged diff.".into());
+    let untracked = revision == Some(FileRevision::Untracked);
+    if untracked
+        && git(
+            &root,
+            &[
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                &path,
+            ],
+        )
+        .await?
+            != format!("{path}\0")
+    {
+        return Err("This file is no longer untracked. Refresh Changes.".into());
     }
+    let mut version = None;
     let (text, warning) = {
         let file = checked(&root, &path)?;
         if allow_folder && file.is_dir() {
@@ -525,6 +556,40 @@ pub(super) async fn query(
         if bytes.len() > LIMIT {
             return Err("Preview supports text files up to 2 MiB.".into());
         }
+        if untracked {
+            let pairing = viewer
+                .role
+                .phone()
+                .map(|grant| grant.access().id)
+                .unwrap_or_default();
+            let checkout = review_checkout(&root).await?;
+            let mark = files::hex(
+                Sha256::new()
+                    .chain_update(format!(
+                        "{pairing}\0{}\0{checkout}\0{path}\0untracked",
+                        root.display()
+                    ))
+                    .chain_update(&bytes),
+            );
+            if version_only {
+                return Ok(WorkspacePage::DiffVersion {
+                    path,
+                    version: mark,
+                });
+            }
+            version = Some(mark);
+            if (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err())
+                && let Some(comparison) = comparison::compare(None, Some(&bytes))
+            {
+                return Ok(WorkspacePage::Document {
+                    path,
+                    text: String::new(),
+                    version,
+                    warning: None,
+                    comparison: Some(comparison),
+                });
+            }
+        }
         if bytes.contains(&0) {
             return Err("Binary files cannot be displayed as text.".into());
         }
@@ -542,7 +607,8 @@ pub(super) async fn query(
     Ok(WorkspacePage::Document {
         path,
         text,
-        version: None,
+        version,
+        comparison: None,
         warning,
     })
 }

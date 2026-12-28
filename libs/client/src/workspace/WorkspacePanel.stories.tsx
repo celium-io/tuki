@@ -5,6 +5,7 @@ import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/works
 import { FilePicker } from "../FilePicker";
 import { useChats } from "../chat/store";
 import { fileSessions } from "./fileTabs";
+import { GitHelp } from "./GitHelp";
 import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { PatchExcerpt } from "./PatchExcerpt";
@@ -527,6 +528,24 @@ export const CommitConfirmation = meta.story({
   },
 });
 
+export const DraftFix = meta.story({
+  render: ({ root }, context) => (
+    <GitHelp root={root} threadId={context.id} failure="routes.ts line 2" done={fn()} />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Ask agent to fix" }));
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "thread",
+        action: expect.objectContaining({
+          type: "appendDiffComments",
+          draft: "Review this",
+          feedback: expect.stringContaining("routes.ts line 2"),
+        }),
+      }),
+    );
+  },
+});
 export const CommitFailed = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Stage routes.txt" }));
@@ -543,11 +562,17 @@ export const CommitFailed = meta.story({
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await expect(git).toHaveBeenCalledTimes(1);
     await userEvent.click(commit);
-    git.mockRejectedValueOnce(new Error("The staged files changed. Refresh and review them."));
+    git.mockRejectedValueOnce(
+      new Error(
+        "The staged files changed. Refresh and review them.\nroutes.ts:42:8 unexpected character",
+      ),
+    );
     await userEvent.click(
       await within(document.body).findByRole("button", { name: "Confirm commit" }),
     );
     await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
+    await userEvent.click(canvas.getByText("Show output"));
+    await expect(canvas.getByText(/unexpected character/)).toBeVisible();
     await expect(git).toHaveBeenLastCalledWith(
       root,
       { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
@@ -604,16 +629,16 @@ export const ReviewProgress = meta.story({
       undefined,
     );
     await userEvent.click(canvas.getByRole("button", { name: "Go back" }));
-    await expect(await canvas.findByText("0/2 reviewed")).toBeVisible();
+    await expect(await canvas.findByText("0/3 reviewed")).toBeVisible();
     finish();
-    await expect(await canvas.findByText("1/2 reviewed")).toBeVisible();
+    await expect(await canvas.findByText("1/3 reviewed")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /M routes.txt Viewed/ }));
     await expect(await canvas.findByRole("checkbox", { name: "Viewed" })).toBeChecked();
     await userEvent.click(canvas.getByRole("button", { name: "Next unread" }));
     await expect(await canvas.findByText("Staged / routes.txt")).toBeVisible();
     await expect(canvas.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
-    await expect(canvas.getByText("1/2 reviewed")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Next unread" })).toBeDisabled();
+    await expect(canvas.getByText("1/3 reviewed")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Next unread" })).toBeEnabled();
     await expect(git).not.toHaveBeenCalled();
   },
 });
@@ -631,7 +656,7 @@ export const StaleReview = meta.story({
     );
     await userEvent.click(viewed);
     await expect(viewed).toBeDisabled();
-    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
+    await expect(canvas.getByText("0/2 reviewed")).toBeVisible();
     fail();
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not save");
     query.mockResolvedValueOnce({
@@ -642,7 +667,7 @@ export const StaleReview = meta.story({
     await userEvent.click(viewed);
     await expect(await canvas.findByRole("alert")).toHaveTextContent("This diff changed");
     await expect(canvas.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
-    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
+    await expect(canvas.getByText("0/2 reviewed")).toBeVisible();
   },
 });
 

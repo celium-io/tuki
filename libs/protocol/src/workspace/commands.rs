@@ -121,6 +121,9 @@ pub enum GitAction {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum FileAction {
+    CreateFolder {
+        path: String,
+    },
     Create {
         path: String,
     },
@@ -200,6 +203,14 @@ pub struct WorkspaceChanges {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct FileComparison {
+    pub format: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspacePage {
@@ -225,6 +236,9 @@ pub enum WorkspacePage {
         #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warning: Option<String>,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comparison: Option<FileComparison>,
     },
 }
 

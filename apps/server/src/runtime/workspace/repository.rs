@@ -104,7 +104,14 @@ async fn check_branch(root: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-async fn inspect(root: &Path) -> Result<RepositoryInfo> {
+mod history;
+pub(in crate::runtime) async fn merging(root: &Path) -> Result<bool> {
+    let dir = git(root, &["rev-parse", "--absolute-git-dir"]).await?;
+    Ok(Path::new(dir.trim_end_matches(['\r', '\n']))
+        .join("MERGE_HEAD")
+        .try_exists()?)
+}
+async fn inspect(hub: &Hub, root: &Path) -> Result<RepositoryInfo> {
     let (prefix, status, refs, names) = tokio::try_join!(
         git(root, &["rev-parse", "--show-prefix"]),
         git(
@@ -143,6 +150,7 @@ async fn inspect(root: &Path) -> Result<RepositoryInfo> {
     }
     let mut info = RepositoryInfo {
         snapshot: String::new(),
+        merge: None,
         ahead: None,
         behind: None,
         upstream: None,
@@ -200,6 +208,7 @@ async fn inspect(root: &Path) -> Result<RepositoryInfo> {
             push: address(&push),
         });
     }
+    info.merge = history::pending(hub, root, &mut hash).await?;
     info.snapshot = hash
         .finalize()
         .iter()
@@ -225,7 +234,7 @@ async fn update(
     };
     let clean = || {
         if info.dirty {
-            Err("Commit or stash local changes and untracked files before switching branches.")
+            Err("Commit local changes and untracked files or move them out of the checkout first.")
         } else {
             Ok(())
         }
@@ -235,7 +244,69 @@ async fn update(
             .as_deref()
             .ok_or("Switch to a local branch first.")
     };
+    if info.merge.is_some() && !matches!(operation, CompleteMerge { .. } | AbortMerge) {
+        return Err("Complete or abort the current merge first.".into());
+    }
     match operation {
+        Merge { source, .. } => {
+            clean()?;
+            current()?;
+            super::check_profile(hub, project, root).await?;
+            let commit = history::resolve(root, info, &source).await?;
+            super::git::check_index(root).await?;
+            if inspect(hub, root).await?.snapshot != info.snapshot {
+                return Err("The branches changed. Review the merge again.".into());
+            }
+            hub.data.lock().await.check_target(project, target)?;
+            hub.merge_reviews.lock().await.remove(root);
+            if let Err(error) = super::git::execute(
+                root,
+                &[
+                    "merge",
+                    "--ff",
+                    "--no-squash",
+                    "--commit",
+                    "--no-edit",
+                    "--no-autostash",
+                    "--no-overwrite-ignore",
+                    "--",
+                    &commit,
+                ],
+                None,
+                true,
+            )
+            .await
+            {
+                if let Some(state) = history::pending(hub, root, &mut Sha256::new()).await?
+                    && !state.conflicts.is_empty()
+                {
+                    history::remember_conflict(hub, root).await?;
+                    return Err("Merge paused with conflicts. Review the files, ask the agent or abort the merge.".into());
+                }
+                return Err(error);
+            }
+        }
+        AbortMerge | CompleteMerge { .. } => {
+            super::check_profile(hub, project, root).await?;
+            let state = info.merge.as_ref().ok_or("There is no merge to finish.")?;
+            if matches!(operation, AbortMerge) {
+                if !state.can_abort {
+                    return Err("This merge changed or started outside Tuki. Save your edits and review it in the terminal.".into());
+                }
+                git(root, &["merge", "--abort"]).await?;
+            } else {
+                if !state.ready {
+                    return Err(
+                        "Resolve conflicts and stage all resolutions before completing the merge."
+                            .into(),
+                    );
+                }
+                super::git::check_index(root).await?;
+                hub.data.lock().await.check_target(project, target)?;
+                super::git::execute(root, &["commit", "--no-edit", "--quiet"], None, true).await?;
+            }
+            hub.merge_reviews.lock().await.remove(root);
+        }
         Fetch { remote: name } => {
             remote(&name)?
                 .fetch
@@ -292,7 +363,7 @@ async fn update(
             )
             .await
             .map_err(|_| "Fetch failed. Review the upstream before pulling.")?;
-            let updated = inspect(root).await?;
+            let updated = inspect(hub, root).await?;
             if updated.dirty
                 || updated.branch.as_deref() != Some(branch)
                 || updated.head != info.head
@@ -315,7 +386,7 @@ async fn update(
                 ],
             )
             .await
-            .map_err(|_| "Cannot fast-forward safely. Review local and upstream changes in Git.")?;
+            .map_err(|_| "Cannot fast-forward safely. Review the upstream branch in History before merging.")?;
         }
         Push { remote: name, .. } => {
             remote(&name)?
@@ -446,7 +517,26 @@ pub(in crate::runtime) async fn repository(
             hub.refresh_branch(project).await;
             Ok(Value::Null)
         }
-        RepositoryAction::Inspect => Ok(serde_json::to_value(inspect(root).await?)?),
+        RepositoryAction::Inspect => Ok(serde_json::to_value(inspect(hub, root).await?)?),
+        RepositoryAction::History {
+            snapshot,
+            source,
+            incoming,
+            skip,
+            path,
+        } => {
+            let info = inspect(hub, root).await?;
+            if info.snapshot != snapshot {
+                return Err("The repository changed. Refresh before reviewing.".into());
+            }
+            let result = history::read(root, &info, source, incoming, skip, path).await?;
+            if inspect(hub, root).await?.snapshot != snapshot {
+                return Err(
+                    "The repository changed during comparison. Refresh to try again.".into(),
+                );
+            }
+            Ok(serde_json::to_value(result)?)
+        }
         RepositoryAction::Clone { url, folder } => {
             require_address(&url)?;
             if folder.is_empty()
@@ -492,7 +582,7 @@ pub(in crate::runtime) async fn repository(
             operation,
         } => {
             let _guard = git_lock(root).await?;
-            let info = inspect(root).await?;
+            let info = inspect(hub, root).await?;
             if info.snapshot != snapshot {
                 return Err("The repository changed. Refresh and review the action again.".into());
             }

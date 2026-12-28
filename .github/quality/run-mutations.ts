@@ -251,6 +251,26 @@ exerciseNodeMutation({
   root: "libs/client",
   file: "src/workspace/diffProgress.ts",
   spec: "src/workspace/diffProgress.test.ts",
+  name: "review follows the displayed groups and wraps to a skipped working diff",
+  from: 'includeUntracked && change.revision === "untracked"',
+  to: '!includeUntracked && change.revision === "untracked"',
+  message: "untracked files skipped during review",
+});
+exerciseNodeMutation({
+  group: "diff-progress",
+  root: "libs/client",
+  file: "src/workspace/diffProgress.ts",
+  spec: "src/workspace/diffProgress.test.ts",
+  name: "root files stay in place and Next unread follows the displayed folders",
+  from: "if (!folder) {",
+  to: "if (false) {",
+  message: "root files displaced a folder",
+});
+exerciseNodeMutation({
+  group: "diff-progress",
+  root: "libs/client",
+  file: "src/workspace/diffProgress.ts",
+  spec: "src/workspace/diffProgress.test.ts",
   name: "only the exact verified diff counts and a stale check preserves a newer mark",
   from: 'saved === version && version !== ""',
   to: 'version !== ""',
@@ -1001,6 +1021,15 @@ exerciseClientMutation({
   suite: "hosts",
   pattern: "^remote execution pins a Git commit and runs once on an eligible controlled host$",
   messages: ["An incompatible OS must block remote execution"],
+});
+
+exerciseClientMutation({
+  file: "runtime/viewers/hosts/dispatch.rs",
+  from: '|| !parent.awaits_result(&format!("{}:{id}", link.saved.id))',
+  to: "",
+  suite: "hosts",
+  pattern: "^remote execution pins a Git commit and runs once on an eligible controlled host$",
+  messages: ["Reading a completed result must suppress its deferred wake"],
 });
 
 exerciseClientMutation({

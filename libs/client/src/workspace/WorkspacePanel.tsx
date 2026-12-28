@@ -10,6 +10,7 @@ import {
   FileCode2,
   Folder,
   FolderOpen,
+  FolderPlus,
   GitBranch,
   Paperclip,
   Pencil,
@@ -41,6 +42,7 @@ import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/works
 import { keyLabel } from "../platform/keys";
 import { Commit, StageButton } from "./SourceControl";
 import { CodeCheckpoints } from "./CodeCheckpoints";
+import { GitHelp } from "./GitHelp";
 import { Repository } from "./Repository";
 import { Github } from "./Github";
 import { useChats, useChatActions } from "../chat/store";
@@ -48,7 +50,7 @@ import { usePreferences } from "../preferences/store";
 import type { RepositoryTarget } from "@tuki/protocol";
 import { closeFile, fileLocation, fileSessions, openFile } from "./fileTabs";
 import { patchView, useDiffReview } from "./DiffReview";
-import { reviewOrder, type Diff } from "./diffProgress";
+import { groupChanges, reviewOrder, type Diff } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import type { ChangedLine } from "./diffComments";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
@@ -365,7 +367,7 @@ function WorkspaceContents({
   const list = useRef<HTMLDivElement>(null);
   const focusRow = useRef<{ top: number; index: number } | undefined>(undefined);
   const [operation, setOperation] = useState<{
-    type: "create" | "rename" | "delete" | "discard" | "initialize";
+    type: "create" | "createFolder" | "rename" | "delete" | "discard" | "initialize";
     path: string;
     version?: string;
     tracked?: boolean;
@@ -373,9 +375,14 @@ function WorkspaceContents({
   }>();
   const [name, setName] = useState("");
   const [failure, setFailure] = useState("");
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [notice, setNotice] = useState<{
+    text: string;
+    error?: boolean;
+    staging?: boolean;
+    commitError?: boolean;
+  }>();
   const job = useGitJob(tab === "changes" ? commitKey : undefined, (result) => {
-    setNotice(result);
+    setNotice({ ...result, commitError: result.error });
     reload();
   });
   const busy = working || (tab === "changes" && job.running);
@@ -388,7 +395,14 @@ function WorkspaceContents({
         if (!current) return;
         setError("");
         setPage(result);
-        if (result.type === "changes") setReviewFiles(reviewOrder(result.changes));
+        if (result.type === "changes") {
+          setReviewFiles(reviewOrder(result.changes, browseProject));
+          setNotice((last) =>
+            last?.staging && !result.changes.some((c) => c.revision === "staged")
+              ? undefined
+              : last,
+          );
+        }
         if (tab !== "files") return;
         if (result.type === "files") {
           setFolder(result.path);
@@ -409,7 +423,7 @@ function WorkspaceContents({
     return () => {
       current = false;
     };
-  }, [root, requested, tab, target?.path, target?.line, repository, refresh]);
+  }, [root, requested, tab, target?.path, target?.line, repository, refresh, browseProject]);
 
   // A project link already returned the folder listing. Use it without a second read.
   const query: WorkspaceQuery =
@@ -472,6 +486,7 @@ function WorkspaceContents({
       else reload();
       if (action.type === "stageAll" || action.type === "unstageAll") {
         setNotice({
+          staging: action.type === "stageAll",
           text:
             (action.type === "stageAll" ? "Staged " : "Unstaged ") +
             action.paths.length +
@@ -479,6 +494,7 @@ function WorkspaceContents({
         });
       } else if (action.type === "stage" || action.type === "unstage") {
         setNotice({
+          staging: action.type === "stage",
           text: (action.type === "stage" ? "Staged " : "Unstaged ") + action.path,
         });
       }
@@ -503,6 +519,7 @@ function WorkspaceContents({
   const matches = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
   const entries = page?.type === "files" ? page.entries.filter((entry) => matches(entry.name)) : [];
 
+  const [collapsed, setCollapsed] = useState(new Set<string>());
   const rows = useMemo(() => {
     const items = page?.type === "changes" ? page.changes : [];
     const needle = filter.trim().toLowerCase();
@@ -510,9 +527,25 @@ function WorkspaceContents({
       const filtered = items.filter(
         (item) => item.revision === group && item.path.toLowerCase().includes(needle),
       );
-      return filtered.length ? [{ group, count: filtered.length }, ...filtered] : [];
+      if (!filtered.length) return [];
+      const rows: (
+        { group: typeof group; count: number; folder?: string } | (typeof filtered)[number]
+      )[] = [{ group, count: filtered.length }];
+      for (const item of groupChanges(filtered)) {
+        if (!("folder" in item)) {
+          rows.push(item);
+          continue;
+        }
+        const { folder, files } = item;
+        if (!needle) {
+          rows.push({ group, count: files.length, folder });
+          if (collapsed.has(group + ":" + folder)) continue;
+        }
+        rows.push(...files);
+      }
+      return rows;
     });
-  }, [page, filter]);
+  }, [page, filter, collapsed]);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,
@@ -536,6 +569,26 @@ function WorkspaceContents({
   }, [page]);
   function row(index: number) {
     const item = rows[index]!;
+    if ("group" in item && item.folder) {
+      const id = item.group + ":" + item.folder;
+      return (
+        <button
+          key={id}
+          className="ws-row ws-folder"
+          aria-expanded={!collapsed.has(id)}
+          onClick={() =>
+            setCollapsed((old) => {
+              const next = new Set(old);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+        >
+          {collapsed.has(id) ? <Folder size={15} /> : <FolderOpen size={15} />}
+          <span className="ws-ellipsis">{item.folder}</span> ({item.count})
+        </button>
+      );
+    }
     if ("group" in item)
       return (
         <h3 key={item.group}>
@@ -556,7 +609,9 @@ function WorkspaceContents({
             {status}
           </span>
           <span className="ws-path">
-            {split > 0 && <span className="ws-parent">{file.slice(0, split)}</span>}
+            {split > 0 && !!filter.trim() && (
+              <span className="ws-parent">{file.slice(0, split)}</span>
+            )}
             <bdi>{file.slice(split)}</bdi>
           </span>
           {progress.viewed(item) && <Check size={14} role="img" aria-label="Viewed" />}
@@ -580,7 +635,7 @@ function WorkspaceContents({
   }
   async function prepare(type: NonNullable<typeof operation>["type"], file: string) {
     setFailure("");
-    setName(type === "rename" ? (file.split("/").at(-1) ?? "") : "");
+    setName(type === "rename" ? file : "");
     setBusy(true);
     try {
       if (type === "discard") {
@@ -630,24 +685,21 @@ function WorkspaceContents({
           action: { type: "discard", path: file, version: version! },
         });
       } else {
-        const to =
-          (type === "create"
-            ? file
-              ? file + "/"
-              : ""
-            : file.slice(0, file.lastIndexOf("/") + 1)) + name;
+        const to = type === "rename" ? name : file ? file + "/" + name : name;
         await host.platform.remote.request({
           type: "file",
           root,
           action:
-            type === "create"
+            type === "create" || type === "createFolder"
               ? { type, path: to }
               : type === "rename"
                 ? { type, path: file, to, version: version! }
                 : { type, path: file, version: version! },
         });
-        if (type !== "create") setTabs((prev) => prev.filter((t) => t.path !== file));
-        if (type === "delete")
+        if (type === "rename" || type === "delete")
+          setTabs((prev) => prev.filter((t) => t.path !== file));
+        if (type === "createFolder") navigate({ type: "files", path: to });
+        else if (type === "delete")
           navigate({ type: "files", path: file.split("/").slice(0, -1).join("/") });
         else navigate({ type: "document", path: to });
       }
@@ -660,10 +712,30 @@ function WorkspaceContents({
       setBusy(false);
     }
   }
+  const naming =
+    operation &&
+    (operation.type === "create" ||
+      operation.type === "createFolder" ||
+      operation.type === "rename");
+  const invalidName =
+    !name.trim() ||
+    name.includes("\\") ||
+    name
+      .split("/")
+      .some(
+        (part) =>
+          !part ||
+          part === "." ||
+          part === ".." ||
+          part.toLowerCase() === ".git" ||
+          /[. ]$|:/.test(part),
+      ) ||
+    (operation?.type !== "rename" && name.includes("/"));
   const actionLabel =
     operation &&
     {
       create: "Create file",
+      createFolder: "Create folder",
       rename: "Rename file",
       delete: "Move to Trash",
       discard: "Discard changes",
@@ -723,11 +795,24 @@ function WorkspaceContents({
               {operation.type === "initialize" && (
                 <p>Create a Git repository here. No files will be staged.</p>
               )}
-              {(operation.type === "create" || operation.type === "rename") && (
+              {naming && (
                 <label>
-                  File name
+                  {operation.type === "createFolder" ? "Folder name" : "File name"}
                   <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
                 </label>
+              )}
+              {operation.type === "rename" && (
+                <p>
+                  Use a project-relative path to move the file, for example src/helpers.js. Create
+                  the destination folder first.
+                </p>
+              )}
+              {naming && name && invalidName && (
+                <p role="alert">
+                  {operation.type === "rename"
+                    ? "Use / between valid folder and file names inside this project."
+                    : "Use one name without slashes or reserved characters."}
+                </p>
               )}
               {failure && <p role="alert">{failure}</p>}
               <div className="row">
@@ -736,11 +821,7 @@ function WorkspaceContents({
                 </Dialog.Close>
                 <button
                   className="primary-btn"
-                  disabled={
-                    busy ||
-                    ((operation.type === "create" || operation.type === "rename") &&
-                      (!name.trim() || /[\\/]/.test(name)))
-                  }
+                  disabled={busy || !!(naming && invalidName)}
                   onClick={() => void confirm()}
                 >
                   {actionLabel}
@@ -811,8 +892,21 @@ function WorkspaceContents({
           {revision && labels[revision] + " / "}
           {page?.type === "changes" ? page.branch : title}
         </span>
-        {editRepository && revision && page?.type === "document" && (!patch || page.text) && (
-          <StageButton path={path} revision={revision} run={run} busy={busy} />
+        {editRepository &&
+          revision &&
+          page?.type === "document" &&
+          (!patch || page.text || page.comparison) && (
+            <StageButton path={path} revision={revision} run={run} busy={busy} />
+          )}
+        {manageHost && tab === "files" && page?.type === "files" && (
+          <button
+            className="ws-action"
+            aria-label="New folder"
+            title="New folder"
+            onClick={() => void prepare("createFolder", path)}
+          >
+            <FolderPlus size={16} />
+          </button>
         )}
         {manageHost && tab === "files" && page?.type === "files" && (
           <button
@@ -954,6 +1048,7 @@ function WorkspaceContents({
         )}
         {manageHost && query.type === "changes" && (
           <Repository
+            threadId={threadId}
             target={repository}
             key={root}
             root={root}
@@ -995,7 +1090,27 @@ function WorkspaceContents({
       {tab === "changes" && review.controls}
       {notice && (
         <div className="ws-feedback" role={notice.error ? "alert" : "status"}>
-          {notice.text}
+          {notice.commitError && manageHost ? (
+            <>
+              <strong>{notice.text.split("\n")[0]}</strong>
+              {notice.text.includes("\n") && (
+                <details>
+                  <summary>Show output</summary>
+                  <pre>{notice.text.slice(notice.text.indexOf("\n") + 1)}</pre>
+                </details>
+              )}
+              <GitHelp
+                threadId={threadId}
+                root={root}
+                failure={notice.text}
+                done={() =>
+                  setNotice({ text: "Added the error to your draft. Review before sending." })
+                }
+              />
+            </>
+          ) : (
+            notice.text
+          )}
         </div>
       )}
       {error ? (
@@ -1007,7 +1122,27 @@ function WorkspaceContents({
           Loading…
         </p>
       ) : page.type === "document" ? (
-        patch && !page.text ? (
+        page.comparison ? (
+          <div className="ws-comparison">
+            <strong>{page.comparison.format} · Read only</strong>
+            {(["before", "after"] as const).map((side) => {
+              const value = page.comparison![side];
+              const label = side === "before" ? "Before" : "After";
+              return (
+                <section key={side}>
+                  <h3>{label}</h3>
+                  {value === null ? (
+                    <p>File absent</p>
+                  ) : page.comparison!.format === "Image" ? (
+                    <img src={value} alt={label + " " + path} />
+                  ) : (
+                    <pre>{value}</pre>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        ) : patch && !page.text ? (
           page.warning ? null : (
             <p className="ws-message">No differences left in this file.</p>
           )
