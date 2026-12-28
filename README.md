@@ -15,7 +15,7 @@
 ## Why Tuki
 
 - The [activity board](https://docs.tuki.run/agents/delegation#track-task-dependencies) shows which task is blocking the others and how long it’s been running.
-- Heavy builds and tests you run through Tuki [wait in a queue](https://docs.tuki.run/guides/project-actions#manage-builds-and-tests) when the CPU is above 85%, across all your projects.
+- Heavy builds and tests you run through Tuki [wait in a queue](https://docs.tuki.run/guides/project-actions#manage-builds-and-tests) once the CPU reaches 85%, across all your projects.
 - You can [comment on a step](https://docs.tuki.run/guides/messages#comment-on-plan-steps) of an agent’s plan before it writes any code, or on [a line of the diff](https://docs.tuki.run/guides/files-and-git#comment-on-changed-lines) afterwards.
 - You and the agents can draw on the same [whiteboard](https://docs.tuki.run/guides/attachments#share-a-board).
 - Agents can work in separate [Git worktrees](https://docs.tuki.run/guides/worktrees) and [hand tasks to each other](https://docs.tuki.run/agents/delegation). You can [switch agents](https://docs.tuki.run/guides/handoffs) in the middle of a thread.

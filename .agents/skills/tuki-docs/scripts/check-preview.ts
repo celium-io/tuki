@@ -689,6 +689,8 @@ async function checkWebsite(browser: Browser, origin: string) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.close();
+  const license = await fetch(origin + "/fonts/schibsted-grotesk-OFL.txt");
+  assert.match(await license.text(), /SIL OPEN FONT LICENSE/i, "Publish the font’s license");
   await checkShots(browser, origin);
   await checkParrots(browser, origin);
 }
@@ -713,6 +715,7 @@ async function checkShots(browser: Browser, origin: string) {
       // Decoding an image that never starts loading would wait forever.
       for (let i = 0; i < 50 && !(await loaded(shot)); i++) await page.waitForTimeout(100);
       assert.ok(await loaded(shot), "Load each screenshot on the way down");
+      assert.ok(await shot.evaluate((el) => el.checkVisibility()), "Show each loaded screenshot");
     }
     assert.equal(await height(), before, "Reserve the space for each screenshot");
     await page.close();
@@ -757,7 +760,6 @@ async function checkParrots(browser: Browser, origin: string) {
     const second = await bird();
     assert.notEqual(second, first, "Change the parrot without a click");
     assert.equal(await flying(hero), false);
-    // Clicking twice mid-flight must not start a second swarm.
     await hero.getByRole("button").dblclick();
     await page.clock.runFor(1300);
     const third = await bird();
@@ -774,7 +776,7 @@ async function checkParrots(browser: Browser, origin: string) {
     const first = await bird();
     await page.clock.runFor(20000);
     assert.equal(await bird(), first, "Leave the parrot still with reduced motion");
-    await hero.getByRole("button").click();
+    await hero.getByRole("button").press("Enter");
     assert.notEqual(await bird(), first, "Swap the parrot at once with reduced motion");
     assert.equal(await flying(hero), false);
     assert.equal(await hero.locator(".head").evaluate((el) => el.getAnimations().length), 0);

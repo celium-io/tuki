@@ -66,7 +66,7 @@ const source = "https://github.com/yuvalb/tuki";
       <h2>Find the task that’s blocking the others</h2>
       <div>
         <p>
-          Agents report their tasks to the <a href={docs + "/agents/delegation#track-task-dependencies"}>activity board</a>, and you or the agents can link the ones that depend on each other. In the
+          Agents report their tasks to the <a href={docs + "/agents/delegation#track-task-dependencies"}>activity board</a>, and you or the agent can link a task to the one it’s waiting for. In the
           screenshot above, two tasks are waiting for “Check route permissions”, which has been
           running for 30 minutes.
         </p>
@@ -77,13 +77,14 @@ const source = "https://github.com/yuvalb/tuki";
       <div>
         <h2>Builds wait when the CPU is busy</h2>
         <p>
-          Four agents compiling at once can use up your whole CPU. When it goes above 85%,
+          Four agents compiling at once can use up your whole CPU. Once it reaches 85%,
           Tuki <a href={docs + "/guides/project-actions#manage-builds-and-tests"}>holds the next heavy build</a> until there’s room, and it does that across all your projects. Benchmarks wait
-          until the other builds are done.
+          until the builds ahead of them are done.
         </p>
         <p>
           It only covers builds and tests that go through Tuki. If an agent starts one in its own
-          shell, Tuki can’t hold it back.
+          shell, Tuki can’t hold it back. If something else keeps the CPU busy, the next build starts
+          anyway, one at a time.
         </p>
       </div>
       <Shot src={jobs} alt="Jobs on this host. Build trail maps is running and Measure rendering is waiting." />
@@ -109,8 +110,8 @@ const source = "https://github.com/yuvalb/tuki";
           <h2>Run agents on your other computers</h2>
           <p>
             <a href={docs + "/desktop-and-web#list-projects-from-another-computer"}>Link a second computer</a> and its projects show up in the same sidebar. When you start a thread you
-            can pick the computer yourself. You can also say what the job needs, for example Xcode
-            and 16 GB of free memory, and Tuki will look for one that has it and isn’t busy.
+            can pick the computer yourself. You can also say what the job needs, for example
+            xcodebuild and 16 GB of free memory, and Tuki will pick the least busy one that has both.
           </p>
           <p>This is still in development and it’s off by default.</p>
         </div>
@@ -139,8 +140,8 @@ const source = "https://github.com/yuvalb/tuki";
           and <a href={docs + "/agents/delegation"}>hand tasks to each other</a>. You get diffs, a
           terminal, a browser and pull requests next to the chat, and you
           can <a href={docs + "/guides/handoffs"}>switch agents</a> in the middle of a thread.
-          Everything opens <a href={docs + "/guides/phone"}>on your phone</a> as
-          well. <a href={docs + "/guides/phone#apple-watch-and-wear-os"}>Apple Watch and Wear OS apps are in development</a>.
+          You can open the same threads <a href={docs + "/guides/phone"}>on your phone</a> to read
+          diffs, reply and approve commands. <a href={docs + "/guides/phone#apple-watch-and-wear-os"}>Apple Watch and Wear OS apps are in development</a>.
         </p>
       </div>
     </section>
@@ -149,8 +150,8 @@ const source = "https://github.com/yuvalb/tuki";
       <h2>It’s still a preview</h2>
       <div>
         <p>
-          Nightly builds go up on GitHub. They can break, and they aren’t signed yet, so Windows and
-          macOS may warn you before opening one. If there isn’t a build for your computer, you can
+          Nightly builds go up on GitHub. They can break, and Tuki doesn’t have a verified publisher
+          signature yet, so Windows and macOS may warn you before opening one. If there isn’t a build for your computer, you can
           build Tuki from source.
         </p>
         <p>

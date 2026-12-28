@@ -41,8 +41,9 @@ function checkDependency(owner: string, name: string) {
       );
   }
   // The website borrows the parrots. They must not bring the app with them.
-  if (owner.startsWith("libs/client/src/parrot/parrot") && owner.endsWith(".ts"))
-    assert.match(target, /^libs\/client\/src\/parrot\//, owner + " imports the app");
+  // Its Moon inputs and the plan name these two files.
+  const generator = /^libs\/client\/src\/parrot\/parrot(?:Pixels)?\.ts$/;
+  if (generator.test(owner)) assert.match(target, generator, owner + " imports the app");
   if (project(target) === project(owner)) return;
   assert.notEqual(project(target), "libs/testing", owner + " depends on a test helper");
   assert.ok(!target.startsWith("e2e/"), owner + " imports a Playwright fixture");
@@ -485,6 +486,8 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["apps/website/src/pages/index.astro", 'import "../../../../libs/client/src/main"'],
     ["apps/mobile/main.ts", 'import { parrot } from "@tuki/client/parrot"'],
     ["libs/client/src/parrot/parrot.ts", 'import { useChats } from "../chat/store"'],
+    ["libs/client/src/parrot/parrot.ts", 'import { ParrotScene } from "./ParrotScene.tsx"'],
+    ["libs/client/src/parrot/parrot.ts", 'import { grass } from "./grass.ts"'],
     ["libs/client/src/parrot/parrotPixels.ts", 'import { useMemo } from "react"'],
     ["libs/testing/example.ts", 'import "../../apps/web/host.ts"'],
     ["libs/packaging/index.ts", 'import "../../apps/desktop/packaging/build.ts"'],

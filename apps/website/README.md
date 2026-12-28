@@ -36,15 +36,16 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 | `src/parrot/` | Drawing, swarm animation and timing for the parrot |
 | `src/assets/` | Original screenshots, wordmark, icon and font |
 | `public/_headers` | Browser security and caching rules |
+| `public/fonts/` | The font’s license, published with the site |
 | `wrangler.jsonc` | Cloudflare route and static file handling |
 
 Astro inlines the small stylesheets and builds a lossless WebP for each screenshot. The board image changes at 640 px. Check both sides. The README uses `readme.png` and `board-phone.png`, and link previews use `social.png`. All three come from [the website captures](../../.agents/skills/tuki-docs/SKILL.md#refresh-the-website-images).
 
-The birds come from the generator the app uses for new threads, exported as `@tuki/client/parrot`. Import nothing else from the client here. It would add React to the page. Moon lists both generator files as inputs, so a change to them checks this site too.
+The birds come from the generator the app uses for new threads, exported as `@tuki/client/parrot`. Import nothing else from the client here. It would add React to the page. Moon lists both generator files as inputs, so a change to them checks this site too. The [boundary test](../../.github/quality/boundaries.test.ts) stops the generator from importing a third file.
 
 ## Font
 
-`src/assets/fonts/schibsted-grotesk.woff2` is a subset of [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) under the [Open Font License](src/assets/fonts/OFL.txt). It holds letters, digits and common punctuation at weights 400 to 800. The complete Latin file is 46 KB, most of the phone budget. A missing character falls back to the system font. To add one, download the variable file from [Fontsource](https://fontsource.org/fonts/schibsted-grotesk), extend the list and rebuild it with [fontTools](https://fonttools.readthedocs.io/).
+`src/assets/fonts/schibsted-grotesk.woff2` is a subset of [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) under the [Open Font License](public/fonts/schibsted-grotesk-OFL.txt). The font file carries no license text, so the site publishes it at `/fonts/schibsted-grotesk-OFL.txt`. It holds letters, digits and common punctuation at weights 400 to 800. The complete Latin file is 46 KB, most of the phone budget. A missing character falls back to the system font. To add one, download the variable file from [Fontsource](https://fontsource.org/fonts/schibsted-grotesk), extend the list and rebuild it with [fontTools](https://fonttools.readthedocs.io/).
 
 ```sh
 fonttools varLib.instancer schibsted-grotesk-latin-wght-normal.woff2 wght=400:800 -o site.ttf
