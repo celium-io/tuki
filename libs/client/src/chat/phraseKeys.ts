@@ -29,6 +29,3 @@ export function pressPhrase(inputId: string, slot: number) {
   button?.click();
   return !!button;
 }
-
-const mac = typeof navigator !== "undefined" && navigator.platform.includes("Mac");
-export const phraseKey = (slot: number) => (mac ? "⌥" : "Alt+") + slot;

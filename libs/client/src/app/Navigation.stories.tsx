@@ -27,6 +27,7 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+const mac = navigator.platform.includes("Mac");
 export const LightShortcuts = meta.story({
   beforeEach() {
     const { theme } = usePreferences.getState();
@@ -42,8 +43,8 @@ export const LightShortcuts = meta.story({
     await expect(await page.findByRole("combobox")).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect(page.queryByRole("dialog")).toBeNull();
-    await expect(canvas.getByText("Ctrl N", { selector: "kbd" })).toBeVisible();
-    await expect(canvas.getByText("Ctrl K", { selector: "kbd" })).toBeVisible();
+    await expect(canvas.getByText(mac ? "⌘N" : "Ctrl N", { selector: "kbd" })).toBeVisible();
+    await expect(canvas.getByText(mac ? "⌘K" : "Ctrl K", { selector: "kbd" })).toBeVisible();
   },
 });
 export const Navigation = meta.story({

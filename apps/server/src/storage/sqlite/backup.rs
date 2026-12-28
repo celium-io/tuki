@@ -4,6 +4,8 @@ use crate::snapshot::{Backup, Conversation};
 use rusqlite::OpenFlags;
 use uuid::Uuid;
 
+pub(crate) mod apps;
+
 pub(crate) fn open_snapshot(dir: &Path) -> Result<Sqlite> {
     let db = Sqlite(Connection::open_with_flags(
         dir.join("tuki.sqlite3"),
@@ -24,7 +26,7 @@ pub(crate) fn open_snapshot(dir: &Path) -> Result<Sqlite> {
 
 #[cfg(test)]
 pub(crate) fn populate(db: &mut Sqlite, mut backup: Backup) -> Result<()> {
-    import(db, |write| {
+    import(db, |write, _| {
         for conversation in std::mem::take(&mut backup.conversations) {
             write(conversation)?;
         }
@@ -36,20 +38,23 @@ pub(crate) fn populate(db: &mut Sqlite, mut backup: Backup) -> Result<()> {
 // references and the reviewed digest, has been checked by the caller.
 fn import(
     db: &mut Sqlite,
-    load: impl FnOnce(&mut dyn FnMut(Conversation) -> Result<()>) -> Result<Backup>,
+    load: impl FnOnce(&mut dyn FnMut(Conversation) -> Result<()>, apps::Target<'_>) -> Result<Backup>,
 ) -> Result<()> {
     let tx = db.0.transaction()?;
-    let backup = load(&mut |mut c| {
-        if let Some(last) = c.entries.last() {
-            c.thread["restoredThrough"] = last["position"].clone();
-        }
-        put_conversation(&tx, &c.thread, Some(c.outbox), c.entries)?;
-        for mut turn in c.profile {
-            let spans = turn.spans.take().ok_or("Missing profile timeline")?;
-            profile::put(&tx, field(&c.thread, "id")?, turn, 0, spans)?;
-        }
-        Ok(())
-    })?;
+    let backup = load(
+        &mut |mut c| {
+            if let Some(last) = c.entries.last() {
+                c.thread["restoredThrough"] = last["position"].clone();
+            }
+            put_conversation(&tx, &c.thread, Some(c.outbox), c.entries)?;
+            for mut turn in c.profile {
+                let spans = turn.spans.take().ok_or("Missing profile timeline")?;
+                profile::put(&tx, field(&c.thread, "id")?, turn, 0, spans)?;
+            }
+            Ok(())
+        },
+        apps::Target(&tx),
+    )?;
     for root in backup.projects {
         tx.execute("INSERT INTO projects VALUES(?)", [root])?;
     }
@@ -90,7 +95,7 @@ fn import(
 
 pub(crate) fn restore_database(
     stage: &Path,
-    load: impl FnOnce(&mut dyn FnMut(Conversation) -> Result<()>) -> Result<Backup>,
+    load: impl FnOnce(&mut dyn FnMut(Conversation) -> Result<()>, apps::Target<'_>) -> Result<Backup>,
 ) -> Result<()> {
     let mut db = Sqlite::open(&stage.join("tuki.sqlite3"))?;
     import(&mut db, load)?;

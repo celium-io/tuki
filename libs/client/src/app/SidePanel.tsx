@@ -34,6 +34,7 @@ import {
   ShieldQuestion,
   X,
 } from "lucide-react";
+import { ariaKeys, menuKeys } from "../platform/keys";
 import { IconButton } from "./IconButton";
 import { TaskDependencies, taskLabels } from "./TaskDependencies";
 import { Activity } from "../chat/Timeline";
@@ -55,10 +56,10 @@ const tools = {
   terminal: "Terminal",
 };
 const shortcuts: Partial<Record<Side, string>> = {
-  files: "Ctrl Shift E",
-  changes: "Ctrl Shift G",
-  browser: "Ctrl Shift B",
-  terminal: "Ctrl `",
+  files: "Ctrl+Shift+E",
+  changes: "Ctrl+Shift+G",
+  browser: "Ctrl+Shift+B",
+  terminal: "Ctrl+`",
 };
 function isTool(id: string): id is Side {
   return Object.hasOwn(tools, id);
@@ -500,12 +501,12 @@ export function SideMenu({
           }}
         >
           <Menu.Item
-            aria-keyshortcuts="Control+Shift+N"
+            aria-keyshortcuts={ariaKeys("Ctrl+Shift+N")}
             disabled={!!parent.archived || !!parent.sideChat}
             onSelect={() => void create()}
           >
             <MessagesSquare />
-            New side chat<kbd>Ctrl Shift N</kbd>
+            New side chat<kbd>{menuKeys("Ctrl+Shift+N")}</kbd>
           </Menu.Item>
           {onActions && (
             <Menu.Item onSelect={onActions}>
@@ -519,15 +520,16 @@ export function SideMenu({
               if (panel.scratch && id === "changes") return null;
               if (!panel.profiler && id === "timeline") return null;
               const Icon = toolIcons[id];
+              const keys = shortcuts[id];
               return (
                 <Menu.Item
                   key={id}
-                  aria-keyshortcuts={shortcuts[id]?.replace("Ctrl", "Control").replaceAll(" ", "+")}
+                  aria-keyshortcuts={keys && ariaKeys(keys)}
                   onSelect={() => open(id)}
                 >
                   <Icon />
                   {tools[id]}
-                  {shortcuts[id] && <kbd>{shortcuts[id]}</kbd>}
+                  {keys && <kbd>{menuKeys(keys)}</kbd>}
                 </Menu.Item>
               );
             })}

@@ -6,6 +6,7 @@ import {
 } from "../model/automationHistory";
 import type { waitingWorkflows } from "../model/attention";
 import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
+import { menuKeys } from "../platform/keys";
 import { threadUpdated } from "../model/model";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -809,7 +810,7 @@ export const Sidebar = memo(function Sidebar({
       <div className="shortcuts">
         <button data-tooltip="Start a new thread in No Project" onClick={startScratch}>
           <SquarePen />
-          New thread<kbd>Ctrl N</kbd>
+          New thread<kbd>{menuKeys("Ctrl+N")}</kbd>
         </button>
         {features.map(({ id, title, icon: Icon }) => (
           <button
@@ -835,7 +836,7 @@ export const Sidebar = memo(function Sidebar({
         ))}
         <button data-tooltip="Search threads and commands" onClick={onSearch}>
           <Search />
-          Search<kbd>Ctrl K</kbd>
+          Search<kbd>{menuKeys("Ctrl+K")}</kbd>
         </button>
       </div>
       <div className="projects-head">
