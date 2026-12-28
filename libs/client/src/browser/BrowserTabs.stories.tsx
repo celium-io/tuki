@@ -1,7 +1,7 @@
 import { expect, fn } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { BrowserPanel } from "./BrowserPanel";
-import { browser } from "./client";
+import { browser, type BrowserView } from "./client";
 import { setupWorkspace, workspaceFrame, noop } from "../../.storybook/workspace";
 
 const meta = preview.meta({
@@ -30,13 +30,23 @@ function browserTab(host: "desktop" | "headless", error: string | null = null) {
     ],
   });
 }
+let publishNative: (state: BrowserView) => void;
 export const NativeBrowser = meta.story({
   beforeEach() {
     browserTab("desktop");
-    window.tuki.browser.layout = async () => {};
+    const list = browser.list;
+    browser.list = async () => ({ ...(await list()), awaitingNative: true });
+    browser.onChange = (listener) => {
+      publishNative = listener;
+      return noop;
+    };
+    window.tuki.browser.layout = fn(async () => {});
   },
   render: () => <BrowserPanel onCapture={noop} onClose={noop} />,
   play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Connecting to browser…")).toBeVisible();
+    await expect(window.tuki.browser.layout).not.toHaveBeenCalled();
+    publishNative({ ...(await browser.list()), awaitingNative: false });
     await userEvent.click(await canvas.findByRole("button", { name: /Find in page/ }));
     const search = await canvas.findByLabelText("Find in page");
     await userEvent.type(search, "session");
