@@ -190,6 +190,49 @@
   max-height: 15vh;
   overflow: auto;
 }
+.ws-history ol,
+.ws-history pre,
+.ws-comparison pre,
+.ws-feedback pre {
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ws-history ol {
+  max-height: 25vh;
+  list-style: none;
+  white-space: normal;
+}
+.ws-history li {
+  padding: 4px;
+}
+.ws-history code,
+.ws-history button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.ws-history pre {
+  max-height: 30vh;
+}
+.ws-comparison {
+  overflow: auto;
+  padding: 12px;
+}
+.ws-comparison img {
+  display: block;
+  max-width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+}
+.ws-feedback details[open] {
+  padding-bottom: 6px;
+}
+.ws-feedback:has(details[open]) {
+  max-height: 45vh;
+}
 .ws-feedback[role="alert"] {
   color: var(--orange);
 }

@@ -29,10 +29,12 @@ export function useWorkspaceRefresh(root: string) {
       }
     });
     window.addEventListener("focus", schedule);
+    window.addEventListener("tuki:git-changed", schedule);
     return () => {
       stop();
       clearTimeout(timer);
       window.removeEventListener("focus", schedule);
+      window.removeEventListener("tuki:git-changed", schedule);
     };
   }, [root, host]);
   return [revision, () => setRevision((n) => n + 1)] as const;

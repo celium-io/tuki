@@ -1,6 +1,7 @@
 import { expect, fn, within } from "storybook/test";
 import type { WorkspaceCommand, WorktreeList } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
+import { localCapabilities } from "../platform/platform";
 import { usePreferences } from "../preferences/store";
 import { Worktrees } from "./Worktrees";
 import type { Thread } from "../model/model";
@@ -69,7 +70,7 @@ const meta = preview.meta({
     const previous = window.tuki;
     checkouts = list.checkouts;
     request.mockReset();
-    Object.assign(window, { tuki: { remote: { request } } });
+    Object.assign(window, { tuki: { capabilities: localCapabilities, remote: { request } } });
     return () => {
       Object.assign(window, { tuki: previous });
     };

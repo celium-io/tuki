@@ -118,7 +118,7 @@ Before you confirm, check for unfinished tasks, open pull requests, uncommitted 
 
 <GuideShot src="/images/settle-review.png" width={940} height={776} alt="Review before settling shows a task, an open pull request and local changes above Keep active and Settle anyway." />
 
-Tuki checks linked pull requests and looks for open requests from the current branch on its GitHub origin. It compares local Git history against the pull request base or the locally recorded default branch, falling back to main or master. Remote references can be out of date. Tuki doesn’t fetch changes.
+Tuki checks linked pull requests and looks for open requests from the current branch on its GitHub origin. It compares local Git history against the pull request base or the locally recorded default branch, falling back to main or master. For a non-GitHub remote, Tuki can compare against a locally recorded remote branch without looking for GitHub pull requests. The review identifies checks that could not finish. Remote references can be out of date. Tuki doesn’t fetch changes.
 
 If Git is set to skip checking some tracked files, Tuki can show **Local changes unknown** even when Git reports a clean checkout. Review those files before deciding. Paired workspaces show a warning without exposing task, repository or pull request details. If the evidence changes while you decide, choose **Check again**.
 

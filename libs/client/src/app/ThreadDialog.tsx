@@ -304,7 +304,10 @@ function SettleDialog({ thread, close }: { thread: Thread; close: () => void }) 
                 <CheckoutEvidence key={repo.threadId} repo={repo} />
               ))}
               {review.unknown && (
-                <p>Some checks were unavailable. Review the work on the host before settling.</p>
+                <p>
+                  {review.unavailable ??
+                    "Some checks were unavailable. Review the work on the host before settling."}
+                </p>
               )}
               {impact.subthreads > 0 && (
                 <p>Finished subthreads move too. Drafts and active work stay where they are.</p>

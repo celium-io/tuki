@@ -31,7 +31,7 @@ fn location(root: &Path, path: &str) -> Result<PathBuf> {
     Ok(file)
 }
 
-fn hex(hash: Sha256) -> String {
+pub(super) fn hex(hash: Sha256) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 fn version(path: &Path) -> Result<String> {
@@ -56,6 +56,33 @@ fn version(path: &Path) -> Result<String> {
     Ok(hex(hash))
 }
 
+// A case-sensitive volume can contain distinct files with the same folded name.
+fn case_alias(file: &Path, dest: &Path) -> Result<bool> {
+    if file.parent() != dest.parent() || !file.as_os_str().eq_ignore_ascii_case(dest.as_os_str()) {
+        return Ok(false);
+    }
+    let Some(existing) = project_context::regular(dest)? else {
+        return Ok(false);
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let a = file.symlink_metadata()?;
+        let b = existing.metadata()?;
+        Ok(a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(windows)]
+    {
+        let source = project_context::regular(file)?.ok_or(CHANGED)?;
+        let a = winapi_util::file::information(&source)?;
+        let b = winapi_util::file::information(&existing)?;
+        Ok(
+            a.volume_serial_number() == b.volume_serial_number()
+                && a.file_index() == b.file_index(),
+        )
+    }
+}
+
 fn recycle(file: &Path) -> Result<()> {
     trash::delete(dunce::simplified(file)).map_err(|_| {
         "Could not move this file to the system Trash. Check the folder and Trash availability."
@@ -73,7 +100,8 @@ pub(in crate::runtime) async fn file_action(
     let root = tokio::fs::canonicalize(project).await?;
     check_workspace(hub, &viewer.selected, project, &root).await?;
     let path = match &action {
-        FileAction::Create { path }
+        FileAction::CreateFolder { path }
+        | FileAction::Create { path }
         | FileAction::Review { path }
         | FileAction::Rename { path, .. }
         | FileAction::Delete { path, .. } => path,
@@ -85,6 +113,10 @@ pub(in crate::runtime) async fn file_action(
         let _guard = guard;
         let exists = "This file already exists or cannot be created.";
         match action {
+            FileAction::CreateFolder { path } => {
+                fs::create_dir(location(&root, &path)?)
+                    .map_err(|_| "Choose a new folder name in an existing folder.")?;
+            }
             FileAction::Create { path } => {
                 fs::File::create_new(location(&root, &path)?).map_err(|_| exists)?;
             }
@@ -95,11 +127,15 @@ pub(in crate::runtime) async fn file_action(
                 version: expected,
             } => {
                 let dest = location(&root, &to)?;
-                if dest.parent() != file.parent() {
-                    return Err("Rename the file in its current folder.".into());
-                }
                 if location(&root, &path)? != file || version(&file)? != expected {
                     return Err(CHANGED.into());
+                }
+                if dest == file {
+                    return Err("Choose a different file name.".into());
+                }
+                if case_alias(&file, &dest)? {
+                    fs::rename(file, dest).map_err(|_| exists)?;
+                    return Ok(Value::Null);
                 }
                 // A hard link reserves the new name without replacing a concurrent creation.
                 fs::hard_link(&file, &dest).map_err(|_| exists)?;
