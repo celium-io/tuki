@@ -7,9 +7,7 @@ description: "Choose which skills, instructions, rules and memories your agents 
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Open **Settings → Context Unifier → Review contexts** on desktop or web. The review shows files on the computer running Tuki. You can close it without changing anything.
-
-You can review and stop sharing even when **Contexts** is off in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). Turning off **Contexts** leaves sync running.
+Open **Settings → Context Unifier → Review contexts** on desktop or web. The review lists files on the computer running Tuki and changes nothing until you sync.
 
 ## Choose what to share
 
@@ -22,15 +20,15 @@ Only share trusted content. A skill can include scripts beyond the preview. Agen
 
 <GuideShot src="/images/unifier.png" width={1148} height={1464} alt="Context Unifier lists agents, source files, Preview buttons and Automatic updates." caption="Check both ends of the transfer. The boxes at the top choose the agents. The boxes beside the files choose what to share." />
 
-Selecting any item from a project adds its working folder paths to the library, including linked folders. Project labels guide agents to the right files. They don’t restrict file access.
+Selecting an item from a project also adds its folder paths to the library. **Project labels don’t restrict which files an agent can read.**
 
 ## Check the result
 
 Open the folder shown in the review. The default is `~/.tuki/contexts/`. A [custom profile](/reference/configuration#where-tuki-stores-files) uses its own `managed/contexts/` folder.
 
-Check `shared/INDEX.md` for global items. For a project with selected items, find its working folder in `projects.json`, then open `projects/<id>/INDEX.md`. Ask the agent to read its index and name a rule you selected. For skills, check [Contexts → Skills](/agents/sessions#explore-contexts). **On disk** alone doesn’t confirm the agent loaded a skill.
+`shared/INDEX.md` lists global items. For a project, find its folder in `projects.json`, then open `projects/<id>/INDEX.md`. Ask the agent to read the index and name a rule you selected. For skills, check [Contexts → Skills](/agents/sessions#explore-contexts).
 
-To save a new decision, ask the agent to remember it for this project. Check `memory.md` beside the project index. Agents with write access can also save global notes beside the shared index. These files are separate from each agent’s own memory and the [project editor](#save-project-context).
+To save a decision, ask the agent to remember it for this project, then check `memory.md` beside the project index. This file is separate from each agent’s own memory and the [project editor](#save-project-context).
 
 <details>
 <summary>Which files change?</summary>
@@ -39,9 +37,9 @@ Tuki adds a marked section to the selected agent’s user instructions. By defau
 
 For an [account in preview](/agents/models#try-multiple-accounts-in-preview), select its name to share the library in compatible Tuki sessions. **Other compatible Tuki agents** covers the first account. Added accounts start unchecked. Tuki leaves their profile files alone. Reconnect the thread after changing the selection.
 
-Existing instructions and imports remain active. For example, if Claude Code imports Codex instructions, Claude Code can read the shared section even when you select only Codex.
+Existing imports stay active. If Claude Code imports Codex instructions, it can read the shared section even when you select only Codex.
 
-Global skills stay in their original folders, including an existing `~/.agents/skills/` collection. Tuki links them into the library and, where needed, into `~/.claude/skills/` or `~/.codex/skills/`. Other apps may already read those folders. A project skill stays in its project and appears in that project’s index.
+Skills stay in their original folders. Tuki links global ones into the library and, where needed, into `~/.claude/skills/` or `~/.codex/skills/`. Other apps may read those folders too. A project skill appears only in that project’s index.
 
 Tuki copies selected documents into the library. Edit the originals to update them. Sync never writes those copies back to the original memory stores. Back up the [library and original files](/guides/backups#save-a-copy) separately.
 
@@ -49,7 +47,7 @@ Tuki copies selected documents into the library. Edit the originals to update th
 
 ## Change or stop sharing
 
-Reopen **Review contexts**, adjust the selection and choose **Sync now**. Do this after changing a project's linked folders so agents outside Tuki can find the right memory. New sources need your selection. **Refresh list** discards unsaved choices.
+Reopen **Review contexts**, adjust the selection and choose **Sync now**. Do this after you change a project's linked folders too. A new source needs your selection, but **files you add inside a linked skill folder are available right away**. **Refresh list** discards unsaved choices.
 
 To stop, choose **Stop syncing → Confirm stop**. Tuki removes unchanged links and instruction sections it created. Original files, imported copies and shared notes remain on disk. Check any warnings about edited sections or replaced links. Reconnect open sessions.
 
@@ -74,11 +72,11 @@ Turn on **Contexts** in [**Settings → Lab**](/guides/settings#try-experimental
 2. In **Instructions**, enter a rule to use across the project, such as “Run the tests for any changed package.” Choose **Save context**.
 3. Start a new agent session or disconnect and reconnect an existing one. Reopen **Project** to check whether the current agent accepted the instructions.
 
-Tuki sends project instructions before the [session’s own instructions](/agents/sessions#set-instructions-and-folders), including in linked folders and [worktrees](/guides/worktrees). If the agent can’t accept instructions, startup stops. Choose a compatible agent or clear the instructions and save again.
+They also apply in linked folders and [worktrees](/guides/worktrees), before the [session’s own instructions](/agents/sessions#set-instructions-and-folders). If the agent can’t accept instructions, it won’t start. Choose another agent or clear them.
 
 Use **Memory** for decisions you want to keep and **Notes** for reference material. Tuki leaves both out of session instructions. To share them with selected agents, [choose them in the review](#choose-what-to-share).
 
-For a single message, choose **Add memory to draft** or **Add notes to draft**. Tuki returns to the chat and adds the text after your draft. Review it before sending. Drafts sync to other windows and can appear in backups.
+For a single message, choose **Add memory to draft** or **Add notes to draft** and check the text before you send it. Drafts sync to other windows and can appear in backups.
 
 <GuideShot src="/images/project-context.png" width={1080} height={1530} alt="The Project editor separates Instructions, Memory and Notes and shows the working folder below." caption="Only Instructions go into new sessions automatically. Use the buttons beside Memory and Notes to add text to one draft." />
 

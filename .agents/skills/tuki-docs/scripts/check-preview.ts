@@ -129,9 +129,8 @@ async function checkWorkspace(img: Locator, width: number) {
 }
 
 async function checkDeviceLinks(home: Locator, prefix = "") {
-  const guide = prefix + "/guides/phone";
-  const phone = home.locator(`a[href="${guide}"]`);
-  const watch = home.locator(`a[href="${guide}#apple-watch-and-wear-os"]`);
+  const phone = home.locator(`a[href="${prefix}/guides/phone"]`);
+  const watch = home.locator(`a[href="${prefix}/guides/watch"]`);
   assert.ok(await phone.isVisible(), "Link to phone pairing from the home page");
   assert.ok(await watch.isVisible(), "Link to the watch preview from the home page");
   assert.match(
@@ -301,11 +300,8 @@ async function exercise(page: Page, slug: string) {
     assert.match(web, /Never share it/);
     assert.match(web, /Keep the terminal open/);
   }
-  if (slug === "guides/phone") {
-    const heading = page.locator("main #apple-watch-and-wear-os");
-    assert.ok(await heading.isVisible(), "The watch preview link must reach the guide");
-    assert.match(await page.locator("main").innerText(), /in development/i);
-  }
+  if (slug === "guides/watch" || slug === "guides/computers")
+    assert.match(await page.locator("main").innerText(), /in development/i, "Label the preview");
   if (slug === "reference/features") {
     const search = page.locator("#feature-query");
     await search.fill("screenshot");
@@ -318,7 +314,7 @@ async function exercise(page: Page, slug: string) {
     for (const term of ["Apple Watch", "Wear OS", "Dictate"]) {
       await search.fill(term);
       assert.ok(
-        await visible.locator('a[href="/guides/phone#apple-watch-and-wear-os"]').isVisible(),
+        await visible.locator('a[href="/guides/watch"]').isVisible(),
         term + " should find the watch preview",
       );
     }
@@ -332,6 +328,7 @@ async function exercise(page: Page, slug: string) {
 // New guides need a visible example by default. Keep references and downloads scannable.
 const textPages = new Set([
   "nightly",
+  "reference/cli",
   "reference/configuration",
   "reference/features",
   "reference/shortcuts",
@@ -339,11 +336,8 @@ const textPages = new Set([
 ]);
 
 const illustratedSections: Record<string, string[]> = {
-  "desktop-and-web": [
-    "list-projects-from-another-computer",
-    "switch-computers",
-    "start-a-remote-thread",
-  ],
+  "desktop-and-web": ["what-stays-in-sync"],
+  "guides/computers": ["link-two-computers", "switch-computers", "start-a-remote-thread"],
   quickstart: ["review-an-edit"],
   "agents/setup": ["choose-an-agent", "sign-in"],
   "agents/models": [
@@ -355,14 +349,19 @@ const illustratedSections: Record<string, string[]> = {
   ],
   "agents/context-unifier": ["choose-what-to-share", "save-project-context"],
   "agents/sessions": ["set-instructions-and-folders", "explore-contexts"],
-  "agents/permissions": ["review-an-action", "allow-workspace-tools", "control-agent-messages"],
+  "agents/permissions": [
+    "review-an-action",
+    "answer-a-question",
+    "allow-workspace-tools",
+    "control-agent-messages",
+  ],
   "agents/delegation": [
     "choose-where-the-task-runs",
     "follow-the-result",
     "continue-after-a-restart",
   ],
   "guides/board": ["link-tasks-that-wait-for-each-other", "compare-time-and-resources"],
-  "guides/browser": ["fit-a-wide-page", "compare-two-screenshots"],
+  "guides/browser": ["fit-a-wide-page", "read-a-pdf", "compare-two-screenshots", "preview-html"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",
@@ -376,12 +375,11 @@ const illustratedSections: Record<string, string[]> = {
   "guides/dictation": ["choose-how-it-listens", "keep-your-exact-words"],
   "guides/prompts": ["pin-phrases-you-use-often", "choose-where-suggestions-come-from"],
   "guides/attachments": ["draw-a-sketch", "share-a-board", "share-files-with-another-thread"],
+  "guides/files": ["edit-a-file", "create-rename-or-delete-a-file"],
   "guides/files-and-git": [
-    "create-rename-or-delete-a-file",
-    "edit-a-file",
-    "discard-a-working-change",
-    "resume-a-diff-review",
+    "read-each-change",
     "comment-on-changed-lines",
+    "discard-a-working-change",
     "restore-one-agent-edit",
     "commit-a-reviewed-change",
   ],
@@ -392,10 +390,8 @@ const illustratedSections: Record<string, string[]> = {
     "follow-checks-from-a-thread",
     "compare-workflow-runs",
     "compare-failure-rates",
-    "start-a-line-discussion",
-    "reply-to-a-review-thread",
-    "resolve-a-discussion",
   ],
+  "guides/reviews": ["start-a-line-discussion", "reply-to-a-review-thread", "resolve-a-discussion"],
   "guides/usage": ["resume-after-a-usage-limit"],
   "guides/queue": [
     "change-waiting-messages",
@@ -432,9 +428,9 @@ const illustratedSections: Record<string, string[]> = {
     "pair-your-phone",
     "continue-a-chat",
     "find-pending-requests",
-    "apple-watch-and-wear-os",
     "disconnect-a-device",
   ],
+  "guides/watch": ["turn-it-on", "answer-from-your-wrist"],
 };
 
 // The browser never sends the part after # to the server, so each page forwards its own old links.
@@ -462,6 +458,15 @@ async function checkMoved(browser: Browser, origin: string) {
     throw new Error("Forward " + first[0] + " when its page is already open");
   });
   console.log(links.length + " old section links reach their new place");
+  if (built) {
+    // Only Cloudflare and the built preview apply the redirects for whole pages.
+    for (const hash of ["", "#save-a-visual-in-the-conversation"]) {
+      await page.goto("about:blank");
+      await page.goto(origin + "/guides/previews" + hash);
+      await page.waitForURL(origin + "/guides/browser#preview-html", { timeout: 8000 });
+      await page.locator("main #preview-html").waitFor();
+    }
+  }
   await page.close();
 }
 

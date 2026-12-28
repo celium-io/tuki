@@ -1,0 +1,72 @@
+---
+title: "Tuki CLI"
+description: "Look up a command for a computer that runs Tuki without a desktop."
+---
+
+[Set up the host](/guides/headless) first. Add `--help` to a command to see its options, or `--json` for scripts. **Keep pairing output private**, including JSON. It contains a sign-in link.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `tuki` | Opens the workspace in a browser on this computer. If no host is running, it starts one in this terminal. |
+| `tuki setup` | Chooses the project, agent and network access. `--stdin` reads one answer per prompt from a trusted pipe. Never include credentials. |
+| `tuki serve` | Runs the host in this terminal. Press **Ctrl+C** to stop it. |
+| `tuki status` | Shows the version, address and warnings for the running host. |
+| `tuki doctor` | Checks the profile, runtime and network settings. |
+| `tuki pair` | Creates a [pairing link](/guides/headless#pair-a-device). |
+| `tuki devices list`, `tuki devices revoke DEVICE_ID` | Lists or disconnects paired devices. They also work with `tuki serve --local`. |
+| `tuki service install`, `uninstall`, `start`, `stop`, `restart`, `status` | Manages the [background service](/guides/headless#run-at-login). To change the search path it uses, uninstall and install it again. |
+
+With `tuki serve --lan`, `--port` changes the local port your proxy forwards to. With `--tailscale`, `--https-port 9443` replaces port `8443` if it’s in use. Each host accepts one private HTTPS address at a time.
+
+A paired device can’t add projects, manage agents or devices, use browser tabs or manage GitHub and remotes. The only setting it can change is the [Home layout](/guides/threads#see-every-project-in-home). Do the rest on the host. To change what a device can do, disconnect it and pair it again.
+
+If Tuki can’t read its saved devices, `tuki status` shows a warning. Keep remote access off until `tuki devices list` works and you recognize every device.
+
+## Manage projects and agents
+
+Keep the host running.
+
+- `tuki projects add PATH` adds an existing folder. With several agents, `--agent ID` picks one for the first conversation. Adding a folder again keeps its conversations.
+- `tuki projects list` and `tuki agents list` show what’s available.
+- `tuki agents add ID PATH` adds an ACP adapter that’s already on this computer. Put its arguments after `--`. Tuki saves them, so leave credentials out.
+- `tuki agents install ID PACKAGE@VERSION` installs one from npm. Installation scripts are disabled.
+- `tuki agents disable ID`, `enable ID` and `remove ID` manage an agent you added.
+
+Use `claude`, `codex` or a unique ID such as `registry-example`. **Only add an adapter you trust.** It runs under your account.
+
+## Link two hosts
+
+**In development.** Read [what a link shares](/guides/computers) before you create one. Set `TUKI_LINKED_HOSTS=1` before you start each host. The one you share needs a [private HTTPS address](/guides/headless#choose-how-to-connect).
+
+1. On the computer you want to share, run `tuki hosts invite` in a private terminal. Add `--control` only if everyone using the other computer may send prompts, approve commands and change files here. The link works once, for five minutes.
+2. On the other computer, name it with `tuki hosts rename Desk`. Run `tuki hosts link` and paste the link at the prompt. **It stays visible in that terminal.** Keep it out of the command itself, which your shell may save.
+3. Run `tuki hosts list` to check the connection.
+
+If Tuki can’t confirm a link, run `tuki hosts list` on the computer you shared and revoke any new grant before you try again.
+
+To stop sharing, run `tuki hosts revoke GRANT_ID` on that computer with an ID under `grants`. On the other one, run `tuki hosts unlink ID REVISION` with the values under `links`. **Unlinking alone doesn’t end access if the shared computer was offline.** Revoke it there too.
+
+`revoke` prints **Nothing revoked** and returns exit code 1 if the ID is unknown or already revoked. Check the list again.
+
+## Update the CLI
+
+If you built the CLI from source, replace its folder.
+
+1. In your checkout, run `git pull`. Repeat [Install dependencies](/nightly#run-from-source) without `git clone` and the line after it, then run `moon run cli:package`.
+2. Finish work and stop every host using this copy. If you installed the service, run `tuki service stop`.
+3. Rename the CLI folder to keep it as a backup. Extract the new ZIP to the original location.
+4. Start the host again and run `tuki status`. To go back, stop the host and restore the renamed folder.
+
+If you have a ZIP with a newer version, stop the host and run `tuki update ARCHIVE.zip --sha256 DIGEST` with the matching checksum from `SHA256SUMS`. Tuki keeps the previous version in the folder it reports. It refuses the same or an older version. Check `tuki --version`, then start the host again.
+
+### Recover an interrupted update
+
+If an update stops halfway, Tuki won’t start until you restore the previous version. Keep the CLI folder and its hidden files.
+
+1. In the installation folder, run `tuki update --recover`.
+2. If the executable is missing or Tuki asks for the previous one, open the hidden `.tuki-update` file and copy the ID inside. Run `./previous-ID/tuki update --recover` on macOS or Linux, or `.\previous-ID\tuki.exe update --recover` in PowerShell, with that ID in place of `ID`.
+3. Check `tuki --version` and start the host again.
+
+If recovery stops, close any program using the CLI files and run it again.

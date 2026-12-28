@@ -1,74 +1,63 @@
 ---
 title: "Session setup"
-description: "Give an agent standing instructions or access to another project folder."
+description: "Give an agent standing instructions, another folder or an external tool."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
 ## Set instructions and folders
 
-1. Before sending a message, open **Thread menu → Session setup**. For a new thread, [choose an agent](/agents/setup#choose-an-agent) first. If a session is already running, finish your work and choose **Disconnect agent**.
-2. Under **Additional instructions**, try “Ask me before installing a package.” Leave **Replace the agent's system prompt** unchecked to keep its usual instructions.
+1. Before you send a message, open **Thread menu → Session setup**. If a session is already running, finish your work and choose **Disconnect agent**.
+2. Enter **Additional instructions**, such as “Ask me before installing a package.” Leave **Replace the agent's system prompt** unchecked to keep the agent’s own.
 3. Check only the extra folders the agent needs. Choose **Save session setup**, then reconnect.
 
 <GuideShot src="/images/session-setup.png" width={952} height={866} alt="Session setup with a request to ask before installing packages. Both optional checkboxes are clear." />
 
-To share a folder from a **No Project** chat, open that chat and choose **Thread menu → Turn into project** first. Then return to **Session setup** and select the folder.
+To share a folder from a **No Project** chat, choose **Thread menu → Turn into project** first. Remove a folder from here before you close its project or remove its worktree.
+
+If another window saved changes first, copy your instructions and reopen **Session setup**.
 
 ## Choose starting settings
 
-Before the first message, open **Session setup** and select the folders you want to share. Choose **Preview agent settings**. Tuki asks the agent about those folders without opening a session. Changing folders clears the preview. Run it again to see the new choices.
+Before the first message, choose **Preview agent settings** in **Session setup**. Tuki asks the agent what it offers without opening a session. Pick a model and other settings, or **Agent default**, and choose **Save session setup**.
 
-Choose a starting model and any available settings, such as **Standard** or **Fast**. Choose **Agent default** to remove an override. Select **Save session setup**. [Full access](/agents/models#change-speed-and-approvals) requires confirmation in a connected session.
+Preview again after you change folders. If the agent has no preview, choose **Select model → Start session** and use the model picker. [Full access](/agents/models#change-speed-and-approvals) always needs confirmation in a connected session.
 
-The preview may list commands and skills. Open the session and type `/` to see which ones are actually available.
+<details>
+<summary>A saved folder is closed or missing</summary>
 
-If another window saved changes first, copy any draft instructions you need and reopen **Session setup**. Switching agents in an empty thread clears agent-specific starting options. Remove a folder from session setup before closing the project or removing its worktree.
+Open **Session setup** in that thread, check the remaining folders and choose **Save session setup**. This clears the old reference. If a fork or import stopped because of it, choose **Select model → Start session** afterwards to try again.
 
-You can edit a saved setup even after disabling or removing the agent. Uncheck any folders you no longer want to share and choose **Save session setup**. To preview settings or open **Agent account**, enable the agent again.
-
-If an older thread still refers to a closed project, that folder won’t appear in the list. Open **Session setup** in that thread, review the remaining folders and choose **Save session setup**. This clears the old reference so you can retry cleanup.
-
-If a fork or import stopped because a folder was closed, follow the same steps in the waiting thread. Choose **Select model → Start session** to retry with the original session and checkpoint. You can edit the saved setup while the thread is idle. Preview is unavailable for a pending fork or import.
-
-If the agent offers no preview, you can still save instructions and folders. Choose **Select model → Start session** to connect. Use the model picker for the choices the agent provides.
+</details>
 
 ## Explore contexts
 
-Turn on **Contexts** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. This feature is experimental.
+Turn on **Contexts** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). Then select a thread and choose **Contexts** in the left sidebar.
 
-Select a thread, then choose **Contexts** in the left sidebar. Its skills, instructions and memory open in the main area. Choose **Back to chat** or press **Esc** to return to your draft. You can also use **Ctrl+K → Toggle contexts**.
-
-In a named project, choose **Project** to [save instructions, memory and notes](/agents/context-unifier#save-project-context). Tuki puts saved project instructions before **Additional instructions** when the agent connects.
-
-Search one of these sections and expand a result. You can preview a local file while the agent connects. If the agent reports a new list of skills, Tuki refreshes the list and closes the preview.
-
-- **Skills** shows what the agent advertises for this thread. Without a connection that supports skills, **On disk** lists local skills for Claude Code or Codex. **Command match** means a command has the same name.
-- **Instructions** shows saved session instructions and local rules. Search for `AGENTS.md` or `CLAUDE.md` to check the project file.
-- **Memory** shows Claude Code’s project notes or Codex’s user summaries, indexes and saved notes. Codex memory can include other projects.
+- **Skills** lists what the agent reports for this thread. Without that, **On disk** lists local skills for Claude Code or Codex.
+- **Instructions** lists saved session instructions and local rules, such as `AGENTS.md` or `CLAUDE.md`.
+- **Memory** lists Claude Code’s project notes or Codex’s saved notes. Codex memory can include other projects.
 
 <GuideShot src="/images/contexts.png" width={810} height={710} alt="The review skill shows its shared source path, the link in the Claude Code folder and a matching command." />
 
-Choose **Refresh contexts** after changing a file. For a linked skill, check the source path. Tuki can preview the linked file only if it’s inside the project or an allowed skill folder.
+Expand a result to preview it. Previews stay out of the chat. **A file on this list isn’t proof that the agent loaded it.** Choose **Refresh contexts** after you change one.
 
-Previews show up to 256 KiB and stay out of the chat. Finding a file doesn’t confirm the agent loaded it.
-
-To use selected files across agents, open [Settings → Context Unifier](/agents/context-unifier).
+Choose **Project** to [save instructions, memory and notes](/agents/context-unifier#save-project-context) for a project, or [share files between agents](/agents/context-unifier).
 
 ## Configure external tools
 
-Open **External tools and initial settings**. Tuki saves these settings with the thread. Keep secrets out and use only trusted tools.
+Open **External tools and initial settings** in **Session setup**. Tuki saves these with the thread. **Leave secrets out and use only tools you trust.**
 
 <details>
 <summary>Connect a tool or set a starting model</summary>
 
 Each field takes a JSON list. Leave unused fields blank.
 
-In **MCP servers**, replace the URL with your server's address. Give each server a unique name. Tuki reserves `tuki`.
+In **MCP servers**, give each server a unique name. Tuki reserves `tuki`.
 
 `[{"name":"docs","type":"http","url":"https://example.org/mcp","headers":[]}]`
 
-For a local tool, use the full path to a trusted executable in `command`. The agent can run it when the session starts. ACP v2 agents must advertise stdio support.
+For a local tool, use the full path to a trusted executable. The agent can run it when the session starts. ACP v2 agents have to support stdio.
 
 `[{"name":"index","type":"stdio","command":"C:/Tools/index.exe","args":[],"env":[]}]`
 
@@ -80,14 +69,22 @@ In **Initial session options**, replace `model-id` with a model your agent offer
 
 ## Reopen a provider session
 
-When the agent is idle, choose **Thread menu → Browse agent sessions**. Session timestamps use your local time. Select **Details** to see the session settings and activity. Expand the command or skill count to see the names. Choose **Next page** for more sessions.
+When the agent is idle, choose **Thread menu → Browse agent sessions**. **Details** shows a session’s settings and activity.
 
-- **Load conversation** brings back messages. Past approvals stay inactive.
-- **Resume without history** continues the same session without importing earlier messages. You'll see this label when the agent supports resuming but can't load the conversation.
-- **Listing only** means the agent can't reopen the session.
+- **Load conversation** brings back its messages. Past approvals stay inactive.
+- **Resume without history** continues the session without earlier messages.
+- **Listing only** means the agent can’t reopen it.
 
-Tuki opens an existing thread when possible. New imports inherit the current thread's setup. If another window closes or refreshes the list, reopen it and select the session again.
+A new import uses the current thread’s setup. If Tuki already has a thread for the session, it opens that one.
 
-For sessions without a local thread, some agents let you archive, restore, or permanently delete the original. For deletion, check the session name before confirming. Reopen the list to check the result. If the list changes, closes or fails to refresh, open it again before retrying. A session opened in another thread is protected from these changes. Wait for a pending change to finish before opening that session elsewhere. If the agent disconnects before confirming a change, reopen the list to see what happened before trying again.
+Some agents also let you archive, restore or **permanently delete** a session that has no thread in Tuki. Check its name before you confirm. If the agent disconnects or the list closes, reopen the list to see what happened before you try again. To hide a conversation only in Tuki, [archive its thread](/guides/threads#archive-or-delete).
 
-To hide it only in Tuki, [archive the local thread](/guides/threads#archive-or-delete).
+## Disconnect idle agents
+
+To free memory, open **Settings → Agent access → Review idle agents**, check the thread names and choose **Disconnect idle agents**. This works only with agents that support ACP v2. A thread someone is viewing stays connected, and so does one with active or delegated work, an open request, queued messages or an elevated approval mode.
+
+Tuki can also disconnect an idle agent after 15 minutes with nobody viewing the thread. It skips agents with browser control, workspace tools or a remembered approval choice.
+
+Send a message to reconnect. Turn **Browser control** and **Workspace tools** back on under **This session** if you need them. The agent may forget approval choices it remembered.
+
+If Tuki can’t confirm the model and approval mode, it holds your message. Check both before you resume the queue. If the agent comes back in a different approval mode, a notice in the conversation says so. If the old model is gone, copy the message into a new thread.

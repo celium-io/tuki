@@ -342,7 +342,10 @@ tasks:
   test-repository:
     command: "node --test .github/quality/public-tree.test.ts .github/quality/provider-terms.test.ts .github/quality/repository/*.test.ts .github/quality/coverage-report.test.ts"
     toolchains: ["system"]
-    inputs: ["@group(repository)", "apps/docs/src/content/docs/**/*.mdx"]
+    inputs:
+      - "@group(repository)"
+      - "apps/docs/public/_redirects"
+      - "apps/docs/src/content/docs/**/*.mdx"
     options:
       shell: false
   test-quality:

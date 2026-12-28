@@ -16,7 +16,7 @@ Write for people using Tuki. Each page should stand on its own. Readers may land
 
 ## Keep it short
 
-Aim for under 500 words. The repository test fails a guide over 600, except the pages under **Look it up** and the ones it lists as still to be cut. When a guide grows past the limit, cut it or give one task its own page. Never raise the limit or add to the list.
+Aim for under 500 words. The repository test fails a guide over 600, except the pages under **Look it up**. When a guide grows past the limit, cut it or give one task its own page. Never raise the limit or add an exception.
 
 Keep a rare case only when missing it could cost someone work, money or privacy. Put other failures in `troubleshooting.mdx` and limits, fields and response codes in `reference/configuration.mdx`.
 
@@ -24,7 +24,7 @@ Start with the action. Use **bold** for labels people see. Give a short example 
 
 Keep safety warnings beside the action. Tuck uncommon options and technical lookups inside a closed `<details>` block with a `<summary>`. Put contributor instructions in `DEVELOPMENT.md` or the package README and testing evidence in the PR. For agent tools, describe access in plain language and keep exact names in the lookup on `agents/tools.mdx`.
 
-Prefer a section on an existing page. Pages live in `apps/docs/src/content/docs`. Add new pages to `apps/docs/sidebar.ts` and link them in `reference/features.mdx`. Keep incoming links working. When a section moves or gets a new heading, add the old one to `apps/docs/moved.ts` so the page forwards readers who saved the link. Link all desktop platforms to the same install page. Windows-only setup links sent macOS and Linux readers to a separate contributor guide. Keep PowerShell and Unix shell instructions in separate tabs and check both install sequences in the preview. See the [reader brief](reader-brief.md) for more context.
+Prefer a section on an existing page. Pages live in `apps/docs/src/content/docs`. Add new pages to `apps/docs/sidebar.ts` and link them in `reference/features.mdx`. Keep incoming links working. When a section moves or gets a new heading, add the old one to `apps/docs/moved.ts` so the page forwards readers who saved the link. When a whole page goes, add it to `apps/docs/public/_redirects` with the section that replaced it. The repository test checks both lists and the preview check follows them in a browser. Link all desktop platforms to the same install page. Windows-only setup links sent macOS and Linux readers to a separate contributor guide. Keep PowerShell and Unix shell instructions in separate tabs and check both install sequences in the preview. See the [reader brief](reader-brief.md) for more context.
 
 ## Illustrate the task
 

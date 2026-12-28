@@ -1,138 +1,62 @@
 ---
 title: "Run Tuki without a desktop"
-description: "Start a headless host with the Tuki CLI, pair a browser or phone over a LAN or Tailscale and run at login."
+sidebar:
+  label: "Without a desktop"
+description: "Leave agents running on a server or a spare computer and connect from a browser or phone."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Use `tuki serve` on the computer that holds your projects and runs your agents. You can close a connected browser and return to the same conversation while the host stays awake.
+Install the Tuki CLI on the computer that holds your projects. You can close your browser and come back to the same threads while that computer stays awake.
 
 ## Set up the host
 
-1. [Download and verify a nightly CLI ZIP](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build your own, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, then run `moon run cli:package` from the same terminal. On Linux, install `zip` first. The command prints where it saved the ZIP. Extract it into its own permanent folder. Keep all its files together, separate from your projects, profile and desktop installation.
-2. Add that folder to your shell’s `PATH`. Run `tuki --version` to check that you’re using the CLI. If the desktop app opens, use the full path to the extracted CLI in the commands below.
-3. Sign in using the agent’s own terminal login on the host, under the account that will run Tuki. Install Git there if you want to use **Changes**.
-4. Finish active work and quit any Tuki host using the same [profile](/reference/configuration). Run `tuki setup`. Choose a trusted project folder and agent. Skip either prompt with **Enter**. For a local executable, enter any arguments as a JSON list of strings or press **Enter** for none. Setup leaves interrupted conversations and due tasks for the next normal start.
-5. Choose `local`, `tailscale` or `lan` for [network access](#choose-how-to-connect). Setup saves this choice for future starts. If you choose to start at login, Tuki installs and starts a [background service](#run-at-login). Otherwise, run `tuki serve` and leave that terminal open.
+1. [Download and verify the CLI](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build it instead, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, then run `moon run cli:package`. On Linux, install `zip` first.
+2. Extract the ZIP into its own permanent folder. Keep it apart from your projects, the desktop app and the [profile](/reference/configuration). Add that folder to your `PATH` and check `tuki --version`.
+3. Sign in to your agent in its own terminal login, under the account that will run Tuki.
+4. Quit any other Tuki running on this computer, then run `tuki setup`. Pick a project folder, an agent and [who can connect](#choose-how-to-connect).
+5. Run `tuki serve` and leave the terminal open, unless setup installed the [service](#run-at-login).
 
-In another terminal on the host, run `tuki status`. Check the version and remote address before [pairing](#pair-a-device). To open the workspace in a browser on the host itself, run `tuki`.
+`tuki status` shows the version and address. `tuki` opens the workspace in a browser on the same computer.
 
-For scripted setup, `tuki setup --stdin` reads one answer per prompt from a trusted pipe. Review the prompts first. Never include credentials in the answers.
-
-Use `tuki --help` to see the commands or `tuki serve --help` to check the startup options. Lists, host names and `tuki doctor` use readable text by default. Add `--json` for scripts, for example `tuki status --json`. **Keep pairing output private**, including in JSON. It contains a sign-in link.
-
-By default, Tuki shares the desktop profile. To keep a separate history, pass `--data-dir` with the same absolute folder on every command, including setup and service commands. Keep external projects and the profile separate. Neither folder should contain the other.
+By default, the CLI shares your desktop conversations. To keep them apart, pass `--data-dir` with the same absolute folder [on every command](/reference/configuration#use-a-separate-profile). **Never put a project inside the profile or the profile inside a project.**
 
 ## Choose how to connect
 
-New hosts accept local connections only. To override the saved choice for one run, stop the host first, then use one of the commands below. Press **Ctrl+C** to stop a foreground host.
+A new host accepts connections only from its own computer. Setup saves your choice. These commands change it for one run.
 
 | Command | Who can connect |
 | --- | --- |
-| `tuki serve --local` | Clients on this computer |
+| `tuki serve --local` | Only this computer |
 | `tuki serve --tailscale` | Paired devices on your Tailscale network |
-| `tuki serve --lan --origin https://tuki.example` | Paired devices using your private HTTPS proxy |
+| `tuki serve --lan --origin https://tuki.example` | Paired devices through your own private HTTPS proxy |
 
-### Tailscale
+**Tailscale** is the easiest. Turn on MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) first. The computer's name appears in public certificate logs. Use Tailscale's access rules to limit who can reach the port. Don't use Funnel, which makes it public.
 
-Connect both devices to the same tailnet. Enable MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates). The host’s full DNS name appears in public certificate logs. Check that you can run [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) as the host user.
-
-Tuki checks the private HTTPS address before reporting it. If port `8443` is in use, try `tuki serve --tailscale --https-port 9443`. Use tailnet access rules to limit who can reach that port. **Avoid Funnel**, which makes services public.
-
-### Private LAN
-
-Use a private HTTPS proxy with WebSocket support and a certificate your devices trust. Forward only to `http://127.0.0.1:39141` on the host. To change this port, add `--port` to the LAN command and update the proxy to match.
-
-Replace `https://tuki.example` with the exact address your devices open, including any non-default HTTPS port. Omit the path and trailing slash. Use a dedicated hostname. Browsers share the pairing cookie across ports on the same hostname.
-
-**Never forward the local workspace or API port.** Keep the proxy off the public internet. Each host accepts one private HTTPS address at a time.
+**A private proxy** has to support WebSockets and have a certificate your devices trust. Forward only to `http://127.0.0.1:39141` and give Tuki its own hostname. **Never expose it to the internet or forward the local workspace port.**
 
 ## Pair a device
 
-Only pair devices you trust. Even a companion can send prompts and approve actions that run commands on the host. Choose one command on the host for each new device.
+**Only pair devices you trust.** Even the phone view can send prompts and approve commands on this computer. Run one of these for each device.
 
-| Command | Access |
+| Command | What the device can do |
 | --- | --- |
-| `tuki pair` | [Phone view](/guides/phone#continue-a-chat) in a browser or native app, including chat, approvals and tracked changes |
-| `tuki pair --workspace` | Browser workspace with thread organization, model choice for the next message, side chats, [file editing, staging and commits](/guides/files-and-git) in the selected project |
-| `tuki pair --workspace --terminal` | The workspace plus a [shell](/guides/terminal) with your host account’s permissions, including outside the project |
+| `tuki pair` | [Chat, approve and read diffs](/guides/phone#continue-a-chat) |
+| `tuki pair --workspace` | Browser only. The same, plus organize threads, choose models, start side chats and [edit files and commit](/guides/files-and-git) in the selected project |
+| `tuki pair --workspace --terminal` | All of that, plus a [shell](/guides/terminal) with your account's access, even outside the project |
 
-1. Scan the QR code or open the private link on the other device. Only the latest link works, once, for five minutes. Keep it out of logs and shared screens.
-2. Check the host address. Stop if you see a certificate warning. Enter a **Device name** and choose **Pair device**.
-3. Run `tuki devices list` on the host and check the name. Browser access lasts up to 30 days.
+1. Scan the code or open the link on the other device. It works once, for five minutes. Keep it out of logs and shared screens.
+2. Check the address and stop if you see a certificate warning. Enter a **Device name** and choose **Pair device**.
+3. Run `tuki devices list` and check the name.
 
 <GuideShot src="/images/phone-pairing.png" width={748} height={852} alt="The phone pairing form shows the device name and host address above Pair device." />
 
-Use the host to add projects, manage agents and devices, change settings or use browser tabs and automation. One exception is the [Home layout](/guides/threads#see-every-project-in-home). A paired device can rearrange Home on the computer it paired with. A paired browser cannot manage GitHub or remotes. Revoking a device disconnects it immediately. Check work already submitted to agents separately.
-
-To revoke a lost device, run `tuki devices revoke DEVICE_ID` using its ID from `tuki devices list`. Both commands work with `tuki serve --local`. Local mode blocks remote connections and new pairings while keeping saved devices. Revoke any you no longer trust before turning remote access back on.
-
-If you see **Nothing revoked**, run `tuki devices list` again and check the full ID. A missing or previously revoked ID returns exit code 1. Check for other pairings of the same device.
-
-If Tuki cannot read saved devices, the local workspace stays open and `tuki status` shows a warning. Keep remote access off until `tuki devices list` works and you can verify each device.
-
-To change access, disconnect first and issue a new link. In a workspace browser, use **Disconnect this device → Disconnect** in the sidebar.
-
-### Link two hosts
-
-**In development.** To [see another computer's project list](/desktop-and-web#list-projects-from-another-computer), set `TUKI_LINKED_HOSTS=1` before starting each server. The sharing computer needs [private HTTPS access](#choose-how-to-connect). Only link computers you trust. The receiving computer and its paired devices can see all project paths, thread titles and activity. Titles can include part of a prompt.
-
-1. On the sharing computer, run `tuki hosts invite` in a private terminal for a view-only link. Use `tuki hosts invite --control` only if you trust the other computer and its paired devices to read conversations, send prompts and approve actions. Workspace viewers can also edit files and commit changes. Copy the one-use link. It expires after five minutes.
-2. On the receiving computer, run `tuki hosts rename Desk`, replacing `Desk` with a recognizable name. Run `tuki hosts link` and paste the link at the prompt. It will be visible in that terminal. Keep it out of shell commands and logs.
-3. Run `tuki hosts list` to check the connection. Open the sidebar or **Threads** on a paired phone. A view-only link lets you see titles and status. With control access, [open a thread or switch computers](/desktop-and-web#switch-computers). Each agent stays on its original host. To [start work in another computer's Git checkout](/desktop-and-web#start-a-remote-thread), set `TUKI_REMOTE_EXECUTION=1` on both servers too.
-
-If Tuki cannot confirm the link or asks you to revoke access, run `tuki hosts list` on the sharing computer. Revoke any new grant for the receiving computer before trying again.
-
-Link or unlink one computer at a time. If another change is in progress, wait for it to finish and retry. You can still list connections or revoke access.
-
-If a different host answers, check the address and the profile running there before you run `tuki hosts invite` again. Use a fresh invitation after updating both computers from an earlier preview.
-
-To stop sharing, run `tuki hosts revoke GRANT_ID` on the sharing computer using the ID under `grants`. If you see **Nothing revoked**, run `tuki hosts list` again. An unknown or previously revoked grant ID returns exit code 1. To remove a computer from your list, use `tuki hosts unlink ID REVISION` with the current values under `links`. If the other host was unreachable, revoke the grant there when it comes back. Starting with `tuki serve --local` turns off linking for that run and keeps the saved links.
-
-## Manage projects and agents
-
-With the host running, use `tuki projects add PATH` to register an existing folder. Use `tuki projects list` and `tuki agents list` to check what’s available. With multiple agents, choose one for the first conversation with `tuki projects add PATH --agent ID`. Registering the same folder again keeps its conversations unchanged.
-
-New threads use the configured default agent when available. Otherwise, Tuki reuses the most recently active agent still enabled for that project, or the first enabled agent if the project has no usable history. Check the agent shown in the composer before sending. Existing conversations keep their original agent.
-
-<details>
-<summary>Add an agent without desktop</summary>
-
-An ACP adapter connects your agent to Tuki. Use `claude`, `codex` or a unique ID such as `registry-example`. Review the executable or package before allowing it to run under your account.
-
-- `tuki agents add ID PATH` registers a trusted local adapter executable. Put optional arguments after `--`. Tuki saves those arguments, so keep credentials out of them.
-- `tuki agents install ID PACKAGE@VERSION` installs a specific npm version. Installation scripts are disabled. Use a local executable if the adapter needs a separate build.
-- `tuki agents disable ID`, `tuki agents enable ID` and `tuki agents remove ID` manage a registered adapter.
-
-</details>
+**Lost a device?** Run `tuki devices revoke DEVICE_ID` for every entry it has in the list. If you see **Nothing revoked**, it may still have access. Check the full ID. Work it already started keeps running. `--local` only blocks remote connections and keeps the pairings, so revoke what you don't trust before you turn remote access back on.
 
 ## Run at login
 
-Stop a foreground host first. Run `tuki service install` to start the host now and at login. The service uses your saved settings and the executable search path from installation. To change that path, uninstall and reinstall the service.
+Stop `tuki serve`, then run `tuki service install`. Tuki starts now and each time you log in.
 
-Linux uses a systemd user service. To keep it running after logout, ask your administrator to enable lingering for your account. On macOS and Windows, stay signed in.
+On macOS and Windows, stay signed in. On Linux, ask your administrator to turn on lingering for your account if Tuki should keep running after you log out.
 
-- Check `tuki service status` for the service state and `tuki status` for the running host. Run `tuki doctor` to check the profile, runtime and network settings.
-- Use `tuki service stop`, `tuki service start` or `tuki service restart` to control it.
-- Run `tuki service uninstall` to stop automatic startup and keep your data.
-
-## Update the CLI
-
-If you built the CLI from source, replace its folder.
-
-1. In your checkout, run `git pull`. Repeat [Install dependencies](/nightly#run-from-source) without `git clone` and the line after it, then run `moon run cli:package`.
-2. Finish work and stop every host using this CLI copy. If you installed the service, run `tuki service stop`.
-3. Rename the CLI folder to keep it as a backup. Extract the new ZIP to the original location.
-4. Start the host again and run `tuki status`. To go back, stop the host and restore the renamed folder.
-
-If someone gave you a ZIP with a newer version, stop the host and run `tuki update ARCHIVE.zip --sha256 DIGEST` with the file path and the matching checksum from `SHA256SUMS`. Tuki checks the archive and keeps the previous installation in the backup folder it reports. It refuses the same or an older version. Check `tuki --version` and restart the host.
-
-### Recover an interrupted update
-
-If an update stops while replacing files, Tuki blocks startup until you restore the previous version. Keep the CLI folder and its hidden files intact.
-
-1. Run `tuki update --recover` using the CLI in the installation folder.
-2. If the executable is missing or Tuki asks for the previous executable, open the hidden `.tuki-update` file in that folder. Use the ID inside to find the matching `previous-ID` folder. From the installation folder, run `./previous-ID/tuki update --recover` on macOS or Linux, or `.\previous-ID\tuki.exe update --recover` in PowerShell. Replace `ID` with the value from the file.
-3. Check `tuki --version` in the original folder. You can restart the host or try the update again.
-
-If recovery stops, keep the files in place, close any programs using the CLI files and retry recovery.
+`tuki service uninstall` stops it and keeps your data. See [all commands](/reference/cli), including updates.

@@ -392,6 +392,9 @@ test("only deterministic builds, static checks and audited units can resume", as
       tasks[task]!.inputs.includes("@group(repository)"),
       "Missing repository inputs for root:" + task,
     );
+  // The documentation test follows each redirect to its guide.
+  for (const input of ["apps/docs/public/_redirects", "apps/docs/src/content/docs/**/*.mdx"])
+    assert.ok(tasks["test-repository"]!.inputs.includes(input), "Missing input " + input);
   // The boundary test compares the addresses that all three pages may download.
   assert.ok(tasks["test-quality"]!.inputs.includes("apps/{mobile,web}/index.html"));
   for (const input of [

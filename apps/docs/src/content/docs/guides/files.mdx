@@ -1,0 +1,39 @@
+---
+title: "Project files"
+description: "Find a file, make a quick edit or tidy up a folder without leaving Tuki."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Find a file
+
+Press **Ctrl+P** to find a file by name or **Ctrl+Shift+E** to browse folders. A file link in chat opens the matching line. Press **Ctrl+F** to search inside the file.
+
+**Attach file** adds a [reference](/guides/attachments#reference-a-project-file) to your draft. **Preview HTML** opens a page [without a server](/guides/browser#preview-html).
+
+## Edit a file
+
+1. Open a text file and choose **Edit file**.
+2. Make your change and choose **Save changes** or press **Ctrl+S**.
+
+<GuideShot src="/images/edit-file.png" width={1016} height={586} alt="The Edit file dialog shows the path and editable contents above Cancel and Save changes." />
+
+This changes the file on the computer running Tuki, even from a [paired browser](/guides/headless#pair-a-device). **Save before you close the window.** Unsaved edits can't be recovered after a crash.
+
+If the file changed while you were editing, copy your edits, reopen the file and add them to the latest version.
+
+Tuki edits UTF-8 text files up to 2 MiB. Use another editor for binary files, linked files and files with mixed line endings.
+
+## Create, rename or delete a file
+
+These need the desktop app or a browser on the computer running Tuki.
+
+- **Create.** Open a folder in **Files** and choose **New file** or **New folder**.
+- **Rename or move.** Open the file, choose **Rename file** and enter its path from the project root, such as `src/routes.js`. The destination folder has to exist.
+- **Delete.** Open the file, choose **Delete file**, check the path and choose **Move to Trash**. Recover it from that computer's Trash or Recycle Bin.
+
+<GuideShot src="/images/new-file.png" width={952} height={476} alt="The Create file dialog shows the destination folder and a new file named garden.md." />
+
+If you only changed the capitalization of a name, check `git status` before you commit. Git can miss it. Record the change with `git mv` in the [terminal](/guides/terminal).
+
+Use your file manager to delete folders, links and files over 128 MiB.

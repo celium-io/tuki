@@ -65,8 +65,8 @@ Set these before starting Tuki. Later windows use the running server's settings.
 | `TUKI_CLAUDE_ADAPTER`, `TUKI_CODEX_ADAPTER` | Optional for source builds. Set either to the absolute path of a trusted ACP adapter’s JavaScript entry point. The server uses that copy for the agent until you restart without the override. The packaged app ignores these settings. |
 | `TUKI_WORKSPACE` | Optional path to an existing folder for the first chat. The installed Windows app also opens this folder when you relaunch it. |
 | `TUKI_BROWSER` | Chromium executable for streamed tabs. |
-| `TUKI_REMOTE_EXECUTION` | Set `1` on both linked computers to allow [remote threads and delegation](/desktop-and-web#start-a-remote-thread) through control links. Off by default. |
-| `TUKI_LINKED_HOSTS` | Set `1` on both computers to [list another computer's projects](/desktop-and-web#list-projects-from-another-computer) or [control its threads](/desktop-and-web#switch-computers) with an explicit control link. This preview is off by default. Turning it off hides saved links until you enable it again. |
+| `TUKI_REMOTE_EXECUTION` | Set `1` on both linked computers to allow [remote threads and delegation](/guides/computers#start-a-remote-thread) through control links. Off by default. |
+| `TUKI_LINKED_HOSTS` | Set `1` on both computers to [list another computer's projects](/guides/computers#link-two-computers) or [control its threads](/guides/computers#switch-computers) with an explicit control link. This preview is off by default. Turning it off hides saved links until you enable it again. |
 | `TUKI_BROWSER_HOST` | Set `headless` to stream desktop tabs. Starting web first also enables streaming. |
 | `TUKI_REMOTE_ORIGIN` | Exact private HTTPS address for [phone access](/guides/phone#set-up-the-connection). Include any non-default port. Omit the path and trailing slash. Set both phone variables or leave both unset. |
 | `TUKI_REMOTE_PORT` | Dedicated local port on `127.0.0.1` for the private HTTPS proxy to forward to. Use this port for both the phone browser and the native apps. Keep the desktop and API ports private. |
@@ -86,6 +86,16 @@ If all previously saved folders are unavailable or the folder you specified is m
 The first streamed tab downloads Chrome for Testing's headless browser from Google (about 120 MB). Tuki checks the download against a saved SHA-256 checksum before unpacking it and reuses that copy on later launches.
 
 If the download fails, check your connection and open the tab again. To skip the download, set `TUKI_BROWSER` to the full path of an installed browser such as Chrome or Edge before restarting the server.
+
+On a streamed page, pick an option, date or color and choose **Apply**. For downloads and file uploads, choose **Open in external browser** and repeat the step there. Tabs close when the server stops. A server can hold 24.
+
+## Automatic computer choice
+
+**Run on → Automatic** picks a computer for a [remote thread](/guides/computers#start-a-remote-thread). Tuki considers every connected control link, including computers you hid, whose checkout has the same `origin` address in the same format. The checkout has to be open at its root.
+
+You can also require an operating system, free memory or tools. Tuki looks for `git`, `node`, `pnpm`, `cargo`, `rustc`, `xcodebuild`, `python`, `python3`, `docker`, `go`, `java` and `swift` on the server’s search path. An installed tool can still need setup.
+
+Among the computers that qualify, Tuki prefers fewer busy threads, then lower CPU use, then more free memory. It skips one where your branch name conflicts with an existing branch. `review` and `review/trails` can’t both exist. If you need a certain model, pick its computer yourself, because the choices from several computers are combined.
 
 ## Route an agent through a proxy
 

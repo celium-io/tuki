@@ -1,0 +1,48 @@
+---
+title: "Pull request reviews"
+description: "Read the diff, answer review comments and merge from Tuki."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Open **Changes → GitHub → Pull requests** and choose a pull request. If the list is unavailable, [connect GitHub](/guides/github) first.
+
+**What you post here goes to GitHub.** To send feedback to your agent instead, [comment on local changes](/guides/files-and-git#comment-on-changed-lines).
+
+## Start a line discussion
+
+1. Choose **Comment on line** and pick an added or removed line under **Changed line**.
+2. Write your comment and choose **Review comment**. Check the file, line and commit.
+3. Choose **Start discussion** to publish it.
+
+<GuideShot src="/images/review-line.png" width={912} height={704} alt="The selected added line and draft comment appear together before review." />
+
+Tuki lists up to 250 changed lines from the first 100 files. Use GitHub for the rest.
+
+## Reply to a review thread
+
+Expand a discussion under **Review threads**. **Outdated** marks a comment on an earlier version. Choose **Reply**, write your answer, choose **Review reply** and then **Post reply**.
+
+<GuideShot src="/images/review-thread.png" width={912} height={894} alt="A review discussion shows the changed lines and a draft reply before publication." />
+
+Tuki shows the first 100 comments at most, including replies.
+
+## Resolve a discussion
+
+Read the replies, then choose **Review resolution → Resolve discussion**. You need permission on GitHub, and the comment has to be on a current line.
+
+<GuideShot src="/images/resolve-discussion.png" width={1012} height={984} alt="The resolution confirmation shows the file, line, comment and commit." />
+
+If someone edits a reply or pushes a commit first, choose **Refresh** and read it again.
+
+## Review and merge
+
+1. Choose **View diff** and read the **Checks**.
+2. To leave a review, pick a type and choose **Review message**. Then choose **Post comment** or **Submit review**.
+3. To merge, pick **Squash**, **Rebase** or **Merge commit** and choose **Review merge**. Check the commit and target branch, then choose **Merge pull request**.
+
+## If the connection drops
+
+**Check GitHub before you try again.** Your comment, review or merge may have gone through. Choose **Refresh** and look for it. If Tuki can't load the whole list, check the pull request on GitHub and choose **I checked GitHub**.
+
+Unfinished comments and replies stay in this window when you close the panel. If the pull request changes, copy what you still want from **Earlier draft**.

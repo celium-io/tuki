@@ -21,7 +21,7 @@
 - Agents can work in separate [Git worktrees](https://docs.tuki.run/guides/worktrees) and [hand tasks to each other](https://docs.tuki.run/agents/delegation). You can [switch agents](https://docs.tuki.run/guides/handoffs) in the middle of a thread.
 - You can open the same threads on your [phone](https://docs.tuki.run/guides/phone). Phone access is off by default.
 - There’s no Tuki account. Chats and settings are saved on your computer. You sign in to each agent yourself, and agents still send what they read to their own providers.
-- [Linked computers](https://docs.tuki.run/desktop-and-web#list-projects-from-another-computer) and the [Apple Watch and Wear OS](https://docs.tuki.run/guides/phone#apple-watch-and-wear-os) apps are still in development.
+- [Linked computers](https://docs.tuki.run/guides/computers#link-two-computers) and the [Apple Watch and Wear OS](https://docs.tuki.run/guides/watch) apps are still in development.
 
 ## Install
 

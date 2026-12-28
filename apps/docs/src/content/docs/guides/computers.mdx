@@ -1,0 +1,55 @@
+---
+title: "Another computer"
+description: "In development. See threads from another computer in your sidebar and send work to it."
+---
+
+import GuideFlow from "../../../components/GuideFlow.astro";
+import GuideShot from "../../../components/GuideShot.astro";
+
+**Off by default.** Agents, files and conversations stay on the computer where they started. You follow and steer them from this one.
+
+**Only link computers you trust.** Everyone connected to the receiving computer, including its paired phones, sees the other one's projects, folder paths, thread titles and activity. Titles can include the first words of a prompt.
+
+## Link two computers
+
+First start Tuki on both computers with [`TUKI_LINKED_HOSTS=1`](/reference/configuration#launch-settings). The one you want to share also needs a [private HTTPS address](/guides/phone#set-up-the-connection).
+
+1. On the computer you want to share, open **Settings → Linked hosts** and choose **Create private link**. This shares a view-only list.
+2. Choose **Copy host link**. Keep it private. It works once, for five minutes.
+3. On the other computer, open **Settings → Linked hosts**, paste the link into **Private host link** and choose **Link host**.
+
+The computer appears in the sidebar as **View only** or **Control**. A link works in one direction. No desktop? [Link them from a terminal](/reference/cli#link-two-hosts).
+
+<GuideShot src="/images/linked-hosts.png" width={559} height={663} alt="Linked hosts settings with Allow control checked and the Create control link button visible." caption="Leave Allow control unchecked to share only project and thread lists." />
+
+**A control link lets other people read chats and approve commands.** To make one, check **Allow control on the other computer and its paired devices**, then choose **Create control link**. Everyone who can use Tuki on the receiving computer can then read conversations, send prompts and approve commands on this one. People using a workspace browser can also edit files and commit.
+
+## Switch computers
+
+Choose a thread marked **Control**, or pick a computer under **Active host**. **Check the computer's name and address before you approve anything.** Keep the computer you signed in to running too, because it connects you to the others.
+
+<GuideShot src="/images/switch-host.png" width={320} height={800} alt="Phone thread list with Desk selected, Studio marked View only and Cabin offline." caption="Inbox counts the request on Studio. A view-only link shows thread names, times and status. Answer the request on Studio." />
+
+## Start a remote thread
+
+Send a task to another computer's checkout of the same repository. You need a control link, the same `origin` address on both and `TUKI_REMOTE_EXECUTION=1` set on both before you start Tuki.
+
+<GuideFlow label="Send work to Studio" steps={[
+  ["Desk", "Commit and push the changes you want Studio to see."],
+  ["Studio", "Fetch the commit if needed and start the agent in a new Git worktree."],
+  ["Desk", "Open the remote thread to follow the work and review approvals."],
+]} />
+
+1. Open **Thread menu → New remote thread**.
+2. Under **Run on**, pick a computer, or [let Tuki choose](/reference/configuration#automatic-computer-choice) with **Automatic**. **Automatic can pick a computer you've hidden.** The task uses that computer's agent and sign-in.
+3. Enter a new branch name, a title and the task. Choose **Start thread**, then **Open thread**.
+
+<GuideShot src="/images/remote-thread.png" width={480} height={564} alt="New remote thread set to run a trail guide review on Studio in the review/trails branch." caption="Only committed files travel through Git. Local edits and the original conversation stay on Desk." />
+
+**If the connection drops during launch, check the other computer before you try again.** The task may already be running.
+
+To bring the work back, commit and [push the branch](/guides/remotes#publish-or-push-a-branch) there, then fetch it here. Tuki never pushes or merges it for you.
+
+## Remove a link
+
+On the computer you shared, choose **Refresh hosts → Revoke → Confirm revoke**. On the other one, choose **Unlink → Confirm unlink**. If the shared computer was offline when you unlinked, **the link still works until you revoke it there**. Hiding a computer under **Show hosts** silences its alerts but keeps the link. Tasks that already started keep running.
