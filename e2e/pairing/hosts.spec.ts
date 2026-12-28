@@ -5,7 +5,7 @@ import { peer } from "@tuki/testing/paths";
 import { basename, join } from "node:path";
 import { openLinkedHost } from "@tuki/testing/linked-hosts";
 import { test } from "../fixtures/scripted-workspace.ts";
-import { openThreadActions } from "../fixtures/desktop.ts";
+import { openThreadActions, runShellCommand } from "../fixtures/desktop.ts";
 import { button, openPairingHost, openPhone } from "../fixtures/phone-browser.ts";
 
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
@@ -548,10 +548,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(button(desktop, "Unlink")).toBeVisible();
       await desktop.getByRole("button", { name: /Back to chat/ }).click();
       await button(desktop, "Terminal").click();
-      const shell = desktop.locator(".xterm-helper-textarea").first();
-      await shell.focus();
-      await desktop.keyboard.type("echo shell-before-switch");
-      await desktop.keyboard.press("Enter");
+      await runShellCommand(desktop, "echo shell-before-switch");
       const output = desktop.locator(".xterm-rows").first();
       await expect(output).toContainText("shell-before-switch");
       await button(desktop, "Terminal").click();
@@ -578,9 +575,7 @@ test("switching hosts leaves drafts and pending approvals on their own computer"
       await expect(local).toHaveValue("Stay on Desk");
       await button(desktop, "Terminal").click();
       await expect(output).toContainText("shell-before-switch");
-      await shell.focus();
-      await desktop.keyboard.type("echo shell-after-switch");
-      await desktop.keyboard.press("Enter");
+      await runShellCommand(desktop, "echo shell-after-switch");
       await expect(output).toContainText("shell-after-switch");
       await button(desktop, "Terminal").click();
       await expect(button(desktop, "Allow once")).toHaveCount(0);

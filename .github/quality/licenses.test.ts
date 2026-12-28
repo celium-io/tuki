@@ -93,6 +93,18 @@ test("the local mobile build exception covers only the reviewed biometric plugin
     assert.deepEqual(violations({ [license]: [plugin] }), [name + "@9.0.2: " + license]);
 });
 
+test("only the reviewed updater dependencies may use their bundled license notices", () => {
+  for (const [license, name, version] of [
+    ["Python-2.0", "argparse", "2.0.1"],
+    ["BlueOak-1.0.0", "graceful-fs", "4.2.12"],
+    ["BlueOak-1.0.0", "sax", "1.8.1"],
+  ] as const) {
+    assert.deepEqual(violations({ [license]: [{ name, versions: [version] }] }), []);
+    assert.equal(violations({ [license]: [{ name, versions: ["9.9.9"] }] }).length, 1);
+    assert.equal(violations({ [license]: [{ name: "other", versions: [version] }] }).length, 1);
+  }
+});
+
 test("even permissively licensed agents require an explicit installation", () => {
   for (const name of [
     "@openai/codex",

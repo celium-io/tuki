@@ -53,6 +53,10 @@ const executablePath = resolve(process.argv[2] ?? platform.app);
 const resources = join(dirname(executablePath), platform.resources);
 // macOS signing changes the dylib. Its original bytes are checked in afterPack.
 if (process.platform !== "darwin") verifyFFmpeg(resources);
+assert.match(
+  readFileSync(join(resources, "app-update.yml"), "utf8"),
+  /updaterCacheDirName: tuki-updater/,
+);
 const node = "runtime/node" + platform.exe;
 if (process.platform === "darwin") {
   const bundle = resolve(resources, "../..");
@@ -162,10 +166,17 @@ for (const required of [
   "FFmpeg-source.tar.gz",
   "crates.io/api/v1/crates/option-ext/",
   "@fontsource-variable/inter",
+  "pdfjs-dist ",
+  "electron-updater ",
+  "argparse ",
+  "sax ",
+  "graceful-fs ",
+  "lazy-val ",
   "react ",
   "tokio ",
 ])
   assert.ok(notices.includes(required), required);
+assert.doesNotMatch(notices, /^@napi-rs\/canvas[ -]/m);
 if (process.platform === "darwin") {
   for (const crate of ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"]) {
     const notice = notices.split("\n" + crate + "\n")[1];
@@ -262,9 +273,10 @@ if (expectReview) {
 async function launch<T>(
   check: (app: ElectronApplication, page: Page) => Promise<T>,
   expectedRoot = project,
+  binary = executablePath,
 ) {
   const app = await electron.launch({
-    executablePath,
+    executablePath: binary,
     env,
     cwd,
     args: ["--user-data-dir=" + profile],
@@ -439,20 +451,45 @@ const { scratch, selected } = await launch(async (_app, page) => {
   return { scratch, selected };
 });
 delete env.TUKI_WORKSPACE;
-await launch(async (_app, page) => {
-  await expect(crumb(page)).toHaveText("No Project");
-  await expect(crumb(page)).toHaveAttribute("title", scratch);
-  await expect(projects(page).locator(".thread-name")).toHaveCount(3);
-  await expect(composer(page)).toHaveValue(scratchDraft);
-  assert.equal(await page.evaluate(() => sessionStorage.getItem("lastThread")), selected);
-  // The saved project still has a sidebar menu when the selected thread is in No Project.
-  await expect(
-    projects(page).getByRole("button", { name: "Project actions for Sample project", exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    page.getByRole("button", { name: /^Project actions(?: for No Project)?$/ }),
-  ).toHaveCount(0);
-}, scratch);
+let restartBinary = executablePath;
+if (process.env.TUKI_TEST_INSTALLER === "1") {
+  assert.equal(process.platform, "win32");
+  assert.equal(process.env.GITHUB_ACTIONS, "true");
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+  const installer = resolve("release", "Tuki-Setup-" + process.env.TUKI_VERSION + "-x64.exe");
+  const installed = join(process.env.LOCALAPPDATA!, "Programs", "Tuki");
+  assert.ok(!existsSync(installed));
+  execFileSync(installer, ["/S"], { timeout: 120000 });
+  restartBinary = join(installed, "Tuki.exe");
+  assert.ok(existsSync(restartBinary));
+  assert.ok(existsSync(join(process.env.LOCALAPPDATA!, "tuki-updater", "installer.exe")));
+  const config = join(installed, "resources", "app-update.yml");
+  const expected = readFileSync(config, "utf8");
+  writeFileSync(config, "stale");
+  execFileSync(installer, ["--updated", "/S"], { timeout: 120000 });
+  assert.equal(readFileSync(config, "utf8"), expected);
+}
+await launch(
+  async (_app, page) => {
+    await expect(crumb(page)).toHaveText("No Project");
+    await expect(crumb(page)).toHaveAttribute("title", scratch);
+    await expect(projects(page).locator(".thread-name")).toHaveCount(3);
+    await expect(composer(page)).toHaveValue(scratchDraft);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("lastThread")), selected);
+    // The saved project still has a sidebar menu when the selected thread is in No Project.
+    await expect(
+      projects(page).getByRole("button", {
+        name: "Project actions for Sample project",
+        exact: true,
+      }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: /^Project actions(?: for No Project)?$/ }),
+    ).toHaveCount(0);
+  },
+  scratch,
+  restartBinary,
+);
 console.log(
   "Packaged desktop, web, opt-in agents, npm install, scripted turn, backup and No Project restart passed.",
 );

@@ -3,6 +3,9 @@ import { clearPhoneHostSettings } from "@tuki/testing/server-environment";
 
 // Apply this once for every fixture. Paired tests then supply their own listener.
 clearPhoneHostSettings(process.env);
+// Let Windows PowerShell build its own module search path when a test opens a shell.
+for (const key of Object.keys(process.env))
+  if (key.toUpperCase() === "PSMODULEPATH") delete process.env[key];
 
 // Workers inherit this, so every launched app stays off-screen and unfocused.
 // Set TUKI_BACKGROUND_WINDOW=0 to watch a run.

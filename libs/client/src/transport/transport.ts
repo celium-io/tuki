@@ -107,6 +107,8 @@ export function platform(
   // pairing never inherits the ability to reconnect to these processes.
   type Shell = { key: string; cols: number; rows: number; deadline?: number };
   const shells = new Map<string, Shell>();
+  // Project commands and login terminals have no reconnect key. Their tabs can outlive the process.
+  const sessionTerminals = new Set<string>();
   const pending = new Map<
     number,
     { resolve: (value: unknown) => void; reject: (error: Error) => void }
@@ -221,6 +223,19 @@ export function platform(
       const id = command.threadId;
       sending.add(id);
       return send<T>(command).finally(() => sending.delete(id));
+    }
+    const terminal =
+      command.type === "projectActions" && command.operation.type === "run"
+        ? command.operation.terminalId
+        : command.type === "terminal" && command.command.type === "open" && command.command.login
+          ? command.command.id
+          : undefined;
+    if (native?.updates && terminal && !sessionTerminals.has(terminal)) {
+      sessionTerminals.add(terminal);
+      return send<T>(command).catch((error) => {
+        sessionTerminals.delete(terminal);
+        throw error;
+      });
     }
     return send(command);
   }
@@ -526,7 +541,10 @@ export function platform(
             return;
           }
           if (packet.terminal) {
-            if ("exitCode" in packet.event) shells.delete(packet.terminal);
+            if ("exitCode" in packet.event) {
+              shells.delete(packet.terminal);
+              sessionTerminals.delete(packet.terminal);
+            }
             terminals.get(packet.terminal)?.(packet.event);
             return;
           }
@@ -575,6 +593,7 @@ export function platform(
           });
           for (const job of pending.values()) job.reject(err);
           pending.clear();
+          sessionTerminals.clear();
           const ended = code === 4401 || (limited && code === 4406);
           if (ended) shells.clear();
           for (const [id, receive] of terminals) {
@@ -649,6 +668,35 @@ export function platform(
     board: link ? undefined : (threadId, action) => request({ type: "board", threadId, action }),
     manageHosts: native && !phone ? (action) => request({ type: "hosts", ...action }) : undefined,
     notifications: native?.notifications,
+    updates:
+      !limited && native?.updates
+        ? {
+            watch: native.updates.watch,
+            async run(action, version) {
+              if (action === "restart") {
+                await syncDrafts();
+                const state = host.chats.getState();
+                if (!ready || drafts.size || sending.size || pending.size)
+                  throw Error("Wait for pending changes to finish syncing.");
+                if (
+                  shells.size ||
+                  sessionTerminals.size ||
+                  state.jobs?.length ||
+                  Object.values(state.threads).some(
+                    (t) => t.busy || t.waiting || t.backgroundWork,
+                  ) ||
+                  state.workflows.some((w) =>
+                    w.runs.some((r) => r.status === "running" || r.status === "waiting"),
+                  )
+                )
+                  throw Error(
+                    "Finish running conversations, workflows, project jobs and terminals first.",
+                  );
+              }
+              await native.updates!.run(action, version);
+            },
+          }
+        : undefined,
     backups: native?.backups && {
       ...native.backups,
       async daily(enabled) {
@@ -710,7 +758,10 @@ export function platform(
       query: (root, query, target) => request({ type: "query", root, query, target }),
       git: (root, action, target) => request({ type: "git", root, action, target }),
       terminal: (cmd) => {
-        if (cmd.type === "close") shells.delete(cmd.id);
+        if (cmd.type === "close") {
+          shells.delete(cmd.id);
+          sessionTerminals.delete(cmd.id);
+        }
         const shell = shells.get(cmd.id);
         if (cmd.type === "resize" && shell) {
           shell.cols = cmd.cols;

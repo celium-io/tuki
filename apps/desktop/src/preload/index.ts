@@ -6,6 +6,20 @@ import type { SpeechActivity } from "@tuki/client/shared/platform";
 const colorScheme = () => getComputedStyle(document.documentElement).colorScheme;
 
 const api: Native = {
+  updates: process.argv.includes("--tuki-nightly")
+    ? {
+        watch(listener) {
+          const receive = (
+            _event: Electron.IpcRendererEvent,
+            value: import("@tuki/client/shared/platform").DesktopUpdate,
+          ) => listener(value);
+          ipcRenderer.on("update:state", receive);
+          void ipcRenderer.invoke("update:watch");
+          return () => void ipcRenderer.removeListener("update:state", receive);
+        },
+        run: (action, version) => ipcRenderer.invoke("update:run", action, version),
+      }
+    : undefined,
   notifications: {
     supported: () => ipcRenderer.invoke("notifications:supported"),
     show: (id, kind) => ipcRenderer.invoke("notifications:show", id, kind),

@@ -636,6 +636,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.ok(install >= 0 && install < licenses && licenses < build.steps.indexOf(smoke));
   assert.deepEqual(build.steps[install]?.with, { "include-sites": "true" });
   assert.equal(smoke.env.TUKI_VERSION, "${{ needs.plan.outputs.version }}");
+  assert.equal(smoke.env.TUKI_TEST_INSTALLER, "${{ runner.os == 'Windows' && '1' || '0' }}");
   const sourceArchive = plan.steps.at(-2);
   const upload = plan.steps.at(-1);
   assert.equal(sourceArchive?.run, "moon run desktop:ffmpeg-source --force");
@@ -679,6 +680,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.deepEqual(publish.steps[0]!.with["sparse-checkout"]?.trim().split("\n"), [
     ".github/quality",
     ".github/actions/setup-node",
+    "apps/desktop/src/main",
   ]);
   assert.equal(publish.steps[1]?.uses, "./.github/actions/setup-node");
   assert.equal(
@@ -686,7 +688,10 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
     undefined,
     "Publish only with the default branch script",
   );
-  assert.doesNotMatch(JSON.stringify(workflow), /--clobber|secrets\./);
+  assert.equal((publish as { environment?: string }).environment, "nightly-signing");
+  assert.equal(release.env.TUKI_UPDATE_SIGNING_KEY, "${{ secrets.TUKI_UPDATE_SIGNING_KEY }}");
+  assert.equal(JSON.stringify(workflow).match(/secrets\./g)?.length, 1);
+  assert.doesNotMatch(JSON.stringify(workflow), /--clobber/);
 
   for (const job of Object.values(workflow.jobs))
     for (const step of job.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
