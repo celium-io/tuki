@@ -17,6 +17,9 @@ Run these from the repository root.
 | `moon run website:dev` | Preview the site on port 4321 or the port set in `PORT`. |
 | `moon run website:check` | Check the Astro templates and TypeScript. |
 | `moon run website:build` | Generate static files in `apps/website/dist`. |
+| `moon run root:capture-website` | Build the page and capture its social and README images in a temporary folder. |
+
+Refresh the [panel images](../../.agents/skills/tuki-docs/SKILL.md#refresh-the-website-images) from Storybook before capturing the finished page.
 
 ## Performance checks
 

@@ -261,6 +261,7 @@ jobs:
           tool: cargo-llvm-cov@0.9.4
       - run: moon run root:coverage-server --force
         env: &test-temp
+          MOON_SKIP_INSTALL_DEPS: javascript
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

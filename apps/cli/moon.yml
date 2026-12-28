@@ -26,6 +26,21 @@ tasks:
   lint:
     command: cargo clippy -p tuki-cli --all-targets -- -D warnings
     inputs: *checks
+  format-fix:
+    extends: format
+    command: cargo fmt -p tuki-cli
+    deps: ["~:format-ts-fix"]
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
+  format-ts-fix:
+    extends: format-ts
+    command: pnpm --workspace-root exec prettier --write --print-width 100 apps/cli/package.ts apps/cli/tests/*.ts
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: cargo fmt -p tuki-cli --check
     inputs: *checks
