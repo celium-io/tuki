@@ -438,6 +438,17 @@ test("the long code story must prove that search scrolled inside the block", () 
   );
 });
 
+test("the diagram story must show source before switching back", () => {
+  const id = "workspace-client--survey-diagram";
+  const open = ["click", "toBeVisible", "toBeVisible", "keyboard"];
+  const close = ["toHaveFocus", "keyboard", "toBeVisible"];
+  checkStoryAssertions(id, [...open, "toBeVisible", ...close]);
+  assert.throws(
+    () => checkStoryAssertions(id, [...open, ...close]),
+    /missing successful interaction/,
+  );
+});
+
 test("approval status must belong to the request even when cancellation succeeds", () => {
   const id = "workspace-client--waiting-for-approval";
   const cancel = ["toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"];

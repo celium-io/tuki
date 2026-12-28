@@ -602,6 +602,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
     ".github/quality/nightly.ts",
     ".github/quality/plan.ts",
     "apps/desktop/src/main/launcher.ts",
+    "apps/desktop/src/main/updates.ts",
     "apps/web/host.ts",
   ])
     assert.ok(workflow.on.pull_request.paths.includes(path), path);

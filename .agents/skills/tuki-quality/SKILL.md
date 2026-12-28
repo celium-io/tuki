@@ -175,6 +175,8 @@ Then complete the [project context review](../../../AGENTS.md#project-context-re
 
 ## Nightly upgrades
 
+Electron's Linux relauncher set `NoNewPrivs`, so FUSE could not mount the verified replacement. Start the AppImage directly after server shutdown and lock release. Run the [restart tests](../../../apps/desktop/src/main/updates.test.ts) and test the packaged source build against a newer signed release. Check that a new window opens on its own with the expected version and saved draft. Matching bytes on disk alone missed this failure.
+
 Keep the signing key in the `nightly-signing` environment on the publish job. A release once received an empty key because Quality omitted the [named secret mapping](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). Pass only `TUKI_UPDATE_SIGNING_KEY` and require it in `workflow_call`. The [workflow test](../../../.github/quality/repository/workflows.test.ts) checks both sides. After merging, dispatch Quality on main and verify the published `nightly.json` with the desktop's public key.
 
 The Windows installer refuses to replace a running app. Starting it while Electron is releasing the server can race that guard. Keep the bounded wait for updates, never terminate another profile, and check the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine. Run the [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys. No PR or package test needs the release key.
