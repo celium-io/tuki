@@ -1,6 +1,31 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 
+test("initial dialog focus never consumes the first Escape", async ({
+  desktop: { page, send, threadAction },
+}) => {
+  await send("Garden map");
+  await expect(page.getByText("Received: Garden map")).toBeVisible();
+  for (const name of ["Browse agent sessions", "Archive", "Delete", "Settle"]) {
+    await threadAction(name);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await page.mouse.move(1, 1);
+    await expect(dialog.locator("button:focus")).toHaveCount(1);
+    // Wait past the tooltip delay, as a reader inspecting the dialog would.
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+  await threadAction("Browse agent sessions");
+  await expect(page.getByRole("button", { name: /External session/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Details", exact: true })).toBeFocused();
+  await expect(page.getByRole("tooltip", { includeHidden: true })).toHaveText("Details");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("import replays the transcript once and resumes the right session", async ({
   desktop: { page, button, send, threadAction },
 }) => {

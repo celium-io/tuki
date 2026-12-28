@@ -310,10 +310,9 @@ for (const version of ["v1", "v2"]) {
           },
           { timeout: 15000 },
         );
-        await assert.rejects(
-          act({ type: "submit", text: "Keep this draft" }),
-          /model availability/,
-        );
+        await assert.rejects(act({ type: "submit", text: "Keep this draft" }), {
+          message: "Wait for model availability before sending.",
+        });
         assert.equal(selected(), "basic");
       } finally {
         unlinkSync(hold);

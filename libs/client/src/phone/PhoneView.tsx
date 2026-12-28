@@ -1,7 +1,7 @@
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
-import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
 import { hasWork, hasDraft, threadUpdated } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
@@ -298,7 +298,15 @@ export function Phone(props: PhoneProps) {
 
 // Keep the same focused button across screen changes. Only the badge
 // needs to redraw when another thread changes in the background.
-function NavigationButton({ selected, onClick }: { selected?: string; onClick: () => void }) {
+function NavigationButton({
+  selected,
+  onClick,
+  expanded,
+}: {
+  selected?: string;
+  onClick: () => void;
+  expanded?: boolean;
+}) {
   const threads = useChats((s) => (selected === undefined ? undefined : s.threads));
   const { items } = useInbox(threads);
   if (selected === undefined)
@@ -314,6 +322,7 @@ function NavigationButton({ selected, onClick }: { selected?: string; onClick: (
     <button
       className="icon phone-inbox"
       aria-label="Threads"
+      aria-expanded={expanded}
       aria-description={others ? others + " waiting" : undefined}
       onClick={onClick}
     >
@@ -325,18 +334,28 @@ function NavigationButton({ selected, onClick }: { selected?: string; onClick: (
 
 function PhoneWorkspace({ origin, forget, companion, browser = false }: PhoneProps) {
   const host = useHost();
-  const { dismissError, newScratch, newThread, onNavigate, revealThread, withHistory } =
-    useChatActions();
-  const providerName = useProviderName();
+  const { dismissError, onNavigate, withHistory } = useChatActions();
   useAppearance();
   useButtonTooltips();
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const [screen, setScreen] = useState<Screen>("chat");
-  const visits = useThreadVisits(screen === "chat", () => setScreen("chat"));
+  const [wide, setWide] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const measure = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setWide(entry!.contentRect.width >= 768));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  if (wide && screen === "threads") {
+    setScreen("chat");
+    setCollapsed(false);
+  }
+  const openChat = useCallback(() => setScreen("chat"), []);
+  const openHome = useCallback(() => setScreen("home"), []);
+  const visits = useThreadVisits(screen === "chat", openChat);
   const home = usePreferences((s) => s.labHome);
   if ((!profiler && screen === "timeline") || (!home && screen === "home")) setScreen("chat");
-  const [search, setSearch] = useState("");
-  const [inbox, setInbox] = useState(false);
   const [finding, find] = useState(false);
   const [jump, setJump] = useState<TranscriptJump>();
   const clearJump = useCallback(() => setJump(undefined), []);
@@ -350,11 +369,9 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
   const selected = useChats((s) => s.selected);
   const thread = useChats((s) => s.threads[selected]);
   const chat = useChats((s) => s.chats[selected]);
-  const threads = useChats((s) => (screen === "threads" ? s.threads : undefined));
-  const requests = useInbox(threads);
+
   const screenDepth = screen === "forget" ? 2 : screen === "chat" ? 0 : 1;
   usePhoneBack(browser, screenDepth + (finding ? 1 : 0));
-  const projects = useChats((s) => s.projects);
   const projectFolders = useChats((s) => s.projectFolders);
   const error = useChats((s) => s.error);
   const disconnected = useChats((s) => s.disconnected);
@@ -395,65 +412,12 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
   }, [screen, finding, selected, onNavigate]);
   if (!thread || !chat) return <p role="status">{error ?? "Opening Tuki…"}</p>;
   const action = (next: Screen) => () => {
-    if (next === "threads") {
-      setInbox(false);
-      setSearch("");
-    }
+    if (next === "threads" && wide) return setCollapsed(!collapsed);
     setScreen(next);
   };
   const inChat = screen === "chat";
-  const waiting = requests.items;
-  const visible =
-    threads && !inbox
-      ? Object.values(threads)
-          .filter(
-            (t) =>
-              !t.archived &&
-              (!t.transient || t.id === selected) &&
-              (hasWork(t) ||
-                t.pinned ||
-                t.organization ||
-                t.title !== "New thread" ||
-                t.id === selected) &&
-              (phoneTitle(t) + " " + label(t.workspace) + " " + basename(t.workspace))
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-          )
-          .sort(
-            (a, b) =>
-              Number(!!b.waiting) - Number(!!a.waiting) ||
-              Number(!!b.pinned) - Number(!!a.pinned) ||
-              threadUpdated(b) - threadUpdated(a),
-          )
-      : [];
-  const threadButton = (t: import("../model/model").Thread, run = false) => (
-    <button
-      key={t.id}
-      aria-current={t.id === selected}
-      onClick={() => {
-        if (t.id === selected) setScreen("chat");
-        revealThread(t.id);
-      }}
-    >
-      <span>
-        <strong dir="auto">{phoneTitle(t)}</strong>
-        {run && <small className="thread-info">{runLabel(t)}</small>}
-        <small className="thread-info">
-          <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
-          {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
-        </small>
-      </span>
-      {t.organization?.type === "snoozed" ? (
-        <WakeTime until={t.organization.until} />
-      ) : (
-        !run && <RelativeTime timestamp={threadUpdated(t)} />
-      )}
-      {t.unread && <i aria-label="Unread" />}
-      {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
-      {t.pinned && <Pin aria-label="Pinned" />}
-      {t.id === selected && <Check />}
-    </button>
-  );
+  const split = wide && inChat && !collapsed;
+  const showThreads = split || screen === "threads";
   const labels = {
     chat: thread.title,
     home: "Home",
@@ -464,11 +428,12 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
     forget: "Disconnect this device?",
   };
   return (
-    <div className="center phone">
+    <div ref={measure} className="center phone" data-split={split}>
       {visits.preview}
       <header className="topbar">
         <NavigationButton
           selected={inChat ? selected : undefined}
+          expanded={wide ? split : undefined}
           onClick={action(inChat ? "threads" : "chat")}
         />
         <HostPicker />
@@ -504,88 +469,7 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
           )}
         </div>
       )}
-      {threads && (
-        <nav className="phone-list" aria-label="Threads">
-          <div className="phone-actions">
-            <button onClick={() => newScratch()}>
-              <Plus />
-              New thread
-            </button>
-            {home && (
-              <button onClick={action("home")}>
-                <House />
-                Home
-              </button>
-            )}
-            <button className="inbox-toggle" aria-pressed={inbox} onClick={() => setInbox(!inbox)}>
-              Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
-            </button>
-          </div>
-          {inbox ? (
-            <AttentionList
-              {...requests}
-              onOpen={(id) => {
-                if (id === selected) setScreen("chat");
-              }}
-            />
-          ) : (
-            <>
-              <input
-                dir="auto"
-                type="search"
-                aria-label="Search threads"
-                placeholder="Search threads"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {projects.length > 0 && (
-                <label>
-                  New thread in project
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) newThread(e.target.value);
-                    }}
-                  >
-                    <option value="">Choose a project</option>
-                    {projects.map((p) => (
-                      <option dir="auto" key={p} value={p}>
-                        {project(p)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <LocalHostLabel search={search} />
-              {(["active", "snoozed", "settled"] as const).map((group) => {
-                const rows = visible.filter(
-                  (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
-                );
-                if (!rows.length) return null;
-                return (
-                  <div className="phone-threads" key={group}>
-                    {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                    {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
-                      t.scheduleRuns && t.scheduleRuns.length > 1 ? (
-                        <ScheduleRuns
-                          key={t.id}
-                          title={t.title}
-                          runs={t.scheduleRuns}
-                          project={project(t.workspace)}
-                          renderRun={(thread) => threadButton(thread, true)}
-                        />
-                      ) : (
-                        threadButton(t)
-                      ),
-                    )}
-                  </div>
-                );
-              })}
-              <LinkedProjects search={search} />
-            </>
-          )}
-        </nav>
-      )}
+      {showThreads && <ThreadList onHome={openHome} onChat={openChat} />}
       {screen === "home" && (
         <Suspense fallback={<p className="empty-hint">Opening Home…</p>}>
           <Home onChat={action("chat")} />
@@ -671,3 +555,159 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
     </div>
   );
 }
+
+// Streaming updates to the selected chat should not sort every thread again.
+const ThreadList = memo(function ThreadList({
+  onChat,
+  onHome,
+}: {
+  onChat: () => void;
+  onHome: () => void;
+}) {
+  const { newScratch, newThread, revealThread } = useChatActions();
+  const providerName = useProviderName();
+  const home = usePreferences((s) => s.labHome);
+  const selected = useChats((s) => s.selected);
+  const projects = useChats((s) => s.projects);
+  const projectFolders = useChats((s) => s.projectFolders);
+  const threads = useChats((s) => s.threads);
+  const requests = useInbox(threads);
+  const [search, setSearch] = useState("");
+  const [inbox, setInbox] = useState(false);
+  const label = useProjectLabel();
+  const icon = useProjectIcon();
+  const project = (root: string) => [icon(root), label(root)].filter(Boolean).join(" ");
+  const waiting = requests.items;
+  const visible = !inbox
+    ? Object.values(threads)
+        .filter(
+          (t) =>
+            !t.archived &&
+            (!t.transient || t.id === selected) &&
+            (hasWork(t) ||
+              t.pinned ||
+              t.organization ||
+              t.title !== "New thread" ||
+              t.id === selected) &&
+            (phoneTitle(t) + " " + label(t.workspace) + " " + basename(t.workspace))
+              .toLowerCase()
+              .includes(search.toLowerCase()),
+        )
+        .sort(
+          (a, b) =>
+            Number(!!b.waiting) - Number(!!a.waiting) ||
+            Number(!!b.pinned) - Number(!!a.pinned) ||
+            threadUpdated(b) - threadUpdated(a),
+        )
+    : [];
+  const threadButton = (t: import("../model/model").Thread, run = false) => (
+    <button
+      key={t.id}
+      aria-current={t.id === selected}
+      onClick={() => {
+        if (t.id === selected) onChat();
+        revealThread(t.id);
+      }}
+    >
+      <span>
+        <strong dir="auto">{phoneTitle(t)}</strong>
+        {run && <small className="thread-info">{runLabel(t)}</small>}
+        <small className="thread-info">
+          <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
+          {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
+        </small>
+      </span>
+      {t.organization?.type === "snoozed" ? (
+        <WakeTime until={t.organization.until} />
+      ) : (
+        !run && <RelativeTime timestamp={threadUpdated(t)} />
+      )}
+      {t.unread && <i aria-label="Unread" />}
+      {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
+      {t.pinned && <Pin aria-label="Pinned" />}
+      {t.id === selected && <Check />}
+    </button>
+  );
+  return (
+    <nav className="phone-list" aria-label="Threads">
+      <div className="phone-actions">
+        <button onClick={() => newScratch()}>
+          <Plus />
+          New thread
+        </button>
+        {home && (
+          <button onClick={onHome}>
+            <House />
+            Home
+          </button>
+        )}
+        <button className="inbox-toggle" aria-pressed={inbox} onClick={() => setInbox(!inbox)}>
+          Inbox{waiting.length > 0 && <b>{waiting.length}</b>}
+        </button>
+      </div>
+      {inbox ? (
+        <AttentionList
+          {...requests}
+          onOpen={(id) => {
+            if (id === selected) onChat();
+          }}
+        />
+      ) : (
+        <>
+          <input
+            dir="auto"
+            type="search"
+            aria-label="Search threads"
+            placeholder="Search threads"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {projects.length > 0 && (
+            <label>
+              New thread in project
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) newThread(e.target.value);
+                }}
+              >
+                <option value="">Choose a project</option>
+                {projects.map((p) => (
+                  <option dir="auto" key={p} value={p}>
+                    {project(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <LocalHostLabel search={search} />
+          {(["active", "snoozed", "settled"] as const).map((group) => {
+            const rows = visible.filter(
+              (t) => (t.waiting ? "active" : (t.organization?.type ?? "active")) === group,
+            );
+            if (!rows.length) return null;
+            return (
+              <div className="phone-threads" key={group}>
+                {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
+                {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
+                  t.scheduleRuns && t.scheduleRuns.length > 1 ? (
+                    <ScheduleRuns
+                      key={t.id}
+                      title={t.title}
+                      runs={t.scheduleRuns}
+                      project={project(t.workspace)}
+                      renderRun={(thread) => threadButton(thread, true)}
+                    />
+                  ) : (
+                    threadButton(t)
+                  ),
+                )}
+              </div>
+            );
+          })}
+          <LinkedProjects search={search} />
+        </>
+      )}
+    </nav>
+  );
+});
