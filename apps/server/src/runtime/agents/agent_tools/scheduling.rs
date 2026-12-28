@@ -73,6 +73,14 @@ pub(super) fn definitions() -> Vec<Value> {
     ]
 }
 
+// Creator and review state are for people managing the workspace.
+fn agent_task(mut task: Value) -> Value {
+    if let Some(row) = task.as_object_mut() {
+        row.remove("createdBy");
+    }
+    task
+}
+
 impl Caller {
     pub(in crate::runtime) fn schedule_root(&self, data: &Data) -> Result<String> {
         Ok(self.live_thread(data)?.meta.workspace.clone())
@@ -93,6 +101,7 @@ impl Caller {
                     data.schedules
                         .values()
                         .filter(|s| s.spec.root == root)
+                        .map(|s| agent_task(json!(s)))
                         .collect::<Vec<_>>()
                 ));
             }
@@ -128,6 +137,6 @@ impl Caller {
             Tool::Run { id, revision } => Change::Run(id, revision),
             Tool::Delete { id, revision } => Change::Delete(id, revision),
         };
-        hub.schedule(Some(self), change).await
+        hub.schedule(Some(self), change).await.map(agent_task)
     }
 }

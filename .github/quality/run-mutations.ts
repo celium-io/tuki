@@ -918,6 +918,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/agents/agent_tools/board.rs",
+  from: '"containerId":ids[i]',
+  to: '"containerId":null',
+  suite: "agent-tools",
+  pattern: "^agent diagram commits once",
+  messages: ["Bind the label to the created box"],
+});
+
+exerciseClientMutation({
   file: "runtime/boards.rs",
   from: "Action::Read { .. } if permission != Access::Off => ()",
   to: "Action::Read { .. } => ()",

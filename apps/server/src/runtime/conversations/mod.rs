@@ -23,7 +23,7 @@ mod continuation;
 mod metadata;
 use metadata::apply_metadata;
 mod handoff;
-mod next_model;
+pub(super) mod next_model;
 pub(super) mod predictions;
 mod profile;
 mod queue;

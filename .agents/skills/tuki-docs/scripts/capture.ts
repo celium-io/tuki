@@ -68,6 +68,16 @@ const fixtures: Record<string, Fixture> = {
     crop: ".reply-review",
     margin: 0,
   },
+  "agent-changes": {
+    story: "workspace-navigation--agent-updates",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Cancel" }).click();
+    },
+    crop: ".agent-changes",
+    margin: 0,
+    width: 740,
+    height: 850,
+  },
   "whiteboard-access": {
     story: "workspace-whiteboard--board-access",
     crop: ".board-sharing",

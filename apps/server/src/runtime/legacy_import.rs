@@ -19,6 +19,7 @@ impl Hub {
             map.remove("labHome");
             map.remove("homeLayout");
             map.remove("agentMessages");
+            map.remove("agentChanges");
         }
         let mut d = self.data.lock().await;
         if store.run(Preferences).await?.is_null() {

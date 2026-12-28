@@ -584,6 +584,11 @@ impl Hub {
             Cmd::DeleteWorkflow { target } => {
                 return self.workflow(target, workflows::Change::Delete).await;
             }
+            Cmd::AcknowledgeSchedule { id, revision } => {
+                return self
+                    .schedule(None, schedules::Change::Acknowledge(id, revision))
+                    .await;
+            }
             Cmd::CreateSchedule { spec } => {
                 return self.schedule(None, schedules::Change::Create(spec)).await;
             }
@@ -907,6 +912,12 @@ impl Hub {
                 v.check_connected()?;
                 let next = d.patched_preferences(changes)?;
                 d.save_preferences(store, next).await?;
+            }
+            Cmd::ReviewAgentSetting { id, undo } => {
+                let mut d = self.data.lock().await;
+                v.check_connected()?;
+                let prefs = d.review_agent_setting(&id, undo)?;
+                d.save_preferences(store, prefs).await?;
             }
             Cmd::ResetPreferences => {
                 let _writes = self.context_writes.lock().await;

@@ -18,6 +18,7 @@ mod management;
 pub(crate) mod predict;
 mod prompt;
 mod setup;
+pub(crate) const NO_PREVIEW: &str = "This agent does not offer a settings preview.";
 pub(crate) mod steering;
 use prompt::prompt;
 pub(crate) use setup::{duplicate_modes, initial_settings, is_review_mode};
