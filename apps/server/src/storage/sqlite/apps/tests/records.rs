@@ -1,8 +1,16 @@
 use super::*;
 use crate::storage::{
-    RecordChange as Change, RecordCursor, RecordOperation, RecordOperation::*, RecordQuery,
-    RecordSort,
+    Comparison, RecordChange as Change, RecordCursor, RecordFilter, RecordOperation,
+    RecordOperation::*, RecordQuery, RecordSort,
 };
+
+fn equals(field: &str, value: Value) -> RecordFilter {
+    RecordFilter {
+        field: field.into(),
+        op: Comparison::Eq,
+        value,
+    }
+}
 
 fn catalog() -> Value {
     let mut doc = sample("Orchard");
@@ -180,7 +188,7 @@ fn edit_preserves_hidden_values_across_layout_restore() -> Result<()> {
         change(id, 3, patch(json!({"kept":false}), &[])),
         change(id, 3, patch(json!({}), &["kept"])),
         List(RecordQuery {
-            filter: Some(("kept".into(), json!(true))),
+            filters: vec![equals("kept", json!(true))],
             ..Default::default()
         }),
     ] {
@@ -303,7 +311,7 @@ fn pages_keep_ties_and_distinguish_missing_from_zero_in_both_directions() -> Res
                 field: "price".into(),
                 descending,
             }),
-            filter: Some(("kept".into(), json!(true))),
+            filters: vec![equals("kept", json!(true))],
             after,
             limit: Some(2),
             ..Default::default()
@@ -345,7 +353,7 @@ fn pages_keep_ties_and_distinguish_missing_from_zero_in_both_directions() -> Res
             ..Default::default()
         },
         RecordQuery {
-            filter: Some(("price".into(), json!(true))),
+            filters: vec![equals("price", json!(true))],
             ..Default::default()
         },
         RecordQuery {
@@ -356,7 +364,7 @@ fn pages_keep_ties_and_distinguish_missing_from_zero_in_both_directions() -> Res
             ..Default::default()
         },
         RecordQuery {
-            filter: Some(("unknown".into(), json!(0))),
+            filters: vec![equals("unknown", json!(0))],
             ..Default::default()
         },
     ] {
@@ -469,5 +477,56 @@ fn ignored_link_removal_rolls_back_the_edit_and_allows_retry() -> Result<()> {
     let updated = run(&mut db, &app, clear())?;
     assert_eq!(updated["fields"], json!({"species":"Orange"}));
     run(&mut db, &app, change(target, 1, Change::Delete))?;
+    Ok(())
+}
+
+#[test]
+fn summaries_span_pages_skip_missing_values_and_keep_exact_totals() -> Result<()> {
+    let profile = Profile::new();
+    let mut db = profile.open()?;
+    let app = published(&mut db, &catalog())?;
+    let stats = |filters| Summary {
+        field: Some("price".into()),
+        filters,
+    };
+    for _ in 0..51 {
+        run(&mut db, &app, Create(json!({"species":"Elm","price":0})))?;
+    }
+    run(&mut db, &app, Create(json!({"species":"Elm"})))?;
+    for price in [i64::MAX, i64::MAX, -1] {
+        run(
+            &mut db,
+            &app,
+            Create(json!({"species":"Fir %_","price":price})),
+        )?;
+    }
+    let all = run(&mut db, &app, stats(vec![]))?;
+    assert_eq!(all["count"], 55);
+    assert_eq!(all["values"], 54);
+    assert_eq!(all["sum"], "18446744073709551613");
+    assert_eq!(all["min"], -1);
+    assert_eq!(all["max"], i64::MAX);
+    let filtered = run(
+        &mut db,
+        &app,
+        stats(vec![
+            RecordFilter {
+                field: "species".into(),
+                op: Comparison::Contains,
+                value: json!("%_"),
+            },
+            RecordFilter {
+                field: "price".into(),
+                op: Comparison::Gt,
+                value: json!(-1),
+            },
+        ]),
+    )?;
+    assert_eq!(filtered["count"], 2);
+    assert_eq!(filtered["sum"], "18446744073709551614");
+    let missing = run(&mut db, &app, stats(vec![equals("species", json!("Elm"))]))?;
+    assert_eq!(missing["values"], 51);
+    assert_eq!(missing["count"], 52);
+    assert_eq!(missing["average"], 0.0);
     Ok(())
 }
