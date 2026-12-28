@@ -25,32 +25,43 @@ interface Crate {
   name: string;
   version: string;
   source: string | null;
+  repository: string | null;
   manifest_path: string;
   license: string;
+}
+
+// Some npm and crates.io archives omit their repository's MIT text.
+function mitOwner(name: string, id: string, repository?: string | null) {
+  if (
+    repository === "https://github.com/madsmtm/objc2" &&
+    ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"].includes(id)
+  )
+    return "Mads Marquart and the objc2 contributors";
+  if (name.startsWith("@radix-ui/")) return "2022 WorkOS";
+  if (name === "@excalidraw/excalidraw") return "2020 Excalidraw";
+  if (name === "ts-rs") return "2020 Aleph Alpha GmbH";
+  if (name === "vsimd" || name === "uuid-simd") return "2021 Nugine";
+  if (["jsonschema-graph", "jsonschema-value", "jsonschema-regex"].includes(name))
+    return "2020-2026 Dmitry Dygalo";
 }
 
 export function writeNotices(folder: string, target: string, desktop: boolean) {
   const apache = join(root, "LICENSE");
   copyFileSync(apache, join(folder, "LICENSE"));
   const entries = new Map<string, string>();
-  // Some npm and crates.io archives omit their repository's MIT text.
   const mit = text(join(root, "libs/client/node_modules/react/LICENSE"));
-  function add(name: string, version: string, path: string, license: string) {
+  function add(
+    name: string,
+    version: string,
+    path: string,
+    license: string,
+    repository?: string | null,
+  ) {
     const id = name + " " + version;
     if (entries.has(id)) return;
     let body = licenses(path);
     if (!body && license === "MIT") {
-      const owner = name.startsWith("@radix-ui/")
-        ? "2022 WorkOS"
-        : name === "@excalidraw/excalidraw"
-          ? "2020 Excalidraw"
-          : name === "ts-rs"
-            ? "2020 Aleph Alpha GmbH"
-            : name === "vsimd" || name === "uuid-simd"
-              ? "2021 Nugine"
-              : ["jsonschema-graph", "jsonschema-value", "jsonschema-regex"].includes(name)
-                ? "2020-2026 Dmitry Dygalo"
-                : undefined;
+      const owner = mitOwner(name, id, repository);
       if (owner) {
         assert.match(mit, /Copyright \(c\) Meta Platforms, Inc\. and affiliates\./);
         body = mit.replace("Meta Platforms, Inc. and affiliates.", owner);
@@ -122,7 +133,7 @@ export function writeNotices(folder: string, target: string, desktop: boolean) {
   );
   for (const crate of packages) {
     if (crate.source && runtime.has(crate.name + " v" + crate.version))
-      add(crate.name, crate.version, dirname(crate.manifest_path), crate.license);
+      add(crate.name, crate.version, dirname(crate.manifest_path), crate.license, crate.repository);
   }
   for (const name of [
     "react",

@@ -9,6 +9,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "Cargo.lock"
+      - "**/Cargo.toml"
       - "apps/cli/**"
       - "libs/packaging/*.ts"
       - "apps/desktop/packaging/**"
