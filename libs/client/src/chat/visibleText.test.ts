@@ -5,6 +5,12 @@ import { threadMatches } from "./threadMatches.ts";
 
 const visibleText = (source: string) => indexReply(source).text;
 
+test("decode entities in folded notes once and keep literal examples in code", () => {
+  const note = "<details><summary>R&amp;D</summary>A&#38;B &#x26; &amp;lt;</details>";
+  assert.equal(visibleText(note).trim(), "r&d\na&b & &lt;");
+  assert.equal(visibleText("~~~html\n" + note + "\n~~~"), note.toLowerCase());
+});
+
 test("Find counts the rendered callout and the same phrase in prose", () => {
   for (const kind of ["NOTE", "TIP", "WARNING", "CAUTION", "IMPORTANT"]) {
     const text = `> [!${kind}]\n> Survey\n\n**${kind}**: Survey`;

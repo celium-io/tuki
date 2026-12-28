@@ -141,6 +141,10 @@ For Find, exercise repeated matches inside and outside folded notes. Index whole
 
 Keep the Find index aligned with rendered Markdown. A callout once took the highlight from matching prose because only the renderer converted the marker. Share its text conversion and visit both matches. Unused footnotes added phantom hits, so follow references, including nested ones. A formatted image label once borrowed its source offset from the destination. Verify the rendered label and the separate source path in the same reply.
 
+The sanitizer once dropped image destinations because only ordinary links were normalized. Check drive paths and local file URLs in both forms beside inline HTML. Verify that unsafe destinations stay inactive. For email, check what reaches the clipboard. Decode the recipient separately from the query and keep malformed escapes and control characters encoded.
+
+Folded HTML notes once displayed decoded text that Find missed. Decode character references once in the worker when HTML formatting is enabled. Test a named and numeric reference, the same phrase in prose and the literal source in fenced code.
+
 Render diagrams only on request, in a bounded worker, and display the result as an image. Check malformed input and the source fallback.
 
 Keep virtual list padding in [WorkArea.tsx](../../../libs/client/src/app/WorkArea.tsx) in sync with the static transcript. Virtual rows are absolutely positioned, so changing only the stylesheet leaves the live top inset unchanged. Check reading position with a streaming reply, a focused message action and a long queue expanding above the composer.

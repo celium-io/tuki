@@ -325,6 +325,57 @@ test("Unicode headings and footnotes keep focus inside each reply", async ({ wor
   }
 });
 
+test("Find opens a folded note for decoded text before the same phrase in prose", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const text = "<details><summary>Survey</summary>R&amp;D</details>\n\n**R**&D";
+  await seed(page, workspace.dir, [{ type: "agent", text }]);
+  await expect(page.locator(".prose details")).toHaveJSProperty("open", false);
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("searchbox");
+  await find.fill("R&D");
+  await expect(page.locator(".thread-find output")).toHaveText("1 of 2");
+  await expect(page.locator(".prose details")).toHaveJSProperty("open", true);
+  await find.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const match = [...(CSS.highlights.get("thread-match") ?? [])][0] as Range | undefined;
+        return [match?.toString(), match?.startContainer.parentElement?.tagName];
+      }),
+    )
+    .toEqual(["R&D", "STRONG"]);
+});
+
+test("email copy decodes the address without URI headers or control characters", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          document.body.dataset.copied = value;
+        },
+      },
+    });
+  });
+  const text =
+    "<kbd>F</kbd> [team](mailto:field%2Bteam@example.invalid?subject=Survey) [broken](mailto:field%FF@example.invalid) [line](mailto:field%0Aname@example.invalid)";
+  await seed(page, workspace.dir, [{ type: "agent", text }]);
+  for (const address of [
+    "field+team@example.invalid",
+    "field%FF@example.invalid",
+    "field%0Aname@example.invalid",
+  ]) {
+    const mail = page.locator(".prose span:has(> button)", { hasText: address });
+    await expect(mail.locator("bdi")).toHaveText(address);
+    await mail.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-copied", address);
+  }
+});
+
 test("a section link opens all enclosing notes", async ({ workspace }) => {
   const page = await workspace.open(peer);
   await seed(page, workspace.dir, [
@@ -350,12 +401,15 @@ test("reply links stay in their message or open a project file or folder", async
   const file = join(dir, "units.js");
   await writeFile(file, Array.from({ length: 120 }, (_, i) => "// unit " + (i + 1)).join("\n"));
   await writeFile(join(workspace.dir, "main.js"), await readFile(file));
-  const drive = "[drive backslash](C:\\survey\\map.js:73)";
+  const drive =
+    "[drive backslash](C:\\survey\\map.js:73) ![chart](C:/survey/map.svg) ![unsafe image](javascript:alert)";
   const text =
     drive +
     " [absolute](" +
     file.replaceAll(" ", "%20") +
     ":73)\n\n## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [project](./) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
+    pathToFileURL(file).href +
+    ") ![local image](" +
     pathToFileURL(file).href +
     ") [blocked](../outside.txt)\n\nSurvey (" +
     pathToFileURL(file).href +
@@ -368,6 +422,8 @@ test("reply links stay in their message or open a project file or folder", async
   const link = (name: string) => prose.getByRole("link", { name, exact: true });
   await expect(link("drive")).toBeVisible();
   await expect(page.getByRole("link", { name: "drive backslash" })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "chart", exact: true })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "unsafe image" })).toHaveCount(0);
   await expect(link("unsafe")).toHaveCount(0);
   await link("single").click();
   await expect(page.locator(".cm-content")).toContainText("// unit 73");
@@ -390,7 +446,15 @@ test("reply links stay in their message or open a project file or folder", async
   await expect(page.getByText("units-extra.js", { exact: true }).last()).toBeVisible();
   await expect(filter).toHaveValue("extra");
   await filter.clear();
-  for (const label of ["dot", "win", "local", pathToFileURL(file).href, "range", "absolute"]) {
+  for (const label of [
+    "dot",
+    "win",
+    "local",
+    "local image",
+    pathToFileURL(file).href,
+    "range",
+    "absolute",
+  ]) {
     await link("folder").click();
     await expect(page.locator(".cm-content")).toHaveCount(0);
     await expect(page.getByText("units.js", { exact: true }).last()).toBeVisible();

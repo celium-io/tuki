@@ -12,7 +12,7 @@ import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
 import { openDisclosures, revealMatch, type SearchHit } from "./revealMatch";
-import { formatCallout } from "./callout";
+import { formatCallout, inlineMarkup } from "./replyMarkup";
 import { useHost, type Host } from "../host/host";
 
 function Diagram({ source }: { source: string }) {
@@ -179,12 +179,24 @@ function limitedMarkup() {
         // Normalize project references before the sanitizer checks URL protocols.
         if (child.tagName === "a" && typeof child.properties.href === "string")
           child.properties.href = linkUrl(child.properties.href);
+        if (child.tagName === "img" && typeof child.properties.src === "string")
+          child.properties.src = linkUrl(child.properties.src);
         visit(child);
       }
       if (child.type === "raw")
         child.value = child.value.replace(/<(?!\/?(?:details|summary|kbd|sub)>)/gi, "&lt;");
     }
   };
+}
+
+function mailAddress(url: string) {
+  const encoded = url.slice(7).split("?")[0]!;
+  try {
+    const address = decodeURIComponent(encoded);
+    return /\p{Cc}/u.test(address) ? encoded : address;
+  } catch {
+    return encoded;
+  }
 }
 
 function renderers(host: Host, prefix: string, onFile?: (path: string) => void): Components {
@@ -219,7 +231,7 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
         </a>
       );
     if (/^mailto:/i.test(url)) {
-      const address = url.slice(7).split("?")[0]!;
+      const address = mailAddress(url);
       return (
         <span>
           {children}
@@ -392,7 +404,7 @@ export default function Answer({
         urlTransform={linkUrl}
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[
-          ...(/<(?:details|summary|kbd|sub)>/i.test(text)
+          ...(inlineMarkup.test(text)
             ? [
                 limitedMarkup,
                 rehypeRaw,
@@ -404,6 +416,7 @@ export default function Answer({
                     protocols: {
                       ...defaultSchema.protocols,
                       href: ["http", "https", "mailto", "file"],
+                      src: ["http", "https", "file"],
                     },
                   },
                 ] as [typeof rehypeSanitize, typeof defaultSchema],

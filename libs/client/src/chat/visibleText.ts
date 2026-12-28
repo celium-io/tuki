@@ -2,12 +2,14 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { toString } from "mdast-util-to-string";
-import { formatCallout } from "./callout.ts";
+import { decodeHTML } from "entities/decode";
+import { formatCallout, inlineMarkup } from "./replyMarkup.ts";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
 type Block = ReturnType<typeof markdown.parse>["children"][number];
 
 export function indexReply(source: string) {
+  const markup = inlineMarkup.test(source);
   // Source offsets of visible leaves distinguish a link label from its
   // destination even when both contain the same words.
   const spans: number[] = [];
@@ -29,9 +31,13 @@ export function indexReply(source: string) {
       return node.children.map(visit).join(block ? "\n" : "");
     }
     const text =
-      node.type === "html"
-        ? node.value.replace(/<\/?(?:details|summary)>/gi, "\n").replace(/<\/?(?:kbd|sub)>/gi, "")
-        : toString(node, { includeHtml: false });
+      node.type === "html" && markup
+        ? decodeHTML(
+            node.value
+              .replace(/<\/?(?:details|summary)>/gi, "\n")
+              .replace(/<\/?(?:kbd|sub)>/gi, ""),
+          )
+        : toString(node);
     // A hard break, footnote marker or unlabelled image separates words.
     // Only inline formatting tags can disappear between adjacent letters.
     if (!text && node.type !== "html") return "\n";
