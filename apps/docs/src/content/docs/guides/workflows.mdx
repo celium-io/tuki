@@ -28,11 +28,11 @@ Answer approvals in **Inbox** on this computer, in the app or browser.
 
 ## Build your own steps
 
-- **Add agents** starts a step. **Add parallel agent** adds another agent. For each, choose or enter a **Model** ID, or leave it blank for **Agent default**. Changing agents resets the model.
+- Choose **Add agents**, then **Add parallel agent** for another. Choose or enter a **Model** ID or keep **Agent default**. Changing agents resets the model.
 - **Add approval** stops and asks you a question.
 - **Add project action** runs a command.
 
-Steps run in order. Choose **Run when** for success, failure or either. Select earlier steps under **Include replies from** to pass their replies on.
+Steps run in order. Set **Run when** to success, failure or either. **Include replies from** passes on earlier replies.
 
 <GuideShot src="/images/workflow-editor.png" width={1102} height={1086} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
 
@@ -81,7 +81,9 @@ Choose **JSON**, paste this into **Template JSON** and choose **Visual** to chec
 
 ## Edit a saved workflow
 
-Finish or cancel active runs, including those awaiting approval. Choose **Edit**, review the steps and choose **Save changes**. If another window saved first, copy your edits before reopening.
+Finish or cancel active runs, including those waiting for approval or a free place. If an agent is missing, you can change agents before the run starts. For a missed one-time schedule, choose a future time.
+
+Choose **Edit**, review the steps and choose **Save changes**. If another window saved first, copy your edits before reopening.
 
 <GuideShot src="/images/workflow-edit.png" width={1352} height={2432} alt="Edit workflow with the project fixed and the first agent’s model selected." />
 
@@ -101,6 +103,8 @@ To investigate failures, add an agent step with **Run when → On failure**. Inc
 2. Save, then choose **Enable trigger**. Keep [Tuki running](/desktop-and-web).
 3. If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
 
+**Waiting for a free place** means [other work starts first](/guides/scheduled-tasks#wait-for-a-free-place).
+
 ## Resume a paused trigger
 
 If a command changes, look for **Review and resume** in **Inbox**.
@@ -116,12 +120,12 @@ The next event or scheduled time starts a new run.
 
 **Cancel run** stops active agents and commands and skips the remaining steps. Changes they already made stay, so check your files. **Earlier runs** keeps the latest 20.
 
-If Tuki restarts while a step is running, the run ends as **interrupted**. Check the project before you start it again. A waiting approval keeps waiting.
+Restarting Tuki marks active runs **interrupted**. Check the project before trying again. Runs awaiting approval or a free place keep waiting.
 
 <details>
 <summary>Turn workflows off or restore a backup</summary>
 
-Finish or cancel every run before you turn off **Workflows** in **Lab**. Templates and history stay. After you turn it back on, choose **Enable trigger** for each one you want.
+Finish or cancel runs before disabling **Workflows** in **Lab**. Templates and history stay. When you return, choose **Enable trigger** for each automation.
 
 A [restored backup](/guides/backups) keeps the conversations. Save a new template there and set up a new signing key.
 

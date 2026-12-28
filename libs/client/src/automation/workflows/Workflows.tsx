@@ -1,4 +1,4 @@
-import { expired, isWaiting, type WorkflowGate } from "../../model/attention";
+import { expired, isQueued, isWaiting, type WorkflowGate } from "../../model/attention";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUpRight, Copy, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import type {
@@ -13,11 +13,12 @@ import { useChats, useChatActions } from "../../chat/store";
 import { WorkflowEditor, useWorkflowDraft } from "./WorkflowEditor";
 import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
 import { timingDescription } from "../timing/TimingFields";
+import { useDueRefresh } from "../timing/useDueRefresh";
 import "../automation.css";
 import "./workflows.css";
 import { starter } from "./starter";
 
-import { useAgents, useProviderName } from "../../agents/agents";
+import { useAgents, useMissingAgents, useProviderName } from "../../agents/agents";
 import { useHost } from "../../host/host";
 
 function triggerLabel(trigger: WorkflowTrigger) {
@@ -110,6 +111,8 @@ export function Workflows({
     preferred(selected ?? ""),
   );
   const projectLabel = useProjectLabel();
+  const missingAgents = useMissingAgents();
+  useDueRefresh(workflows.map((workflow) => workflow.nextRunAt));
   const [saved, write] = useWorkflowDraft("editor");
   const [editor, setEditor] = useState(saved?.initial);
   const activeGate = useRef<HTMLDivElement>(null);
@@ -206,6 +209,12 @@ export function Workflows({
             const gate = steps.find((s) => s.id === step?.id)?.run;
             const automatic = trigger.type !== "manual";
             const past = expired(workflow);
+            const overdue = !active && nextRunAt != null && nextRunAt <= Date.now();
+            const missing = missingAgents(
+              steps.flatMap(({ run }) =>
+                run.type === "agents" ? run.agents.map((agent) => agent.provider) : [],
+              ),
+            );
             return (
               <article className="schedule-row" key={id}>
                 <div className="schedule-summary">
@@ -220,7 +229,14 @@ export function Workflows({
                       </>
                     )}
                   </small>
-                  {nextRunAt && <small>Next run · {new Date(nextRunAt).toLocaleString()}</small>}
+                  {nextRunAt && (
+                    <small>
+                      {!overdue
+                        ? "Next run · "
+                        : (missing ? "Waiting for " + missing : "Waiting to start") + " · due "}
+                      {new Date(nextRunAt).toLocaleString()}
+                    </small>
+                  )}
                   <details>
                     <summary>View template ({steps.length} steps)</summary>
                     <p>{root}</p>
@@ -246,8 +262,14 @@ export function Workflows({
                 <div className="schedule-state">
                   {run ? (
                     <>
-                      <strong className="schedule-next">
-                        {run.status === "waiting" ? "Needs approval" : run.status}
+                      <strong
+                        className={"schedule-next" + (isQueued(run) ? " workflow-queued" : "")}
+                      >
+                        {run.status === "waiting"
+                          ? "Needs approval"
+                          : isQueued(run)
+                            ? "Waiting for a free place"
+                            : run.status}
                       </strong>
                       <small>
                         {run.source} · {new Date(run.startedAt).toLocaleString()}

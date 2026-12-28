@@ -38,7 +38,7 @@ impl Thread {
         }
     }
 
-    pub(super) fn running_workflow(&self) -> bool {
+    pub(in crate::runtime) fn running_workflow(&self) -> bool {
         self.meta.fields["workflowRunId"]
             .as_str()
             .is_some_and(|id| self.running_for(id))
@@ -98,6 +98,13 @@ impl Thread {
                         "quota_exceeded"
                     }
                     .into(),
+                }
+            }
+            // The agent can finish normally just before it hears about a stop. The
+            // person still stopped it, so later messages wait in the paused queue.
+            Event::TurnEnded { .. } if self.chat.status == ThreadStatus::Stopping => {
+                Event::TurnEnded {
+                    stop_reason: "cancelled".into(),
                 }
             }
             other => other,

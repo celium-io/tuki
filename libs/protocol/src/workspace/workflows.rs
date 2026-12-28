@@ -115,6 +115,11 @@ pub struct WorkflowRun {
     pub source: String,
     #[ts(type = "number")]
     pub started_at: u64,
+    /// Set while the next agents wait for others to finish. It holds the time this
+    /// run joined the line, which decides who goes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub queued_at: Option<u64>,
     pub status: WorkflowStatus,
     pub steps: Vec<WorkflowCheckpoint>,
 }

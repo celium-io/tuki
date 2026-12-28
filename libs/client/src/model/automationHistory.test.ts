@@ -129,3 +129,34 @@ test("a first-step approval joins older runs without inventing threads in other 
   );
   assert.deepEqual(automationHistory([], index), []);
 });
+
+test("a run that waits for a free place is queued until its agents start", () => {
+  const flow: Workflow = {
+    root: "demo",
+    id: "daily",
+    revision: "1",
+    enabled: true,
+    nextRunAt: null,
+    definition: {
+      name: "Daily",
+      trigger: { type: "webhook" },
+      steps: [
+        { id: "check", run: { type: "agents", agents: [{ provider: "demo", prompt: "Go" }] } },
+      ],
+    },
+    runs: [
+      { id: "new", source: "Webhook", startedAt: 20, queuedAt: 20, status: "running", steps: [] },
+    ],
+  };
+  const status = (runs: Workflow["runs"]) => {
+    const workflows = [{ ...flow, runs }];
+    const [group] = automationHistory([], automationIndex([], workflows), workflows);
+    assert.ok(group && "runs" in group);
+    return group.runs[0]?.status;
+  };
+  const [run] = flow.runs;
+  assert.ok(run);
+  assert.equal(status([run]), "queued");
+  assert.equal(status([{ ...run, queuedAt: undefined }]), "running");
+  assert.equal(status([{ ...run, status: "cancelled" }]), "cancelled");
+});

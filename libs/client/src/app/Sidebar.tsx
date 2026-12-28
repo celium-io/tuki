@@ -476,6 +476,7 @@ function RunHistory({
   const busy = runs.some(
     (run) => run.status === "running" || run.rows.some((row) => row.thread.busy),
   );
+  const queued = runs.some((run) => run.status === "queued");
   const unread = runs.some((run) => run.rows.some((row) => row.thread.unread));
   return (
     <div className="automation-history">
@@ -490,13 +491,15 @@ function RunHistory({
         <small>
           {runs.length} {runs.length === 1 ? "run" : "runs"}
         </small>
-        {(approval || waiting || busy) && (
+        {(approval || waiting || busy || queued) && (
           <strong className={approval || waiting ? "needs-review" : undefined}>
             {approval && !approval.paused
               ? "Needs approval"
               : approval || waiting
                 ? "Needs attention"
-                : "Running"}
+                : busy
+                  ? "Running"
+                  : "Queued"}
           </strong>
         )}
       </button>

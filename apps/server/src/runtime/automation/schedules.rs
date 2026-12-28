@@ -1,12 +1,13 @@
 //! The host owns timers. A saved occurrence is never submitted again after a restart.
 use crate::runtime::{
     Arc, Data, DeleteSchedule, Duration, Hub, LabFeature, Result, SaveSchedule, Thread, Value,
-    agent_tools, json, now, uuid,
+    agent_tools, json, now, uuid, workflows,
 };
 use jiff::{Timestamp, civil::Time, tz::TimeZone};
 use tuki_protocol::{Prompt, ScheduleSpec, ScheduledTask, Timing};
 
-// Starting every overdue task together can exhaust memory and account limits.
+// Starting all overdue work together can exhaust memory and account limits.
+// Scheduled tasks and the agents of workflows share these places.
 const CONCURRENT: usize = 4;
 
 pub(in crate::runtime) enum Change {
@@ -113,35 +114,70 @@ impl Data {
             .is_some_and(Thread::schedule_active)
     }
 
-    /// Runs that still use a slot. One that waits for a person can wait all night,
+    /// Agents that still use a place. One that waits for a person can wait all night,
     /// so it does not hold back the rest. Neither does a message someone sends
     /// after the run.
-    fn working_schedules(&self) -> usize {
+    fn working_automation(&self) -> usize {
         self.threads
             .values()
-            .filter(|t| t.live.is_some() && t.meta.fields["scheduleId"].is_string())
-            .filter(|t| t.release_after_run || t.meta.fields["scheduleStatus"] == "running")
+            .filter(|t| t.live.is_some())
+            .filter(|t| {
+                let schedule = t.meta.fields["scheduleId"].is_string();
+                let workflow = t.meta.fields["workflowRunId"].is_string();
+                (schedule || workflow) && t.release_after_run
+                    || schedule && t.meta.fields["scheduleStatus"] == "running"
+                    || workflow && t.running_workflow()
+            })
             .filter(|t| t.schedule_active() && !t.needs_attention(false))
             .count()
     }
 
-    fn due_schedules(&self, now: u64) -> Vec<(String, String)> {
+    /// Scheduled tasks that could start now, in due order.
+    fn ready_schedules(&self, now: u64) -> Vec<(u64, &ScheduledTask)> {
+        if !self.lab_enabled(LabFeature::ScheduledTasks) {
+            return vec![];
+        }
         let mut due: Vec<_> = self
             .schedules
             .values()
             .filter(|s| s.enabled)
             .filter_map(|s| Some((s.next_run_at.filter(|at| *at <= now)?, s)))
-            .filter(|(_, s)| agent_tools::validate_provider(self, &s.spec.provider).is_ok())
+            // A task that cannot start must not block the line behind it.
+            .filter(|(_, s)| self.validate_schedule(&s.spec, None).is_ok())
             .filter(|(_, s)| !self.previous_run_active(s))
             .collect();
+        due.sort_by_key(|(at, _)| *at);
+        due
+    }
+
+    fn due_schedules(&self, now: u64) -> Vec<(String, String)> {
+        let mut due = self.ready_schedules(now);
         if due.is_empty() {
             return vec![];
         }
-        due.sort_by_key(|(at, _)| *at);
-        due.truncate(CONCURRENT.saturating_sub(self.working_schedules()));
+        // A workflow step that has waited longer goes first, even if it needs more room.
+        if let Some(first) = self.workflows.values().filter_map(workflows::queued).min() {
+            due.retain(|(at, _)| *at <= first);
+        }
+        due.truncate(CONCURRENT.saturating_sub(self.working_automation()));
         due.into_iter()
             .map(|(_, s)| (s.id.clone(), s.revision.clone()))
             .collect()
+    }
+
+    /// Agents in one step start together. A step that needs more than all places
+    /// starts once nothing else is working.
+    pub(super) fn has_room(&self, id: &str, since: u64, agents: usize) -> bool {
+        let working = self.working_automation();
+        (working == 0 || working + agents <= CONCURRENT)
+            && self
+                .ready_schedules(now())
+                .first()
+                .is_none_or(|(at, _)| *at > since)
+            && !self.workflows.values().any(|flow| {
+                flow.id != id
+                    && workflows::queued(flow).is_some_and(|at| (at, &*flow.id) < (since, id))
+            })
     }
 
     fn validate_schedule(&self, spec: &ScheduleSpec, scope: Option<&str>) -> Result<()> {
@@ -344,9 +380,6 @@ impl Hub {
                     hub.resume_due_quotas(&mut data, now).await;
                     if data.wake_threads(&hub.store, now).await.unwrap_or(false) {
                         hub.notify();
-                    }
-                    if !data.lab_enabled(LabFeature::ScheduledTasks) {
-                        continue;
                     }
                     data.due_schedules(now)
                 };

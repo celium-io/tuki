@@ -1,9 +1,18 @@
-import type { ScheduledTask, Workflow, WorkflowStatus } from "@tuki/protocol";
+import type { ScheduledTask, Workflow, WorkflowRun, WorkflowStatus } from "@tuki/protocol";
+import { isQueued } from "./attention.ts";
 import type { Thread } from "./model";
 
 export type HistoryRow = { thread: Thread; depth: number; label?: string };
-type Run = { id: string; started: number; rows: HistoryRow[]; status?: WorkflowStatus };
+type Run = {
+  id: string;
+  started: number;
+  rows: HistoryRow[];
+  /** A queued run waits for other agents to finish. */
+  status?: WorkflowStatus | "queued";
+};
 export type History = { key: string; title: string; runs: Run[] };
+
+const runStatus = (run: WorkflowRun) => (isQueued(run) ? "queued" : run.status);
 
 export function automationIndex(schedules: ScheduledTask[], workflows: Workflow[]) {
   const names = new Map(schedules.map((s) => [s.id, s.spec.name]));
@@ -77,7 +86,7 @@ export function automationHistory(
         id,
         started: t.scheduleStartedAt ?? t.workflowStartedAt ?? known?.run.startedAt ?? t.updated,
         rows: [],
-        status: known?.run.status,
+        status: known && runStatus(known.run),
       };
       byRun.set(id, parent);
       group.runs.push(parent);
@@ -104,7 +113,7 @@ export function automationHistory(
       history("workflow:" + flow.id, flow.definition.name).runs.push({
         id: run.id,
         started: run.startedAt,
-        status: run.status,
+        status: runStatus(run),
         rows: [],
       });
     }
