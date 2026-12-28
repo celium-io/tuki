@@ -1,0 +1,16 @@
+name: Set up Node
+description: Install the pinned Node version with one retry.
+runs:
+  using: composite
+  steps:
+    - id: node
+      continue-on-error: true
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26.12.1
+        package-manager-cache: false
+    - if: steps.node.outcome == 'failure'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26.12.1
+        package-manager-cache: false
