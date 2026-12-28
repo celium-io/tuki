@@ -1,7 +1,18 @@
 export type { BrowserState, BrowserTab } from "@tuki/protocol";
 
 export type BrowserShortcut =
-  "location" | "new" | "close" | "next" | "previous" | "back" | "forward" | "reload" | "find";
+  | "location"
+  | "new"
+  | "close"
+  | "next"
+  | "previous"
+  | "back"
+  | "forward"
+  | "reload"
+  | "find"
+  | "zoomIn"
+  | "zoomOut"
+  | "zoomReset";
 
 export function browserShortcut(
   code: string,
@@ -13,6 +24,15 @@ export function browserShortcut(
   if (alt && code === "ArrowRight") return "forward";
   if (!command || alt) return;
   switch (code) {
+    case "Equal":
+    case "NumpadAdd":
+      return "zoomIn";
+    case "Minus":
+    case "NumpadSubtract":
+      return "zoomOut";
+    case "Digit0":
+    case "Numpad0":
+      return "zoomReset";
     case "KeyL":
       return "location";
     case "KeyT":
@@ -41,6 +61,7 @@ export function workspaceShortcut(code: string, command: boolean, alt: boolean, 
 }
 
 export interface BrowserBounds {
+  zoom: number;
   x: number;
   y: number;
   width: number;
