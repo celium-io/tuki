@@ -384,8 +384,9 @@ test("affected execution retains every selected shard and validates fresh covera
     groups: [
       { name: "verify-static", targets: "web:typecheck desktop:typecheck" },
       { name: "verify-node", targets: "web:integration" },
-      { name: "verify-e2e-1", targets: "e2e:run -- --shard=1/2" },
-      { name: "verify-e2e-2", targets: "e2e:run -- --shard=2/2" },
+      { name: "verify-e2e-1", targets: "e2e:run -- --shard=1/3" },
+      { name: "verify-e2e-2", targets: "e2e:run -- --shard=2/3" },
+      { name: "verify-e2e-3", targets: "e2e:run -- --shard=3/3" },
     ],
     coverage: "server",
     mutations: ["prompt phrases"],
@@ -403,8 +404,9 @@ test("affected execution retains every selected shard and validates fresh covera
       "root:coverage-server",
       "docs:performance",
     ],
-    ["e2e:run", "--", "--shard=1/2"],
-    ["e2e:run", "--", "--shard=2/2"],
+    ["e2e:run", "--", "--shard=1/3"],
+    ["e2e:run", "--", "--shard=2/3"],
+    ["e2e:run", "--", "--shard=3/3"],
     ["root:coverage-report", "--", "server"],
     ["root:mutations", "--", "prompt", "phrases"],
   ]);
@@ -414,10 +416,10 @@ test("affected execution retains every selected shard and validates fresh covera
   );
   const ui = checkCommands({ ...selection, coverage: "ui" });
   assert.ok(ui[0]!.includes("desktop:coverage-ui"));
-  assert.deepEqual(ui[3], ["root:coverage-report", "--", "ui"]);
+  assert.deepEqual(ui[4], ["root:coverage-report", "--", "ui"]);
   const both = checkCommands({ ...selection, coverage: "both", reuse: false });
   assert.ok(both[0]!.includes("root:coverage"));
-  assert.equal(both.length, 4);
+  assert.equal(both.length, 5);
   assert.ok(both.every((args) => args[0] === "--force"));
 });
 

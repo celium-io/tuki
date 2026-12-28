@@ -14,18 +14,24 @@ import { integrationSuites } from "./mutations.ts";
 import { plan, localMutations, localPlan } from "./plan.ts";
 import { shouldPublish } from "./nightly.ts";
 
-const e2e = ["verify-e2e-1", "verify-e2e-2"];
+const e2e = ["verify-e2e-1", "verify-e2e-2", "verify-e2e-3"];
 const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
-  "prompt session-options queue diff-comments reply-suggestions phrases predictions steering phones",
-  "phones-workspace home hosts boards failures",
-  "agent-tools context-unifier workflows session-actions delegation accounts",
-  "project-context projects project-actions worktrees github checkpoints",
+  "agent-tools context-unifier queue project-context",
+  "accounts phones-workspace checkpoints",
+  "prompt session-options diff-comments steering phones",
+  "delegation predictions projects worktrees",
+  "hosts boards failures session-actions phrases",
+  "workflows github home project-actions reply-suggestions",
+];
+const rustShards = [
+  "status providers " + clientShards[0],
+  "sessions app-storage " + clientShards[1],
+  ...clientShards.slice(2),
 ];
 const all = [
-  "draft diff-progress scores whiteboard speech stories web-host watch status providers",
-  "sessions app-storage",
-  ...clientShards,
+  "draft diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
+  ...rustShards.slice(1),
 ];
 const full = {
   groups: ["verify-backend", ...frontend, "verify-node", "verify-integration", ...e2e],
@@ -463,7 +469,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
       selection(...paths)
         .groups.filter(({ name }) => e2e.includes(name))
         .map(({ targets }) => targets),
-      [1, 2].map((shard) => "e2e:run -- --shard=" + shard + "/2" + filter),
+      [1, 2, 3].map((shard) => "e2e:run -- --shard=" + shard + "/3" + filter),
     );
   }
   for (const name of ["transcript", "side-tabs"])
@@ -511,8 +517,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...node,
     groups: [...node.groups, "verify-integration", ...e2e],
     mutations: [
-      "diff-comments reply-suggestions phrases steering phones",
-      "phones-workspace home hosts boards",
+      "phones-workspace",
+      "diff-comments steering phones",
+      "hosts boards phrases",
+      "home reply-suggestions",
     ],
   });
   assert.deepEqual(change("libs/testing/linked-hosts.ts"), {
@@ -761,7 +769,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...ui,
     groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
     coverage: "server",
-    mutations: ["status providers", "sessions app-storage", ...clientShards],
+    mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
   for (const file of [
@@ -776,8 +784,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/removal.rs").mutations, [
-    "delegation",
-    "projects worktrees",
+    "delegation projects worktrees",
   ]);
   assert.deepEqual(change("apps/server/src/standalone.rs"), backend);
   const serverTs = {
@@ -841,15 +848,15 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: ["workflows"],
   });
   assert.deepEqual(change("apps/server/src/runtime/boards.rs").mutations, [
-    "boards",
     "agent-tools",
+    "boards",
   ]);
   assert.deepEqual(change("apps/server/tests/integration/pairing/boards.test.ts").mutations, [
     "boards",
   ]);
   assert.deepEqual(change("apps/server/src/runtime/viewers/phones/devices.rs"), {
     ...backend,
-    mutations: ["phones", "phones-workspace hosts"],
+    mutations: ["phones-workspace", "phones", "hosts"],
   });
   assert.deepEqual(change("apps/server/src/runtime/viewers/hosts/outgoing.rs"), {
     ...backend,
@@ -861,7 +868,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   });
   assert.deepEqual(change("apps/server/src/runtime/workspace/document.rs"), {
     ...backend,
-    mutations: ["phones-workspace", "checkpoints"],
+    mutations: ["phones-workspace checkpoints"],
   });
   assert.deepEqual(change("apps/server/src/runtime/workspace/checkpoints.rs").mutations, [
     "checkpoints",
@@ -882,8 +889,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
   );
   assert.deepEqual(combination.mutations, [
     "speech",
-    "prompt diff-comments reply-suggestions phrases steering phones",
-    "phones-workspace home hosts boards",
+    "phones-workspace",
+    "prompt diff-comments steering phones",
+    "hosts boards phrases",
+    "home reply-suggestions",
   ]);
   assert.deepEqual(localMutations(repo.path), combination.mutations);
   const local = localPlan(repo.path);
@@ -912,8 +921,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
       "desktop:test-storybook",
       "client:test web:test web:test-startup cli:test-startup desktop:test desktop:test-startup mobile:test testing:test e2e:test web:integration mobile:integration server:integration-agents server:integration-pairing server:integration-workflows",
       "server:integration-conversations server:integration-projects server:integration-workspace",
-      "e2e:run -- --shard=1/2",
-      "e2e:run -- --shard=2/2",
+      "e2e:run -- --shard=1/3",
+      "e2e:run -- --shard=2/3",
+      "e2e:run -- --shard=3/3",
     ],
   );
   assert.deepEqual(moved, fallback);
