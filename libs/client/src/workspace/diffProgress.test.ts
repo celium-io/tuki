@@ -35,6 +35,22 @@ test("review follows the displayed groups and wraps to a skipped working diff", 
   );
 });
 
+test("root files stay in place and Next unread follows the displayed folders", () => {
+  const changes = [".gitignore", "docs/a.txt", "docs/map/lake.txt", "docs/z.txt", "note.txt"].map(
+    (path) => ({ ...working, path }),
+  );
+  const files = reviewOrder(changes);
+  assert.deepEqual(
+    files.map((file) => file.path),
+    [".gitignore", "docs/a.txt", "docs/z.txt", "docs/map/lake.txt", "note.txt"],
+    "root files displaced a folder",
+  );
+  assert.equal(
+    nextUnread(files, changes[1], () => false),
+    changes[3],
+  );
+});
+
 test("only the exact verified diff counts and a stale check preserves a newer mark", () => {
   const key = reviewKey("garden", working);
   const neighbor = reviewKey("garden", staged);

@@ -50,6 +50,8 @@ After a successful reconnect or retry, wait for the viewer to receive the new an
 
 For Git review and recovery, exercise a real conflict from two viewers. Change a staged resolution or a hidden index flag after review and prove the old action cannot discard it. Change an entry beyond the first buffer of a large index. Sampling only the beginning can miss a later entry. For hook failures, put the useful diagnostic after long output and check both the visible tail and masked credentials.
 
+Grouping all root files together once pushed an early folder outside the visible rows in Changes. Keep root files on both sides of a folder in the [large list journey](../../../e2e/conversations/workspace-disk.spec.ts). Check the filename before scrolling, then filter and stage from the keyboard. Verify that **Next unread** follows the same folder order in the [review tests](../../../libs/client/src/workspace/diffProgress.test.ts).
+
 ## 2. Run the gates
 
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).

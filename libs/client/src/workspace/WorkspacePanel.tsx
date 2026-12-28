@@ -50,7 +50,7 @@ import { usePreferences } from "../preferences/store";
 import type { RepositoryTarget } from "@tuki/protocol";
 import { closeFile, fileLocation, fileSessions, openFile } from "./fileTabs";
 import { patchView, useDiffReview } from "./DiffReview";
-import { reviewOrder, type Diff } from "./diffProgress";
+import { groupChanges, reviewOrder, type Diff } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import type { ChangedLine } from "./diffComments";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
@@ -518,19 +518,17 @@ function WorkspaceContents({
       const rows: (
         { group: typeof group; count: number; folder?: string } | (typeof filtered)[number]
       )[] = [{ group, count: filtered.length }];
-      const folders = new Map<string, typeof filtered>();
-      for (const item of filtered) {
-        const folder = item.path.slice(0, item.path.lastIndexOf("/") + 1);
-        const entries = folders.get(folder) ?? [];
-        entries.push(item);
-        folders.set(folder, entries);
-      }
-      for (const [folder, entries] of folders) {
-        if (folder && !needle) {
-          rows.push({ group, count: entries.length, folder });
+      for (const item of groupChanges(filtered)) {
+        if (!("folder" in item)) {
+          rows.push(item);
+          continue;
+        }
+        const { folder, files } = item;
+        if (!needle) {
+          rows.push({ group, count: files.length, folder });
           if (collapsed.has(group + ":" + folder)) continue;
         }
-        rows.push(...entries);
+        rows.push(...files);
       }
       return rows;
     });

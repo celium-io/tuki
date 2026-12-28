@@ -261,6 +261,16 @@ exerciseNodeMutation({
   root: "libs/client",
   file: "src/workspace/diffProgress.ts",
   spec: "src/workspace/diffProgress.test.ts",
+  name: "root files stay in place and Next unread follows the displayed folders",
+  from: "if (!folder) {",
+  to: "if (false) {",
+  message: "root files displaced a folder",
+});
+exerciseNodeMutation({
+  group: "diff-progress",
+  root: "libs/client",
+  file: "src/workspace/diffProgress.ts",
+  spec: "src/workspace/diffProgress.test.ts",
   name: "only the exact verified diff counts and a stale check preserves a newer mark",
   from: 'saved === version && version !== ""',
   to: 'version !== ""',
