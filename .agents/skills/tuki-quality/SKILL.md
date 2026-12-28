@@ -132,6 +132,8 @@ For remote execution, use two separate Git clones. Send a multibyte title and ta
 
 For remote completion notices, keep the scripted parent busy in one turn from launch until the watcher releases that task's reservation. Separate launch and read turns once let an idle parent receive a valid notice before the read. Read the completed result before ending the turn, then check that no notice arrives after the parent becomes idle. The hosts mutation removes the pending-result check to prove that a duplicate notice fails the test.
 
+A view that supports deletion can read records from the bin for recovery. Test assistant access by saving a live ID, deleting the row, then reading that exact ID through the same view. Checking the list alone misses direct lookups. The `app-storage` mutation removes the active-record check in [app queries](../../../apps/server/src/mcp/apps/query.rs).
+
 ## 5. Change what CI selects
 
 Run `moon run root:plan` to inspect the local selection. Separate Moon runs repeated protocol generation for compatible groups. Keep those targets in one graph and give each shard, scoped coverage report and mutation selection its own passthrough arguments. Check both paths in [check.test.ts](../../../.github/quality/check.test.ts).

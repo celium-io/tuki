@@ -206,7 +206,7 @@ pub async fn endpoint(
         "tools/list" => {
             let tools = match &grant {
                 Scope::Workspace(workspace) => definitions(workspace),
-                Scope::App(app) => app.definitions(),
+                Scope::App(app) => Value::Array(app.definitions()),
             };
             Ok(json!({ "tools": tools }))
         }
