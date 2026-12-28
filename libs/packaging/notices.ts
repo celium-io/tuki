@@ -37,6 +37,7 @@ function mitOwner(name: string, id: string, repository?: string | null) {
     ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"].includes(id)
   )
     return "Mads Marquart and the objc2 contributors";
+  if (id === "lazy-val 1.0.5") return "Vladimir Krivosheev";
   if (name.startsWith("@radix-ui/")) return "2022 WorkOS";
   if (name === "@excalidraw/excalidraw") return "2020 Excalidraw";
   if (name === "ts-rs") return "2020 Aleph Alpha GmbH";

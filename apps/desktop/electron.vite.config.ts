@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 export default defineConfig({
   main: {
     build: {
-      externalizeDeps: { exclude: ["@tuki/client"] },
+      externalizeDeps: { exclude: ["@tuki/client", "electron-updater", "semver"] },
       rollupOptions: {
         input: {
           index: resolve("src/main/index.ts"),

@@ -100,6 +100,10 @@ await build({
     afterPack({ appOutDir, packager }) {
       const resources = packager.getResourcesDir(appOutDir);
       verifyFFmpeg(resources);
+      writeFileSync(
+        join(resources, "app-update.yml"),
+        "updaterCacheDirName: tuki-nightly-updater\n",
+      );
       writeNotices(resources, target, true);
       rmSync(join(resources, "default_app.asar"), { force: true });
       copyModules(npm, join(resources, "runtime/node_modules/npm"));

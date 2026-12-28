@@ -152,6 +152,10 @@ Fill the **Verification** and **Coverage and failure cases** sections of the [PR
 
 Then complete the [project context review](../../../AGENTS.md#project-context-review).
 
+## Nightly upgrades
+
+The Windows installer refuses to replace a running app. Starting it while Electron is releasing the server can race that guard. Keep the bounded wait for updates, never terminate another profile, and check the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine. Run the [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys. No PR or package test needs the release key.
+
 ## 7. Keep the guardrails current
 
 Do this whenever a fix, review or failure exposes an anti-pattern: an assertion on an acknowledgement, a duplicated conversion, a silent fallback, a missing Moon input, a flaky wait or a test that passes when the operation is removed. Do it in the same PR without waiting to be asked.

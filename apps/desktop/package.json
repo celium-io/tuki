@@ -26,6 +26,8 @@
   },
   "dependencies": {
     "dexie": "4.4.7",
+    "electron-updater": "6.8.11",
+    "semver": "7.8.6",
     "sherpa-onnx-node": "2.0.4"
   },
   "optionalDependencies": {
@@ -41,6 +43,7 @@
     "@types/pngjs": "6.0.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "@types/semver": "7.7.1",
     "@vitejs/plugin-react": "6.3.1",
     "axe-core": "4.14.1",
     "electron": "45.8.2",

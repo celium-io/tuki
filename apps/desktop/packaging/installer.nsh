@@ -1,5 +1,16 @@
 ; Never let the installer terminate an active session, including another profile.
 !macro customCheckAppRunning
+  ${If} ${isUpdated}
+    StrCpy $1 100
+    ${Do}
+      ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
+      ${If} $0 != 0
+        ${ExitDo}
+      ${EndIf}
+      Sleep 200
+      IntOp $1 $1 - 1
+    ${LoopUntil} $1 == 0
+  ${EndIf}
   ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
   ${If} $0 == 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "Close all Tuki windows and try again." /SD IDOK

@@ -99,7 +99,15 @@ Run `moon run desktop:package` from the repository root on the target platform. 
 | macOS arm64 | `Tuki-<version>-mac-arm64.dmg` and `.zip`, ad-hoc signed |
 | Linux x64 | `.AppImage` and `.deb` |
 
-Each includes Electron, the Rust server, `web/host.ts`, `web/dist/`, Node.js and npm. The bundled Node runtime runs the web host. Agents and adapters are installed separately. The build checks the Node binary against the official pinned release for that platform. It never signs with a Developer ID or Windows certificate and never publishes. Set `TUKI_VERSION` to stamp the app and server with the same version, for example `0.1.0-nightly.20260101.1`. App upgrades are manual. Registry agent updates are separate.
+Each includes Electron, the Rust server, `web/host.ts`, `web/dist/`, Node.js and npm. The bundled Node runtime runs the web host. Agents and adapters are installed separately. The build checks the Node binary against the official pinned release for that platform. It never signs with a Developer ID or Windows certificate and never publishes. Set `TUKI_VERSION` to stamp the app and server with the same version, for example `0.1.0-nightly.20260101.1`. Only packaged nightlies check GitHub Releases. Registry agent updates are separate.
+
+### Nightly updates
+
+[The desktop updater](src/main/updates.ts) checks immutable prereleases and passes a verified file to electron-updater on Windows and Linux AppImage. Other packages and custom profile launches link to the release. The renderer can request an action for the offered version. It cannot choose an installer or feed. Keep automatic installation on quit disabled. The NSIS installer waits for graceful exit and refuses a remaining instance. AppImage replacement stages a verified file beside the original before renaming it.
+
+Restrict the GitHub Actions environment `nightly-signing` to the main branch. Only the publish step reads `TUKI_UPDATE_SIGNING_KEY`, a base64 PKCS#8 Ed25519 key matching the embedded [SPKI public key](src/main/update-key.ts). Losing the key requires a manual upgrade to trust a new signer. Keep a protected backup. Never expose the signing key to packaging or pull requests. The updater dependencies ship with their license texts in the runtime notices.
+
+On the disposable GitHub-hosted Windows runner, `TUKI_TEST_INSTALLER=1` installs and reapplies the same NSIS package with `--updated`, checks that it replaced stale metadata and reopens a saved draft. For end-to-end verification, test two successive builds in a disposable account or VM. Hold a draft and start a turn. Confirm restart is blocked, finish the turn and save the draft. Dismiss the offer and reopen it in Settings. Quit normally and check the old version. Choose Restart to update, check the reopened version and read the draft. Repeat with a second instance running and confirm it stays open.
 
 For the packaged smoke test, install Playwright's test browser once with `pnpm --dir apps/desktop exec playwright install chromium --only-shell`. Run `moon run desktop:test-package` to build and launch the packaged app with a disposable profile. On restart, check the saved project’s named sidebar menu separately from the current thread’s **Project actions** button. A partial name match once mistook the sidebar menu for an action in **No Project**. The test checks that adapters are absent, then installs a local scripted agent and sends it a prompt. Windows also checks the installer's Context Unifier opt-in. On Linux, run it under a display such as `xvfb-run -a`. Check installation, upgrades and removal separately in a disposable account or VM.
 
@@ -109,7 +117,7 @@ When a scheduled or manual Quality run succeeds on main, Nightly compares that c
 
 Nightly skips packaging if the changes cancel out or only affect guides, the website, the mobile shell, the standalone notification relay or tests outside the app. Changes to the shared client or phone host still require installers. It checks Moon’s `desktop:package` and `cli:package` inputs so a guide bundled in the app would still trigger a build. It builds all three platforms on the first run, for unrecognized changes or if the comparison fails.
 
-When a build is needed, all three platforms package and smoke-test the same commit. The workflow publishes a pre-release tagged `v<version>-nightly.<YYYYMMDD>.<run>` with every installer, the three [CLI archives](../cli/README.md), the matching `FFmpeg-source.tar.gz` and a `SHA256SUMS` file. It skips commits that already have a nightly and keeps the newest 14.
+When a build is needed, all three platforms package and smoke-test the same commit. The workflow publishes a pre-release tagged `v<version>-nightly.<YYYYMMDD>.<run>` with every installer, the three [CLI archives](../cli/README.md), the matching `FFmpeg-source.tar.gz`, a signed `nightly.json`, the Windows block map and a `SHA256SUMS` file. It skips commits that already have a nightly and keeps the newest 14.
 
 - To check for a new nightly now, run Quality manually on main. The same comparison applies.
 - Set `PAUSE_NIGHTLY` to `true` to pause scheduled and manual publication while keeping Quality active.
@@ -121,7 +129,7 @@ Keep the alternate FFmpeg library. Removing the DLL crashed the renderer before 
 
 On macOS, electron-builder copies only `Electron.app` from the unpacked distribution. That once left both license files outside the bundle. Keep them in `mac.extraResources` so they enter `Contents/Resources` before signing. The Mac package test compares both files in the signed app with the originals.
 
-Not done yet: Developer ID signing and notarization for macOS, Windows code signing, ARM builds for Windows and Linux, Intel Mac builds, automatic updates and build provenance attestations.
+Not done yet: Developer ID signing and notarization for macOS, Windows code signing, ARM builds for Windows and Linux, Intel Mac builds and build provenance attestations.
 
 ## Related docs
 

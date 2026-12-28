@@ -1566,6 +1566,45 @@ test("an outdated host fails at startup without reconnecting", async (t) => {
   assert.equal(currentSocket(), socket);
 });
 
+test("desktop restart needs an acknowledged draft, idle work and a live connection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = t.mock.fn(async () => {});
+  const native: Partial<Native> = { updates: { watch: () => () => {}, run } };
+  const client = platform(async () => ({ url: "mock", token: "test" }), native as Native);
+  setWindow({ tuki: client });
+  const start = client.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", busy: true } },
+      outbox: { queue: [], images: [] },
+      chat: {},
+    },
+  });
+  await start;
+  const restart = () => client.updates!.run("restart", "nightly");
+  await assert.rejects(restart(), /Finish running/);
+  ws.receive({ view: { threads: { id: { id: "id", busy: false } } } });
+  client.remote.setDraft("id", "first");
+  const attempt = restart();
+  const first = ws.last;
+  assert.equal(first.command?.action?.draft, "first");
+  client.remote.setDraft("id", "newer");
+  ws.receive({ id: first.id, value: null });
+  await assert.rejects(attempt, /syncing/);
+  assert.equal(run.mock.callCount(), 0);
+  const safe = restart();
+  ws.receive({ id: ws.last.id, value: null });
+  await safe;
+  assert.equal(run.mock.callCount(), 1);
+  ws.close();
+  await assert.rejects(restart(), /syncing/);
+  assert.equal(run.mock.callCount(), 1);
+});
+
 test("manual backup waits for its own draft acknowledgement and never exports offline", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const save = t.mock.fn(async () => "saved.tuki");

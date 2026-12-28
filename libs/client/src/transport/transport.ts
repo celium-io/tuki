@@ -648,6 +648,29 @@ export function platform(
     board: link ? undefined : (threadId, action) => request({ type: "board", threadId, action }),
     manageHosts: native && !phone ? (action) => request({ type: "hosts", ...action }) : undefined,
     notifications: native?.notifications,
+    updates:
+      !limited && native?.updates
+        ? {
+            watch: native.updates.watch,
+            async run(action, version) {
+              if (action === "restart") {
+                await syncDrafts();
+                const state = host.chats.getState();
+                if (!ready || drafts.size || sending.size || pending.size)
+                  throw Error("Wait for pending changes to finish syncing.");
+                if (
+                  shells.size ||
+                  Object.values(state.threads).some((t) => t.busy || t.waiting) ||
+                  state.workflows.some((w) =>
+                    w.runs.some((r) => r.status === "running" || r.status === "waiting"),
+                  )
+                )
+                  throw Error("Finish running conversations, workflows and terminals first.");
+              }
+              await native.updates!.run(action, version);
+            },
+          }
+        : undefined,
     backups: native?.backups && {
       ...native.backups,
       async daily(enabled) {

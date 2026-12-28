@@ -1,3 +1,4 @@
+import { generateKeyPairSync, verify } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,6 +49,9 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
   const cli = ["win32-x64", "linux-x64", "darwin-arm64"].map(
     (platform) => "Tuki-CLI-" + version + "-" + platform + ".zip",
   );
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const map = names[1] + ".blockmap";
+  const expected = [...[...names, ...cli, map].sort(), "nightly.json"];
   const calls: string[][] = [];
   let tags = [{ ref: "refs/tags/v" + version }];
   const run = () =>
@@ -69,19 +73,26 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
         return "";
       },
       (files) => {
-        assert.deepEqual(files, [...names, ...cli].sort());
+        assert.deepEqual(files, expected);
         return "checksums";
       },
+      privateKey,
     );
   using cliDir = mkdtempDisposableSync(join(tmpdir(), "cli-"));
   for (const file of [...names.slice(0, 5), ...cli.slice(1)])
     writeFileSync(join(dir.path, file), "app");
+  writeFileSync(join(dir.path, map), "map");
+  writeFileSync(join(dir.path, names[3]!), Buffer.from([1, 2, 3, 0, 0, 0, 2]));
   assert.throws(() => assets(dir.path, cliDir.path, version, "win32"), /win32-x64.zip/);
   writeFileSync(join(cliDir.path, cli[0]!), "headless");
   const paths = assets(dir.path, cliDir.path, version, "win32");
-  assert.deepEqual(paths, [dir.path + "/" + names[1], dir.path + "/" + cli[0]]);
-  assert.equal(readFileSync(paths[1]!, "utf8"), "headless");
-  assert.deepEqual(installers(dir.path, version, "win32"), [names[1], cli[0]]);
+  assert.deepEqual(paths, [
+    dir.path + "/" + names[1],
+    dir.path + "/" + map,
+    dir.path + "/" + cli[0],
+  ]);
+  assert.equal(readFileSync(paths[2]!, "utf8"), "headless");
+  assert.deepEqual(installers(dir.path, version, "win32"), [names[1], map, cli[0]]);
   assert.deepEqual(
     installers(dir.path, version, "linux").sort(),
     [...names.slice(2, 4), cli[1]].sort(),
@@ -102,6 +113,13 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
   assert.equal(calls.length, 0);
   tags = [{ ref: "refs/tags/v" + version + "0" }];
   run();
+  const { payload, signature } = JSON.parse(readFileSync(join(dir.path, "nightly.json"), "utf8"));
+  assert.ok(verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64")));
+  assert.equal(
+    JSON.parse(payload).downloads.find((f: { url: string }) => f.url.endsWith(".AppImage"))
+      .blockMapSize,
+    2,
+  );
   assert.deepEqual(calls[0]!.slice(0, 7), [
     "release",
     "create",
@@ -111,7 +129,7 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
     "--target",
     sha,
   ]);
-  assert.deepEqual(calls[0]!.slice(-10), [...[...names, ...cli].sort(), "SHA256SUMS"]);
+  assert.deepEqual(calls[0]!.slice(-12), [...expected, "SHA256SUMS"]);
   assert.deepEqual(calls.slice(2), [
     ["release", "delete", releases[0]!.tag_name, "--yes", "--cleanup-tag"],
   ]);
