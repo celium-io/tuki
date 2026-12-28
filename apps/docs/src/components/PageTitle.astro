@@ -37,8 +37,13 @@ const sections = moved[route.id];
 {
   sections && (
     <script is:inline define:vars={{ sections }}>
-      const target = sections[location.hash.slice(1)];
-      if (target) location.replace(target);
+      function forward() {
+        const target = sections[location.hash.slice(1)];
+        if (target) location.replace(target);
+      }
+      forward();
+      // Pasting an old link while its page is open changes only the hash.
+      addEventListener("hashchange", forward);
     </script>
   )
 }

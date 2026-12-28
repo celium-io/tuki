@@ -1,18 +1,18 @@
 ---
 title: "Builds and tests"
-description: "Save commands as buttons and let heavy jobs take turns."
+description: "Save commands as buttons and hold heavy jobs until there’s room."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Four agents building at once can use up your whole CPU. Run builds through Tuki and they take turns, across every project on the computer.
+Four agents building at once can use up your whole CPU. Run builds through Tuki and new ones wait while the computer is busy, across all your projects.
 
 ## Save a command as a button
 
 You need a [project](/guides/projects), and the desktop app or a browser on the host.
 
 1. Open **Project actions** (the play icon) above the conversation and choose **Add local action**.
-2. Enter an **Action ID** such as `check`, a **Button label** and the **Command**. Keep secrets out of it.
+2. Enter `check` as the **Action ID**, `Check` as the **Button label** and your **Command**. Keep secrets out of it. Choose **Save action**.
 3. Read the command and any scripts it calls, then choose **Trust command**. It runs with your own account’s permissions.
 4. Choose **Run Check** and watch the output in the [terminal](/guides/terminal).
 

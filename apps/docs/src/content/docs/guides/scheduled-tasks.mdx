@@ -31,10 +31,12 @@ If a run fails because its model isn’t available, the prompt was never sent. E
 ## Change or stop a task
 
 - **Edit** changes the prompt, agent, model or timing. For a different project, create a new task.
-- **Pause** holds future runs until you choose **Resume**.
+- **Pause** holds future runs until you choose **Resume**. If a one-time task’s date has passed, choose **Edit** and set a new time first.
 - **Delete** removes the schedule and keeps the conversations.
 - To stop a run, open its thread and choose **Stop**.
 
 If someone else changed the task while you were editing, choose **Review current version** and compare. **Use my edits for the next save** replaces theirs.
 
 Turning off **Scheduled tasks** in **Lab** pauses every task. Runs in progress continue. After you turn it back on, choose **Resume** for each one.
+
+Agents with [workspace access](/agents/tools) can create and change tasks. **Turning off an agent’s access leaves its tasks running**, so pause those yourself.

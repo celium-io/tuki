@@ -451,6 +451,13 @@ async function checkMoved(browser: Browser, origin: string) {
     const id = target.split("#")[1];
     if (id) await page.locator("main [id='" + id + "']").waitFor();
   }
+  const [first] = links;
+  assert.ok(first, "Expected moved sections");
+  await page.goto(origin + first[0].split("#")[0]);
+  await page.evaluate((hash) => (location.hash = hash), first[0].split("#")[1]!);
+  await page.waitForURL(origin + first[1], { timeout: 8000 }).catch(() => {
+    throw new Error("Forward " + first[0] + " when its page is already open");
+  });
   console.log(links.length + " old section links reach their new place");
   await page.close();
 }

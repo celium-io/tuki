@@ -112,7 +112,8 @@ test("links to a section that moved still reach it", async () => {
       assert.ok(!current.has(old), from + " exists again. Remove it from moved.ts.");
       const [to = "", anchor] = target.slice(1).split("#");
       assert.ok(target.startsWith("/") && (to !== page || anchor), from + " needs a new place");
-      if (anchor) assert.ok((await anchorsOn(to)).has(anchor), from + " leads to " + target);
+      const there = await anchorsOn(to);
+      if (anchor) assert.ok(there.has(anchor), from + " leads to " + target);
     }
   }
 });
