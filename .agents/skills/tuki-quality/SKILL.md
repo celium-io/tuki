@@ -191,6 +191,10 @@ A run advances from the current workflow definition. Editing it while a gate wai
 
 Check both kinds of waiting in the [capacity tests](../../../apps/server/tests/integration/workflows/capacity.test.ts). A run queued for a free place already owns its definition. Reject an edit from another viewer and check the original queue time. A schedule waiting for a missing agent has no run yet. Change agents and check that the edited trigger stays paused after restart.
 
+### Imports in isolated mutation tests
+
+A new Home import once broke the whiteboard baseline because the isolated test copied only part of the client. When a copied module gains a runtime import, follow its dependencies through the next imports. Update the copy list, mutation selection and Moon inputs together. Check selection with a real diff in the [planner tests](../../../.github/quality/plan.test.ts) and run `moon run root:mutations --force -- whiteboard` to verify the baseline and each detection.
+
 ### Browser startup and scheduled history
 
 A browser that exited during launch once left the viewer waiting for a port file. In the [launch tests](../../../apps/server/src/browser/chromium.rs), check early exit separately from a timeout. Use a private marker in simulated loader output and check that only known libraries and installation steps reach the viewer. Check download status on a cold install and its absence on cache reuse.

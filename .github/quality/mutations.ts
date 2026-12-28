@@ -74,6 +74,8 @@ const inputs = new Map<string, string[]>([
   ["libs/client/src/host/host.ts", ["whiteboard"]],
   ["libs/client/src/host/preferences.ts", ["whiteboard"]],
   ["libs/client/src/model/activity.ts", ["whiteboard"]],
+  ["libs/client/src/model/attention.ts", ["whiteboard"]],
+  ["libs/client/src/model/automationHistory.ts", ["whiteboard"]],
   ["libs/client/src/model/home.ts", ["whiteboard"]],
   ["libs/client/src/model/model.ts", ["whiteboard"]],
   ["libs/client/src/platform/preferences.ts", ["whiteboard"]],
