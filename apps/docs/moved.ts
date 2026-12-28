@@ -5,6 +5,8 @@
  */
 export const moved: Record<string, Record<string, string>> = {
   "agents/delegation": {
+    "let-the-agent-start-work": "/agents/delegation#_top",
+    "review-a-proposal": "/agents/delegation#_top",
     "track-task-dependencies": "/guides/board",
   },
   "agents/setup": {
@@ -63,5 +65,6 @@ export const moved: Record<string, Record<string, string>> = {
     "prepare-your-computer": "/nightly#run-from-source",
     "run-from-source": "/nightly#run-from-source",
     "start-tuki": "/nightly#run-from-source",
+    "your-first-chat": "/quickstart#_top",
   },
 };
