@@ -1,5 +1,7 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { startAgent } from "../../../../e2e/fixtures/scripted-workspace.ts";
 
 test("a credential can be shared once without entering the transcript or the draft", async ({
@@ -60,12 +62,17 @@ test("ACP file and terminal operations require separate approvals", async ({
 });
 
 test("denying an ACP write leaves the workspace untouched", async ({
-  desktop: { page, button, send, git },
+  desktop: { page, send, workspace },
 }) => {
   await send("host");
-  await button("Cancel request").click();
+  const approval = page.getByRole("group", { name: "Approval required" });
+  const patch = approval.getByLabel("Proposed changes");
+  await expect(patch).toContainText("Create acp.txt");
+  await expect(patch).toContainText("+one");
+  await expect(patch).toContainText("+two");
+  await approval.getByRole("button", { name: "Deny", exact: true }).click();
   await expect(page.getByText("Write denied")).toBeVisible();
-  expect(git("status", "--porcelain")).not.toContain("acp.txt");
+  expect(existsSync(join(workspace, "acp.txt"))).toBe(false);
 });
 
 test("ACP form fields preserve numbers and booleans", async ({
