@@ -109,6 +109,8 @@ impl Grant {
             return Err(DENIED);
         };
         self.queue(Plan::Records(Batch {
+            selection: None,
+            exchange: None,
             app: id.clone(),
             published: *published,
             settings: *self.settings.get().ok_or(DENIED)?,

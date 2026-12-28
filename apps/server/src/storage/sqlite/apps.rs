@@ -30,6 +30,12 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             revision INTEGER NOT NULL CHECK(revision > 0),
             definition TEXT NOT NULL,
             PRIMARY KEY(app,revision)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS app_exchanges(
+            seq INTEGER PRIMARY KEY,
+            app TEXT NOT NULL REFERENCES apps(id),
+            id TEXT NOT NULL UNIQUE,
+            exchange TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS app_history ON app_exchanges(app,seq);
          CREATE TABLE IF NOT EXISTS app_write_settings(
             app TEXT PRIMARY KEY NOT NULL REFERENCES apps(id),
             revision INTEGER NOT NULL CHECK(revision > 0),
@@ -42,6 +48,64 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             PRIMARY KEY(app,version)) WITHOUT ROWID;",
     )?;
     records::open(db)
+}
+
+pub(in crate::storage::sqlite) fn save_exchange(
+    db: &Connection,
+    app: &str,
+    exchange: &tuki_protocol::AppExchange,
+) -> Result<()> {
+    use tuki_protocol::{AppChatResult, AppScope};
+    let data = serde_json::to_string(exchange)?;
+    if !Uuid::parse_str(&exchange.id).is_ok_and(|id| id.to_string() == exchange.id)
+        || exchange.question.trim().is_empty()
+        || exchange.answer.trim().is_empty()
+        || exchange.agent.is_empty()
+        || exchange.model.is_empty()
+        || exchange.selected > 50
+        || (exchange.scope == AppScope::Selected && exchange.selected == 0)
+        || matches!(
+            exchange.result,
+            AppChatResult::Pending {} | AppChatResult::Saved { count: 0 | 51.. }
+        )
+        || data.len() > 64 * 1024
+    {
+        return Err("Invalid app exchange".into());
+    }
+    db.execute(
+        "INSERT INTO app_exchanges(app,id,exchange) VALUES(?,?,?)",
+        params![app, exchange.id, data],
+    )?;
+    Ok(())
+}
+
+pub(super) fn chat_history(
+    db: &mut Connection,
+    app: &str,
+    version: i64,
+    before: Option<String>,
+) -> Result<Value> {
+    let tx = db.transaction()?;
+    published(&tx, app, version)?;
+    let end = match before {
+        None => i64::MAX,
+        Some(id) => tx.query_row(
+            "SELECT seq FROM app_exchanges WHERE app=? AND id=?",
+            params![app, id],
+            |row| row.get(0),
+        )?,
+    };
+    let mut statement = tx.prepare(
+        "SELECT exchange FROM app_exchanges WHERE app=? AND seq<? ORDER BY seq DESC LIMIT 11",
+    )?;
+    let mut rows = statement.query(params![app, end])?;
+    let mut turns = Vec::new();
+    while let Some(row) = rows.next()? {
+        turns.push(serde_json::from_str::<tuki_protocol::AppExchange>(
+            &row.get::<_, String>(0)?,
+        )?);
+    }
+    Ok(serde_json::to_value(turns)?)
 }
 
 pub(super) fn create(db: &Connection, bytes: &[u8]) -> Result<Value> {

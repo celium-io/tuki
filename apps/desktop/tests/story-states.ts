@@ -69,6 +69,7 @@ const phoneControls = new Set([
   "workspace-client--incomplete-approval",
   "workspace-client--optional-choices",
   "workspace-personal-apps--phone-gallery",
+  "workspace-personal-apps--phone-review",
   "workspace-home--phone-home",
   "workspace-home--phone-customize",
   "workspace-client--phone-approval",
@@ -766,6 +767,14 @@ const required = new Map<string, string[]>([
       "toBeEnabled",
       "toBeEnabled",
     ],
+  ],
+  [
+    "workspace-personal-apps--selected-message",
+    ["toBeVisible", "selectOptions", "click", "toHaveBeenLastCalledWith"],
+  ],
+  [
+    "workspace-personal-apps--phone-review",
+    ["toHaveTextContent", "toBeNull", "toBeEnabled", "toBeEnabled"],
   ],
   [
     "workspace-personal-apps--publish-pending",

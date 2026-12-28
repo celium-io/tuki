@@ -30,6 +30,14 @@ test("recording requires the selected scope, launch payload and stale result aft
   ];
   for (const [id, calls] of [
     [
+      "workspace-personal-apps--selected-message",
+      ["toBeVisible", "selectOptions", "click", "toHaveBeenLastCalledWith"],
+    ],
+    [
+      "workspace-personal-apps--phone-review",
+      ["toHaveTextContent", "toBeNull", "toBeEnabled", "toBeEnabled"],
+    ],
+    [
       "workspace-personal-apps--publish-pending",
       ["click", "click", "toHaveBeenLastCalledWith", "toBeDisabled"],
     ],
