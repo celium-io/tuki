@@ -167,7 +167,9 @@ export const EmptyCheckpoints = meta.story({
   render: () => <CodeCheckpoints threadId="thread" root={root} disabled={false} restored={fn()} />,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Code checkpoints" }));
-    await expect(await body().findByText(/No eligible edits yet/)).toBeVisible();
+    await expect(
+      await body().findByText(/Direct agent edits, shell commands and new files/),
+    ).toBeVisible();
     await expect(body().queryByRole("button", { name: "Restore file" })).toBeNull();
   },
 });
@@ -222,6 +224,52 @@ export const ReviewDiffComments = meta.story({
     await expect(body().getByText("Keep the old route as an alias.")).toBeVisible();
     await expect(body().getByRole("button", { name: "Add to draft" })).toBeEnabled();
     await expect(writeDraft).not.toHaveBeenCalled();
+  },
+});
+
+export const EditDiffComment = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
+    await commentOnGarden(userEvent);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await body().findByRole("button", { name: "Keep editing" }));
+    await expect(body().getByLabelText("Comment")).toHaveValue("Keep the old route as an alias.");
+    await userEvent.click(body().getByLabelText("Comment"));
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect(
+      await body().findByRole("button", { name: "Comment on added line 9" }),
+    ).toHaveAttribute("aria-description", "1 comment");
+    await userEvent.click(body().getByRole("button", { name: "Review comments (1)" }));
+    await userEvent.click(body().getByRole("button", { name: /Edit comment on/ }));
+    await userEvent.clear(body().getByLabelText("Comment"));
+    await userEvent.type(body().getByLabelText("Comment"), "Keep both routes.");
+    await userEvent.click(body().getByRole("button", { name: "Save comment" }));
+    await expect(body().getByText("Keep both routes.")).toBeVisible();
+    await expect(body().queryByText("Keep the old route as an alias.")).toBeNull();
+  },
+});
+
+export const MarkedDiff = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    patch =
+      "diff --git a/routes.txt b/routes.txt\nindex abcd..efab 100644\n--- a/routes.txt\n+++ b/routes.txt\n" +
+      initialPatch;
+    await userEvent.click(await canvas.findByText(working.path));
+    const raw = await canvas.findByRole("button", { name: "Show Git headers" });
+    await userEvent.click(raw);
+    await expect(canvas.getByLabelText("File contents")).toHaveTextContent("diff --git");
+    await userEvent.click(canvas.getByRole("button", { name: "Hide Git headers" }));
+    await expect(canvas.getByLabelText("File contents")).not.toHaveTextContent("diff --git");
+    await userEvent.click(canvas.getByRole("button", { name: "Comment on added line 9" }));
+    await userEvent.type(body().getByLabelText("Comment"), "Keep both routes.");
+    await userEvent.click(body().getByRole("button", { name: "Add comment" }));
+    await expect(canvas.getByRole("button", { name: "Comment on added line 9" })).toHaveAttribute(
+      "aria-description",
+      "1 comment",
+    );
+    await expect(
+      canvas.getByRole("button", { name: "Comment on removed line 9" }),
+    ).not.toHaveAttribute("aria-description");
   },
 });
 

@@ -122,7 +122,7 @@ fn thread_control_requires_a_current_view_and_host_admin_is_always_denied() {
 fn phone_views_exclude_private_setup_and_local_controls() {
     let mut chat = json!({"secretRequest":{},"workspaceTools":{},"accountState":{},"githubRequest":{},
         "pendingWorkspaceTools":{},"listing":{},"quota":[],"permissions":[{"requestId":"ask"}]});
-    filter_chat(&mut chat);
+    filter_chat(&mut chat, false);
     assert_eq!(chat, json!({"permissions":[{"requestId":"ask"}]}));
     let mut thread = json!({"title":"Review","restoredThrough":6,"setup":{"servers":"private"},"futureField":{},
         "organization":{"type":"settled"},"pinned":true,"organizationRevision":"owner"});
@@ -134,4 +134,19 @@ fn phone_views_exclude_private_setup_and_local_controls() {
     let mut prefs = json!({"theme":"light","projectActions":{},"futureField":{}});
     filter_preferences(&mut prefs);
     assert_eq!(prefs, json!({"theme":"light"}));
+}
+
+#[test]
+fn chat_only_approval_excludes_preexisting_file_contents() {
+    let mut chat = json!({"permissions":[{"requestId":"host-write","presentation":"patch",
+        "detail":"Replace routes.txt\n@@ -1,2 +1,2 @@\n Home\n-Lake\n+Garden\n"}]});
+    let original = chat.clone();
+    filter_chat(&mut chat, true);
+    assert_eq!(chat, original);
+    filter_chat(&mut chat, false);
+    assert_eq!(chat["permissions"][0]["hasInput"], false);
+    assert_eq!(
+        chat["permissions"][0]["detail"],
+        "Replace routes.txt\nOnly additions shown. Review the full change on the host.\n+Garden"
+    );
 }

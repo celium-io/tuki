@@ -13,15 +13,15 @@ Open a file, read its diff and check **Viewed**. **Next unread** takes you to th
 
 <GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of three diffs is viewed and Next unread is available." />
 
-Your marks stay on this device. They never stage, approve or post anything.
+Your marks stay on this device. To see the full patch, choose **Show Git headers**.
 
 ## Comment on changed lines
 
-1. Choose the speech bubble beside an added or removed line, type your feedback and choose **Add comment**. **Go back** lets you comment on another file.
-2. Choose **Review comments → Add to draft**. Your notes go below any text you already have.
-3. Edit the message and send it. It goes to the agent, never to GitHub.
+1. Choose the speech bubble beside an added or removed line. Type your feedback and choose **Add comment** or press **Ctrl+Enter** (**Cmd+Enter** on Mac). A filled bubble marks the line.
+2. Open **Review comments**. Use the pencil to edit a comment or the bin to remove it. If you press **Escape** while typing, choose **Keep editing** to keep your changes.
+3. Choose **Add to draft**. Check the message and send it to the agent.
 
-<GuideShot src="/images/diff-comment.png" width={603} height={238} alt="Speech bubbles beside a removed route and its replacement in Changes" />
+<GuideShot src="/images/diff-comment.png" width={860} height={490} alt="A filled bubble marks the added line with feedback. Review comments shows one note." />
 
 **Add your comments to the draft before you reload.** Until then they exist only in this window. If a line changed since you commented, remove that comment, refresh the file and add it again.
 
@@ -39,7 +39,7 @@ To undo a single agent edit, open the thread that made it, select its folder in 
 
 <GuideShot src="/images/code-checkpoint.png" width={1012} height={748} alt="The restore preview removes Garden and puts Lake back in routes.txt." />
 
-**Don't rely on checkpoints as a backup.** They last until the server stops and cover the latest edit to up to eight files. Only files Git already tracks count, up to 64 KiB. Shell commands and edits the agent makes without Tuki don't create one. If you change or stage the file or switch branches, Tuki can refuse to restore it.
+**Don't rely on checkpoints as a backup.** They last until the server stops and cover the latest edit to up to eight files. The agent must ask Tuki to replace a tracked text file up to 64 KiB. Direct edits, shell commands and new files never create checkpoints. If you change or stage the file or switch branches, Tuki can refuse to restore it.
 
 ## Commit a reviewed change
 

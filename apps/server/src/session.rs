@@ -207,6 +207,13 @@ impl Session {
             if let Some(request_id) = self.withdrawal() {
                 return Some(ServerMessage::Withdraw { request_id });
             }
+            if let Some(message) = self
+                .host
+                .preview()
+                .or_else(|| self.children.values_mut().find_map(|c| c.host.preview()))
+            {
+                return Some(message);
+            }
             let pending = self.updates.outstanding().next().is_some()
                 || self.host.waiting()
                 || self.host.outstanding().next().is_some()
@@ -463,7 +470,7 @@ impl Session {
                             )
                         };
                     let output = host.snapshot(&request);
-                    let message = host.request(*request, &roots, allowed);
+                    let message = host.request(*request, &roots, &self.root, allowed);
                     if let Some((id, text)) = output
                         && let Some(card) = updates.terminal(id, text)
                     {

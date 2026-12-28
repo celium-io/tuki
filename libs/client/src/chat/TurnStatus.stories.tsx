@@ -328,6 +328,38 @@ export const WaitingForApproval = meta.story({
     );
   },
 });
+export const ReplaceFile = meta.story({
+  beforeEach() {
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          status: "working",
+          permissions: [
+            {
+              type: "permission",
+              requestId: "host-review",
+              title: "Replace project file",
+              presentation: "patch",
+              detail: "Replace routes.txt\n@@ -1,2 +1,2 @@\n Home\n-Lake\n+Garden\n",
+              options: [{ id: "once", kind: "allow_once", name: "Allow once" }],
+            },
+          ],
+        },
+      },
+    });
+  },
+  render: () => <CurrentConversation />,
+  play: async ({ canvas, userEvent }) => {
+    const patch = await canvas.findByLabelText("Proposed changes");
+    await expect(patch).toHaveTextContent("-Lake");
+    await expect(patch).toHaveTextContent("+Garden");
+    await userEvent.click(canvas.getByRole("button", { name: "Deny" }));
+    await expect(request).toHaveBeenCalledExactlyOnceWith(
+      threadCommand({ type: "respond", requestId: "host-review", optionId: null }),
+    );
+  },
+});
 export const WaitingForAnswer = meta.story({
   beforeEach() {
     useChats.setState({

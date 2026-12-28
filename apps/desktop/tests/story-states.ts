@@ -648,6 +648,14 @@ const required = new Map<string, string[]>([
   ],
   ["workspace-client--unavailable-tasks", ["toBeDisabled", "toHaveTextContent", "toBeNull"]],
   [
+    "workspace-files-and-changes--edit-diff-comment",
+    ["toHaveValue", "toHaveAttribute", "toBeVisible", "toBeNull"],
+  ],
+  [
+    "workspace-client--replace-file",
+    ["toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"],
+  ],
+  [
     "workspace-files-and-changes--stale-diff-comment",
     ["click", "toHaveTextContent", "toHaveBeenCalled"],
   ],

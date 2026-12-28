@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  CodeXml,
   File,
   FileCode2,
   Folder,
@@ -52,7 +53,7 @@ import { closeFile, fileLocation, fileSessions, openFile } from "./fileTabs";
 import { patchView, useDiffReview } from "./DiffReview";
 import { groupChanges, reviewOrder, type Diff } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
-import type { ChangedLine } from "./diffComments";
+import { compactPatch } from "./diffComments";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 
@@ -90,7 +91,7 @@ function CodeView({
   editable?: boolean;
   changed?: (dirty: boolean) => void;
   patch?: boolean;
-  comment?: (line: ChangedLine) => void;
+  comment?: ReturnType<typeof useDiffReview>["comment"];
 }) {
   const host = useRef<HTMLDivElement>(null);
   const location = useRef<{
@@ -512,7 +513,13 @@ function WorkspaceContents({
   );
   const title = path || (scratch && "No Project") || root.split(/[/\\]/).at(-1) || root;
   const revision = query.type === "document" ? query.revision : undefined;
+  const [showHeaders, setShowHeaders] = useState(false);
   const patch = revision === "staged" || revision === "working";
+  const folded = useMemo(
+    () => (patch && page?.type === "document" ? compactPatch(page.text) : undefined),
+    [page, patch],
+  );
+  const headersLabel = showHeaders ? "Hide Git headers" : "Show Git headers";
   const progress = useDiffProgress(root, repository, reviewFiles, page, revision, busy, (file) =>
     navigate({ type: "document", path: file.path, revision: file.revision }),
   );
@@ -1029,6 +1036,16 @@ function WorkspaceContents({
             )}
           </>
         )}
+        {page?.type === "document" && folded !== undefined && folded !== page.text && (
+          <button
+            className="ws-action"
+            aria-label={headersLabel}
+            title={headersLabel}
+            onClick={() => setShowHeaders(!showHeaders)}
+          >
+            <CodeXml size={15} />
+          </button>
+        )}
         {manageHost && !repository && query.type === "changes" && (
           <CodeCheckpoints
             key={JSON.stringify([threadId, root])}
@@ -1151,7 +1168,7 @@ function WorkspaceContents({
           )
         ) : (
           <CodeView
-            text={page.text}
+            text={showHeaders ? page.text : (folded ?? page.text)}
             filename={path}
             patch={patch}
             comment={review.comment}

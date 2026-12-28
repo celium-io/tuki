@@ -490,6 +490,13 @@
   border-left-color: currentColor;
   border-top-color: currentColor;
 }
+.ws-comment[aria-description] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.ws-comment[aria-description]::before {
+  background: currentColor;
+}
 .ws-comment:hover,
 .ws-comment:focus-visible {
   color: var(--accent);

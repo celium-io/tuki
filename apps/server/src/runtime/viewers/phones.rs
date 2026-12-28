@@ -501,7 +501,31 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
     });
 }
 
-pub(in crate::runtime) fn filter_chat(chat: &mut Value) {
+pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
+    // An agent may propose a replacement without ever reading the file.
+    // A chat-only device must not gain the old contents through the approval.
+    if !workspace && let Some(requests) = chat["permissions"].as_array_mut() {
+        for request in requests {
+            if request["presentation"] == "patch"
+                && request["requestId"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("host-"))
+                && let Some(detail) = request["detail"].as_str()
+            {
+                let mut lines = detail.lines();
+                let path = lines.next().unwrap_or_default();
+                let additions = lines
+                    .filter(|line| line.starts_with('+'))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                request["detail"] = json!(format!(
+                    "{path}\nOnly additions shown. Review the full change on the host.\n{additions}"
+                ));
+                // A watch may approve only when the full input is available.
+                request["hasInput"] = json!(false);
+            }
+        }
+    }
     chat.as_object_mut().unwrap().retain(|key, _| {
         matches!(
             key.as_str(),
