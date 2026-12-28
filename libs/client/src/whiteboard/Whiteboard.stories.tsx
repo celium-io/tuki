@@ -151,7 +151,7 @@ export const BoardAccess = meta.story({
         thread: "north",
         title: "Route planner",
         access: "off",
-        requested: 1,
+        requested: Date.UTC(2026, 3, 9, 10),
       },
     ];
   },
@@ -160,6 +160,8 @@ export const BoardAccess = meta.story({
     await userEvent.click(board.getByRole("button", { name: "Share" }));
     const access = await page().findByLabelText("Access for Route planner");
     await expect(access).toHaveValue("off");
+    await expect(page().getByText(/Requested /)).toBeVisible();
+    await expect(page().queryByText(/north/)).toBeNull();
     await userEvent.selectOptions(access, "edit");
     await waitFor(() => expect(access).toHaveValue("edit"));
     await expect(window.tuki.board).toHaveBeenCalledWith("demo", {
@@ -213,6 +215,7 @@ export const RequestBoard = meta.story({
     await context.userEvent.click(board.getByRole("button", { name: "Share" }));
     const select = await page().findByRole("combobox");
     const request = page().getByRole("button", { name: "Request access" });
+    await expect(page().getByText(/Choose a thread where/)).toBeVisible();
     await expect(request).toBeDisabled();
     await context.userEvent.selectOptions(
       select,

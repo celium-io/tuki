@@ -38,7 +38,7 @@ Use `claude`, `codex` or a unique ID such as `registry-example`. **Only add an a
 
 ## Link two hosts
 
-**In development.** Read [what a link shares](/guides/computers) before you create one. Set `TUKI_LINKED_HOSTS=1` before you start each host. The one you share needs a [private HTTPS address](/guides/headless#choose-how-to-connect).
+**In development.** Read [what a link shares](/guides/computers) before you create one. Set `TUKI_LINKED_HOSTS=1` before you start each host. The one you share needs a [private HTTPS address](/guides/headless#choose-how-to-connect). Running `tuki serve --local` disables links for that run even if you set `TUKI_LINKED_HOSTS=1`.
 
 1. On the computer you want to share, run `tuki hosts invite` in a private terminal. Add `--control` only if everyone using the other computer may send prompts, approve commands and change files here. The link works once, for five minutes.
 2. On the other computer, name it with `tuki hosts rename Desk`. Run `tuki hosts link` and paste the link at the prompt. **It stays visible in that terminal.** Keep it out of the command itself, which your shell may save.

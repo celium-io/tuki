@@ -21,6 +21,10 @@ The agent can use [its own web tabs](/guides/browser#let-an-agent-use-a-site) to
 
 <GuideShot src="/images/workspace-tools.png" width={1360} height={1242} alt="Agent access has separate controls for Browser control and Workspace tools." caption="This session changes the current conversation. New threads sets the default for future ones." />
 
+When an agent changes your chat size, send shortcut, theme or default agent, the notice above chat names the thread. Choose **Undo** to restore that setting or **Dismiss** to keep it. Later edits replace the earlier notice.
+
+<GuideShot src="/images/agent-changes.png" width={1480} height={254} alt="An agent scheduled a task every minute and changed the chat size and send shortcut. Each setting has its own Undo button." />
+
 - **Across projects**, the agent can see registered folders, add or remove project listings, and change shared settings and themes.
 - **In this working folder**, it can search, read, rename and message other threads. It can also pin or unpin them, mark them read or unread, and archive idle threads with their side chats. It can restore a thread using the revision returned by archiving it. It can't read side chats, archives, or drafts through these tools. [Linking a folder](/agents/context-unifier#work-in-another-folder) doesn’t extend that access.
 - **In a thread**, it can change model settings, send non-hidden project files up to 2 MiB each, delegate tasks and edit its own [queue](/guides/queue).
@@ -61,7 +65,7 @@ You can always decline a [credential request](/agents/permissions#handle-a-crede
 - **Tasks**  `orchestrator_capabilities`, `delegate_task`, `delegate_tasks`, `tuki_thread_launch`, `task_status`, `task_wait`, `task_group_wait`, `task_answer`, `task_cancel`, `tuki_thread_interrupt`
 - **Conversations**  `read_handoff_message`, `tuki_thread_list`, `tuki_thread_search`, `tuki_thread_read`, `tuki_thread_update`, `tuki_thread_organize`, `tuki_thread_configure`, `tuki_thread_send`, `tuki_queue`
 - **Files**  `tuki_attachment_prepare_upload`, `tuki_attachment_discard`, `tuki_thread_send_attachments`
-- **Whiteboard**  `tuki_whiteboard` reads or exports the [shared board](/guides/attachments#share-a-board) in this thread only. With **Can edit**, the agent can also add, change and remove shapes. Workspace tools and whiteboard access must both be on. Read-only and plan modes block edits. The tool cannot change permissions, open your private sketch or attach a picture.
+- **Whiteboard**  `tuki_whiteboard` reads or exports the [shared board](/guides/attachments#share-a-board) in this thread only. With **Can edit**, it can change or remove shapes. Use `addMany` for up to 50 shapes together. Give boxes a `key` and `label`, then connect their keys with an arrow’s `from` and `to`. Workspace tools and whiteboard access must both be on. Read-only and plan modes block edits. The tool cannot change permissions, open your private sketch or attach a picture.
 - **Settings**  `tuki_settings_read`, `tuki_settings_update`, `tuki_theme_read`, `tuki_theme_set`
 - **Projects**  `tuki_project_list`, `tuki_project_read`, `tuki_project_resources`, `tuki_project_create`, `tuki_project_update`, `tuki_project_delete`
 - **Git and GitHub**  `worktree_list`, `worktree_status`, `github`

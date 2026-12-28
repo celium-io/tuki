@@ -291,6 +291,7 @@ pub(super) async fn call(
             return Ok(json!({"removed":root}));
         }
     };
+    d.record_agent_settings(&mut prefs, caller)?;
     d.save_preferences(&hub.store, prefs).await?;
     hub.notify();
     Ok(reply)

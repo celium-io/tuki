@@ -195,7 +195,7 @@ pub(super) fn check_preview(
     directories: &[PathBuf],
 ) -> Result<(), &'static str> {
     if !options {
-        return Err("This agent does not offer a settings preview.");
+        return Err(super::NO_PREVIEW);
     }
     if !directories.is_empty() && !additional {
         return Err("This agent does not support additional folders.");

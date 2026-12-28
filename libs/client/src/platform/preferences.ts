@@ -48,6 +48,18 @@ const pinnedPhrase = z.object({
   }),
 });
 const shared = z.object({
+  agentChanges: z
+    .array(
+      z.object({
+        id: z.string(),
+        threadId: z.string(),
+        provider,
+        field: z.enum(["fontSize", "sendKey", "theme", "provider"]),
+        before: z.union([z.number(), z.string()]),
+        after: z.union([z.number(), z.string()]),
+      }),
+    )
+    .catch([]),
   trackedRepositories: z
     .record(z.string(), z.array(z.object({ id: z.string(), path: z.string() })))
     .catch({}),

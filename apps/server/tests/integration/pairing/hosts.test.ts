@@ -1186,7 +1186,9 @@ test("linked hosts stay off unless the server starts with the switch", async (t)
     await host.stop();
     await host.start({ linked: false });
     assert.equal(host.owner.views[0].hosts, undefined, "Links stay hidden without the switch");
-    await assert.rejects(host.manage({ action: "list" }), /not available on this server/);
+    await assert.rejects(host.manage({ action: "list" }), {
+      message: "Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1.",
+    });
     assert.equal((await fetch(host.remote + "/host")).status, 404);
   }
   await laptop.stop();

@@ -202,6 +202,7 @@ impl Hub {
                 hub.preview_options(&key.1, &key.0, &[])
                     .await
                     .ok()
+                    .flatten()
                     .map(|preview| {
                         preview
                             .options
@@ -274,7 +275,63 @@ impl Hub {
         if target(&*self.data.lock().await)? != initial {
             return Err("Session settings changed. Request a fresh preview.".into());
         }
-        Ok(json!(result?))
+        Ok(json!(result?.ok_or(crate::agent::NO_PREVIEW)?))
+    }
+
+    pub(in crate::runtime) async fn delegation_model(
+        &self,
+        owner: &str,
+        workspace: &str,
+        provider: &str,
+        requested: &str,
+    ) -> Result<Value> {
+        let (revision, known) = {
+            let d = self.data.lock().await;
+            let options = d
+                .observed_session(workspace, provider, Some(owner))
+                .map(|t| t.chat.options.as_slice())
+                .filter(|opts| {
+                    opts.iter()
+                        .any(|o| o.id == "model" && !o.choices.is_empty())
+                });
+            (d.provider_revision(provider), options.map(<[_]>::to_vec))
+        };
+        let options = if let Some(known) = known {
+            known
+        } else {
+            let _permit = self.model_reads.acquire().await?;
+            // Only an explicitly unsupported preview or an empty model list can
+            // defer validation to session/new. A failed preview is not evidence.
+            let Some(preview) = self.preview_options(provider, workspace, &[]).await? else {
+                return Ok(revision);
+            };
+            preview.options
+        };
+        if let Some(model) = options
+            .iter()
+            .find(|o| o.id == "model" && !o.choices.is_empty())
+            && crate::runtime::conversations::next_model::available(
+                &options,
+                |id| id == "model",
+                requested,
+            )
+            .is_none()
+        {
+            if options.iter().filter(|o| o.id == "model").count() > 1 {
+                return Err(
+                    "The agent reported conflicting model lists. Refresh its settings.".into(),
+                );
+            }
+            let choices = model
+                .choices
+                .iter()
+                .take(50)
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(format!("Unknown model ID. Choose one of: {choices}").into());
+        }
+        Ok(revision)
     }
 
     async fn preview_options(
@@ -282,7 +339,7 @@ impl Hub {
         provider: &str,
         workspace: &str,
         directories: &[String],
-    ) -> Result<tuki_protocol::SessionPreview> {
+    ) -> Result<Option<tuki_protocol::SessionPreview>> {
         let mut launch = crate::adapter_launch(&self.app, provider, workspace.into())
             .await
             .map_err(crate::unavailable)?
@@ -298,14 +355,18 @@ impl Hub {
         // Provider errors may contain credentials or adapter output.
         let preview = result
             .map_err(|_| "Agent settings preview timed out.")?
-            .map_err(|_| "Could not preview settings from this agent.")??;
+            .map_err(|_| "Could not preview settings from this agent.")?;
+        if matches!(preview, Err(crate::agent::NO_PREVIEW)) {
+            return Ok(None);
+        }
+        let preview = preview?;
         let raw = serde_json::to_value(&preview)?;
         let mut filtered = raw.clone();
         agent_tools::secrets::redact(&mut filtered);
         if raw != filtered {
             return Err("Could not preview settings from this agent.".into());
         }
-        Ok(preview)
+        Ok(Some(preview))
     }
 }
 

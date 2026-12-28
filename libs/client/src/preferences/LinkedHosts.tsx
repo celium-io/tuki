@@ -24,8 +24,13 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
         setInfo(data);
         setName(data.name ?? "");
       },
-      () => {
-        if (active) setError("Could not load linked hosts.");
+      (cause: unknown) => {
+        if (active)
+          setError(
+            cause instanceof Error && cause.message.includes("TUKI_LINKED_HOSTS=1")
+              ? cause.message
+              : "Could not load linked hosts.",
+          );
       },
     );
     return () => {

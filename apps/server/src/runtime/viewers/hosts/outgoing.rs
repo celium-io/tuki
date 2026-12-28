@@ -243,6 +243,11 @@ impl Hub {
                     view.agent = tuki_protocol::BoardAccess::Off;
                     Ok(view)
                 }
+                HostReply::BoardDenied {
+                    missing: Some(true),
+                } if matches!(peer.action, tuki_protocol::BoardPeerAction::Request { .. }) => {
+                    Err(crate::runtime::boards::MissingBoard.into())
+                }
                 HostReply::BoardStale => Err(STALE.into()),
                 _ => Err(Lost(
                     Loss::Ended,

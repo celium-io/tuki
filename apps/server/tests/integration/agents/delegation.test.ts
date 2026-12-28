@@ -882,6 +882,30 @@ for (const version of ["v1", "v2"]) {
           },
         });
         writeFileSync(log, "");
+        if (scenario === "private" || scenario === "retired") {
+          const refused = await launch(t, p, "Check preview", { provider, model: "old" });
+          assert.match(String(refused.error), scenario === "private" ? /preview/i : /basic.*plus/);
+          assert.doesNotMatch(String(refused.error), /sensitive/);
+          assert.equal(refused.threadId, undefined);
+          assert.equal(JSON.parse(readFileSync(log, "utf8")).method, "session/options");
+          return refused;
+        }
+        if (scenario === "rejected") {
+          const refused = await launch(t, p, "Verify task model", {
+            provider,
+            model: "provider-large-unknown",
+          });
+          assert.match(String(refused.error), /basic.*plus/);
+          assert.equal(refused.threadId, undefined);
+          assert.deepEqual(
+            readFileSync(log, "utf8")
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line).method),
+            ["session/options"],
+          );
+          writeFileSync(log, "");
+        }
         const child = await launch(t, p, "Verify task model", {
           provider,
           model,
@@ -892,6 +916,7 @@ for (const version of ["v1", "v2"]) {
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
+        if (scenario !== "queued") assert.equal(trace.shift()?.method, "session/options");
         assert.equal(trace[0].method, "session/new");
         const success = scenario === "queued" && model !== "removed";
         assert.deepEqual(
@@ -945,6 +970,8 @@ for (const version of ["v1", "v2"]) {
       await run("rejected", "plus");
       await run("unconfirmed", "plus");
       await run("queued", "removed");
+      await run("private");
+      await run("retired");
       const view = await snapshot(p.threadId);
       assert.equal(view.chat.options.find((option) => option.id === "model")?.value, "demo");
       assert.equal(
@@ -1802,4 +1829,20 @@ test("a deleted owner cannot leave a permanent blocker on a different manual tas
   assert.ok(!(await graph()).tasks.some((item) => item.taskId === run.taskId));
   await remove();
   assert.ok(!(await graph()).tasks.some((item) => item.taskId === manual.taskId));
+});
+
+test("delegation rejects unknown explicit model IDs before creating a child", async (t) => {
+  const p = await savedParent(t);
+  const count = async () => (await snapshot(p.threadId)).chat.delegatedTasks?.length ?? 0;
+  const before = await count();
+  for (const name of ["delegate_task", "tuki_thread_launch"]) {
+    const result = await p.call(t, name, {
+      ...(name === "delegate_task" ? { start: true, task: "Check" } : { message: "Check" }),
+      title: "Review",
+      model: "unknown-full-model",
+    });
+    assert.match(String(result.error), /demo.*other/);
+    assert.equal(result.threadId, undefined);
+    assert.equal(await count(), before);
+  }
 });

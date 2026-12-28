@@ -276,6 +276,73 @@ impl Data {
         Ok(())
     }
 
+    /// Keep one outstanding change per shared setting. The receipt is saved
+    /// with the setting, so a failed write cannot advertise an undo.
+    pub(super) fn record_agent_settings(
+        &self,
+        next: &mut Value,
+        caller: &agent_tools::Caller,
+    ) -> Result<()> {
+        let provider = &caller.live_thread(self)?.meta.provider;
+        let mut changes = self.preferences["agentChanges"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for field in ["fontSize", "sendKey", "theme", "provider"] {
+            let theme = next["theme"].as_str().unwrap_or_default();
+            let palette = field == "theme"
+                && self.preferences["customThemes"][theme] != next["customThemes"][theme];
+            if self.preferences[field] == next[field] && !palette {
+                continue;
+            }
+            changes.retain(|c| c["field"] != field);
+            let mut item = json!({"id":uuid(),"field":field,"before":self.preferences[field],"after":next[field],
+                "threadId":caller.id,"provider":provider});
+            if palette {
+                item["previousPalette"] = self.preferences["customThemes"][theme].clone();
+                item["palette"] = next["customThemes"][theme].clone();
+            }
+            changes.push(item);
+        }
+        if !changes.is_empty() {
+            next["agentChanges"] = json!(changes);
+        }
+        Ok(())
+    }
+
+    pub(super) fn review_agent_setting(&self, id: &str, undo: bool) -> Result<Value> {
+        const STALE: &str = "This setting changed. Review the current value in Settings.";
+        let mut next = self.preferences.clone();
+        let changes = next["agentChanges"].as_array_mut().ok_or(STALE)?;
+        let index = changes.iter().position(|c| c["id"] == id).ok_or(STALE)?;
+        let change = changes.remove(index);
+        if undo {
+            let field = change["field"].as_str().ok_or(STALE)?;
+            if !matches!(field, "fontSize" | "sendKey" | "theme" | "provider")
+                || next[field] != change["after"]
+            {
+                return Err(STALE.into());
+            }
+            if let Some(palette) = change.get("palette") {
+                let name = change["after"].as_str().ok_or(STALE)?;
+                if field != "theme" || next["customThemes"][name] != *palette {
+                    return Err(STALE.into());
+                }
+                if change["previousPalette"].is_null() {
+                    next["customThemes"]
+                        .as_object_mut()
+                        .ok_or(STALE)?
+                        .remove(name);
+                } else {
+                    next["customThemes"][name] = change["previousPalette"].clone();
+                }
+            }
+            let patch = serde_json::from_value(json!({(field):change["before"]}))?;
+            next[field] = self.patched_preferences(patch)?[field].clone();
+        }
+        Ok(next)
+    }
+
     pub(super) fn patched_preferences(&self, mut changes: PreferencePatch) -> Result<Value> {
         if let Some(theme) = &mut changes.theme {
             normalize_theme_id(theme);
@@ -350,7 +417,18 @@ impl Data {
         self.save_preferences(store, prefs).await
     }
 
-    pub(super) async fn save_preferences(&mut self, store: &Store, value: Value) -> Result<()> {
+    pub(super) async fn save_preferences(&mut self, store: &Store, mut value: Value) -> Result<()> {
+        // Invalidate even if another viewer later puts the same value back.
+        if let Some(mut changes) = value.get_mut("agentChanges").map(Value::take) {
+            if let Some(list) = changes.as_array_mut() {
+                list.retain(|c| {
+                    c["field"]
+                        .as_str()
+                        .is_some_and(|field| value[field] == c["after"])
+                });
+            }
+            value["agentChanges"] = changes;
+        }
         if self.preferences == value {
             return Ok(());
         }
@@ -447,6 +525,26 @@ mod tests {
     use super::*;
     use crate::runtime::Preferences;
     use crate::storage::sqlite::Sqlite;
+
+    #[test]
+    fn removing_a_provider_retires_undo_in_both_directions() {
+        let data = Data {
+            preferences: json!({"provider":"second","agentChanges":[
+                {"field":"provider","before":"first","after":"second"},{"field":"fontSize"}
+            ]}),
+            ..Data::default()
+        };
+        for removed in ["first", "second"] {
+            assert_eq!(
+                data.preferences_without(|id| id == removed)["agentChanges"],
+                json!([{"field":"fontSize"}])
+            );
+        }
+        assert_eq!(
+            data.preferences_without(|_| false)["agentChanges"],
+            data.preferences["agentChanges"]
+        );
+    }
 
     #[tokio::test]
     async fn theme_upgrade_updates_only_existing_profiles() -> Result<()> {

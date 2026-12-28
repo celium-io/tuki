@@ -309,6 +309,8 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
       root,
       action: { type: "restore", id: "edit", preview: "review" },
     },
+    { type: "reviewAgentSetting", id: "notice", undo: true },
+    { type: "acknowledgeSchedule", id: "task", revision: "first" },
     { type: "preferences", changes: { labWorkflows: true } },
     { type: "preferences", changes: { promptSuggestions: { mode: "off" } } },
     { type: "projectResources", projectId: project.id },
@@ -350,6 +352,7 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
     primary.views[0].preferences.projectTitles?.[project.root],
   );
   assert.equal(viewer.views[0].preferences.promptSuggestions, undefined);
+  assert.equal(viewer.views[0].preferences.agentChanges, undefined);
   assert.equal(viewer.views[0].workflows, undefined);
   assert.equal(viewer.views[0].schedules, undefined);
   const enabled = await browser(port, true);

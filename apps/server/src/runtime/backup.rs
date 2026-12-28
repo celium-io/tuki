@@ -586,6 +586,10 @@ impl Backup {
             task.revision = uuid();
             task.edit_revision = None;
             task.spec.provider = agent_of(&task.spec.provider).to_owned();
+            if let Some(creator) = &mut task.created_by {
+                creator.provider = agent_of(&creator.provider).to_owned();
+                creator.pending = false;
+            }
         }
         let mut prefs = db.execute(Operation::Preferences)?;
         preferences::migrate_theme(&mut prefs);
@@ -706,6 +710,9 @@ impl Backup {
             if task.enabled
                 || task.next_run_at.is_some()
                 || !provider(&task.spec.provider)
+                || task.created_by.as_ref().is_some_and(|c| {
+                    !provider(&c.provider) || c.thread_id.is_empty() || c.thread_id.len() > 128
+                })
                 || !schedules::valid_model(&task.spec)
                 || task.revision.is_empty()
                 || !self.projects.contains(&task.spec.root)

@@ -114,6 +114,10 @@ Never lower a threshold, skip a selected check, loosen an assertion, add an excl
 
 The draft mutation once failed before running its baseline because a separate lookup test in the same file imported a missing transcript module. Node loads the entire file before filtering test names. Keep independent tests beside their modules. For a required runtime import, include it in the mutation's `imports`, the planner and Moon inputs. Run the affected mutation suite after moving a test and verify both the baseline and the intended failure.
 
+When a delegated model was unavailable, the failed thread survived even though the agent had advertised its choices. In the [delegation tests](../../../apps/server/tests/integration/agents/delegation.test.ts), verify the task count and adapter requests. Check an unknown ID, a current value missing from the choices and a failed preview. An agent without preview support still has to confirm the exact selection before the prompt.
+
+A diagram can look connected until someone moves a box. Check both ends of the saved bindings and an invalid final shape in the [tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts). Drag a labelled box in the [editor](../../../e2e/conversations/whiteboard.spec.ts), save and read back the label and arrow positions. A shape count alone misses detached labels and connectors.
+
 ## 4. Add a mutation case
 
 Add one when the change protects a critical operation: a write, a permission, an ordering or a privacy rule. Pick the helper in [`run-mutations.ts`](../../../.github/quality/run-mutations.ts) that matches where the assertion lives.
@@ -212,6 +216,10 @@ A single schedule once occupied several of Home’s eight slots. Apply the limit
 ### Sidebar project actions
 
 Overlapping hidden buttons once sent a click on **Linked resources** to **New thread**. Expanding the whole folder button also put its center under the project menu on hover. Expand only the idle label. In the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), check the label width and button positions before and after focus. Keep the first click from outside the row in the [resources journey](../../../e2e/conversations/resources.spec.ts). Check folding and right-click in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).
+
+### Linked hosts at startup
+
+The settings panel and the CLI show the same server error. A search for the start of the old message missed a [restart test](../../../apps/server/tests/integration/pairing/hosts.test.ts) that matched its ending. Run `moon run cli:test-startup server:integration-pairing` when changing this guidance. Check that saved links stay hidden after restart and the error names `TUKI_LINKED_HOSTS=1`. In the [CLI journey](../../../apps/cli/tests/journey.ts), check the exit status and JSON error with linking off by default and with `--local` overriding the setting.
 
 ### No Project on desktop and in the CLI
 

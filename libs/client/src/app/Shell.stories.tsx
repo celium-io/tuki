@@ -10,6 +10,8 @@ import { ProjectDialog } from "../projects/ProjectDialog";
 import { Breadcrumbs } from "./Navigation";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { Palette } from "./Palette";
+import { AgentChanges } from "./AgentChanges";
+import { usePreferences } from "../preferences/store";
 import { AttentionList } from "./AttentionList";
 import { MessageSearch } from "./MessageSearch";
 import { Sidebar } from "./Sidebar";
@@ -595,5 +597,71 @@ export const PreviousFolderResult = meta.story({
     await userEvent.keyboard("{Enter}");
     await expect(ui.queryByRole("option")).toBeNull();
     await expect(choose).not.toHaveBeenCalled();
+  },
+});
+
+function agentChanges() {
+  const previous = usePreferences.getState();
+  const source = { threadId: thread.id, provider: thread.provider };
+  usePreferences.setState({
+    agentChanges: [
+      { ...source, id: "size", field: "fontSize", before: 14, after: 22 },
+      { ...source, id: "shortcut", field: "sendKey", before: "enter", after: "mod-enter" },
+    ],
+  });
+  useChats.setState({
+    schedules: [
+      {
+        id: "review",
+        revision: "first",
+        createdBy: { ...source, pending: true },
+        spec: {
+          name: "Check trail changes",
+          root: thread.workspace,
+          provider: thread.provider,
+          prompt: "Review",
+          timing: { type: "interval", minutes: 1 },
+        },
+        enabled: true,
+        lastRunAt: null,
+        lastThreadId: null,
+        nextRunAt: 60000,
+      },
+    ],
+  });
+  return () => usePreferences.setState(previous, true);
+}
+export const AgentUpdates = meta.story({
+  beforeEach: agentChanges,
+  render: () => (
+    <div style={{ width: "min(100vw, 740px)" }}>
+      <AgentChanges />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText(/Every minute/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Undo Chat size" }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "reviewAgentSetting",
+      id: "size",
+      undo: true,
+    });
+    await userEvent.click(canvas.getByRole("button", { name: "Pause" }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "setScheduleEnabled",
+      id: "review",
+      revision: "first",
+      enabled: false,
+    });
+    await userEvent.click(canvas.getByRole("button", { name: "Delete" }));
+    await expect(canvas.getByRole("button", { name: "Confirm delete" })).toBeEnabled();
+  },
+});
+export const NarrowAgentUpdates = meta.story({
+  tags: ["phone"],
+  beforeEach: agentChanges,
+  render: () => <AgentChanges />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("button", { name: "Undo Send shortcut" })).toBeEnabled();
   },
 });
