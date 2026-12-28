@@ -1,5 +1,9 @@
 name: Install workspace
 description: Restore the pnpm store and install the locked workspace.
+inputs:
+  include-sites:
+    description: Install both sites for the full packaging license inventory.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -13,4 +17,8 @@ runs:
         path: ${{ steps.store.outputs.path }}
         key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ env.PNPM_VERSION }}-${{ hashFiles('pnpm-lock.yaml') }}
     - shell: pwsh
+      if: inputs.include-sites == 'true'
       run: pnpm install --frozen-lockfile
+    - shell: pwsh
+      if: inputs.include-sites != 'true'
+      run: pnpm --filter '!@tuki/docs' --filter '!@tuki/website' install --frozen-lockfile
