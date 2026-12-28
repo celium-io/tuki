@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
+import { runShellCommand } from "../fixtures/desktop.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 test("terminal title and selected text stay separate from sending", async ({ workspace, page }) => {
@@ -10,12 +11,10 @@ test("terminal title and selected text stay separate from sending", async ({ wor
     "Check this",
   );
   await page.keyboard.press("Control+Backquote");
-  const terminal = page.locator(".xterm-helper-textarea").first();
-  await terminal.focus();
-  await page.keyboard.type(
+  await runShellCommand(
+    page,
     `node -e "process.stdout.write(String.fromCharCode(27)+']0;Garden check'+String.fromCharCode(7));console.log('Orchid'+'Result','orchid'+'result');setTimeout(()=>{},30000)"`,
   );
-  await page.keyboard.press("Enter");
   await expect(
     page.getByRole("button", { name: "Terminal 1, Garden check", exact: true }),
   ).toHaveText("Garden check");
