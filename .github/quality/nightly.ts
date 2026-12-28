@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { packageAffected } from "./plan.ts";
+import { parseTitle } from "./title.ts";
 
 const nightly = /^v\d+\.\d+\.\d+-nightly\.\d{8}\.\d+(?:\.\d+)?$/;
 
@@ -113,6 +114,56 @@ function signUpdate(dir: string, version: string, files: string[], key: KeyObjec
   writeFileSync(join(dir, "nightly.json"), JSON.stringify({ payload, signature }), { flag: "wx" });
 }
 
+interface Comparison {
+  html_url: string;
+  commits: { commit: { message: string } }[];
+}
+
+export function changelog(previous: string, sha: string, gh: Gh) {
+  const pages: Comparison[] = JSON.parse(
+    gh(
+      "api",
+      "repos/{owner}/{repo}/compare/" + previous + "..." + sha + "?per_page=100",
+      "--paginate",
+      "--slurp",
+    ),
+  );
+  assert.ok(pages[0], "Missing comparison with the previous nightly");
+  const sections = {
+    "Breaking changes": [] as string[],
+    New: [] as string[],
+    Improved: [] as string[],
+    Fixed: [] as string[],
+    "Other changes": [] as string[],
+  };
+  const visible: Partial<Record<string, keyof typeof sections>> = {
+    feat: "New",
+    perf: "Improved",
+    fix: "Fixed",
+    revert: "Other changes",
+  };
+  for (const { commit } of pages.flatMap((page) => page.commits)) {
+    const subject = commit.message.split("\n", 1)[0]!;
+    const title = parseTitle(subject);
+    const section = !title
+      ? "Other changes"
+      : title.breaking
+        ? "Breaking changes"
+        : visible[title.type];
+    if (!section) continue;
+    const scope = title?.scope ? "**" + title.scope + ":** " : "";
+    const text = title && title.type !== "revert" ? scope + title.description : subject;
+    // Show placeholders such as <project> and never notify the owner of an @name.
+    sections[section].push("- " + text.replaceAll("<", "&lt;").replaceAll("@", "@&#8203;"));
+  }
+  const lists = Object.entries(sections)
+    .filter(([, changes]) => changes.length)
+    .map(([heading, changes]) => "## " + heading + "\n" + changes.join("\n") + "\n\n");
+  // Compare commits because pruning removes the previous nightly's tag.
+  const link = "[All changes since " + previous.slice(0, 7) + "](" + pages[0].html_url + ")\n\n";
+  return lists.join("") + link;
+}
+
 export function publish(
   dir: string,
   version: string,
@@ -128,6 +179,8 @@ export function publish(
     gh("api", "repos/{owner}/{repo}/git/matching-refs/tags/v" + version),
   );
   assert.ok(!tags.some(({ ref }) => ref === "refs/tags/v" + version), "Nightly tag already exists");
+  const previous = published(gh)[0];
+  const changes = previous ? changelog(previous.target_commitish, sha, gh) : "";
   signUpdate(dir, version, files, key);
   files.push("nightly.json");
   writeFileSync(join(dir, "SHA256SUMS"), checksum(files), { flag: "wx" });
@@ -144,7 +197,8 @@ export function publish(
       "--title",
       "Nightly " + version + " (" + sha.slice(0, 7) + ")",
       "--notes",
-      "Preview of " +
+      changes +
+        "Preview of " +
         sha +
         ". Check downloads against SHA256SUMS. The desktop uses FFmpeg under LGPL 2.1 or later. Download its matching source in FFmpeg-source.tar.gz.",
       ...files,

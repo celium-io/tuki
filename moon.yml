@@ -33,6 +33,7 @@ fileGroups:
     - ".github/actions/install-workspace/action.yml"
     - ".github/workflows/quality.yml"
     - ".github/workflows/nightly.yml"
+    - ".github/workflows/title.yml"
     - ".github/workflows/website.yml"
     - ".github/workflows/docs.yml"
     - ".github/pull_request_template.md"
@@ -351,7 +352,7 @@ tasks:
     options:
       shell: false
   test-quality:
-    command: "node --test .github/quality/check.test.ts .github/quality/clean.test.ts .github/quality/mutation-target.test.ts .github/quality/plan.test.ts .github/quality/signoff.test.ts .github/quality/site-performance.test.ts .github/quality/nightly.test.ts .github/quality/licenses.test.ts .github/quality/boundaries.test.ts"
+    command: "node --test .github/quality/check.test.ts .github/quality/clean.test.ts .github/quality/mutation-target.test.ts .github/quality/plan.test.ts .github/quality/signoff.test.ts .github/quality/title.test.ts .github/quality/site-performance.test.ts .github/quality/nightly.test.ts .github/quality/licenses.test.ts .github/quality/boundaries.test.ts"
     toolchains: ["system"]
     inputs:
       - "@group(quality-inputs)"

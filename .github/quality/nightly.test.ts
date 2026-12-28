@@ -4,7 +4,7 @@ import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assets, installers, plan, publish, shouldPublish } from "./nightly.ts";
+import { assets, changelog, installers, plan, publish, shouldPublish } from "./nightly.ts";
 
 const sha = "a".repeat(40);
 const version = "0.1.0-nightly.20260115.15";
@@ -21,6 +21,15 @@ const others = [
   { ...releases[0], tag_name: "another-nightly.20260115.21" },
 ];
 const pages = JSON.stringify([others, releases.slice(5), releases.slice(0, 5)]);
+const base = "b".repeat(40);
+const compare = "https://github.com/example/app/compare/" + base + "..." + sha;
+const comparison = (...pages: string[][]) =>
+  JSON.stringify(
+    pages.map((messages) => ({
+      html_url: compare,
+      commits: messages.map((message) => ({ commit: { message } })),
+    })),
+  );
 
 test("only a new Quality commit can publish and a fresh attempt gets a new version", () => {
   assert.equal(plan("0.1.0", "15", "1", "20260115"), version);
@@ -34,6 +43,60 @@ test("only a new Quality commit can publish and a fresh attempt gets a new versi
   assert.equal(
     shouldPublish(true, sha, () => JSON.stringify([others])),
     true,
+  );
+});
+
+test("release notes group the changes since the previous nightly", () => {
+  const notes = changelog(base, sha, (...args) => {
+    assert.deepEqual(args, [
+      "api",
+      "repos/{owner}/{repo}/compare/" + base + "..." + sha + "?per_page=100",
+      "--paginate",
+      "--slurp",
+    ]);
+    return comparison(
+      [
+        "fix(phone): refuse a stale pairing (#1)\n\n* feat: a branch commit",
+        "feat: search <project> messages with @example (#2)",
+        "Show agent changes (#3)",
+        "chore(deps): Bump example from 1.0.0 to 2.0.0 (#4)",
+      ],
+      [
+        "refactor(server)!: drop the old profile format (#5)",
+        "perf: open long threads faster (#6)",
+        "revert: search archived threads (#7)",
+        "feat(whiteboard): keep diagrams connected (#8)",
+      ],
+    );
+  });
+  assert.equal(
+    notes,
+    [
+      "## Breaking changes",
+      "- **server:** drop the old profile format (#5)",
+      "",
+      "## New",
+      "- search &lt;project> messages with @&#8203;example (#2)",
+      "- **whiteboard:** keep diagrams connected (#8)",
+      "",
+      "## Improved",
+      "- open long threads faster (#6)",
+      "",
+      "## Fixed",
+      "- **phone:** refuse a stale pairing (#1)",
+      "",
+      "## Other changes",
+      "- Show agent changes (#3)",
+      "- revert: search archived threads (#7)",
+      "",
+      "[All changes since " + base.slice(0, 7) + "](" + compare + ")",
+      "",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(
+    changelog(base, sha, () => comparison(["ci: retry setup (#9)"])),
+    "[All changes since " + base.slice(0, 7) + "](" + compare + ")\n\n",
   );
 });
 
@@ -54,6 +117,7 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
   const expected = [...[...names, ...cli, map].sort(), "nightly.json"];
   const calls: string[][] = [];
   let tags = [{ ref: "refs/tags/v" + version }];
+  let published = pages;
   const run = () =>
     publish(
       dir.path,
@@ -64,8 +128,13 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
           assert.equal(args[1], "repos/{owner}/{repo}/git/matching-refs/tags/v" + version);
           return JSON.stringify(tags);
         }
+        if (args[0] === "api" && args[1]?.includes("/compare/")) {
+          // The newest published nightly, not a draft or a stable release.
+          assert.ok(args[1].includes("/compare/" + base + "..." + sha), args[1]);
+          return comparison(["feat: keep diagrams connected (#8)"]);
+        }
+        if (args[0] === "api") return published;
         calls.push(args);
-        if (args[0] === "api") return pages;
         if (args[1] === "create") {
           assert.equal(readFileSync(join(dir.path, "SHA256SUMS"), "utf8"), "checksums");
           return "Published";
@@ -112,6 +181,12 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
   assert.throws(run, /Nightly tag already exists/);
   assert.equal(calls.length, 0);
   tags = [{ ref: "refs/tags/v" + version + "0" }];
+  published = JSON.stringify([
+    others,
+    releases.map((release, index) =>
+      index === releases.length - 1 ? { ...release, target_commitish: base } : release,
+    ),
+  ]);
   run();
   const { payload, signature } = JSON.parse(readFileSync(join(dir.path, "nightly.json"), "utf8"));
   assert.ok(verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64")));
@@ -130,7 +205,10 @@ test("publish exactly eight downloads, FFmpeg source and their checksums before 
     sha,
   ]);
   assert.deepEqual(calls[0]!.slice(-12), [...expected, "SHA256SUMS"]);
-  assert.deepEqual(calls.slice(2), [
+  const notes = calls[0]![calls[0]!.indexOf("--notes") + 1]!;
+  assert.match(notes, /^## New\n- keep diagrams connected \(#8\)\n/);
+  assert.ok(notes.includes("\n\nPreview of " + sha + ". Check downloads against SHA256SUMS."));
+  assert.deepEqual(calls.slice(1), [
     ["release", "delete", releases[0]!.tag_name, "--yes", "--cleanup-tag"],
   ]);
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { types } from "../title.ts";
 import { root, skills, readYaml } from "./config.ts";
 
 test("Claude loads the repository's shared instructions", async () => {
@@ -243,6 +244,18 @@ test("contributors and reviewers check privacy before merging", async () => {
     assert.match(review, /commit (identity|metadata)/i, path);
     assert.match(review, /screenshots/i, path);
     assert.match(review, /private context/i, path);
+  }
+});
+
+test("contributors can look up every pull request title type", async () => {
+  const guide = await readFile(new URL("CONTRIBUTING.md", root), "utf8");
+  const section = guide.split(/^## Pull request title\s*$/m)[1]?.split(/^## /m)[0];
+  assert.ok(section);
+  const listed = [...section.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
+  assert.deepEqual(listed.sort(), [...types].sort());
+  for (const path of ["AGENTS.md", "DEVELOPMENT.md", ".github/pull_request_template.md"]) {
+    const text = await readFile(new URL(path, root), "utf8");
+    assert.match(text, /CONTRIBUTING\.md#pull-request-title/, path);
   }
 });
 

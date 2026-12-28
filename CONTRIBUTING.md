@@ -11,7 +11,27 @@ Wait for the maintainer to label the issue `accepted` and agree on the approach.
 1. Fork the repository and create a branch from `main`. Use the [development setup](DEVELOPMENT.md#set-up) and read [the project rules](AGENTS.md).
 2. Add a test that fails for the reported reason. Make the change and run the relevant [checks](DEVELOPMENT.md#verification). Describe the result and anything you could not run.
 3. Update the user guide for visible changes and the package README for development changes. Use fictional examples and inspect images and metadata before committing.
-4. Sign off each commit. Open a pull request with the issue link, expected behavior and evidence. Maintainers complete the review sections of the template.
+4. Sign off each commit. Open a pull request with a [typed title](#pull-request-title), the issue link, expected behavior and evidence. Maintainers complete the review sections of the template.
+
+## Pull request title
+
+Write the title as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/). Add a scope in parentheses if it helps, for example `feat(whiteboard): keep diagrams connected`. The title becomes the commit subject on `main` and a line in the nightly release notes, so describe the result for people using Tuki. The `title` check runs again when you edit it.
+
+| Type | Use it for | Release notes |
+| --- | --- | --- |
+| `feat` | New or changed behavior | New |
+| `fix` | A bug fix | Fixed |
+| `perf` | Faster or lighter behavior | Improved |
+| `revert` | Undoing an earlier change | Other changes |
+| `docs` | Guides, READMEs and the website | Left out |
+| `refactor` | Code changes with the same behavior | Left out |
+| `test` | Tests only | Left out |
+| `build` | Packaging and build configuration | Left out |
+| `ci` | GitHub Actions and the checks they run | Left out |
+| `chore` | Dependencies and other maintenance | Left out |
+| `style` | Formatting only | Left out |
+
+Add `!` before the colon if people must do something after updating, for example `feat(cli)!: rename the profile option`. Breaking changes of any type go first in the notes. Commits on your branch can use any subject.
 
 ## Sign-off
 

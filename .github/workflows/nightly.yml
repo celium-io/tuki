@@ -23,6 +23,7 @@ on:
       - "apps/web/host.ts"
       - ".github/quality/nightly.ts"
       - ".github/quality/plan.ts"
+      - ".github/quality/title.ts"
       - ".github/actions/**"
       - ".github/workflows/nightly.yml"
   workflow_dispatch:

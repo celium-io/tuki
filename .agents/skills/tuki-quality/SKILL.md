@@ -45,7 +45,7 @@ When testing thread removal, distinguish live work from permission to stop it. A
 | Shared client logic | `*.test.ts` beside the module in `libs/client/src` | `moon run client:test --force` |
 | Electron and browser workflows | `e2e/<area>/`, or `apps/desktop/tests/<area>/` for Electron only | `moon run e2e:run --force` |
 | Controls | Stories with play assertions in `libs/client/src` | `moon run desktop:test-storybook --force` |
-| Planner, sign-off, boundaries, budgets | `.github/quality/*.test.ts` | `moon run root:test-quality --force` |
+| Planner, sign-off, titles, nightly notes, boundaries, budgets | `.github/quality/*.test.ts` | `moon run root:test-quality --force` |
 | READMEs, skills, Moon and workflows | `.github/quality/repository/*.test.ts` | `moon run root:test-repository --force` |
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
@@ -87,6 +87,7 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 - Use `moon run root:mutations --force` when you are unsure what the diff reaches.
 - After running stages separately, run `moon run docs:performance --force` or `moon run website:performance --force` for each affected site.
 - These local commands do not check the commits' [sign-off](../../../CONTRIBUTING.md#sign-off). `root:test-quality` tests that check's logic. CI runs it against the PR's own commits and exempts Dependabot commits only in Dependabot's own PR, so merge those PRs directly.
+- The [title check](../../../.github/quality/title.ts) has its own workflow. An `edited` trigger in Quality would cancel the full run on every description edit. Give any check of PR text its own workflow, and keep the text out of the log because a runner acts on lines that start with `::`.
 - Run `moon run root:clean` when the PR has merged or you hand the work back. Keep the output between runs because a clean build costs far more. When changing [the command](../../../.github/quality/clean.ts), run its tests on Windows too. Windows moves a folder that holds a running program and refuses one with an open file, so a trial move alone misses a running server.
 - Keep mutation source copies under the marked temporary folder. A killed Node test used to leave copies inside the package. Link the package dependencies into the copy and run the [cleanup tests](../../../.github/quality/clean.test.ts) to verify the location and dependency lookup. Apply the same link and Git checks to recovered output as to fresh output. A linked cache once exposed another checkout's files to cleanup.
 - Pass `--force` when you run a stage directly. For a [resumed run](../../../DEVELOPMENT.md#resuming-checks), verify the planned targets and distinguish executed checks from restored results. Never reuse integration, performance, screenshot, coverage or mutation results.
