@@ -218,20 +218,23 @@ test.describe("reading on a paired phone", () => {
   });
 });
 
-test("Find keeps a formatted hit beside hard breaks and a footnote", async ({ workspace }) => {
+test("Find skips generated labels and keeps word boundaries", async ({ workspace }) => {
   const page = await workspace.open(peer);
   await seed(page, workspace.dir, [
     {
       type: "agent",
-      text: "**rain**bow\n\nrain\\\nbow\n\nrain  \nbow\n\nrain[^survey]bow\n\n[^survey]: **Foot**notes for site **1**",
+      text: "rain![](plot.png)bow\n\n**Im**age\n\n**rain**bow\n\nrain\\\nbow\n\nrain  \nbow\n\nrain[^survey]bow\n\n```mermaid\nunknown diagram\n```\n\n**sou**rce\n\n[^survey]: **Foot**notes for site **1**",
     },
   ]);
   const prose = page.locator(".prose");
+  await expect(prose.getByRole("link", { name: "Image", exact: true })).toBeVisible();
   await expect(prose.locator("br")).toHaveCount(2);
   await expect(prose.locator("sup")).toHaveCount(1);
+  await prose.getByRole("button", { name: "Preview diagram" }).click();
+  await expect(prose.getByRole("status")).toContainText("The source is below");
   await page.keyboard.press("Control+f");
   const find = page.getByRole("searchbox");
-  for (const phrase of ["rainbow", "Footnotes", "1"]) {
+  for (const phrase of ["Image", "rainbow", "Footnotes", "1", "source"]) {
     await find.fill(phrase);
     await expect(page.locator(".thread-find output")).toHaveText("1 of 1");
     await expect
@@ -266,6 +269,30 @@ test("Find visits a formatted name and both hidden link destinations", async ({ 
   await find.press("Enter");
   await expect(page.locator(".prose strong")).toHaveText("map");
   await expect.poll(highlight).toEqual(["map.ts", 0]);
+});
+
+test("Unicode headings and footnotes keep focus inside each reply", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const text =
+    "## Café\n\n[Read](#caf%C3%A9) area[^café] site[^שלום]\n\n[^café]: Pond\n\n[^שלום]: Brook";
+  await seed(page, workspace.dir, [
+    { type: "agent", text },
+    { type: "agent", text: "<kbd>F</kbd>\n\n" + text },
+  ]);
+  const replies = page.locator(".prose");
+  await expect(replies).toHaveCount(2);
+  for (const reply of await replies.all()) {
+    await reply.getByRole("link", { name: "Read" }).click();
+    await expect(reply.getByText("Café", { exact: true })).toBeFocused();
+    for (const i of [0, 1]) {
+      const ref = reply.locator("sup span").nth(i);
+      const note = reply.locator(".footnotes li").nth(i);
+      await ref.getByRole("link").click();
+      await expect(note).toBeFocused();
+      await note.getByRole("link").click();
+      await expect(ref).toBeFocused();
+    }
+  }
 });
 
 test("a section link opens all enclosing notes", async ({ workspace }) => {

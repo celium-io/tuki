@@ -31,12 +31,12 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const decoration = node.parentElement?.closest(
-      "button,.code-header,[data-link-destination],sup,.footnotes > h2",
+      "button,.code-header,[data-link-destination],[data-search-boundary],sup,.footnotes > h2",
     );
     if (decoration) {
-      // Generated footnote numbers and headings must not take the place of
-      // the same words in the author's text, or join words across a marker.
-      if (decoration.matches("sup,h2")) text += "\n";
+      // A generated label separates words. A destination added beside an
+      // existing link label must leave the surrounding phrase intact.
+      if (decoration.matches("sup,h2,[data-search-boundary]")) text += "\n";
       gaps.add(nodes.length);
       continue;
     }

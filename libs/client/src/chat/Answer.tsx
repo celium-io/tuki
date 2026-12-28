@@ -41,7 +41,7 @@ function Diagram({ source }: { source: string }) {
     };
   }, [open, source]);
   return (
-    <div className="diagram">
+    <div className="diagram" data-search-boundary>
       <button
         className="soft-btn"
         aria-expanded={open}
@@ -202,7 +202,11 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
             event.preventDefault();
             try {
               const root = event.currentTarget.closest(".prose");
-              const target = document.getElementById(prefix + decodeURIComponent(url.slice(1)));
+              // Footnote IDs retain percent escapes. Heading slugs use Unicode.
+              const fragment = url.slice(1);
+              const target =
+                document.getElementById(prefix + fragment) ??
+                document.getElementById(prefix + decodeURIComponent(fragment));
               if (target && root?.contains(target)) {
                 openDisclosures(target, root);
                 target.scrollIntoView({ block: "nearest" });
@@ -268,7 +272,11 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
       return id ? <span id={id}>{anchor}</span> : anchor;
     },
     // External images load only through an explicit user action.
-    img: ({ alt, src }) => link(typeof src === "string" ? src : undefined, alt || "Image"),
+    img: ({ alt, src }) =>
+      link(
+        typeof src === "string" ? src : undefined,
+        alt || <span data-search-boundary>Image</span>,
+      ),
     table: ({ children }) => (
       <div className="table-scroll">
         <table>{children}</table>
