@@ -11,8 +11,8 @@ test("GitHub in Changes reviews the patch, watches checks and confirms a single 
   await button("GitHub").click();
   const dialog = page.getByRole("dialog", { name: "GitHub" });
   await dialog.getByRole("button", { name: /Fix search/ }).click();
-  await expect(dialog.locator(".gh-description strong")).toHaveText("spaces");
-  await expect(dialog.locator(".gh-description code")).toHaveText("query()");
+  await expect(dialog.locator("div.gh-description strong")).toHaveText("spaces");
+  await expect(dialog.locator("div.gh-description code")).toHaveText("query()");
   await expect(dialog.locator("time").first()).toHaveAttribute(
     "datetime",
     "2026-12-10T01:02:03.000Z",
@@ -22,11 +22,19 @@ test("GitHub in Changes reviews the patch, watches checks and confirms a single 
     "href",
     "https://github.com/example/project/actions/runs/100/job/1",
   );
+  await expect(dialog.getByRole("region", { name: "Conversation" })).toContainText(
+    /bob.*Tested locally.*alice.*approved.*LGTM/s,
+  );
   await button("View diff").click();
   await expect(dialog.getByLabel("Pull request diff").locator('[data-sign="+"]')).toHaveText(
-    "+new",
+    "+return search(term);",
   );
-  await expect(dialog.getByLabel("Pull request diff")).toContainText("+new");
+  await expect(dialog.getByLabel("Pull request diff")).toContainText("+return search(term);");
+  await button("Review merge").click();
+  await expect(dialog.locator(".gh-merge")).toContainText("Fix search");
+  await expect(dialog.locator(".gh-merge")).toContainText("desktop · failure");
+  await expect(dialog.locator(".gh-merge")).toContainText("At least 2 unresolved discussions");
+  await button("Back").click();
   await button("Watch checks").click();
   await expect(button("Stop watching")).toBeVisible();
   await dialog.getByLabel("Message", { exact: true }).fill("Please rerun");

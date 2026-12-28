@@ -39,6 +39,90 @@ import {
 
 useServer();
 
+test("an incomplete Git scan cannot authorize checkout removal", async (t) => {
+  const { root, git } = repository(t);
+  const source = await open(root);
+  const viewer = await connect(source.threadId);
+  const list = () => viewer.request({ type: "worktrees", ...source });
+  const branch = "feature/incomplete";
+  const id = await request({
+    type: "createWorktree",
+    ...source,
+    base: baseFor(await list()),
+    branch,
+    mode: "child",
+  });
+  const child = await connect(id);
+  const path = savedThread(child.views[0], id).workspace;
+  const changes = () => child.request({ type: "query", root: path, query: { type: "changes" } });
+  const impact = async () =>
+    (await viewer.request({ type: "threadImpact", threadId: id })).checkout;
+  // A single overlong component cannot be opened even with long paths enabled.
+  const warn = () => git("config", "core.excludesFile", join(root, "x".repeat(310)));
+  warn();
+  assert.equal((await impact())?.dirty, null, "Never report an incomplete scan as clean");
+  await assert.rejects(changes(), /could not check all files/i);
+  git("config", "--unset", "core.excludesFile");
+  assert.equal((await impact())?.dirty, false);
+  await act(id, { type: "deleteThread" });
+  const target = checkoutFor(await list(), branch);
+  assert.ok(!target.removalBlocker);
+  warn();
+  assert.match(checkoutFor(await list(), branch).removalBlocker ?? "", /could not check/i);
+  await assert.rejects(
+    viewer.request({ type: "removeWorktree", ...source, target }),
+    /could not check/i,
+  );
+  assert.equal(readFileSync(join(path, "tracked"), "utf8"), "base");
+  assert.equal(checkoutFor(await list(), branch).path, path);
+});
+
+test(
+  "Windows Git sees deep untracked files before checkout removal",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const { root } = repository(t);
+    const source = await open(root);
+    const viewer = await connect(source.threadId);
+    const list = () => viewer.request({ type: "worktrees", ...source });
+    const branch = "feature/deep";
+    const id = await request({
+      type: "createWorktree",
+      ...source,
+      base: baseFor(await list()),
+      branch,
+      mode: "child",
+    });
+    const child = await connect(id);
+    const path = savedThread(child.views[0], id).workspace;
+    const relative = [...Array<string>(5).fill("a".repeat(64)), "draft.txt"].join("/");
+    const file = join(path, relative);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "Keep");
+    const page = await child.request({
+      type: "query",
+      root: path,
+      query: { type: "changes" },
+    });
+    assert.ok(page.type === "changes");
+    assert.deepEqual(page.changes, [{ path: relative, revision: "untracked", status: "?" }]);
+    assert.equal(
+      (await viewer.request({ type: "threadImpact", threadId: id })).checkout?.dirty,
+      true,
+    );
+    await act(id, { type: "deleteThread" });
+    const target = checkoutFor(await list(), branch);
+    assert.match(target.removalBlocker ?? "", /untracked/i);
+    await assert.rejects(
+      viewer.request({ type: "removeWorktree", ...source, target }),
+      /untracked/i,
+    );
+    assert.equal(readFileSync(file, "utf8"), "Keep");
+    assert.equal(readFileSync(join(path, "tracked"), "utf8"), "base");
+    assert.equal(checkoutFor(await list(), branch).path, path);
+  },
+);
+
 test("checkout removal explains the live blocker before any removal request", async (t) => {
   const { root, git } = repository(t);
   const source = await open(root);

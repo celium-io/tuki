@@ -17,6 +17,7 @@ import { useEffect, useState, useRef } from "react";
 import type {
   GithubAction,
   GithubDetail,
+  GithubConversation,
   LocalCheck,
   GithubHistory,
   GithubTrends,
@@ -383,8 +384,30 @@ function GithubPanel({
     setRunning(true);
     try {
       const cmd = { type: "github", trackedId, threadId, repo: repository, action } as const;
-      if (action.type === "reviewLines") {
+      if (action.type === "conversation") {
+        const page = await host.platform.remote.request<GithubConversation>(cmd);
+        setDetail((current) => {
+          if (
+            current?.item.id !== action.id ||
+            current.item.head !== action.head ||
+            current.conversation?.before !== action.before
+          )
+            return current;
+          const existing = new Set(current.conversation.entries.map((e) => e.id));
+          return {
+            ...current,
+            conversation: {
+              ...page,
+              entries: [
+                ...page.entries.filter((e) => !existing.has(e.id)),
+                ...current.conversation.entries,
+              ],
+            },
+          };
+        });
+      } else if (action.type === "reviewLines") {
         setChanges(await host.platform.remote.request<GithubReviewLines>(cmd));
+        setExtra(undefined);
       } else if (action.type === "link") {
         await host.platform.remote.request(cmd);
       } else if (action.type === "write") {
@@ -404,7 +427,10 @@ function GithubPanel({
           setTarget({ kind: kind === "createPull" ? "pull" : "issue", id: String(result.number) });
         setNotice("GitHub accepted the action.");
         setRefresh((n) => n + 1);
-      } else setExtra(await host.platform.remote.request<string>(cmd));
+      } else {
+        setExtra(await host.platform.remote.request<string>(cmd));
+        setChanges(undefined);
+      }
     } catch (e) {
       if (
         action.type === "write" &&
@@ -543,6 +569,9 @@ function GithubPanel({
         {(running || loading) && <p role="status">Contacting GitHub…</p>}
         {review && (
           <GithubReview
+            repo={repo}
+            threadId={threadId}
+            trackedId={trackedId}
             action={{ type: "write", change: review }}
             confirm={() => void run({ type: "write", change: review })}
             cancel={() => setReview(undefined)}
@@ -1262,7 +1291,8 @@ function Details({
 }) {
   const { body, event } = message;
   const [method, setMethod] = useState("squash");
-  const { item, checks, comments } = detail;
+  const { item, checks, comments, conversation } = detail;
+  const before = conversation?.before;
   const { id, head, attempt, state } = item;
   const pull = kind === "pull" && state === "open";
   return (
@@ -1301,13 +1331,16 @@ function Details({
           </>
         )}
         {kind === "pull" && (
-          <button className="soft-btn" onClick={() => void run({ type: "diff", id, head })}>
+          <button
+            className="soft-btn"
+            onClick={() => void run({ type: pull ? "reviewLines" : "diff", id, head })}
+          >
             View diff
           </button>
         )}
         {pull && (
-          <button className="soft-btn" onClick={() => void run({ type: "reviewLines", id, head })}>
-            Comment on line
+          <button className="soft-btn" onClick={() => void run({ type: "diff", id, head })}>
+            View raw diff
           </button>
         )}
         {kind === "run" && (
@@ -1349,7 +1382,9 @@ function Details({
             const Icon =
               c.status === "success"
                 ? CircleCheck
-                : ["failure", "timed_out", "action_required", "startup_failure"].includes(c.status)
+                : ["error", "failure", "timed_out", "action_required", "startup_failure"].includes(
+                      c.status,
+                    )
                   ? CircleX
                   : ["queued", "in_progress", "pending", "waiting"].includes(c.status)
                     ? Clock
@@ -1395,6 +1430,48 @@ function Details({
           refreshRequired={refreshRequired}
         />
       )}
+      {kind === "pull" &&
+        (conversation ? (
+          (conversation.entries.length > 0 || before) && (
+            <section aria-label="Conversation">
+              <h4>Conversation</h4>
+              {before && (
+                <button
+                  className="soft-btn"
+                  onClick={() =>
+                    void run({
+                      type: "conversation",
+                      id,
+                      head,
+                      before,
+                    })
+                  }
+                >
+                  Load earlier
+                </button>
+              )}
+              {conversation.entries.map((entry) => (
+                <article className="gh-description gh-entry" key={entry.id}>
+                  <strong>
+                    <bdi>{entry.author}</bdi>
+                  </strong>
+                  {entry.state && " · " + entry.state.toLowerCase().replaceAll("_", " ")} ·{" "}
+                  <Updated value={entry.time} />
+                  {entry.body && (
+                    <Suspense fallback={<p dir="auto">{entry.body}</p>}>
+                      <Description text={entry.body} readOnly onSidebar={close} />
+                    </Suspense>
+                  )}
+                </article>
+              ))}
+            </section>
+          )
+        ) : (
+          <p>
+            Conversation unavailable. Showing up to the first 30 comments and 30 reviews separately.
+            Check GitHub for newer replies.
+          </p>
+        ))}
       {comments.map((c, i) => (
         <p dir="auto" className="gh-body" key={i}>
           {c}

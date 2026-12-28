@@ -207,18 +207,35 @@ impl Hub {
         real: PathBuf,
     ) -> Result<(tokio::sync::MutexGuard<'_, Data>, String)> {
         let data = self.data.lock().await;
-        if data.removed.is_empty() || data.folder(&root).is_some() || data.removed_folder(&root) {
+        if data.folder(&root).is_some() || data.removed_folder(&root) {
             return Ok((data, root));
         }
-        let roots = data.removed_roots().map(str::to_owned).collect();
+        let unc = root.strip_prefix(r"\\").filter(|_| cfg!(windows));
+        let mut roots: Vec<_> = data.removed_roots().map(str::to_owned).collect();
+        if let Some(rest) = unc {
+            // Older projects can use either spelling. Compare the physical
+            // path before reusing their saved key, threads and preferences.
+            let other = match rest.strip_prefix(r"?\UNC\") {
+                Some(path) => format!(r"\\{path}"),
+                None => format!(r"\\?\UNC\{rest}"),
+            };
+            if data.folder(&other).is_some() {
+                roots.push(other);
+            }
+        } else if roots.is_empty() {
+            return Ok((data, root));
+        }
         let revision = data.resource_revision.clone();
         drop(data);
-        let saved = matching_root(roots, real).await?;
+        let saved = match matching_root(roots, real).await? {
+            Some(saved) => saved,
+            None => crate::project::project_spelling(root.clone()).await?,
+        };
         let data = self.data.lock().await;
         if data.resource_revision != revision || data.folder(&root).is_some() {
             return Err("Open folders changed. Choose the folder again.".into());
         }
-        Ok((data, saved.unwrap_or(root)))
+        Ok((data, saved))
     }
 
     pub(in crate::runtime) async fn remove_project(

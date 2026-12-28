@@ -129,23 +129,30 @@ fn summary(checks: &[read::Check]) -> String {
     if checks.is_empty() {
         return "no checks".into();
     }
-    let mut passed = 0;
     let mut failed = 0;
+    let mut pending = 0;
+    let mut incomplete = None;
     for check in checks {
         match check.status.as_str() {
-            "failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure" => {
-                failed += 1
-            }
-            "success" | "neutral" | "skipped" => passed += 1,
-            "not displayed" => return "partial checks".into(),
-            _ => {}
+            "error" | "failure" | "timed_out" | "cancelled" | "action_required"
+            | "startup_failure" => failed += 1,
+            "success" | "neutral" | "skipped" => {}
+            "not displayed" => incomplete = Some("partial checks"),
+            "unknown" => incomplete = Some("checks unavailable"),
+            _ => pending += 1,
         }
     }
     if failed > 0 {
         format!("{failed} failed")
-    } else if passed == checks.len() {
+    } else if let Some(label) = incomplete {
+        if pending > 0 {
+            format!("{pending} pending ({label})")
+        } else {
+            label.into()
+        }
+    } else if pending == 0 {
         "checks passed".into()
     } else {
-        format!("{} pending", checks.len() - passed)
+        format!("{pending} pending")
     }
 }

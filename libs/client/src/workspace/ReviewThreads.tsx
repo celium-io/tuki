@@ -44,25 +44,39 @@ export function LineComment({
       {guard.dialog}
       {changes &&
         (lines.length ? (
-          <label>
-            Changed line
-            <select
-              value={index}
-              onChange={(e) => {
-                const line = lines[Number(e.target.value)];
-                if (line) setDraft({ target: line, body: draft?.body ?? "" });
-              }}
-            >
-              <option value={-1} disabled>
-                Choose a line…
-              </option>
-              {lines.map((line, i) => (
-                <option key={i} value={i}>
-                  {line.path}:{line.line} {line.side === "RIGHT" ? "+" : "−"} {line.text}
-                </option>
-              ))}
-            </select>
-          </label>
+          <pre
+            className="ws-patch gh-diff"
+            role="region"
+            aria-label="Pull request diff"
+            tabIndex={0}
+          >
+            {(changes.rows ?? lines.flatMap((line, i) => [line.path, i])).map((row, i) => {
+              if (typeof row === "string")
+                return (
+                  <span key={i} data-sign={row[0]}>
+                    {row}
+                    {"\n"}
+                  </span>
+                );
+              const line = lines[row]!;
+              const added = line.side === "RIGHT";
+              return (
+                <button
+                  key={i}
+                  className="gh-line"
+                  aria-pressed={row === index}
+                  aria-label={`Comment on ${line.path}, ${added ? "added" : "removed"} line ${line.line} ${added ? "+" : "-"}${line.text}`}
+                  onClick={() => setDraft({ target: line, body: draft?.body ?? "" })}
+                >
+                  <span>{line.line}</span>
+                  <span data-sign={added ? "+" : "-"}>
+                    {added ? "+" : "-"}
+                    {line.text}
+                  </span>
+                </button>
+              );
+            })}
+          </pre>
         ) : (
           <p>No changed lines available.</p>
         ))}
