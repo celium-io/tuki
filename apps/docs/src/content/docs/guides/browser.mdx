@@ -31,8 +31,8 @@ Open a link to a PDF and use **Next page** and **Previous page**. Other windows 
 
 A sign-in popup opens in a new tab. A speech bubble marks a tab that's waiting for your answer. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
 
-- **Sign in to website** is the site's own password prompt. On a local `http://` address the password isn't encrypted, so use a test account.
-- **Allow connection** appears when a local server has a certificate your computer doesn't trust. Choose **Cancel** unless you know the server, because another program could be posing as it. Other tabs can reuse the connection until it closes.
+- **Sign in to website** is the site's own password prompt. It needs HTTPS, except on `localhost` or a loopback address. Use a test account there, because plain HTTP isn't encrypted.
+- **Allow connection** appears only for an untrusted certificate on those local addresses. Choose **Cancel** unless you know the server, because another program could be posing as it. Other tabs can reuse the connection until it closes.
 
 Only the window that started the request can answer. Agents can't.
 
