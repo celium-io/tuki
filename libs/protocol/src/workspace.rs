@@ -434,6 +434,9 @@ pub struct SuggestionLaunch {
     pub revision: Option<String>,
     pub model: Option<String>,
     pub isolated: bool,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 // Do not derive Debug on commands carrying credentials.

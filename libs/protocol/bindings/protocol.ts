@@ -600,7 +600,7 @@ export type StartupFailure = "newerProfile" | "damagedDatabase" | "wrongDatabase
 
 export type StashedPrompt = { id: string, text: string, };
 
-export type SuggestionLaunch = { position: number, time: number, reply: string, line: number, prompt: string, root: string, projectId: string, provider: string, revision: string | null, model: string | null, isolated: boolean, };
+export type SuggestionLaunch = { position: number, time: number, reply: string, line: number, prompt: string, root: string, projectId: string, provider: string, revision: string | null, model: string | null, isolated: boolean, branch?: string, };
 
 /**
  * What a browser tab shows.

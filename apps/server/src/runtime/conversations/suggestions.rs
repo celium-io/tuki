@@ -75,25 +75,16 @@ impl Hub {
         self.require_folder(&request.root).await?;
         let root = request.root.clone();
         let checkout = if request.isolated {
-            let slug = request
-                .prompt
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(48)
-                .collect::<String>()
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .filter(|word| !word.is_empty())
-                .take(6)
-                .collect::<Vec<_>>()
-                .join("-")
-                .to_ascii_lowercase();
-            let branch = format!(
-                "{}-{}",
-                if slug.is_empty() { "suggestion" } else { &slug },
-                &uuid()[..8]
-            );
+            // Git refs can be published. Never copy private prompt text into them.
+            let branch = request
+                .branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    format!("follow-up-{}-{}", marker.unwrap_or_default(), &uuid()[..6])
+                });
             let tree =
                 NewWorktree::from_current(&root, request.project_id.clone(), &branch).await?;
             self.data.lock().await.check_suggestion(source, &request)?;

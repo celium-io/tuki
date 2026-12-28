@@ -54,6 +54,7 @@ test("review individual suggestions without changing the source draft", async ({
   await first.getByLabel("Prompt").fill("Plan safe cycling routes");
   await first.getByLabel("Model").selectOption("other");
   await second.getByLabel("Isolated checkout").check();
+  await second.getByLabel("Branch name").fill("map-parks");
   const start = button(page, "Start 3 threads");
   await expect(start).toBeDisabled();
   await page.getByLabel(/I reviewed the selected/).check();
@@ -84,6 +85,7 @@ test("review individual suggestions without changing the source draft", async ({
   await page.getByLabel(/I reviewed the selected/).check();
   await button(page, "Retry failed").click();
   await expect(second.getByText("Created")).toBeVisible();
+  expect(launches.map((s) => s.branch)).toEqual([undefined, "map-parks", undefined, undefined]);
   expect(launches.map((s) => [s.line, s.prompt, s.isolated, s.model])).toEqual([
     [3, "Plan safe cycling routes", false, "other"],
     [4, expect.stringMatching(/^Show nearby parks\n\nSuggested/), true, "demo"],

@@ -112,3 +112,36 @@ export const Retry = meta.story({
     );
   },
 });
+
+export const Reopened = meta.story({
+  render: () => (
+    <HostContext.Provider value={host}>
+      <ReplySuggestions
+        list={list}
+        chat={{ ...chat, status: "idle", options: [], entries: [list.entry] }}
+        thread={{ ...thread, lastModel: "GPT-7.2 Meadow", lastModelId: "meadow" }}
+        close={() => {}}
+      />
+    </HostContext.Provider>
+  ),
+  play: async ({ userEvent }) => {
+    await review(userEvent);
+    await expect(ui().getByLabelText("Model")).toHaveValue("meadow");
+    await userEvent.click(ui().getByLabelText(/Isolated checkout/));
+    await userEvent.type(ui().getByLabelText("Branch name"), "bike-lanes");
+    await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
+    await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
+    request.mockImplementationOnce(() => new Promise(() => {}));
+    await userEvent.click(ui().getByRole("button", { name: "Start 1 thread" }));
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "launchSuggestion",
+        suggestion: expect.objectContaining({
+          model: "meadow",
+          branch: "bike-lanes",
+          isolated: true,
+        }),
+      }),
+    );
+  },
+});

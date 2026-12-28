@@ -126,10 +126,10 @@ Choose **Ran 2 commands** to see both completed commands. Running and failed com
 Select **Choose suggestions** below a numbered list at the end of a reply. For a list earlier in the reply, open **Reply actions → Start threads from earlier items**. Select the items you want.
 
 1. Check the editable prompts. Each includes the source conversation’s title. Add any background the new agent needs. The rest of the chat stays in the original thread.
-2. Keep the conversation’s model or choose another. With several items selected, set a model or **Isolate selected checkouts** together, then adjust individual prompts. An isolated checkout starts at the current Git commit and leaves out uncommitted changes. Only the host can create one.
+2. Keep the conversation’s model or choose another. If a reopened conversation has no confirmed model ID, **Agent default** is selected. With several items selected, set a model or **Isolate selected checkouts** together, then adjust individual prompts. An isolated checkout starts at the current Git commit and leaves out uncommitted changes. Only the host can create one. Enter a **Branch name** or leave it blank for a name like `follow-up-2-a4b712`. Tuki keeps your prompt out of branch names.
 3. Check **I reviewed the selected prompts and destinations** and choose **Start 3 threads** for three selections. Editing any choice clears the check.
 
-<GuideShot src="/images/reply-suggestions.png" width={1120} height={1304} alt="A numbered reply with the first prompt open for editing and its project, agent, model and review controls." caption="The original suggestion stays above the editable prompt. Unchecked items stay in the reply." />
+<GuideShot src="/images/reply-suggestions.png" width={1120} height={1436} alt="A selected suggestion with a prompt, project, agent and model, using an isolated checkout on the bike-lanes branch." caption="The original suggestion stays above the editable prompt. Unchecked items stay in the reply." />
 
 Your original draft stays put. Open the new conversations from **Started here** under the reply or from the sidebar. **Created** means Tuki saved the thread and queued its prompt. If an agent cannot connect, open that thread to continue. For a creation error, correct the failed draft and choose **Retry failed**. You can only start each item once from the same reply.
 

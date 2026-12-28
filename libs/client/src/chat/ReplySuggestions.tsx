@@ -74,7 +74,7 @@ export function ReplySuggestions({
         projectId: project?.id ?? "",
         provider: agent?.id ?? "",
         revision: agent?.revision ?? null,
-        model: activeModel?.value || thread.lastModel || null,
+        model: activeModel?.value || thread.lastModelId || null,
         isolated: false,
       };
     });
@@ -89,7 +89,7 @@ export function ReplySuggestions({
       current?.type === "agent" &&
       current.startedSuggestions?.some((s) => s.line === draft.line));
   const guard = useDiscard(
-    drafts.some((d) => !d.started && (d.prompt !== d.initialPrompt || !!d.error)),
+    drafts.some((d) => !d.started && (d.prompt !== d.initialPrompt || !!d.branch || !!d.error)),
   );
   const pending = drafts.filter((d) => d.selected && !launched(d));
   const projectFor = (d: Draft) => projects.find((p) => p.root === d.root && p.id === d.projectId);
@@ -142,6 +142,7 @@ export function ReplySuggestions({
             revision,
             model,
             isolated,
+            branch: isolated ? draft.branch?.trim() || undefined : undefined,
           },
         });
         update(line, { started: true, error: undefined });
@@ -299,6 +300,7 @@ export function ReplySuggestions({
                                 projectId: project?.id ?? "",
                                 model: null,
                                 isolated: false,
+                                branch: undefined,
                               });
                             }}
                           >
@@ -371,6 +373,17 @@ export function ReplySuggestions({
                             onChange={(e) => edit({ isolated: e.target.checked })}
                           />
                           Isolated checkout from the current Git commit
+                        </label>
+                      )}
+                      {host.platform.capabilities.manageHost && d.isolated && (
+                        <label>
+                          Branch name
+                          <input
+                            type="text"
+                            value={d.branch ?? ""}
+                            placeholder="Automatic follow-up name"
+                            onChange={(e) => edit({ branch: e.target.value || undefined })}
+                          />
                         </label>
                       )}
                       {d.error && <div role="alert">{d.error}</div>}

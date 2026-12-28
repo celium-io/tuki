@@ -9,6 +9,7 @@ const crops = new Map([
   ["workspace-phone--pairing", ".pair-phone"],
   ["workspace-phone--camera-unavailable", ".pair-phone"],
   ["workspace-phone--conversation", ".phone"],
+  ["workspace-client--snooze-return", "#storybook-root time"],
   ["workspace-client--usage-limit", ".usage-limit"],
   ["workspace-client--phone-usage-limit", ".usage-limit"],
   ["workspace-client--scheduled-resume", ".usage-limit"],

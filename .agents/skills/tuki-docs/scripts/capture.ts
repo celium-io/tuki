@@ -72,6 +72,11 @@ const fixtures: Record<string, Fixture> = {
   },
   "reply-suggestions": {
     story: "chat-reply-suggestions--review",
+    prepare: async (page) => {
+      await page.getByLabel(/Isolated checkout/).check();
+      await page.getByLabel("Branch name").fill("bike-lanes");
+      await page.getByLabel(/I reviewed the selected/).check();
+    },
     crop: ".reply-review",
     margin: 0,
   },
