@@ -11,10 +11,12 @@ use std::time::Duration;
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use futures_util::{SinkExt as _, StreamExt as _};
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, Command};
+use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tuki_protocol::BrowserState;
 
 use super::cdp::Cdp;
 
@@ -72,12 +74,111 @@ impl Drop for Process {
     }
 }
 
+// Only constant names from this list can reach a viewer. Never echo a loader line,
+// executable path, or arbitrary text emitted by a configured browser.
+const LIBRARIES: &[(&str, &str)] = &[
+    ("libnspr4.so", "libnspr4"),
+    ("libnss3.so", "libnss3"),
+    ("libnssutil3.so", "libnss3"),
+    ("libasound.so.2", "libasound2t64"),
+    ("libatk-1.0.so.0", "libatk1.0-0t64"),
+    ("libatk-bridge-2.0.so.0", "libatk-bridge2.0-0t64"),
+    ("libatspi.so.0", "libatspi2.0-0t64"),
+    ("libglib-2.0.so.0", "libglib2.0-0t64"),
+    ("libgio-2.0.so.0", "libglib2.0-0t64"),
+    ("libgobject-2.0.so.0", "libglib2.0-0t64"),
+    ("libdbus-1.so.3", "libdbus-1-3"),
+    ("libexpat.so.1", "libexpat1"),
+    ("libgbm.so.1", "libgbm1"),
+    ("libX11.so.6", "libx11-6"),
+    ("libXcomposite.so.1", "libxcomposite1"),
+    ("libXdamage.so.1", "libxdamage1"),
+    ("libXext.so.6", "libxext6"),
+    ("libXfixes.so.3", "libxfixes3"),
+    ("libXrandr.so.2", "libxrandr2"),
+    ("libxcb.so.1", "libxcb1"),
+    ("libxkbcommon.so.0", "libxkbcommon0"),
+];
+
+fn missing_library(name: &str, package: &str) -> String {
+    format!("The browser needs {name}. On Ubuntu 24.04 or newer, run sudo apt install {package}.")
+}
+
+const EARLY_EXIT: &str = "The browser exited before it was ready. Run tuki doctor or set TUKI_BROWSER to a Chromium-based browser.";
+
+fn startup_error(output: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(output);
+    if let Some((_, rest)) = text.split_once("error while loading shared libraries: ")
+        && let Some((name, _)) = rest.split_once(": cannot open shared object file")
+        && let Some((_, package)) = LIBRARIES.iter().find(|(lib, _)| *lib == name)
+    {
+        return Some(missing_library(name, package));
+    }
+    None
+}
+
+fn check_cache(cache: &str) -> String {
+    let names: std::collections::HashSet<_> = cache
+        .lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
+    let missing: Vec<_> = LIBRARIES
+        .iter()
+        .filter(|(lib, _)| !names.contains(lib))
+        .collect();
+    if missing.is_empty() {
+        return "Required browser libraries found.".into();
+    }
+    let packages: std::collections::BTreeSet<_> =
+        missing.iter().map(|(_, package)| *package).collect();
+    format!(
+        "Missing {}. On Ubuntu 24.04 or newer, run sudo apt install {}.",
+        missing
+            .iter()
+            .map(|(lib, _)| *lib)
+            .collect::<Vec<_>>()
+            .join(", "),
+        packages.into_iter().collect::<Vec<_>>().join(" ")
+    )
+}
+
+/// Check the pinned shell's prerequisites without downloading or executing a browser.
+pub fn dependency_check() -> String {
+    if !cfg!(target_os = "linux") {
+        return "Linux library check not applicable.".into();
+    }
+    match std::process::Command::new("/sbin/ldconfig")
+        .arg("-p")
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            check_cache(&String::from_utf8_lossy(&output.stdout))
+        }
+        _ => "Could not check browser libraries with ldconfig.".into(),
+    }
+}
+
+struct Startup<'a>(&'a watch::Sender<BrowserState>);
+impl Startup<'_> {
+    fn report(&self, message: String) {
+        self.0.send_modify(|state| state.startup = Some(message));
+    }
+}
+impl Drop for Startup<'_> {
+    fn drop(&mut self) {
+        self.0
+            .send_if_modified(|state| state.startup.take().is_some());
+    }
+}
+
 /// Launches the configured or downloaded browser and connects to it.
-pub async fn launch() -> Result<(Cdp, Process), String> {
+pub async fn launch(changes: &watch::Sender<BrowserState>) -> Result<(Cdp, Process), String> {
+    let startup = Startup(changes);
     let (executable, custom) = match std::env::var_os("TUKI_BROWSER").filter(|v| !v.is_empty()) {
         Some(path) => (PathBuf::from(path), true),
-        None => (headless_shell().await?, false),
+        None => (headless_shell(&startup).await?, false),
     };
+    startup.report("Starting browser…".into());
     let profile = std::env::temp_dir().join(format!(
         "tuki-browser-{}-{}",
         std::process::id(),
@@ -111,15 +212,19 @@ pub async fn launch() -> Result<(Cdp, Process), String> {
         .arg("about:blank")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let child = command
-        .spawn()
-        .map_err(|e| format!("Could not start {}: {e}", executable.display()))?;
-    let process = Process { child, profile };
-    let url = endpoint(&process.profile).await?;
+    let child = command.spawn().map_err(|e| {
+        let _ = std::fs::remove_dir(&profile);
+        format!(
+            "Could not start the browser ({}). Check TUKI_BROWSER.",
+            e.kind()
+        )
+    })?;
+    let mut process = Process { child, profile };
+    let url = wait_for_browser(&mut process.child, &process.profile).await?;
     let config = WebSocketConfig::default()
         .max_message_size(Some(256 << 20))
         .max_frame_size(Some(256 << 20));
@@ -147,6 +252,34 @@ pub async fn launch() -> Result<(Cdp, Process), String> {
     });
     tracing::info!(browser = %executable.display(), "headless browser started");
     Ok((cdp, process))
+}
+
+async fn wait_for_browser(child: &mut Child, profile: &Path) -> Result<String, String> {
+    let mut stderr = child.stderr.take().expect("piped browser stderr");
+    // Drain the pipe even after launch so a chatty child cannot block. Bound the
+    // diagnostic prefix and the wait for inherited handles on early exit.
+    let (send, diagnostic) = tokio::sync::oneshot::channel();
+    let drain = tokio::spawn(async move {
+        let mut reader = BufReader::new((&mut stderr).take(4096));
+        let mut line = Vec::new();
+        while let Ok(1..) = reader.read_until(b'\n', &mut line).await {
+            if let Some(message) = startup_error(&line) {
+                let _ = send.send(message);
+                break;
+            }
+            line.clear();
+        }
+        drop(line);
+        let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+    });
+    tokio::select! {
+        result = endpoint(profile) => result,
+        _ = child.wait() => {
+            let message = tokio::time::timeout(Duration::from_millis(250), diagnostic).await;
+            drain.abort();
+            Err(message.ok().and_then(Result::ok).unwrap_or_else(|| EARLY_EXIT.into()))
+        }
+    }
 }
 
 /// Waits for Chromium to write the port and path of its DevTools endpoint.
@@ -181,7 +314,7 @@ fn platform() -> Option<(&'static str, &'static str)> {
 }
 
 /// Returns the pinned headless shell, downloading it on first use.
-async fn headless_shell() -> Result<PathBuf, String> {
+async fn headless_shell(startup: &Startup<'_>) -> Result<PathBuf, String> {
     let (platform, sha256) = platform()
         .ok_or("No headless browser build exists for this platform. Set TUKI_BROWSER.")?;
     let root = dirs::data_local_dir()
@@ -197,7 +330,7 @@ async fn headless_shell() -> Result<PathBuf, String> {
         "chrome-headless-shell"
     };
     let relative = PathBuf::from(format!("chrome-headless-shell-{platform}")).join(name);
-    install_shell(&root, &relative, &url, sha256)
+    install_shell(&root, &relative, &url, sha256, startup)
         .await
         .map_err(|error| {
             format!("{error} Retry or set TUKI_BROWSER to an installed Chromium-based browser.")
@@ -209,6 +342,7 @@ async fn install_shell(
     relative: &Path,
     url: &str,
     sha256: &str,
+    startup: &Startup<'_>,
 ) -> Result<PathBuf, String> {
     // Earlier versions cached unverified archives by version alone.
     let install = root.join(sha256);
@@ -216,6 +350,7 @@ async fn install_shell(
     if executable.is_file() {
         return Ok(executable);
     }
+    startup.report("Downloading browser…".into());
     tracing::info!(%url, "downloading the headless browser");
     tokio::fs::create_dir_all(root)
         .await
@@ -223,7 +358,8 @@ async fn install_shell(
     let staging = root.join(format!(".download-{}", uuid::Uuid::new_v4()));
     let archive = staging.with_extension("zip");
     let result = async {
-        download(url, &archive, sha256).await?;
+        download(url, &archive, sha256, startup).await?;
+        startup.report("Unpacking browser…".into());
         let (from, to) = (archive.clone(), staging.clone());
         tokio::task::spawn_blocking(move || extract(&from, &to))
             .await
@@ -245,7 +381,12 @@ async fn install_shell(
     Ok(executable)
 }
 
-async fn download(url: &str, path: &Path, sha256: &str) -> Result<(), String> {
+async fn download(
+    url: &str,
+    path: &Path,
+    sha256: &str,
+    startup: &Startup<'_>,
+) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("Could not download the browser: {e}");
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
@@ -265,12 +406,27 @@ async fn download(url: &str, path: &Path, sha256: &str) -> Result<(), String> {
         .map_err(|e| failed(&e))?;
     let mut hash = Sha256::new();
     let mut remaining = MAX_ARCHIVE;
+    let total = response
+        .content_length()
+        .map(|size| format!(" of {} MiB", size.div_ceil(1 << 20)))
+        .unwrap_or_default();
+    let mut next = 1 << 20;
     let mut body = response.bytes_stream();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(|e| failed(&e))?;
         remaining = remaining
             .checked_sub(chunk.len())
             .ok_or("The browser download is too large.")?;
+        let received = MAX_ARCHIVE - remaining;
+        if received >= next {
+            let amount = if total.is_empty() {
+                format!("{} MiB", received >> 20)
+            } else {
+                format!("{}{total}", received >> 20)
+            };
+            startup.report(format!("Downloading browser… {amount}"));
+            next = received + (4 << 20);
+        }
         hash.update(&chunk);
         file.write_all(&chunk).await.map_err(|e| failed(&e))?;
     }
@@ -294,6 +450,71 @@ mod tests {
     use super::*;
     use std::io::{Cursor, Write as _};
 
+    #[test]
+    fn diagnostic_never_forwards_output() {
+        let message = startup_error(
+            b"/private/profile: error while loading shared libraries: libnspr4.so: cannot open shared object file: private",
+        ).unwrap();
+        assert!(message.contains("libnspr4.so") && message.contains("sudo apt install libnspr4"));
+        assert!(!message.contains("private"));
+        assert!(
+            startup_error(
+                b"error while loading shared libraries: private.so: cannot open shared object file"
+            )
+            .is_none()
+        );
+        let cache = LIBRARIES
+            .iter()
+            .map(|(lib, _)| format!("{lib} (libc6) => ignored"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(check_cache(&cache), "Required browser libraries found.");
+        let missing = check_cache(&cache.replace("libnspr4.so", "private"));
+        assert!(missing.contains("libnspr4.so") && missing.contains("install libnspr4"));
+        assert!(!missing.contains("private"));
+    }
+
+    #[tokio::test]
+    async fn early_exit_does_not_wait_for_the_port_file() {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let empty = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let failure =
+            tokio::time::timeout(Duration::from_secs(5), wait_for_browser(&mut child, &empty))
+                .await
+                .unwrap()
+                .unwrap_err();
+        assert!(failure.contains("exited before"));
+    }
+
+    #[tokio::test]
+    async fn wrapper_warning_does_not_hide_a_missing_library() {
+        let warning = "private wrapper warning";
+        let loader = "private: error while loading shared libraries: libnspr4.so: cannot open shared object file: private";
+        #[cfg(windows)]
+        let mut wrapper = {
+            let mut cmd = Command::new("cmd");
+            cmd.args(["/d", "/c", &format!("(echo {warning}& echo {loader}) 1>&2")]);
+            cmd
+        };
+        #[cfg(not(windows))]
+        let mut wrapper = {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", &format!("echo '{warning}' >&2; echo '{loader}' >&2")]);
+            cmd
+        };
+        let mut child = wrapper.stderr(Stdio::piped()).spawn().unwrap();
+        let empty = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        assert_eq!(
+            wait_for_browser(&mut child, &empty).await.unwrap_err(),
+            missing_library("libnspr4.so", "libnspr4")
+        );
+    }
+
     fn archive(name: &str) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file(name, zip::write::SimpleFileOptions::default())
@@ -304,12 +525,16 @@ mod tests {
 
     #[tokio::test]
     async fn publishes_only_a_verified_shell_and_reuses_it_offline() {
+        let browser = super::super::Browser::new(tuki_protocol::BrowserHost::Headless);
+        let startup = Startup(&browser.0.changes);
         let relative = Path::new("shell/browser");
         let root = std::env::temp_dir().join(format!("shell-test-{}", uuid::Uuid::new_v4()));
         let legacy = root.join(VERSION).join(relative);
         std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
         std::fs::write(&legacy, b"old unverified copy").unwrap();
 
+        let bytes = vec![0u8; 1 << 20];
+        let bytes_digest = BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes));
         let valid = archive("shell/browser");
         let missing = archive("shell/other");
         let digest = BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(&valid));
@@ -318,31 +543,57 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
             let app = axum::Router::new()
+                .route("/progress", axum::routing::get(move || async { bytes }))
                 .route("/shell", axum::routing::get(move || async { valid }))
                 .route("/other", axum::routing::get(move || async { missing }));
             axum::serve(listener, app).await.unwrap();
         });
 
+        let part = root.join("part");
+        download(&format!("{url}/progress"), &part, &bytes_digest, &startup)
+            .await
+            .unwrap();
+        let state = serde_json::to_value(browser.list()).unwrap();
+        assert_eq!(state["startup"], "Downloading browser… 1 of 1 MiB");
+        std::fs::remove_file(part).unwrap();
         for (endpoint, expected, error) in [
             ("offline", &digest, "404"),
             ("shell", &wrong_digest, "SHA-256"),
             ("other", &wrong_digest, "did not contain"),
         ] {
-            let result =
-                install_shell(&root, relative, &format!("{url}/{endpoint}"), expected).await;
+            let result = install_shell(
+                &root,
+                relative,
+                &format!("{url}/{endpoint}"),
+                expected,
+                &startup,
+            )
+            .await;
             assert!(result.unwrap_err().contains(error), "expected {error}");
             assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
             assert_eq!(std::fs::read(&legacy).unwrap(), b"old unverified copy");
         }
 
         let url = format!("{url}/shell");
-        let installed = install_shell(&root, relative, &url, &digest).await.unwrap();
+        let installed = install_shell(&root, relative, &url, &digest, &startup)
+            .await
+            .unwrap();
+        assert_eq!(
+            browser.list().startup.as_deref(),
+            Some("Unpacking browser…")
+        );
+        drop(startup);
+        assert!(browser.list().startup.is_none());
+        let startup = Startup(&browser.0.changes);
         server.abort();
         assert_eq!(std::fs::read(&installed).unwrap(), b"test shell");
         assert_eq!(
-            install_shell(&root, relative, &url, &digest).await.unwrap(),
+            install_shell(&root, relative, &url, &digest, &startup)
+                .await
+                .unwrap(),
             installed
         );
+        assert!(browser.list().startup.is_none());
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
         std::fs::remove_dir_all(root).unwrap();
     }

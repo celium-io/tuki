@@ -413,7 +413,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
       <ManagedJobs />
       {graph && recent.length > 0 && (
         <section className="pa-recent" aria-label="Recently finished">
-          <h3>Recently finished</h3>
+          <h2>Recently finished</h2>
           {recent.slice(0, more ? undefined : 5).map((t) => (
             <button key={t.id} onClick={() => open(t.id)}>
               <MessageSquare />

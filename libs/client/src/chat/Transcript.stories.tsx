@@ -106,6 +106,30 @@ export const MixedDirections = meta.story({
   play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(await canvas.findByText("עדכון המסלול")).toHaveStyle({ direction: "rtl" });
     await expect(canvas.getByText("The route is ready.")).toHaveStyle({ direction: "ltr" });
+    const previous = useChats.getState().chats;
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          entries: [
+            {
+              ...entry,
+              type: "agent",
+              text: "| שם | גיל |\n|---|---|\n| דנה | שלוש |\n\n| Name | Age |\n|---|---|\n| Ann | Three |\n\n- [x] Check **weather**",
+            },
+          ],
+        },
+      },
+    });
+    const x = async (name: string) =>
+      (await canvas.findByRole("columnheader", { name })).getBoundingClientRect().left;
+    await expect(await x("שם")).toBeGreaterThan(await x("גיל"));
+    await expect(await x("Name")).toBeLessThan(await x("Age"));
+    const check = canvas.getByRole("checkbox", { name: "Check weather" });
+    await expect(check).toBeChecked();
+    await expect(check.closest("li")).toHaveStyle({ listStyleType: "none" });
+    useChats.setState({ chats: previous });
+    await canvas.findByText("The route is ready.");
     await expect(canvas.getByText("الطريق مفتوح الآن.")).toHaveStyle({ direction: "rtl" });
     await expect(canvas.getByText("src/map.ts")).toHaveStyle({ direction: "ltr" });
     await expect(canvasElement.querySelector(".crumb strong")).toHaveStyle({ direction: "rtl" });

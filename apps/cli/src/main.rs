@@ -231,6 +231,17 @@ fn display(value: &Value, machine: bool) {
         show_devices(devices);
     } else if value["runtime"].is_boolean() && value["server"].is_object() {
         show_doctor(value);
+    } else if value["added"].is_string() {
+        println!("Added project {}", label(&value["added"]));
+    } else if value["service"].is_string() && value["installed"].is_boolean() {
+        let state = if value["installed"] != true {
+            "not installed"
+        } else if value["running"] == true {
+            "running"
+        } else {
+            "stopped"
+        };
+        println!("Service {}  {state}", label(&value["service"]));
     } else if let Some(projects) = value["projects"].as_array() {
         println!("Projects ({})", projects.len());
         for project in projects {
@@ -333,6 +344,9 @@ fn show_doctor(value: &Value) {
     println!("Tuki {}", label(&value["version"]));
     println!("Profile  {}", label(&value["profile"]));
     println!("Runtime  Available");
+    if let Some(check) = value["browserLibraries"].as_str() {
+        println!("Browser  {check}");
+    }
     println!(
         "Web app  {}",
         if value["web"] == true {

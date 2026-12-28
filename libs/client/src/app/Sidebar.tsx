@@ -659,17 +659,19 @@ export const Sidebar = memo(function Sidebar({
                     setFolded(closed ? folded.filter((r) => r !== key) : [...folded, key])
                   }
                 >
-                  <ChevronDown className={closed ? "fold" : ""} />
-                  {!root ? (
-                    <Inbox />
-                  ) : icons[root] ? (
-                    <b aria-hidden="true">{icons[root]}</b>
-                  ) : closed ? (
-                    <Folder />
-                  ) : (
-                    <FolderOpen />
-                  )}
-                  <span dir="auto">{title}</span>
+                  <span className="project-label">
+                    <ChevronDown className={closed ? "fold" : ""} />
+                    {!root ? (
+                      <Inbox />
+                    ) : icons[root] ? (
+                      <b aria-hidden="true">{icons[root]}</b>
+                    ) : closed ? (
+                      <Folder />
+                    ) : (
+                      <FolderOpen />
+                    )}
+                    <span dir="auto">{title}</span>
+                  </span>
                 </button>
                 {root && host.platform.capabilities.manageHost && (
                   <Menu.Root

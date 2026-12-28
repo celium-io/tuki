@@ -7,7 +7,7 @@ description: "Leave agents running on a server or a spare computer and connect f
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Install the Tuki CLI on the computer that holds your projects. You can close your browser and come back to the same threads while that computer stays awake.
+Keep the computer with your projects awake between visits.
 
 ## Set up the host
 
@@ -21,9 +21,20 @@ Install the Tuki CLI on the computer that holds your projects. You can close you
 
 By default, the CLI shares your desktop conversations. To keep them apart, pass `--data-dir` with the same absolute folder [on every command](/reference/configuration#use-a-separate-profile). **Never put a project inside the profile or the profile inside a project.**
 
+## Prepare browser tabs on Linux
+
+Run `tuki doctor` before opening a [browser tab](/guides/browser). On Ubuntu 24.04 or newer, install the missing packages. Minimal Ubuntu may need all of these.
+
+```sh
+sudo apt update
+sudo apt install libnspr4 libnss3 libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libglib2.0-0t64 libdbus-1-3 libexpat1 libgbm1 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0
+```
+
+First use downloads about 126 MiB. Watch progress above chat. To use an installed Chromium browser, set `TUKI_BROWSER` to its executable before starting the host.
+
 ## Choose how to connect
 
-A new host accepts connections only from its own computer. Setup saves your choice. These commands change it for one run.
+Access starts local. Override setup for one run.
 
 | Command | Who can connect |
 | --- | --- |
@@ -31,9 +42,9 @@ A new host accepts connections only from its own computer. Setup saves your choi
 | `tuki serve --tailscale` | Paired devices on your Tailscale network |
 | `tuki serve --lan --origin https://tuki.example` | Paired devices through your own private HTTPS proxy |
 
-**Tailscale** is the easiest. Turn on MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) first. The computer's name appears in public certificate logs. Use Tailscale's access rules to limit who can reach the port. Don't use Funnel, which makes it public.
+For **Tailscale**, enable MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) first. The computer's name appears in public certificate logs. Use Tailscale's access rules to limit who can reach the port. Don't use Funnel, which makes it public.
 
-**A private proxy** has to support WebSockets and have a certificate your devices trust. Forward only to `http://127.0.0.1:39141` and give Tuki its own hostname. **Never expose it to the internet or forward the local workspace port.**
+Use a **private proxy** with WebSockets and a trusted certificate. Forward only to `http://127.0.0.1:39141` and give Tuki its own hostname. **Never expose it to the internet or forward the local workspace port.**
 
 ## Pair a device
 
@@ -55,8 +66,8 @@ A new host accepts connections only from its own computer. Setup saves your choi
 
 ## Run at login
 
-Stop `tuki serve`, then run `tuki service install`. Tuki starts now and each time you log in.
+Stop `tuki serve`. Run `tuki service install` to start now and at login.
 
-On macOS and Windows, stay signed in. On Linux, ask your administrator to turn on lingering for your account if Tuki should keep running after you log out.
+Stay signed in on macOS and Windows. To keep running after logout on Linux, ask your administrator to enable lingering.
 
 `tuki service uninstall` stops it and keeps your data. See [all commands](/reference/cli), including updates.
