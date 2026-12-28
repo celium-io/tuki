@@ -834,6 +834,10 @@ const required = new Map<string, string[]>([
     "workspace-client--long-code-match",
     ["toHaveTextContent", "toBeNull", "toBeGreaterThan", "toBeEnabled"],
   ],
+  [
+    "workspace-client--survey-diagram",
+    ["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"],
+  ],
   ["workspace-client--large-draft", ["toHaveValue", "toBeNull", "toBeEnabled"]],
   [
     "workspace-client--narrow-tools",

@@ -23,6 +23,10 @@ test("agent previews, offline inline scripts, saved visual, Markdown and usage",
   await button("Hide browser").click();
   await page.reload();
   await expect(frame.getByText("Build report")).toBeVisible();
+  await page
+    .locator(".fenced")
+    .filter({ has: button("Run HTML") })
+    .hover();
   await button("Run HTML").click();
   await expect(page.getByText("Offline preview")).toBeVisible();
   await button("Hide browser").click();

@@ -41,11 +41,15 @@ export const SurveyDiagram = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByText("Survey notes"));
     await expect(canvas.getByText("Shallow water")).toBeVisible();
-    await expect(canvas.queryByRole("img")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "Preview diagram" }));
     await expect(
       await canvas.findByRole("img", { name: "Mermaid diagram" }, { timeout: 6000 }),
     ).toBeVisible();
+    canvas.getByRole("button", { name: "Show source" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByText(/flowchart LR/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Show diagram" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("img", { name: "Mermaid diagram" })).toBeVisible();
   },
 });
 
@@ -215,7 +219,7 @@ export const RichText = meta.story({
     } finally {
       open.mockRestore();
     }
-    await expect(canvas.getByText("ts")).toBeVisible();
+    await expect(canvas.queryByText("ts")).toBeNull();
     await expect(canvasElement.querySelector("pre code")).toHaveTextContent(
       "const passing = true;",
     );

@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ClipboardEvent,
-  type KeyboardEvent,
-} from "react";
+import { useColorScheme } from "../preferences/colorScheme";
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import {
   ArrowUpRight,
   Circle,
@@ -42,23 +36,6 @@ export type Board = Pick<
 >;
 /** `changed` means the paste went in without its links, frames or attached data. */
 export type Refusal = "picture" | "changed" | "unsupported";
-
-const system = "(prefers-color-scheme: dark)";
-function subscribeTheme(update: () => void) {
-  const theme = new MutationObserver(update);
-  theme.observe(document.documentElement, { attributes: true });
-  const media = matchMedia(system);
-  media.addEventListener("change", update);
-  return () => {
-    theme.disconnect();
-    media.removeEventListener("change", update);
-  };
-}
-function currentTheme() {
-  const { colorScheme } = getComputedStyle(document.documentElement);
-  const dark = colorScheme === "dark" || (colorScheme !== "light" && matchMedia(system).matches);
-  return dark ? "dark" : "light";
-}
 
 const options = {
   canvasActions: {
@@ -156,7 +133,7 @@ export function Editor({
   /** Someone dropped or pasted something the board cannot hold. */
   onRefuse: (reason: Refusal) => void;
 }) {
-  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
+  const theme = useColorScheme();
   const [active, setActive] = useState<string>("selection");
   function select(type: DrawingTool) {
     board.current?.setActiveTool({ type });

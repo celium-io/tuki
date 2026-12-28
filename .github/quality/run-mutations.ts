@@ -139,6 +139,17 @@ function exerciseNodeMutation({
 }
 
 exerciseNodeMutation({
+  group: "diagrams",
+  root: "libs/client",
+  file: "src/chat/diagram.ts",
+  spec: "src/chat/diagram.test.ts",
+  name: "only visible diagrams reach a worker and cancelled rows cannot publish",
+  from: "!entries.at(-1)?.isIntersecting",
+  to: "false",
+  message: "hidden rows must not start the renderer",
+});
+
+exerciseNodeMutation({
   group: "draft",
   root: "libs/client",
   file: "src/automation/workflows/workflowDraft.ts",
@@ -579,6 +590,17 @@ exerciseNodeMutation({
   name: "the long code story must prove that search scrolled inside the block",
   from: '["toHaveTextContent", "toBeNull", "toBeGreaterThan", "toBeEnabled"]',
   to: '["toHaveTextContent", "toBeNull", "toBeEnabled"]',
+  message: "Missing expected exception",
+});
+
+exerciseNodeMutation({
+  group: "stories",
+  root: "apps/desktop",
+  file: "tests/story-states.ts",
+  spec: "tests/story-states.test.ts",
+  name: "the diagram story must show source before switching back",
+  from: '["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"]',
+  to: '["toBeVisible", "keyboard", "toHaveFocus", "keyboard", "toBeVisible"]',
   message: "Missing expected exception",
 });
 
