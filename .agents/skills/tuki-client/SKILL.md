@@ -63,6 +63,8 @@ Requiring an agent for the review starter blocked all new workflows on hosts wit
 
 For the project board, keep creation order separate from elapsed time. Starting a pending task changed its timestamp and moved its card. In [the board journey](../../../e2e/conversations/delegated-tasks.spec.ts), start the first of two tasks and check both positions. A completed task keeps its links. Use all links to exclude cycles, including paths through finished tasks, and only unresolved work for warning counts. Check the server rejection too, since an archived task can hide a path from the viewer.
 
+An agent once changed a shared shortcut and created recurring work without a visible source. In [agent changes](../../../e2e/conversations/agent-changes.spec.ts), undo one setting from the second viewer, pause the schedule and reload. Check the server’s [workspace tool tests](../../../apps/server/tests/integration/agents/agent-tools.test.ts) for intervening edits and durable attribution. Derive the creator’s title from visible threads so a deleted thread never exposes its old title.
+
 ## Protect unfinished edits
 
 A reopened suggestion once sent the display name of a model to the agent. Keep the confirmed option ID separate from its label. Check the outgoing model and branch in the [reopened review](../../../libs/client/src/chat/ReplySuggestions.stories.tsx) with no live options. Git refs can leave the project, so use only an explicit branch name or a neutral generated name. Verify both against the actual branches in the [socket tests](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).

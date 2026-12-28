@@ -33,6 +33,7 @@ import { browser } from "../browser/client";
 import { WorkspacePanel } from "../workspace";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
+import { AgentChanges } from "./AgentChanges";
 import { PreferencesPage, usePreferences } from "../preferences";
 import { useAppearance } from "../preferences/appearance";
 import { phraseSlot, pressPhrase } from "../chat/phraseKeys";
@@ -507,6 +508,7 @@ function ConnectedWorkspace({
   const canRunActions = manageHost && canCreate && !scratch && !thread.worktreeProposal;
   const errorStrip = (
     <>
+      {manageHost && <AgentChanges />}
       {warning && (
         <div className="error-strip" role="alert">
           {warning}
@@ -594,7 +596,7 @@ function ConnectedWorkspace({
                     </Suspense>
                   </>
                 ) : view.id === "apps" ? (
-                  <Suspense fallback={<p className="empty-hint">Opening Apps?</p>}>
+                  <Suspense fallback={<p className="empty-hint">Opening Apps…</p>}>
                     <PersonalApps />
                   </Suspense>
                 ) : view.id === "activity" ? (

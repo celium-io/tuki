@@ -1092,3 +1092,20 @@ test("file and Git stories require the decisive control after the review", () =>
     );
   }
 });
+
+test("agent change stories verify both the undo and pause requests", () => {
+  const id = "workspace-navigation--agent-updates";
+  const calls = [
+    "click",
+    "toHaveBeenCalledWith",
+    "click",
+    "toHaveBeenCalledWith",
+    "click",
+    "toBeEnabled",
+  ];
+  checkStoryAssertions(id, calls);
+  assert.throws(
+    () => checkStoryAssertions(id, calls.toSpliced(3, 1)),
+    /missing successful interaction: toHaveBeenCalledWith/,
+  );
+});

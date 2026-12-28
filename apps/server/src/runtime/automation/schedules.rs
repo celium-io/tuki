@@ -15,6 +15,7 @@ pub(in crate::runtime) enum Change {
     Update(String, String, ScheduleSpec),
     Enable(String, String, bool),
     Run(String, String),
+    Acknowledge(String, String),
     Delete(String, String),
 }
 
@@ -236,6 +237,7 @@ impl Hub {
         let scope = root.as_deref();
         let now = now();
         let mut run = None;
+        let acknowledgement = matches!(change, Change::Acknowledge(..));
         let mut task = match change {
             Change::Create(spec) => {
                 data.validate_schedule(&spec, scope)?;
@@ -243,6 +245,11 @@ impl Hub {
                     return Err("Remove an old schedule before adding another.".into());
                 }
                 ScheduledTask {
+                    created_by: session.map(|c| tuki_protocol::ScheduleCreator {
+                        thread_id: c.id.clone(),
+                        provider: spec.provider.clone(),
+                        pending: true,
+                    }),
                     id: uuid(),
                     revision: String::new(),
                     edit_revision: None,
@@ -282,6 +289,16 @@ impl Hub {
                 } else {
                     None
                 };
+                task
+            }
+            Change::Acknowledge(id, revision) => {
+                let mut task = data.current_task(&id, &revision, scope, false)?;
+                task.created_by
+                    .as_mut()
+                    .ok_or("This task has no agent creator.")?
+                    .pending = false;
+                task.edit_revision
+                    .get_or_insert_with(|| task.revision.clone());
                 task
             }
             Change::Delete(id, revision) => {
@@ -340,7 +357,12 @@ impl Hub {
         if run.is_some() {
             task.edit_revision
                 .get_or_insert_with(|| task.revision.clone());
-        } else {
+        } else if !acknowledgement {
+            if session.is_none()
+                && let Some(creator) = &mut task.created_by
+            {
+                creator.pending = false;
+            }
             task.edit_revision = None;
         }
         task.revision = uuid();

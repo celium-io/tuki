@@ -483,14 +483,30 @@ impl Hub {
     ) -> Result<Value> {
         let root = child.meta.workspace.clone();
         let provider = child.meta.provider.clone();
+        let revision = if let Some(model) = task.model.as_deref() {
+            authorize(&*self.data.lock().await)?;
+            Some(
+                self.delegation_model(owner, &root, &provider, model)
+                    .await?,
+            )
+        } else {
+            None
+        };
         let check = |d: &Data| -> Result<()> {
             authorize(d)?;
             d.check_capacity(owner, 1)?;
+            if revision
+                .as_ref()
+                .is_some_and(|expected| *expected != d.provider_revision(&provider))
+            {
+                return Err("The agent changed. Check its models and try again.".into());
+            }
             if d.threads[owner].meta.workspace != root || !self.available_provider(d, &provider) {
                 return Err("The parent project or enabled agent changed.".into());
             }
             d.check(&root)
         };
+        check(&*self.data.lock().await)?;
         let checkout = if let Some((branch, base)) = &git {
             let project_id = self.data.lock().await.worktree_project(&root)?.to_owned();
             let checkout =

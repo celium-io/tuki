@@ -352,6 +352,21 @@ export function Schedules({
                         {spec.model && " · " + spec.model}
                       </span>
                     </small>
+                    {task.createdBy && (
+                      <small>
+                        Created by <bdi>{providerName(task.createdBy.provider)}</bdi> in{" "}
+                        {threads[task.createdBy.threadId] ? (
+                          <button
+                            className="text-action"
+                            onClick={() => openRun(task.createdBy!.threadId)}
+                          >
+                            <bdi>{threads[task.createdBy.threadId]?.title || "Untitled"}</bdi>
+                          </button>
+                        ) : (
+                          "an unavailable thread"
+                        )}
+                      </small>
+                    )}
                     <p dir="auto">{spec.prompt}</p>
                     <small>{timingDescription(spec.timing)}</small>
                   </div>

@@ -8,7 +8,7 @@ fn effort(key: &str) -> bool {
     )
 }
 
-fn available<'a>(
+pub(in crate::runtime) fn available<'a>(
     options: &'a [ConfigOption],
     matches: impl Fn(&str) -> bool,
     value: &str,
