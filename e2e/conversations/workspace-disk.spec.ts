@@ -132,7 +132,7 @@ for (const client of ["web", "desktop"]) {
         });
       await expect.poll(visibleStage).toMatch(/^Stage note-/);
       const name = await visibleStage();
-      expect(await stage.count()).toBeGreaterThan(0);
+      await expect(stage).not.toHaveCount(0);
       await panel.getByRole("button", { name: name!, exact: true }).press("Enter");
       await expect(panel.getByRole("status").filter({ hasText: "Staged note-" })).toBeVisible();
       await expect(filter).toHaveValue("note-");
