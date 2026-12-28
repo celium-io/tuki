@@ -1,5 +1,7 @@
 import { choice, colors, drawing } from "./parrotPixels.ts";
 
+export { pixelPath, type Layer } from "./parrotPixels.ts";
+
 // Head (base, shade, highlight), face, cheek, breast (base, shade), wing,
 // flight feathers and tips. Each row keeps a species' colors together.
 const plumages = [

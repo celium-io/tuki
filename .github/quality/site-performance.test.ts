@@ -3,7 +3,15 @@ import { test } from "node:test";
 import { checkReports } from "./site-performance.ts";
 
 const url = "http://127.0.0.1:4321/";
-function report(mode = "mobile", kib = 55) {
+const screenshots = {
+  docs: { mobile: "workspace-chat", desktop: "workspace-review" },
+  website: { mobile: "board-phone", desktop: "board" },
+};
+function report(
+  mode: "mobile" | "desktop" = "mobile",
+  kib = 55,
+  site: "docs" | "website" = "website",
+) {
   return {
     finalDisplayedUrl: url,
     configSettings: { formFactor: mode },
@@ -17,7 +25,7 @@ function report(mode = "mobile", kib = 55) {
         details: {
           items: [
             {
-              url: url + "_astro/workspace-" + (mode === "mobile" ? "chat" : "review") + ".webp",
+              url: url + "_astro/" + screenshots[site][mode] + ".webp",
               statusCode: 200,
             },
           ],
@@ -68,14 +76,16 @@ test("each site and device has its own transfer ceiling", () => {
     ["website", "mobile", 55],
     ["website", "desktop", 125],
   ] as const) {
-    const run = (size: number) =>
+    const run = (size: number, shown: "docs" | "website" = site) =>
       checkReports(
         site,
         mode,
         url,
-        Array.from({ length: 3 }, () => report(mode, size)),
+        Array.from({ length: 3 }, () => report(mode, size, shown)),
       );
     run(kib);
     assert.throws(() => run(kib + 1), /total-byte-weight/);
+    const other = site === "docs" ? "website" : "docs";
+    assert.throws(() => run(kib, other), /workspace screenshot/);
   }
 });
