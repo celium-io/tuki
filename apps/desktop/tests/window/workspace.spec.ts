@@ -45,7 +45,9 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await runShellCommand(page, "echo TUKI_SHELL");
   await expect(page.locator(".xterm-rows").first()).toContainText("TUKI_SHELL");
   await button("New terminal").click();
-  await expect(button("Terminal 2")).toBeVisible();
+  const second = button(/^Terminal 2(?:, .+)?$/);
+  await expect(second).toBeVisible();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
   await button("Close terminal panel").click();
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("dialog")).toBeVisible();
