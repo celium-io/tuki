@@ -247,6 +247,8 @@ export function ReplySuggestions({
             )}
             {drafts.map((d) => {
               const done = launched(d);
+              const editing = d.selected && !done && !stale;
+              const editBranch = editing && d.isolated && host.platform.capabilities.manageHost;
               const label = plainLabel(d.original);
               const options =
                 d.root === thread.workspace &&
@@ -280,13 +282,13 @@ export function ReplySuggestions({
                       <textarea
                         dir="auto"
                         rows={3}
-                        readOnly={!d.selected || stale || !!done}
+                        readOnly={!editing}
                         value={d.prompt}
                         onChange={(e) => edit({ prompt: e.target.value })}
                       />
                     </label>
                   )}
-                  {d.selected && !done && !stale && (
+                  {editing && (
                     <>
                       <div className="reply-options">
                         <label>
@@ -375,20 +377,21 @@ export function ReplySuggestions({
                           Isolated checkout from the current Git commit
                         </label>
                       )}
-                      {host.platform.capabilities.manageHost && d.isolated && (
-                        <label>
-                          Branch name
-                          <input
-                            type="text"
-                            value={d.branch ?? ""}
-                            placeholder="Automatic follow-up name"
-                            onChange={(e) => edit({ branch: e.target.value || undefined })}
-                          />
-                        </label>
-                      )}
-                      {d.error && <div role="alert">{d.error}</div>}
                     </>
                   )}
+                  {!d.started && (editBranch || d.branch) && (
+                    <label>
+                      {editBranch ? "Branch name" : "Your unsent branch name"}
+                      <input
+                        type="text"
+                        readOnly={!editBranch}
+                        value={d.branch ?? ""}
+                        placeholder="Automatic follow-up name"
+                        onChange={(e) => edit({ branch: e.target.value || undefined })}
+                      />
+                    </label>
+                  )}
+                  {editing && d.error && <div role="alert">{d.error}</div>}
                 </fieldset>
               );
             })}

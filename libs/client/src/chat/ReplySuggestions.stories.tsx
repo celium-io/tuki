@@ -72,6 +72,9 @@ export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
+    await userEvent.click(ui().getByLabelText(/Isolated checkout/));
+    await userEvent.type(ui().getByLabelText("Branch name"), "river-paths");
+    await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
     const original = host.chats.getState().chats;
     host.chats.setState({ chats: { [thread.id]: { ...chat, entries: [] } } });
     await expect(await ui().findByRole("alert")).toHaveTextContent("The reply changed");
@@ -79,6 +82,9 @@ export const Review = meta.story({
     await userEvent.click(ui().getByLabelText("Prompt"));
     await expect(ui().getByLabelText("Prompt")).toHaveFocus();
     await expect(ui().getByLabelText("Prompt")).toHaveAttribute("readonly");
+    const branch = ui().getByLabelText("Your unsent branch name");
+    await expect(branch).toHaveValue("river-paths");
+    await expect(branch).toHaveAttribute("readonly");
     host.chats.setState({ chats: original });
     await ui().findByLabelText("Model");
     await userEvent.selectOptions(ui().getByLabelText("Model"), "fern");

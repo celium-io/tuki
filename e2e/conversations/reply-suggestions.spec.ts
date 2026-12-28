@@ -64,6 +64,8 @@ test("review individual suggestions without changing the source draft", async ({
   await button(desktop, "Choose suggestions").click();
   const competing = desktop.getByRole("group", { name: "1. Add bike routes" });
   await competing.getByRole("checkbox").check();
+  await competing.getByLabel("Isolated checkout").check();
+  await competing.getByLabel("Branch name").fill("family-trails");
   await competing.getByLabel("Prompt").fill("Plan rides for children");
   expect(launches).toHaveLength(0);
   await start.click();
@@ -73,12 +75,17 @@ test("review individual suggestions without changing the source draft", async ({
   const copy = competing.getByLabel("Your unsent prompt");
   await expect(copy).toHaveValue("Plan rides for children");
   await expect(copy).not.toBeEditable();
+  const branch = competing.getByLabel("Your unsent branch name");
+  await expect(branch).toHaveValue("family-trails");
+  await expect(branch).not.toBeEditable();
   await desktop.keyboard.press("Tab");
+  await expect(branch).toBeFocused();
   await desktop.keyboard.press("Shift+Tab");
   await expect(copy).toBeFocused();
   await desktop.keyboard.press("Escape");
   await button(desktop, "Keep editing").click();
   await expect(copy).toHaveValue("Plan rides for children");
+  await expect(branch).toHaveValue("family-trails");
   await button(desktop, "Cancel").click();
   await button(desktop, "Discard changes").click();
   await second.getByLabel("Isolated checkout").uncheck();
