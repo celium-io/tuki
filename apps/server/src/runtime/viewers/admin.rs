@@ -48,6 +48,7 @@ pub(in crate::runtime) async fn request(
     let (output, _) = mpsc::channel(1);
     let mut owner = Viewer::new(ViewerRole::Owner, output, String::new(), None);
     let result = match command {
+        Cmd::Projects => Ok(hub.project_list(None).await),
         Cmd::AddRoot { root, provider } => hub.register_project(root, provider).await,
         Cmd::SaveAgent {
             ref id,

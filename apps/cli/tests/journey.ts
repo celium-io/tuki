@@ -429,7 +429,7 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   env.TUKI_DATA_DIR = empty;
   delete env.TUKI_WORKSPACE;
   await start(["serve", "--local", "--exit-on-stdin-eof"], async () => {
-    assert.deepEqual(run("projects", "list").projects, []);
+    assert.deepEqual(run("projects", "list"), { root: null, projects: [] });
     assert.equal(human("projects", "list").trim(), "Projects (0)");
     using db = new DatabaseSync(join(empty, "tuki.sqlite3"), { readOnly: true });
     assert.deepEqual(
@@ -443,7 +443,10 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
       human("projects", "add", project).trim(),
       "Added project " + realpathSync.native(project),
     );
-    assert.deepEqual(run("projects", "list").projects, [realpathSync.native(project)]);
+    assert.deepEqual(run("projects", "list"), {
+      root: null,
+      projects: [realpathSync.native(project)],
+    });
   });
   env.TUKI_WORKSPACE = workspace;
   env.TUKI_LINKED_HOSTS = "1";

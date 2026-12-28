@@ -200,3 +200,7 @@ A new Home import once broke the whiteboard baseline because the isolated test c
 A browser that exited during launch once left the viewer waiting for a port file. In the [launch tests](../../../apps/server/src/browser/chromium.rs), check early exit separately from a timeout. Use a private marker in simulated loader output and check that only known libraries and installation steps reach the viewer. Check download status on a cold install and its absence on cache reuse.
 
 A single schedule once occupied several of Home’s eight slots. Apply the limit after grouping. Check the [recent list](../../../libs/client/src/model/home.test.ts) with more than eight threads, then open an older run through the shared client and check its thread ID.
+
+### No Project on desktop and in the CLI
+
+Filtering scratch folders in the shared project reply once removed the active folder from the desktop list. Check both callers. The [CLI journey](../../../apps/cli/tests/journey.ts) lists zero projects before adding a folder and one afterwards. The [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts) keep the scratch root in the list on first launch and after reopening a chat, even when the original project is offline. Run `moon run cli:test-startup desktop:test-startup` together.
