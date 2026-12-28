@@ -1,27 +1,27 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="apps/docs/src/assets/tuki-dark.svg"><img src="apps/docs/src/assets/tuki-light.svg" width="200" alt="Tuki"></picture>
 
-Tuki runs coding agents on your computer. Review changes beside the chat, then pick up the same thread on your phone.
+**Go ahead, overcommit.** Tuki is an open-source home for all your coding agents, so you can say yes to more work and still know what’s going on.
 
 **[Quickstart](https://docs.tuki.run/quickstart)** · **[Pair a phone](https://docs.tuki.run/guides/phone)** · **[Documentation](https://docs.tuki.run)** · **[Contributing](CONTRIBUTING.md)**
 
 <picture>
-  <source media="(max-width: 639px)" srcset="apps/website/src/assets/workspace-chat.png">
-  <img src="apps/website/src/assets/workspace-review.png" alt="The phone shows an approval request for the search fix. The watch preview shows a microphone and Reply on a finished thread.">
+  <source media="(max-width: 639px)" srcset="apps/website/src/assets/board-phone.png">
+  <img src="apps/website/src/assets/readme.png" alt="Tuki’s activity board. Check route permissions has been running for 30 minutes and is blocking two tasks in another thread.">
 </picture>
 
 > [!NOTE]
-> **Preview** · Tuki runs on Windows, macOS and Linux. There’s no stable release yet. Phone access is off by default. Use a phone browser or build the native iOS or Android app locally.
->
-> **In development** · Local builds for [Apple Watch and Wear OS](https://docs.tuki.run/guides/phone#apple-watch-and-wear-os) let you read, reply and approve commands while your phone stays locked in your pocket.
+> Tuki is a preview for Windows, macOS and Linux. It works with Claude Code, Codex and other [ACP](https://agentclientprotocol.com) agents. There’s no stable release yet.
 
 ## Why Tuki
 
-- **Step away mid-task.** Your agent keeps working while Tuki runs on your computer. [Open the thread on your phone](https://docs.tuki.run/guides/phone#continue-a-chat) to check a diff, approve a command or finish a draft you started at your desk.
-- **Go from diff to pull request.** [Inspect edits](https://docs.tuki.run/guides/files-and-git), run tests in the terminal and try the result in a browser tab. Commit and follow [GitHub checks](https://docs.tuki.run/guides/github) in the same window.
-- **Choose your agent.** Connect Claude Code, Codex or another [ACP](https://agentclientprotocol.com) agent with its own login or API key. [Switch agents](https://docs.tuki.run/guides/handoffs) in the same thread or edit a handoff before sending it.
-- **Work in parallel.** Ask a question in a [side chat](https://docs.tuki.run/guides/side-chats) or [delegate a task](https://docs.tuki.run/agents/delegation) to another agent in a separate Git worktree.
-- **Automate recurring work.** [Schedule a prompt](https://docs.tuki.run/guides/scheduled-tasks) or [run two reviews in parallel](https://docs.tuki.run/guides/workflows#run-two-reviews-in-parallel) and pause for approval. Both features are experimental in [Settings → Lab](https://docs.tuki.run/guides/settings#try-experimental-features-in-lab).
-- **No Tuki account.** Tuki stores chats, drafts and settings on your computer. Sign-in credentials stay with each agent. Agents send what they read to their own providers.
+- The [activity board](https://docs.tuki.run/agents/delegation#track-task-dependencies) shows which task is blocking the others and how long it’s been running.
+- Heavy builds and tests you run through Tuki [wait in a queue](https://docs.tuki.run/guides/project-actions#manage-builds-and-tests) when the CPU is above 85%, across all your projects.
+- You can [comment on a step](https://docs.tuki.run/guides/messages#comment-on-plan-steps) of an agent’s plan before it writes any code, or on [a line of the diff](https://docs.tuki.run/guides/files-and-git#comment-on-changed-lines) afterwards.
+- You and the agents can draw on the same [whiteboard](https://docs.tuki.run/guides/attachments#share-a-board).
+- Agents can work in separate [Git worktrees](https://docs.tuki.run/guides/worktrees) and [hand tasks to each other](https://docs.tuki.run/agents/delegation). You can [switch agents](https://docs.tuki.run/guides/handoffs) in the middle of a thread.
+- You can open the same threads on your [phone](https://docs.tuki.run/guides/phone). Phone access is off by default.
+- There’s no Tuki account. Chats and settings are saved on your computer. You sign in to each agent yourself, and agents still send what they read to their own providers.
+- [Linked computers](https://docs.tuki.run/desktop-and-web#list-projects-from-another-computer) and the [Apple Watch and Wear OS](https://docs.tuki.run/guides/phone#apple-watch-and-wear-os) apps are still in development.
 
 ## Install
 

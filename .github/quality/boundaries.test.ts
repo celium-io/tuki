@@ -40,6 +40,9 @@ function checkDependency(owner: string, name: string) {
         owner + " imports a UI module",
       );
   }
+  // The website borrows the parrots. They must not bring the app with them.
+  if (owner.startsWith("libs/client/src/parrot/parrot") && owner.endsWith(".ts"))
+    assert.match(target, /^libs\/client\/src\/parrot\//, owner + " imports the app");
   if (project(target) === project(owner)) return;
   assert.notEqual(project(target), "libs/testing", owner + " depends on a test helper");
   assert.ok(!target.startsWith("e2e/"), owner + " imports a Playwright fixture");
@@ -57,6 +60,10 @@ function checkDependency(owner: string, name: string) {
   if (project(target) === "libs/client") {
     assert.ok(!owner.startsWith("apps/server/"), "Server imports the UI");
     if (owner.endsWith("/package.json") && name === "@tuki/client") return;
+    if (owner.startsWith("apps/website/")) {
+      assert.equal(name, "@tuki/client/parrot", owner + " imports the app");
+      return;
+    }
     // Runs while bundling an app. It must never reach the app itself.
     if (name === "@tuki/client/build" && /\/(?:electron\.)?vite\.config\.ts$/.test(owner)) return;
     assert.match(
@@ -474,6 +481,11 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["apps/web/main.tsx", 'import "../../e2e/fixtures/desktop.ts"'],
     ["apps/web/main.tsx", 'import "@tuki/e2e/fixtures/desktop"'],
     ["apps/docs/src/components/Example.astro", 'import "../../../website/src/layouts/Base.astro"'],
+    ["apps/website/src/parrot/bird.ts", 'import { platform } from "@tuki/client/workspace"'],
+    ["apps/website/src/pages/index.astro", 'import "../../../../libs/client/src/main"'],
+    ["apps/mobile/main.ts", 'import { parrot } from "@tuki/client/parrot"'],
+    ["libs/client/src/parrot/parrot.ts", 'import { useChats } from "../chat/store"'],
+    ["libs/client/src/parrot/parrotPixels.ts", 'import { useMemo } from "react"'],
     ["libs/testing/example.ts", 'import "../../apps/web/host.ts"'],
     ["libs/packaging/index.ts", 'import "../../apps/desktop/packaging/build.ts"'],
     ["libs/client/src/example.ts", 'export * from "../../protocol/bindings/constants"'],
@@ -525,6 +537,7 @@ test("the boundary check rejects platform code, private imports and client-aware
     /another application/,
   );
   checkSource("apps/web/main.tsx", 'import { platform } from "@tuki/client/workspace"');
+  checkSource("apps/website/src/parrot/bird.ts", 'import { parrot } from "@tuki/client/parrot"');
   checkSource("apps/web/vite.config.ts", 'import { whiteboardAssets } from "@tuki/client/build"');
   checkSource("libs/client/src/chat/Composer.tsx", "host.platform.remote.request(command)");
   checkDependency("apps/mobile/package.json", "@tuki/client");

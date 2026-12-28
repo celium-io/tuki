@@ -66,7 +66,9 @@ Use this order. Drop a section that would be empty. Aim for 30 to 80 lines.
 
 The root `README.md` is the project's front page for people deciding whether to try Tuki. Keep it under 120 lines in this order: a one-line pitch, links, the screenshot, a status note, **Why Tuki**, **Install**, **Build from source**, **Documentation**, the package table, **Contributing**, **Security** and **License**.
 
-- Lead each **Why Tuki** bullet with a bold keyword and back it with something the code does. Never invent numbers or comparisons.
+- Open with the landing page’s headline and subtitle. Change both files together.
+- In **Why Tuki**, name what the reader can do in a plain sentence and link the feature. Lead with what other agent apps rarely have, such as the activity board and the build queue. Never invent numbers or comparisons, and label anything still in development.
+- Cut lines that could describe any product. Avoid slogans as headings, “not this, but that” contrasts, lists of three added for rhythm and a clever last sentence.
 - Link features to the published guides on `docs.tuki.run` instead of describing them. If a guide lacks the detail, add it there.
 - Name agents in plain text and keep the line that Tuki isn't affiliated with their makers.
 - Put contributor material in `DEVELOPMENT.md`: development setup, architecture and storage, Storybook, site performance, verification, privacy review, checks and coverage. Package-specific operations, such as installers or deployment, belong in that package's README.

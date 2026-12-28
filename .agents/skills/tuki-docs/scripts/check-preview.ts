@@ -2,6 +2,7 @@
 // --built [docs|website] after building. The site performance tasks append --lighthouse.
 import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -89,11 +90,14 @@ async function checkFit(dialog: Locator) {
 
 async function checkWorkspace(img: Locator, width: number) {
   const src = await img.evaluate(imageSource);
-  const alt = await img.getAttribute("alt");
-  assert.ok(
-    alt && /phone/i.test(alt) && /watch/i.test(alt) && /reply/i.test(alt),
-    "Describe the phone approval and the watch’s Reply action",
-  );
+  const alt = (await img.getAttribute("alt")) ?? "";
+  if (site === "website")
+    assert.match(alt, /blocking two tasks/i, "Describe the task that blocks the others");
+  else
+    assert.ok(
+      /phone/i.test(alt) && /watch/i.test(alt) && /reply/i.test(alt),
+      "Describe the phone approval and the watch’s Reply action",
+    );
   const visible = await img.evaluate((el: HTMLImageElement) => {
     const box = el.getBoundingClientRect();
     const expectedHeight = (box.width * el.naturalHeight) / el.naturalWidth;
@@ -105,7 +109,9 @@ async function checkWorkspace(img: Locator, width: number) {
     );
   });
   assert.ok(visible, "The workspace screenshot must be visible at its natural aspect ratio");
-  const expected = width < 640 ? "workspace-chat." : "workspace-review.";
+  const [narrow, wide] =
+    site === "website" ? ["board-phone.", "board."] : ["workspace-chat.", "workspace-review."];
+  const expected = "/" + (width < 640 ? narrow : wide);
   assert.ok(decodeURIComponent(src).includes(expected), src);
   assert.equal(await img.getAttribute("fetchpriority"), "high");
   if (built) assert.ok(src.endsWith(".webp"), src);
@@ -635,23 +641,43 @@ async function checkWebsite(browser: Browser, origin: string) {
     await page.setViewportSize({ width, height: 900 });
     assert.equal((await page.goto(origin))?.status(), 200);
     assert.equal(
-      await page.getByRole("link", { name: "Docs" }).getAttribute("href"),
+      await page.getByRole("link", { name: "Docs", exact: true }).getAttribute("href"),
       "https://docs.tuki.run",
     );
-    const preview = page.getByRole("link", { name: /^Run from source/ });
-    assert.ok(await preview.isVisible(), "Show the source preview link");
-    assert.equal(await preview.getAttribute("href"), "https://docs.tuki.run/quickstart");
-    // Another system font can be wider. The button once wrapped below the logo on Linux.
+    const preview = page.getByRole("link", { name: "Get the preview" }).first();
+    assert.ok(await preview.isVisible(), "Show the preview link");
+    assert.equal(await preview.getAttribute("href"), "https://docs.tuki.run/nightly");
+    // The fallback font can be wider. The last link once wrapped below the logo on Linux.
     for (const spacing of ["normal", "0.05em"]) {
       const header = page.locator("header");
       await header.evaluate((node, value) => (node.style.letterSpacing = value), spacing);
-      const start = await preview.boundingBox();
+      const last = await header.getByRole("link", { name: "GitHub" }).boundingBox();
       const logo = await page.getByRole("link", { name: "Tuki home" }).boundingBox();
-      assert.ok(start && logo && start.y < logo.y + logo.height, "Keep the header on one line");
-      assert.ok(logo.width >= 48 && start.x + start.width <= width, "Fit the header on screen");
+      assert.ok(last && logo && last.y < logo.y + logo.height, "Keep the header on one line");
+      assert.ok(logo.width >= 48 && last.x + last.width <= width, "Fit the header on screen");
     }
+    assert.ok(
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].some(({ status }) => status === "loaded");
+      }),
+      "Load the site font under the page’s own policy",
+    );
+    // Astro once dropped the line break before a link and joined it to the previous word.
+    const joined = await page
+      .locator("main p a, footer p a")
+      .evaluateAll((links) =>
+        links
+          .filter(
+            ({ previousSibling, nextSibling }) =>
+              /[\w,.]$/.test(previousSibling?.textContent ?? "") ||
+              /^\w/.test(nextSibling?.textContent ?? ""),
+          )
+          .map((link) => link.textContent),
+      );
+    assert.deepEqual(joined, [], "Keep a space around each link");
     const social = await page.locator('meta[property="og:image"]').getAttribute("content");
-    assert.match(social ?? "", /^https:\/\/tuki\.run\/_astro\/workspace-review\..+\.png$/);
+    assert.match(social ?? "", /^https:\/\/tuki\.run\/_astro\/social\..+\.png$/);
     const img = page.locator("main picture img");
     await checkWorkspace(img, width);
     await checkDeviceLinks(page.locator("main"), "https://docs.tuki.run");
@@ -660,6 +686,97 @@ async function checkWebsite(browser: Browser, origin: string) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.close();
+  await checkShots(browser, origin);
+  await checkParrots(browser, origin);
+}
+
+// Loading every screenshot up front once tripled the phone download.
+async function checkShots(browser: Browser, origin: string) {
+  for (const javaScriptEnabled of [true, false]) {
+    const page = await browser.newPage({
+      javaScriptEnabled,
+      viewport: { width: 390, height: 844 },
+    });
+    await page.goto(origin, { waitUntil: "networkidle" });
+    const shots = await page.locator(".shot img").all();
+    assert.equal(shots.length, 4);
+    const loaded = (img: Locator) => img.evaluate((el: HTMLImageElement) => el.naturalWidth > 0);
+    if (javaScriptEnabled)
+      for (const shot of shots) assert.equal(await loaded(shot), false, "Wait for the reader");
+    const height = () => page.evaluate(() => document.body.scrollHeight);
+    const before = await height();
+    for (const shot of shots) {
+      await shot.locator("..").scrollIntoViewIfNeeded();
+      // Decoding an image that never starts loading would wait forever.
+      for (let i = 0; i < 50 && !(await loaded(shot)); i++) await page.waitForTimeout(100);
+      assert.ok(await loaded(shot), "Load each screenshot on the way down");
+    }
+    assert.equal(await height(), before, "Reserve the space for each screenshot");
+    await page.close();
+  }
+}
+
+async function checkParrots(browser: Browser, origin: string) {
+  const flying = (el: Locator) => el.evaluate((node) => node.classList.contains("flying"));
+  const open = async (reducedMotion: "reduce" | "no-preference") => {
+    const page = await browser.newPage({
+      reducedMotion,
+      viewport: { width: 1440, height: 900 },
+    });
+    await page.clock.install();
+    await page.goto(origin);
+    const hero = page.locator(".stage [data-bird]");
+    await hero.getByRole("button", { name: "New parrot" }).waitFor();
+    // A short name keeps a failure readable.
+    const bird = async () =>
+      createHash("sha256")
+        .update(await hero.locator("> svg").innerHTML())
+        .digest("hex")
+        .slice(0, 8);
+    return { page, hero, bird };
+  };
+  // Without scripts the page still shows both birds and offers no dead button.
+  const plain = await browser.newPage({ javaScriptEnabled: false });
+  await plain.goto(origin);
+  assert.equal(await plain.locator("[data-bird] > svg path").first().isVisible(), true);
+  assert.equal(await plain.locator("[data-bird]").count(), 2);
+  assert.equal(await plain.locator("[data-bird] button:visible").count(), 0);
+  await plain.close();
+
+  {
+    const { page, hero, bird } = await open("no-preference");
+    const first = await bird();
+    // The page can miss its first turn while it learns that the parrot is on screen.
+    for (let i = 0; i < 80 && !(await flying(hero)); i++) await page.clock.runFor(200);
+    assert.ok(await flying(hero), "Animate the change");
+    assert.equal(await bird(), first, "Keep the old bird until the new one lands");
+    await page.clock.runFor(1500);
+    const second = await bird();
+    assert.notEqual(second, first, "Change the parrot without a click");
+    assert.equal(await flying(hero), false);
+    // Clicking twice mid-flight must not start a second swarm.
+    await hero.getByRole("button").dblclick();
+    await page.clock.runFor(1300);
+    const third = await bird();
+    assert.notEqual(third, second, "Change the parrot from its button");
+    await page.clock.runFor(20000);
+    assert.equal(await bird(), third, "Leave the parrot alone under the pointer");
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(8000);
+    assert.notEqual(await bird(), third, "Resume once the pointer leaves");
+    await page.close();
+  }
+  {
+    const { page, hero, bird } = await open("reduce");
+    const first = await bird();
+    await page.clock.runFor(20000);
+    assert.equal(await bird(), first, "Leave the parrot still with reduced motion");
+    await hero.getByRole("button").click();
+    assert.notEqual(await bird(), first, "Swap the parrot at once with reduced motion");
+    assert.equal(await flying(hero), false);
+    assert.equal(await hero.locator(".head").evaluate((el) => el.getAnimations().length), 0);
+    await page.close();
+  }
 }
 
 async function main() {
