@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import * as Menu from "@radix-ui/react-context-menu";
+import { useChatActions } from "../chat/store";
+import { focusPrompt } from "../app/focusPrompt";
+import { useEffectEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -36,12 +39,56 @@ function TerminalSession({
   login,
   onClose,
   tabs,
+  onTitle,
   visible,
-}: TerminalPanelProps & { tabs: ReactNode; visible: boolean }) {
+}: TerminalPanelProps & { tabs: ReactNode; visible: boolean; onTitle?: (title: string) => void }) {
   const host = useHost();
+  const { setDraft } = useChatActions();
+  const titleChanged = useEffectEvent((title: string) =>
+    onTitle?.(
+      title
+        .replace(/[\p{Cc}\p{Cf}]/gu, "")
+        .trim()
+        .slice(0, 80),
+    ),
+  );
+  const contextSelection = useRef<string | undefined>(undefined);
+  function actions() {
+    const terminal = term.current;
+    const selected = contextSelection.current ?? terminal?.getSelection() ?? "";
+    contextSelection.current = undefined;
+    const { selected: id, threads } = host.chats.getState();
+    const thread = threads[id];
+    return (
+      <>
+        <Menu.Item
+          disabled={!selected}
+          onSelect={() => void navigator.clipboard.writeText(selected).catch(host.report)}
+        >
+          Copy
+        </Menu.Item>
+        <Menu.Item
+          disabled={!selected || !thread || thread.archived || thread.workspace !== root}
+          onSelect={() => {
+            const state = host.chats.getState();
+            const thread = state.threads[id];
+            if (!thread || state.selected !== id || thread.workspace !== root || thread.archived)
+              return host.report("The conversation changed. Select the output again.");
+            setDraft(id, thread.draft + (thread.draft ? "\n" : "") + selected);
+            focusPrompt();
+          }}
+        >
+          Add selection to message
+        </Menu.Item>
+        <Menu.Item onSelect={() => terminal?.selectAll()}>Select all</Menu.Item>
+        <Menu.Item onSelect={() => setFinding(true)}>Find in terminal</Menu.Item>
+      </>
+    );
+  }
   const element = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal>(null);
   const search = useRef<SearchAddon>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [generation, setGeneration] = useState(0);
   const [queued, setQueued] = useState(false);
   const [exited, setExited] = useState(false);
@@ -49,6 +96,21 @@ function TerminalSession({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState(true);
   const [link, setLink] = useState<string>();
+
+  const resize = useEffectEvent((terminal: Terminal, fit: FitAddon) => {
+    // xterm clears its selection when the row count changes, including when
+    // Find first opens. Restore only a match in the active search field.
+    const range =
+      query && document.activeElement === searchInput.current && terminal.getSelectionPosition();
+    const cols = terminal.cols;
+    const text = range && terminal.getSelection();
+    fit.fit();
+    if (!range || terminal.hasSelection() || cols !== terminal.cols) return;
+    const { start, end } = range;
+    if (end.y >= terminal.buffer.active.length) return;
+    terminal.select(start.x, start.y, (end.y - start.y) * cols + end.x - start.x);
+    if (terminal.getSelection() !== text) terminal.clearSelection();
+  });
 
   useEffect(() => {
     const container = element.current!;
@@ -75,6 +137,7 @@ function TerminalSession({
       linkHandler: links,
     });
     if (openLinks) terminal.loadAddon(new WebLinksAddon(links.activate, links));
+    if (!login && !action) terminal.onTitleChange(titleChanged);
     term.current = terminal;
     search.current = new SearchAddon();
     terminal.loadAddon(search.current);
@@ -155,7 +218,7 @@ function TerminalSession({
         terminal.onData((data) => api.terminal({ type: "write", id, data }));
         opened = true;
       } else {
-        fit.fit();
+        resize(terminal, fit);
       }
       if (hidden) terminal.focus();
       hidden = false;
@@ -247,6 +310,7 @@ function TerminalSession({
         <div className="ws-toolbar ws-term-find">
           <input
             dir="auto"
+            ref={searchInput}
             type="search"
             autoFocus
             value={query}
@@ -278,8 +342,15 @@ function TerminalSession({
         </div>
       )}
       <div className="ws-term-body">
-        <LinkMenu url={link}>
-          <div className="ws-term-host" ref={element} />
+        <LinkMenu url={link} actions={login ? undefined : actions}>
+          <div
+            className="ws-term-host"
+            ref={element}
+            onPointerDownCapture={(event) => {
+              contextSelection.current =
+                !login && event.button === 2 ? term.current?.getSelection() : undefined;
+            }}
+          />
         </LinkMenu>
       </div>
     </section>
@@ -288,7 +359,7 @@ function TerminalSession({
 
 export default function TerminalPanel({ root, onClose, login, action }: TerminalPanelProps) {
   const host = useHost();
-  type Tab = { id: number; action?: ActionTab };
+  type Tab = { id: number; title?: string; action?: ActionTab };
   const [sessions, setSessions] = useState<Tab[]>([{ id: 1, action }]);
   const [active, setActive] = useState(1);
   const previous = useRef(action);
@@ -333,15 +404,16 @@ export default function TerminalPanel({ root, onClose, login, action }: Terminal
   const tabs = (
     <>
       <div className="ws-shells">
-        {sessions.map(({ id, action }) => (
+        {sessions.map(({ id, action, title }) => (
           <div key={id} className="ws-shell" data-active={id === active}>
             <button
-              aria-label={"Terminal " + (action?.label ?? id)}
+              aria-label={"Terminal " + (action?.label ?? id) + (title ? ", " + title : "")}
+              title={title || undefined}
               aria-pressed={active === id}
               onClick={() => setActive(id)}
             >
               <SquareTerminal size={14} />
-              {action?.label ?? id}
+              <span className="ws-shell-label">{action?.label ?? (title || id)}</span>
             </button>
             <button
               aria-label={"Kill terminal " + id}
@@ -362,6 +434,13 @@ export default function TerminalPanel({ root, onClose, login, action }: Terminal
   return sessions.map(({ id, action }) => (
     <TerminalSession
       key={id}
+      onTitle={(title) =>
+        setSessions((current) =>
+          current.map((item) =>
+            item.id === id && item.title !== title ? { ...item, title } : item,
+          ),
+        )
+      }
       action={action}
       root={root}
       onClose={onClose}

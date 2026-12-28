@@ -1,0 +1,225 @@
+import { expect } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+import { proxyTo } from "../fixtures/phone-browser.ts";
+
+for (const mode of ["desktop", "headless"]) {
+  for (const scenario of [
+    "Basic",
+    "certificate",
+    "popup",
+    "popup sign-in",
+    "delayed sign-in",
+    "PDF",
+  ]) {
+    test(mode + " handles " + scenario + " in personal tabs", async ({ workspace, page: web }) => {
+      const hits: string[] = [];
+      const sample = crypto.randomUUID();
+      let pdf: Buffer | undefined;
+      let release: (() => void) | undefined;
+      const popup = scenario.startsWith("popup");
+      if (scenario === "PDF") {
+        await web.setContent(
+          '<style>body{background:#00cc44}</style><h1>Garden</h1><div style="break-before:page">Second page</div>',
+        );
+        pdf = await web.pdf({ printBackground: true });
+      }
+      const site = createServer((req, res) => {
+        const path = req.url!;
+        hits.push(path);
+        if (path === "/large") {
+          res.writeHead(200, { "Content-Type": "application/pdf" });
+          res.end(Buffer.alloc(13 * 1024 * 1024));
+          return;
+        }
+        if (path === "/PDF") {
+          res.writeHead(200, { "Content-Type": "application/pdf" });
+          res.end(pdf);
+          return;
+        }
+        if (
+          path === "/Basic" &&
+          req.headers.authorization !==
+            "Basic " + Buffer.from("Example:" + sample).toString("base64")
+        ) {
+          const refuse = () => {
+            res.writeHead(401, {
+              "WWW-Authenticate": 'Basic realm="Garden"',
+              "Content-Type": "text/html",
+            });
+            res.end("<title>Denied</title>");
+          };
+          if (scenario === "delayed sign-in" || scenario === "popup sign-in") release = refuse;
+          else refuse();
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/html",
+          "Cache-Control": "no-store",
+          Connection: "close",
+        });
+        res.end(
+          path === "/delayed"
+            ? `<title>Parent</title><a style="position:fixed;inset:0" href="/Basic">Sign in</a>`
+            : path === "/popup"
+              ? `<title>Parent</title><button style="position:fixed;inset:0" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
+              : path === "/child"
+                ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin)</script>`
+                : "<title>Welcome</title>",
+        );
+      });
+      site.listen(0, "127.0.0.1");
+      await once(site, "listening");
+      const port = (site.address() as AddressInfo).port;
+      const proxy = scenario === "certificate" ? await proxyTo(port) : undefined;
+      const origin = proxy?.origin ?? "http://127.0.0.1:" + port;
+      try {
+        const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
+        const page = mode === "desktop" ? desktop : web;
+        const other = mode === "desktop" ? web : desktop;
+        await page.keyboard.press("Control+t");
+        const address = page.getByLabel("Browser address");
+        await expect(address).toBeVisible();
+        await other.keyboard.press("Control+Shift+b");
+        await expect(other.getByLabel("Browser address")).toBeVisible();
+        const visit = async () => {
+          await address.fill(origin + "/" + scenario);
+          await address.press("Enter");
+        };
+        const signIn = async () => {
+          const password = page.getByLabel("Website password");
+          await page.getByLabel("Website username").fill("Example");
+          await password.evaluate((field: HTMLInputElement, value) => {
+            field.value = value;
+          }, sample);
+          await password.press("Enter");
+        };
+        if (popup || scenario === "delayed sign-in") {
+          const secondAddress = other.getByLabel("Browser address");
+          await secondAddress.fill(origin + (popup ? "/popup" : "/delayed"));
+          await secondAddress.press("Enter");
+        } else await visit();
+        if (scenario === "Basic") {
+          const password = page.getByLabel("Website password");
+          await expect(password).toBeVisible();
+          await expect(other.getByLabel("Website password")).toHaveCount(0);
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          await expect(page.locator(".bp-select")).toHaveText("Denied");
+          await visit();
+          await signIn();
+          await expect(page.locator(".bp-select")).toHaveText("Welcome");
+          await expect(other.locator(".bp-select")).toHaveText("Welcome");
+        } else if (scenario === "certificate") {
+          const proceed = page.getByRole("button", { name: "Allow connection" });
+          await expect(proceed).toBeVisible();
+          await expect(other.getByRole("button", { name: "Allow connection" })).toHaveCount(0);
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          await expect(page.getByText("Page unavailable")).toBeVisible();
+          await visit();
+          await proceed.click();
+          await expect(page.locator(".bp-select")).toHaveText("Welcome");
+          await visit();
+          await expect(proceed).toBeVisible();
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+        } else if (popup || scenario === "delayed sign-in") {
+          await expect(page.locator(".bp-select")).toHaveText("Parent");
+          if (mode === "desktop")
+            await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
+              const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
+                v.getVisible(),
+              );
+              if (!(child instanceof WebContentsView)) throw Error("Missing guest");
+              for (const type of ["mouseDown", "mouseUp"] as const)
+                child.webContents.sendInputEvent({
+                  type,
+                  x: 100,
+                  y: 100,
+                  button: "left",
+                  clickCount: 1,
+                });
+            });
+          else {
+            await expect(page.locator(".bp-stream-wait")).toHaveCount(0);
+            await page.locator(".bp-stream canvas").click();
+          }
+          if (scenario !== "popup") {
+            await expect.poll(() => hits).toContain("/Basic");
+            if (popup) {
+              await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+              await other.locator(".bp-select").nth(1).click();
+              await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
+            }
+            await other.locator(".bp-stream canvas").press("ArrowDown");
+            if (!popup) {
+              await page.getByRole("button", { name: /^New browser tab/ }).click();
+              await expect(address).toHaveValue("");
+            }
+            release!();
+            if (!popup) {
+              await expect(page.getByLabel("Website message")).toBeVisible();
+              await expect(page.getByLabel("Website password")).toHaveCount(0);
+              await expect(other.getByLabel("Website message")).toHaveCount(0);
+              await page.locator(".bp-select").first().click();
+            }
+            await expect(page.getByLabel("Website password")).toBeVisible();
+            await expect(other.getByLabel("Website password")).toHaveCount(0);
+            if (popup) {
+              await signIn();
+              await expect(
+                page.getByRole("button", { name: "Welcome", exact: true }),
+              ).toBeVisible();
+              await expect(
+                other.getByRole("button", { name: "Welcome", exact: true }),
+              ).toBeVisible();
+              expect(hits.filter((h) => h === "/Basic")).toHaveLength(2);
+              return;
+            }
+            await page.getByRole("button", { name: "Cancel", exact: true }).click();
+            await expect(page.getByRole("button", { name: "Denied", exact: true })).toBeVisible();
+            expect(hits.filter((h) => h === "/Basic")).toHaveLength(1);
+            return;
+          }
+          await expect.poll(() => hits).toContain("/reply");
+          expect(hits).not.toContain("/unsolicited");
+          expect(hits).toContain("/handle");
+          await expect(page.locator(".bp-select")).toHaveCount(2);
+          expect(hits.filter((h) => h === "/child")).toHaveLength(1);
+          await expect(address).toHaveValue(origin + "/child");
+          await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+        } else {
+          const canvas = page.getByLabel("PDF page 1");
+          await expect(canvas).toBeVisible();
+          await expect(page.getByRole("button", { name: "Page zoom" })).toHaveCount(0);
+          await expect(
+            page.getByRole("button", { name: "Attach screenshot to draft" }),
+          ).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Save before" })).toHaveCount(0);
+          await expect
+            .poll(() =>
+              canvas.evaluate(
+                (c: HTMLCanvasElement) => c.getContext("2d")!.getImageData(160, 160, 1, 1).data[1],
+              ),
+            )
+            .toBe(204);
+          await page.getByRole("button", { name: "Next page", exact: true }).click();
+          await expect(page.getByLabel("PDF page 2")).toBeVisible();
+          await expect(other.getByLabel("PDF page 1")).toBeVisible();
+          expect(hits.filter((h) => h === "/PDF")).toHaveLength(1);
+          await address.fill(origin + "/large");
+          await address.press("Enter");
+          await expect(page.getByText(/up to 12 MiB/)).toBeVisible();
+          await expect(page.getByLabel("PDF page 2")).toHaveCount(0);
+          await page.getByRole("button", { name: "Try again" }).click();
+          await expect.poll(() => hits.filter((h) => h === "/large").length).toBe(2);
+        }
+      } finally {
+        await proxy?.close();
+        site.closeAllConnections();
+        site.close();
+      }
+    });
+  }
+}

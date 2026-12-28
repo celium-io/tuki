@@ -1,5 +1,16 @@
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useSyncExternalStore,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { BrowserShot, PromptImage } from "@tuki/protocol";
 import {
   ArrowLeft,
@@ -36,6 +47,7 @@ import {
   type BrowserTab,
 } from "../platform/browser";
 import { keyLabel } from "../platform/keys";
+import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
 import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
@@ -44,6 +56,7 @@ import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
 
+const PdfPage = lazy(() => import("./PdfPage"));
 interface ToolProps {
   label: string;
   icon: LucideIcon;
@@ -68,13 +81,20 @@ function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
   );
 }
 
+function TabMessage({ tab }: { tab: BrowserTab }) {
+  const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(tab.id));
+  return tab.dialog || challenge ? <MessageSquare size={14} aria-label="Website message" /> : null;
+}
+
 function NativePage({
   id,
   zoom,
+  layouts,
   onError,
 }: {
   id: string;
   zoom: number;
+  layouts: Set<Promise<void>>;
   onError: (error: unknown) => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
@@ -82,9 +102,13 @@ function NativePage({
     const element = slot.current!;
     function measure() {
       const { x, y, width, height } = element.getBoundingClientRect();
-      void localHost.platform.browser
+      const layout = localHost.platform.browser
         .layout?.(id, width && height ? { x, y, width, height, zoom } : null)
         .catch(onError);
+      if (layout) {
+        layouts.add(layout);
+        void layout.then(() => layouts.delete(layout));
+      }
     }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -95,7 +119,7 @@ function NativePage({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [id, zoom, onError]);
+  }, [id, zoom, layouts, onError]);
   useLayoutEffect(
     () => () => {
       void localHost.platform.browser.layout?.(id, null).catch(onError);
@@ -396,20 +420,6 @@ function StreamPage({
 const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 type Zoom = number | "fit";
 
-function Page({
-  native,
-  ...props
-}: {
-  id: string;
-  phone: boolean;
-  zoom: number;
-  native: boolean;
-  locked: boolean;
-  onError: (error: unknown) => void;
-}) {
-  return native ? <NativePage {...props} /> : <StreamPage key={props.id} {...props} />;
-}
-
 function Address({
   tab,
   navigate,
@@ -439,7 +449,9 @@ function Address({
         aria-label="Browser address"
         placeholder="Enter a URL or localhost port"
         spellCheck={false}
-        autoFocus={!tab?.url}
+        ref={(input) => {
+          if (input && tab && browser.focusNewAddress(tab.id)) input.focus();
+        }}
         autoComplete="off"
         value={draft ?? tab?.url ?? ""}
         onFocus={(event) => event.currentTarget.select()}
@@ -676,9 +688,11 @@ export function BrowserPanel({
   const panel = useRef<HTMLElement>(null);
   const { tabs, activeId } = state ?? { tabs: [] as BrowserTab[], activeId: null };
   const tab = tabs.find((t) => t.id === activeId);
+  const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(activeId));
   const preview = tab?.kind === "html";
   const blank = !tab?.url && !preview;
   const editing = source?.id === activeId && (preview || blank);
+  const pageTools = !blank && !editing && !tab?.error && !tab?.pdf && !challenge;
 
   const report = useCallback((reason: unknown) => {
     setError(reason instanceof Error ? reason.message : String(reason));
@@ -687,10 +701,11 @@ export function BrowserPanel({
   const baseline = before?.id === activeId ? before : undefined;
   const reviewing = !!baseline && !!after;
   const native = state?.host === "desktop" && !!localHost.platform?.browser.layout;
+  const layouts = useMemo(() => new Set<Promise<void>>(), [activeId, native]);
   const locked = !native && !!tab?.desktopVisible;
   const zoomMode = activeId && !phone && !locked ? (zooms.get(activeId) ?? 1) : 1;
   const zoom = zoomMode === "fit" ? fitScale : zoomMode;
-  const canZoom = tab && !blank && !editing && !tab.error && !tab.dialog && !reviewing;
+  const canZoom = tab && pageTools && !tab.dialog && !reviewing;
   function setZoom(value: Zoom) {
     if (!activeId || phone || locked) return;
     setZooms((current) => new Map(current).set(activeId, value));
@@ -716,10 +731,15 @@ export function BrowserPanel({
     let timer: number;
     let revision = 0;
     const apply = () => setFitScale(Math.min(1, Math.max(0.25, width / target)));
+    const readWidth = async (current: number) => {
+      // The native resize and the width query travel over different connections.
+      // Measuring the old zoom can make a clipped page look fully visible.
+      while (current === revision && layouts.size) await Promise.all(layouts);
+      if (current === revision) return browser.request({ type: "pageWidth", id: activeId });
+    };
     const measure = (current: number, remaining: number) => {
       timer = window.setTimeout(() => {
-        void browser
-          .request({ type: "pageWidth", id: activeId })
+        void readWidth(current)
           .then((value) => {
             if (current !== revision) return;
             const required = Number(value);
@@ -759,7 +779,7 @@ export function BrowserPanel({
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [activeId, canZoom, reviewing, tab?.url, tab?.loading, zoomMode, report]);
+  }, [activeId, canZoom, layouts, reviewing, tab?.url, tab?.loading, zoomMode, report]);
 
   const transfer = tab?.blockedTransfer;
   useEffect(() => browser.onPicker(setPicker), []);
@@ -882,7 +902,7 @@ export function BrowserPanel({
       const value = action === "zoomReset" ? 1 : action === "zoomIn" ? larger : smaller;
       if (value) setZoom(value);
     } else if (action === "find") {
-      if (blank || editing || tab?.error) return;
+      if (!pageTools) return;
       setFinding(true);
       const field = panel.current?.querySelector<HTMLInputElement>('input[type="search"]');
       field?.focus();
@@ -984,16 +1004,14 @@ export function BrowserPanel({
                     <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
                   )}
                   <span dir="auto">{t.title || t.url}</span>
-                  {t.dialog && t.id !== activeId && (
-                    <MessageSquare size={14} aria-label="Website message" />
-                  )}
+                  {t.id !== activeId && <TabMessage tab={t} />}
                 </button>
                 <Tool label={`Close ${t.title}`} icon={X} onClick={() => closeTab(t.id)} />
               </div>
             );
           })}
         </nav>
-        {tab && !blank && !editing && !tab.error && !reviewing && (
+        {tab && pageTools && !reviewing && (
           <>
             <button
               className="bp-compare"
@@ -1100,7 +1118,7 @@ export function BrowserPanel({
               }}
             />
           )}
-          {tab && !blank && !editing && !tab.error && (
+          {tab && pageTools && (
             <Tool
               label={capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
               icon={capturing ? LoaderCircle : Camera}
@@ -1108,7 +1126,7 @@ export function BrowserPanel({
               onClick={() => void attachScreenshot(tab.id)}
             />
           )}
-          {!blank && !editing && !tab?.error && (
+          {pageTools && (
             <Tool
               label={"Find in page (" + keyLabel("Ctrl+F") + ")"}
               icon={Search}
@@ -1128,7 +1146,7 @@ export function BrowserPanel({
           <Tool
             label={phone ? "Use full width" : "Use phone width"}
             icon={phone ? Monitor : Smartphone}
-            disabled={locked}
+            disabled={locked || !!tab?.pdf || !!challenge}
             pressed={phone && !locked}
             onClick={() => setPhone(!phone)}
           />
@@ -1165,7 +1183,7 @@ export function BrowserPanel({
           <Tool label="Close zoom controls" icon={X} onClick={() => setZoomOpen(false)} />
         </div>
       )}
-      {!reviewing && finding && tab && !editing && !tab.error && (
+      {!reviewing && finding && tab && pageTools && (
         <FindBar
           key={tab.id}
           tab={tab}
@@ -1227,7 +1245,13 @@ export function BrowserPanel({
             onError={report}
           />
         )}
-        {tab?.dialog ? (
+        {challenge ? (
+          <WebsiteChallenge key={challenge.challenge} request={challenge} onError={report} />
+        ) : tab?.pdf && !tab.error ? (
+          <Suspense fallback={<p>Opening PDF...</p>}>
+            <PdfPage key={tab.pdf} id={tab.id} document={tab.pdf} />
+          </Suspense>
+        ) : tab?.dialog ? (
           <PageDialog key={tab.dialog.id} tab={tab} onError={report} />
         ) : baseline && after ? (
           <Comparison
@@ -1261,12 +1285,14 @@ export function BrowserPanel({
               <CodeXml size={15} /> Paste HTML
             </button>
           </div>
+        ) : native ? (
+          <NativePage id={tab!.id} zoom={zoom} layouts={layouts} onError={report} />
         ) : (
-          <Page
+          <StreamPage
+            key={tab!.id}
             id={tab!.id}
             phone={phone && !locked}
             locked={locked}
-            native={native}
             zoom={zoom}
             onError={report}
           />

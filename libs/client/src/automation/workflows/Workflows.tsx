@@ -1,4 +1,4 @@
-import { expired, isWaiting, type WorkflowGate } from "../../model/attention";
+import { expired, isQueued, isWaiting, type WorkflowGate } from "../../model/attention";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUpRight, Copy, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import type {
@@ -13,11 +13,12 @@ import { useChats, useChatActions } from "../../chat/store";
 import { WorkflowEditor, useWorkflowDraft } from "./WorkflowEditor";
 import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
 import { timingDescription } from "../timing/TimingFields";
+import { useDueRefresh } from "../timing/useDueRefresh";
 import "../automation.css";
 import "./workflows.css";
 import { starter } from "./starter";
 
-import { useAgents, useProviderName } from "../../agents/agents";
+import { useAgents, useMissingAgents, useProviderName } from "../../agents/agents";
 import { useHost } from "../../host/host";
 
 function triggerLabel(trigger: WorkflowTrigger) {
@@ -48,14 +49,16 @@ function RunSteps({
   return (
     <ol className="workflow-steps">
       {run.steps.map((step) => {
-        const action = steps.find((s) => s.id === step.id)?.run;
+        const action = step.labels ? undefined : steps.find((s) => s.id === step.id)?.run;
+        const actionId =
+          step.labels?.actionId ?? (action?.type === "projectAction" ? action.actionId : undefined);
         return (
           <li key={step.id}>
             <div>
               <strong>{step.id}</strong> <small>{step.status}</small>
-              {action?.type === "projectAction" && (
+              {actionId && (
                 <small>
-                  Project action · <code>{action.actionId}</code>
+                  Project action · <code>{actionId}</code>
                 </small>
               )}
               {step.exitCode != null && <small>Exit code {step.exitCode}</small>}
@@ -64,7 +67,8 @@ function RunSteps({
             {step.tasks.map((task, index) => {
               const child = threads[task.threadId];
               const provider =
-                action?.type === "agents" ? action.agents[index]?.provider : undefined;
+                step.labels?.providers[index] ??
+                (action?.type === "agents" ? action.agents[index]?.provider : undefined);
               return (
                 <button
                   key={task.taskId}
@@ -107,6 +111,8 @@ export function Workflows({
     preferred(selected ?? ""),
   );
   const projectLabel = useProjectLabel();
+  const missingAgents = useMissingAgents();
+  useDueRefresh(workflows.map((workflow) => workflow.nextRunAt));
   const [saved, write] = useWorkflowDraft("editor");
   const [editor, setEditor] = useState(saved?.initial);
   const activeGate = useRef<HTMLDivElement>(null);
@@ -117,19 +123,20 @@ export function Workflows({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [editorError, setEditorError] = useState("");
-  function edit(definition: WorkflowDefinition, root: string) {
+  function edit(definition: WorkflowDefinition, root: string, target?: WorkflowTarget) {
     setEditorError("");
     setDeleting(undefined);
-    setEditor({ root, definition });
+    setEditor({ root, definition, target });
   }
   async function submit(command: WorkspaceCommand) {
     if (pending) return;
-    const report = command.type === "createWorkflow" ? setEditorError : setError;
+    const saving = command.type === "createWorkflow" || command.type === "editWorkflow";
+    const report = saving ? setEditorError : setError;
     report("");
     setPending(true);
     try {
       await (request ?? host.platform.remote.request)(command);
-      if (command.type === "createWorkflow") {
+      if (saving) {
         write(undefined, saved);
         setEditor(undefined);
       }
@@ -168,7 +175,13 @@ export function Workflows({
             setEditor(undefined);
             setEditorError("");
           }}
-          save={(root, definition) => void submit({ type: "createWorkflow", root, definition })}
+          save={(root, definition) =>
+            void submit(
+              editor.target
+                ? { type: "editWorkflow", target: editor.target, definition }
+                : { type: "createWorkflow", root, definition },
+            )
+          }
         />
       )}
       {(!editor || focus) && (
@@ -196,6 +209,12 @@ export function Workflows({
             const gate = steps.find((s) => s.id === step?.id)?.run;
             const automatic = trigger.type !== "manual";
             const past = expired(workflow);
+            const overdue = !active && nextRunAt != null && nextRunAt <= Date.now();
+            const missing = missingAgents(
+              steps.flatMap(({ run }) =>
+                run.type === "agents" ? run.agents.map((agent) => agent.provider) : [],
+              ),
+            );
             return (
               <article className="schedule-row" key={id}>
                 <div className="schedule-summary">
@@ -210,7 +229,14 @@ export function Workflows({
                       </>
                     )}
                   </small>
-                  {nextRunAt && <small>Next run · {new Date(nextRunAt).toLocaleString()}</small>}
+                  {nextRunAt && (
+                    <small>
+                      {!overdue
+                        ? "Next run · "
+                        : (missing ? "Waiting for " + missing : "Waiting to start") + " · due "}
+                      {new Date(nextRunAt).toLocaleString()}
+                    </small>
+                  )}
                   <details>
                     <summary>View template ({steps.length} steps)</summary>
                     <p>{root}</p>
@@ -236,8 +262,14 @@ export function Workflows({
                 <div className="schedule-state">
                   {run ? (
                     <>
-                      <strong className="schedule-next">
-                        {run.status === "waiting" ? "Needs approval" : run.status}
+                      <strong
+                        className={"schedule-next" + (isQueued(run) ? " workflow-queued" : "")}
+                      >
+                        {run.status === "waiting"
+                          ? "Needs approval"
+                          : isQueued(run)
+                            ? "Waiting for a free place"
+                            : run.status}
                       </strong>
                       <small>
                         {run.source} · {new Date(run.startedAt).toLocaleString()}
@@ -388,6 +420,13 @@ export function Workflows({
                             {enabled ? "Pause trigger" : "Enable trigger"}
                           </button>
                         )}
+                        <button
+                          disabled={pending || active}
+                          title={active ? "Finish or cancel this run before editing" : undefined}
+                          onClick={() => edit(definition, root, target)}
+                        >
+                          Edit
+                        </button>
                         <button disabled={pending} onClick={() => edit(definition, root)}>
                           <Copy />
                           Use as template

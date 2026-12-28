@@ -64,6 +64,17 @@ export function useProviderName() {
   const all = useAgents((state) => state.all);
   return (id: string) => providerName(id, all);
 }
+/** Names the agents someone must turn on before saved work can start. */
+export function missingAgents(ids: string[], all: InstalledAgent[]) {
+  const names = ids
+    .filter((id) => !all.some((agent) => agent.id === id && agent.enabled))
+    .map((id) => providerName(id, all));
+  return new Intl.ListFormat("en").format(new Set(names));
+}
+export function useMissingAgents() {
+  const all = useAgents((state) => state.all);
+  return (ids: string[]) => missingAgents(ids, all);
+}
 export function useProviderColor() {
   const all = useAgents((state) => state.all);
   return (id: string) => providerColor(id, all);

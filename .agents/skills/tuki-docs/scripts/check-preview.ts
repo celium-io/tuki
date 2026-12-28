@@ -361,7 +361,7 @@ const illustratedSections: Record<string, string[]> = {
     "continue-after-a-restart",
   ],
   "guides/board": ["link-tasks-that-wait-for-each-other", "compare-time-and-resources"],
-  "guides/browser": ["fit-a-wide-page", "compare-two-screenshots", "preview-html"],
+  "guides/browser": ["fit-a-wide-page", "read-a-pdf", "compare-two-screenshots", "preview-html"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",
@@ -370,7 +370,7 @@ const illustratedSections: Record<string, string[]> = {
     "find-linked-resources",
   ],
   "guides/activity": ["read-the-totals", "follow-a-turn"],
-  "guides/messages": ["add-files-pull-requests-and-skills", "follow-the-work"],
+  "guides/messages": ["add-files-pull-requests-and-skills", "follow-the-work", "read-a-reply"],
   "guides/plans": ["decline-a-proposed-plan", "if-the-plan-changed"],
   "guides/dictation": ["choose-how-it-listens", "keep-your-exact-words"],
   "guides/prompts": ["pin-phrases-you-use-often", "choose-where-suggestions-come-from"],
@@ -402,6 +402,7 @@ const illustratedSections: Record<string, string[]> = {
     "review-requests-across-projects",
     "see-every-project-in-home",
     "find-the-right-thread",
+    "start-threads-from-a-numbered-reply",
     "set-a-thread-aside",
     "archive-or-delete",
   ],
@@ -420,6 +421,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/workflows": [
     "run-two-reviews-in-parallel",
     "build-your-own-steps",
+    "edit-a-saved-workflow",
     "resume-a-paused-trigger",
   ],
   "guides/phone": [

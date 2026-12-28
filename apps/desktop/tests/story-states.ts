@@ -149,6 +149,16 @@ const required = new Map<string, string[]>([
     ["toHaveTextContent", "click", "toEqual", "toHaveBeenCalled", "toBeVisible"],
   ],
   ["workspace-scheduled-tasks--waiting-for-slot", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
+  ["workspace-scheduled-tasks--waiting-for-agent", ["toBeVisible", "toBeNull"]],
+  [
+    "workspace-workflows--waiting-for-place",
+    ["toBeVisible", "toHaveStyle", "toBeEnabled", "toBeVisible", "toBeNull", "toBeVisible"],
+  ],
+  ["workspace-workflows--waiting-for-agent", ["toBeVisible", "toBeVisible", "toBeNull"]],
+  [
+    "workspace-client--queued-workflow",
+    ["toHaveTextContent", "click", "toBeVisible", "toHaveTextContent"],
+  ],
   [
     "workspace-workflows--paused-trigger",
     [
@@ -991,7 +1001,22 @@ const required = new Map<string, string[]>([
     "workspace-browser--page-zoom",
     ["toHaveTextContent", "toHaveBeenCalledWith", "toHaveAttribute"],
   ],
-  ["workspace-browser--loading", ["toBeDisabled"]],
+  [
+    "workspace-browser--loading",
+    [
+      "toHaveTextContent",
+      "click",
+      "toHaveFocus",
+      "toHaveAttribute",
+      "keyboard",
+      "toHaveBeenCalledWith",
+      "toHaveFocus",
+      "toHaveTextContent",
+      "click",
+      "toHaveBeenCalledWith",
+      "toBeDisabled",
+    ],
+  ],
   ["workspace-pinned-phrases--send", ["click", "toHaveBeenCalledExactlyOnceWith"]],
   ["workspace-pinned-phrases--add-to-draft", ["click", "toHaveValue", "toHaveBeenCalled"]],
   ["workspace-icon-picker--keyboard", ["toBe", "toHaveBeenCalledExactlyOnceWith", "toHaveFocus"]],

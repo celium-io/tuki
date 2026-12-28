@@ -57,12 +57,13 @@ import type { Page } from "./Navigation";
 import type { Selection } from "./ThreadDialog";
 import { useHost } from "../host/host";
 import { preserveNewFocus } from "./focusPrompt";
-import { RelativeTime } from "./RelativeTime";
+import { RelativeTime, WakeTime } from "./RelativeTime";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
 type WaitingWorkflow = ReturnType<typeof waitingWorkflows>[number];
 
 interface SidebarProps {
+  folds?: [string[], (next: string[]) => void];
   view?: WorkspaceView;
   onActivity?: (id: string) => void;
   onChat?: () => void;
@@ -151,15 +152,7 @@ const ThreadItem = memo(function ThreadItem({
         </span>
         {t.unread && <i aria-label="Unread" />}
         {t.organization?.type === "snoozed" ? (
-          <time
-            title={"Wakes " + new Date(t.organization.until).toLocaleString()}
-            dateTime={new Date(t.organization.until).toISOString()}
-          >
-            {new Date(t.organization.until).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </time>
+          <WakeTime until={t.organization.until} />
         ) : (
           !t.scheduleId && !t.workflowRunId && <RelativeTime timestamp={threadUpdated(t)} />
         )}
@@ -316,6 +309,27 @@ export function OrganizationItems({
               Snooze for {hours === 1 ? "1 hour" : "24 hours"}
             </Menu.Item>
           ))}
+          {["tomorrow", "next Monday"].map((day) => (
+            <Menu.Item
+              key={day}
+              disabled={waiting}
+              onSelect={() => {
+                const wake = new Date();
+                wake.setDate(
+                  wake.getDate() + (day === "tomorrow" ? 1 : 7 - ((wake.getDay() + 6) % 7)),
+                );
+                wake.setHours(9, 0, 0, 0);
+                void setOrganization(t, { type: "snoozed", until: wake.getTime() });
+              }}
+            >
+              <CalendarClock />
+              Snooze until {day} at 9 AM
+            </Menu.Item>
+          ))}
+          <Menu.Item disabled={waiting} onSelect={() => onEdit({ type: "snooze", thread: t })}>
+            <CalendarClock />
+            Snooze until…
+          </Menu.Item>
         </>
       )}
       <Menu.Item
@@ -462,6 +476,7 @@ function RunHistory({
   const busy = runs.some(
     (run) => run.status === "running" || run.rows.some((row) => row.thread.busy),
   );
+  const queued = runs.some((run) => run.status === "queued");
   const unread = runs.some((run) => run.rows.some((row) => row.thread.unread));
   return (
     <div className="automation-history">
@@ -476,13 +491,15 @@ function RunHistory({
         <small>
           {runs.length} {runs.length === 1 ? "run" : "runs"}
         </small>
-        {(approval || waiting || busy) && (
+        {(approval || waiting || busy || queued) && (
           <strong className={approval || waiting ? "needs-review" : undefined}>
             {approval && !approval.paused
               ? "Needs approval"
               : approval || waiting
                 ? "Needs attention"
-                : "Running"}
+                : busy
+                  ? "Running"
+                  : "Queued"}
           </strong>
         )}
       </button>
@@ -510,6 +527,7 @@ function RunHistory({
 }
 
 export const Sidebar = memo(function Sidebar({
+  folds,
   view,
   onChat,
   onNewProject,
@@ -558,7 +576,8 @@ export const Sidebar = memo(function Sidebar({
       />
     );
   }
-  const [folded, setFolded] = useState<string[]>([]);
+  const localFolds = useState<string[]>([]);
+  const [folded, setFolded] = folds ?? localFolds;
   const [expanded, setExpanded] = useState<string>();
   const [inbox, setInbox] = useState(false);
   const requests = useInbox(threads, workflows);

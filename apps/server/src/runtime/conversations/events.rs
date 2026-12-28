@@ -38,7 +38,7 @@ impl Thread {
         }
     }
 
-    pub(super) fn running_workflow(&self) -> bool {
+    pub(in crate::runtime) fn running_workflow(&self) -> bool {
         self.meta.fields["workflowRunId"]
             .as_str()
             .is_some_and(|id| self.running_for(id))
@@ -98,6 +98,13 @@ impl Thread {
                         "quota_exceeded"
                     }
                     .into(),
+                }
+            }
+            // The agent can finish normally just before it hears about a stop. The
+            // person still stopped it, so later messages wait in the paused queue.
+            Event::TurnEnded { .. } if self.chat.status == ThreadStatus::Stopping => {
+                Event::TurnEnded {
+                    stop_reason: "cancelled".into(),
                 }
             }
             other => other,
@@ -331,9 +338,16 @@ impl Thread {
                 {
                     self.invalidate_quota_choice();
                 }
-                // Keep only the confirmed display label. Restoring options would
-                // imply that old session controls still work after a restart.
-                let label = options.iter().find(|o| o.id == "model").map(|model| {
+                // A label is for display only. A reopened thread can suggest the last
+                // confirmed ID without restoring controls from the previous session.
+                let model = options.iter().find(|o| o.id == "model");
+                self.meta.fields["lastModelId"] =
+                    json!(model.map(|option| option.value.as_str()).filter(|id| {
+                        !id.trim().is_empty()
+                            && id.len() <= 512
+                            && !id.contains("[credential hidden]")
+                    }));
+                let label = model.map(|model| {
                     let choice = model.choices.iter().find(|c| c.id == model.value);
                     let resolved = choice
                         .and_then(|c| c.resolved_model.as_deref())

@@ -47,6 +47,7 @@ test("project search returns only message excerpts in the selected working folde
     threadId: id,
     action: { type: "selectThread" },
   });
+  await t.waitFor(() => assert.equal(client.views.at(-1)?.selected, id));
   const search = {
     type: "searchMessages",
     threadId: id,
@@ -76,7 +77,8 @@ test("project search returns only message excerpts in the selected working folde
   await client.request({ type: "continueThread", parentId: id, provider: "claude" });
   await t.waitFor(() => assert.notEqual(client.views.at(-1)?.selected, id));
   const child = client.views.at(-1)!.selected;
-  const draft = (await connect(child)).views[0].threads[child]!.draft;
+  const { parentId, draft } = (await connect(child)).views[0].threads[child]!;
+  assert.equal(parentId, id);
   assert.match(draft, /user: South Ridge/);
   assert.doesNotMatch(draft, /hidden ridge/);
 });

@@ -26,6 +26,7 @@ import {
   threadActions,
   promptRecovery,
   promptRewind,
+  capacity,
   schedules,
   workflowActions,
 } from "./mutations.ts";
@@ -650,6 +651,32 @@ function exercise(
   console.log(baseline ? label + " baseline passed" : "Detected missing " + label);
 }
 
+if (selected("browser-security")) {
+  const path = join(copy.path, "apps/server/src/browser/documents.rs");
+  const original = readFileSync(path, "utf8");
+  for (const [test, label, guard, replacement, message] of [
+    [
+      "browser::documents::tests::limits_website_challenges",
+      "loopback certificate check",
+      "!local || parsed.scheme()",
+      "false || parsed.scheme()",
+      "non-local certificate exception",
+    ],
+    [
+      "browser::dialogs::tests::website_challenge_belongs_to_one_viewer_and_cannot_be_replayed",
+      "private challenge check",
+      "c.id == challenge && c.viewer.same_channel(viewer)",
+      "c.id == challenge",
+      "second viewer answered a website challenge",
+    ],
+  ] as const) {
+    assert.equal(original.split(guard).length, 2, "Update mutation target for " + label);
+    exercise(test, label, undefined, ["--lib"]);
+    writeFileSync(path, original.replace(guard, replacement));
+    exercise(test, label, message, ["--lib"]);
+    writeFileSync(path, original);
+  }
+}
 if (selected("app-storage")) {
   const path = join(copy.path, "apps/server/src/storage/sqlite/apps.rs");
   const original = readFileSync(path, "utf8");
@@ -683,6 +710,17 @@ if (selected("app-storage")) {
   writeFileSync(query, lookup.replace(active, "if false {"));
   exercise(deleted, visibility, "app lookup exposed a deleted record", ["--lib"]);
   writeFileSync(query, lookup);
+
+  const writes = join(copy.path, "apps/server/src/storage/sqlite/apps/writes.rs");
+  const rules = readFileSync(writes, "utf8");
+  const ask = "Rule::Ask => Ok(true),";
+  const batch = "mcp::apps::tests::writes::mandatory_review_holds_the_whole_batch";
+  const review = "mandatory app review";
+  assert.equal(rules.split(ask).length, 2, "Update mutation target for " + review);
+  exercise(batch, review, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(ask, "Rule::Ask => Ok(false),"));
+  exercise(batch, review, "unapproved batch changed records", ["--lib"]);
+  writeFileSync(writes, rules);
 
   const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");
   const importer = readFileSync(backup, "utf8");
@@ -790,6 +828,7 @@ interface ClientMutation {
   spec?:
     | typeof promptRecovery
     | typeof promptRewind
+    | typeof capacity
     | typeof schedules
     | typeof threadActions
     | typeof workflowActions;
@@ -933,6 +972,15 @@ exerciseClientMutation({
   spec: promptRecovery,
   pattern: "^quota rejection waits for consent and resumes once after restart$",
   messages: ["Wait for consent before scheduling quota recovery"],
+});
+
+exerciseClientMutation({
+  file: "session/commands.rs",
+  from: 'let uri = named_uri.unwrap_or_else(|| format!("tuki://attachment/{index}"));',
+  to: 'let uri = format!("tuki://attachment/{index}");',
+  suite: "prompt",
+  pattern: "^named resources keep their encoded filename and the agent reports a patch$",
+  messages: ["Keep the encoded attachment filename"],
 });
 
 exerciseClientMutation({
@@ -1835,8 +1883,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/automation/schedules.rs",
-  from: "due.truncate(CONCURRENT.saturating_sub(self.working_schedules()));",
-  to: "let _ = (CONCURRENT, self.working_schedules());",
+  from: "due.truncate(CONCURRENT.saturating_sub(self.working_automation()));",
+  to: "let _ = (CONCURRENT, self.working_automation());",
   suite: "workflows",
   spec: schedules,
   pattern: "^missed tasks start four at a time",
@@ -1845,12 +1893,62 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/automation/schedules.rs",
-  from: '.filter(|t| t.release_after_run || t.meta.fields["scheduleStatus"] == "running")',
-  to: ".filter(|t| t.release_after_run || true)",
+  from: '|| schedule && t.meta.fields["scheduleStatus"] == "running"',
+  to: "|| schedule",
   suite: "workflows",
   spec: schedules,
   pattern: "^missed tasks start four at a time",
   messages: ["Follow-up messages must not delay scheduled tasks"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: "if agents > 0 && !data.has_room(id, queued.unwrap_or(since), agents) {",
+  to: "if false && !data.has_room(id, queued.unwrap_or(since), agents) {",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^scheduled tasks and workflow agents share four places in due order$",
+  messages: ["A step must wait until all its agents fit"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: "if !between_steps(run) || run.source == MANUAL {",
+  to: "if run.status != Running || run.source == MANUAL {",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^a run joins the line only between steps$",
+  messages: ["A working step must not join the line"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: ".filter(|_| validate(&data, &f.root, &f.definition).is_ok())?",
+  to: "?",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^overdue work waits for a missing agent without blocking the line$",
+  messages: ["Waiting for an agent must not fill the log"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/schedules.rs",
+  from: "due.retain(|(at, _)| *at <= first);",
+  to: "let _ = first;",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^scheduled tasks and workflow agents share four places in due order$",
+  messages: ["A later task must not pass a waiting step"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/schedules.rs",
+  from: "|| workflow && t.running_workflow()",
+  to: "|| false && workflow && t.running_workflow()",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^scheduled tasks and workflow agents share four places in due order$",
+  messages: ["Workflow agents must hold places too"],
 });
 
 exerciseClientMutation({
@@ -1871,6 +1969,23 @@ exerciseClientMutation({
   spec: workflowActions,
   pattern: "^a waiting run follows its approval when someone widens or ends it$",
   messages: ["Allowing more must not cancel a waiting run"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows.rs",
+  from: "flow.definition = definition;\n            flow.enabled = false;",
+  to: "flow.definition = definition;",
+  suite: "workflows",
+  pattern: "^editing a workflow rejects stale viewers",
+  messages: ["Editing must pause automatic triggers"],
+});
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: "model: agent.model.clone(),",
+  to: "model: None,",
+  suite: "workflows",
+  pattern: "^editing a workflow rejects stale viewers",
+  messages: ["The workflow agent must use the chosen model"],
 });
 
 if (clientMutations.length) {

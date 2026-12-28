@@ -235,6 +235,8 @@ for (const version of ["v1", "v2"]) {
       await expect(rows.first()).toHaveAttribute("aria-selected", "true");
       await search.press("Enter");
       await expect(picker(observer)).toHaveAccessibleName("Select model, Orbit, Basic Low");
+      await expect(menu).toBeHidden();
+      await picker(editor).click();
       await expect(rows.first()).toHaveAttribute("aria-current", "true");
       await menu.getByRole("option", { name: /Basic.*Grove/ }).click();
       for (const viewer of [editor, observer]) {
@@ -502,10 +504,14 @@ for (const version of ["v1", "v2"]) {
         expect(high.x).toBeGreaterThanOrEqual(list.x + list.width);
         expect(bottom.y).toBeGreaterThanOrEqual(high.y + high.height);
       }
-      // Selecting a model should leave the effort controls in the same popover.
+      // Pointer selection keeps effort controls open. Enter returns to typing.
       await editor.getByPlaceholder("Search models").fill("GPT-7.2 Meadow");
-      if (editor === web) await editor.getByPlaceholder("Search models").press("Enter");
-      else await editor.getByRole("option", { name: "Meadow 7.2", exact: true }).click();
+      if (editor === web) {
+        await editor.getByPlaceholder("Search models").press("Enter");
+        await expect(editor.getByPlaceholder("Search models")).toHaveCount(0);
+        await picker(editor).click();
+        await filter(editor);
+      } else await editor.getByRole("option", { name: "Meadow 7.2", exact: true }).click();
       for (const viewer of [editor, observer]) {
         await expect(picker(viewer)).toHaveText("Meadow 7.2 Low");
         await expect(modelChoices(viewer)).toHaveText(meadowSelected);

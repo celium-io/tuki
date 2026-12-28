@@ -15,7 +15,7 @@ const node = [
 const shards = [
   [...node, "status", "providers", "agent-tools", "context-unifier", "queue", "project-context"],
   ["sessions", "app-storage", "accounts", "phones-workspace", "checkpoints"],
-  ["prompt", "session-options", "diff-comments", "steering", "phones"],
+  ["browser-security", "prompt", "session-options", "diff-comments", "steering", "phones"],
   ["delegation", "predictions", "projects", "worktrees"],
   ["hosts", "boards", "failures", "session-actions", "phrases"],
   ["workflows", "github", "home", "project-actions", "reply-suggestions"],
@@ -26,6 +26,7 @@ const rust = shards.flat().filter((name) => !node.includes(name));
 export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
 export const schedules = "apps/server/tests/integration/workflows/schedules.test.ts";
+export const capacity = "apps/server/tests/integration/workflows/capacity.test.ts";
 export const workflowActions = "apps/server/tests/integration/workflows/workflow-actions.test.ts";
 export const promptRewind = "apps/server/tests/integration/conversations/prompt-rewind.test.ts";
 
@@ -121,6 +122,7 @@ const inputs = new Map<string, string[]>([
   ["apps/web/host.test.ts", ["web-host"]],
   ["apps/server/tests/integration/conversations/prompt-harness.ts", ["prompt", "failures"]],
   [schedules, ["workflows"]],
+  [capacity, ["workflows"]],
   [workflowActions, ["workflows"]],
   ["apps/server/tests/failures.ts", ["failures"]],
   ["apps/server/src/agent/failure.rs", ["failures"]],
@@ -144,6 +146,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/tests/websocket.rs", protocol],
   ["apps/server/tests/websocket/providers.rs", ["providers"]],
   ["apps/server/tests/websocket/sessions.rs", ["sessions"]],
+  ["apps/server/src/session/commands.rs", rust],
   ["apps/server/tests/prompt.ts", ["prompt"]],
   ["apps/server/tests/steering.ts", ["steering"]],
   ["apps/server/src/agent/steering.rs", ["steering"]],
@@ -169,6 +172,12 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/conversations/profile.rs", ["prompt"]],
   ["apps/server/src/runtime/conversations/profile/page.rs", ["prompt"]],
   ["apps/server/src/storage/sqlite/profile.rs", ["prompt"]],
+  ["apps/server/src/browser/documents.rs", ["browser-security"]],
+  ["apps/server/src/browser/dialogs.rs", ["browser-security"]],
+  ["apps/server/src/mcp/apps/writes.rs", ["app-storage"]],
+  ["apps/server/src/mcp/apps/tests/writes.rs", ["app-storage"]],
+  ["apps/server/src/storage/app_writes.rs", ["app-storage"]],
+  ["apps/server/src/storage/sqlite/apps/writes.rs", ["app-storage"]],
   ["apps/server/src/mcp/apps/query.rs", ["app-storage"]],
   ["apps/server/src/mcp/apps/tests.rs", ["app-storage"]],
   ["apps/server/src/storage/sqlite/apps.rs", ["app-storage"]],
@@ -206,6 +215,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/workspace/github/reviews.rs", ["github"]],
   ["apps/server/src/runtime/workspace/github/read.rs", ["github"]],
   ["apps/server/src/runtime/workspace/github/trends.rs", ["github"]],
+  ["apps/server/src/runtime/automation/workflows.rs", ["workflows"]],
   ["apps/server/src/runtime/automation/workflows/run.rs", ["workflows"]],
   ["apps/server/src/suggestions.rs", ["prompt"]],
 ]);

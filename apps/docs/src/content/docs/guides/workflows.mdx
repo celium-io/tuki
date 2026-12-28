@@ -16,7 +16,7 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
   ["Summary", "One agent combines the two reviews."],
 ]} />
 
-1. Choose **Workflows → New workflow**, name it and pick a [project](/guides/projects). The starter has these three steps.
+1. Choose **Workflows → New workflow**, name it and pick a [project](/guides/projects).
 2. Open **review** and read both prompts. The agents work in the same folder.
 3. Check **I reviewed the steps and destination project** and choose **Save template**.
 4. Choose **Run now**. Open the numbered conversations to read each reply.
@@ -24,21 +24,19 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
 
 <GuideShot src="/images/workflow.png" width={1110} height={930} alt="A saved workflow waiting at Needs approval with Approve and Reject buttons." />
 
-A waiting approval also shows up in **Inbox**. You can answer it only in the desktop app or a browser on this computer.
+Answer approvals in **Inbox** on this computer, in the app or browser.
 
 ## Build your own steps
 
-- **Add agents** starts a step. **Add parallel agent** adds another agent to it.
+- Choose **Add agents**, then **Add parallel agent** for another. Choose or enter a **Model** ID or keep **Agent default**. Changing agents resets the model.
 - **Add approval** stops and asks you a question.
 - **Add project action** runs a command.
 
-Each step waits for the one before it. **Run when** decides whether it runs after a success, a failure or either.
+Steps run in order. Set **Run when** to success, failure or either. **Include replies from** passes on earlier replies.
 
-To pass replies on, open the later step and select the earlier one under **Include replies from**.
+<GuideShot src="/images/workflow-editor.png" width={1102} height={1086} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
 
-<GuideShot src="/images/workflow-editor.png" width={1102} height={1078} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
-
-**Use as template** copies a workflow to another project. **Check every action ID there, because the same ID can run a different command.** Keep secrets out of templates.
+**Use as template** makes a separate copy. **Check every action ID in the destination project. It can run a different command.** Keep secrets out of templates.
 
 <details>
 <summary>Write a workflow as JSON</summary>
@@ -81,13 +79,23 @@ Choose **JSON**, paste this into **Template JSON** and choose **Visual** to chec
 
 </details>
 
+## Edit a saved workflow
+
+Finish or cancel active runs, including those waiting for approval or a free place. If an agent is missing, you can change agents before the run starts. For a missed one-time schedule, choose a future time.
+
+Choose **Edit**, review the steps and choose **Save changes**. If another window saved first, copy your edits before reopening.
+
+<GuideShot src="/images/workflow-edit.png" width={1352} height={2432} alt="Edit workflow with the project fixed and the first agent’s model selected." />
+
+Saving keeps history, the webhook address and signing key. Approvals stay with their original run. **Automatic triggers pause.** Choose **Enable trigger** to resume. Missed events won’t replay.
+
 ## Run a project action
 
 1. Create an action in [Project actions](/guides/project-actions#save-a-command-as-a-button) and trust it.
 2. In the workflow, choose **Add project action** and enter its **Action ID**.
 3. Save and choose **Run now**. Look for **Exit code 0** beside the step.
 
-To have an agent look into a failure, add a step after it and set **Run when** to **On failure**. Agents don’t receive the command’s output, so put the command in the prompt.
+To investigate failures, add an agent step with **Run when → On failure**. Include the command in the prompt. Agents don’t receive its output.
 
 ## Start automatically
 
@@ -95,27 +103,29 @@ To have an agent look into a failure, add a step after it and set **Run when** t
 2. Save, then choose **Enable trigger**. Keep [Tuki running](/desktop-and-web).
 3. If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
 
+**Waiting for a free place** means [other work starts first](/guides/scheduled-tasks#wait-for-a-free-place).
+
 ## Resume a paused trigger
 
-Tuki pauses a trigger when it can’t continue safely, for example when a command changed. Look for **Review and resume** in **Inbox**.
+If a command changes, look for **Review and resume** in **Inbox**.
 
 1. Read why it paused and fix the cause.
 2. Choose **Resume trigger**, or **Keep paused** to clear the notice.
 
 <GuideShot src="/images/workflow-paused.png" width={1240} height={1092} alt="Tuki paused the Nightly check trigger because the Check action changed, with Resume trigger and Keep paused." />
 
-The next run starts at the next scheduled time or event. The interrupted step never repeats by itself.
+The next event or scheduled time starts a new run.
 
 ## Stop a run
 
 **Cancel run** stops active agents and commands and skips the remaining steps. Changes they already made stay, so check your files. **Earlier runs** keeps the latest 20.
 
-If Tuki restarts while a step is running, the run ends as **interrupted**. Check the project before you start it again. A waiting approval keeps waiting.
+Restarting Tuki marks active runs **interrupted**. Check the project before trying again. Runs awaiting approval or a free place keep waiting.
 
 <details>
 <summary>Turn workflows off or restore a backup</summary>
 
-Finish or cancel every run before you turn off **Workflows** in **Lab**. Templates and history stay. After you turn it back on, choose **Enable trigger** for each one you want.
+Finish or cancel runs before disabling **Workflows** in **Lab**. Templates and history stay. When you return, choose **Enable trigger** for each automation.
 
 A [restored backup](/guides/backups) keeps the conversations. Save a new template there and set up a new signing key.
 

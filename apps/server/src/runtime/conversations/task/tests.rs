@@ -437,3 +437,42 @@ async fn wake_claim_is_durable_before_dispatch_and_duplicate_notifications_do_no
     assert_eq!(saved.meta.draft, "unsent");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_normal_finish_during_a_stop_pauses_later_messages() -> Result<()> {
+    let store = Store::new(crate::storage::sqlite::Sqlite::open(std::path::Path::new(
+        ":memory:",
+    ))?);
+    let mut t = fresh("child")?;
+    let (tx, mut rx) = mpsc::channel(8);
+    t.live = Some(tx);
+    t.chat.status = ThreadStatus::Ready;
+    t.meta.fields["scheduleStatus"] = json!("running");
+    let message = |text: &str| QueuedPrompt {
+        queued_at: Some(crate::runtime::now()),
+        next_model: None,
+        revision: None,
+        id: text.into(),
+        prompt: Prompt {
+            text: text.into(),
+            ..Default::default()
+        },
+    };
+    t.outbox_mut().queue.push_back(message("first"));
+    t.drain()?;
+    assert!(matches!(rx.try_recv()?, Input::Prompt { .. }));
+    t.stop()?;
+    assert!(!matches!(rx.try_recv()?, Input::Prompt { .. }));
+    t.outbox_mut().queue.push_back(message("second"));
+    t.drain()?;
+    assert!(!t.chat.paused);
+    // The agent finished before the cancellation reached it.
+    t.receive_json(&store, json!({"type":"turnEnded","stopReason":"end_turn"}))
+        .await?;
+    assert!(t.chat.status == ThreadStatus::Ready);
+    assert!(t.chat.paused, "The queue must offer Resume");
+    assert_eq!(t.outbox.queue[0].id, "second");
+    assert!(rx.try_recv().is_err());
+    assert_eq!(t.meta.fields["scheduleStatus"], "stopped");
+    Ok(())
+}

@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { whiteboardAssets } from "@tuki/client/build";
+import { clientPlugins } from "@tuki/client/build";
 export default defineConfig({
-  plugins: [react(), whiteboardAssets()],
+  plugins: [react(), ...clientPlugins()],
   build: { assetsInlineLimit: 0 },
 });

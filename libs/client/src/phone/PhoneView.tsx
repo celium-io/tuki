@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { RelativeTime, WakeTime } from "../app/RelativeTime";
+import { hasWork, hasDraft, threadUpdated } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
 import {
   ArrowLeft,
@@ -38,6 +40,11 @@ import { useProviderName } from "../agents/agents";
 
 const Home = lazy(async () => ({ default: (await import("../app/Home")).Home }));
 const Chat = lazy(async () => ({ default: (await import("../app/WorkArea")).Chat }));
+
+function phoneTitle(t: import("../model/model").Thread) {
+  if (!t.noHistory || t.title !== "New thread") return t.title;
+  return hasDraft(t) ? "Draft · " + (t.draft.trim().slice(0, 60) || "Attachments") : "Empty draft";
+}
 
 type PairProps = {
   value: string;
@@ -400,7 +407,12 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
             (t) =>
               !t.archived &&
               (!t.transient || t.id === selected) &&
-              (t.title + " " + label(t.workspace) + " " + basename(t.workspace))
+              (hasWork(t) ||
+                t.pinned ||
+                t.organization ||
+                t.title !== "New thread" ||
+                t.id === selected) &&
+              (phoneTitle(t) + " " + label(t.workspace) + " " + basename(t.workspace))
                 .toLowerCase()
                 .includes(search.toLowerCase()),
           )
@@ -408,7 +420,7 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
             (a, b) =>
               Number(!!b.waiting) - Number(!!a.waiting) ||
               Number(!!b.pinned) - Number(!!a.pinned) ||
-              b.updated - a.updated,
+              threadUpdated(b) - threadUpdated(a),
           )
       : [];
   const labels = {
@@ -532,13 +544,18 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
                         }}
                       >
                         <span>
-                          <strong dir="auto">{t.title}</strong>
+                          <strong dir="auto">{phoneTitle(t)}</strong>
                           <small className="thread-info">
                             <bdi>{project(t.workspace)}</bdi> ·{" "}
                             <bdi>{providerName(t.provider)}</bdi>
                             {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
                           </small>
                         </span>
+                        {t.organization?.type === "snoozed" ? (
+                          <WakeTime until={t.organization.until} />
+                        ) : (
+                          <RelativeTime timestamp={threadUpdated(t)} />
+                        )}
                         {t.unread && <i aria-label="Unread" />}
                         {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
                         {t.pinned && <Pin aria-label="Pinned" />}

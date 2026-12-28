@@ -55,6 +55,7 @@ export type SpeechAction =
   | { type: "unload" };
 // UI availability only. The host independently authorizes every command.
 export const workspaceCapabilities = {
+  chooseNextModel: true,
   editDocument: true,
   editRepository: true,
   browseProject: true,
@@ -142,6 +143,7 @@ export interface Platform {
   };
   browser: {
     endpoint(): Promise<string>;
+    nativeKey?(): Promise<string>;
     layout?(id: string, bounds: BrowserBounds | null): Promise<void>;
     onShortcut?(callback: (action: BrowserShortcut) => void): () => void;
   };
@@ -157,6 +159,7 @@ export interface Platform {
 
   release(id: string): Promise<void>;
   exportThread(content: string): Promise<void>;
+  saveAttachment?(extension: "csv" | "pdf" | "txt", data: string): Promise<void>;
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;
   remote: {

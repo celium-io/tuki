@@ -151,3 +151,34 @@ test("deleting a parent preserves a child and its draft across reload", async ({
   await expect(prompt()).toHaveValue("Keep child");
   await expect(button(/^Open parent thread, .+/)).toHaveCount(0);
 });
+
+test("project folds survive sidebar toggles and custom snoozes show a wake date", async ({
+  desktop: { page, button, send },
+}) => {
+  await send("Plan the next walk");
+  await expect(page.getByText("Received: Plan the next walk")).toBeVisible();
+  const group = page
+    .locator("section")
+    .filter({ has: page.locator(".thread-name").filter({ hasText: "Plan the next walk" }) })
+    .last();
+  const toggle = group.locator(".project button[aria-expanded]").first();
+  const title = await toggle.getAttribute("title");
+  await toggle.click();
+  await button("Toggle sidebar").click();
+  await button("Toggle sidebar").click();
+  const closed = page
+    .locator(".project button[aria-expanded=false]")
+    .filter({ hasNotText: "No Project" })
+    .first();
+  await expect(closed).toHaveAttribute("title", title!);
+  await closed.click();
+  await button("Thread menu").click();
+  await page.getByRole("menuitem", { name: "Snooze until…", exact: true }).click();
+  const input = page.getByLabel("Wake date and time");
+  await input.fill("2020-01-01T09:00");
+  await expect(page.getByRole("alert")).toContainText("future");
+  await input.fill("2035-01-15T09:00");
+  await button("Snooze").click();
+  await button("Snoozed").click();
+  await expect(page.locator("time[title^=Wakes]")).toContainText(/Jan 15/);
+});

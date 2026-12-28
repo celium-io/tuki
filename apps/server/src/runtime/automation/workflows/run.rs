@@ -7,7 +7,10 @@ use super::{
 };
 use crate::runtime::conversations::TaskState;
 use delegation::{Launch, Owner};
-use tuki_protocol::{WorkflowAgent, WorkflowStatus};
+use tuki_protocol::{WorkflowAgent, WorkflowStatus, WorkflowStep};
+
+/// The source of a run that a person started. It never waits for a place.
+pub(super) const MANUAL: &str = "Manual";
 
 pub(super) const ORIGIN: &str =
     "The project’s GitHub origin no longer matches this workflow’s trigger.";
@@ -25,6 +28,7 @@ pub(super) fn begin(data: &Data, flow: &mut Workflow, source: String) -> Result<
             id: uuid(),
             source,
             started_at: now(),
+            queued_at: None,
             status: Running,
             steps: vec![],
         },
@@ -145,7 +149,7 @@ fn prepare_group(
                 title: format!("{prefix} / {}", step.id),
                 message: prompt(data, root, run, agent)?,
                 provider: Some(agent.provider.clone()),
-                model: None,
+                model: agent.model.clone(),
                 isolation: None,
                 branch: None,
                 base: None,
@@ -174,26 +178,49 @@ fn prepare_group(
     Ok(children)
 }
 
+fn should_run(step: &WorkflowStep, failed: bool) -> bool {
+    match step.when.unwrap_or(WorkflowCondition::Success) {
+        WorkflowCondition::Success => !failed,
+        WorkflowCondition::Failure => failed,
+        WorkflowCondition::Always => true,
+    }
+}
+
+/// A step with one finished agent can still have others at work.
+fn between_steps(run: &WorkflowRun) -> bool {
+    run.status == Running && run.steps.last().is_none_or(|s| s.status != Running)
+}
+
+/// How many agents the next step of an automatic run would start.
+fn next_agents(flow: &Workflow) -> usize {
+    let run = &flow.runs[0];
+    if !between_steps(run) || run.source == MANUAL {
+        return 0;
+    }
+    let failed = run.steps.iter().any(|s| s.status == Failed);
+    let mut steps = flow.definition.steps.iter().skip(run.steps.len());
+    match steps.find(|step| should_run(step, failed)).map(|s| &s.run) {
+        Some(WorkflowAction::Agents { agents }) => agents.len(),
+        _ => 0,
+    }
+}
+
 fn next_group(hub: &Hub, data: &Data, flow: &mut Workflow) -> Vec<Thread> {
     let run = &mut flow.runs[0];
-    if run.status != Running || run.steps.last().is_some_and(|s| s.status == Running) {
+    if !between_steps(run) {
         return vec![];
     }
     let failed = run.steps.iter().any(|s| s.status == Failed);
     for spec in flow.definition.steps.iter().skip(run.steps.len()) {
         let mut step = WorkflowCheckpoint {
+            labels: None,
             id: spec.id.clone(),
             status: Running,
             tasks: vec![],
             exit_code: None,
             message: None,
         };
-        let should_run = match spec.when.unwrap_or(WorkflowCondition::Success) {
-            WorkflowCondition::Success => !failed,
-            WorkflowCondition::Failure => failed,
-            WorkflowCondition::Always => true,
-        };
-        if !should_run {
+        if !should_run(spec, failed) {
             step.status = Skipped;
             run.steps.push(step);
             continue;
@@ -244,6 +271,7 @@ impl Hub {
         }
         let run = &mut flow.runs[0];
         run.status = Cancelled;
+        run.queued_at = None;
         let mut stop = vec![];
         if let Some(step) = run
             .steps
@@ -289,14 +317,24 @@ impl Hub {
             if !data.lab_enabled(LabFeature::Workflows) {
                 return;
             }
-            data.workflows
+            let mut line: Vec<_> = data
+                .workflows
                 .values()
-                .filter(|f| {
-                    f.runs.first().is_some_and(|r| r.status == Running)
-                        || (!active(f) && f.enabled && f.next_run_at.is_some_and(|at| at <= now()))
+                .filter_map(|f| {
+                    let since = if active(f) {
+                        let run = f.runs.first().filter(|r| r.status == Running)?;
+                        run.queued_at.unwrap_or(run.started_at)
+                    } else {
+                        // The list shows which agent an overdue run waits for.
+                        f.next_run_at
+                            .filter(|at| f.enabled && *at <= now())
+                            .filter(|_| validate(&data, &f.root, &f.definition).is_ok())?
+                    };
+                    Some((since, f.id.clone()))
                 })
-                .map(|f| f.id.clone())
-                .collect()
+                .collect();
+            line.sort();
+            line.into_iter().map(|(_, id)| id).collect()
         };
         for id in ids {
             if *self.app.shutdown.borrow() {
@@ -313,6 +351,11 @@ impl Hub {
         let Some(mut flow) = data.workflows.get(id).cloned() else {
             return Ok(());
         };
+        let mut since = match flow.runs.first() {
+            // A signed event has waited since its delivery.
+            Some(run) if run.steps.is_empty() => run.started_at,
+            _ => now(),
+        };
         if !active(&flow) {
             let Some(due) = flow.next_run_at.filter(|at| flow.enabled && *at <= now()) else {
                 return Ok(());
@@ -323,19 +366,26 @@ impl Hub {
             flow.next_run_at = schedules::after_due(timing, due, now())?;
             flow.enabled = flow.next_run_at.is_some();
             begin(&data, &mut flow, "Scheduled".into())?;
+            since = due;
         } else if flow.runs[0].status != Running
             || !refresh(&self.store, &mut data, &flow.root, &mut flow.runs[0]).await?
         {
             return Ok(());
         }
+        let agents = next_agents(&flow);
+        let queued = flow.runs[0].queued_at;
+        if agents > 0 && !data.has_room(id, queued.unwrap_or(since), agents) {
+            if queued.is_none() {
+                flow.runs[0].queued_at = Some(since);
+                self.checkpoint(&mut data, flow, None, &[]).await?;
+            }
+            return Ok(());
+        }
+        flow.runs[0].queued_at = None;
         let mut origin_changed = false;
         // A gate may have been waiting through a restart or a project move.
         if let WorkflowTrigger::Github { repo, .. } = &flow.definition.trigger
-            && flow.runs[0].status == Running
-            && !flow.runs[0]
-                .steps
-                .last()
-                .is_some_and(|s| s.status == Running)
+            && between_steps(&flow.runs[0])
             && flow.runs[0].steps.len() < flow.definition.steps.len()
         {
             drop(data);

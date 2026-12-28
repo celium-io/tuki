@@ -3,6 +3,8 @@ import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import type { BrowserState, PromptImage, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { PromptAttachments } from "../chat/PromptAttachments";
+import PdfPage from "./PdfPage";
+import { WebsiteChallenge } from "./WebsiteChallenge";
 import { BrowserPanel } from "./BrowserPanel";
 import { browser } from "./client";
 
@@ -114,11 +116,92 @@ async function checkFrame(page: HTMLCanvasElement) {
   ]);
 }
 
+// Exercise each private interstitial before returning to the loading page.
+function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const challenge = spyOn(browser, "challenge");
+    request.mockImplementation(async (command) => {
+      if (command.type === "answerChallenge") {
+        // The second request arrives on the viewer socket. Check the panel
+        // replaces the page and keeps screenshot actions out of the prompt.
+        challenge.mockReturnValue(
+          command.challenge === "1"
+            ? {
+                type: "challenge",
+                tab: tab.id,
+                challenge: "2",
+                certificate: true,
+                origin: "https://localhost",
+              }
+            : undefined,
+        );
+        setStep((current) => current + 1);
+      }
+      return undefined;
+    });
+    return () => {
+      request.mockReset();
+      challenge.mockRestore();
+    };
+  }, []);
+  if (step === 0)
+    return (
+      <>
+        <PdfPage id={tab.id} document="expired" />
+        <button onClick={() => setStep(1)}>Try again</button>
+      </>
+    );
+  if (step === 1)
+    return (
+      <WebsiteChallenge
+        key={step}
+        request={{
+          type: "challenge",
+          tab: tab.id,
+          challenge: String(step),
+          certificate: false,
+          origin: "https://example.org",
+        }}
+        onError={fn()}
+      />
+    );
+  return <BrowserPanel key={step} {...props} />;
+}
+
 export const Loading = meta.story({
+  render: (args) => <LoadingDocument {...args} />,
   beforeEach() {
     browser.list = async () => ({ ...state, tabs: [{ ...tab, loading: true }] });
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not display this PDF");
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(await canvas.findByLabelText("Website username")).toHaveFocus();
+    await expect(canvas.getByLabelText("Website password")).toHaveAttribute("type", "password");
+    await userEvent.keyboard("{Escape}");
+    await expect(request).toHaveBeenCalledWith({
+      type: "answerChallenge",
+      id: tab.id,
+      challenge: "1",
+      accept: false,
+      username: "",
+      password: "",
+    });
+    await expect(await canvas.findByRole("button", { name: "Cancel" })).toHaveFocus();
+    await expect(canvas.getByRole("dialog")).toHaveTextContent("https://localhost");
+    await expect(canvas.queryByRole("button", { name: "Page zoom" })).toBeNull();
+    await expect(canvas.getByRole("textbox", { name: "Browser address" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Attach screenshot to draft" })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Allow connection" }));
+    await expect(request).toHaveBeenCalledWith({
+      type: "answerChallenge",
+      id: tab.id,
+      challenge: "2",
+      accept: true,
+      username: "",
+      password: "",
+    });
     await expect(await canvas.findByRole("button", { name: "Stop loading" })).toBeEnabled();
     await checkFrame(canvas.getByLabelText("Page"));
     await expect(canvas.getByRole("button", { name: "Attach screenshot to draft" })).toBeDisabled();
@@ -132,7 +215,10 @@ export const Blank = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("Open a website or a local app")).toBeVisible();
-    await expect(canvas.getByRole("textbox", { name: "Browser address" })).toHaveFocus();
+    const address = canvas.getByRole("textbox", { name: "Browser address" });
+    await expect(address).not.toHaveFocus();
+    address.focus();
+    await expect(address).toHaveFocus();
     await expect(canvas.getByRole("button", { name: "Reload" })).toBeDisabled();
     await expect(canvas.queryByRole("button", { name: "Attach screenshot to draft" })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Paste HTML" })).toBeEnabled();

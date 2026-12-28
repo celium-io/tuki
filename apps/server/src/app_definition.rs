@@ -318,10 +318,22 @@ impl Definition {
                     .map(|id| collection.field(id).expect("validated field"))
                     .collect();
                 serde_json::json!({"id":view.id, "collection":view.collection,
-                "layout":view.layout,"fields":fields})
+                "layout":view.layout,"fields":fields,
+                "actions":view.actions.iter().filter(|a| !matches!(a,Action::Purge{})).collect::<Vec<_>>()})
             })
             .collect();
         Value::Array(views)
+    }
+
+    // A second editable view of the same collection must not bypass the
+    // policy for a toggle exposed in the first view.
+    pub(crate) fn is_toggle(&self, collection: &str, field: &str) -> bool {
+        self.0.views.iter().any(|v| {
+            v.collection == collection
+                && v.actions
+                    .iter()
+                    .any(|action| matches!(action, Action::Toggle{field:id} if id==field))
+        })
     }
 
     pub(crate) fn visible_scalar(

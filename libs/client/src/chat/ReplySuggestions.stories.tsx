@@ -56,35 +56,71 @@ const meta = preview.meta({
 const ui = () => within(document.body);
 async function review(user: Pick<typeof userEvent, "click">) {
   await user.click(await ui().findByRole("checkbox", { name: "1. Add bike routes" }));
-  await expect(ui().getByLabelText("Prompt")).toHaveValue("1. Add bike routes");
+  await expect(ui().getByLabelText("Prompt")).toHaveValue(
+    `Add bike routes\n\nSuggested in the conversation “${thread.title}”.`,
+  );
   await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
   const dialog = ui().getByRole("dialog");
-  const label = ui().getByText("1. Add bike routes", { selector: "span" });
+  const label = await ui().findByText("Add bike routes", { selector: "p" });
   await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
     dialog.getBoundingClientRect().right,
   );
   await expect(label.getBoundingClientRect().width).toBeGreaterThan(100);
-  await user.click(ui().getByLabelText("Reviewed"));
+  await user.click(ui().getByLabelText(/I reviewed the selected/));
 }
 export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
     const original = host.chats.getState().chats;
+    const second = ui().getByRole("checkbox", { name: "2. Show nearby parks" });
+    await userEvent.click(second);
+    const bulk = ui().getByLabelText("Model for selected");
+    host.chats.setState({
+      chats: {
+        [thread.id]: {
+          ...original[thread.id]!,
+          options: [
+            { ...chat.options[0]!, value: "mixed", choices: [{ id: "mixed", name: "Forest" }] },
+          ],
+        },
+      },
+    });
+    await ui().findAllByRole("option", { name: "Forest" });
+    await expect(bulk).toHaveDisplayValue("meadow");
+    const models = ui().getAllByLabelText("Model");
+    for (const model of models) await expect(model).toHaveValue("meadow");
+    await userEvent.selectOptions(models[0]!, "mixed");
+    await expect(bulk).toHaveDisplayValue("Mixed models");
+    await userEvent.selectOptions(bulk, "Forest");
+    await expect(bulk).toHaveDisplayValue("Forest");
+    for (const model of models) await expect(model).toHaveValue("mixed");
+    host.chats.setState({ chats: original });
+    await userEvent.selectOptions(
+      bulk,
+      await within(bulk).findByRole("option", { name: "GPT-7.2 Meadow" }),
+    );
+    await userEvent.click(second);
+    await userEvent.click(ui().getByLabelText(/Isolated checkout/));
+    await userEvent.type(ui().getByLabelText("Branch name"), "river-paths");
+    await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
     host.chats.setState({ chats: { [thread.id]: { ...chat, entries: [] } } });
     await expect(await ui().findByRole("alert")).toHaveTextContent("The reply changed");
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
-    await userEvent.tab();
+    await userEvent.click(ui().getByLabelText("Prompt"));
     await expect(ui().getByLabelText("Prompt")).toHaveFocus();
     await expect(ui().getByLabelText("Prompt")).toHaveAttribute("readonly");
+    const branch = ui().getByLabelText("Your unsent branch name");
+    await expect(branch).toHaveValue("river-paths");
+    await expect(branch).toHaveAttribute("readonly");
     host.chats.setState({ chats: original });
     await ui().findByLabelText("Model");
     await userEvent.selectOptions(ui().getByLabelText("Model"), "fern");
     await userEvent.selectOptions(ui().getByLabelText("Project"), "/projects/maps");
     await expect(ui().getByLabelText("Model")).toHaveValue("");
-    await expect(ui().getByLabelText("Reviewed")).not.toBeChecked();
+    await expect(ui().getByLabelText(/I reviewed the selected/)).not.toBeChecked();
     await userEvent.selectOptions(ui().getByLabelText("Project"), root);
-    await userEvent.click(ui().getByLabelText("Reviewed"));
+    await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
     await expect(request).not.toHaveBeenCalled();
   },
 });
@@ -105,6 +141,41 @@ export const Retry = meta.story({
     await userEvent.click(ui().getByRole("button", { name: "Start 1 thread" }));
     await expect(await ui().findByRole("alert")).toHaveTextContent("The project changed");
     await expect(ui().getByRole("button", { name: "Retry failed" })).toBeEnabled();
-    await expect(ui().getByLabelText("Prompt")).toHaveValue("1. Add bike routes");
+    await expect(ui().getByLabelText("Prompt")).toHaveValue(
+      `Add bike routes\n\nSuggested in the conversation “${thread.title}”.`,
+    );
+  },
+});
+
+export const Reopened = meta.story({
+  render: () => (
+    <HostContext.Provider value={host}>
+      <ReplySuggestions
+        list={list}
+        chat={{ ...chat, status: "idle", options: [], entries: [list.entry] }}
+        thread={{ ...thread, lastModel: "GPT-7.2 Meadow", lastModelId: "meadow" }}
+        close={() => {}}
+      />
+    </HostContext.Provider>
+  ),
+  play: async ({ userEvent }) => {
+    await review(userEvent);
+    await expect(ui().getByLabelText("Model")).toHaveValue("meadow");
+    await userEvent.click(ui().getByLabelText(/Isolated checkout/));
+    await userEvent.type(ui().getByLabelText("Branch name"), "bike-lanes");
+    await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
+    await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
+    request.mockImplementationOnce(() => new Promise(() => {}));
+    await userEvent.click(ui().getByRole("button", { name: "Start 1 thread" }));
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "launchSuggestion",
+        suggestion: expect.objectContaining({
+          model: "meadow",
+          branch: "bike-lanes",
+          isolated: true,
+        }),
+      }),
+    );
   },
 });

@@ -66,6 +66,8 @@ interface Tab {
   view: WebContentsView;
   html?: string;
   dialogs?: ReturnType<typeof websiteDialogs>;
+  popupReady?: boolean;
+  popupLogin?: { id: string; start: () => void; reply: (user?: string, secret?: string) => void };
 }
 
 function privateSession(blocked?: (source: Electron.WebContents) => void) {
@@ -83,6 +85,11 @@ function privateSession(blocked?: (source: Electron.WebContents) => void) {
 
 export function installBrowserHost(win: BrowserWindow) {
   const host = win.webContents;
+  const nativeKey = randomUUID();
+  host.ipc.handle("browser:native", (event) => {
+    if (event.senderFrame !== host.mainFrame) throw Error("Invalid frame");
+    return nativeKey;
+  });
   const tabs = new Map<string, Tab>();
   const contexts = new Map<string, Electron.Session>();
   const offline = privateSession();
@@ -117,20 +124,25 @@ export function installBrowserHost(win: BrowserWindow) {
     return partition;
   }
 
-  async function create({ tabId: id, kind, context, html }: z.infer<typeof createTab>) {
+  function create(
+    { tabId: id, kind, context, html }: z.infer<typeof createTab>,
+    child?: Electron.WebContents,
+  ) {
     if (tabs.has(id)) throw new Error("This tab already exists.");
     const preview = kind === "html";
+    const webPreferences: Electron.WebPreferences = {
+      session: preview ? offline : webSession(context),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      webSecurity: true,
+      disableDialogs: true,
+      ...(!preview && { preload: join(__dirname, "../preload/browser-dialogs.js") }),
+    };
     const view = new WebContentsView({
-      webPreferences: {
-        session: preview ? offline : webSession(context),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webviewTag: false,
-        webSecurity: true,
-        disableDialogs: true,
-        ...(!preview && { preload: join(__dirname, "../preload/browser-dialogs.js") }),
-      },
+      ...(child && { webContents: child }),
+      webPreferences,
     });
     const contents = view.webContents;
     const tab: Tab = { view, html: preview ? (html ?? "") : undefined };
@@ -143,9 +155,72 @@ export function installBrowserHost(win: BrowserWindow) {
     win.contentView.addChildView(view);
     if (preview) contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 
+    let activation = 0;
+    function activate() {
+      activation = Date.now();
+      if (shown === id) emit("Tuki.gesture", {}, id);
+    }
+    contents.on("before-mouse-event", (_event, input) => {
+      if (input.type === "mouseDown") activate();
+    });
     contents.setWindowOpenHandler(({ url, postBody }) => {
-      if (!preview && !postBody && webUrl(url)) emit("Tuki.popup", { tabId: id, url });
-      return { action: "deny" };
+      if (preview || postBody || !webUrl(url) || tabs.size >= 24 || Date.now() - activation > 1500)
+        return { action: "deny" };
+      activation = 0;
+      return {
+        action: "allow",
+        outlivesOpener: true,
+        overrideBrowserWindowOptions: { webPreferences },
+        createWindow: (options) => {
+          const childId = randomUUID();
+          const { webContents } = options as Electron.BrowserWindowConstructorOptions & {
+            webContents: Electron.WebContents;
+          };
+          const guest = create({ tabId: childId, context, kind: "web" }, webContents);
+          if (context === "personal") {
+            // The first response can arrive before the debugger is attached.
+            // Handle only this popup navigation until Fetch takes over.
+            const tab = tabs.get(childId)!;
+            const login = (
+              event: Electron.Event,
+              details: Electron.AuthenticationResponseDetails,
+              auth: Electron.AuthInfo,
+              callback: (user?: string, secret?: string) => void,
+            ) => {
+              if (
+                !details.isRequestForNavigation ||
+                details.url !== url ||
+                auth.isProxy ||
+                auth.scheme !== "basic" ||
+                tab.popupLogin
+              )
+                return;
+              event.preventDefault();
+              const request = randomUUID();
+              const start = () => emit("Tuki.popupLogin", { url, request }, childId);
+              const reply = (user?: string, secret?: string) => {
+                if (tab.popupLogin?.id !== request) return;
+                tab.popupLogin = undefined;
+                clearTimeout(timeout);
+                if (!guest.isDestroyed()) callback(user, secret);
+              };
+              const timeout = setTimeout(reply, 65000);
+              tab.popupLogin = { id: request, start, reply };
+              if (tab.popupReady) start();
+            };
+            guest.on("login", login);
+            guest.once("did-navigate", () => {
+              guest.off("login", login);
+              tab.popupLogin?.reply();
+            });
+            guest.once("destroyed", () => tab.popupLogin?.reply());
+          }
+          setImmediate(() => {
+            if (!guest.isDestroyed()) emit("Tuki.popup", { tabId: id, childId, url });
+          });
+          return guest;
+        },
+      };
     });
     contents.on("will-frame-navigate", (event) => {
       if (preview ? !event.url.startsWith(PREVIEW_SCHEME + "://" + id) : !webUrl(event.url))
@@ -156,6 +231,7 @@ export function installBrowserHost(win: BrowserWindow) {
     });
     contents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown" || input.isComposing || input.isAutoRepeat) return;
+      if (input.key === "Enter" || input.key === " ") activate();
       const action = browserShortcut(
         input.code,
         input.control || input.meta,
@@ -187,20 +263,24 @@ export function installBrowserHost(win: BrowserWindow) {
       if (!win.isDestroyed()) win.contentView.removeChildView(view);
       emit("Tuki.tabClosed", { tabId: id });
     });
-    const tap = contents.debugger;
-    tap.attach("1.3");
-    tap.on("message", (_event, method, params) => {
-      // Native dialogs are disabled. Only the guest preload can ask for a reply.
-      if (method === "Page.javascriptDialogOpening" || method === "Page.javascriptDialogClosed")
-        return;
-      emit(method, params, id);
-    });
-    tap.on("detach", () => {
-      if (tabs.has(id)) close(id);
-    });
-    // A view has no renderer until it loads something, and CDP calls wait for one.
-    // Previews load their own document. Failures surface as CDP load events.
-    if (preview) await contents.loadURL(PREVIEW_SCHEME + "://" + id + "/").catch(() => {});
+    function attach() {
+      if (contents.isDestroyed()) return;
+      const tap = contents.debugger;
+      tap.attach("1.3");
+      tap.on("message", (_event, method, params) => {
+        // Native dialogs are disabled. Only the guest preload can ask for a reply.
+        if (method === "Page.javascriptDialogOpening" || method === "Page.javascriptDialogClosed")
+          return;
+        emit(method, params, id);
+      });
+      tap.on("detach", () => {
+        if (tabs.has(id)) close(id);
+      });
+    }
+    // Attaching inside window.open would block the opener before Chromium returns its handle.
+    if (child) setImmediate(attach);
+    else attach();
+    return contents;
   }
 
   function close(id: string) {
@@ -224,10 +304,34 @@ export function installBrowserHost(win: BrowserWindow) {
 
   async function relay(message: z.infer<typeof relayed>) {
     const { method, params = {}, sessionId } = message;
-    if (method === "Tuki.createTab") return create(createTab.parse(params)).then(() => ({}));
+    if (method === "Tuki.verifyNative") return { valid: params.key === nativeKey };
+    if (method === "Tuki.createTab") {
+      const spec = createTab.parse(params);
+      const contents = create(spec);
+      if (spec.kind === "html")
+        await contents.loadURL(PREVIEW_SCHEME + "://" + spec.tabId + "/").catch(() => {});
+      return {};
+    }
     if (method === "Tuki.closeTab") return (close(z.uuid().parse(params.tabId)), {});
     const tab = sessionId && tabs.get(sessionId);
     if (!tab) throw new Error("This tab has been closed.");
+    if (method === "Fetch.enable" && !tab.popupReady) {
+      tab.popupReady = true;
+      tab.popupLogin?.start();
+    }
+    if (method === "Tuki.answerPopupLogin") {
+      const login = tab.popupLogin;
+      if (login && params.request === login.id) {
+        if (
+          params.accept === true &&
+          typeof params.username === "string" &&
+          typeof params.password === "string"
+        )
+          login.reply(params.username, params.password);
+        else login.reply();
+      }
+      return {};
+    }
     if (method === "Tuki.requestClose") {
       tab.view.webContents.close({ waitForBeforeUnload: true });
       return {};
@@ -339,7 +443,10 @@ export function installBrowserHost(win: BrowserWindow) {
       socket?.close();
       socket = undefined;
       closeAll();
-      if (!host.isDestroyed()) host.ipc.removeHandler("browser:layout");
+      if (!host.isDestroyed()) {
+        host.ipc.removeHandler("browser:layout");
+        host.ipc.removeHandler("browser:native");
+      }
       offline.protocol.unhandle(PREVIEW_SCHEME);
     },
   };

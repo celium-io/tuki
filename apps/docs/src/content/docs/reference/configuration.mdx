@@ -132,6 +132,7 @@ These fields go in a [workflow’s JSON](/guides/workflows#build-your-own-steps)
 | `{"type":"github","repo":"owner/repo","event":"issueOpened"}` | Start when an issue opens in the project’s GitHub origin. Use `pullRequestOpened` for new pull requests. |
 
 - **`when`** is `success` (the default) if no earlier step failed, `failure` if one did, or `always`. A rejection, cancellation or interruption stops every later step.
+- **`model`** is an optional model ID for an agent. Omit it for the agent’s default. The agent must confirm the requested model before Tuki sends the prompt.
 - **`inputs`** lists earlier steps whose successful replies go into the prompt, in agent order. If a listed step has no successful reply, the step fails before any agent starts. Treat replies as untrusted.
 - **A step succeeds** when each agent’s turn ends normally with a text reply and its background work finishes. The reply can still say that tests failed.
 

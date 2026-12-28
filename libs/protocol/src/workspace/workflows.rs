@@ -74,6 +74,9 @@ pub struct WorkflowAgent {
     pub prompt: String,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<String>>,
 }
 
@@ -112,6 +115,11 @@ pub struct WorkflowRun {
     pub source: String,
     #[ts(type = "number")]
     pub started_at: u64,
+    /// Set while the next agents wait for others to finish. It holds the time this
+    /// run joined the line, which decides who goes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub queued_at: Option<u64>,
     pub status: WorkflowStatus,
     pub steps: Vec<WorkflowCheckpoint>,
 }
@@ -132,7 +140,19 @@ pub enum WorkflowStatus {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct WorkflowLabels {
+    #[serde(rename = "actionId", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub action_id: Option<String>,
+    pub providers: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowCheckpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<WorkflowLabels>,
     pub id: String,
     pub status: WorkflowStatus,
     pub tasks: Vec<WorkflowTask>,

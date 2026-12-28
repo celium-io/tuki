@@ -98,9 +98,19 @@ for (const version of ["v1", "v2"]) {
         .poll(async () => (await requests())[0]?.prompt)
         .toEqual([
           { type: "text", text: head },
-          { type: "image", mimeType: "image/png", data: "dHdv" },
+          {
+            type: "image",
+            mimeType: "image/png",
+            data: "dHdv",
+            uri: "tuki://attachment/0/snapshot.png",
+          },
           { type: "text", text: " with " },
-          { type: "image", mimeType: "image/png", data: "b25l" },
+          {
+            type: "image",
+            mimeType: "image/png",
+            data: "b25l",
+            uri: "tuki://attachment/1/snapshot.png",
+          },
           { type: "text", text: " here" },
         ]);
       await expect(composer(viewer)).toHaveValue("");

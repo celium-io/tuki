@@ -27,7 +27,8 @@ const clientShards = [
 const rustShards = [
   "status providers " + clientShards[0],
   "sessions app-storage " + clientShards[1],
-  ...clientShards.slice(2),
+  "browser-security " + clientShards[2],
+  ...clientShards.slice(3),
 ];
 const all = [
   "draft diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
@@ -201,6 +202,8 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/web/start.ts",
     "libs/client/src/app/App.tsx",
     "apps/server/src/main.rs",
+    "apps/server/src/browser/documents.rs",
+    "apps/server/src/browser/dialogs.rs",
     "apps/server/src/app_definition.rs",
     "apps/server/src/storage/sqlite/apps.rs",
     "apps/server/src/storage/sqlite/apps/records.rs",
@@ -693,6 +696,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ["conversations/prompt-rewind.test.ts", ["prompt"]],
     ["conversations/prompt-harness.ts", ["prompt", "failures"]],
     ["workflows/schedules.test.ts", ["workflows"]],
+    ["workflows/capacity.test.ts", ["workflows"]],
     ["workflows/workflow-actions.test.ts", ["workflows"]],
   ] as const) {
     assert.deepEqual(change("apps/server/tests/integration/" + file), { ...node, mutations }, file);
@@ -776,17 +780,22 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
+  for (const file of ["documents.rs", "dialogs.rs"]) {
+    assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
+  }
   for (const file of [
     "apps.rs",
     "apps/tests.rs",
     "apps/records.rs",
+    "apps/writes.rs",
     "apps/tests/records.rs",
     "backup/apps.rs",
     "backup/tests/app_data.rs",
   ]) {
     assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
   }
-  for (const file of ["query.rs", "tests.rs"]) {
+  assert.deepEqual(change("apps/server/src/storage/app_writes.rs").mutations, ["app-storage"]);
+  for (const file of ["query.rs", "tests.rs", "writes.rs", "tests/writes.rs"]) {
     assert.deepEqual(change("apps/server/src/mcp/apps/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);

@@ -60,6 +60,11 @@ const fixtures: Record<string, Fixture> = {
   },
   "reply-suggestions": {
     story: "chat-reply-suggestions--review",
+    prepare: async (page) => {
+      await page.getByLabel(/Isolated checkout/).check();
+      await page.getByLabel("Branch name").fill("bike-lanes");
+      await page.getByLabel(/I reviewed the selected/).check();
+    },
     crop: ".reply-review",
     margin: 0,
   },
@@ -657,6 +662,19 @@ const fixtures: Record<string, Fixture> = {
       await page.getByRole("button", { name: /Fix search/ }).click();
       await page.getByText("Tests · success").waitFor();
     },
+  },
+  "workflow-edit": {
+    story: "workspace-workflows--edit-saved",
+    crop: ".workflow-editor",
+    width: 680,
+    height: 1700,
+  },
+  "phone-threads": {
+    story: "workspace-phone--organized-threads",
+    crop: ".phone",
+    width: 375,
+    height: 700,
+    margin: 0,
   },
   "workflow-editor": {
     story: "workspace-workflow-editor--linked-steps",

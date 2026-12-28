@@ -5,7 +5,10 @@ import { closeFile, fileLocation, openFile } from "./fileTabs.ts";
 test("file links accept Windows paths, line and column suffixes and Markdown line anchors", () => {
   assert.deepEqual(fileLocation("C:\\work\\app.ts:52:4"), { path: "C:\\work\\app.ts", line: 52 });
   assert.deepEqual(fileLocation("src/main.rs#L21"), { path: "src/main.rs", line: 21 });
-  assert.deepEqual(fileLocation("./index.html:7"), { path: "./index.html", line: 7 });
+  assert.deepEqual(fileLocation("./index.html:7"), { path: "index.html", line: 7 });
+  assert.deepEqual(fileLocation("src\\index.ts#L2-L8"), { path: "src/index.ts", line: 2 });
+  for (const path of [".", "./", "././"]) assert.deepEqual(fileLocation(path), { path: "" });
+  assert.deepEqual(fileLocation("../other"), { path: "../other" });
   assert.deepEqual(fileLocation("notes/2026-12-17.md"), { path: "notes/2026-12-17.md" });
 });
 

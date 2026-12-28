@@ -12,7 +12,7 @@ import {
   Inbox,
   LoaderCircle,
 } from "lucide-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import { preparing, startingFirstSend } from "../model/state";
 import { groupCommands } from "../model/transcript";
 import { TerminalPanel } from "../workspace";
@@ -123,6 +123,7 @@ function SideOrigin({ parentId }: { parentId: string }) {
 }
 
 const Transcript = memo(function Transcript({
+  visible,
   sent,
   onSuggestions,
   id,
@@ -135,6 +136,7 @@ const Transcript = memo(function Transcript({
   onJumped,
   reuse,
 }: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
+  visible: boolean;
   sent: number;
   onSuggestions?: (list: ReplyList) => void;
   id: string;
@@ -177,6 +179,15 @@ const Transcript = memo(function Transcript({
     getItemKey: rowKey,
     getScrollElement: () => scroll.current,
     estimateSize: () => 96,
+    // Hidden workspace views report zero-sized rows to ResizeObserver.
+    useCachedMeasurements: !visible,
+    // A delayed scroll-end read can see scrollTop=0 while display:none.
+    // Keep the same range mounted until the browser can report the real offset.
+    observeElementOffset: (instance, notify) =>
+      observeElementOffset(instance, (offset, scrolling) => {
+        if (!instance.options.useCachedMeasurements) notify(offset, scrolling);
+        else if (!scrolling) notify(instance.scrollOffset ?? 0, false);
+      }),
     anchorTo: "end",
     followOnAppend: !searching && !highlight,
     paddingStart: 16,
@@ -287,6 +298,7 @@ const Transcript = memo(function Transcript({
         onPointerDown={readerInput}
         onKeyDown={readerInput}
         onScroll={({ currentTarget: el }) => {
+          if (!visible) return;
           // An append or resize may already have moved the end by the time
           // this event arrives. Only upward movement releases the reader.
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;
@@ -348,7 +360,7 @@ const Transcript = memo(function Transcript({
                     }}
                   >
                     <CheckCircle2 aria-hidden="true" />
-                    Ran {count} commands
+                    {groups.get(index)?.label ?? `Ran ${count} commands`}
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
@@ -359,6 +371,7 @@ const Transcript = memo(function Transcript({
                       onSuggestions={onSuggestions}
                       onComment={onComment}
                       entry={entry}
+                      route={groups.routes.get(index)}
                       linked={linked?.type === "work" ? linked : undefined}
                       onFile={onFile}
                       reuse={reuse}
@@ -557,6 +570,7 @@ export function Chat({
         </div>
       ) : (
         <Transcript
+          visible={visible}
           sent={sent}
           onSuggestions={canChoose ? chooseSuggestions : undefined}
           id={id}
