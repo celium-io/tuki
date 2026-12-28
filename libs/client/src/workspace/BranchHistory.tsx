@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RepositoryInfo, RepositoryTarget, RepositoryHistory } from "@tuki/protocol";
+import { PatchExcerpt } from "./PatchExcerpt";
+import { compactPatch } from "./diffComments";
 import { useHost } from "../host/host";
 
 export function BranchHistory({
@@ -23,6 +25,8 @@ export function BranchHistory({
   const [source, setSource] = useState(start ?? "");
   const [incoming, setIncoming] = useState(!!start);
   const [skip, setSkip] = useState(0);
+  const [commit, setCommit] = useState<string>();
+  const [headers, setHeaders] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [result, setResult] = useState<RepositoryHistory>();
   const [error, setError] = useState("");
@@ -45,6 +49,7 @@ export function BranchHistory({
           incoming,
           skip,
           path,
+          commit,
         },
       })
       .then((value) => {
@@ -59,13 +64,14 @@ export function BranchHistory({
     return () => {
       active = false;
     };
-  }, [root, target, info, source, incoming, skip, path, host]);
+  }, [root, target, info, source, incoming, skip, path, commit, host]);
   if (!info.head) return <p>Make a commit to see branch history.</p>;
   function select(ref: string, direction: boolean) {
     if (source === ref && direction === incoming) return;
     setSource(ref);
     setIncoming(direction);
     setSkip(0);
+    setCommit(undefined);
     setPath(null);
     setResult(undefined);
   }
@@ -106,12 +112,23 @@ export function BranchHistory({
         </>
       )}
       {error ? (
-        <p role="alert">{error}</p>
+        <>
+          <p role="alert">{error}</p>
+          {path ? (
+            <button className="soft-btn" onClick={() => setPath(null)}>
+              Back to files
+            </button>
+          ) : commit ? (
+            <button className="soft-btn" onClick={() => setCommit(undefined)}>
+              Back to commits
+            </button>
+          ) : null}
+        </>
       ) : !result ? (
         <p role="status">Reading commits…</p>
       ) : (
         <>
-          {selected && incoming && !!result.commits.length && (
+          {!commit && selected && incoming && !!result.commits.length && (
             <>
               <button
                 className="primary-btn"
@@ -123,44 +140,107 @@ export function BranchHistory({
               {info.dirty && <p>Commit local changes or move them out of this checkout first.</p>}
             </>
           )}
-          <h3>Commits</h3>
-          {result.commits.length ? (
-            <ol>
-              {result.commits.map((line, i) => (
-                <li key={i}>
-                  <code>{line.split(" ")[0]}</code> {line.slice(line.indexOf(" ") + 1)}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p>No additional commits.</p>
-          )}
-          {(skip > 0 || result.more) && (
-            <div className="row">
-              <button className="soft-btn" disabled={!skip} onClick={() => setSkip(skip - 50)}>
-                Newer
-              </button>
+          {commit ? (
+            <>
               <button
                 className="soft-btn"
-                disabled={!result.more}
-                onClick={() => setSkip(skip + 50)}
+                onClick={() => {
+                  setCommit(undefined);
+                  setPath(null);
+                }}
               >
-                Older
+                Back to commits
               </button>
-            </div>
-          )}
-          {!!result.files.length && (
+              <h3>{result.commits.find((entry) => entry.id === commit)?.subject}</h3>
+              <small>Changes from the first parent, or the entire initial commit.</small>
+            </>
+          ) : (
             <>
-              <label>
-                Changed files ({result.files.length})
-                <select onChange={(e) => setPath(e.target.value || null)} value={path ?? ""}>
-                  <option value="">Choose a file to view its patch</option>
-                  {result.files.map((file) => (
-                    <option key={file}>{file}</option>
+              <h3>Commits</h3>
+              {result.commits.length ? (
+                <ol>
+                  {result.commits.map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        className="ws-revision"
+                        onClick={() => {
+                          setCommit(entry.id);
+                          setPath(null);
+                        }}
+                      >
+                        <span>
+                          <code>{entry.id.slice(0, 8)}</code> {entry.subject}
+                        </span>
+                        <small>
+                          {entry.author} ·{" "}
+                          <time dateTime={entry.date}>{entry.date.slice(0, 10)}</time>
+                        </small>
+                      </button>
+                    </li>
                   ))}
-                </select>
-              </label>
-              {result.patch && <pre tabIndex={0}>{result.patch}</pre>}
+                </ol>
+              ) : (
+                <p>No additional commits.</p>
+              )}
+              {(skip > 0 || result.more) && (
+                <div className="row">
+                  <button
+                    className="soft-btn"
+                    disabled={!skip}
+                    onClick={() => {
+                      setSkip(skip - 50);
+                      setPath(null);
+                    }}
+                  >
+                    Newer
+                  </button>
+                  <button
+                    className="soft-btn"
+                    disabled={!result.more}
+                    onClick={() => {
+                      setSkip(skip + 50);
+                      setPath(null);
+                    }}
+                  >
+                    Older
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {(commit || selected) && (
+            <>
+              <h3>Changed files ({result.files.length})</h3>
+              <div className={result.patch ? "ws-review-files with-patch" : "ws-review-files"}>
+                <div className="ws-revisions">
+                  {result.files.map((file) => (
+                    <button
+                      className="ws-revision"
+                      key={file}
+                      aria-pressed={file === path}
+                      onClick={() => {
+                        setPath(file);
+                        setHeaders(false);
+                      }}
+                    >
+                      {file}
+                    </button>
+                  ))}
+                </div>
+                {result.patch && (
+                  <div>
+                    {compactPatch(result.patch) !== result.patch && (
+                      <button className="soft-btn" onClick={() => setHeaders(!headers)}>
+                        {headers ? "Hide Git headers" : "Show Git headers"}
+                      </button>
+                    )}
+                    <PatchExcerpt
+                      label={"Changes to " + path}
+                      text={headers ? result.patch : compactPatch(result.patch)}
+                    />
+                  </div>
+                )}
+              </div>
             </>
           )}
         </>

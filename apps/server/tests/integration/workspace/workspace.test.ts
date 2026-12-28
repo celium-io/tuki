@@ -460,10 +460,10 @@ test("unresolved entries retain all index stages and cannot be committed from th
   );
   const before = git("ls-files", "-u");
   const page = await readWorkspace(root, { type: "changes" });
-  assert.match(page.blocked ?? "", /merge conflicts/);
+  assert.match(page.blocked ?? "", /Review conflicts in Repository/);
   assert.equal(page.snapshot, undefined);
   for (const type of ["stage", "unstage"] as const) {
-    await assert.rejects(applyGitAction(root, { type, path }), /merge conflict/);
+    await assert.rejects(applyGitAction(root, { type, path }), /Review this conflict/);
   }
   assert.equal(git("ls-files", "-u"), before);
 });
@@ -629,7 +629,12 @@ test("review a linked branch and reject stale merges, aborts and completions", a
     path: "count.txt",
   } as const;
   const result = await repo.send(history);
-  assert.match(result.commits[0]!, /Two/);
+  const commit = result.commits[0]!;
+  assert.equal(commit.subject, "Two");
+  assert.equal(commit.author, "Tuki");
+  assert.ok(Number.isFinite(Date.parse(commit.date)));
+  assert.equal((await repo.send({ ...history, commit: commit.id })).patch, result.patch);
+  await assert.rejects(repo.send({ ...history, commit: "--help" }), /Select a commit/);
   assert.deepEqual(result.files, ["count.txt"]);
   assert.match(result.patch!, /\+two/);
   await assert.rejects(repo.send({ ...history, source: "--help" }));
@@ -642,7 +647,10 @@ test("review a linked branch and reject stale merges, aborts and completions", a
   const before = git("rev-parse", "HEAD");
   await assert.rejects(repo.update(merge), /conflict/i);
   const conflict = await other.inspect();
-  assert.deepEqual(conflict.merge?.conflicts, ["count.txt"]);
+  assert.deepEqual(
+    conflict.merge?.conflicts.map((f) => f.path),
+    ["count.txt"],
+  );
   await assert.rejects(repo.update({ type: "completeMerge" }), /resolve/i);
   git("update-index", "--skip-worktree", "guard.txt");
   await assert.rejects(other.update({ type: "abortMerge" }, conflict), /changed/);
@@ -1055,3 +1063,194 @@ test("push shows a redacted pre-push failure and can stop a running hook", async
   assert.match(String(await pending), /cancelled/);
   assert.equal(git("--git-dir=" + bare, "branch", "--list"), "");
 });
+
+test("complete merge checks the reviewed index and never silently accepts markers", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root),
+    file = join(root, "garden.txt");
+  writeFileSync(file, "Base\n");
+  git("add", ".");
+  git("commit", "-qm", "Base");
+  git("switch", "-qc", "feature");
+  writeFileSync(file, "Lake\n");
+  git("commit", "-qam", "Lake");
+  git("switch", "-q", "main");
+  writeFileSync(file, "Tree\n");
+  git("commit", "-qam", "Tree");
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root),
+    other = repository(root, await connect());
+  const merge = { type: "merge", source: "refs/heads/feature" } as const;
+  const before = git("rev-parse", "HEAD");
+  await assert.rejects(repo.update(merge), /conflict/i);
+  git("add", "garden.txt");
+  await assert.rejects(
+    repo.update({ type: "completeMerge" }),
+    /marker/,
+    "Reject staged conflict markers without explicit review",
+  );
+  assert.equal(git("rev-parse", "HEAD"), before);
+  const staged = await other.inspect();
+  assert.deepEqual(staged.merge?.markers, ["garden.txt"]);
+  assert.equal(staged.merge?.canAbort, true);
+  writeFileSync(file, "Resolved\n");
+  assert.deepEqual((await repo.inspect()).merge?.markers, ["garden.txt"]);
+  await assert.rejects(other.update({ type: "abortMerge" }, staged), /changed/);
+  git("add", "garden.txt");
+  await assert.rejects(
+    repo.update({ type: "completeMerge", allowMarkers: true }, staged),
+    /changed/,
+  );
+  assert.equal((await repo.inspect()).merge?.canAbort, false);
+  await repo.update({ type: "completeMerge" });
+  assert.equal(git("log", "-1", "--format=%B").trim(), "Merge branch 'feature'");
+  assert.equal(git("show", "HEAD:garden.txt"), "Resolved\n");
+  git("reset", "--hard", before.trim());
+  await assert.rejects(repo.update(merge), /conflict/i);
+  git("add", "garden.txt");
+  const reviewed = await repo.inspect();
+  await other.update({ type: "completeMerge", allowMarkers: true }, reviewed);
+  assert.match(git("show", "HEAD:garden.txt"), /^<<<<<<< HEAD/m);
+});
+
+test("a hook may reject an untouched automatic merge without trapping the checkout", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  git("commit", "--allow-empty", "-qm", "Base");
+  git("switch", "-qc", "topic");
+  writeFileSync(join(root, "new.txt"), "new\n");
+  git("add", ".");
+  git("commit", "-qm", "Topic");
+  git("switch", "-q", "main");
+  git("commit", "--allow-empty", "-qm", "Main");
+  const hooks = join(root, ".git", "disabled-test-hooks");
+  mkdirSync(hooks);
+  writeFileSync(
+    join(hooks, "pre-merge-commit"),
+    "#!/bin/sh\necho 'Review required' >&2\nexit 1\n",
+    { mode: 0o755 },
+  );
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root);
+  await assert.rejects(
+    repo.update({ type: "merge", source: "refs/heads/topic" }),
+    /Review required/,
+  );
+  const state = await repo.inspect();
+  assert.equal(state.merge?.canAbort, true);
+  await repo.update({ type: "abortMerge" }, state);
+  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(existsSync(join(root, "new.txt")), false);
+});
+
+test("conflict resolution protects newer edits and stages only the selected file", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root),
+    file = join(root, "garden.txt");
+  const binary = join(root, "map.bin"),
+    gate = join(root, "gate.txt"),
+    pond = join(root, "pond.txt");
+  for (const name of [file, gate, pond]) writeFileSync(name, "Base\n");
+  writeFileSync(binary, Buffer.from([0, 1]));
+  git("add", ".");
+  git("commit", "-qm", "Base");
+  git("switch", "-qc", "topic");
+  writeFileSync(file, "Lake\n");
+  writeFileSync(binary, Buffer.from([0, 2]));
+  writeFileSync(pond, "Incoming");
+  git("rm", "-q", "gate.txt");
+  git("commit", "-qam", "Lake");
+  git("switch", "-q", "main");
+  writeFileSync(file, "Trees\n");
+  writeFileSync(binary, Buffer.from([0, 3]));
+  writeFileSync(gate, "Current");
+  git("rm", "-q", "pond.txt");
+  git("commit", "-qam", "Trees");
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root),
+    other = repository(root, await connect());
+  await assert.rejects(repo.update({ type: "merge", source: "refs/heads/topic" }), /conflict/i);
+  const snapshot = await other.inspect();
+  assert.deepEqual(
+    snapshot.merge?.conflicts.map((f) => [f.path, f.code, f.binary]),
+    [
+      ["garden.txt", "UU", false],
+      ["gate.txt", "UD", false],
+      ["map.bin", "UU", true],
+      ["pond.txt", "DU", false],
+    ],
+  );
+  const stage = {
+    type: "resolveConflict",
+    choice: "working",
+    path: "garden.txt",
+  } as const;
+  writeFileSync(file, "Reviewed\n");
+  await assert.rejects(other.update({ ...stage, choice: "incoming" }, snapshot), /changed/);
+  assert.equal(readFileSync(file, "utf8"), "Reviewed\n");
+  await repo.update(stage);
+  assert.equal(git("show", ":garden.txt"), "Reviewed\n");
+  assert.match(git("ls-files", "-u"), /map.bin/);
+  await assert.rejects(repo.update({ ...stage, path: "../outside" }), /conflict/);
+  await other.update({ ...stage, path: "map.bin", choice: "incoming" });
+  assert.deepEqual(readFileSync(binary), Buffer.from([0, 2]));
+  await repo.update({ ...stage, path: "gate.txt", choice: "incoming" });
+  assert.equal(existsSync(gate), false);
+  await repo.update({ ...stage, path: "pond.txt", choice: "incoming" });
+  assert.equal(readFileSync(pond, "utf8"), "Incoming");
+  await other.update({ type: "completeMerge" });
+  assert.equal(git("status", "--short"), "");
+  assert.equal(git("show", "HEAD:garden.txt"), "Reviewed\n");
+});
+
+for (const operation of ["rebase", "cherryPick", "revert", "conflicts"] as const) {
+  test("paused Git operation " + operation + " offers only valid recovery", async (t) => {
+    const root = fixture(t),
+      git = createRepository(root),
+      file = join(root, "garden.txt");
+    writeFileSync(file, "Base\n");
+    git("add", ".");
+    git("commit", "-qm", "Base");
+    git("switch", "-qc", "topic");
+    writeFileSync(file, "Lake\n");
+    git("commit", "-qam", "Lake");
+    git("switch", "-q", "main");
+    if (operation === "revert") git("merge", "--ff-only", "topic");
+    if (operation === "conflicts") {
+      writeFileSync(file, "Stashed\n");
+      git("stash", "push", "-qm", "Notes");
+    }
+    writeFileSync(file, "Trees\n");
+    git("commit", "-qam", "Trees");
+    const args = {
+      rebase: ["rebase", "topic"],
+      cherryPick: ["cherry-pick", "topic"],
+      revert: ["revert", "--no-edit", "topic"],
+      conflicts: ["stash", "apply"],
+    };
+    assert.throws(() => git(...args[operation]));
+    await primary.request({ type: "addRoot", root });
+    const repo = repository(root),
+      state = await repo.inspect();
+    assert.equal(state.merge?.operation, operation);
+    const page = await readWorkspace(root, { type: "changes" });
+    assert.match(
+      page.blocked ?? "",
+      {
+        rebase: /git rebase/,
+        cherryPick: /git cherry-pick/,
+        revert: /git revert/,
+        conflicts: /stash/,
+      }[operation],
+    );
+    await assert.rejects(repo.update({ type: "abortMerge" }), /merge/i);
+    await repo.update({
+      type: "resolveConflict",
+      choice: "current",
+      path: "garden.txt",
+    });
+    assert.equal(readFileSync(file, "utf8"), operation === "rebase" ? "Lake\n" : "Trees\n");
+    assert.equal(git("ls-files", "-u"), "");
+    await assert.rejects(repo.update({ type: "completeMerge" }), /merge/i);
+  });
+}

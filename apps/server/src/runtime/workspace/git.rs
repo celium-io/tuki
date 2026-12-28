@@ -281,7 +281,11 @@ pub(super) async fn bytes(
         if bytes.len() > LIMIT {
             return Err("Git output exceeds the 2 MiB preview limit.".into());
         }
-        if !child.0.wait().await?.success() {
+        let status = child.0.wait().await?;
+        // --check returns 2 for findings, including ordinary whitespace warnings.
+        if !status.success()
+            && !(args.starts_with(&["diff", "--cached", "--check"]) && status.code() == Some(2))
+        {
             return Err(failure(args[0], &summary, &diagnostic).into());
         }
         // Porcelain status can succeed after skipping an entire directory. Never

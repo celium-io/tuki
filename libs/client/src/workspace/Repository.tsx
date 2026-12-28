@@ -1,5 +1,5 @@
 import { BranchHistory } from "./BranchHistory";
-import { GitHelp } from "./GitHelp";
+import { Conflicts } from "./Conflicts";
 import "./workspace.css";
 import { useGitJob } from "./useGitJob";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -14,6 +14,7 @@ import type {
 import { useHost } from "../host/host";
 
 interface Props {
+  initial?: string;
   target?: RepositoryTarget;
   from?: string;
   threadId?: string;
@@ -28,6 +29,7 @@ type Section = (typeof sections)[number];
 type Review = { action: RepositoryAction; label: string; detail: string };
 const outcomes: Record<GitOperation["type"], string> = {
   merge: "Merged the reviewed branch.",
+  resolveConflict: "Staged the resolution.",
   abortMerge: "Aborted the merge.",
   completeMerge: "Completed the merge.",
   fetch: "Fetched remote branches.",
@@ -42,13 +44,23 @@ const outcomes: Record<GitOperation["type"], string> = {
   removeRemote: "Removed the remote.",
 };
 
-export function Repository({ root, target, from, threadId, busy, cloneOnly, changed }: Props) {
+export function Repository({
+  initial,
+  root,
+  target,
+  from,
+  threadId,
+  busy,
+  cloneOnly,
+  changed,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState(false);
   return (
     <Dialog.Root open={open} onOpenChange={(value) => !running && setOpen(value)}>
       <Dialog.Trigger className="ws-repo-trigger" disabled={busy}>
-        <GitBranch size={14} /> {from ? "Review merge" : cloneOnly ? "Clone" : "Repository"}
+        <GitBranch size={14} />{" "}
+        {initial ? "Resolve conflict" : from ? "Review merge" : cloneOnly ? "Clone" : "Repository"}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
@@ -66,6 +78,7 @@ export function Repository({ root, target, from, threadId, busy, cloneOnly, chan
           </Dialog.Close>
           <Dialog.Description>{root}</Dialog.Description>
           <RepositoryActions
+            initial={initial}
             from={from}
             threadId={threadId}
             target={target}
@@ -85,6 +98,7 @@ export function Repository({ root, target, from, threadId, busy, cloneOnly, chan
 }
 
 function RepositoryActions({
+  initial,
   from,
   threadId,
   target,
@@ -93,7 +107,7 @@ function RepositoryActions({
   running,
   setRunning,
   done,
-}: Pick<Props, "root" | "cloneOnly" | "target" | "from" | "threadId"> & {
+}: Pick<Props, "initial" | "root" | "cloneOnly" | "target" | "from" | "threadId"> & {
   running: boolean;
   setRunning: (value: boolean) => void;
   done: (text: string) => void;
@@ -136,6 +150,9 @@ function RepositoryActions({
   }
   function reload() {
     setInfo(undefined);
+    setError("");
+    setStatus("");
+    window.dispatchEvent(new Event("tuki:git-changed"));
     setRefresh((n) => n + 1);
   }
   async function confirm(reviewed = review) {
@@ -164,7 +181,12 @@ function RepositoryActions({
           setCheckout(folder);
           setReview(undefined);
         } else if (review.action.type === "update") {
-          if (review.action.operation.type === "fetch") {
+          if (review.action.operation.type === "resolveConflict") {
+            if (initial) return done(outcomes.resolveConflict);
+            setReview(undefined);
+            reload();
+            setStatus(outcomes.resolveConflict);
+          } else if (review.action.operation.type === "fetch") {
             setInfo(
               await host.platform.remote.request<RepositoryInfo>({
                 type: "repository",
@@ -187,6 +209,8 @@ function RepositoryActions({
     }
   }
 
+  const hidden = !!checkout || !!review || running;
+  const wide = !hidden && info && (info.merge || section === "History");
   return (
     <>
       {running && (job.controls ?? <p role="status">Working…</p>)}
@@ -221,7 +245,7 @@ function RepositoryActions({
           </div>
         </>
       )}
-      <div hidden={!!checkout || !!review || running}>
+      <div hidden={hidden} className={wide ? "ws-repo-wide" : undefined}>
         {!cloneOnly && !info?.merge && !from && (
           <nav aria-label="Repository actions">
             {sections.map((tab) => (
@@ -240,10 +264,10 @@ function RepositoryActions({
             ))}
           </nav>
         )}
-        {error && (
+        {error && !review && (
           <div role="alert">
             {error}
-            {!cloneOnly && (
+            {!cloneOnly && !info?.merge && (
               <button
                 className="soft-btn"
                 onClick={() => {
@@ -259,63 +283,18 @@ function RepositoryActions({
         )}
         {status && <p role="status">{status}</p>}
         {info?.merge ? (
-          <div className="ws-history">
-            <strong>Merge in progress · {info.branch}</strong>
-            {info.merge.conflicts.map((file) => (
-              <p key={file}>{file}</p>
-            ))}
-            <p>
-              {info.merge.ready
-                ? "Review the staged changes before completing the merge."
-                : "Resolve conflicts and stage the resolutions before completing the merge."}
-            </p>
-            {!info.merge.canAbort && (
-              <p>
-                Automatic abort is unavailable because the original conflict state could not be
-                verified. Save your edits before using Git in the terminal.
-              </p>
-            )}
-            <div className="row">
-              <button className="soft-btn" onClick={reload}>
-                Refresh merge
-              </button>
-              {threadId && (
-                <GitHelp
-                  threadId={threadId}
-                  root={root}
-                  done={() => done("Added the merge request to your draft. Review before sending.")}
-                />
-              )}
-              <button
-                className="soft-btn"
-                disabled={!info.merge.canAbort}
-                onClick={() =>
-                  change(
-                    { type: "abortMerge" },
-                    "Abort merge",
-                    "Restore " + info.branch + " to the state before this merge.",
-                  )
-                }
-              >
-                Abort merge
-              </button>
-              <button
-                className="primary-btn"
-                disabled={!info.merge.ready}
-                onClick={() =>
-                  change(
-                    { type: "completeMerge" },
-                    "Complete merge",
-                    "Commit the staged resolutions on " +
-                      info.branch +
-                      ". Git may run commit hooks.",
-                  )
-                }
-              >
-                Complete merge
-              </button>
-            </div>
-          </div>
+          <Conflicts
+            key={info.snapshot}
+            initial={initial}
+            root={root}
+            target={target}
+            threadId={threadId}
+            state={info.merge}
+            branch={info.branch}
+            reload={reload}
+            done={done}
+            change={change}
+          />
         ) : section === "History" && info ? (
           <BranchHistory
             key={info.snapshot}
