@@ -21,6 +21,18 @@ test("join inline formatting but keep list items, quotes and table cells separat
   assert.equal(visibleText("| A | B |\n|---|---|\n| rain | bow |"), "a\nb\nrain\nbow");
 });
 
+test("hard breaks and footnote references separate words without hiding a formatted hit", () => {
+  for (const split of [
+    "rain\\\nbow",
+    "rain  \nbow",
+    "rain[^1]bow\n\n[^1]: Survey",
+    "rain![](map.png)bow",
+  ]) {
+    const source = "**rain**bow\n\n" + split;
+    assert.deepEqual(threadMatches(source, "rainbow", indexReply(source)), { total: 1 }, split);
+  }
+});
+
 test("keep formatting across long lines and preserve literal text inside fences", () => {
   const prefix = "x".repeat(2034);
   const line = "Read the **blue** map before the survey.\n";

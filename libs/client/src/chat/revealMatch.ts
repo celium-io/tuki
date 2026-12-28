@@ -21,7 +21,7 @@ function offsets(text: string, lower: string, start: number, needle: string, loc
 
 // A virtual row can be taller than the viewport. Locate rendered text
 // after Markdown mounts, including matches split across syntax spans.
-export type SearchHit = { text: string; occurrence: number; total: number; source?: boolean };
+export type SearchHit = { text: string; occurrence: number; source?: boolean };
 function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: { node: Text; start: number }[] = [];
@@ -30,7 +30,13 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
   const gaps = new Set<number>();
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest("button,.code-header,[data-link-destination]")) {
+    const decoration = node.parentElement?.closest(
+      "button,.code-header,[data-link-destination],sup,.footnotes > h2",
+    );
+    if (decoration) {
+      // Generated footnote numbers and headings must not take the place of
+      // the same words in the author's text, or join words across a marker.
+      if (decoration.matches("sup,h2")) text += "\n";
       gaps.add(nodes.length);
       continue;
     }
@@ -80,7 +86,7 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
     range.setEnd(end, last + 1);
     ranges.push(range);
   }
-  return { active, others, total: ordinal };
+  return { active, others };
 }
 
 export function openDisclosures(target: Element | null, root: Element) {
@@ -94,10 +100,11 @@ export function openDisclosures(target: Element | null, root: Element) {
 export function revealMatch(hit: SearchHit, showSource?: () => void) {
   return (root: HTMLElement | null) => {
     if (!root) return;
-    const { active, others, total } = findRanges(root, hit);
+    const { active, others } = findRanges(root, hit);
     const range = active[0];
-    if (showSource && total !== hit.total) return showSource();
-    if (!range) return;
+    // Generated labels (such as the footnotes heading) can change the
+    // rendered count. Keep a valid range even when the source differs.
+    if (!range) return showSource?.();
     openDisclosures(range.startContainer.parentElement, root);
     const highlights = CSS.highlights;
     if (highlights) {

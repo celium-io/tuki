@@ -218,6 +218,33 @@ test.describe("reading on a paired phone", () => {
   });
 });
 
+test("Find keeps a formatted hit beside hard breaks and a footnote", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  await seed(page, workspace.dir, [
+    {
+      type: "agent",
+      text: "**rain**bow\n\nrain\\\nbow\n\nrain  \nbow\n\nrain[^survey]bow\n\n[^survey]: **Foot**notes for site **1**",
+    },
+  ]);
+  const prose = page.locator(".prose");
+  await expect(prose.locator("br")).toHaveCount(2);
+  await expect(prose.locator("sup")).toHaveCount(1);
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("searchbox");
+  for (const phrase of ["rainbow", "Footnotes", "1"]) {
+    await find.fill(phrase);
+    await expect(page.locator(".thread-find output")).toHaveText("1 of 1");
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const range = [...(CSS.highlights.get("thread-match") ?? [])][0] as Range | undefined;
+          return [range?.toString(), range?.startContainer.parentElement?.tagName];
+        }),
+      )
+      .toEqual([phrase, "STRONG"]);
+  }
+});
+
 test("Find visits a formatted name and both hidden link destinations", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const text = "**map**.ts [reference](map.ts) [source](lib/map.ts)";

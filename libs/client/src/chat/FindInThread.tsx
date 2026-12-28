@@ -139,9 +139,9 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
   const hit = useMemo(() => {
     if (!row) return;
     const occurrence = index - row.first;
-    const total = row.end - row.first - (row.hidden?.length ?? 0);
-    const raw = occurrence >= total ? row.hidden?.[occurrence - total] : undefined;
-    return { text: needle, occurrence: raw ?? occurrence, total, source: raw !== undefined };
+    const visible = row.end - row.first - (row.hidden?.length ?? 0);
+    const raw = occurrence >= visible ? row.hidden?.[occurrence - visible] : undefined;
+    return { text: needle, occurrence: raw ?? occurrence, source: raw !== undefined };
   }, [row, index, needle]);
   return {
     controls,

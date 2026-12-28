@@ -25,6 +25,9 @@ export function indexReply(source: string) {
       node.type === "html"
         ? node.value.replace(/<\/?(?:details|summary)>/gi, "\n").replace(/<\/?(?:kbd|sub)>/gi, "")
         : toString(node, { includeHtml: false });
+    // A hard break, footnote marker or unlabelled image separates words.
+    // Only inline formatting tags can disappear between adjacent letters.
+    if (!text && node.type !== "html") return "\n";
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if (text && start !== undefined && end !== undefined) {
