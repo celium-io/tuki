@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { mutationShards, mutationWorkers } from "./mutations.ts";
+import { integrationSuites, mutationShards, mutationWorkers } from "./mutations.ts";
 import {
   mutationJobs,
   lockMutationTarget,
@@ -68,7 +68,12 @@ test("local workers preserve each selected suite exactly once within the Cargo b
   const all = mutationShards().join(" ").split(" ");
   const plan = mutationWorkers(all, 5, 10, 32);
   assert.deepEqual([...plan.primary, ...plan.secondary].sort(), [...all].sort());
-  assert.ok(plan.secondary.includes("prompt"));
+  assert.ok(plan.secondary.includes("workflows"));
+  // The Rust controls need the first worker's target.
+  assert.deepEqual(
+    plan.secondary.filter((name) => !(name in integrationSuites)),
+    [],
+  );
   assert.ok(plan.primary.includes("agent-tools"));
   assert.equal(plan.jobs, 3);
   assert.equal(plan.otherJobs, 2);

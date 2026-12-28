@@ -87,8 +87,29 @@ export function checkReports(site: Site, mode: Mode, url: string, reports: Repor
   return medians;
 }
 
-export async function measure(site: Site, origin: string, chromePath: string) {
+function lighthouse(url: string, chromePath: string, mode: Mode, runs: number, cwd: string) {
   const cli = createRequire(import.meta.url).resolve("@lhci/cli/src/cli.js");
+  return promisify(execFile)(
+    process.execPath,
+    [
+      cli,
+      "collect",
+      "--url=" + url,
+      "--numberOfRuns=" + runs,
+      "--chromePath=" + chromePath,
+      "--settings.onlyCategories=performance",
+      ...(mode === "desktop" ? ["--settings.preset=desktop"] : []),
+    ],
+    { cwd },
+  );
+}
+
+export async function measure(
+  site: Site,
+  origin: string,
+  chromePath: string,
+  collect: (...args: Parameters<typeof lighthouse>) => Promise<unknown> = lighthouse,
+) {
   const url = origin + "/";
   const failures = [];
   for (const mode of ["mobile", "desktop"] as const) {
@@ -96,19 +117,10 @@ export async function measure(site: Site, origin: string, chromePath: string) {
     mkdirSync(cwd, { recursive: true });
     try {
       // collect clears prior runs for this profile and writes local HTML and JSON only.
-      await promisify(execFile)(
-        process.execPath,
-        [
-          cli,
-          "collect",
-          "--url=" + url,
-          "--numberOfRuns=3",
-          "--chromePath=" + chromePath,
-          "--settings.onlyCategories=performance",
-          ...(mode === "desktop" ? ["--settings.preset=desktop"] : []),
-        ],
-        { cwd },
-      );
+      // Chromium's first page load on a fresh runner can block for a second or more,
+      // so load the page once without measuring it.
+      if (mode === "mobile") await collect(url, chromePath, mode, 1, cwd);
+      await collect(url, chromePath, mode, 3, cwd);
       const dir = join(cwd, ".lighthouseci");
       const reports = readdirSync(dir)
         .filter((name) => name.startsWith("lhr-") && name.endsWith(".json"))

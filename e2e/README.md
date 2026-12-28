@@ -29,16 +29,16 @@ Use `moon run e2e:format-fix` to format the shared specs and fixtures.
 ## Run one area
 
 - Run all conversation journeys across both Playwright projects with `moon run e2e:run -- conversations`. Add `--project=desktop` to restrict the run to Electron-only specs.
-- Run one file with `moon run e2e:run -- phone.spec.ts` or reproduce a CI shard with `moon run e2e:run -- --shard=1/2`.
+- Run one file with `moon run e2e:run -- phone.spec.ts` or reproduce a CI shard with `moon run e2e:run -- --shard=1/3`. This needs at least six CPUs. With fewer, the shard holds different files, so run the failed file by name.
 - Scope account controls to the agent region. Both Claude Code and Codex can have a **Manage Default** button, so a page-wide lookup fails. The [account journey](agents/accounts.spec.ts) renames one default account and checks that the other keeps its name.
 - For a controlled textarea inside a label, find the textbox by role and accessible name. Exact label text can stop matching once the textarea contains a value. The [steering journey](conversations/steering.spec.ts) checks that a rejected direction stays editable and can be sent again.
-- When a [phone journey](pairing/phone.spec.ts) fails on your computer, open its trace from `test-results/` with `pnpm exec playwright show-trace <trace.zip>`. The failure report only describes the desktop page. The trace also shows what the phone displayed at each step. A failed GitHub run keeps the same files in its `verify-e2e-1-failures` or `verify-e2e-2-failures` artifact.
+- When a [phone journey](pairing/phone.spec.ts) fails on your computer, open its trace from `test-results/` with `pnpm exec playwright show-trace <trace.zip>`. The failure report only describes the desktop page. The trace also shows what the phone displayed at each step. A failed GitHub run keeps the same files in the `verify-e2e-<shard>-failures` artifact.
 - GitHub’s runners get longer waits because they can stall just after they start. See `timeout` in [the configuration](playwright.config.ts). Keep a journey’s own limit above it with `test.slow()`.
 - Run `moon run server:integration-pairing` to build the Rust binary and exercise phone permissions. Substitute `agents`, `conversations`, `projects`, `workflows` or `workspace` for `pairing` to run another area. Add `web:integration` when the change also affects the web host and `mobile:integration` when it affects the watch relay.
 
 A full run or a shard of `moon run e2e:run` uses two workers and then runs the timing-sensitive specs alone. This needs four available CPUs on a GitHub runner, which gets longer waits, or six on your computer. Both groups must pass. A subsequent `--last-failed` sees failures from either group. A custom `PLAYWRIGHT_LAST_RUN_OUTPUT_FILE` keeps the single invocation. A spec that measures frames or latency, allows less than two seconds for a result or waits for a quiet host can fail beside another worker. Prefer the default wait. If the short limit matters, add the spec to the [shared filter](run.ts). The [boundary tests](../.github/quality/boundaries.test.ts) reject a timed spec missing from the filter. Compare the combined test names of both groups in every shard against the unfiltered list. Other arguments, such as a file name, keep the original Playwright selection.
 
-Playwright distributes whole files between CI shards with the current configuration. Keep related journeys together and split unrelated features into separate files. Before increasing worker counts, repeat each shard several times on hosted runners and compare elapsed time and failures. One green run cannot show a rare failure.
+Playwright distributes whole files between CI shards with the current configuration. Keep related journeys together and split unrelated features into separate files. Each shard runs the timing-sensitive specs of the next shard because the first shard otherwise holds the slowest files of both groups. Before increasing worker counts, repeat each shard several times on hosted runners and compare elapsed time and failures. One green run cannot show a rare failure.
 
 ## Share fixtures
 
@@ -65,7 +65,7 @@ On touch devices a prepended page can show the previous row before the scroll of
 
 Declare the test workspace's client and protocol dependencies with `scope: development` in [Moon](moon.yml). Otherwise Moon can add them to the production dependencies on the next run, breaking a clean frozen install. Run `moon run e2e:typecheck` and confirm `git diff --exit-code -- e2e/package.json pnpm-lock.yaml` stays clean after staging the intended changes.
 
-Only the launch-settings unit test can [resume](../DEVELOPMENT.md#resuming-checks). Keep specs independent and put shared behavior in fixtures. The planner runs both shards of the changed project for a spec-only change and both projects for shared inputs.
+Only the launch-settings unit test can [resume](../DEVELOPMENT.md#resuming-checks). Keep specs independent and put shared behavior in fixtures. The planner runs every shard of the changed project for a spec-only change and both projects for shared inputs.
 
 ## Move a suite
 
