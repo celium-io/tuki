@@ -696,6 +696,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ["conversations/prompt-rewind.test.ts", ["prompt"]],
     ["conversations/prompt-harness.ts", ["prompt", "failures"]],
     ["workflows/schedules.test.ts", ["workflows"]],
+    ["workflows/capacity.test.ts", ["workflows"]],
     ["workflows/workflow-actions.test.ts", ["workflows"]],
   ] as const) {
     assert.deepEqual(change("apps/server/tests/integration/" + file), { ...node, mutations }, file);

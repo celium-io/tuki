@@ -1,10 +1,11 @@
-import { expect, fn } from "storybook/test";
+import { expect, fn, spyOn } from "storybook/test";
 import preview from "../../../.storybook/preview";
 // The app loads these styles before the page. Equal rules depend on the order.
 import "../../preferences/preferences.css";
 import { Schedules } from "./Schedules";
 import { useModelPreviews } from "../../chat/modelPreviews";
 import { useChats } from "../../chat/store";
+import { useAgents } from "../../agents/agents";
 import { usePreferences } from "../../preferences/store";
 
 const root = "D:/projects/trails";
@@ -70,8 +71,32 @@ export const WaitingForSlot = meta.story({
   beforeEach: () => useChats.setState({ schedules: [{ ...task, nextRunAt: Date.now() - 60_000 }] }),
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/^Waiting to start · due /)).toBeVisible();
-    await expect(canvas.getByText(/Up to four work at once/)).toBeVisible();
+    await expect(
+      canvas.getByText(/Up to four work at once, including workflow agents/),
+    ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Run now" })).toBeEnabled();
+  },
+});
+
+export const WaitingForAgent = meta.story({
+  beforeEach() {
+    const previous = useAgents.getState();
+    useAgents.setState({
+      all: previous.all.map((a) => (a.id === "claude" ? { ...a, enabled: false } : a)),
+    });
+    const nextRunAt = Date.now() - 60_000;
+    useChats.setState({ schedules: [{ ...task, nextRunAt }] });
+    spyOn(Date, "now").mockReturnValue(nextRunAt - 100);
+    return () => useAgents.setState(previous, true);
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Next · /)).toBeVisible();
+    // An open page must notice the due time without an update from the server.
+    spyOn(Date, "now").mockRestore();
+    await expect(
+      await canvas.findByText(/^Waiting for Claude Code · due /, {}, { timeout: 5000 }),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/^Waiting to start/)).toBeNull();
   },
 });
 

@@ -260,6 +260,8 @@ Tests use scripted adapters and temporary profiles. The GitHub integration tests
 
 The [mutation checks](.github/quality/run-mutations.ts) bypass the pull request head check for inline replies, accept an unrelated checkpoint preview and treat a refused steering request as delivered. Run the `github`, `checkpoints` and `steering` cases to verify that each change fails at its corresponding assertion.
 
+The `workflows` cases let workflow agents start without a free place, leave them out of the shared limit and let later work pass them. They also let a working step join the line and repeat the warning about a missing agent. Each must fail at its own assertion in the [capacity tests](apps/server/tests/integration/workflows/capacity.test.ts).
+
 | Check | What fails the check |
 | --- | --- |
 | `verify` | A dependency license outside the allowlist, an unknown license, a registry other than crates.io, or build, typing, formatting, lint, generated bindings, unit, integration, Chromium, Electron, web or built story failures. Each built story needs an executed assertion and passes automated axe checks. Every built story requires a reviewed visual baseline. Missing and orphaned baselines fail the check. |
