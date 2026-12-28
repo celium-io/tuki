@@ -1,112 +1,70 @@
 ---
-title: "Files and attachments"
-description: "Reference a project file, attach a copy or draw a sketch for your agent."
+title: "Files and sketches"
+description: "Point your agent at a file, attach a screenshot or draw what you mean."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
 ## Reference a project file
 
-Type `@` and select a file, or choose **Attach → Reference a project file**. Tuki inserts the path. The agent may need permission to open it.
-
-Press **Esc** to close the list. Move the cursor back into the `@` reference to reopen it. You can press **Tab** to insert the highlighted path while the list refreshes. If you just renamed a file, check the path before sending.
+Type `@` and pick a file. Tuki inserts its path, and the agent opens the current version.
 
 ## Attach a copy
 
-Drop or paste files into the message box, or choose **Attach → Attach images, audio or documents**. The [browser](/guides/browser) camera adds a screenshot to your draft.
+Paste or drop a file into the message box, or choose **Attach → Attach images, audio or documents**. The camera in the [browser](/guides/browser) adds a screenshot.
 
-Paste a file or image where you want its name to appear. You can type on either side of the name or delete the whole label to remove the file. Dropped files and files from **Attach** appear separately in the message box. Select an attachment to remove it. **Send** becomes available when Tuki finishes attaching the files.
+The agent receives the filename. Pasting spreadsheet cells sends text even when the clipboard also has a picture. Attach the image file to send the picture.
 
-When you paste spreadsheet cells, Tuki uses the text even if the spreadsheet also supplies a picture. To send a picture instead, attach the image file.
+A message can carry **8 files totaling 9 MiB**: PNG, JPEG, GIF, WebP, MP3, WAV, WebM, Ogg, MP4 audio, plain text, Markdown, JSON and PDF. If your agent rejects a format, paste the text or describe the image.
 
-Check filenames before sending. Tuki includes the filename with a named attachment. Use **Download** to save a document the agent returns, including a CSV table. Review unfamiliar files before opening them.
-
-Send up to **8 files totaling 9 MiB** per message.
-
-| File type | Formats |
-| --- | --- |
-| Images | PNG, JPEG, GIF, WebP |
-| Audio | MP3, WAV, WebM, Ogg, MP4 audio |
-| Documents | Plain text, Markdown, JSON, PDF |
-
-If your agent rejects a format, paste the relevant text or describe the image.
+Choose **Download** to save a document the agent returns, such as a CSV file. Review unfamiliar files before opening them.
 
 ## Draw a sketch
 
-Choose **Attach → Whiteboard** to draw boxes, arrows and labels. Each thread has its own sketch. If you choose **Clear** by mistake, press **Ctrl+Z** (**⌘Z** on macOS) before closing the board.
-
-Copy and paste shapes and text with the usual shortcuts, within a board or between two boards. The whiteboard leaves out links and frames. Attach pictures and tables to the message instead.
+Choose **Attach → Whiteboard** and draw boxes, arrows and labels. **Attach to message** adds a picture of it to your draft.
 
 <GuideShot src="/images/whiteboard.png" width={1624} height={1144} alt="A whiteboard with three labelled boxes joined by arrows, beside the drawing tools and below the Share and Attach to message buttons." />
 
-Choose **Attach to message** to add a picture of the sketch to your draft. Tuki never sends it for you. Check the message, then press **Send**.
+The picture doesn’t change afterwards. To send a newer version, edit the sketch and attach it again.
 
-The picture stays as it was when you attached it. To send a newer version, change the sketch and attach it again. **Close** keeps the sketch and attaches nothing.
-
-Your private sketch stays in the app or browser where you drew it. You can [share an editable copy](#share-a-board) separately.
-
-To reopen a browser sketch, use the same browser profile on the same computer. Tuki normally reuses its local web address. If that port is busy, Tuki opens at a temporary address and warns you. Restart Tuki when the usual port is free to see your earlier sketches again. Sketches drawn at the temporary address stay there. Attach a picture before closing if you need a copy.
-
-Tuki deletes the sketch with its thread. If you drew it on a device that was offline at the time, that device deletes it when it connects 30 days or more after your last change. Each [phone pairing](/guides/phone#disconnect-a-device) has its own sketches.
-
-<details>
-<summary>If the sketch isn't saved</summary>
-
-- **This sketch changed in another window.** Choose **Open that version** to drop your changes here, or **Keep this one** to replace the other version.
-- **Your browser's storage is full.** Attach the sketch before you close it, or your last changes are lost.
-- **Could not confirm the attachment.** Check the draft before trying again. The picture may have reached the server even if its reply did not reach this device. Keep unsaved edits on the board until you have a copy.
-- **The message has no room for the picture.** Close the whiteboard, remove a file and attach the sketch again.
-- **You haven't sent or typed anything in a new thread.** Attach the sketch or type a message first. Tuki discards an empty thread and its sketch when you leave.
-
-</details>
+Each thread keeps its own sketch, only in the app or browser where you drew it. Deleting the thread deletes its sketch. A device that was offline keeps its copy until it connects 30 days or more after your last edit.
 
 ## Share a board
 
-Start in a saved thread on the desktop app. Choose **Attach → Whiteboard → Share → Create shared board**. Tuki copies your sketch to this server. Your private sketch stays separate. Anyone with workspace access to this thread on the server can open the copy. Agents and other servers start with access off.
+Draw together with someone, or let an agent edit the board.
 
-To work on the same board from another server, keep the original server online.
-
-1. On the receiving computer, use a [control link](/desktop-and-web#list-projects-from-another-computer) to the original server. Only do this with a computer you trust. Control links also allow prompts and approvals.
-2. Open the receiving thread on its own desktop app. Choose **Attach → Whiteboard → Share**, select the original server and thread, then choose **Request access**. The owner sees the requesting server and thread name. The board tells you when access is approved. Choose **Open shared board**.
-3. On the original computer, choose the **Whiteboard request** in [**Inbox**](/guides/threads#review-requests-across-projects), or open the board and choose **Access**. Check the requesting server and thread. Choose **Can view** or **Can edit**. Repeat for each thread you want to include. Choose **Off** to revoke access.
+1. In the desktop app, choose **Attach → Whiteboard → Share → Create shared board**. This copies your sketch. The original stays private.
+2. Choose **Access** and set who **Can view** or **Can edit**. Agents start with access off and need [workspace tools](/agents/tools).
+3. Choose **Save changes** when you edit. Other open boards update within a few seconds.
 
 <GuideShot src="/images/whiteboard-access.png" width={920} height={548} alt="Route planner on Studio can edit the board. Agent in this thread is off. Stop sharing is below." />
 
-To let an agent work on the board, enable [workspace tools](/agents/tools) and set **Agent in this thread** separately on each computer. The agent can read and export the drawing with **Can view**, or change shapes with **Can edit**. Treat drawing text as information you are sharing with the agent and its provider.
+Anyone who can open this thread on your server can open the board. An agent with access can send what’s on it to its provider.
 
-Choose **Save changes** to update the shared board. Open boards pick up saved edits within a few seconds and keep your zoom and undo history. Nothing sends automatically.
-
-A shared board can hold up to 2,000 elements and 2 MiB of drawing data. If your sketch is too large, simplify it or attach a PNG instead. Up to 64 linked threads can have access or a pending request at once.
-
-**Whiteboard** reopens the board you used last in that thread. Switch with **Private sketch** and **Open shared board**.
-
-To end access for everyone, choose **Access → Stop sharing…** on the original computer. The drawing stays with its thread. Archiving that thread pauses access until you restore it. Deleting it deletes the board. **Leave board** disconnects one receiving thread, even when the owner is offline. Rejoining requires approval again.
-
-### Keep unsaved changes
-
-Your unsaved changes stay on this device until you save or discard them, even if you open another thread or restart Tuki. If a save fails, choose **Try again**. Tuki checks the owner’s drawing first and never replaces a newer one.
-
-<GuideShot src="/images/whiteboard-conflict.png" width={1620} height={296} alt="A notice says that someone else saved a newer version. The buttons copy the changes, keep them in the private sketch or discard them and open the latest version." />
+**Access → Stop sharing…** ends access for everyone else and keeps your drawing.
 
 <details>
-<summary>If a shared board can’t be saved or opened</summary>
+<summary>Use the board from another computer</summary>
 
-- **Someone else saved a newer version.** Choose **Keep in private sketch** to add your version beside your private sketch, or **Copy my changes** to paste only your shapes. Then open the latest version and add them again. Tuki does not merge two drawings for you.
-- **A shape cannot be shared.** Choose **Show shape** to find it. Change or delete it, or choose **Remove what can’t be shared**.
-- **The board owner is offline.** The last saved drawing stays visible while the board is open. Unsaved changes return even after you reopen it. Tuki reconnects on its own, and you can save when the owner is back.
-- **This thread no longer has access.** The owner turned access off, archived or deleted the thread, or stopped sharing. Keep or copy any unsaved changes first. Then choose **Access → Leave board** and request access again.
-- **Another window has unsaved changes on this board.** This device stores the edits from one window at a time. Save yours before you close the board.
-- **Your browser’s storage is full or blocked.** Save before you close the board or open another thread, or your last changes are lost.
+1. Open a [control link](/desktop-and-web#list-projects-from-another-computer) to the computer that owns the board. **Only link a computer you trust.** Control links also allow prompts and approvals.
+2. In the desktop app, open the thread that should use the board. Choose **Attach → Whiteboard → Share**, select the owner’s computer and thread, then choose **Request access**.
+3. On the owner’s computer, open the **Whiteboard request** in [**Inbox**](/guides/threads#review-requests-across-projects) and choose **Can view** or **Can edit**.
+4. Back in your thread, choose **Open shared board**.
+
+The owner’s computer has to stay online. **Leave board** disconnects your thread.
 
 </details>
 
+### Keep unsaved changes
+
+Unsaved changes stay on this device until you save or discard them. If someone saved a newer version, copy your changes or keep them in your private sketch, then add them to the latest version. Tuki never overwrites or merges a newer drawing.
+
+<GuideShot src="/images/whiteboard-conflict.png" width={1620} height={296} alt="A notice says that someone else saved a newer version. The buttons copy the changes, keep them in the private sketch or discard them and open the latest version." />
+
+For other messages, open **A sketch or shared board won’t save** in [Troubleshooting](/troubleshooting#agents-and-messages).
+
 ## Share files with another thread
 
-On desktop or web, attach the files, then choose **Attach → Share files**. Select an active thread in the same working folder. Side chats and threads awaiting a worktree are unavailable.
-
-- **Copy to draft** adds the files for review.
-- **Send copy** sends them with an optional note, or queues them if needed.
-
-Both drafts keep their text. The original files stay attached.
+Attach the files, choose **Attach → Share files** and pick a thread in the same folder. **Copy to draft** adds them there for review. **Send copy** sends them, with a note if you like.
 
 <GuideShot src="/images/share-files.png" width={1010} height={556} alt="The chart.png attachment is ready to copy to the Review notes draft or send directly." />

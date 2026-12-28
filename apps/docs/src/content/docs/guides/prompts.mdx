@@ -1,0 +1,67 @@
+---
+title: "Saved and suggested prompts"
+description: "Pin the phrases you repeat, keep prompts for later and use suggested follow-ups."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Pin phrases you use often
+
+Turn on **Pinned phrases** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). It’s experimental.
+
+1. Choose **+** beside the message box and type a phrase, such as “What have we done so far?”
+2. Pick an **Icon** and a **Shortcut** from **Alt+1** to **Alt+9** (**⌥** on Mac).
+3. Choose **Pin phrase**.
+
+<GuideShot src="/images/pinned-phrases.png" width={1060} height={742} alt="Pinned phrases above the message box with shortcut numbers and edit and delete buttons." />
+
+Click the icon or press the shortcut to use it. **If the message box is empty, the phrase is sent right away.** Otherwise it goes in at the cursor.
+
+You can pin nine. Everyone on the server shares the list. Paired devices can use the phrases but can’t change them.
+
+## Save a prompt for later
+
+**Attach → Stash → Stash text** saves the text of your draft in this thread. **Stash → Add to draft** brings it back. Files stay in the message box.
+
+A thread holds 30 prompts of up to 32 KB each.
+
+## Use a suggested follow-up
+
+When the message box is empty, a suggestion can appear in it. Press **Tab** to use it, **Esc** to dismiss it or start typing your own. **More suggestions** shows the others.
+
+A suggestion always goes to the current chat, even if it starts with `/side`.
+
+## Choose where suggestions come from
+
+Open **Settings → Composer → Suggest next prompt**. The choice applies to every thread.
+
+<GuideShot src="/images/suggestions.png" width={1372} height={272} alt="Suggest next prompt is set to Haiku 5.5, marked as recommended." />
+
+- **Agent’s own** uses the agent in the thread. Claude Code sends suggestions. Codex doesn’t.
+- **A Claude or Codex model** works in any thread. Small models cost less and answer sooner.
+- **Off** hides suggestions.
+
+**When you pick a model, Tuki sends it your last three messages and the end of the latest reply.** That happens after you send a message, while the thread is open and your draft is empty. The model gets no tools.
+
+Suggestions use your plan or API key, and don’t show up in [Usage](/guides/usage).
+
+After you change this setting, Claude Code restarts before your next message in threads you’ve already started. Your conversation, model and permissions carry over. If the restart fails, your message isn’t sent, so send it again.
+
+<details>
+<summary>No suggestions?</summary>
+
+- Sometimes there’s no clear next step.
+- After switching to **Agent’s own**, send a message first. If nothing appears, disconnect and reconnect the thread.
+- If **Settings** says the last suggestion failed, sign in to that agent and [update it](/agents/registry#update-a-registry-agent), or pick another model.
+- Workflows, scheduled runs and delegated tasks don’t get suggestions.
+- Tuki asks less often if you keep ignoring them.
+
+</details>
+
+## Share a prompt link
+
+Choose **Attach → Prompt link → Copy prompt link**. **Anyone with the link can read the text**, so take out private details first. Files aren’t included, and the link has to fit in 8 KB.
+
+To use one, paste it into the message box, read it and choose **Add to draft**.
+
+Never share your **Private Tuki link**. That one opens your workspace.

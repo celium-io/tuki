@@ -14,9 +14,9 @@
 
 ## Why Tuki
 
-- The [activity board](https://docs.tuki.run/agents/delegation#track-task-dependencies) shows which task is blocking the others and how long it’s been running.
+- The [activity board](https://docs.tuki.run/guides/board) shows which task is blocking the others and how long it’s been running.
 - Heavy builds and tests you run through Tuki [wait in a queue](https://docs.tuki.run/guides/project-actions#manage-builds-and-tests) once the CPU reaches 85%, across all your projects.
-- You can [comment on a step](https://docs.tuki.run/guides/messages#comment-on-plan-steps) of an agent’s plan before it writes any code, or on [a line of the diff](https://docs.tuki.run/guides/files-and-git#comment-on-changed-lines) afterwards.
+- You can [comment on a step](https://docs.tuki.run/guides/plans) of an agent’s plan before it writes any code, or on [a line of the diff](https://docs.tuki.run/guides/files-and-git#comment-on-changed-lines) afterwards.
 - You and the agents can draw on the same [whiteboard](https://docs.tuki.run/guides/attachments#share-a-board).
 - Agents can work in separate [Git worktrees](https://docs.tuki.run/guides/worktrees) and [hand tasks to each other](https://docs.tuki.run/agents/delegation). You can [switch agents](https://docs.tuki.run/guides/handoffs) in the middle of a thread.
 - You can open the same threads on your [phone](https://docs.tuki.run/guides/phone). Phone access is off by default.
@@ -27,7 +27,7 @@
 
 Check [GitHub Releases](https://github.com/yuvalb/tuki/releases) for the latest nightly. [Verify and install a preview](https://docs.tuki.run/nightly) or [build from source](#build-from-source). To host Tuki on a machine without a display, [run the CLI and pair a browser or phone](https://docs.tuki.run/guides/headless).
 
-Tuki opens your first chat in **No Project**. [Choose an agent](https://docs.tuki.run/agents/setup) and [start a conversation](https://docs.tuki.run/quickstart#your-first-chat). Choose **Open project** when you want to work in a folder you trust.
+Tuki opens your first chat in **No Project**. [Choose an agent](https://docs.tuki.run/agents/setup) and [start a conversation](https://docs.tuki.run/quickstart). Choose **Open project** when you want to work in a folder you trust.
 
 ## Build from source
 
@@ -80,7 +80,7 @@ For Android, iOS, Wear OS and Apple Watch, see the [mobile build instructions](a
 ## Documentation
 
 - [Set up an agent](https://docs.tuki.run/agents/setup) and [add one from the registry](https://docs.tuki.run/agents/registry)
-- [Choose a model, effort and approval mode](https://docs.tuki.run/agents/setup#choose-a-model-or-mode)
+- [Choose a model, effort and approval mode](https://docs.tuki.run/agents/models#choose-a-model-or-mode)
 - [Choose what agents can do](https://docs.tuki.run/agents/permissions)
 - [Share threads between desktop and web](https://docs.tuki.run/desktop-and-web) or [pair a phone](https://docs.tuki.run/guides/phone#pair-your-phone)
 - [Explore agent instructions and skills](https://docs.tuki.run/agents/sessions#explore-contexts) or [profile a thread](https://docs.tuki.run/guides/activity)

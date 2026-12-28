@@ -355,6 +355,11 @@ test("Moon selects the required checks from the actual PR diff", () => {
     change("apps/docs/sidebar.ts", "apps/docs/src/content/docs/guides/another.mdx"),
     { ...docs, groups: ["verify-static"], coverage: "server" },
   );
+  assert.deepEqual(change("apps/docs/moved.ts"), {
+    ...docs,
+    groups: ["verify-static"],
+    coverage: "server",
+  });
   assert.deepEqual(change("apps/docs/csp.ts", "apps/docs/public/_headers"), docs);
   assert.deepEqual(change("apps/docs/astro.config.ts", "apps/docs/wrangler.jsonc"), docs);
   for (const path of ["agents/tools.mdx", "guides/workflows.mdx"]) {

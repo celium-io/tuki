@@ -31,31 +31,9 @@ Under **Sync**, select a remote and choose **Fetch**. It updates the counts imme
 
 Select the remote you track. Commit local work, including new files you want to keep, or move it out of the checkout. Choose **Pull**, check the destination and choose **Confirm pull**. Tuki fetches again and moves your branch forward if all your commits are already upstream.
 
-If both counts are positive, choose **Review incoming changes**. Read the commits and select a file to check its patch before you [merge](#compare-and-merge-branches).
+If both counts are positive, choose **Review incoming changes**. Read the commits and select a file to check its patch before you [merge](/guides/merge).
 
 Git can hide edits to files marked `assume-unchanged` or `skip-worktree`. If Tuki cannot verify that the checkout is clean, **Pull** stops. Run `git ls-files -v` in the terminal and review entries marked with a lowercase letter or `S`. Sparse checkouts can have these flags by design.
-
-## Compare and merge branches
-
-Open **History** to see the commits on your current branch. Under **Compare with**, choose the branch you want to compare against, such as `main`. **On this branch** shows your commits and changed files since the branches split. **Incoming** shows the other side.
-
-<GuideShot src="/images/branch-history.png" width={876} height={998} alt="History shows incoming commits and changed files for the selected branch." />
-
-1. Open the checkout that should receive the commits. To bring a finished branch into `main`, start on `main`.
-2. Select the finished branch under **Compare with** and choose **Incoming**. Check the files. Only committed work comes across.
-3. With a clean checkout, choose **Merge into main**. Check the branch names and commit, then choose **Confirm merge**.
-
-Git moves the branch forward when possible. Otherwise it creates a merge commit or pauses for conflicts. The merge stays local until you [push](#publish-or-push-a-branch).
-
-## Resolve a merge
-
-Open **Repository** to see the files in conflict. To start over, choose **Abort merge** and confirm before editing or staging anything. Tuki offers this only when it can verify the original conflict state from a merge it started in this server session.
-
-<GuideShot src="/images/merge-conflict.png" width={1012} height={648} alt="A merge in progress lists routes.txt and offers Abort merge. Complete merge is disabled." />
-
-To keep the merge, choose **Ask agent to resolve** and check the draft before sending it. To resolve a file yourself, edit it and stage it in the [terminal](/guides/terminal), for example with `git add -- routes.txt`. Review the staged files in **Changes**, return to **Repository** and choose **Refresh merge**. Choose **Complete merge** and confirm.
-
-If you need to stop after making edits, save a copy of your work and check `git status` in the [terminal](/guides/terminal) before deciding what to keep.
 
 ## Publish or push a branch
 
@@ -70,3 +48,14 @@ If Git rejects the push, check the message and choose **Fetch**. If your branch 
 In **Remotes**, enter the repository address and a local name, then choose **Add remote**.
 
 To change an address, leave **New remote name** empty and choose **Update**. Check for a separate push address. **Remove remote** disconnects the repository locally without deleting it.
+
+## Track another repository
+
+Open each Git root with **Ctrl+O**. Back in your main conversation, choose **Project actions → Tracked repositories**, select the folder and choose **Track**.
+
+- In **Changes**, select the folder before reviewing a [diff or commit](/guides/files-and-git), [pushing](#publish-or-push-a-branch) or opening [GitHub](/guides/github).
+- In **Git worktrees**, select the source folder before choosing a branch. Give agents access separately in [Session setup](/agents/sessions).
+
+Tracking keeps each repository’s project context separate. To share project instructions with a folder you haven’t opened yet, [link the folder](/agents/context-unifier#work-in-another-folder) instead.
+
+Track up to 32 open repositories. **Untrack** removes the link for all viewers and keeps the files and threads.
