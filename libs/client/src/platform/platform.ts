@@ -157,6 +157,7 @@ export interface Platform {
 
   release(id: string): Promise<void>;
   exportThread(content: string): Promise<void>;
+  saveAttachment?(extension: "csv" | "pdf" | "txt", data: string): Promise<void>;
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;
   remote: {

@@ -48,8 +48,13 @@ test("mixed directions survive editing, delivery, search and reload", async ({
       await expect(reply.getByText("مرحبا 123!")).toHaveCSS("direction", "rtl");
       await expect(reply.getByText("English next.")).toHaveCSS("direction", "ltr");
       await expect(reply.locator("ul li")).toHaveCSS("direction", "rtl");
-      await expect(reply.locator("#footnote-label")).toHaveText("Footnotes");
-      await expect(reply.locator("li#user-content-fn-1")).toHaveCSS("direction", "rtl");
+      const label = reply.locator('[id$="footnote-label"]');
+      await expect(label).toHaveText("Footnotes");
+      await expect(reply.locator("sup a")).toHaveAttribute(
+        "aria-describedby",
+        (await label.getAttribute("id"))!,
+      );
+      await expect(reply.locator('li[id$="user-content-fn-1"]')).toHaveCSS("direction", "rtl");
       await expect(reply.locator("ul li code")).toHaveCSS("direction", "ltr");
       await expect(reply.locator("blockquote")).toHaveCSS("border-right-style", "solid");
       await expect(reply.getByRole("columnheader", { name: "שם" })).toHaveCSS("direction", "rtl");

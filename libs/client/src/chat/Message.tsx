@@ -287,6 +287,15 @@ function toolTitle(title: string, workspace?: string) {
   return title;
 }
 
+function patchHeaders(text: string, workspace?: string) {
+  if (!workspace) return text;
+  // Keep context and edited lines byte-for-byte, including absolute paths.
+  return text.replace(
+    /^(?:--- .*\r?\n\+\+\+ .*(?=\r?\n@@ )|(?:diff --git |modify |add |delete |move |copy ).*)$/gm,
+    (line) => toolTitle(line, workspace),
+  );
+}
+
 function Elapsed({ start }: { start: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -322,9 +331,11 @@ function AgentReport({ text, onFile }: { text: string; onFile?: (path: string) =
 export function ToolCall({
   entry,
   linked,
+  onFile,
 }: {
   entry: Extract<Entry, { type: "tool" | "work" }>;
   linked?: Work;
+  onFile?: (path: string) => void;
 }) {
   const workspace = useChats((state) => state.threads[entry.threadId]?.workspace);
   const [expanded, setExpanded] = useState(false);
@@ -365,9 +376,9 @@ export function ToolCall({
           {linked && entry.type === "work" && <ToolOutput text={entry.text} label="Output" />}
           {detail &&
             (patch ? (
-              <PatchExcerpt label="Changes" text={toolTitle(detail, workspace)} />
+              <PatchExcerpt label="Changes" text={patchHeaders(detail, workspace)} />
             ) : report ? (
-              <AgentReport text={detail} />
+              <AgentReport text={detail} onFile={onFile} />
             ) : (
               <ToolOutput text={detail} />
             ))}
@@ -477,6 +488,7 @@ function RemoteThreadLink({ host, threadId }: { host: string; threadId: string }
 }
 
 function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
+  const host = useHost();
   if (/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType))
     return <img style={{ maxWidth: "100%" }} src={imageUrl(file)} alt="Agent attachment" />;
   if (/^audio\/(wav|mpeg|ogg|webm|mp4)$/.test(file.mimeType))
@@ -485,21 +497,25 @@ function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
     ["text/plain", "text/csv", "text/markdown", "application/json", "application/pdf"].includes(
       file.mimeType,
     )
-  )
+  ) {
+    const extension =
+      file.mimeType === "application/pdf" ? "pdf" : file.mimeType === "text/csv" ? "csv" : "txt";
     return (
       <a
-        download={
-          file.mimeType === "application/pdf"
-            ? "attachment.pdf"
-            : file.mimeType === "text/csv"
-              ? "attachment.csv"
-              : "attachment.txt"
-        }
+        download={"attachment." + extension}
         href={imageUrl(file)}
+        onClick={(event) => {
+          if (!host.platform.saveAttachment) return;
+          event.preventDefault();
+          void host.platform
+            .saveAttachment(extension, file.data)
+            .catch((error) => host.report(error));
+        }}
       >
         Download {file.mimeType}
       </a>
     );
+  }
   return <small>Unsupported attachment ({file.mimeType})</small>;
 }
 function StopWork({ entry }: { entry: Work }) {
@@ -525,7 +541,13 @@ function StopWork({ entry }: { entry: Work }) {
     </>
   );
 }
-function ChildActivity({ entry }: { entry: Extract<Entry, { type: "subagent" }> }) {
+function ChildActivity({
+  entry,
+  onFile,
+}: {
+  entry: Extract<Entry, { type: "subagent" }>;
+  onFile?: (path: string) => void;
+}) {
   const host = useHost();
   const { cancelChild } = useChatActions();
   const active = useChats(
@@ -555,14 +577,15 @@ function ChildActivity({ entry }: { entry: Extract<Entry, { type: "subagent" }> 
             .join(", ")}
         </p>
       )}
-      {entry.transcript && <AgentReport text={entry.transcript} />}
+      {entry.transcript && <AgentReport text={entry.transcript} onFile={onFile} />}
       {entry.attachments?.map((file, i) => (
         <Attachment key={i} file={file} />
       ))}
       {childMessages(entry).map(({ key, label, text, attachments }) => (
         <div key={key}>
           {label && <strong>{label}</strong>}
-          {text && <AgentReport text={text} />}
+          {label && !text && !!attachments.length && " "}
+          {text && <AgentReport text={text} onFile={onFile} />}
           {attachments.map((file, i) => (
             <Attachment key={i} file={file} />
           ))}
@@ -710,7 +733,7 @@ export const Message = memo(function Message({
       const tool = terminal === entry ? linked : entry;
       return (
         <div className="tool-row">
-          <ToolCall entry={terminal} linked={tool} />
+          <ToolCall entry={terminal} linked={tool} onFile={onFile} />
           <StopWork entry={terminal} />
           {tool && <StopWork entry={tool} />}
         </div>
@@ -758,7 +781,7 @@ export const Message = memo(function Message({
     case "media":
       return <Attachment file={entry} />;
     case "subagent":
-      return <ChildActivity entry={entry} />;
+      return <ChildActivity entry={entry} onFile={onFile} />;
     case "handoff":
       return (
         <div className="message-meta handoff">
@@ -799,7 +822,7 @@ export const Message = memo(function Message({
         </div>
       );
     case "tool":
-      return <ToolCall entry={entry} />;
+      return <ToolCall entry={entry} onFile={onFile} />;
     case "visual":
       return <InlineVisual {...entry} />;
     default:

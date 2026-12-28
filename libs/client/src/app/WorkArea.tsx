@@ -12,7 +12,7 @@ import {
   Inbox,
   LoaderCircle,
 } from "lucide-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import { preparing, startingFirstSend } from "../model/state";
 import { groupCommands } from "../model/transcript";
 import { TerminalPanel } from "../workspace";
@@ -181,6 +181,13 @@ const Transcript = memo(function Transcript({
     estimateSize: () => 96,
     // Hidden workspace views report zero-sized rows to ResizeObserver.
     useCachedMeasurements: !visible,
+    // A delayed scroll-end read can see scrollTop=0 while display:none.
+    // Keep the same range mounted until the browser can report the real offset.
+    observeElementOffset: (instance, notify) =>
+      observeElementOffset(instance, (offset, scrolling) => {
+        if (!instance.options.useCachedMeasurements) notify(offset, scrolling);
+        else if (!scrolling) notify(instance.scrollOffset ?? 0, false);
+      }),
     anchorTo: "end",
     followOnAppend: !searching && !highlight,
     paddingStart: 16,
@@ -291,6 +298,7 @@ const Transcript = memo(function Transcript({
         onPointerDown={readerInput}
         onKeyDown={readerInput}
         onScroll={({ currentTarget: el }) => {
+          if (!visible) return;
           // An append or resize may already have moved the end by the time
           // this event arrives. Only upward movement releases the reader.
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;

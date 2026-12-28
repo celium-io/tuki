@@ -423,6 +423,7 @@ test("named resources keep their encoded filename and the agent reports a patch"
   assert.equal(resource.text, "River");
   const row = w.entries().find((e) => e.type === "tool");
   assert.ok(row?.type === "tool");
+  assert.equal(row.kind, "edit");
   assert.match(row.detail, /@@ .*@@\n River\n-Pond\n\+Lake/);
   assert.equal(w.thread()?.title, "Review map.txt");
 });

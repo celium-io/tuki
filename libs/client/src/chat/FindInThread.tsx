@@ -1,37 +1,67 @@
-import { useMemo, useState } from "react";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
-import { toString } from "mdast-util-to-string";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { delegationNotice, type Entry } from "./history";
 import "./find-in-thread.css";
 
-const markdown = unified().use(remarkParse).use(remarkGfm);
 const rendered = new WeakMap<Entry, string>();
-function searchText(entry: Extract<Entry, { type: "agent" | "user" }>, needle: string) {
-  const raw = entry.text.toLocaleLowerCase();
-  if (entry.type === "user" || !/[*_~`[]/.test(raw)) return raw;
-  let visible = rendered.get(entry);
-  if (visible === undefined) {
-    visible = markdown
-      .parse(entry.text)
-      .children.map((node) => toString(node, { includeHtml: false }))
-      .join("\n")
-      .toLocaleLowerCase();
-    rendered.set(entry, visible);
-  }
-  // Keep source-only hits such as link destinations searchable.
-  return visible.includes(needle) &&
-    (!raw.includes(needle) || visible.split(needle).length > raw.split(needle).length)
-    ? visible
-    : raw;
+
+// A first search can include thousands of formatted replies. Keep source
+// hits available and yield to typing between short batches of immutable rows.
+function useRenderedText(entries: readonly Entry[], open: boolean) {
+  const [revision, refresh] = useState(0);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const missing = entries.filter(
+      (e): e is Extract<Entry, { type: "agent" }> =>
+        e.type === "agent" && /[*_~`[<]/.test(e.text) && !rendered.has(e),
+    );
+    setPending(!!missing.length);
+    if (!missing.length) return;
+    let index = 0;
+    let timer: number | undefined;
+    let cancelled = false;
+    void import("./visibleText").then(
+      ({ visibleText }) => {
+        if (cancelled) return;
+        function batch() {
+          const end = performance.now() + 5;
+          do {
+            const entry = missing[index++]!;
+            rendered.set(entry, visibleText(entry.text));
+          } while (index < missing.length && performance.now() < end);
+          if (index < missing.length) timer = window.setTimeout(batch);
+          else {
+            setPending(false);
+            refresh((n) => n + 1);
+          }
+        }
+        timer = window.setTimeout(batch);
+      },
+      () => {
+        if (!cancelled) setPending(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, entries]);
+  return { revision, pending };
+}
+
+function occurrences(text: string, needle: string) {
+  let count = 0;
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))
+    count++;
+  return count;
 }
 
 export function useThreadSearch(entries: readonly Entry[], onClose?: () => void) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const needle = onClose ? query.trim().toLocaleLowerCase() : "";
+  const { revision, pending } = useRenderedText(entries, !!onClose);
   const { matches, count } = useMemo(() => {
     const matches: { entry: number; first: number; end: number }[] = [];
     let count = 0;
@@ -39,14 +69,14 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
       entries.forEach((entry, index) => {
         if (entry.type !== "user" && entry.type !== "agent") return;
         if (delegationNotice(entry)) return;
-        const text = searchText(entry, needle);
         const first = count;
-        for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))
-          count++;
+        const source = occurrences(entry.text.toLocaleLowerCase(), needle);
+        const visible = rendered.get(entry);
+        count += visible ? Math.max(source, occurrences(visible, needle)) : source;
         if (count > first) matches.push({ entry: index, first, end: count });
       });
     return { matches, count };
-  }, [entries, needle]);
+  }, [entries, needle, revision]);
   const index = Math.min(selected, count - 1);
 
   function move(direction: number) {
@@ -81,7 +111,9 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
           }
         }}
       />
-      <output>{!needle ? "" : count ? `${index + 1} of ${count}` : "No matches"}</output>
+      <output>
+        {!needle ? "" : count ? `${index + 1} of ${count}` : pending ? "Searching…" : "No matches"}
+      </output>
       <button
         className="icon"
         title="Previous match (Shift+Enter)"

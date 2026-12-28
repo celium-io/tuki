@@ -67,6 +67,11 @@ export function revealMatch(hit: SearchHit, showSource?: () => void) {
     const { active: range, others, total } = findRanges(root, hit);
     if (showSource && total !== hit.total) return showSource();
     if (!range) return;
+    let disclosure = range.startContainer.parentElement?.closest("details");
+    while (disclosure && root.contains(disclosure)) {
+      disclosure.open = true;
+      disclosure = disclosure.parentElement?.closest("details");
+    }
     const highlights = CSS.highlights;
     if (highlights) {
       highlights.set("thread-others", new Highlight(...others));

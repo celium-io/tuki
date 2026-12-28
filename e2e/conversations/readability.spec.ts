@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peer } from "@tuki/testing/paths";
@@ -66,8 +66,8 @@ test("Home and Workflows preserve the visible row and the end", async ({ workspa
       const top = e.getBoundingClientRect().top;
       const row = Array.from(e.querySelectorAll<HTMLElement>(".transcript-row")).find(
         (x) => x.getBoundingClientRect().bottom > top,
-      )!;
-      return [row.dataset.index, Math.round(row.getBoundingClientRect().top - top)];
+      );
+      return row ? [row.dataset.index, Math.round(row.getBoundingClientRect().top - top)] : null;
     });
   const gap = () => scroll.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop);
   await expect(page.getByText(/Record 44/)).toBeInViewport();
@@ -83,7 +83,9 @@ test("Home and Workflows preserve the visible row and the end", async ({ workspa
             requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
           ),
       );
+      await expect.poll(position).not.toBeNull();
       const before = await position();
+      expect(before).not.toBeNull();
       await page.locator(".shortcuts").getByRole("button", { name, exact: true }).click();
       await expect(scroll).toBeHidden();
       await page.getByRole("button", { name: "Back to chat" }).click();
@@ -129,7 +131,12 @@ test("read formatted replies and preview a diagram on request", async ({
     await expect(prose.locator(".hljs-deletion")).toHaveText("-Depth: 2 m");
     await expect(prose.locator("em")).toHaveCSS("font-style", "italic");
 
+    await prose.locator("summary").click();
+    await expect(prose.locator("details")).toHaveJSProperty("open", false);
     await view.keyboard.press("Control+f");
+    await view.getByRole("searchbox").fill("Shallow water");
+    await expect(prose.locator("details")).toHaveJSProperty("open", true);
+    await expect(prose.getByText("Shallow water")).toBeInViewport();
     for (const q of ["The quick brown fox", "a blue bridge", "the east bank"]) {
       await view.getByRole("searchbox").fill(q);
       await expect(view.locator(".thread-find output")).toHaveText("1 of 1");
@@ -151,7 +158,9 @@ test("reply links stay in their message or open a project file or folder", async
   const text =
     "## Map\n\n[heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
     pathToFileURL(file).href +
-    ") [blocked](../outside.txt)\n\n[^1]: Map notes";
+    ") [blocked](../outside.txt)\n\nSurvey (" +
+    pathToFileURL(file).href +
+    ")\n\n[^1]: Map notes";
   await seed(page, workspace.dir, [
     { type: "agent", text },
     { type: "agent", text },
@@ -166,7 +175,7 @@ test("reply links stay in their message or open a project file or folder", async
   await expect(prose.locator("sup span")).toBeFocused();
   await expect(link("mail")).toHaveCount(0);
   await expect(prose).toContainText("field@example.invalid");
-  for (const label of ["dot", "win", "local", "range"]) {
+  for (const label of ["dot", "win", "local", pathToFileURL(file).href, "range"]) {
     await link("folder").click();
     await expect(page.locator(".cm-content")).toHaveCount(0);
     await expect(page.getByText("units.js", { exact: true }).last()).toBeVisible();
@@ -213,10 +222,14 @@ test("agent output groups messages and edits and keeps unsafe markup inert", asy
       state: "Idle",
       description: null,
       cancellable: false,
-      transcript: "**Two units**\nagentId: sample (use SendMessage)",
+      transcript: "**Two units** in [map](./map)\nagentId: sample (use SendMessage)",
     },
     tool("Check", "execute", "\u001b[32mDone\u001b[0m"),
-    tool("Edit", "edit", "--- a/map\n+++ b/map\n@@ -1 +1 @@\n-red\n+blue"),
+    tool(
+      "Edit",
+      "edit",
+      `--- ${workspace.dir}/map\n+++ ${workspace.dir}/map\n@@ -1 +1,2 @@\n-red\n+const path = "${workspace.dir}/map"\n+++ ${workspace.dir}/literal`,
+    ),
     { type: "media", mimeType: "text/csv", data: "YSxiCg==" },
     {
       type: "agent",
@@ -233,16 +246,46 @@ test("agent output groups messages and edits and keeps unsafe markup inert", asy
     .click();
   await expect(page.getByText("Two units", { exact: true })).toBeVisible();
   await expect(page.getByText(/agentId:/)).not.toBeVisible();
+  await expect(page.getByRole("link", { name: "map", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "1 command · 1 file edit" }).click();
   await page.locator(".tool-title").filter({ hasText: "Check" }).click();
   await expect(page.locator(".tool pre code")).toHaveText("Done");
   await page.locator(".tool-title").filter({ hasText: "Edit" }).click();
   await expect(page.locator('.ws-patch [data-sign="-"]').last()).toHaveText("-red");
+  await expect(page.locator(".ws-patch")).toContainText("--- map");
+  await expect(page.locator(".ws-patch")).toContainText(`+const path = "${workspace.dir}/map"`);
+  await expect(page.locator(".ws-patch")).toContainText(`+++ ${workspace.dir}/literal`);
   await expect(page.getByText("Download text/csv")).toHaveAttribute("download", "attachment.csv");
   await expect(transcript.locator("script,img,a[href^=javascript]")).toHaveCount(0);
   await page.getByRole("button", { name: "Preview diagram" }).click();
   await expect(transcript.getByRole("status")).toContainText("Couldn’t preview");
   expect(calls).toEqual([]);
+});
+
+test("save a returned document through the local viewer", async ({ workspace, page: web }) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir, [
+    { type: "media", mimeType: "text/csv", data: "YSxiCg==" },
+  ]);
+  const path = join(workspace.dir, "survey.csv");
+  await workspace.application.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async (_win, options?: Electron.SaveDialogOptions) => {
+      if (options?.defaultPath !== "attachment.csv") throw Error("Unexpected filename");
+      return { canceled: false, filePath };
+    };
+  }, path);
+  await page.getByText("Download text/csv").click();
+  await expect.poll(() => readFile(path, "utf8").catch(() => "")).toBe("a,b\n");
+  await web.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  const saving = web.waitForEvent("download");
+  await web.getByText("Download text/csv").click();
+  const download = await saving;
+  expect(download.suggestedFilename()).toBe("attachment.csv");
+  expect(await readFile(await download.path(), "utf8")).toBe("a,b\n");
 });
 
 test("a narrow table scrolls and a running tool shows elapsed time", async ({
@@ -255,7 +298,6 @@ test("a narrow table scrolls and a running tool shows elapsed time", async ({
       type: "agent",
       text: "|Area|Section|Description|Materials|Units|Total|Completed|Remaining|\n|---|---|---|---|---|---|---|---|\n|Area|Northern|Marshland|Paper|Second|Average|Monday|Several|",
     },
-    { type: "tool", title: "Measure", id: "measuring", status: "in_progress", detail: "" },
   ]);
   await page.setViewportSize({ width: 390, height: 780 });
   await page.evaluate(
@@ -276,10 +318,16 @@ test("a narrow table scrolls and a running tool shows elapsed time", async ({
         return range.getClientRects().length;
       }),
   ).toBe(1);
-  const timer = page.getByLabel("Elapsed time");
-  const initial = await timer.innerText();
-  await expect(timer).not.toHaveText(initial);
   await expect(page.locator(".message-meta time")).toContainText(
     String(new Date(Date.now() - 86400000).getFullYear()),
   );
+  const prompt = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await prompt.fill("hold command");
+  await prompt.press("Enter");
+  const timer = page.getByLabel("Elapsed time");
+  await expect(timer).toBeVisible();
+  const initial = await timer.innerText();
+  await expect(timer).not.toHaveText(initial);
+  await desktop.locator(".composer .stop").click();
+  await expect(timer).toHaveCount(0);
 });

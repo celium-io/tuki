@@ -1,10 +1,9 @@
-import { useId, useState, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useId, useState, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
 import { toString } from "hast-util-to-string";
 import GithubSlugger from "github-slugger";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import { Diagram } from "./Diagram";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { ReplyList } from "./ReplySuggestions";
@@ -14,6 +13,58 @@ import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
 import { revealMatch, type SearchHit } from "./revealMatch";
 import { useHost, type Host } from "../host/host";
+
+function Diagram({ source }: { source: string }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState<string | null>();
+  useEffect(() => {
+    if (!open || source.length > 16384) return;
+    let worker: Worker;
+    let timeout: number;
+    function finish(svg?: string) {
+      worker?.terminate();
+      window.clearTimeout(timeout);
+      setUrl(svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg) : null);
+    }
+    try {
+      worker = new Worker(new URL("./diagram.worker.ts", import.meta.url), { type: "module" });
+      timeout = window.setTimeout(() => finish(), 5000);
+      worker.onmessage = ({ data }) => finish(data);
+      worker.onerror = () => finish();
+      worker.postMessage(source);
+    } catch {
+      finish();
+    }
+    return () => {
+      worker?.terminate();
+      window.clearTimeout(timeout);
+    };
+  }, [open, source]);
+  return (
+    <div className="diagram">
+      <button
+        className="soft-btn"
+        aria-expanded={open}
+        onClick={() => {
+          setUrl(undefined);
+          setOpen(!open);
+        }}
+      >
+        {open ? "Close preview" : "Preview diagram"}
+      </button>
+      {open &&
+        (url ? (
+          <img alt="Mermaid diagram" src={url} />
+        ) : (
+          <span role="status">
+            {url === null || source.length > 16384
+              ? "Couldn’t preview this diagram. The source is below."
+              : "Preparing diagram…"}
+          </span>
+        ))}
+    </div>
+  );
+}
 
 function CodeBlock({
   children,
@@ -135,12 +186,13 @@ function limitedMarkup() {
 }
 
 function renderers(host: Host, prefix: string, onFile?: (path: string) => void): Components {
-  function link(url: string | undefined, children: ReactNode) {
+  function link(url: string | undefined, children: ReactNode, description?: string) {
     if (!url) return children;
     if (url.startsWith("#"))
       return (
         <a
           href={"#" + prefix + url.slice(1)}
+          aria-describedby={description && prefix + description}
           onClick={(event) => {
             event.preventDefault();
             try {
@@ -195,8 +247,10 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
     );
   }
   return {
-    a: ({ href, children, id }) =>
-      id ? <span id={id}>{link(href, children)}</span> : link(href, children),
+    a: ({ href, children, id, "aria-describedby": description }) => {
+      const anchor = link(href, children, description);
+      return id ? <span id={id}>{anchor}</span> : anchor;
+    },
     // External images load only through an explicit user action.
     img: ({ alt, src }) => link(typeof src === "string" ? src : undefined, alt || "Image"),
     table: ({ children }) => (
@@ -240,7 +294,7 @@ export default function Answer({
 }) {
   const host = useHost();
   const prefix = useId() + "-";
-  const [source, setSource] = useState<{ text: string; query: string }>();
+  const [source, setSource] = useState<{ text: string; query: string; total: number }>();
   const components = useMemo(() => {
     const base = renderers(host, prefix, onFile);
     if (onSuggestions && !streaming) {
@@ -352,7 +406,7 @@ export default function Answer({
     [components, streaming, text, prefix],
   );
   // A URL or fence language can match in Markdown but disappear when rendered.
-  if (match && source?.text === text && source.query === match.text)
+  if (match && source?.text === text && source.query === match.text && source.total === match.total)
     return (
       <div className="prose plain-text" ref={revealMatch(match)}>
         {text}
@@ -361,7 +415,11 @@ export default function Answer({
   return (
     <div
       className="prose"
-      ref={match ? revealMatch(match, () => setSource({ text, query: match.text })) : undefined}
+      ref={
+        match
+          ? revealMatch(match, () => setSource({ text, query: match.text, total: match.total }))
+          : undefined
+      }
     >
       {content}
     </div>

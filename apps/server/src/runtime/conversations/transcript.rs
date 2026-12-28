@@ -371,7 +371,6 @@ impl Thread {
         // Timing hints belong to the recorder, never to durable transcript cards.
         if let Some(fields) = m.as_object_mut() {
             match kind.as_str() {
-                "tool" => fields.remove("kind"),
                 "activity" => fields.remove("compactionStatus"),
                 "work" => fields.remove("toolKind"),
                 _ => None,
