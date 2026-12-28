@@ -3,7 +3,7 @@
 //! are off before it gets the conversation. Claude takes the same limits as
 //! session options and has no such report. Discard a reply that reached for a tool.
 use super::*;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, watch};
@@ -59,22 +59,7 @@ impl Reply {
 
 pub(crate) async fn predict(mut launch: Launch, question: Question) -> Result<Outcome, Error> {
     let claude = launch.claude;
-    if !claude {
-        // The adapter reads this once at startup, so every prediction needs its
-        // own process. Keep the rest of a configured value, such as a provider.
-        let base = launch
-            .env
-            .remove("CODEX_CONFIG")
-            .or_else(|| std::env::var("CODEX_CONFIG").ok());
-        launch.env.insert(
-            "CODEX_CONFIG".into(),
-            codex_config(base.as_deref(), &question.servers)?,
-        );
-    }
-    let mut args = std::mem::take(&mut launch.command).into_iter();
-    let config = AcpAgentConfig::new(args.next().ok_or_else(Error::invalid_params)?)
-        .args(args)
-        .envs(std::mem::take(&mut launch.env));
+    let config = isolated::config(&mut launch, &question.servers)?;
     let reply = Arc::new(Reply::default());
     let updates = reply.clone();
     let refused = reply.clone();
@@ -131,41 +116,8 @@ async fn ask(
                 .client_info(acp::Implementation::new("tuki", env!("CARGO_PKG_VERSION"))),
         )
         .await?;
-    let caps = init.agent_capabilities.session_capabilities;
-    let system = caps.system_prompt.as_ref();
-    let isolated = if claude {
-        system
-            .and_then(|s| s.mode.as_ref())
-            .is_some_and(|mode| mode.override_.is_some())
-    } else {
-        system.is_some()
-            && caps
-                .meta
-                .as_ref()
-                .is_some_and(|meta| meta.get("ephemeral").is_some_and(|v| !v.is_null()))
-    };
-    if init.protocol_version != ProtocolVersion::V1 || !isolated {
-        return Err(Error::new(
-            ErrorCode::INVALID_PARAMS,
-            "Update this agent to use it for prompt suggestions.",
-        ));
-    }
-    let mut prompt = acp::SystemPrompt::new(vec![acp::ContentBlock::Text(acp::TextContent::new(
-        INSTRUCTIONS,
-    ))]);
-    let options = if claude {
-        prompt = prompt.mode(acp::SystemPromptMode::Override);
-        json!({"claudeCode":{"options":{
-            "tools":[], "settingSources":[], "persistSession":false, "maxTurns":1, "strictMcpConfig":true
-        }}})
-    } else {
-        json!({"codex":{"ephemeral":true}})
-    };
-    let meta: acp::Meta = serde_json::from_value(options).map_err(Error::into_internal_error)?;
-    let request = acp::NewSessionRequest::new(cwd)
-        .mcp_servers(vec![])
-        .system_prompt(prompt)
-        .meta(meta);
+    let close_supported = init.agent_capabilities.session_capabilities.close.is_some();
+    let request = isolated::request(init, claude, cwd, INSTRUCTIONS, None)?;
     let session = match cx.request(request).await {
         Err(_) if !question.servers.is_empty() => return Ok(Outcome::Stale),
         result => result?,
@@ -173,7 +125,7 @@ async fn ask(
     let id = session.session_id;
     let options = setup::with_modes(session.config_options.unwrap_or_default(), session.modes);
     let result = converse(cx, claude, &id, options, question, reply).await;
-    if caps.close.is_some() {
+    if close_supported {
         let close = cx.request(acp::CloseSessionRequest::new(id));
         let _ = timeout(Duration::from_secs(5), close).await;
     }
@@ -295,37 +247,6 @@ async fn send(
     Ok(finished.then(|| std::mem::take(&mut *reply.text.lock().expect("reply"))))
 }
 
-fn codex_config(base: Option<&str>, servers: &[String]) -> Result<String, Error> {
-    let mut config: serde_json::Map<String, Value> =
-        serde_json::from_str(base.unwrap_or("{}")).map_err(|_| Error::invalid_params())?;
-    let off = |names: &[&str]| -> Value { names.iter().map(|n| (*n, false)).collect() };
-    let trimmed = json!({
-        "project_doc_max_bytes":0,
-        "web_search":"disabled",
-        "include_apps_instructions":false,
-        "include_permissions_instructions":false,
-        "include_environment_context":false,
-        "include_collaboration_mode_instructions":false,
-        "agents":{"enabled":false},
-        "skills":{"include_instructions":false,"bundled":{"enabled":false}},
-        "tools":{
-            "update_plan":{"enabled":false},
-            "experimental_request_user_input":{"enabled":false}
-        },
-        "mcp_servers":servers.iter().map(|n| (n.clone(), json!({"enabled":false}))).collect::<Value>(),
-        "features":off(&[
-            "shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "multi_agent_v2",
-            "view_image", "view_image_tool", "skills", "memories", "image_generation", "tool_suggest",
-            "code_mode", "code_mode_host", "goals", "hooks", "browser_use", "computer_use",
-            "in_app_browser",
-        ]),
-    });
-    if let Value::Object(trimmed) = trimmed {
-        config.extend(trimmed);
-    }
-    serde_json::to_string(&config).map_err(Error::into_internal_error)
-}
-
 /// Reads the adapter's `/mcp` report. An unfamiliar report returns `None`, so a
 /// format change stops predictions instead of exposing the user's tools.
 fn active_servers(report: &str) -> Option<Vec<String>> {
@@ -377,22 +298,5 @@ mod tests {
         ] {
             assert_eq!(active_servers(unknown), None, "{unknown}");
         }
-    }
-
-    #[test]
-    fn trimmed_settings_keep_the_provider_and_turn_off_each_named_server() {
-        let config = codex_config(
-            Some(r#"{"model_provider":"example","mcp_servers":{"docs":{"command":"docs"}}}"#),
-            &["docs".into()],
-        )
-        .unwrap();
-        let config: Value = serde_json::from_str(&config).unwrap();
-        assert_eq!(config["model_provider"], "example");
-        assert_eq!(config["mcp_servers"], json!({"docs":{"enabled":false}}));
-        // Codex opens images without permission and without reporting a tool call.
-        for tool in ["shell_tool", "view_image"] {
-            assert_eq!(config["features"][tool], false);
-        }
-        assert!(codex_config(Some("[]"), &[]).is_err());
     }
 }
