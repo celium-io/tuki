@@ -2,23 +2,30 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { toString } from "mdast-util-to-string";
+import { formatCallout } from "./callout.ts";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
+type Block = ReturnType<typeof markdown.parse>["children"][number];
 
 export function indexReply(source: string) {
   // Source offsets of visible leaves distinguish a link label from its
   // destination even when both contain the same words.
   const spans: number[] = [];
-  function visit(node: ReturnType<typeof markdown.parse>["children"][number]): string {
+  const notes = new Map<string, Extract<Block, { type: "footnoteDefinition" }>>();
+  const references = new Set<string>();
+  function visit(node: Block): string {
+    if (node.type === "footnoteDefinition") {
+      if (!notes.has(node.identifier)) notes.set(node.identifier, node);
+      return "";
+    }
+    if (node.type === "footnoteReference") references.add(node.identifier);
+    if (node.type === "blockquote") {
+      const first = node.children[0];
+      const lead = first?.type === "paragraph" && first.children[0];
+      if (lead && lead.type === "text") lead.value = formatCallout(lead.value) ?? lead.value;
+    }
     if ("children" in node) {
-      const block = [
-        "list",
-        "listItem",
-        "blockquote",
-        "footnoteDefinition",
-        "table",
-        "tableRow",
-      ].includes(node.type);
+      const block = ["list", "listItem", "blockquote", "table", "tableRow"].includes(node.type);
       return node.children.map(visit).join(block ? "\n" : "");
     }
     const text =
@@ -31,15 +38,31 @@ export function indexReply(source: string) {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if (text && start !== undefined && end !== undefined) {
-      const at = source.slice(start, end).indexOf(text);
-      if (at < 0) spans.push(start, end);
-      else spans.push(start + at, start + at + text.length);
+      const raw = source.slice(start, end);
+      if (node.type === "image" || node.type === "imageReference") {
+        // The parser flattens formatting in alt text. A literal occurrence
+        // of that text can belong to the destination or reference instead.
+        const close = raw.indexOf(node.type === "image" ? "](" : "][");
+        spans.push(start + 2, close < 0 ? end - 1 : start + close);
+      } else {
+        const at = raw.indexOf(text);
+        if (at < 0) spans.push(start, end);
+        else spans.push(start + at, start + at + text.length);
+      }
     }
     return text;
   }
 
   try {
-    const text = markdown.parse(source).children.map(visit).join("\n").toLocaleLowerCase();
+    const blocks = markdown.parse(source).children.map(visit);
+    // Footnotes render once in reference order. Visiting one can enqueue
+    // another. Keep the disjoint leaf offsets in source order for raw hits.
+    for (const id of references) {
+      const note = notes.get(id);
+      if (note) blocks.push(...note.children.map(visit));
+    }
+    if (references.size) spans.sort((a, b) => a - b);
+    const text = blocks.join("\n").toLocaleLowerCase();
     // Search uses lowercased offsets. Some letters change length when folded.
     if (source.toLocaleLowerCase().length !== source.length) {
       let from = 0;

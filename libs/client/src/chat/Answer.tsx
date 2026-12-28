@@ -12,6 +12,7 @@ import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
 import { openDisclosures, revealMatch, type SearchHit } from "./revealMatch";
+import { formatCallout } from "./callout";
 import { useHost, type Host } from "../host/host";
 
 function Diagram({ source }: { source: string }) {
@@ -148,16 +149,12 @@ function rehypeDirection(prefix: string) {
         child.properties.id = prefix + child.properties.id;
       if (tag === "blockquote") {
         const p = child.children.find((node) => node.type === "element");
-        const lead = p?.type === "element" ? p.children[0] : null;
+        const lead = p?.type === "element" && p.tagName === "p" ? p.children[0] : null;
         if (lead?.type === "text") {
-          const alert = lead.value.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+|$)/);
-          if (alert) {
+          const formatted = formatCallout(lead.value);
+          if (formatted) {
             child.properties.className = ["callout"];
-            lead.value =
-              alert[1]![0] +
-              alert[1]!.slice(1).toLowerCase() +
-              ": " +
-              lead.value.slice(alert[0].length);
+            lead.value = formatted;
           }
         }
       }

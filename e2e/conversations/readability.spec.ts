@@ -248,6 +248,36 @@ test("Find skips generated labels and keeps word boundaries", async ({ workspace
   }
 });
 
+test("Find reaches prose after a callout and distinguishes image labels from paths", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const text =
+    "> [!NOTE]\n> Survey\n\n**Note**: Survey\n\n**rain**bow\n\n![**map**.ts](lib/map.ts)\n\n[^unused]: **rain**bow";
+  await seed(page, workspace.dir, [{ type: "agent", text }]);
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("searchbox");
+  const count = page.locator(".thread-find output");
+  const highlight = () =>
+    page.evaluate(() => {
+      const range = [...(CSS.highlights.get("thread-match") ?? [])][0] as Range | undefined;
+      return [range?.toString(), range?.startContainer.parentElement?.tagName, range?.startOffset];
+    });
+  await find.fill("Note: Survey");
+  await expect(count).toHaveText("1 of 2");
+  await expect.poll(highlight).toEqual(["Note: Survey", "P", 0]);
+  await find.press("Enter");
+  await expect.poll(highlight).toEqual(["Note: Survey", "STRONG", 0]);
+  await find.fill("rainbow");
+  await expect(count).toHaveText("1 of 1");
+  await expect.poll(highlight).toEqual(["rainbow", "STRONG", 0]);
+  await find.fill("map.ts");
+  await expect(count).toHaveText("1 of 2");
+  await expect.poll(highlight).toEqual(["map.ts", "A", 0]);
+  await find.press("Enter");
+  await expect.poll(highlight).toEqual(["map.ts", "DIV", text.indexOf("map.ts")]);
+});
+
 test("Find visits a formatted name and both hidden link destinations", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const text = "**map**.ts [reference](map.ts) [source](lib/map.ts)";

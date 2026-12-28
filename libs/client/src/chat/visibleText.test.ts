@@ -5,6 +5,32 @@ import { threadMatches } from "./threadMatches.ts";
 
 const visibleText = (source: string) => indexReply(source).text;
 
+test("Find counts the rendered callout and the same phrase in prose", () => {
+  for (const kind of ["NOTE", "TIP", "WARNING", "CAUTION", "IMPORTANT"]) {
+    const text = `> [!${kind}]\n> Survey\n\n**${kind}**: Survey`;
+    assert.deepEqual(threadMatches(text, kind.toLowerCase() + ": survey", indexReply(text)), {
+      total: 2,
+    });
+  }
+  assert.equal(visibleText("[!NOTE] Survey"), "[!note] survey");
+});
+
+test("only referenced footnotes render, once each, including nested references", () => {
+  const source =
+    "[^b]: **rain**bow\n\n[^a]: Site[^b]\n\n**rain**bow[^a][^a]\n\n[^unused]: **rain**bow";
+  assert.deepEqual(threadMatches(source, "rainbow", indexReply(source)), { total: 2 });
+  assert.deepEqual(threadMatches(source, "rain", indexReply(source)), { total: 3, hidden: [2] });
+});
+
+test("formatted image labels and their destinations are separate matches", () => {
+  for (const text of ["![**map**.ts](lib/map.ts)", "![**map**.ts][map.ts]\n\n[map.ts]: file"]) {
+    assert.deepEqual(threadMatches(text, "map.ts", indexReply(text)), {
+      total: text.includes("lib/") ? 2 : 3,
+      hidden: text.includes("lib/") ? [0] : [0, 1],
+    });
+  }
+});
+
 test("count each rendered phrase and only the additional source occurrences", () => {
   for (const prefix of ["", "İ "]) {
     const text = prefix + "**map**.ts [reference](map.ts) [map.ts](lib/map.ts)";
