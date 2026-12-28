@@ -1070,6 +1070,10 @@ pub enum BrowserCommand {
         #[ts(optional)]
         forward: Option<bool>,
     },
+    /// Preferred CSS width for fitting the current page, including its scrollbar.
+    PageWidth {
+        id: String,
+    },
     /// Replies with the HTML of an offline preview tab.
     Source {
         id: String,

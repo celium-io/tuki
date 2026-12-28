@@ -182,6 +182,7 @@ for (const mode of ["desktop", "headless"]) {
         } else {
           const canvas = page.getByLabel("PDF page 1");
           await expect(canvas).toBeVisible();
+          await expect(page.getByRole("button", { name: "Page zoom" })).toHaveCount(0);
           await expect(
             page.getByRole("button", { name: "Attach screenshot to draft" }),
           ).toHaveCount(0);

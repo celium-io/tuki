@@ -139,6 +139,10 @@ async fn handle(
                     browser.watch(tab, 1);
                 }
                 *watching = tab;
+            } else if let Some(id) = tab {
+                // A repeated watch requests one fresh frame without releasing
+                // input ownership or interrupting other viewers.
+                tokio::spawn(browser.clone().first_frame(id));
             }
             done(Ok(None));
         }
@@ -292,6 +296,12 @@ async fn run(
         ),
         Close { id } => none(browser.request_close(&id).await),
         Find { id, text, forward } => none(browser.find(&id, &text, forward).await),
+        PageWidth { id } => browser
+            .run(&id, serde_json::json!({"type":"pageWidth"}))
+            .await?
+            .as_u64()
+            .map(|width| Some(width.to_string()))
+            .ok_or_else(|| "Could not measure the page.".into()),
         Selection { id } => browser
             .run_current(&id, &serde_json::json!({"type":"selection"}))
             .await

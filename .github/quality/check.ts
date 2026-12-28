@@ -135,20 +135,26 @@ export function checkCommands(selection: ReturnType<typeof localPlan>): string[]
     targets.push(...selection.sites.map((site) => site + ":performance"));
     return [selection.reuse ? targets : ["--force", ...targets]];
   }
-  const commands = [
-    ["root:test-repository", "root:test-quality", "root:licenses-rust", "root:licenses-js"],
-    ...selection.groups.map(({ targets }) => targets.split(" ")),
+  const shared = [
+    "root:test-repository",
+    "root:test-quality",
+    "root:licenses-rust",
+    "root:licenses-js",
   ];
-  if (selection.coverage === "both") commands.push(["root:coverage"]);
+  const commands = [shared];
+  for (const { targets } of selection.groups) {
+    const args = targets.split(" ");
+    if (args.includes("--")) commands.push(args);
+    else shared.push(...args);
+  }
+  if (selection.coverage === "both") shared.push("root:coverage");
   else if (selection.coverage !== "none") {
-    commands.push([
-      selection.coverage === "server" ? "root:coverage-server" : "desktop:coverage-ui",
-    ]);
+    shared.push(selection.coverage === "server" ? "root:coverage-server" : "desktop:coverage-ui");
     commands.push(["root:coverage-report", "--", selection.coverage]);
   }
   if (selection.mutations.length)
     commands.push(["root:mutations", "--", ...selection.mutations.join(" ").split(" ")]);
-  for (const site of selection.sites) commands.push([site + ":performance"]);
+  for (const site of selection.sites) shared.push(site + ":performance");
   return commands.map((args) => (selection.reuse ? args : ["--force", ...args]));
 }
 
@@ -170,8 +176,12 @@ export function runChecks(
   }
 }
 
-if (import.meta.main) {
-  const args = process.argv.slice(2);
+function main(args: string[]) {
+  if (args.length === 1 && args[0] === "plan") {
+    const selection = localPlan();
+    console.log(JSON.stringify({ selection, commands: checkCommands(selection) }, null, 2));
+    return;
+  }
   if (
     args.length < 1 ||
     args.length > 2 ||
@@ -195,3 +205,5 @@ if (import.meta.main) {
   console.log("Local quality plan:", JSON.stringify(selection, null, 2));
   runChecks(checkCommands(selection));
 }
+
+if (import.meta.main) main(process.argv.slice(2));

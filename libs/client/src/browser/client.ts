@@ -248,6 +248,10 @@ class BrowserClient {
     return localHost.platform?.browser?.onShortcut?.(callback) ?? (() => {});
   }
 
+  refreshFrame(id: string) {
+    if (this.watching === id) this.write({ type: "watch", id });
+  }
+
   /** Streams this tab's frames to `callback` until the returned function runs. */
   watch(id: string, callback: (frame: Frame) => void) {
     this.frames.add(callback);

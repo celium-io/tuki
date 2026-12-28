@@ -45,6 +45,13 @@ tasks:
   lint:
     command: oxlint --deny-warnings src scripts .storybook
     inputs: ["@group(sources)", "/.gitignore"]
+  format-fix:
+    extends: format
+    command: prettier --write src scripts .storybook
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: prettier --check src scripts .storybook
     inputs: ["@group(sources)", ".prettierrc.json", ".prettierignore", "/.gitignore"]

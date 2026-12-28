@@ -54,6 +54,7 @@ const createTab = z.object({
 });
 const bounds = z
   .object({
+    zoom: z.number().min(0.25).max(2),
     x: z.number().finite(),
     y: z.number().finite(),
     width: z.number().positive(),
@@ -93,6 +94,7 @@ export function installBrowserHost(win: BrowserWindow) {
   const contexts = new Map<string, Electron.Session>();
   const offline = privateSession();
   let shown: string | null = null;
+  let shownZoom = 1;
   let socket: WebSocket | undefined;
 
   // Apply the policy as a response header so even a hostile document can't weaken it.
@@ -370,20 +372,37 @@ export function installBrowserHost(win: BrowserWindow) {
     }
     const scale = host.getZoomFactor();
     const { width, height } = win.getContentBounds();
-    const x = Math.max(0, Math.round(slot.x * scale));
+    // Fit uses the rounded panel width. Rounding a half-pixel left edge up
+    // as well would push the tab past the window and clip a pixel off it.
+    const slotWidth = Math.round(slot.width * scale);
+    const x = Math.max(0, Math.round((slot.x + slot.width) * scale) - slotWidth);
     const y = Math.max(0, Math.round(slot.y * scale));
-    const w = Math.min(width - x, Math.round(slot.width * scale));
+    const w = Math.min(width - x, slotWidth);
     const h = Math.min(height - y, Math.round(slot.height * scale));
     if (w < 1 || h < 1) return hide(tabId);
-    if (shown !== tabId || w !== tab.view.getBounds().width) {
-      void tab.view.webContents.debugger
-        .sendCommand("Emulation.clearDeviceMetricsOverride")
-        .catch(() => {});
-    }
+    const previous = tab.view.getBounds();
+    const resize =
+      shown !== tabId ||
+      w !== previous.width ||
+      shownZoom !== slot.zoom ||
+      (slot.zoom !== 1 && h !== previous.height);
+    shownZoom = slot.zoom;
     if (shown !== tabId) emit("Tuki.visibility", { visible: true }, tabId);
     tab.view.setBounds({ x, y, width: w, height: h });
     tab.view.setVisible(true);
     shown = tabId;
+    if (!resize) return;
+    // A normal Electron zoom would also change other tabs on this origin.
+    const tap = tab.view.webContents.debugger;
+    if (slot.zoom === 1) return tap.sendCommand("Emulation.clearDeviceMetricsOverride");
+    return tap.sendCommand("Emulation.setDeviceMetricsOverride", {
+      width: Math.round(w / slot.zoom),
+      height: Math.round(h / slot.zoom),
+      deviceScaleFactor: 0,
+      mobile: false,
+      scale: slot.zoom,
+      dontSetVisibleSize: true,
+    });
   });
   host.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
     if (isMainFrame && !isSameDocument && shown) hide(shown);
