@@ -144,7 +144,7 @@ For a one-time schedule use `{"type":"once","at":...}` as the timing object, rep
 Workflow agents and [scheduled tasks](/guides/scheduled-tasks#check-a-run) share four places, so a busy morning doesn’t start everything together. When a run started by a trigger needs agents and there’s no room, it shows **Waiting for a free place**. The sidebar shows **Queued**.
 
 - The agents in one step start together, once there is room for all of them. A step with more than four agents waits until nothing else is using a place.
-- Work starts in the order it was due. A step that needs several places isn’t passed by smaller work behind it.
+- Work starts in the order it was due. A later step joins the line when the one before it finishes. A step that needs several places isn’t passed by smaller work behind it.
 - **Run now** never waits, but its agents still use places. An agent that waits for your approval doesn’t.
 - A waiting run survives a restart. Choose **Cancel run** to take it out of the line.
 
