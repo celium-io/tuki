@@ -21,7 +21,7 @@ mod setup;
 pub(crate) const NO_PREVIEW: &str = "This agent does not offer a settings preview.";
 pub(crate) mod steering;
 use prompt::prompt;
-pub(crate) use setup::{duplicate_modes, initial_settings, is_review_mode};
+pub(crate) use setup::{duplicate_modes, initial_settings, is_review_mode, mcp_servers};
 use setup::{initialize, open, review_mode, session_settings, set_config, set_mode, unsafe_mode};
 mod preview;
 pub(crate) mod submission;

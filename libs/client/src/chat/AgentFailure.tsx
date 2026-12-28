@@ -9,12 +9,14 @@ export function AgentFailure({
   chat,
   signIn,
   onAgents,
+  onSetup,
   switchAgent,
 }: {
   thread: Thread;
   chat: Conversation;
   signIn: () => void;
   onAgents?: () => void;
+  onSetup?: () => void;
   switchAgent?: () => void;
 }) {
   const host = useHost();
@@ -26,7 +28,17 @@ export function AgentFailure({
   return (
     <section className="queued agent-failure" role="alert">
       <div>{failure.text}</div>
-      {!local ? (
+      {failure.kind === "sessionSetup" ? (
+        onSetup ? (
+          <div className="quota-actions">
+            <button className="soft-btn" onClick={onSetup}>
+              Session setup
+            </button>
+          </div>
+        ) : (
+          <small>Open this thread on the computer running Tuki and review Session setup.</small>
+        )
+      ) : !local ? (
         <small>
           {failure.kind === "signIn"
             ? "Sign in on the computer running Tuki. Then resume here."

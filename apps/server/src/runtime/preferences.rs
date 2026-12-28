@@ -114,6 +114,12 @@ pub(super) fn loaded(value: &Value) -> Value {
             prefs[key] = json!({});
         }
     }
+    if let Some(id) = prefs["theme"].as_str()
+        && check_theme(&prefs, id).is_err()
+    {
+        // Keep the saved palette so its owner can repair it by name.
+        prefs["theme"] = json!(DEFAULT_THEME);
+    }
     prefs["agentMessages"] = json!(agent_messages(&prefs));
     prefs["promptSuggestions"] = json!(predictions::choice(&prefs));
     // Saved separately from the defaults so a reset keeps the user's phrases.
@@ -133,11 +139,65 @@ pub(super) fn check_home(layout: &[HomePlacement]) -> Result<()> {
 }
 
 pub(super) fn check_theme(prefs: &Value, id: &str) -> Result<()> {
-    if BUILT_INS.contains(&id) || prefs["customThemes"][id].is_object() {
-        Ok(())
-    } else {
-        Err("Choose a saved theme or supply colors to create one.".into())
+    if BUILT_INS.contains(&id) {
+        return Ok(());
     }
+    let palette = &prefs["customThemes"][id];
+    if !palette.is_object() {
+        return Err("Choose a saved theme or supply colors to create one.".into());
+    }
+    // Check the effective colors, including tokens inherited from the appearance.
+    let color = |key: &str, dark: u32, light: u32| -> Result<f64> {
+        let rgb = match palette["colors"].get(key) {
+            Some(value) => value
+                .as_str()
+                .and_then(|s| s.strip_prefix('#'))
+                .filter(|s| s.len() == 6)
+                .and_then(|s| u32::from_str_radix(s, 16).ok())
+                .ok_or_else(|| format!("Use #RRGGBB for {key}."))?,
+            None if palette["appearance"] == "light" => light,
+            None => dark,
+        };
+        let linear = |channel: u32| {
+            let x = (channel & 255) as f64 / 255.;
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        Ok(0.2126 * linear(rgb >> 16) + 0.7152 * linear(rgb >> 8) + 0.0722 * linear(rgb))
+    };
+    let surfaces = [
+        ("background", color("background", 0x080b16, 0xfbfafd)?),
+        ("surface", color("surface", 0x101421, 0xf3f2f6)?),
+        ("raised", color("raised", 0x171d2b, 0xffffff)?),
+        ("hover", color("hover", 0x1d2333, 0xe9e7ee)?),
+    ];
+    for (name, ink, hover_minimum) in [
+        ("foreground", color("foreground", 0xfff8ec, 0x181b26)?, 4.5),
+        ("muted", color("muted", 0xa0a7bc, 0x626579)?, 4.5),
+        ("accent", color("accent", 0xff4274, 0xbf1046)?, 3.0),
+        ("orange", color("orange", 0xff8755, 0xab420e)?, 3.0),
+        ("lime", color("lime", 0xa4f542, 0x447a05)?, 3.0),
+    ] {
+        for (surface, fill) in surfaces {
+            // Labels use foreground or muted on hover. The other colors mark controls.
+            let minimum = if surface == "hover" {
+                hover_minimum
+            } else {
+                4.5
+            };
+            let ratio = (ink.max(fill) + 0.05) / (ink.min(fill) + 0.05);
+            if ratio < minimum {
+                return Err(format!(
+                    "Increase contrast for {name} on {surface} to at least {minimum}:1."
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn apply_override(
@@ -341,6 +401,9 @@ impl Data {
             }
             let patch = serde_json::from_value(json!({(field):change["before"]}))?;
             next[field] = self.patched_preferences(patch)?[field].clone();
+            if field == "theme" {
+                check_theme(&next, next[field].as_str().ok_or(STALE)?)?;
+            }
         }
         Ok(next)
     }
@@ -567,6 +630,20 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_saved_theme_is_retained_but_not_applied() {
+        for (appearance, colors) in [
+            ("light", json!({"accent":"#ffffff"})),
+            ("dark", json!({"accent":"#abcdef","surface":"#ffffff"})),
+        ] {
+            let saved = json!({"theme":"fog","customThemes":{"fog":{"appearance":appearance,"colors":colors}}});
+            let prefs = loaded(&saved);
+            assert_eq!(prefs["theme"], "tuki");
+            assert_eq!(prefs["customThemes"], saved["customThemes"]);
+            assert!(check_theme(&prefs, "fog").is_err());
+        }
+    }
+
+    #[test]
     fn theme_upgrade_preserves_unselected_palettes_without_shadowing_the_default() {
         let mut prefs = json!({"customThemes":{
             "tuki":{"appearance":"light"},"laser":{"appearance":"dark"}
@@ -585,8 +662,8 @@ mod tests {
     #[tokio::test]
     async fn theme_upgrade_keeps_a_selected_custom_palette_at_the_first_free_name() -> Result<()> {
         let store = Store::new(Sqlite::open(std::path::Path::new(":memory:"))?);
-        let original = json!({"appearance":"dark","colors":{"accent":"#123abc"}});
-        let neighbor = json!({"appearance":"light","colors":{"accent":"#456def"}});
+        let original = json!({"appearance":"dark","colors":{"accent":"#55bcff"}});
+        let neighbor = json!({"appearance":"light","colors":{"accent":"#3456aa"}});
         let prior = json!({
             "theme":"tuki","fontSize":18,"labContexts":true,
             "customThemes":{"tuki":original,"tuki-custom":neighbor,"tuki-custom-3":neighbor}

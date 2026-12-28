@@ -51,11 +51,11 @@ Open **External tools and initial settings** in **Session setup**. Tuki saves th
 <details>
 <summary>Connect a tool or set a starting model</summary>
 
-Each field takes a JSON list. Leave unused fields blank.
+Use a JSON list in **MCP servers**. Give each server a unique name except `tuki`, which is reserved. You can omit empty `headers`, `args` and `env` lists.
 
-In **MCP servers**, give each server a unique name. Tuki reserves `tuki`.
+If saving fails, fix the numbered entry. If the agent cannot use a server, choose **Session setup** in the error, correct the list and save. **Resume queue** sends your waiting message.
 
-`[{"name":"docs","type":"http","url":"https://example.org/mcp","headers":[]}]`
+`[{"name":"docs","type":"http","url":"https://example.org/mcp"}]`
 
 For a local tool, use the full path to a trusted executable. The agent can run it when the session starts. ACP v2 agents have to support stdio.
 
@@ -75,7 +75,7 @@ When the agent is idle, choose **Thread menu → Browse agent sessions**. **Deta
 - **Resume without history** continues the session without earlier messages.
 - **Listing only** means the agent can’t reopen it.
 
-A new import uses the current thread’s setup. If Tuki already has a thread for the session, it opens that one.
+**Already in Tuki** marks sessions with a local thread. If the agent supports reopening, selecting one opens that thread. A new import uses the current thread’s setup. Choose **Cancel import** to stop loading. Messages without an original time show no timestamp.
 
 Some agents also let you archive, restore or **permanently delete** a session that has no thread in Tuki. Check its name before you confirm. If the agent disconnects or the list closes, reopen the list to see what happened before you try again. To hide a conversation only in Tuki, [archive its thread](/guides/threads#archive-or-delete).
 

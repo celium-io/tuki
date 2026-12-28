@@ -859,6 +859,7 @@ function ConnectedWorkspace({
                 visible={mainVisible}
                 key={selected}
                 onAgents={() => setPage("agents")}
+                onSetup={manageHost ? () => setDialog({ kind: "setup", thread }) : undefined}
                 onSideChat={canCreate ? panel.create : undefined}
                 jump={jump}
                 onJumped={clearJump}

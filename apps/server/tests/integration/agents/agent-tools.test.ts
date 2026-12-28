@@ -767,16 +767,46 @@ test("the saved default theme migrates without replacing either custom palette",
     assert.equal(prefs.theme, "tuki", "Upgrade the saved default theme on restart");
     assert.deepEqual(prefs.customThemes, { "tuki-custom": neighbor, "tuki-custom-2": custom });
   }
+  db.prepare("UPDATE preferences SET data=?").run(
+    JSON.stringify({ ...saved, theme: "tuki-custom" }),
+  );
+  await restart();
+  for (const viewer of [primary, await connect(undefined, true)]) {
+    assert.equal(viewer.views[0].preferences.theme, "tuki");
+    assert.deepEqual(viewer.views[0].preferences.customThemes["tuki-custom"], neighbor);
+  }
+  await assert.rejects(
+    primary.request({ type: "preferences", changes: { theme: "tuki-custom" } }),
+    /accent on background/,
+  );
 });
 
 test("theme, preferences and project updates reach other viewers with validated partial changes", async (t) => {
   const { call, client } = await workspace(t);
   const second = await connect();
-  const colors = { accent: "#1188aa", background: "#001122" };
+  const colors = { accent: "#33aacc", background: "#001122" };
   const theme = await call(t, "tuki_theme_set", { theme: "night", colors });
   assert.deepEqual(theme.builtIn, ["tuki", "light", "system"]);
   assert.deepEqual(theme.customThemes.night, { appearance: "dark", colors });
   await t.waitFor(() => assert.ok(second.views.some((v) => v.preferences?.theme === "night")));
+  for (const [pair, overrides] of [
+    [
+      "foreground on background",
+      { accent: "#101010", foreground: "#111111", background: "#101010" },
+    ],
+    [
+      "muted on surface",
+      { accent: "#66ccff", muted: "#888888", surface: "#555555", foreground: "#ffffff" },
+    ],
+    ["accent on background", { accent: "#171d2b" }],
+  ] as const) {
+    const result = await call(t, "tuki_theme_set", { theme: "night", colors: overrides });
+    assert.match(result.error, new RegExp(pair));
+    assert.deepEqual((await connect()).views[0].preferences.customThemes.night, {
+      appearance: "dark",
+      colors,
+    });
+  }
   for (const bad of [
     { theme: "tuki", colors },
     { theme: "laser", colors },

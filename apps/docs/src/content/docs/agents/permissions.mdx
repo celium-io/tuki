@@ -7,7 +7,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Review an action
 
-Look for **Waiting for approval** above the message box. Read the whole command or file path, then choose **Allow once** or **Deny**. Some agents offer other choices. **Cancel request** drops one action. **Stop** interrupts the agent.
+At **Waiting for approval**, read the full command or path. Choose **Allow once** or **Deny**. **Cancel request** drops one action. **Stop** interrupts the agent.
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
@@ -17,12 +17,14 @@ For **Replace project file**, check the added and removed lines. **Deny** preser
 
 Chat-only devices show additions. Review the full change on the host.
 
+Chat explains blocked writes. Use existing folders without links and UTF-8 text without null bytes. Files and previews each have a 2 MiB limit.
+
 - **File changes.** Check the full path for files outside the project.
 - **Commands.** Read the command in the approval. The conversation can show a shorter title.
 - **Tools.** Check the server, destination and inputs. **Full input** shows the original request.
 - **Links.** Check the address, choose **Copy URL** and open it in a browser you trust.
 
-If a request is cut off, cancel it and ask the agent to split the work. If you see **Delivery unconfirmed**, check whether the request is still waiting. Tuki never sends your decision twice.
+Cancel incomplete requests and ask the agent to split them. For **Delivery unconfirmed**, check whether the request is still waiting. Tuki never sends your decision twice.
 
 The agent decides when to ask, based on the **Approvals** setting in the [model picker](/agents/models#change-speed-and-approvals). **Full access** can allow commands and file changes outside your project without asking.
 

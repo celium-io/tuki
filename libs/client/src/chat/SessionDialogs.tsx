@@ -90,12 +90,17 @@ export function AgentSessions({
   const details = useChats((s) => s.chats[thread.id]?.details);
   const threads = useChats((s) => s.threads);
   const [confirm, setConfirm] = useState<{ listingId: string; sessionId: string }>();
-  const local = (id: string) =>
-    Object.values(threads).some(
-      (t) =>
-        t.provider === thread.provider &&
-        (t.sessionId === id || t.pendingSession?.sessionId === id),
-    );
+  // A pending fork protects its source from deletion, but opening the source
+  // only selects an existing thread for the same account and workspace.
+  const referenced = new Set<string>();
+  const local = new Set<string>();
+  for (const t of Object.values(threads)) {
+    if (t.provider !== thread.provider) continue;
+    if (t.sessionId) referenced.add(t.sessionId);
+    if (t.pendingSession) referenced.add(t.pendingSession.sessionId);
+    const id = t.pendingSession?.type === "import" ? t.pendingSession.sessionId : t.sessionId;
+    if (id && t.workspace === thread.workspace) local.add(id);
+  }
   return (
     <Dialog.Root
       open
@@ -116,16 +121,20 @@ export function AgentSessions({
                 className="soft-btn"
                 disabled={!listing.canLoad && !listing.canResume}
                 title={
-                  listing.canLoad
-                    ? "Load conversation"
-                    : listing.canResume
-                      ? "Resume without history"
-                      : "Listing only"
+                  local.has(s.sessionId) && (listing.canLoad || listing.canResume)
+                    ? "Open existing thread"
+                    : listing.canLoad
+                      ? "Load conversation"
+                      : listing.canResume
+                        ? "Resume without history"
+                        : "Listing only"
                 }
                 onClick={() => importSession(thread, target(s.sessionId))}
               >
                 <bdi>{s.title ?? s.sessionId}</bdi>
-                {!listing.canLoad && listing.canResume && " · Resume without history"}
+                {local.has(s.sessionId)
+                  ? " · Already in Tuki"
+                  : !listing.canLoad && listing.canResume && " · Resume without history"}
                 {s.updatedAt && <small> · {updated(s.updatedAt)}</small>}
                 {!!s.directories.length && (
                   <small>
@@ -142,7 +151,7 @@ export function AgentSessions({
                   Details
                 </button>
               )}
-              {listing.canArchive && !local(s.sessionId) && (
+              {listing.canArchive && !referenced.has(s.sessionId) && (
                 <button
                   className="soft-btn"
                   onClick={() => archiveSession(thread, target(s.sessionId), !s.archived)}
@@ -151,7 +160,7 @@ export function AgentSessions({
                 </button>
               )}
               {listing.canDelete &&
-                !local(s.sessionId) &&
+                !referenced.has(s.sessionId) &&
                 (confirm?.listingId === listingId && confirm.sessionId === s.sessionId ? (
                   <>
                     <button
