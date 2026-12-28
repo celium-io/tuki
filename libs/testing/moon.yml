@@ -40,6 +40,13 @@ tasks:
   lint:
     command: oxlint --deny-warnings .
     inputs: ["@group(checks)", "/.gitignore"]
+  format-fix:
+    extends: format
+    command: prettier --write --print-width 100 *.ts peers *.json
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: prettier --check --print-width 100 *.ts peers *.json
     inputs: ["@group(checks)", "/.gitignore"]
