@@ -37,6 +37,7 @@ test("recording requires the selected scope, launch payload and stale result aft
       "workspace-personal-apps--rejected-edit",
       ["click", "type", "click", "toHaveTextContent", "toHaveValue"],
     ],
+    ["workspace-personal-apps--read-only", ["toBeVisible", "toBeNull", "toBeNull", "toBeNull"]],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {

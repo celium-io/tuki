@@ -1,4 +1,4 @@
-import { expect, fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import type { AppView } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { request, setupWorkspace } from "../../.storybook/workspace";
@@ -155,6 +155,7 @@ export const ReadOnly = meta.story({
   render: () => collection({ ...view, layout: "table", actions: [] }),
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("Enamel mug")).toBeVisible();
+    await expect(canvas.queryByRole("columnheader", { name: "Actions" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Edit" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Add record" })).toBeNull();
   },
@@ -168,10 +169,11 @@ export const RejectedEdit = meta.story({
   render: () => collection({ ...view, layout: "list" }),
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Edit" }));
-    const title = canvas.getByLabelText("Name");
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    const title = dialog.getByLabelText("Name");
     await userEvent.type(title, " set");
-    await userEvent.click(canvas.getByRole("button", { name: "Save record" }));
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("Record changed");
+    await userEvent.click(dialog.getByRole("button", { name: "Save record" }));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Record changed");
     await expect(title).toHaveValue("Enamel mug set");
   },
 });

@@ -1,5 +1,6 @@
 import { Boxes, FilePlus2, Palette, Plus, ShoppingBag, X } from "lucide-react";
 import { useState } from "react";
+import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import type { AppCommand, AppField, AppFieldKind, AppLayout } from "@tuki/protocol";
 
 const types = {
@@ -53,7 +54,8 @@ const starts = [
     ],
   },
 ] as const;
-type Start = (typeof starts)[number];
+type SetupFields = { name: string; fields: AppField[]; layout: AppLayout };
+export const useAppSetup = editorDrafts<{ initial: SetupFields; current: SetupFields }>();
 
 export function NewApp({
   save,
@@ -62,15 +64,21 @@ export function NewApp({
   save: (command: Extract<AppCommand, { type: "createDraft" }>) => void;
   busy: boolean;
 }) {
-  const [start, choose] = useState<Start>();
-  if (!start)
+  const [saved, write] = useAppSetup("new");
+  const [start, choose] = useState<SetupFields | undefined>(saved?.initial);
+  const guard = useDiscard(!!saved, true);
+  const initial = saved?.initial ?? start;
+  if (!initial)
     return (
       <>
         <h2>New app</h2>
         <p>Choose a starting point. You can change the fields before you save.</p>
         <div className="apps-starts">
-          {starts.map(({ name, icon: Icon, fields }, index) => (
-            <button key={name} onClick={() => choose(starts[index])}>
+          {starts.map(({ name, icon: Icon, fields, layout }, index) => (
+            <button
+              key={name}
+              onClick={() => choose({ name: index === 0 ? "" : name, layout, fields: fields() })}
+            >
               <Icon />
               <strong>{name}</strong>
               <small>
@@ -85,22 +93,24 @@ export function NewApp({
         </div>
       </>
     );
-  return <Setup start={start} back={() => choose(undefined)} save={save} busy={busy} />;
-}
-
-function Setup({
-  start,
-  back,
-  busy,
-  save,
-}: { start: Start; back: () => void } & Parameters<typeof NewApp>[0]) {
-  const [name, setName] = useState(start === starts[0] ? "" : String(start.name));
-  const [fields, setFields] = useState<AppField[]>(start.fields);
-  const [layout, setLayout] = useState<AppLayout>(start.layout);
-  function change(next: AppField[]) {
-    setFields(next);
-    if (layout === "gallery" && !next.some((f) => f.kind.type === "image")) setLayout("list");
+  const current = saved?.current ?? initial;
+  const { name, fields, layout } = current;
+  function updateSetup(patch: Partial<SetupFields>) {
+    const next = { ...current, ...patch };
+    if (next.layout === "gallery" && !next.fields.some((f) => f.kind.type === "image"))
+      next.layout = "list";
+    write(
+      JSON.stringify(next) === JSON.stringify(initial)
+        ? undefined
+        : { initial: initial!, current: next },
+    );
   }
+  const change = (fields: AppField[]) => updateSetup({ fields });
+  const back = () =>
+    guard.confirm(() => {
+      write(undefined);
+      choose(undefined);
+    });
   const labels = fields.map((f) => f.label.trim().toLowerCase());
   const duplicate = new Set(labels).size !== labels.length;
   return (
@@ -116,13 +126,14 @@ function Setup({
         });
       }}
     >
+      {guard.dialog}
       <h2>New app</h2>
       <fieldset disabled={busy}>
         <label>
           App name
           <input
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => updateSetup({ name: e.target.value })}
             required
             maxLength={80}
             dir="auto"
@@ -131,7 +142,10 @@ function Setup({
         </label>
         <label>
           Opening view
-          <select value={layout} onChange={(e) => setLayout(e.target.value as AppLayout)}>
+          <select
+            value={layout}
+            onChange={(e) => updateSetup({ layout: e.target.value as AppLayout })}
+          >
             <option value="list">List</option>
             <option value="table">Table</option>
             {fields.some((f) => f.kind.type === "image") && (

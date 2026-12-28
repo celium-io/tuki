@@ -767,7 +767,7 @@ const required = new Map<string, string[]>([
     "workspace-personal-apps--rejected-edit",
     ["click", "type", "click", "toHaveTextContent", "toHaveValue"],
   ],
-  ["workspace-personal-apps--read-only", ["toBeVisible", "toBeNull", "toBeNull"]],
+  ["workspace-personal-apps--read-only", ["toBeVisible", "toBeNull", "toBeNull", "toBeNull"]],
   ["workspace-home--turned-off", ["toBeNull", "click", "toHaveLength", "toBeVisible"]],
   [
     "workspace-home--another-host",

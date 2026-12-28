@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useFormDiscard } from "../host/editorDrafts";
 import {
   Boxes,
   Coffee,
@@ -94,6 +96,7 @@ export function Records({ app, published, view }: Props) {
     if (typeof value === "boolean") return value ? "Yes" : "No";
     return <bdi>{Array.isArray(value) ? value.join(", ") : value}</bdi>;
   }
+  const hasRowActions = trash || can("edit") || can("delete");
   function actions(row: AppRow) {
     return (
       <div className="apps-buttons">
@@ -186,7 +189,7 @@ export function Records({ app, published, view }: Props) {
                       {f.label}
                     </th>
                   ))}
-                  <th scope="col">Actions</th>
+                  {hasRowActions && <th scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -195,7 +198,7 @@ export function Records({ app, published, view }: Props) {
                     {view.fields.map((f) => (
                       <td key={f.id}>{cell(row, f)}</td>
                     ))}
-                    <td>{actions(row)}</td>
+                    {hasRowActions && <td>{actions(row)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -220,7 +223,7 @@ export function Records({ app, published, view }: Props) {
                     {cell(row, f)}
                   </div>
                 ))}
-                {actions(row)}
+                {hasRowActions && actions(row)}
               </article>
             ))}
           </div>
@@ -277,48 +280,50 @@ function Editor({
   close: () => void;
   save: (change: () => AppRecords) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
+  const guard = useFormDiscard();
+  const dismiss = () => {
+    if (!busy) guard.confirm(close);
+  };
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="app-edit-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-    >
-      <form
-        className="apps-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          save(() => edit(view.fields, data, row));
-        }}
-      >
-        <h2 id="app-edit-title">{row ? "Edit record" : "Add record"}</h2>
-        <fieldset disabled={busy}>
-          {view.fields.map((f) => (
-            <Field
-              key={f.id}
-              field={f}
-              value={row && Object.hasOwn(row.fields, f.id) ? row.fields[f.id] : undefined}
-            />
-          ))}
-          {error && <p role="alert">{error}</p>}
-          <div className="apps-end">
-            <button className="soft-btn" type="button" onClick={close}>
-              Cancel
-            </button>
-            <button className="primary-btn">Save record</button>
-          </div>
-        </fieldset>
-      </form>
-    </dialog>
+    <Dialog.Root open onOpenChange={(open) => !open && dismiss()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content
+          className="dialog apps-editor"
+          aria-describedby={undefined}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <form
+            {...guard.form}
+            className="apps-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              save(() => edit(view.fields, data, row));
+            }}
+          >
+            <Dialog.Title>{row ? "Edit record" : "Add record"}</Dialog.Title>
+            <fieldset disabled={busy}>
+              {view.fields.map((f) => (
+                <Field
+                  key={f.id}
+                  field={f}
+                  value={row && Object.hasOwn(row.fields, f.id) ? row.fields[f.id] : undefined}
+                />
+              ))}
+              {error && <p role="alert">{error}</p>}
+              <div className="apps-end">
+                <button className="soft-btn" type="button" onClick={dismiss}>
+                  Cancel
+                </button>
+                <button className="primary-btn">Save record</button>
+              </div>
+            </fieldset>
+          </form>
+        </Dialog.Content>
+        {guard.dialog}
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

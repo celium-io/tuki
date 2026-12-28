@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, Plus } from "lucide-react";
 import type { AppSummary, AppPage, AppCommand, AppReceipt } from "@tuki/protocol";
 import { useHost } from "../host/host";
-import { NewApp } from "./NewApp";
+import { NewApp, useAppSetup } from "./NewApp";
 import { Records } from "./Records";
 import { usePage, useWrite } from "./requests";
 import "./apps.css";
@@ -13,12 +13,14 @@ export default function PersonalApps() {
   const host = useHost();
   const [screen, setScreen] = useState<"library" | "new" | Selection>("library");
   const write = useWrite();
+  const [setup, setSetup] = useAppSetup("new");
   function save(action: Extract<AppCommand, { type: "createDraft" | "publish" }>) {
     void write.run(async () => {
       const result = await host.platform.remote.request<AppReceipt>({
         type: "apps",
         action,
       });
+      if (action.type === "createDraft") setSetup(undefined, setup);
       setScreen({ ...result, draft: result.published === null });
     });
   }
@@ -56,6 +58,7 @@ export default function PersonalApps() {
 }
 
 function Library({ open }: { open: (choice: Selection | "new") => void }) {
+  const [setup] = useAppSetup("new");
   const [pages, setPages] = useState<string[]>([]);
   const { data, notice } = usePage<AppSummary[]>({ type: "list", after: pages.at(-1) ?? null });
   return (
@@ -63,7 +66,7 @@ function Library({ open }: { open: (choice: Selection | "new") => void }) {
       <div className="apps-bar">
         <h2>My apps</h2>
         <button className="primary-btn" onClick={() => open("new")}>
-          <Plus /> New app
+          <Plus /> {setup ? "Resume setup" : "New app"}
         </button>
       </div>
       {notice}
@@ -75,7 +78,7 @@ function Library({ open }: { open: (choice: Selection | "new") => void }) {
             Start with a blank collection or customize a template. Your apps stay in this profile.
           </p>
           <button className="soft-btn" onClick={() => open("new")}>
-            Choose a starting point <ArrowRight />
+            {setup ? "Continue editing" : "Choose a starting point"} <ArrowRight />
           </button>
         </div>
       )}
