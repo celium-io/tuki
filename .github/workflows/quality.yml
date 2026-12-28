@@ -15,9 +15,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && 'dependabot' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' }}
-  queue: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && 'max' || 'single' }}
+  group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' }}
+  queue: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && 'max' || 'single' }}
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"

@@ -391,12 +391,16 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
 
 test("new commits supersede only their own Quality run and Dependabot runs take turns", async () => {
   const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
-  function resolve(event_name: string, actor: string, ref: string) {
+  function resolve(event_name: string, author: string, ref: string) {
+    // Whoever pushed or reran the commit must not move a Dependabot run out of its queue.
+    const event =
+      event_name === "pull_request" ? { pull_request: { user: { login: author } } } : {};
+    const github = { event_name, event, actor: "demo", ref };
     // These expressions use only operators that mean the same in JavaScript.
     const evaluate = (text: unknown) => {
       const parts = String(text).split(/\$\{\{(.*?)\}\}/);
       const values = parts.map((part, i) =>
-        i % 2 ? new Function("github", "return " + part)({ event_name, actor, ref }) : part,
+        i % 2 ? new Function("github", "return " + part)(github) : part,
       );
       return parts.length === 3 && !parts[0] && !parts[2] ? values[1] : values.join("");
     };
@@ -407,10 +411,9 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
     };
   }
   const bot = "dependabot[bot]";
-  for (const [event, actor, ref, expected] of [
+  for (const [event, author, ref, expected] of [
     ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
     ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],
-    ["push", bot, "refs/heads/main", ["refs/heads/main", true, "single"]],
     ["schedule", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     ["workflow_dispatch", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     // GitHub rejects a longer queue that also cancels the current run.
@@ -419,9 +422,9 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
   ] as const) {
     const [group, cancel, queue] = expected;
     assert.deepEqual(
-      resolve(event, actor, ref),
+      resolve(event, author, ref),
       { group: "quality-" + event + "-" + group, cancel, queue },
-      event + " by " + actor,
+      event + " by " + author,
     );
   }
 });
