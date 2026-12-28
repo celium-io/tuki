@@ -3387,6 +3387,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "strip-ansi-escapes",
  "sysinfo",
  "tokio",
  "tokio-tungstenite 0.30.0",

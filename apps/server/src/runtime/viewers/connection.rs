@@ -334,7 +334,7 @@ pub(super) async fn session(
                     }
                     Ok(Cmd::Git { action: GitAction::Commit { job: Some(job), .. }, .. }
                         | Cmd::Repository { action: RepositoryAction::Update {
-                            operation: GitOperation::Push { job: Some(job), .. }, ..
+                            operation: GitOperation::Push { job: Some(job), .. } | GitOperation::Merge { job: Some(job), .. } | GitOperation::CompleteMerge {job:Some(job)}, ..
                         }, .. }) => {
                         if uuid::Uuid::parse_str(job).is_err() {
                             if !send(&mut ws, json!({"id":req["id"],"error":"Invalid Git operation ID."})).await { break }
