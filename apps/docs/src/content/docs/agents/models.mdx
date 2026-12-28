@@ -1,0 +1,105 @@
+---
+title: "Models and accounts"
+description: "Choose a model, change approvals and use more than one account."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Choose a model or mode
+
+1. On desktop or web, choose **Select model** or the model name in the message box.
+2. Type a model, version or provider in **Search models**, or pick a provider to filter the list.
+3. Use the arrow keys and press **Enter** to choose a model and return to your draft. To adjust **Effort**, click the model instead. If the model offers it, choose an effort level, then **Done**.
+
+<GuideShot src="/images/model-effort.png" width={1160} height={976} alt="The picker above the draft shows a checkmark beside Meadow 7.2 and High effort. The message box shows both choices." />
+
+- **Default** marks the provider’s recommended model. **Automatic** lets the provider choose without telling Tuki which model it used.
+- While the agent works, your choice applies to the [next message](/guides/queue#choose-a-model-for-the-next-message). **Reset** drops it.
+- Some providers appear under **Load models** because they need a session first. If a provider rejects a model it listed, pick another.
+- Before your first message you can switch agents freely. Later, switching [hands off the thread](/guides/handoffs).
+
+<details>
+<summary>How are models sorted?</summary>
+
+After your selection, Tuki puts stronger model families and newer versions first. The order is approximate, and models it doesn’t know come last. Release dates break ties. They come from [Models.dev](https://models.dev/models), a public catalog Tuki downloads at most once a day without sending your model list or conversation.
+
+</details>
+
+## Sort models by coding score
+
+Choose **Coding score** above the list to sort from highest to lowest. Choose it again to go back. Tuki remembers the choice on this device and never changes your model.
+
+<GuideShot src="/images/model-scores.png" width={932} height={998} alt="Coding score is turned on above the model list. River 3.0 shows 88.5, Fern 2.1 shows 0 and Lake 5.0 shows No score. A note below names the source, edition and date." />
+
+**A score is a starting point.** Each model fixed bugs from real pull requests, usually at its highest effort. Your project may give different results. **No score** means Tuki found no result for that exact model and version.
+
+<details>
+<summary>Where do the scores come from?</summary>
+
+They are the Coding results from [LiveBench 2.0](https://livebench.ai), used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Tuki leaves out the other categories, including Long Agentic, and shows one edition at a time.
+
+Tuki comes with a copy. While the sort is on, it checks LiveBench for newer results once a day. It downloads one public file and sends nothing about you or your models. If that fails, it keeps the scores it has and shows their date.
+
+</details>
+
+## Change speed and approvals
+
+The approval mode appears beside the model in the message box. Choose it to open the picker, where you can also set **Speed** to **Standard** or **Fast** if the agent offers it.
+
+<GuideShot src="/images/approval-mode.png" width={1240} height={840} alt="Default approvals beside Meadow 7.2 in the message box, below a notice that approvals changed when the agent reconnected." />
+
+**Full access lets the agent run commands, edit files outside your project and use the network without asking.** It applies to everyone in the session until you change it. A warning triangle beside the model shows when it’s on.
+
+An agent can come back in a safer mode after reconnecting. Tuki shows a notice and never turns the earlier mode back on for you.
+
+**Using Codex?** It can start in read-only mode, so check **Approvals** after connecting. In a workspace mode, your own Codex settings for network access and extra writable folders still apply.
+
+If the agent can’t confirm a mode within 20 seconds, Tuki disconnects it. Choose **Start session** in the picker, check **Approvals** and then resume the queue.
+
+## Use more than one account
+
+Keep separate Claude Code or Codex accounts, such as personal and work. Use accounts that belong to you and check your provider’s terms.
+
+1. On desktop, open **Settings → Agent Providers** and choose **Add account** under the agent. Give it a name.
+2. Choose **Create a new folder** to start fresh. Choose **Use a folder I already have** if you already run the agent with its own `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+3. Choose **Add and sign in**.
+4. Choose **New thread** beside the account, or pick the account in the model picker.
+
+<GuideShot src="/images/accounts.png" width={1180} height={538} alt="Simulated Claude Code accounts with Personal signed in and Work waiting for sign-in." />
+
+A thread stays with the account it started on. To continue with another, [hand it off](/guides/handoffs). Tuki never switches accounts for you, including at a usage limit.
+
+**To remove an account**, disconnect its threads and choose **Manage → Remove account**. Conversations stay readable. **Also delete its folder** permanently deletes a folder Tuki created, and never one you chose yourself. Sign out first if you want the agent to forget your sign-in. On macOS, a Claude Code sign-in can stay in Keychain. You can’t remove the first account.
+
+<details>
+<summary>Two accounts show the same sign-in</summary>
+
+Sign out of one and sign in with the other account. If that doesn’t help, look for an API key set for your whole computer, such as `ANTHROPIC_API_KEY`. The agent uses it for every account. Remove it and restart Tuki.
+
+</details>
+
+## Try multiple accounts in preview
+
+**Add account (preview)** works with Kiro CLI v3, Kimi Code, Grok Build, Pi, Gemini CLI, GitHub Copilot CLI, Qwen Code, Cline, OpenCode and Kilo Code. Select **Try multiple accounts** to continue.
+
+<GuideShot src="/images/account-preview.png" width={952} height={924} alt="Simulated Kiro CLI account named Work. Add and sign in stays disabled until you select Try multiple accounts." />
+
+**Check which account is signed in before you send anything.** These previews were tested with simulated agents. A shared login or API key can still select the same account in both folders, and the name in Tuki is only your label.
+
+If you choose your own folder:
+
+- **Gemini CLI** uses the parent of `.gemini`. The preview is unavailable when the agent forces encrypted storage.
+- **GitHub Copilot CLI** may reuse an existing GitHub sign-in.
+- **Cline** keeps its data in the `data` subfolder.
+- **OpenCode and Kilo Code** use `data`, `config`, `state` and `cache` subfolders. Commands the agent runs inherit them.
+- **Kimi Code** needs the current release. The legacy Kimi CLI uses a different folder.
+
+## Change a model provider
+
+Open **Agent account → Model providers** if your agent offers it.
+
+1. Enter the **Provider ID** from the list. In **Provider configuration**, enter its `apiType` and `baseUrl` as JSON.
+2. Use a trusted HTTPS address, or HTTP on `127.0.0.1`. Keep passwords out of the URL.
+3. Choose **Update provider**, check the address and choose **Confirm update**.
+
+You can disable an active, optional provider with **Disable provider → Confirm disable**. After a failed change, reopen **Model providers** and check the settings first.

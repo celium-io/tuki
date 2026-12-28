@@ -16,11 +16,15 @@ Write for people using Tuki. Each page should stand on its own. Readers may land
 
 ## Keep it short
 
+Aim for under 500 words. The repository test fails a guide over 600, except the pages under **Look it up** and the ones it lists as still to be cut. When a guide grows past the limit, cut it or give one task its own page. Never raise the limit or add to the list.
+
+Keep a rare case only when missing it could cost someone work, money or privacy. Put other failures in `troubleshooting.mdx` and limits, fields and response codes in `reference/configuration.mdx`.
+
 Start with the action. Use **bold** for labels people see. Give a short example only when it makes the next step clearer. Use the reader's project. Skip fictional stories, marketing, repeated introductions and implementation details.
 
 Keep safety warnings beside the action. Tuck uncommon options and technical lookups inside a closed `<details>` block with a `<summary>`. Put contributor instructions in `DEVELOPMENT.md` or the package README and testing evidence in the PR. For agent tools, describe access in plain language and keep exact names in the lookup on `agents/tools.mdx`.
 
-Prefer a section on an existing page. Pages live in `apps/docs/src/content/docs`. Add new pages to `apps/docs/sidebar.ts` and link them in `reference/features.mdx`. Keep incoming links working. Link all desktop platforms to the same quickstart. Windows-only setup links sent macOS and Linux readers to a separate contributor guide. Keep PowerShell and Unix shell instructions in separate tabs and check both install sequences in the preview. See the [reader brief](reader-brief.md) for more context.
+Prefer a section on an existing page. Pages live in `apps/docs/src/content/docs`. Add new pages to `apps/docs/sidebar.ts` and link them in `reference/features.mdx`. Keep incoming links working. When a section moves or gets a new heading, add the old one to `apps/docs/moved.ts` so the page forwards readers who saved the link. Link all desktop platforms to the same install page. Windows-only setup links sent macOS and Linux readers to a separate contributor guide. Keep PowerShell and Unix shell instructions in separate tabs and check both install sequences in the preview. See the [reader brief](reader-brief.md) for more context.
 
 ## Illustrate the task
 
@@ -36,7 +40,7 @@ A story can finish after signing out or revoking a device. Select a story that l
 
 ## Show a control when words aren't enough
 
-Show Tuki in use on the opening page. Keep the workspace visible without scrolling or opening a disclosure. Give small screens a legible close-up. Link each supporting screenshot to its guide and keep setup steps in the quickstart.
+Show Tuki in use on the opening page. Keep the workspace visible without scrolling or opening a disclosure. Give small screens a legible close-up. Link each supporting screenshot to its guide and keep setup steps on the install page.
 
 The workspace capture reads the Inter font installed with the docs. Use the full workspace install and a graphical session with Chromium and OpenSSL (from Git for Windows or on the Unix path). Run these commands from the worktree root. The [capture](scripts/capture-workspace.ts) pairs a touch browser with a temporary Electron project and a scripted agent. A narrow desktop window misses phone controls and permissions.
 
@@ -46,7 +50,7 @@ moon run root:capture-workspace
 
 Inspect the desktop diff, the same follow-up on the phone, the full approval and the fictional model and effort. The [composition](scripts/compose-workspace.ts) illustrates **Reply** on a separate finished thread, because the thread on the phone is waiting for approval. Match the buttons to the current watch app. Check that the microphone, **Reply** and **In development** are legible at 320 pixels and on both sides of the 640-pixel breakpoint. Copy only `workspace-review.png` and `workspace-chat.png` from the printed directory to `apps/docs/public/images`.
 
-Use fictional data and a disposable profile. Never capture personal projects, credentials, private links or accounts. From the worktree root, run
+Use fictional data, English text and a disposable profile. A settings capture once showed Hebrew selected and a chat capture mixed two languages, although the guides are in English. Check the selected values as well as the labels. Never capture personal projects, credentials, private links or accounts. From the worktree root, run
 
 ```sh
 moon run root:capture-docs -- queue schedule

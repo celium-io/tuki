@@ -1,0 +1,55 @@
+---
+title: "Dictation"
+description: "Talk instead of typing. On Windows, your recording stays on your computer."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Press **Ctrl+Shift+D** (**⇧⌘D** on Mac) and talk. Press it again to stop, and your words land in the draft. You can also hold the shortcut while you talk, or choose the microphone.
+
+<GuideShot src="/images/dictation.png" width={900} height={414} alt="Listening shows moving bars, a square to stop and transcribe, an × to discard the recording and the words spoken so far." />
+
+**Esc** discards the recording. Recording stops by itself after two minutes. Nothing is sent until you send it.
+
+## Choose how it listens
+
+The first time you use the microphone on Windows, pick one:
+
+| Choice | Languages | Good to know |
+| --- | --- | --- |
+| **System** | Your Windows speech language | Nothing to download |
+| **English only** | English | 479 MiB download. Fast on any computer |
+| **Multilingual** | Hebrew, Spanish, Arabic and many more | 557 MiB download. Fast with a separate graphics card |
+
+<GuideShot src="/images/dictation-choice.png" width={664} height={816} alt="The first press of the microphone offers System, English only and Multilingual, with the download size of each model." />
+
+After a download, press the microphone again to start. Switch later in **Settings → Dictation**.
+
+If you mix languages, leave **Spoken language** on **Detect automatically**. Choosing one can garble the other.
+
+**In a web browser, your audio may go to the browser’s speech service.** If the browser has none, use the dictation on your keyboard.
+
+## Teach it your words
+
+Say a file name from the chat, including the dot, and Tuki spells it the same way. “Pairing guide dot TSX” becomes `PairingGuide.tsx`.
+
+For other names, open **Settings → Dictation** and add them under **Your words**, one per line. A short list works best. It stays on this device.
+
+## Keep your exact words
+
+Tuki leaves out “um” and stumbles such as “the the”. To put them back, choose **Use original** within 10 seconds or press **Ctrl+Z** (**⌘Z** on Mac). To always keep them, turn off **Tidy up speech** in **Settings → Dictation**.
+
+<GuideShot src="/images/dictation-tidied.png" width={900} height={380} alt="After dictating, Tidied up what you said appears above the draft with a Use original button." />
+
+## Turn it off
+
+Turn off **Settings → Dictation → Dictation on this device** to hide the microphone and free the memory. To delete a downloaded model, select another choice first.
+
+<details>
+<summary>Speed and memory</summary>
+
+- **English only** loads while you speak, so the first recording can take a few seconds longer. It uses about 900 MB of memory and unloads after five minutes without dictation.
+- **Multilingual** answers in about a second with a separate graphics card and uses about 1 GB of its memory. The first use after an install or driver update can take a minute. Without a separate card, each recording can take 10 seconds or more.
+- Without a separate graphics card, **Multilingual** listens for **Your words** only in plain English letters. **English only** never listens for words with digits or other alphabets. Tuki still corrects their spelling afterwards.
+
+</details>

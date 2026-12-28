@@ -230,6 +230,7 @@ test("TypeScript checks cover their own programs and the Rust browser build decl
   for (const input of [
     ".github/quality/**/*.ts",
     ".agents/skills/tuki-docs/scripts/*.ts",
+    "/apps/docs/moved.ts",
     "/apps/docs/sidebar.ts",
     "/tsconfig.base.json",
   ])
@@ -401,6 +402,7 @@ test("only deterministic builds, static checks and audited units can resume", as
     "apps/server/tsconfig.json",
     "apps/website/tsconfig.json",
     "apps/docs/tsconfig.json",
+    "apps/docs/moved.ts",
     "apps/docs/sidebar.ts",
     "e2e/tsconfig.json",
     "e2e/moon.yml",

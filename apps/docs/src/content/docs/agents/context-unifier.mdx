@@ -15,7 +15,7 @@ You can review and stop sharing even when **Contexts** is off in [**Settings →
 
 Only share trusted content. A skill can include scripts beyond the preview. Agents may send what they read to their provider.
 
-1. Select the agents to set up. If you [added accounts](/agents/setup#use-more-than-one-account), select each account that should use the library. **Claude Code** and **Codex** can use the library outside Tuki too. **Other compatible Tuki agents** need support for session instructions and permission to read the files.
+1. Select the agents to set up. If you [added accounts](/agents/models#use-more-than-one-account), select each account that should use the library. **Claude Code** and **Codex** can use the library outside Tuki too. **Other compatible Tuki agents** need support for session instructions and permission to read the files.
 2. Search by name, type, path or project. Choose **Preview** and check the source before selecting it. **Global** items apply across projects. Codex memory can include details from several projects.
 3. Leave **Automatic updates** checked to refresh selected documents about once a minute while the Tuki server runs. Clear it for manual updates. Linked skills always reflect edits.
 4. Choose **Enable and sync**. After **Sync complete**, reconnect open sessions or start a new chat.
@@ -30,14 +30,14 @@ Open the folder shown in the review. The default is `~/.tuki/contexts/`. A [cust
 
 Check `shared/INDEX.md` for global items. For a project with selected items, find its working folder in `projects.json`, then open `projects/<id>/INDEX.md`. Ask the agent to read its index and name a rule you selected. For skills, check [Contexts → Skills](/agents/sessions#explore-contexts). **On disk** alone doesn’t confirm the agent loaded a skill.
 
-To save a new decision, ask the agent to remember it for this project. Check `memory.md` beside the project index. Agents with write access can also save global notes beside the shared index. These files are separate from each agent’s own memory and the [project editor](/guides/projects#save-project-context).
+To save a new decision, ask the agent to remember it for this project. Check `memory.md` beside the project index. Agents with write access can also save global notes beside the shared index. These files are separate from each agent’s own memory and the [project editor](#save-project-context).
 
 <details>
 <summary>Which files change?</summary>
 
 Tuki adds a marked section to the selected agent’s user instructions. By default, Claude Code uses `~/.claude/CLAUDE.md` and Codex uses `~/.codex/AGENTS.md`. A nonempty `AGENTS.override.md` takes precedence for Codex. Tuki respects `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. An account you added has the same files in its own folder. Find it under **Agent Providers → Manage → Rename**.
 
-For an [account in preview](/agents/setup#try-multiple-accounts-in-preview), select its name to share the library in compatible Tuki sessions. **Other compatible Tuki agents** covers the first account. Added accounts start unchecked. Tuki leaves their profile files alone. Reconnect the thread after changing the selection.
+For an [account in preview](/agents/models#try-multiple-accounts-in-preview), select its name to share the library in compatible Tuki sessions. **Other compatible Tuki agents** covers the first account. Added accounts start unchecked. Tuki leaves their profile files alone. Reconnect the thread after changing the selection.
 
 Existing instructions and imports remain active. For example, if Claude Code imports Codex instructions, Claude Code can read the shared section even when you select only Codex.
 
@@ -65,3 +65,36 @@ Tuki reviews up to 2,048 sources. Use regular UTF-8 documents up to 2 MiB. Previ
 If you lost the connection, reopen the review to see what was saved before trying again.
 
 </details>
+
+## Save project context
+
+Turn on **Contexts** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. Turning it off later hides the editor. Saved instructions still apply.
+
+1. Select a project thread. Choose **Contexts** in the left sidebar, then **Project** in the main area. Check the folder listed under **Working folder**.
+2. In **Instructions**, enter a rule to use across the project, such as “Run the tests for any changed package.” Choose **Save context**.
+3. Start a new agent session or disconnect and reconnect an existing one. Reopen **Project** to check whether the current agent accepted the instructions.
+
+Tuki sends project instructions before the [session’s own instructions](/agents/sessions#set-instructions-and-folders), including in linked folders and [worktrees](/guides/worktrees). If the agent can’t accept instructions, startup stops. Choose a compatible agent or clear the instructions and save again.
+
+Use **Memory** for decisions you want to keep and **Notes** for reference material. Tuki leaves both out of session instructions. To share them with selected agents, [choose them in the review](#choose-what-to-share).
+
+For a single message, choose **Add memory to draft** or **Add notes to draft**. Tuki returns to the chat and adds the text after your draft. Review it before sending. Drafts sync to other windows and can appear in backups.
+
+<GuideShot src="/images/project-context.png" width={1080} height={1530} alt="The Project editor separates Instructions, Memory and Notes and shows the working folder below." caption="Only Instructions go into new sessions automatically. Use the buttons beside Memory and Notes to add text to one draft." />
+
+<details>
+<summary>Edit the files or resolve a conflicting save</summary>
+
+The editor shows the folder containing `instructions.md`, `memory.md` and `notes.md`. Use regular UTF-8 files up to 32,000 bytes each. Tuki rejects symbolic links and hard links. Keep secrets out.
+
+After editing a file elsewhere, choose **Refresh project context**. If someone changed the saved copy, copy your unsaved text before choosing **Discard edits**. Review the latest version and reapply your changes.
+
+</details>
+
+## Work in another folder
+
+With [**Contexts** turned on in **Lab**](/guides/settings#try-experimental-features-in-lab), open **Contexts → Project**. Choose **Link folder** and select a folder that isn’t already open in Tuki. On web, paste its full path into **Folder path** and choose **Link folder**. Choose **+** beside that folder to start a thread there. **+** in the sidebar still opens the main folder.
+
+Linking shares the project’s instructions without adding folder access to an existing agent session. To give one agent access to more folders, review [Session setup](/agents/sessions). To inspect another repository’s changes while keeping its project separate, [track the repository](/guides/remotes#track-another-repository).
+
+See [where Tuki stores files](/reference/configuration#where-tuki-stores-files) before moving or backing up a project.

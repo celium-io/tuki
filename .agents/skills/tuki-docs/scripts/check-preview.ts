@@ -217,7 +217,7 @@ async function exercise(page: Page, slug: string) {
     await motion.dispose();
     await dialog.getByRole("button", { name: "Close" }).click();
     await dialog.waitFor({ state: "hidden" });
-    for (const href of ["/quickstart", "/quickstart#your-first-chat", "/guides/files-and-git"]) {
+    for (const href of ["/nightly", "/quickstart", "/guides/files-and-git"]) {
       await content.locator(`a[href="${href}"]`).waitFor();
     }
     for (const guide of ["handoffs", "queue", "usage"]) {
@@ -266,42 +266,40 @@ async function exercise(page: Page, slug: string) {
     await page.keyboard.press("Escape");
   }
   if (slug === "desktop-and-web") {
-    const setup = page.locator('main a[href="/quickstart#run-from-source"]');
+    const setup = page.locator('main a[href="/nightly#run-from-source"]');
     assert.match(await setup.innerText(), /Windows, macOS and Linux/);
   }
-  if (slug === "quickstart") {
+  if (slug === "nightly") {
     const headings = await page.locator("main h2").allTextContents();
     const source = headings.findIndex((text) => text.includes("Run from source"));
-    const installer = headings.findIndex((text) => text.includes("Install the desktop app"));
-    assert.ok(source >= 0 && source < installer, "Show source setup before the installer");
-    await page.getByRole("tablist").getByText("Desktop", { exact: true }).click();
+    const installer = headings.findIndex((text) => text.includes("Check and install"));
+    assert.ok(installer >= 0 && installer < source, "Show the installer before source setup");
+    // The page has several sets of tabs. Only this one builds Tuki.
+    const setup = page.locator("starlight-tabs").filter({ hasText: "moon setup" });
     for (const [name, path, install] of [
       ["Windows", "$env:Path", "& (moon bin pnpm) install --frozen-lockfile"],
       ["macOS and Linux", "export PATH", '"$(moon bin pnpm)" install --frozen-lockfile'],
     ] as const) {
-      await page.getByRole("tab", { name, exact: true }).click();
-      const code = await page
+      await setup.getByRole("tab", { name, exact: true }).click();
+      const code = await setup
         .getByRole("tabpanel", { name, exact: true })
         .locator("pre")
         .innerText();
-      const setup = code.indexOf("moon setup");
+      const tools = code.indexOf("moon setup");
       const node = code.indexOf(path);
-      assert.ok(setup >= 0 && node > setup && code.indexOf(install) > node, name + " setup");
+      assert.ok(tools >= 0 && node > tools && code.indexOf(install) > node, name + " setup");
       const main = await page.locator("main").innerText();
       assert.ok(
         main.indexOf(install) < main.indexOf("moon run desktop:start"),
         "Install before launching",
       );
     }
-    await page.getByRole("tablist").getByText("Web", { exact: true }).click();
-    assert.match(
-      await page.getByRole("tabpanel", { name: "Web" }).innerText(),
-      /moon run web:start/,
-    );
-    await page
-      .getByText(/Keep the terminal open/)
-      .first()
-      .waitFor();
+    const start = page.locator("starlight-tabs").filter({ hasText: "web:start" });
+    await start.getByRole("tab", { name: "Web", exact: true }).click();
+    const web = await start.getByRole("tabpanel", { name: "Web" }).innerText();
+    assert.match(web, /moon run web:start/);
+    assert.match(web, /Never share it/);
+    assert.match(web, /Keep the terminal open/);
   }
   if (slug === "guides/phone") {
     const heading = page.locator("main #apple-watch-and-wear-os");
@@ -346,24 +344,24 @@ const illustratedSections: Record<string, string[]> = {
     "switch-computers",
     "start-a-remote-thread",
   ],
-  quickstart: ["your-first-chat", "review-an-edit"],
-  "agents/setup": [
-    "choose-an-agent",
-    "sign-in",
-    "use-more-than-one-account",
-    "try-multiple-accounts-in-preview",
+  quickstart: ["review-an-edit"],
+  "agents/setup": ["choose-an-agent", "sign-in"],
+  "agents/models": [
     "choose-a-model-or-mode",
     "sort-models-by-coding-score",
     "change-speed-and-approvals",
+    "use-more-than-one-account",
+    "try-multiple-accounts-in-preview",
   ],
+  "agents/context-unifier": ["choose-what-to-share", "save-project-context"],
   "agents/sessions": ["set-instructions-and-folders", "explore-contexts"],
   "agents/permissions": ["review-an-action", "allow-workspace-tools", "control-agent-messages"],
   "agents/delegation": [
     "choose-where-the-task-runs",
     "follow-the-result",
-    "track-task-dependencies",
     "continue-after-a-restart",
   ],
+  "guides/board": ["link-tasks-that-wait-for-each-other", "compare-time-and-resources"],
   "guides/browser": ["fit-a-wide-page", "compare-two-screenshots"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
@@ -371,19 +369,12 @@ const illustratedSections: Record<string, string[]> = {
     "remove-a-project-from-the-list",
     "switch-projects-before-sending",
     "find-linked-resources",
-    "save-project-context",
   ],
   "guides/activity": ["read-the-totals", "follow-a-turn"],
-  "guides/messages": [
-    "comment-on-plan-steps",
-    "insert-a-pull-request",
-    "find-a-pull-request-by-title",
-    "dictate-a-message",
-    "fix-names-and-tidy-up",
-    "follow-the-reply",
-    "review-a-suggested-follow-up",
-    "pin-phrases-you-use-often",
-  ],
+  "guides/messages": ["add-files-pull-requests-and-skills", "follow-the-work"],
+  "guides/plans": ["decline-a-proposed-plan", "if-the-plan-changed"],
+  "guides/dictation": ["choose-how-it-listens", "keep-your-exact-words"],
+  "guides/prompts": ["pin-phrases-you-use-often", "choose-where-suggestions-come-from"],
   "guides/attachments": ["draw-a-sketch", "share-a-board", "share-files-with-another-thread"],
   "guides/files-and-git": [
     "create-rename-or-delete-a-file",
@@ -394,12 +385,8 @@ const illustratedSections: Record<string, string[]> = {
     "restore-one-agent-edit",
     "commit-a-reviewed-change",
   ],
-  "guides/remotes": [
-    "compare-and-merge-branches",
-    "resolve-a-merge",
-    "pull-changes",
-    "publish-or-push-a-branch",
-  ],
+  "guides/remotes": ["pull-changes", "publish-or-push-a-branch"],
+  "guides/merge": ["compare-and-merge-branches", "resolve-a-merge"],
   "guides/github": [
     "draft-a-thread-from-an-issue",
     "follow-checks-from-a-thread",
@@ -416,11 +403,8 @@ const illustratedSections: Record<string, string[]> = {
     "resolve-uncertain-delivery",
   ],
   "guides/threads": [
-    "open-tools-in-a-narrow-pane",
     "review-requests-across-projects",
     "see-every-project-in-home",
-    "search-project-messages",
-    "return-to-a-recent-thread",
     "find-the-right-thread",
     "set-a-thread-aside",
     "archive-or-delete",
@@ -432,6 +416,7 @@ const illustratedSections: Record<string, string[]> = {
     "agent-access-and-speech",
   ],
   "guides/project-actions": [
+    "save-a-command-as-a-button",
     "allow-unattended-runs",
     "record-a-local-check",
     "manage-builds-and-tests",
@@ -449,6 +434,34 @@ const illustratedSections: Record<string, string[]> = {
     "disconnect-a-device",
   ],
 };
+
+// The browser never sends the part after # to the server, so each page forwards its own old links.
+async function checkMoved(browser: Browser, origin: string) {
+  const { moved } = await import("../../../../apps/docs/moved.ts");
+  const page = await browser.newPage();
+  const links = Object.entries(moved).flatMap(([from, sections]) =>
+    Object.entries(sections).map(([old, target]) => ["/" + from + "#" + old, target] as const),
+  );
+  for (const [from, target] of links) {
+    // Changing only the fragment would keep the current page and skip its script.
+    await page.goto("about:blank");
+    await page.goto(origin + from);
+    await page.waitForURL(origin + target, { timeout: 8000 }).catch(() => {
+      throw new Error(from + " opened " + page.url() + " instead of " + target);
+    });
+    const id = target.split("#")[1];
+    if (id) await page.locator("main [id='" + id + "']").waitFor();
+  }
+  const [first] = links;
+  assert.ok(first, "Expected moved sections");
+  await page.goto(origin + first[0].split("#")[0]);
+  await page.evaluate((hash) => (location.hash = hash), first[0].split("#")[1]!);
+  await page.waitForURL(origin + first[1], { timeout: 8000 }).catch(() => {
+    throw new Error("Forward " + first[0] + " when its page is already open");
+  });
+  console.log(links.length + " old section links reach their new place");
+  await page.close();
+}
 
 async function checkGuideVisuals(page: Page, slug: string) {
   if (slug === "index" || textPages.has(slug)) return;
@@ -826,6 +839,7 @@ async function main() {
     else {
       await check(browser, origin, 1440, "light");
       await check(browser, origin, 390, "dark");
+      await checkMoved(browser, origin);
     }
   } finally {
     await browser.close();

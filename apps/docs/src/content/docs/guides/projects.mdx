@@ -1,102 +1,70 @@
 ---
-title: "Projects and working folders"
-sidebar:
-  label: "Projects"
-description: "Start a chat without choosing a folder, or share instructions across a project."
+title: "Projects"
+description: "Open the folders you work in, or start a chat without one."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Choose **New thread** to start under **No Project**. To work in a named project, choose **+** beside its name instead.
-
-If two projects have the same name, the sidebar and Home add enough of the parent path to tell them apart. For example, **Trails · east** and **Trails · west** open different folders.
-
-If you see **Folder unavailable**, reconnect the drive or put the project back at its original path. You can still read the conversation and edit your draft. Tuki checks the folder again when you open a terminal, start a thread or send a message. Opening the moved folder as a new project keeps its conversations separate.
-
-## Switch projects before sending
-
-Before your first message, select the project name in the center of the chat. In **No Project**, select **What’s on your mind?** once you have a project open. Choose a project, a linked folder or **No Project**. A check mark shows the current choice. Press **Escape** to close the menu without switching.
-
-Choosing a different destination opens a blank thread with its [default agent](/guides/settings#choose-a-default-provider). Your draft and attachments stay in the original thread. If a file is still loading, wait for it to finish before switching.
-
-If two projects have the same name, check their folder paths in the menu. You can [give each project a display name and icon](/guides/settings#change-a-projects-display-name-and-icon) to tell them apart.
-
-<GuideShot src="/images/project-picker.png" width={632} height={436} alt="Two projects named Trails have different paths. A check mark identifies the selected folder." />
-
-## Start without a project
-
-**Ctrl+N** starts a new chat with its own folder for files. [Choose a model](/agents/setup#choose-a-model-or-mode) beside the microphone or use the [default agent](/guides/settings#choose-a-default-provider). Side chats and ordinary subthreads share their parent’s folder.
-
-To keep working on the same files as a project, wait for all chats using the folder to finish. Choose **Thread menu → Turn into project**, enter a **Project name** and choose **Create project**. Tuki disconnects the agents and groups the chats together in the sidebar. The files stay where they are.
-
-Deleting a chat leaves its files on disk. Hover over the name above the conversation to check the folder path before deleting it.
-
-## Remove a project from the list
-
-In the sidebar, right-click the project, press **Shift+F10** with the project focused or tap **…**. Choose **Remove project**. You can also select the folder in **Settings → Projects**. Finish or stop running and queued jobs, answer pending requests and clear queued messages first. Confirm the path in the dialog. All connected devices hide the project and its threads. Files and Git worktrees stay on disk.
-
-<GuideShot src="/images/remove-project.png" width={440} height={238} alt="Remove project confirmation showing the folder and explaining that automation stays paused." />
-
-Wait for delegated results to reach the parent thread. If the agent rejected a model change, choose another model in the parent thread so it can receive the result.
-
-If another window has a new, blank thread open, type a draft or switch threads there first. If you closed the window, try again in three minutes. This gives the window time to reconnect and save its first edit.
-
-Private whiteboard sketches stay on the device where you drew them. If another window has an unsaved draft, reopen the project before closing that window so the draft can sync.
-
-Removing a project leaves commands you started in an interactive terminal running. Its saved schedules and workflows still count toward your limits.
-
-Choose **Open project** and select the same folder, or go to **Settings → Projects → Removed projects** and choose **Reopen**. The threads, settings, schedules and workflows return. Enable schedules and workflows individually when you want them to run again.
+A project is a folder on your computer. Its threads are grouped together in the sidebar. Choose **+** beside a project to start a thread there.
 
 ## Create or open a project
 
-- **New project** creates a folder for your files. Enter a name of up to 120 characters, optionally check **Initialize Git**, then choose **Create project**. Git starts with an empty repository. Make a [first commit](/guides/files-and-git#commit-a-reviewed-change) before creating a worktree.
-- **Open project** registers a folder you already use. On desktop, pick the folder. On web, paste its full path on the computer running Tuki into **Folder path** and choose **Open project**. You can paste the quotation marks from **Copy as path** in Windows Explorer. If Tuki can’t open the folder, correct the path in the dialog and try again. Tuki keeps your files in place.
+- **Open project** adds a folder you already have. On web, paste its full path on the computer running Tuki. Your files stay where they are.
+- **New project** creates a folder. Check **Initialize Git** if you want a repository.
 
 <GuideShot src="/images/open-project.png" width={880} height={482} alt="Open project keeps the quoted folder path editable above an error about a missing directory." />
 
-Open only folders you trust. Agents and terminal commands can access other files on your computer, depending on their [permissions](/agents/permissions).
+**Open only folders you trust.** Agents and terminal commands may reach other files on your computer, depending on their [permissions](/agents/permissions).
+
+## Start without a project
+
+**Ctrl+N** starts a chat in **No Project** with its own empty folder. Deleting the chat leaves that folder on disk.
+
+If it grows into real work, wait for its chats to finish and choose **Thread menu → Turn into project**. The files stay in place.
+
+## Switch projects before sending
+
+Before the first message, select the project name in the center of the chat and pick another. That opens a blank thread. Anything you already typed stays in the original one.
+
+<GuideShot src="/images/project-picker.png" width={632} height={436} alt="Two projects named Trails have different paths. A check mark identifies the selected folder." />
+
+Two projects with the same name? [Give each a display name and icon](/guides/settings#change-a-projects-display-name-and-icon).
 
 ## Find linked resources
 
-Select the **link icon** beside a project in the sidebar on desktop or web. Search by title, address or description. Select a reference to open a website or preview a file or folder. File previews support text up to 2 MiB.
+Select the **link icon** beside a project on desktop or web. It collects the issues, pull requests, sites and files its threads refer to. Agents with [workspace access](/agents/tools) can add their own.
 
 <GuideShot src="/images/project-resources.png" width={1080} height={1040} alt="Linked resources grouped by type with the source of each reference and a search field." />
 
-Tuki includes issues and pull requests you create in Tuki and links from the project’s threads. A watched pull request shows the latest checks Tuki received. Other GitHub details can be out of date. Open the link to check GitHub.
+**Dismiss** hides a reference for the project. Only pull requests you watch show live checks, so open the others on GitHub to see where they stand.
 
-Agents with [workspace access](/agents/tools) can save useful documentation, websites and project files as they work. They choose what to keep. Tuki doesn’t collect every link in chat or send the list with each prompt. Agents see shared web references and local paths in their own working folder.
+## Remove a project from the list
 
-**Dismiss** hides a reference for the project, including future matches. The original, thread links and watches stay in place.
+1. Finish or stop its running and queued work, and answer any pending requests.
+2. Open the project’s **…** menu and choose **Remove project**.
+3. Check the path and confirm.
 
-## Save project context
+<GuideShot src="/images/remove-project.png" width={440} height={238} alt="Remove project confirmation showing the folder and explaining that automation stays paused." />
 
-Turn on **Contexts** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. Turning it off later hides the editor. Saved instructions still apply.
+The project disappears from every connected device. Files and worktrees stay on disk. Commands you started in a terminal keep running.
 
-1. Select a project thread. Choose **Contexts** in the left sidebar, then **Project** in the main area. Check the folder listed under **Working folder**.
-2. In **Instructions**, enter a rule to use across the project, such as “Run the tests for any changed package.” Choose **Save context**.
-3. Start a new agent session or disconnect and reconnect an existing one. Reopen **Project** to check whether the current agent accepted the instructions.
+**If another window has an unsaved draft, reopen the project before you close that window.** Otherwise the draft is lost.
 
-Tuki sends project instructions before the [session’s own instructions](/agents/sessions#set-instructions-and-folders), including in linked folders and [worktrees](/guides/worktrees). If the agent can’t accept instructions, startup stops. Choose a compatible agent or clear the instructions and save again.
-
-Use **Memory** for decisions you want to keep and **Notes** for reference material. Tuki leaves both out of session instructions. To share them with selected agents, use [Context Unifier](/agents/context-unifier).
-
-For a single message, choose **Add memory to draft** or **Add notes to draft**. Tuki returns to the chat and adds the text after your draft. Review it before sending. Drafts sync to other windows and can appear in backups.
-
-<GuideShot src="/images/project-context.png" width={1080} height={1530} alt="The Project editor separates Instructions, Memory and Notes and shows the working folder below." caption="Only Instructions go into new sessions automatically. Use the buttons beside Memory and Notes to add text to one draft." />
+To bring it back, open the same folder or choose **Settings → Projects → Removed projects → Reopen**. Its threads return. Schedules and workflows stay off until you enable them.
 
 <details>
-<summary>Edit the files or resolve a conflicting save</summary>
+<summary>Tuki won’t remove the project</summary>
 
-The editor shows the folder containing `instructions.md`, `memory.md` and `notes.md`. Use regular UTF-8 files up to 32,000 bytes each. Tuki rejects symbolic links and hard links. Keep secrets out.
-
-After editing a file elsewhere, choose **Refresh project context**. If someone changed the saved copy, copy your unsaved text before choosing **Discard edits**. Review the latest version and reapply your changes.
+- **A delegated result is on its way.** Wait for it to reach the parent thread. If the agent rejected a model, choose another one there.
+- **Another window has a new, blank thread open.** Type a draft or switch threads in that window. If you already closed it, try again in three minutes.
 
 </details>
 
-## Work in another folder
+<details>
+<summary>The folder is unavailable</summary>
 
-With [**Contexts** turned on in **Lab**](/guides/settings#try-experimental-features-in-lab), open **Contexts → Project**. Choose **Link folder** and select a folder that isn’t already open in Tuki. On web, paste its full path into **Folder path** and choose **Link folder**. Choose **+** beside that folder to start a thread there. **+** in the sidebar still opens the main folder.
+Reconnect the drive or put the folder back at its original path. You can still read the conversation and edit your draft. Opening the moved folder as a new project keeps its conversations separate.
 
-Linking shares the project’s instructions without adding folder access to an existing agent session. To give one agent access to more folders, review [Session setup](/agents/sessions). To inspect another repository’s changes while keeping its project separate, [track the repository](/guides/project-actions#track-another-repository).
+</details>
 
-See [where Tuki stores files](/reference/configuration#where-tuki-stores-files) before moving or backing up a project.
+To give every agent in a project the same instructions, [save project context](/agents/context-unifier#save-project-context).

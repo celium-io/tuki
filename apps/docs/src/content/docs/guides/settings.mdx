@@ -33,7 +33,7 @@ If the saved default is unavailable and only one agent is enabled, new threads u
 
 Tuki keeps your saved preference. To choose another, [enable it in Agent Providers](/agents/setup) and set it as the default.
 
-If an agent has [several accounts](/agents/setup#use-more-than-one-account), choose the one to use by default.
+If an agent has [several accounts](/agents/models#use-more-than-one-account), choose the one to use by default.
 
 To change the default for one project, select its main folder under **Apply to**. Linked folders and worktrees inherit that choice unless you set a separate default for a folder. Choose **Inherit** to clear an override.
 
@@ -53,7 +53,7 @@ Reopen **Settings** in this window to resume an unfinished edit. To discard it, 
 
 In **Composer → Send message**, choose **Enter** or **Ctrl+Enter** (**⌘Enter** on macOS). **Shift+Enter** always starts a new line.
 
-Use **Suggest next prompt** to turn off suggested follow-ups or [pick the model that writes them](/guides/messages#choose-where-suggestions-come-from). A picked model receives the end of the conversation.
+Use **Suggest next prompt** to turn off suggested follow-ups or [pick the model that writes them](/guides/prompts#choose-where-suggestions-come-from). A picked model receives the end of the conversation.
 
 ## Change the theme and font size
 
@@ -78,7 +78,7 @@ Open **Settings → Lab** on desktop or web. All switches start off in a new pro
 - Use [**Scheduled tasks**](/guides/scheduled-tasks) to run a prompt once or repeatedly. Turning this off lets current runs continue. Open a running thread and choose **Stop** to end it.
 - Use [**Contexts**](/agents/sessions#explore-contexts) to inspect skills, edit project instructions and link folders. Turning this off leaves saved instructions in effect and [Context Unifier](/agents/context-unifier) sync unchanged.
 - Turn on [**Thread profiler**](/guides/activity) to see **Activity** in thread details and **Timeline** on desktop, web and paired phones. Turning it off closes the timeline. Tuki keeps recording timing either way.
-- Turn on [**Pinned phrases**](/guides/messages#pin-phrases-you-use-often) to keep reusable prompts beside the message box with their own shortcuts. Turning it off hides your phrases and keeps them saved.
+- Turn on [**Pinned phrases**](/guides/prompts#pin-phrases-you-use-often) to keep reusable prompts beside the message box with their own shortcuts. Turning it off hides your phrases and keeps them saved.
 
 Save edits in all windows before turning off a feature. Tuki closes its page, keeps saved items and history, and pauses any tasks or triggers it controls. After turning it back on, choose **Enable trigger** for each workflow or **Resume** for each task you want to run automatically.
 
@@ -97,9 +97,9 @@ Under **Context Unifier**, choose **Review contexts** to [share selected skills,
 
 Under **Agent access**, check [workspace tools and browser control](/agents/permissions#allow-workspace-tools) for this session or change the defaults for new threads.
 
-Turn **Dictation on this device** off to hide the microphone. This applies only to the browser or computer you’re using. In the Windows desktop app, [choose **System**, **English only** or **Multilingual**](/guides/messages#dictate-a-message). Point to **ⓘ** beside **Recognizer** to see when the model loads and how much memory it uses. Below it, [turn off tidying or add your own words](/guides/messages#fix-names-and-tidy-up).
+Turn **Dictation on this device** off to hide the microphone. This applies only to the browser or computer you’re using. In the Windows desktop app, [choose **System**, **English only** or **Multilingual**](/guides/dictation#choose-how-it-listens). Point to **ⓘ** beside **Recognizer** to see when the model loads and how much memory it uses. Below it, [turn off tidying or add your own words](/guides/dictation#teach-it-your-words).
 
-<GuideShot src="/images/recognizer.png" width={1180} height={1244} alt="Windows dictation settings show System, English only with an Install button and Multilingual selected with Hebrew as the spoken language and a hint to use automatic for mixed languages, followed by Tidy up speech and Your words." />
+<GuideShot src="/images/recognizer.png" width={1180} height={1244} alt="Windows dictation settings show System, English only with an Install button and Multilingual selected with the spoken language detected automatically, followed by Tidy up speech and Your words." />
 
 ## Manage phone access
 
