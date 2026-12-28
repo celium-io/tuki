@@ -234,8 +234,12 @@ fn view_bindings_cannot_cross_collection_boundaries() {
     fewer["views"].as_array_mut().unwrap().remove(0);
     let single = parse(&fewer).unwrap();
     assert!(both.revise(fewer.to_string().as_bytes()).is_err());
-    assert!(single.revise(doc.to_string().as_bytes()).is_err());
-    assert!(both.restore(&single).is_err());
+    // Adding a view is safe if restoring the older layout keeps the new ID.
+    assert_eq!(single.revise(doc.to_string().as_bytes()).unwrap(), both);
+    let restored = both.restore(&single).unwrap();
+    assert_eq!(restored.view("main").unwrap(), both.view("main").unwrap());
+    both.check_successor(&restored).unwrap();
+    assert!(single.restore(&both).is_err());
     let mut renamed = doc.clone();
     renamed["views"][0]["id"] = json!("replacement");
     assert!(both.revise(renamed.to_string().as_bytes()).is_err());
@@ -355,4 +359,36 @@ fn size_and_count_limits_are_inclusive() {
         }
         assert!(parse(&doc).is_err());
     }
+}
+
+#[test]
+fn builder_review_distinguishes_new_fields_from_new_access_to_existing_fields() {
+    let original = parse(&priced()).unwrap();
+    let mut updated = extended();
+    assert!(original.needs_review(&parse(&updated).unwrap()));
+    updated["views"][0]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("delivery"));
+    updated["views"].as_array_mut().unwrap().push(json!({
+        "id":"summary","collection":"bids","layout":"list",
+        "fields":["item","service"],"actions":[]
+    }));
+    let next = parse(&updated).unwrap();
+    assert!(!original.needs_review(&next));
+    assert!(next.needs_review(&original));
+    updated["views"][1]["actions"] = json!([{"type":"edit"}]);
+    let writable = parse(&updated).unwrap();
+    assert!(next.needs_review(&writable));
+    updated["views"][1]["fields"] = json!(["item", "service", "cost"]);
+    assert!(writable.needs_review(&parse(&updated).unwrap()));
+    let sample = parse(&images()).unwrap().sample();
+    assert_eq!(
+        sample["views"][0]["cells"],
+        json!([
+            {"field":"art","value":"sample_image"},
+            {"field":"pass","value":3},
+            {"field":"sources","value":[]}
+        ])
+    );
 }

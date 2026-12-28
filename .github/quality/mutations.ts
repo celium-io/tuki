@@ -178,6 +178,8 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/browser/dialogs.rs", ["browser-security"]],
   ["apps/server/src/browser/socket.rs", ["browser-security"]],
   ["apps/server/src/browser/mod.rs", ["browser-security"]],
+  ["apps/server/src/mcp/apps/builder.rs", ["app-storage"]],
+  ["apps/server/src/mcp/apps/tests/builder.rs", ["app-storage"]],
   ["apps/server/src/mcp/apps/writes.rs", ["app-storage"]],
   ["apps/server/src/mcp/apps/tests/writes.rs", ["app-storage"]],
   ["apps/server/src/storage/app_writes.rs", ["app-storage"]],

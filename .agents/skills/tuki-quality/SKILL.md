@@ -139,6 +139,10 @@ For remote completion notices, keep the scripted parent busy in one turn from la
 
 A view that supports deletion can read records from the bin for recovery. Test assistant access by saving a live ID, deleting the row, then reading that exact ID through the same view. Checking the list alone misses direct lookups. The `app-storage` mutation removes the active-record check in [app queries](../../../apps/server/src/mcp/apps/query.rs).
 
+Send duplicate definition keys as raw JSON in the [scripted app request](../../../apps/server/src/mcp/apps/tests.rs). Decoding the proposal into a JSON value before validation silently kept the last key. Check that both preview and proposal reject it, then stage a valid draft in the same request. Looking up access before awaiting the body once let a delayed upload outlive the session. Revoke access as the body arrives and check for HTTP 401 and no workspace event.
+
+For [builder proposals](../../../apps/server/src/mcp/apps/tests/builder.rs), reveal a hidden field and check both the draft and its checkpoints before answering. The `app-storage` mutation skips the review in the writer. Check recovery of the oldest retained draft at the history limit, since pruning before reading it can lose the requested revision.
+
 For [app writes](../../../apps/server/src/mcp/apps/tests/writes.rs), pair an automatic create with an edit requiring approval. Read the stored rows before answering. Checking only the preview would miss a partial commit. The `app-storage` mutation bypasses mandatory review. Also change settings away and back before approving, then check that the old request fails. A queued write once outlived shutdown because only the waiting caller checked the signal. Hold the storage worker, signal shutdown before or after the transaction without polling the caller, then check both the rows and the reported outcome.
 
 ## 5. Change what CI selects
@@ -166,6 +170,8 @@ Fill the **Verification** and **Coverage and failure cases** sections of the [PR
 Then complete the [project context review](../../../AGENTS.md#project-context-review).
 
 ## Nightly upgrades
+
+Keep the signing key in the `nightly-signing` environment on the publish job. A release once received an empty key because Quality omitted the [named secret mapping](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). Pass only `TUKI_UPDATE_SIGNING_KEY` and require it in `workflow_call`. The [workflow test](../../../.github/quality/repository/workflows.test.ts) checks both sides. After merging, dispatch Quality on main and verify the published `nightly.json` with the desktop's public key.
 
 The Windows installer refuses to replace a running app. Starting it while Electron is releasing the server can race that guard. Keep the bounded wait for updates, never terminate another profile, and check the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine. Run the [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys. No PR or package test needs the release key.
 
