@@ -166,6 +166,16 @@ for (const required of [
   "tokio ",
 ])
   assert.ok(notices.includes(required), required);
+if (process.platform === "darwin") {
+  for (const crate of ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"]) {
+    const notice = notices.split("\n" + crate + "\n")[1];
+    assert.ok(notice, crate);
+    assert.match(
+      notice,
+      /^MIT License\n\nCopyright \(c\) Mads Marquart[^\n]*\n\nPermission is hereby granted/,
+    );
+  }
+}
 assert.equal(npm("--version"), "11.20.0");
 assert.equal(existsSync(join(resources, "adapters")), false);
 const sample = "sample-" + crypto.randomUUID().slice(0, 8);

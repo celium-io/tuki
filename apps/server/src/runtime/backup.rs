@@ -4,7 +4,7 @@ use super::{
     HashMap, Result, Thread, Value, agent_tools, json, now, predictions, preferences, schedules,
     string, uuid, worktrees,
 };
-use crate::snapshot::{Backup, Conversation, Family};
+use crate::snapshot::{AppEntry, Backup, Conversation, Family};
 use crate::storage::{Operation, Storage};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -517,6 +517,12 @@ fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
     let mut data = serde_json::to_value(value)?;
     agent_tools::secrets::redact(&mut data);
     Ok(serde_json::to_vec(&data)?)
+}
+
+impl AppEntry {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
+        encode(self)
+    }
 }
 
 impl Backup {

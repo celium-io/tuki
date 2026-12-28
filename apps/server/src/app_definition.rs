@@ -324,11 +324,11 @@ impl Definition {
     /// Call after validating the full record, including fields hidden in this view.
     pub(crate) fn references<'a>(
         &'a self,
-        view: &View,
+        collection: &str,
         record: &'a Value,
     ) -> impl Iterator<Item = (&'a str, &'a str)> {
-        self.collection(&view.collection)
-            .expect("validated view")
+        self.collection(collection)
+            .expect("validated collection")
             .fields
             .iter()
             .filter_map(move |f| {
@@ -350,7 +350,20 @@ impl Definition {
         record: &'a Value,
     ) -> Result<Vec<Cell<'a>>, Invalid> {
         let v = self.view(view_id)?;
-        let c = self.collection(&v.collection).expect("validated view");
+        self.validate_record(&v.collection, record)?;
+        Ok(v.fields
+            .iter()
+            .map(|id| Cell {
+                id,
+                value: record.get(id),
+            })
+            .collect())
+    }
+
+    pub(crate) fn validate_record(&self, collection: &str, record: &Value) -> Result<(), Invalid> {
+        let c = self
+            .collection(collection)
+            .ok_or_else(|| invalid("record", "unknown collection"))?;
         let object = record
             .as_object()
             .ok_or_else(|| invalid("record", "expected object"))?;
@@ -369,13 +382,7 @@ impl Definition {
         if serde_json::to_writer(&mut [0; MAX_RECORD_BYTES][..], record).is_err() {
             return Err(invalid("record", "too large"));
         }
-        Ok(v.fields
-            .iter()
-            .map(|id| Cell {
-                id,
-                value: object.get(id),
-            })
-            .collect())
+        Ok(())
     }
 }
 
