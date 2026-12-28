@@ -78,12 +78,18 @@ export async function checkBytes(path: string, expected: string) {
 }
 
 // Stage beside the running image so a full drive or failed copy leaves it runnable.
-export async function replaceImage(source: string, image: string, expected: string) {
+export async function replaceImage(
+  source: string,
+  image: string,
+  expected: string,
+  ownsServer: () => boolean,
+) {
   const next = image + ".update-" + process.pid;
   await copyFile(source, next, constants.COPYFILE_EXCL);
   try {
     await checkBytes(next, expected);
     await chmod(next, 0o755);
+    if (!ownsServer()) throw Error("Server changed during update");
     await rename(next, image);
   } finally {
     await unlink(next).catch(() => {});

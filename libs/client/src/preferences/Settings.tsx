@@ -135,7 +135,7 @@ export function Settings({ projects }: { projects: string[] }) {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="settings-results">
-        {host.platform.updates &&
+        {host.platform?.updates &&
           matches("updates nightly version download automatically release notes") && (
             <UpdateSettings updates={host.platform.updates} />
           )}

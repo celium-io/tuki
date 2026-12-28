@@ -156,6 +156,8 @@ Then complete the [project context review](../../../AGENTS.md#project-context-re
 
 The Windows installer refuses to replace a running app. Starting it while Electron is releasing the server can race that guard. Keep the bounded wait for updates, never terminate another profile, and check the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine. Run the [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys. No PR or package test needs the release key.
 
+An agent can report ready while a command or child keeps running. Check the background flag on unselected threads and its removal in [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts). A separate server can take over during reconnect. Check ownership again before replacing the application and test the [desktop restart](../../../apps/desktop/src/main/updates.test.ts) after a takeover. Use the packager's cache directory so the installer and downloader agree where to find the previous version. The hosted installer test checks the cached executable.
+
 ## 7. Keep the guardrails current
 
 Do this whenever a fix, review or failure exposes an anti-pattern: an assertion on an acknowledgement, a duplicated conversion, a silent fallback, a missing Moon input, a flaky wait or a test that passes when the operation is removed. Do it in the same PR without waiting to be asked.

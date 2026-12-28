@@ -102,7 +102,7 @@ await build({
       verifyFFmpeg(resources);
       writeFileSync(
         join(resources, "app-update.yml"),
-        "updaterCacheDirName: tuki-nightly-updater\n",
+        "updaterCacheDirName: " + packager.appInfo.updaterCacheDirName + "\n",
       );
       writeNotices(resources, target, true);
       rmSync(join(resources, "default_app.asar"), { force: true });

@@ -59,6 +59,7 @@ test("a ready subthread with a background job stays active when its parent moves
   }
   writeFileSync(log + ".background", "");
   await reply("Start", 1);
+  assert.equal((await connect(parent)).views[0].threads[child]?.backgroundWork, true);
   await thread(owner, parent).act({
     type: "setOrganization",
     revision: owner.views[0].threads[parent]!.organizationRevision!,
@@ -78,6 +79,7 @@ test("a ready subthread with a background job stays active when its parent moves
     writeFileSync(flag, "");
     await reply(`Run ${kind}`, 0);
     const running = (await connect(child)).views[0];
+    assert.equal(running.threads[child]?.backgroundWork, true);
     assert.ok(
       running.entries.changed.some(
         ([, e]) =>
@@ -93,6 +95,7 @@ test("a ready subthread with a background job stays active when its parent moves
     );
     await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
     await reply(`Finish ${kind}`, 0);
+    assert.equal((await connect(parent)).views[0].threads[child]?.backgroundWork, undefined);
     rmSync(flag);
   }
   await act({ type: "setArchived", archived: true });

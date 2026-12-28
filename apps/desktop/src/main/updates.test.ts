@@ -87,7 +87,12 @@ test("only an explicit confirmed restart installs the verified version", async (
       },
     },
   } as unknown as BrowserWindow;
-  const updates = desktopUpdates(root, () => win)!;
+  let owns = true;
+  const updates = desktopUpdates(
+    root,
+    () => win,
+    () => owns,
+  )!;
   await t.waitFor(() => assert.ok(state?.status === "ready" || state?.status === "failed"));
   assert.equal(state?.status, "ready");
   assert.equal(fetch.mock.callCount(), 2);
@@ -114,6 +119,12 @@ test("only an explicit confirmed restart installs the verified version", async (
   assert.equal(install.mock.callCount(), 0);
   await updates.run("check");
   await updates.run("enable");
+  owns = false;
+  await updates.run("restart", version);
+  assert.equal(state?.status, "manual");
+  assert.equal(install.mock.callCount(), 0);
+  owns = true;
+  await updates.run("check");
   await updates.run("restart", version);
   assert.equal(install.mock.callCount(), 1);
   assert.deepEqual(install.mock.calls[0]?.arguments, [true, true]);

@@ -55,7 +55,7 @@ const resources = join(dirname(executablePath), platform.resources);
 if (process.platform !== "darwin") verifyFFmpeg(resources);
 assert.match(
   readFileSync(join(resources, "app-update.yml"), "utf8"),
-  /updaterCacheDirName: tuki-nightly-updater/,
+  /updaterCacheDirName: tuki-updater/,
 );
 const node = "runtime/node" + platform.exe;
 if (process.platform === "darwin") {
@@ -460,6 +460,7 @@ if (process.env.TUKI_TEST_INSTALLER === "1") {
   execFileSync(installer, ["/S"], { timeout: 120000 });
   restartBinary = join(installed, "Tuki.exe");
   assert.ok(existsSync(restartBinary));
+  assert.ok(existsSync(join(process.env.LOCALAPPDATA!, "tuki-updater", "installer.exe")));
   const config = join(installed, "resources", "app-update.yml");
   const expected = readFileSync(config, "utf8");
   writeFileSync(config, "stale");

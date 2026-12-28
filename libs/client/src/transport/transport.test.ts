@@ -1587,7 +1587,13 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
   await start;
   const restart = () => client.updates!.run("restart", "nightly");
   await assert.rejects(restart(), /Finish running/);
-  ws.receive({ view: { threads: { id: { id: "id", busy: false } } } });
+  ws.receive({
+    view: {
+      threads: { id: { id: "id", busy: false }, other: { id: "other", backgroundWork: true } },
+    },
+  });
+  await assert.rejects(restart(), /Finish running/);
+  ws.receive({ view: { threads: { other: { id: "other", busy: false } } } });
   client.remote.setDraft("id", "first");
   const attempt = restart();
   const first = ws.last;

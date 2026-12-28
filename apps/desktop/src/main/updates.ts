@@ -52,11 +52,16 @@ function downloader(version: string, file: FileInfo, progress: (percent: number)
   return updater;
 }
 
-export function desktopUpdates(dir: string, window: () => BrowserWindow | undefined) {
+export function desktopUpdates(
+  dir: string,
+  window: () => BrowserWindow | undefined,
+  ownsServer: () => boolean,
+) {
   const current = app.getVersion();
   if (!app.isPackaged || !nightly(current) || process.env.TUKI_BACKGROUND_WINDOW === "1") return;
   const image = process.platform === "linux" && process.env.APPIMAGE;
   const supported =
+    ownsServer() &&
     !app.commandLine.getSwitchValue("user-data-dir") &&
     !process.env.TUKI_DATA_DIR &&
     process.arch === "x64" &&
@@ -81,7 +86,7 @@ export function desktopUpdates(dir: string, window: () => BrowserWindow | undefi
     send();
   }
   async function download(version: string) {
-    if (!supported) return;
+    if (!supported || !ownsServer()) return set("manual", version);
     set("downloading", version);
     const envelope = await json(releases + "/download/v" + version + "/nightly.json");
     const file = authenticatedFile(
@@ -136,12 +141,16 @@ export function desktopUpdates(dir: string, window: () => BrowserWindow | undefi
           return set("ready", previous.version);
         prepared = undefined;
         if (!latest) return set("current");
-        if (!supported) return set("manual", latest);
+        if (!supported || !ownsServer()) return set("manual", latest);
         if (!state.automatic || dismissed === latest) return set("available", latest);
         await download(latest);
       } else if (action === "download" && version && state.status === "available") {
         await download(version);
       } else if (action === "restart" && version && prepared && state.status === "ready") {
+        if (!ownsServer()) {
+          prepared = undefined;
+          return set("manual", version);
+        }
         const win = window();
         if (!win) return;
         const choice = dialog.showMessageBoxSync(win, {
@@ -157,8 +166,9 @@ export function desktopUpdates(dir: string, window: () => BrowserWindow | undefi
         set("installing", version);
         const { path, file, updater } = prepared;
         await checkBytes(path, file.sha512);
+        if (!ownsServer()) throw Error("Server changed during update");
         if (image) {
-          await replaceImage(path, image, file.sha512);
+          await replaceImage(path, image, file.sha512, ownsServer);
           app.relaunch({ execPath: image, args: [] });
           app.quit();
         } else {

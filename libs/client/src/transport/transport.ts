@@ -660,7 +660,9 @@ export function platform(
                   throw Error("Wait for pending changes to finish syncing.");
                 if (
                   shells.size ||
-                  Object.values(state.threads).some((t) => t.busy || t.waiting) ||
+                  Object.values(state.threads).some(
+                    (t) => t.busy || t.waiting || t.backgroundWork,
+                  ) ||
                   state.workflows.some((w) =>
                     w.runs.some((r) => r.status === "running" || r.status === "waiting"),
                   )

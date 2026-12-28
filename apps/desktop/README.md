@@ -103,7 +103,7 @@ Each includes Electron, the Rust server, `web/host.ts`, `web/dist/`, Node.js and
 
 ### Nightly updates
 
-[The desktop updater](src/main/updates.ts) checks immutable prereleases and passes a verified file to electron-updater on Windows and Linux AppImage. Other packages and custom profile launches link to the release. The renderer can request an action for the offered version. It cannot choose an installer or feed. Keep automatic installation on quit disabled. The NSIS installer waits for graceful exit and refuses a remaining instance. AppImage replacement stages a verified file beside the original before renaming it.
+[The desktop updater](src/main/updates.ts) checks immutable prereleases and passes a verified file to electron-updater on Windows and Linux AppImage. Other packages, custom profile launches and desktops attached to standalone servers link to the release. The renderer can request an action for the offered version. It cannot choose an installer or feed. Keep automatic installation on quit disabled. The NSIS installer waits for graceful exit and refuses a remaining instance. AppImage replacement stages a verified file beside the original before renaming it.
 
 Restrict the GitHub Actions environment `nightly-signing` to the main branch. Only the publish step reads `TUKI_UPDATE_SIGNING_KEY`, a base64 PKCS#8 Ed25519 key matching the embedded [SPKI public key](src/main/update-key.ts). Losing the key requires a manual upgrade to trust a new signer. Keep a protected backup. Never expose the signing key to packaging or pull requests. The updater dependencies ship with their license texts in the runtime notices.
 

@@ -150,7 +150,12 @@ async function main() {
   });
   if (!first) return app.quit();
   let server = first;
-  const updates = desktopUpdates(dataDir, () => currentWindow);
+  let reconnecting = false;
+  const updates = desktopUpdates(
+    dataDir,
+    () => currentWindow,
+    () => !reconnecting && !!server.stop,
+  );
   const providers = agents(dataDir, runtime.packaged ? runtime : undefined);
   const backups = startBackups(dataDir);
   // On Windows, exiting Electron can terminate its child before profile cleanup.
@@ -390,6 +395,7 @@ async function main() {
   let restartIssue: string | undefined;
   while (true) {
     await server.exited;
+    reconnecting = true;
     if (quitting) return;
     let retry = !server.stop || Date.now() - lastRestart < 10_000;
     while (!quitting) {
@@ -415,6 +421,7 @@ async function main() {
         if (next) {
           restartIssue = undefined;
           server = next;
+          reconnecting = false;
           warn(server.warning());
           break;
         }

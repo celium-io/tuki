@@ -54,10 +54,18 @@ test("a changed cached download leaves the installed AppImage untouched", async 
   const image = join(dir.path, "app");
   writeFileSync(image, "old");
   writeFileSync(source, "bad");
-  await assert.rejects(replaceImage(source, image, sha512), /Invalid download/);
+  await assert.rejects(
+    replaceImage(source, image, sha512, () => true),
+    /Invalid download/,
+  );
   assert.equal(readFileSync(image, "utf8"), "old");
   assert.deepEqual(readdirSync(dir.path).sort(), ["app", "download"]);
   writeFileSync(source, "new");
-  await replaceImage(source, image, sha512);
+  await assert.rejects(
+    replaceImage(source, image, sha512, () => false),
+    /Server changed/,
+  );
+  assert.equal(readFileSync(image, "utf8"), "old");
+  await replaceImage(source, image, sha512, () => true);
   assert.equal(readFileSync(image, "utf8"), "new");
 });

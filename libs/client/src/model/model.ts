@@ -40,6 +40,7 @@ export interface Thread extends SavedMetadata {
   setup?: SessionSetup;
   setupRevision?: string;
   busy?: boolean;
+  backgroundWork?: boolean;
   waiting?: boolean;
   organizationRevision?: string;
   completedTurn?: string;
