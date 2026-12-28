@@ -6,7 +6,7 @@ import type { PhraseContent, PinnedPhrase, WorkspaceCommand } from "@tuki/protoc
 import { AppIcon } from "../iconPicker/AppIcon";
 import { IconPicker } from "../iconPicker/IconPicker";
 import { usePreferences } from "../preferences/store";
-import { phraseKey } from "./phraseKeys";
+import { ariaKeys, keyLabel } from "../platform/keys";
 import "./pinned-phrases.css";
 import { useHost } from "../host/host";
 
@@ -105,7 +105,7 @@ function PhraseForm({
           >
             {free.map((slot) => (
               <option key={slot} value={slot}>
-                {phraseKey(slot)}
+                {keyLabel("Alt+" + slot)}
               </option>
             ))}
           </select>
@@ -203,7 +203,7 @@ function PhraseManager({
                 </>
               ) : (
                 <>
-                  <kbd>{phraseKey(phrase.content.slot)}</kbd>
+                  <kbd>{keyLabel("Alt+" + phrase.content.slot)}</kbd>
                   <button
                     className="icon"
                     aria-label={"Edit " + title(phrase.content)}
@@ -254,9 +254,9 @@ export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: s
               aria-label={title(content)}
               // The phone view has no shortcuts.
               data-tooltip={
-                title(content) + (browseProject ? " (" + phraseKey(content.slot) + ")" : "")
+                title(content) + (browseProject ? " (" + keyLabel("Alt+" + content.slot) + ")" : "")
               }
-              aria-keyshortcuts={browseProject && "Alt+" + content.slot}
+              aria-keyshortcuts={browseProject && ariaKeys("Alt+" + content.slot)}
               // Keep the caret in the message. Enter must not send the phrase again.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onUse(content.text)}

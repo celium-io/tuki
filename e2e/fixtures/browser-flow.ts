@@ -76,7 +76,7 @@ export async function browserFlow(page: Page, app: ElectronApplication) {
     await expect(address).toHaveValue(origin + "/two");
     await expect.poll(guest).toContain("Searchable");
 
-    await button("New browser tab (Ctrl+T)").click();
+    await page.getByRole("button", { name: /^New browser tab/ }).click();
     await button("Paste HTML").click();
     await page.getByRole("textbox", { name: "HTML source" }).fill(
       `<p>Preview</p><script>

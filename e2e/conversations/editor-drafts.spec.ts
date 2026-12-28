@@ -152,13 +152,14 @@ test("commit draft survives Files and switching threads", async ({ workspace }) 
 test("HTML source survives preview, Files and a second browser tab", async ({ workspace }) => {
   writeFileSync(join(workspace.dir, "index.html"), "<h1>Original</h1>");
   const p = await workspace.open(peer);
-  const click = (name: string) => button(p, name).click();
+  const newTab = p.getByRole("button", { name: /^New browser tab/ });
+  const click = (name: string) => (name === "New tab" ? newTab : button(p, name)).click();
   await click("Files");
   await p.getByTitle("index.html", { exact: true }).click();
   await click("Preview HTML");
   await click("HTML source");
   const source = field(p, "HTML source");
-  for (const action of ["Show preview", "Files", "New browser tab (Ctrl+T)"]) {
+  for (const action of ["Show preview", "Files", "New tab"]) {
     await source.fill("Edited " + action);
     await click(action);
     if (action === "Files") await click("Browser");
@@ -173,7 +174,7 @@ test("HTML source survives preview, Files and a second browser tab", async ({ wo
     await click("HTML source");
     await expect(source).toHaveValue("Edited " + action);
   }
-  await click("New browser tab (Ctrl+T)");
+  await click("New tab");
   await click("Paste HTML");
   await source.fill("<main>Draft</main>");
   const address = p.getByLabel("Browser address");
