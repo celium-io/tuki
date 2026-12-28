@@ -2,6 +2,7 @@ use super::*;
 use crate::backups::{LEGACY_MAGIC, MAGIC, digest, export, read, restore, snapshot};
 use crate::storage::Operation::*;
 use std::{fs, path::PathBuf};
+mod app_data;
 mod profiles;
 
 #[test]
