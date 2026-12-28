@@ -1,133 +1,73 @@
 ---
 title: "Delegate a task"
-description: "Ask a second agent to work while you continue in the original thread."
+description: "Have one agent hand work to another while you carry on in the same thread."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-## Review a proposal
+Ask your agent to draft a task for another one:
 
 > Draft a task for another agent to review my changes. Let me check it before you start.
 
-Select the task title marked **Review draft**. Check the project and agent, edit the request, then send it. You can also [start a subthread yourself](/guides/side-chats#start-a-subthread).
+Select the task title marked **Review draft**, check the project, agent and request, then send it.
+
+To let your agent start tasks itself, turn on [Workspace tools](/agents/permissions#allow-workspace-tools) for its session. Up to eight tasks can run at once from one thread. The new agents start without browser or workspace access.
 
 ## Choose where the task runs
 
-- By default, both agents work in the **same folder** and can see and edit uncommitted changes. Use read-only mode for reviews when available.
-- For a [separate checkout](/guides/worktrees), open the Git root in a named project and commit anything the agent needs first. Select **Choose worktree**, check the branch and starting commit, then select **Create worktree**. The new agent gets the same [project instructions](/guides/projects#save-project-context).
+Both agents share the **same folder** unless you say otherwise, so each can see and change the other’s uncommitted edits.
+
+To keep edits apart, commit what the new agent needs, then select **Choose worktree** in the draft or ask your agent to use one.
 
 <GuideShot src="/images/worktree.png" width={1152} height={1212} alt="An isolated checkout proposal shows the new branch and starting commit for review before Create worktree." />
 
-## Let the agent start work
+## Follow the result
 
-In the parent thread, check that [Workspace tools](/agents/permissions#allow-workspace-tools) is on for **This session** in **Settings → Agent access**. Ask the agent to start the task. Specify a worktree if you want separate files. Each delegated task starts with browser and workspace access off, regardless of your new thread defaults.
+Open **Thread details → Delegated tasks** in the parent thread to see each task’s status and result. Select a task to open it, answer its questions or approve a command.
 
-## Choose a model for one task
+<GuideShot src="/images/delegated-tasks.png" width={760} height={1300} alt="Thread details shows three tasks in two launches, their status and a Dependencies button." />
 
-> Start a reviewer now. Check available models first, then use the model I selected for this review. If it is unavailable, leave the task unsent.
+When everything you started has finished, Tuki gives the parent one more turn to read any results it hasn’t seen. That turn counts toward your plan. To prevent it, stop the parent or turn off its workspace access.
 
-Give the parent the model ID you want. The parent can request a model when starting one new task immediately. Choices seen in other sessions can change. Tuki checks the new session before sending the prompt. If the agent refuses the model or cannot confirm it, the task fails without sending the prompt. Choose another model and start a new task.
-
-This option does not apply to drafts, group launches or follow-ups.
+[The task board](/guides/board) shows how tasks across the project depend on each other.
 
 ## Coordinate a group
 
 > Start two reviewers as a group. Have one check my changes for bugs and the other check the tests. Ask each for a list of files and a yes or no on whether the tests passed.
 
-Look for a linked thread per reviewer. Ask the parent to wait for the first result, everyone, or specific reviewers. If a checkout fails, check which tasks started before trying again.
+The parent can wait for the first result, for everyone or for particular agents. If you ask for specific fields, Tuki fails a task whose answer leaves them out.
 
-<details>
-<summary>Can I require structured results?</summary>
+If one of the group can’t start, check which tasks did before trying again.
 
-Ask for specific fields and types. Tuki checks the final answer and marks the task failed if it doesn't match. Open the child to inspect its answer.
+## Choose a model for one task
 
-</details>
+> Start a reviewer now with the model I name. If it isn’t available, don’t send the task.
 
-## Follow the result
-
-Open the parent’s **Thread details → Delegated tasks** in the desktop app or in a browser on the host computer. The latest 32 linked tasks appear by launch. Check the status, confirmed model when available and a short preview of a question or result. Select a task to open the child and respond there. An unavailable task has no active link.
-
-<GuideShot src="/images/delegated-tasks.png" width={760} height={1300} alt="Thread details shows three tasks in two launches, their status and a Dependencies button." />
-
-**Provider subagents** shows live subagents first, followed by the 32 most recent historical entries. To inspect an older entry, expand its **Subagent** in the conversation. Historical activity has no live controls.
-
-A child can ask the parent to answer a form. You can also answer in the child. The first valid answer closes the form. Handle approvals, sign-in and credentials yourself in the child.
-
-When all started tasks finish, Tuki checks which final results the parent received. If any remain, Tuki starts one more turn in the connected parent after your queued messages. Waiting for everyone can save that extra turn. A timeout or a partial wait covers only the results it returned. If you switch models, the parent waits for confirmation. If the switch fails, choose a model again to resume. While the parent waits for the result, it stays active if you archive a thread above it. An extra turn can use provider credits. Stop the parent or revoke workspace access to prevent pending notifications.
-
-If the parent cancels a task and gets **Cancelled** immediately, it already has the final result. If it gets **Stopping**, it can still receive a notice when the task stops.
-
-Select a task title in chat or in a completion notice to open its thread. Use **Delegated by** to return to the parent. If the parent was deleted, the link disappears.
-
-In **Conversation checkpoints**, choose **Fork here** at a checkpoint marked **After** a task notice to see that notice at the top of the new thread. A checkpoint marked **Before** leaves the notice out.
-
-Tuki doesn’t mark automatically started tasks unread when they start or finish successfully. You can still receive [finished-turn notifications](/guides/settings#get-notified-about-other-threads). Look for **Needs attention** when a task needs a response. Failed and interrupted tasks appear unread. Drafts awaiting review also start unread.
-
-Use **Thread menu → Copy last answer to parent draft** to bring back the text. Select the parent thread’s name in the path to return.
-
-<details>
-<summary>Why won't a task start?</summary>
-
-Launches require a main thread outside plan or read-only mode. An agent working on a delegated task cannot start another task. You can run eight tasks at once. [Agent messages](/agents/permissions#control-agent-messages) applies to each agent follow-up, including a return to the same child. New tasks, completion notices and results work even when messaging is off. For a follow-up, use an idle thread with no queued messages or custom setup. Open that thread and turn off both **Browser control** and **Workspace tools** for **This session**.
-
-</details>
+Give the parent the model ID. If the new agent refuses it, the task fails and nothing is sent. This works for one new task at a time, but not for drafts, groups or follow-ups.
 
 ## Delegate to another computer
 
-[Enable remote execution](/desktop-and-web#start-a-remote-thread) on both computers. Open the repository root, commit your changes and push the commit to the shared Git origin. Give the parent agent **Workspace tools** access in a writable session. Ask it to use a named computer, or explicitly allow automatic selection and describe any operating system, memory or tool requirements.
+[Turn on remote execution](/desktop-and-web#start-a-remote-thread) on both computers and push your commit to a Git origin they share. Then name the computer, or let the agent choose one and tell it what you need, such as an operating system or memory.
 
-Use up to 120 characters for the title and 32,000 for the task, just as you would for a local delegation. The worker starts a new branch in an isolated worktree. Open the linked thread to review changes or answer approvals. The eight-task limit includes local and linked tasks from the same parent. Wait for pending tasks to finish before you switch the parent to another agent, even if the thread is empty.
+The task runs on a new branch in its own worktree. Open the linked thread to review it.
 
-Restarting the source with linked hosts enabled restores the count for confirmed launches. It does not restore permission to prompt the parent. If you turn off remote execution, Tuki pauses result checks and keeps those slots reserved. Turn it back on and reconnect to check for completion, or unlink the computer to release its slots. Unlinking leaves work running on the other computer.
-
-While the session and link remain active, an idle parent receives a completion notice only if it still needs the result. Select the computer and task name in the notice to open the thread. If the link is unavailable, check **Show hosts** and make sure the computer is connected with control access. The worker shows that the task came from a linked computer without sharing the parent’s title. The parent can read the answer using the computer and task IDs. Answers stop at 32,000 bytes. If `truncated` is true, open the worker thread to read the rest. Check that thread directly if access ends or the launch reply is lost. Never repeat an uncertain start without checking the worker first.
-
-## Track task dependencies
-
-In the left sidebar on the host computer, point to the project name or use Tab to reveal its actions. Choose **Project activity** to open the board in the main pane. Each column groups tasks under the responsible thread. Select the thread name to open it. On a narrow screen, read each card's **Depends on** line.
-
-<GuideShot src="/images/project-activity.png" width={1760} height={1360} alt="Project activity groups seven tasks under three threads. Check route permissions is blocking two tasks in Review changes." />
-
-Choose **Task**, pick a thread, enter a title and select **Create task**. Open the new task to change its status. Tuki also shows delegated runs, reported tasks and checklist items from agents that publish a plan. A running turn without a reported step appears as **Unclassified work**. A turn can finish without completing the work. Check **Needs review** items in their original thread. You can mark a reported task **Completed** or **Cancelled**. Only the agent can report that it started or resumed work.
-
-**Recently finished** lists the five most recently updated conversations that finished a turn without a board card. Choose **Show more** for older threads. A finished turn can leave changes to review. A build can also keep running after a turn ends. Look above the list for [**Jobs on this host**](/guides/project-actions#manage-builds-and-tests) to see running and queued jobs across projects.
-
-Open a manual task to **Rename** it or **Delete** it after confirmation. Remove it from other tasks’ blockers before deleting it. **Start** opens a new subthread with the title as a draft. Edit it and choose **Send** when ready. Changing the task to **Running** only tracks progress and keeps the card in place.
-
-When you archive a thread, unfinished tasks stay on the board for review. Completed prerequisites still count as cleared even when their cards are hidden. Choose **Restore thread** on a task to start or edit it, change its blockers or see the thread’s finished tasks again.
-
-Choose **Timeline** to compare elapsed time. Stripes show measured waits. A task without a known start and finish or a live timer has no duration bar.
-
-Expand **CPU** and **RAM** under a thread for its local commands. Tuki counts terminals opened in this viewer and agent commands it runs after approval, including their child processes. The figures exclude the agent adapter, commands the agent starts independently and remote checks. A dash means the reading is unavailable.
-
-Expand **Host resources** to see CPU, RAM and GPU use across all applications. Tuki collects up to five minutes of samples while this view is visible. The GPU figure shows the busiest supported NVIDIA device.
-
-<GuideShot src="/images/project-timeline.png" width={1760} height={2038} alt="Timeline compares tasks under each thread and shows host CPU, RAM and GPU usage below." />
-
-To link tasks, open a task and choose **Edit blockers**. The editor skips choices that would create a cycle. Finished and cancelled tasks keep their links without a warning. To edit multiple tasks, use **Thread details → Delegated tasks → Dependencies**.
-
-1. Beside the task that needs to wait, choose **+ Blocker**.
-2. Pick the task it depends on and choose **Add**. Repeat for each prerequisite.
-3. Check **Blocked by** for the number still outstanding. When every prerequisite has completed, the task shows **Blockers cleared**.
-
-<GuideShot src="/images/task-graph.png" width={1080} height={864} alt="Publish the guide has two dependencies. The link check is complete and the permissions check is still running." />
-
-Links help you plan work. They never pause a running agent or start a task. A failed, cancelled or unavailable task still counts as a blocker. Choose **Remove blocker** beside a link to remove it without cancelling either task.
-
-Each thread can hold 256 manual, agent and checklist items combined. Check the conversation for longer plans. Delegated runs are separate.
-
-Each task can have up to 64 blockers. Tasks and links survive a restart in the same profile. A [restored backup](/guides/backups) starts with an empty board. A follow-up in the same thread has its own links. Tuki rejects circular dependencies and links to tasks outside the project.
+**If you lose the reply to a launch, check the other computer before starting it again.** Unlinking a computer leaves its work running.
 
 ## Continue after a restart
 
-Open the child and choose **Review interrupted task**. Check the selected agent and any changes already made. Edit **Continuation instructions**, then choose **Start continuation** to send a new message without earlier attachments.
+Open the interrupted task and choose **Review interrupted task**. Check what it already changed, edit the instructions and choose **Start continuation**.
 
 <GuideShot src="/images/continuation.png" width={1120} height={588} alt="The interrupted task shows editable instructions above Start continuation." />
 
-If Tuki couldn't save the status, check the child before trying again. The agent may already have started.
-
-Only the latest interrupted task in an eligible idle child offers this option. In a [restored backup](/guides/backups), old tasks and questions stay closed. Write a new message to continue.
-
 ## Recognize a provider subagent
 
-Some agents delegate internally. Expand **Subagent** to see progress and messages. Use **Stop subagent** if available.
+Some agents delegate internally. Expand **Subagent** in the conversation to follow one, and use **Stop subagent** if it’s offered.
+
+<details>
+<summary>Why won’t a task start?</summary>
+
+- The parent has to be a main thread outside plan or read-only mode. An agent working on a delegated task can’t start another.
+- Eight tasks are already running. Tasks on linked computers count too, and keep their place until Tuki confirms they finished.
+- For a follow-up, the other thread has to be idle, with an empty queue and no custom setup. Turn off **Browser control** and **Workspace tools** for its session. [Agent messages](/agents/permissions#control-agent-messages) also applies.
+
+</details>

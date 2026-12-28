@@ -1,42 +1,44 @@
 ---
 title: "Scheduled tasks"
-description: "Run a prompt once or on a schedule. Each run starts a new conversation and can use account credits."
+description: "Run a prompt once or on a schedule, each time in a new conversation."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. This feature is experimental. A task can change files while you’re away.
+Turn on **Scheduled tasks** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. It’s experimental. **Tasks can change files and use agent credits while you’re away.**
 
-1. Choose **Scheduled tasks** in the left sidebar, then **New task** in the main area. Name the task and choose a folder in a [named project](/guides/projects). Check the agent and **Model**. Keep **Agent default** or pick a model the agent has reported. If only the default appears, start a session with that agent to check its models.
+## Create a task
+
+1. Choose **Scheduled tasks → New task**. Name it, then pick a [project](/guides/projects), an agent and a model.
 2. Write a prompt that works on its own, such as “Review yesterday’s commits for missing tests. Don’t change any files.”
-3. Under **Repeat**, choose **Once**, **On selected days** or **At an interval**. For weekly tasks, pick the days and check the time zone. An interval can be 1 to 525,600 minutes, which is one year.
-4. Select **Create task** and check **Next**.
+3. Under **Repeat**, choose **Once**, **On selected days** or **At an interval**. Check the time zone.
+4. Choose **Create task** and check **Next**.
 
 <GuideShot src="/images/schedule.png" width={1382} height={1278} alt="On selected days is active for a code review at 9 AM every Monday through Friday." />
 
-For several steps, parallel agents or a human checkpoint, [create a workflow](/guides/workflows).
+Keep [Tuki running](/desktop-and-web). If it was closed, each task’s missed runs become one when you reopen it.
+
+For several steps or a checkpoint you approve, use a [workflow](/guides/workflows).
 
 ## Check a run
 
-Expand the task in the project sidebar to see runs by start time, newest first. A collapsed group still flags requests for attention. If the agent cannot confirm a selected model, that run fails without sending the prompt. Edit the task before the next run.
+Expand the task in the sidebar to see its runs. **Needs approval** opens the one waiting for you, and can hold up the next run. **Run now** adds an extra run.
 
-Select **Last run** or **Needs approval** to open the thread. **Earlier runs** shows past results. **Run now** adds an extra run.
+Four tasks can work at once, counting the [agents of workflows](/guides/workflows#wait-for-a-free-place). Others show **Waiting to start**. A task that waits for your approval doesn’t count.
 
-Up to four tasks work at once. The [agents of workflows](/guides/workflows#wait-for-a-free-place) share these places. Other tasks show **Waiting to start** and begin in the order they were due. **Run now** starts right away and still uses a place. A task that waits for your approval doesn’t count toward the four, and neither does a message you send after a run. If a task hangs, [stop it](#change-or-stop-a-task) to free its place.
+**Waiting for** and an agent’s name means that agent is off or missing. [Set it up](/agents/setup) and the task starts by itself.
 
-If a task shows **Waiting for** and an agent’s name, that agent is turned off or missing. [Set it up again](/agents/setup) and the task starts on its own.
-
-Keep [Tuki running](/desktop-and-web). When Tuki restarts, it combines each task’s missed runs into one. A pending approval can hold up the next run.
+If a run fails because its model isn’t available, the prompt was never sent. Edit the task and pick another model.
 
 ## Change or stop a task
 
-Return to **Scheduled tasks** in the same window to resume an unfinished form. A run can finish while you edit. Saving keeps its history. If someone changed the task, choose **Review current version**. Compare their settings with yours. **Use my edits for the next save** keeps your form and lets **Save changes** replace their version.
-
-- **Edit** changes the prompt, agent, model or timing. A different project needs a new task.
-- **Pause** suspends future runs until you choose **Resume**.
+- **Edit** changes the prompt, agent, model or timing. For a different project, create a new task.
+- **Pause** holds future runs until you choose **Resume**. If a one-time task’s date has passed, choose **Edit** and set a new time first.
 - **Delete** removes the schedule and keeps the conversations.
-- To stop a running task, open its thread and select **Stop**.
+- To stop a run, open its thread and choose **Stop**.
 
-Turning off **Scheduled tasks** in **Lab** pauses all tasks and keeps their history. Current runs continue. After turning the feature back on, choose **Resume** for each task you want to restart. If a one-time task’s date has passed, choose **Edit** and set a future time first.
+If someone else changed the task while you were editing, choose **Review current version** and compare. **Use my edits for the next save** replaces theirs.
 
-An agent with [workspace access](/agents/tools) can manage schedules only while **Scheduled tasks** is on. Revoking access leaves saved tasks in place.
+Turning off **Scheduled tasks** in **Lab** pauses every task. Runs in progress continue. After you turn it back on, choose **Resume** for each one.
+
+Agents with [workspace access](/agents/tools) can create and change tasks. **Turning off an agent’s access leaves its tasks running**, so pause those yourself.

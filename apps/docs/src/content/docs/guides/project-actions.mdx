@@ -1,128 +1,86 @@
 ---
-title: "Project actions"
-description: "Save a command as a button, review shared scripts or work with several Git repositories in one thread."
+title: "Builds and tests"
+description: "Save commands as buttons and hold heavy jobs until there’s room."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Use the desktop app or a local browser on the host. **Project actions** is unavailable in a [paired workspace](/guides/headless#pair-a-device), even with terminal access.
+Four agents building at once can use up your whole CPU. Run builds through Tuki and new ones wait while the computer is busy, across all your projects.
 
-In a [named project](/guides/projects), open **Project actions** (the play icon) above a main conversation. In a narrow pane, choose **Tools → Project actions**. You can also find it with **Ctrl+K**.
+## Save a command as a button
 
-If you press **Escape** or click outside while editing a command, choose **Keep editing** to return to the form.
+You need a [project](/guides/projects), and the desktop app or a browser on the host.
 
-1. Choose **Add local action**. Try `check` for **Action ID**, `Check` for **Button label** and `echo trail-ready` for **Command**. Select **Save action**.
-2. Check the folder, command and any scripts it calls. **Trust command** allows Tuki to run the command with your host account’s permissions. Keep secrets out of commands.
-3. Choose **Run Check**. Look for `trail-ready` and exit code `0` in the **Check** [terminal](/guides/terminal).
+1. Open **Project actions** (the play icon) above the conversation and choose **Add local action**.
+2. Enter `check` as the **Action ID**, `Check` as the **Button label** and your **Command**. Keep secrets out of it. Choose **Save action**.
+3. Read the command and any scripts it calls, then choose **Trust command**. It runs with your own account’s permissions.
+4. Choose **Run Check** and watch the output in the [terminal](/guides/terminal).
 
 <GuideShot src="/images/project-actions.png" width={1312} height={1136} alt="Review the folder and command before enabling Run Check. The tuki.json label marks a shared action." />
 
-**Revoke trust** blocks future runs. Open **Terminal** in the right panel and choose **Kill terminal** to stop a running command. Hiding the panel keeps the command running. Refresh and review again after editing actions, switching branches, making a commit or restarting the server. Check for edits to scripts and dependencies yourself.
-
-You can also [run a trusted action from a workflow](/guides/workflows#run-a-project-action). A workflow uses the action ID in its own project and records the exit code. Check which automatic triggers could run the command before trusting it.
-
-If Tuki can’t use `tuki.json`, it shows why. The message points to the line and column or to the action’s position in the list when it can. Fix the file and choose **Refresh project actions**. Your local actions still work.
+Trust ends when you restart, commit, switch branches or edit the action. Tuki doesn’t check whether the scripts it calls have changed.
 
 <details>
 <summary>Share buttons with your team</summary>
 
-Delete the local `check` action first. Add this `tuki.json` at the project root, then choose **Refresh project actions**.
+Add `tuki.json` at the project root, commit it and choose **Refresh project actions**. Everyone reviews the commands for themselves.
 
 ```json
 {
   "actions": [
-    { "id": "check", "label": "Check", "command": "echo trail-ready" }
+    { "id": "check", "label": "Check", "command": "npm test", "resource": "heavy" }
   ]
 }
 ```
 
-Commit the file to share it. Each server needs its own review. [Backups](/guides/backups) leave out local actions, trust and tracked repository groups.
-
-If a shared ID matches a local one, choose **Delete** beside the **Local** action or change the shared ID in `tuki.json` and refresh. Review the remaining commands before trusting them again.
-
-Use a regular file up to 64 KiB and up to 32 actions across both sources. Each ID must be unique and can use up to 64 ASCII letters, digits, underscores or dashes. Keep labels and commands to one line each, up to 80 and 4,096 UTF-8 bytes respectively.
+Optional fields are `resource` (`light`, `heavy` or `performance`), `hook` (`setup` or `cleanup`) and `preview` (a local address such as `http://localhost:3000`). You can have 32 actions across this file and your local ones. Each ID must be unique.
 
 </details>
 
 <details>
-<summary>Open a development server preview</summary>
+<summary>Open a development server when it’s ready</summary>
 
-Enter your server command in **Command**. Set **Optional preview** to its address, for example `http://localhost:3000`. In a shared action, add `"preview": "http://localhost:3000"`.
+Set **Optional preview** to the server’s address, such as `http://localhost:3000`. Tuki waits up to a minute for it, then opens a [browser tab](/guides/browser). The address has to be on this computer.
 
-Check that the port is free. Tuki waits up to a minute for a connection before opening a [browser tab](/guides/browser). If your app uses another port, open the address in the terminal output. Use a loopback HTTP or HTTPS address with an explicit non-default port and no credentials, query or fragment.
+</details>
+
+## Manage builds and tests
+
+**Jobs on this host** in **Project actions** shows what’s running and what’s waiting.
+
+<GuideShot src="/images/managed-jobs.png" width={1312} height={1504} alt="A build is running while a rendering benchmark waits in Jobs on this host." />
+
+Tuki recognizes common commands such as `cargo build` and `npm test`. For anything else, set **Resource use** on the action.
+
+| Resource use | What happens |
+| --- | --- |
+| **Light** | Starts right away |
+| **Heavy** | Waits while the CPU is at 85% or memory is low |
+| **Performance** | Waits for earlier jobs, then holds back other heavy work until it’s done |
+
+This also covers workflow actions, worktree hooks and commands an agent asks Tuki to run. Tuki can’t hold back commands you type in a shell or ones an agent starts by itself.
+
+To cancel a job, choose **Kill terminal**, stop the agent’s turn or cancel the workflow. Restarting Tuki clears the queue and repeats nothing.
+
+<details>
+<summary>What if the computer stays busy?</summary>
+
+Tuki checks again every second. After ten seconds, the oldest job can start alone if no other job is running. Low memory means less than 10% of your RAM or 1 GiB.
 
 </details>
 
 ## Allow unattended runs
 
-Trust normally ends when the server restarts or you make a commit. Allow unattended runs to let [workflows](/guides/workflows#start-automatically) keep using an action after either one.
-
-1. Review the command and choose **Trust command**.
-2. Choose **Allow unattended runs** and read the warning.
-3. Choose **Trust future code and allow**. The action shows **unattended runs allowed**.
+A [workflow](/guides/workflows#start-automatically) can’t run an action once its trust ends. To let it continue after restarts and commits, choose **Allow unattended runs**, read the warning and choose **Trust future code and allow**.
 
 <GuideShot src="/images/unattended-runs.png" width={1120} height={1576} alt="A warning below the Check action says that you also trust future code it runs, with Cancel and Trust future code and allow." />
 
-**You also trust future code this command runs.** If an agent or a teammate changes a script it calls, the next workflow runs the new version without asking.
+**You also trust future code this command runs.** If an agent or a teammate changes a script it calls, the next run uses the new version without asking.
 
-If the command, branch or checkout folder changes, workflows stop using the action and it shows **unattended runs need review**. Review it and allow unattended runs again, or change it back.
-
-If the action is missing from this checkout or Tuki can’t read `tuki.json`, only the action’s ID appears. The permission applies again if the action returns unchanged. Choose **Stop unattended runs** to end it now.
-
-Running the action yourself still needs **Trust command** after a restart. Choose **Stop unattended runs** or **Revoke trust** to end the permission. [Backups](/guides/backups) leave it out.
+If the command, branch or folder changes, workflows stop using the action until you review it again. **Stop unattended runs** ends the permission.
 
 ## Record a local check
 
-1. In **GitHub**, open a pull request for the main project folder and choose **Link to thread** or **Watch checks**.
-2. Open **Project actions** in the same thread. Under **Record local result**, select the repository and pull request. Leave it **Off** for an ordinary run.
-3. Choose **Focused check** for a subset or **Full suite** for the entire suite. This label describes your choice. It doesn't change the command. Review and trust the command, then run it.
+Link a [pull request](/guides/github#follow-checks-from-a-thread) to the thread. In **Project actions**, select it under **Record local result**, choose **Focused check** or **Full suite** and run the command. The result appears with the pull request’s checks in Tuki. It stays on this computer.
 
 <GuideShot src="/images/record-action.png" width={1312} height={1408} alt="Project actions with a linked pull request and check scope selected above the trusted command" />
-
-Open the [linked pull request](/guides/github#follow-checks-from-a-thread) and choose **Refresh**. Recording starts when a job leaves the queue. A cancelled waiting job has no result. Tuki saves the action ID and result locally without the command, output or folder path. Keep sensitive information out of action IDs.
-
-## Manage builds and tests
-
-Open **Project actions** to see **Jobs on this host** while work is active. The same list appears in project activity. **Running** means the process started. **Waiting** means Tuki will start it automatically when it can. Each Tuki server shares one queue across its projects and local windows.
-
-<GuideShot src="/images/managed-jobs.png" width={1312} height={1504} alt="A build is running while a rendering benchmark waits in Jobs on this host." />
-
-When you add or edit a local action, choose **Resource use**. For a shared action, add the corresponding `resource` field in `tuki.json`.
-
-- **Automatic** (omit the field) recognizes common commands such as `cargo build`, `npm test`, `node --test`, `moon run root:verify` and `cargo bench`. Unknown commands start immediately. For Vitest, use `vitest run` or `vitest bench --run`. A plain `vitest` can keep watching for changes, so it bypasses the queue.
-- **Light** (`"light"`) starts immediately. Use it for quick checks and long-lived development servers.
-- **Heavy** (`"heavy"`) shares capacity with other builds and tests. Choose it for a custom script that runs a full build.
-- **Performance** (`"performance"`) waits for earlier jobs to finish and holds back later heavy jobs and benchmarks until it exits. Light work can continue.
-
-The same rules apply to trusted workflow actions and worktree hooks. Tuki also checks direct commands an agent asks it to launch through ACP after you choose **Allow once**. It does not inspect scripts, commands typed into a shell or processes launched by an agent itself. Other programs can still affect measurements.
-
-Use **Kill terminal** to cancel your action, **Stop** for an agent turn or cancel the workflow. You can switch conversations while an action waits. Closing its window cancels the terminal. Tuki checks the checkout and trust again before starting queued actions. A server restart clears the queue and never repeats a command.
-
-<details>
-<summary>When does Tuki slow down?</summary>
-
-With capacity available, Tuki can start as many heavy jobs as there are logical processors available to the server. Each command can use multiple processors. At 85% CPU use or above, or when available memory falls below 10% of total RAM or 1 GiB, Tuki holds new heavy jobs and checks again every second. Running jobs continue. After ten seconds of waiting, the oldest job can start alone if no managed process is running. If sampling fails, jobs run one at a time.
-
-</details>
-
-## Set up or clean up a worktree
-
-Choose **Setup** or **Cleanup** under **Worktree hook**. For a shared action, add `"hook": "setup"` or `"hook": "cleanup"`.
-
-- When you create a [worktree](/guides/worktrees), Tuki offers setup commands from the new checkout and copies local hook definitions from the source. Review and run a command or choose **Skip setup**.
-- Before removal, choose **Review cleanup hooks**. Check the folder and command. Tuki blocks removal while an action runs in the checkout. After cleanup finishes, return to **Git worktrees** to confirm removal.
-
-If another thread uses the folder or a project inside it in [Session setup](/agents/sessions), remove that reference and save before running cleanup. Tuki checks the folder even when you opened it under a different path. You can still revoke trust in **Project actions**.
-
-Creating or removing a checkout never runs a hook automatically.
-
-## Track another repository
-
-Open each Git root with **Ctrl+O**. Back in your main conversation, choose **Project actions → Tracked repositories**, select the folder and choose **Track**.
-
-- In **Changes**, select the folder before reviewing a [diff or commit](/guides/files-and-git), [pushing](/guides/remotes) or opening [GitHub](/guides/github).
-- In **Git worktrees**, select the source folder before choosing a branch. Give agents access separately in [Session setup](/agents/sessions).
-
-Tracking keeps each repository’s project context separate. To share project instructions with a folder you haven’t opened yet, [link the folder](/guides/projects#work-in-another-folder) instead.
-
-Track up to 32 open repositories. **Untrack** removes the link for all viewers and keeps the files and threads.
