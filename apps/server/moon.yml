@@ -166,6 +166,21 @@ tasks:
     toolchains: *build-tools
     inputs: *checks
 
+  format-fix:
+    extends: format
+    command: "cargo fmt -p tuki-server"
+    deps: ["~:format-ts-fix"]
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
+  format-ts-fix:
+    extends: format-ts
+    command: pnpm --workspace-root exec prettier --write --print-width 100 apps/server/tests/integration/*/*.ts
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: "cargo fmt -p tuki-server --check"
     inputs: *checks

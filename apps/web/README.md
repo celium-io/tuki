@@ -23,6 +23,7 @@ Run these from the repository root.
 | `moon run web:test-startup` | Checks [standalone startup](tests/launcher.test.ts), profile reuse and shutdown with the Rust server and a temporary profile |
 | `moon run web:lint` | Runs oxlint with warnings denied |
 | `moon run web:format` | Checks Prettier formatting |
+| `moon run web:format-fix` | Apply the formatting checked above |
 
 ## Layout
 

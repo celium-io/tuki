@@ -36,6 +36,13 @@ tasks:
     inputs:
       - "@group(sources)"
 
+  format-fix:
+    extends: format
+    command: "cargo fmt -p tuki-protocol"
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: "cargo fmt -p tuki-protocol --check"
     inputs:
