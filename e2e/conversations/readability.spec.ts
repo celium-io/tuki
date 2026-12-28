@@ -278,9 +278,12 @@ test("Find reaches prose after a callout and distinguishes image labels from pat
   await expect.poll(highlight).toEqual(["map.ts", "DIV", text.indexOf("map.ts")]);
 });
 
-test("Find visits a formatted name and both hidden link destinations", async ({ workspace }) => {
+test("Find visits formatted text before link destinations and fence languages", async ({
+  workspace,
+}) => {
   const page = await workspace.open(peer);
-  const text = "**map**.ts [reference](map.ts) [source](lib/map.ts)";
+  const text =
+    "**map**.ts [reference](map.ts) [source](lib/map.ts)\n\n~~~bash\nbash\n~~~\n\n> ~~~bash\n> bash\n> echo hello\n> ~~~";
   await seed(page, workspace.dir, [{ type: "agent", text }]);
   await page.keyboard.press("Control+f");
   const find = page.getByRole("searchbox");
@@ -299,6 +302,27 @@ test("Find visits a formatted name and both hidden link destinations", async ({ 
   await find.press("Enter");
   await expect(page.locator(".prose strong")).toHaveText("map");
   await expect.poll(highlight).toEqual(["map.ts", 0]);
+  await find.fill("bash");
+  for (const block of [0, 1]) {
+    await expect(page.locator(".thread-find output")).toHaveText(`${block + 1} of 4`);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const range = [...(CSS.highlights.get("thread-match") ?? [])][0];
+          const code = range?.startContainer.parentElement?.closest("pre");
+          return [
+            range?.toString(),
+            code && [...document.querySelectorAll(".prose pre")].indexOf(code),
+          ];
+        }),
+      )
+      .toEqual(["bash", block]);
+    await find.press("Enter");
+  }
+  for (const fence of [text.indexOf("~~~bash"), text.lastIndexOf("~~~bash")]) {
+    await expect.poll(highlight).toEqual(["bash", fence + 3]);
+    await find.press("Enter");
+  }
 });
 
 test("Unicode headings and footnotes keep focus inside each reply", async ({ workspace }) => {

@@ -50,6 +50,23 @@ export function indexReply(source: string) {
         // of that text can belong to the destination or reference instead.
         const close = raw.indexOf(node.type === "image" ? "](" : "][");
         spans.push(start + 2, close < 0 ? end - 1 : start + close);
+      } else if (node.type === "code" && /^(?:~~~|```)/.test(raw)) {
+        // The language can repeat the entire code sample. Skip the opener
+        // and keep a single span for an ordinary, unindented block.
+        const lines = raw.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g);
+        const body = lines.next().value![0].length;
+        const after = raw[body + text.length];
+        if (raw.startsWith(text, body) && (!after || after === "\r" || after === "\n"))
+          spans.push(start + body, start + body + text.length);
+        else {
+          // In a quote or list the parser strips a prefix from each line.
+          for (const line of text.split(/\r\n?|\n/)) {
+            const row = lines.next().value;
+            if (!row || !line) continue;
+            const right = start + row.index + row[1]!.length;
+            spans.push(Math.max(start + row.index, right - line.length), right);
+          }
+        }
       } else {
         const at = raw.indexOf(text);
         if (at < 0) spans.push(start, end);

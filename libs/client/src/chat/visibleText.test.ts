@@ -37,6 +37,23 @@ test("formatted image labels and their destinations are separate matches", () =>
   }
 });
 
+test("a fence language stays a separate source match when the code repeats it", () => {
+  for (const text of [
+    "~~~bash\nbash\n~~~",
+    "```bash\r\nbash\r\n```",
+    "> ~~~bash\n> bash\n> echo hello\n> ~~~",
+    "- ~~~bash\n  echo hello\n  bash",
+  ]) {
+    assert.deepEqual(
+      threadMatches(text, "bash", indexReply(text)),
+      { total: 2, hidden: [0] },
+      text,
+    );
+  }
+  const indented = "    ~~~bash\n    bash";
+  assert.deepEqual(threadMatches(indented, "bash", indexReply(indented)), { total: 2 });
+});
+
 test("count each rendered phrase and only the additional source occurrences", () => {
   for (const prefix of ["", "İ "]) {
     const text = prefix + "**map**.ts [reference](map.ts) [map.ts](lib/map.ts)";
