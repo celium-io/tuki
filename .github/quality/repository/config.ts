@@ -72,7 +72,11 @@ export interface Workflow {
     Job
   >;
   permissions: Record<string, string>;
-  concurrency: { "cancel-in-progress": boolean };
+  concurrency: {
+    group: string;
+    "cancel-in-progress": string | boolean;
+    queue?: string;
+  };
 }
 interface MoonTask {
   env?: Record<string, string>;

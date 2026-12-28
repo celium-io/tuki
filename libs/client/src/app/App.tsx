@@ -50,13 +50,7 @@ import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
 import { busy, useChats, useChatActions } from "../chat/store";
-import {
-  Sidebar,
-  ThreadStarts,
-  OrganizationItems,
-  preserveNewFocus,
-  type ThreadStart,
-} from "./Sidebar";
+import { Sidebar, ThreadStarts, OrganizationItems, type ThreadStart } from "./Sidebar";
 import { workspaceCommands } from "./commands";
 import { Palette } from "./Palette";
 import { SessionDialogs } from "./SessionDialogs";
@@ -73,7 +67,7 @@ import {
 } from "./SidePanel";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
 import { Chat, Terminals } from "./WorkArea";
-import { focusPrompt } from "./focusPrompt";
+import { focusPrompt, preserveNewFocus } from "./focusPrompt";
 import { pressDictation } from "../chat/dictationKey";
 import { Worktrees } from "../projects/Worktrees";
 import { ProjectActions, type ActionTab } from "../projects/ProjectActions";

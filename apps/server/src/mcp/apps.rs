@@ -1,0 +1,194 @@
+//! A server-owned app request. No viewer command or ordinary chat issues these grants.
+use super::{Scope, Tools, json_block};
+use crate::{
+    AppState, agent,
+    storage::{Operation, Store},
+};
+use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::Duration;
+
+#[cfg(test)]
+mod tests;
+
+const DENIED: &str = "App access unavailable.";
+
+/// An assistant follows the whole published app. A builder must be explicitly
+/// started against the current editor revision, including any unpublished draft.
+#[derive(Clone, Copy)]
+pub enum Role {
+    Assistant { published: i64 },
+    Builder { revision: i64 },
+}
+
+impl Role {
+    fn tool(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Assistant { .. } => ("app_describe", "Describe all views in the published app."),
+            Self::Builder { .. } => (
+                "app_read_draft",
+                "Read the editable definition without records.",
+            ),
+        }
+    }
+}
+
+pub(super) struct Grant {
+    store: Store,
+    id: String,
+    role: Role,
+    active: AtomicBool,
+    refused: Arc<AtomicBool>,
+}
+
+impl Grant {
+    fn allowed(&self) -> bool {
+        self.active.load(Ordering::Acquire) && !self.refused.load(Ordering::Acquire)
+    }
+
+    pub(super) fn definitions(&self) -> Value {
+        let (name, description) = self.role.tool();
+        json!([{"name":name,"description":description,"inputSchema":{
+            "type":"object","properties":{},"additionalProperties":false
+        }}])
+    }
+
+    async fn read(&self) -> Result<Value, &'static str> {
+        let mut app = self
+            .store
+            .run(Operation::ReadApp {
+                id: self.id.clone(),
+            })
+            .await
+            .map_err(|_| DENIED)?;
+        match self.role {
+            Role::Assistant { published } if app["published"] == published => {
+                let current = &app["current"];
+                Ok(json!({"name":current["name"],"version":published,"views":current["views"]}))
+            }
+            Role::Builder { revision } if app["revision"] == revision => {
+                let key = if app["draft"].is_null() {
+                    "current"
+                } else {
+                    "draft"
+                };
+                Ok(json!({"revision":revision,"definition":app[key].take()}))
+            }
+            _ => Err(DENIED),
+        }
+    }
+
+    pub(super) async fn call(&self, name: &str, args: Value) -> Result<Vec<Value>, String> {
+        if !self.allowed()
+            || self.role.tool().0 != name
+            || !args.as_object().is_some_and(|a| a.is_empty())
+        {
+            return Err(DENIED.into());
+        }
+        let result = json_block(&self.read().await?);
+        // A caller can already hold the grant while the database is busy.
+        if !self.allowed() {
+            return Err(DENIED.into());
+        }
+        Ok(vec![result])
+    }
+}
+
+struct Access<'a> {
+    tools: &'a Tools,
+    token: String,
+    grant: Arc<Grant>,
+}
+
+impl Drop for Access<'_> {
+    fn drop(&mut self) {
+        self.grant.active.store(false, Ordering::Release);
+        self.tools
+            .grants
+            .lock()
+            .expect("lock poisoned")
+            .remove(&self.token);
+    }
+}
+
+impl Tools {
+    fn app(&self, store: Store, id: String, role: Role) -> Access<'_> {
+        let grant = Arc::new(Grant {
+            store,
+            id,
+            role,
+            active: AtomicBool::new(false),
+            refused: Default::default(),
+        });
+        Access {
+            tools: self,
+            token: self.register(Scope::App(grant.clone())),
+            grant,
+        }
+    }
+}
+
+/// Run one fresh provider session. The trusted caller chooses the app and role.
+/// Dropping this future cancels the request. No provider session ID is returned.
+pub async fn ask(
+    state: &AppState,
+    provider: &str,
+    id: String,
+    role: Role,
+    prompt: String,
+) -> Result<String, &'static str> {
+    if prompt.trim().is_empty()
+        || prompt.len() > 32_000
+        || !matches!(tuki_protocol::agent_of(provider), "claude" | "codex")
+    {
+        return Err(DENIED);
+    }
+    let url = state.mcp_url.clone().ok_or(DENIED)?;
+    let access = state
+        .tools
+        .app(state.storage.clone().ok_or(DENIED)?, id, role);
+    let mut shutdown = state.shutdown.clone();
+    let request = async {
+        let grant = access.grant.clone();
+        grant.read().await?;
+        let folder = Folder::new()?;
+        let mut launch = crate::adapter_launch(state, provider, folder.0.clone())
+            .await
+            .map_err(|_| DENIED)?
+            .ok_or(DENIED)?;
+        launch.mcp = Some((url, access.token.clone()));
+        let ready = async move {
+            access.grant.read().await?;
+            access.grant.active.store(true, Ordering::Release);
+            Ok(access)
+        };
+        let answer = agent::apps::ask(launch, prompt, ready, grant.refused.clone())
+            .await
+            .map_err(|_| DENIED)?;
+        grant.read().await?;
+        Ok(answer)
+    };
+    tokio::select! {
+        biased;
+        _ = shutdown.wait_for(|stop| *stop) => Err(DENIED),
+        result = tokio::time::timeout(Duration::from_secs(120), request) => result.unwrap_or(Err(DENIED)),
+    }
+}
+
+// Never point a provider at a project or at a preceding request's directory.
+struct Folder(std::path::PathBuf);
+impl Folder {
+    fn new() -> Result<Self, &'static str> {
+        let path = std::env::temp_dir().join(format!("tuki-turn-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path).map_err(|_| DENIED)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
