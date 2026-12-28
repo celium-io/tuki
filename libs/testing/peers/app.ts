@@ -1,9 +1,11 @@
 // Scripted ACP peer for isolated app turns. Never imports a provider.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import type { AppRow, AppRowKey } from "@tuki/protocol";
 
-const [agent, model] = process.argv.slice(2);
+const [agent, model] = process.argv.slice(-2);
 let server!: { name: string; url: string; headers: { value: string }[] };
 const send = (value: unknown) =>
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...(value as object) }) + "\n");
@@ -89,6 +91,9 @@ for await (const line of createInterface({ input: process.stdin })) {
               }));
         const proposal = await call("app_propose_changes", { changes });
         assert(!proposal.isError);
+        if (message === "Both" && process.argv.length === 5) {
+          while (existsSync(process.argv[2]!)) await delay(20);
+        }
       }
       say(
         message === "Mark this as a favorite"

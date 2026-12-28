@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { join } from "node:path";
+import { writeFileSync, unlinkSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import type { AppChat, AppChatAction, AppCommand, AppRows, AppReceipt } from "@tuki/protocol";
 import { appPeer } from "@tuki/testing/paths";
 import {
   useServer,
   connect,
   primary,
+  profileDir,
   restartAfter,
   request,
   requestRaw,
@@ -67,7 +71,8 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
     }),
     /Invalid/,
   );
-  process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([process.execPath, appPeer]);
+  const hold = join(profileDir(), ".hold-app-reply");
+  process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([process.execPath, appPeer, hold]);
   t.after(() => {
     delete process.env.TUKI_TEST_APP_COMMAND;
   });
@@ -127,13 +132,46 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
   await assert.rejects(send("Count", 2), /Selection changed/);
   choice.revision = 2;
   await chat({ type: "configure", revision: 2, policy: { mode: "fullAuto" } });
+  // Stop must observe Saving even while the writer is blocked on SQLite.
+  writeFileSync(hold, "");
   await send("Both", 3, "wholeApp");
-  assert.deepEqual((await done()).history.at(-1)?.result, { type: "saved", count: 2 });
+  const active = (await read()).pending;
+  assert.ok(active?.type === "working");
+  const observer = await connect(undefined, true);
+  t.after(() => observer.close());
+  {
+    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
+    db.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE");
+    try {
+      unlinkSync(hold);
+      await t.waitFor(() => assert.ok(observer.views.slice(1).some((v) => v.appsRevision)), {
+        timeout: 15000,
+      });
+      await assert.rejects(chat({ type: "stop", id: active.id }, observer), /already ended/);
+      assert.equal(
+        db.prepare("SELECT count(*) AS n FROM app_exchanges WHERE id=?").get(active.id)?.n,
+        0,
+      );
+    } finally {
+      db.exec("ROLLBACK");
+    }
+  }
+  const saved = await done();
+  assert.equal(saved.history.filter((turn) => turn.id === active.id).length, 1);
+  assert.deepEqual(saved.history.at(-1)?.result, { type: "saved", count: 2 });
   assert.ok((await rows()).every((r) => r.fields.star));
   choice.revision = (await rows())[0]!.revision;
   await send("Wait", 3);
   const working = (await read()).pending;
   assert.ok(working?.type === "working");
+  await assert.rejects(
+    app({
+      type: "chat",
+      target: { ...target, published: 2 },
+      action: { type: "stop", id: working.id },
+    }),
+    /already ended/,
+  );
   await chat({ type: "stop", id: working.id });
   assert.equal((await read()).pending, null);
   assert.equal((await read()).failedQuestion, "Wait");

@@ -104,18 +104,22 @@ impl Hub {
     ) -> Result<Value> {
         let app = target.app.clone();
         let published = target.published;
-        let descriptor = self
-            .store
-            .run(Operation::DescribeApp {
-                id: app.clone(),
-                published,
-            })
-            .await?;
-        if !descriptor["views"]
-            .as_array()
-            .is_some_and(|views| views.iter().any(|view| view["id"] == target.view))
-        {
-            return Err("Reopen the current app view.".into());
+        // Stop targets the live turn, not a record view. Reading the definition
+        // here would queue Stop behind the very transaction it cannot cancel.
+        if !matches!(action, AppChatAction::Stop { .. }) {
+            let descriptor = self
+                .store
+                .run(Operation::DescribeApp {
+                    id: app.clone(),
+                    published,
+                })
+                .await?;
+            if !descriptor["views"]
+                .as_array()
+                .is_some_and(|views| views.iter().any(|view| view["id"] == target.view))
+            {
+                return Err("Reopen the current app view.".into());
+            }
         }
         match action {
             AppChatAction::Read { before } => {
@@ -340,11 +344,9 @@ impl Hub {
             }
             AppChatAction::Stop { id } => {
                 let mut data = self.data.lock().await;
-                if !data
-                    .app_chats
-                    .get(&app)
-                    .is_some_and(|t| t.id == id && matches!(t.state, State::Working(..)))
-                {
+                if !data.app_chats.get(&app).is_some_and(|t| {
+                    t.id == id && t.published == published && matches!(t.state, State::Working(..))
+                }) {
                     return Err("Request already ended.".into());
                 }
                 if let Some(Turn {
