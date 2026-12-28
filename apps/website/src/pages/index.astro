@@ -1,307 +1,363 @@
 ---
-import Base from "../layouts/Base.astro";
-import logo from "../assets/tuki-dark.svg?raw";
 import { getImage, Image } from "astro:assets";
-import wide from "../assets/workspace-review.png";
-import narrow from "../assets/workspace-chat.png";
+import Base from "../layouts/Base.astro";
+import Parrot from "../components/Parrot.astro";
+import Shot from "../components/Shot.astro";
+import { losslessQuality } from "../quality.ts";
+import wordmark from "../assets/wordmark.svg?raw";
+import board from "../assets/board.png";
+import boardPhone from "../assets/board-phone.png";
+import jobs from "../assets/jobs.png";
+import planComments from "../assets/plan-comments.png";
+import computers from "../assets/computers.png";
+import turn from "../assets/turn-timeline.png";
 
-const losslessQuality = 90;
-const mobile = await getImage({ src: narrow, format: "webp", quality: losslessQuality });
+const mobile = await getImage({ src: boardPhone, format: "webp", quality: losslessQuality });
 const docs = "https://docs.tuki.run";
+const source = "https://github.com/yuvalb/tuki";
 ---
 
 <Base
-  title="Tuki · Run coding agents on your computer"
-  description="Review code beside the chat, work with multiple agents and pick up the same thread on your phone. Available in preview on Windows, macOS and Linux."
+  title="Tuki · Go ahead, overcommit"
+  description="An open-source home for all your coding agents, so you can say yes to more work and still know what’s going on. In preview on Windows, macOS and Linux."
+  theme="#a4f542"
 >
-  <header class="top">
-    <a href="/" class="logo" aria-label="Tuki home" set:html={logo} />
-    <a href={docs}>Docs</a>
-    <a class="start" href={docs + "/quickstart"}>Run from source <span aria-hidden="true">↗</span></a>
+  <header class="lime">
+    <div class="top">
+      <a href="/" class="logo" aria-label="Tuki home" set:html={wordmark} />
+      <a href={docs}>Docs</a>
+      <a href={source}>GitHub</a>
+    </div>
   </header>
 
   <main>
-    <section class="hero" aria-labelledby="headline">
-      <h1 id="headline">Your agents run here.<br />You can <em>step away</em></h1>
-      <p>
-        Tuki runs coding agents on your computer. Review edits beside the chat or pick up the same
-        thread on your phone to approve a command.
-      </p>
-    </section>
-
-    <figure>
+    <section class="lime hero" aria-labelledby="headline">
+      <div class="pitch">
+        <h1 id="headline">Go&nbsp;ahead, overcommit.</h1>
+        <div>
+          <p class="sub">
+            Tuki is an open-source home for all your coding agents, so you can say yes to more work
+            and still know what’s going on.
+          </p>
+          <div class="actions">
+            <a class="button" href={docs + "/nightly"}>Get the preview</a>
+            <a href={docs}>Read the docs</a>
+          </div>
+          <p class="works">
+            Works with Claude Code, Codex and other ACP agents on Windows, macOS and Linux.
+          </p>
+        </div>
+      </div>
       <div class="stage">
+        <Parrot id="thread-24" every={6.5} />
         <picture>
-          <source media="(max-width: 639px)" srcset={mobile.src} width={narrow.width} height={narrow.height} />
+          <source media="(max-width: 639px)" srcset={mobile.src} width={boardPhone.width} height={boardPhone.height} />
           <Image
-            src={wide}
+            src={board}
             quality={losslessQuality}
-            alt="The phone shows an approval request to edit search.js. The watch preview shows a microphone and Reply on a finished thread."
+            alt="Tuki’s activity board. Check route permissions has been running for 30 minutes and is blocking two tasks in another thread."
             priority
           />
         </picture>
       </div>
-      <figcaption>
-        <a href={docs + "/guides/files-and-git"}>Review changes <span aria-hidden="true">→</span></a>
-        <a href={docs + "/guides/phone"}>Pair a phone <span aria-hidden="true">→</span></a>
-        <a href={docs + "/guides/phone#apple-watch-and-wear-os"}>
-          Reply and approve on Apple Watch &amp; Wear OS <small>In development</small>
-        </a>
-      </figcaption>
-    </figure>
+    </section>
 
-    <section class="features" aria-label="More ways to work in Tuki">
-      <article>
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M4 10h23m-6-6 6 6-6 6M28 22H5m6 6-6-6 6-6" />
-        </svg>
-        <h2>Switch agents mid-project</h2>
-        <p>Keep the conversation going with a different agent, or edit a handoff to choose exactly what the next agent sees.</p>
-        <a href={docs + "/guides/handoffs"}>Hand off a thread <span aria-hidden="true">→</span></a>
-      </article>
-      <article>
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <circle cx="7" cy="6" r="3" /><circle cx="7" cy="26" r="3" /><circle cx="25" cy="26" r="3" />
-          <path d="M7 9v14M7 10c0 9 18 2 18 13" />
-        </svg>
-        <h2>Run reviews in parallel</h2>
-        <p>Ask one agent to check the code and another to look for missing tests. Give each a separate Git worktree or share one folder.</p>
-        <a href={docs + "/agents/delegation"}>Delegate a task <span aria-hidden="true">→</span></a>
-      </article>
-      <article>
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <rect x="3" y="5" width="26" height="18" rx="3" /><path d="M11 28h10m-5-5v5M9 11l3 3-3 3m7 0h5" />
-        </svg>
-        <h2>Keep your workspace local</h2>
-        <p>Chats and drafts live on your computer. Sign in through each agent with your own account. Your agent sends requests to its provider.</p>
-        <a href={docs + "/agents/setup"}>Connect an agent <span aria-hidden="true">→</span></a>
-      </article>
+    <section class="row">
+      <h2>Find the task that’s blocking the others</h2>
+      <div>
+        <p>
+          Agents report their tasks to the <a href={docs + "/agents/delegation#track-task-dependencies"}>activity board</a>, and you or the agent can link a task to the one it’s waiting for. In the
+          screenshot above, two tasks are waiting for “Check route permissions”, which has been
+          running for 30 minutes.
+        </p>
+      </div>
+    </section>
+
+    <section class="row">
+      <div>
+        <h2>Builds wait when the CPU is busy</h2>
+        <p>
+          Four agents compiling at once can use up your whole CPU. Once it reaches 85%,
+          Tuki <a href={docs + "/guides/project-actions#manage-builds-and-tests"}>holds the next heavy build</a> until there’s room, and it does that across all your projects. Benchmarks wait
+          until the builds ahead of them are done.
+        </p>
+        <p>
+          It only covers builds and tests that go through Tuki. If an agent starts one in its own
+          shell, Tuki can’t hold it back. If something else keeps the CPU busy, the next build starts
+          anyway, one at a time.
+        </p>
+      </div>
+      <Shot src={jobs} alt="Jobs on this host. Build trail maps is running and Measure rendering is waiting." />
+    </section>
+
+    <section class="row">
+      <div>
+        <h2>Comment on the plan before there’s any code</h2>
+        <p>
+          <a href={docs + "/guides/messages#comment-on-plan-steps"}>Leave a note on the step</a> you
+          disagree with and send it with your next message. Diffs work the same way.
+        </p>
+        <p>
+          You can also <a href={docs + "/guides/attachments#share-a-board"}>sketch on a whiteboard</a> and choose which agents are allowed to edit it.
+        </p>
+      </div>
+      <Shot src={planComments} alt="Comments on two steps of an agent’s plan, ready to add to the message." />
+    </section>
+
+    <section class="orange">
+      <div class="row">
+        <div>
+          <h2>Run agents on your other computers</h2>
+          <p>
+            <a href={docs + "/desktop-and-web#list-projects-from-another-computer"}>Link a second computer</a> and its projects show up in the same sidebar. When you start a thread you
+            can pick the computer yourself. You can also say what the job needs, for example
+            xcodebuild and 16 GB of free memory, and Tuki will pick the least busy one that has both.
+          </p>
+          <p>This is still in development and it’s off by default.</p>
+        </div>
+        <Shot narrow src={computers} alt="Tuki’s sidebar with projects on three computers called Desk, Studio and Cabin. Cabin is offline." />
+      </div>
+    </section>
+
+    <section class="row">
+      <div>
+        <h2>See why a turn took so long</h2>
+        <p>
+          The <a href={docs + "/guides/activity"}>thread profiler</a> splits a turn into thinking,
+          tool calls and waiting. The turn in this example took 20 seconds, and the agent spent 10
+          of them waiting for somebody to approve a command.
+        </p>
+        <p>It’s an experiment, so you have to turn it on in Settings.</p>
+      </div>
+      <Shot narrow src={turn} alt="Turn timeline. Thinking took 4 seconds and waiting for approval took 10." />
+    </section>
+
+    <section class="row">
+      <h2>It does the usual things too</h2>
+      <div>
+        <p>
+          Agents can work in separate <a href={docs + "/guides/worktrees"}>Git worktrees</a>
+          and <a href={docs + "/agents/delegation"}>hand tasks to each other</a>. You get diffs, a
+          terminal, a browser and pull requests next to the chat, and you
+          can <a href={docs + "/guides/handoffs"}>switch agents</a> in the middle of a thread.
+          You can open the same threads <a href={docs + "/guides/phone"}>on your phone</a> to read
+          diffs, reply and approve commands. <a href={docs + "/guides/phone#apple-watch-and-wear-os"}>Apple Watch and Wear OS apps are in development</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="row">
+      <h2>It’s still a preview</h2>
+      <div>
+        <p>
+          Nightly builds go up on GitHub. They can break, and Tuki doesn’t have a verified publisher
+          signature yet, so Windows and macOS may warn you before opening one. If there isn’t a build for your computer, you can
+          build Tuki from source.
+        </p>
+        <p>
+          You don’t need a Tuki account. You sign in to each agent yourself, and your chats are
+          saved on your computer. The agents still send what they read to their own providers.
+        </p>
+        <div class="actions">
+          <a class="button" href={docs + "/nightly"}>Get the preview</a>
+          <a href={docs + "/quickstart#run-from-source"}>Build it from source</a>
+        </div>
+      </div>
     </section>
   </main>
 
   <footer>
-    <span>© {new Date().getFullYear()} Tuki</span>
-    <span>Source preview for Windows, macOS and Linux</span>
+    <div class="cute">
+      <p>Every thread gets a parrot. It doesn’t do anything. It’s cute though.</p>
+      <Parrot id="thread-16" every={9} />
+    </div>
+    <p>
+      <a href={source + "/blob/main/LICENSE"}>Apache-2.0</a>. Tuki isn’t affiliated with the
+      companies that make these agents.
+    </p>
   </footer>
 </Base>
 
 <style>
   .top,
-  main,
+  .hero,
+  .row,
   footer {
-    width: min(1240px, 100% - clamp(32px, 8vw, 112px));
-    margin-inline: auto;
+    padding-inline: max(var(--gutter), (100% - 1180px) / 2);
   }
-  .top,
-  footer,
-  figcaption {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 1rem clamp(1rem, 3vw, 2.5rem);
-    font-size: 0.9375rem;
+  :global(body) {
+    --gutter: clamp(20px, 5vw, 56px);
+  }
+  .lime,
+  .orange {
+    color: var(--bg);
+  }
+  .lime {
+    background: var(--lime);
+  }
+  .orange {
+    background: var(--orange);
   }
   .top {
-    flex-wrap: nowrap;
-    padding-block: clamp(16px, 2vw, 26px);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding-block: 20px;
+    font-size: 0.9375rem;
+    font-weight: 600;
     white-space: nowrap;
   }
-  a {
-    font-weight: 600;
+  .top a {
     text-decoration: none;
   }
-  a:hover {
+  .top a:hover {
     text-decoration: underline;
-    text-underline-offset: 0.25em;
-  }
-  a span {
-    margin-left: 0.2em;
   }
   .logo {
-    display: inline-flex;
-    min-width: 0;
+    display: flex;
     margin-right: auto;
   }
   .logo :global(svg) {
-    width: clamp(80px, 9vw, 112px);
-    max-width: 100%;
-    height: auto;
+    height: 27px;
+    width: auto;
   }
-  .start {
-    padding: 0.68rem 1rem;
-    border-radius: 0.7rem;
+  .pitch {
+    padding-top: clamp(28px, 5vw, 56px);
+  }
+  h1 {
+    /* One line for each half. */
+    width: min-content;
+    margin-bottom: 22px;
+    font-size: clamp(2.125rem, 11.2vw, 8.5rem);
+    line-height: 0.96;
+    letter-spacing: -0.045em;
+  }
+  .sub {
+    max-width: 46ch;
+    font-size: 1.25rem;
+    line-height: 1.45;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-top: 24px;
+    font-weight: 600;
+  }
+  .button {
+    padding: 12px 18px;
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .button:hover {
+    text-decoration: underline;
+  }
+  .row .button {
     background: var(--lime);
     color: var(--bg);
   }
-  .start:hover {
-    background: #baff75;
-    text-decoration: none;
-  }
-  .hero {
-    display: grid;
-    grid-template-columns: auto 32%;
-    justify-content: space-between;
-    align-items: end;
-    gap: 1.25rem;
-    padding-block: clamp(18px, 2vw, 30px) clamp(26px, 3vw, 44px);
-  }
-  h1, h2, p, figure {
-    margin: 0;
-  }
-  h1 {
-    font-size: clamp(2rem, 5.4vw, 4.55rem);
-    font-weight: 700;
-    letter-spacing: -0.045em;
-    line-height: 1.05;
-  }
-  em {
-    font-style: normal;
-    color: var(--lime);
-  }
-  h1::after {
-    content: "";
-    display: inline-block;
-    width: 0.44em;
-    height: 0.105em;
-    margin-left: 0.08em;
-    border-radius: 1em;
-    background: var(--pink);
-  }
-  p {
-    color: var(--muted);
-    text-wrap: pretty;
-  }
-  .hero p {
-    font-size: clamp(1rem, 1.45vw, 1.2rem);
-    line-height: 1.55;
-    max-width: 44ch;
-    padding-bottom: 0.12em;
-  }
-  :global(body) {
-    container-type: inline-size;
+  .works {
+    margin-top: 18px;
+    font-size: 0.9375rem;
   }
   .stage {
     position: relative;
-    isolation: isolate;
+    margin-top: 96px;
   }
-  .stage::before {
-    content: "";
+  .stage :global(.perch) {
     position: absolute;
-    z-index: -1;
-    inset: -35% calc((100% - 100cqw) / 2) -6%;
-    background:
-      repeating-radial-gradient(ellipse 73% 90% at 111% 115%, transparent 0 27px, #ffbece47 28px, transparent 29px),
-      radial-gradient(ellipse 64% 70% at 90% 79%, var(--orange) 0%, #ec235e 30%, #991342 52%, transparent 90%);
-    mask-image: radial-gradient(ellipse 74% 54% at 89% 55%, black 30%, transparent),
-      linear-gradient(transparent, black 35% 82%, transparent);
-    mask-composite: intersect;
-    pointer-events: none;
+    right: 52px;
+    /* The feet overlap the edge of the board. */
+    bottom: calc(100% - var(--parrot, 104px) * 0.265);
+    z-index: 1;
   }
   .stage img {
     display: block;
     width: 100%;
     height: auto;
-    filter: drop-shadow(0 1rem 1.5rem #080b163d);
+    border-radius: 12px 12px 0 0;
   }
-  figcaption {
-    position: relative;
-    padding-block: 1.65rem;
-  }
-  figcaption a:last-child {
-    margin-left: auto;
-  }
-  small {
-    display: inline-block;
-    font-size: 0.8rem;
-    padding-inline-start: 0.4em;
-    color: #ffad85;
-  }
-  .features {
+  .row {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: clamp(2.25rem, 5vw, 5rem);
-    margin-block: 2rem;
-    padding-block: clamp(2.5rem, 5vw, 4rem);
-    border-block: 1px solid var(--line);
+    gap: 16px 28px;
+    align-items: center;
+    padding-block: clamp(23px, 4vw, 48px);
+    color: var(--muted);
   }
-  article {
-    display: flex;
-    flex-direction: column;
-    align-items: start;
-    gap: 0.8rem;
+  .hero + .row {
+    padding-top: clamp(46px, 7vw, 96px);
   }
-  article svg {
-    width: 2rem;
-    fill: none;
-    stroke: var(--pink);
-    stroke-width: 2.3;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    margin-bottom: 0.45rem;
+  .orange {
+    margin-block: clamp(23px, 4vw, 48px);
+    padding-block: clamp(23px, 3vw, 32px);
   }
-  article:nth-child(2) svg {
-    stroke: var(--orange);
-  }
-  article:last-child svg {
-    stroke: var(--lime);
+  .orange .row {
+    color: inherit;
   }
   h2 {
-    font-size: clamp(1.35rem, 2vw, 1.625rem);
-    line-height: 1.2;
-    letter-spacing: -0.035em;
+    color: var(--ink);
+    font-size: clamp(1.8125rem, 5vw, 2.75rem);
+    line-height: 1.08;
   }
-  article a {
-    margin-top: auto;
-    padding-top: 0.45rem;
+  .orange h2 {
+    color: inherit;
+  }
+  .row p {
+    max-width: 58ch;
+  }
+  h2 + p,
+  p + p {
+    margin-top: 14px;
   }
   footer {
-    justify-content: space-between;
+    /* The parrot’s canvas is wider than the page margin on a phone. */
+    overflow-x: clip;
+    padding-block: 72px 32px;
     color: var(--muted);
-    padding-bottom: 2.5rem;
+    font-size: 0.9375rem;
   }
-  @media (max-width: 900px) {
-    .hero, .features {
-      grid-template-columns: 1fr;
+  .cute {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 56px;
+    margin-bottom: 26px;
+  }
+  .cute :global(button) {
+    left: auto;
+    right: calc(100% - 6px);
+    bottom: 16px;
+  }
+  footer > p {
+    font-size: 0.875rem;
+  }
+  @media (min-width: 760px) {
+    .row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: clamp(36px, 7vw, 96px);
     }
-    .hero p, article p {
-      max-width: 58ch;
+    .row > h2 {
+      align-self: start;
+    }
+  }
+  @media (min-width: 1000px) {
+    .pitch {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 27rem);
+      justify-content: space-between;
+      align-items: end;
+      gap: 48px;
     }
     h1 {
-      font-size: clamp(1.65rem, 8.6vw, 4.25rem);
-    }
-    figcaption a:last-child {
-      margin-left: 0;
-    }
-    .stage::before {
-      inset-block-start: -12%;
-    }
-  }
-  @media (max-width: 639px) {
-    .top, figcaption, footer {
-      font-size: 0.875rem;
-      gap: 0.75rem 1rem;
-    }
-    .top {
-      gap: 0.65rem;
-    }
-    .start {
-      padding: 0.6rem;
-    }
-    .features {
-      margin-block: 0 1.65rem;
+      margin-bottom: 0;
+      font-size: clamp(5rem, 9.4vw, 8rem);
     }
     .stage {
-      max-width: 520px;
-      margin-inline: auto;
-    }
-    .stage::before {
-      background-size: 140% 100%;
-      background-position: right;
-    }
-  }
-  @media (max-width: 359px) {
-    .start span {
-      display: none;
+      --parrot: 132px;
+      margin-top: 132px;
     }
   }
 </style>

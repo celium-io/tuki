@@ -1,13 +1,16 @@
 ---
 import icon from "../assets/icon.svg?url";
-import preview from "../assets/workspace-review.png";
+import font from "../assets/fonts/schibsted-grotesk.woff2?url";
+import preview from "../assets/social.png";
 
 interface Props {
   title: string;
   description: string;
+  /** The color browsers use around the page. Match the top of the page. */
+  theme?: string;
 }
 
-const { title, description } = Astro.props;
+const { title, description, theme = "#080b16" } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const image = new URL(preview.src, Astro.site);
 ---
@@ -18,11 +21,12 @@ const image = new URL(preview.src, Astro.site);
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#080b16" />
+    <meta name="theme-color" content={theme} />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={icon} type="image/svg+xml" />
+    <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tuki" />
     <meta property="og:title" content={title} />
@@ -31,7 +35,7 @@ const image = new URL(preview.src, Astro.site);
     <meta property="og:image" content={image} />
     <meta property="og:image:width" content={String(preview.width)} />
     <meta property="og:image:height" content={String(preview.height)} />
-    <meta property="og:image:alt" content="A search fix in Tuki, an approval request on the phone and a watch preview showing Reply. Watch support is in development." />
+    <meta property="og:image:alt" content="Go ahead, overcommit. Below it, Tuki’s activity board shows which task is blocking the others." />
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
@@ -40,12 +44,16 @@ const image = new URL(preview.src, Astro.site);
 </html>
 
 <style is:global>
+  @font-face {
+    font-family: "Schibsted Grotesk";
+    src: url("../assets/fonts/schibsted-grotesk.woff2") format("woff2");
+    font-weight: 400 800;
+    font-display: swap;
+  }
   :root {
     --bg: #080b16;
-    --ink: #f6f7fc;
-    --muted: #b7bdcb;
-    --line: #262b3d;
-    --pink: #ff4274;
+    --ink: #fff8ec;
+    --muted: #c3c8d6;
     --lime: #a4f542;
     --orange: #ff8755;
     color-scheme: dark;
@@ -61,15 +69,31 @@ const image = new URL(preview.src, Astro.site);
     min-height: 100vh;
     background: var(--bg);
     color: var(--ink);
-    font-family:
-      "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    line-height: 1.5;
+    font-family: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+  h1,
+  h2 {
+    margin: 0;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  p {
+    margin: 0;
+    text-wrap: pretty;
   }
   a {
     color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+  }
+  a:hover {
+    text-decoration-thickness: 2px;
   }
   a:focus-visible {
-    outline: 2px solid var(--pink);
+    outline: 2px solid currentColor;
     outline-offset: 3px;
     border-radius: 4px;
   }

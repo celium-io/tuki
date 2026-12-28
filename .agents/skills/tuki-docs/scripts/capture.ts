@@ -5,10 +5,13 @@ import { chromium, type Page, type Route } from "@playwright/test";
 import { taskTemp } from "../../../../.github/quality/clean.ts";
 
 type Fixture = {
-  story: string;
+  // Omit to capture the built website.
+  story?: string;
   crop: string;
   width?: number;
   height?: number;
+  // Keep the top of a long panel, in CSS pixels.
+  keep?: number;
   margin?: number;
   padding?: string;
   keepFocus?: boolean;
@@ -29,8 +32,21 @@ type StoryWindow = typeof window & {
 };
 
 const root = resolve("libs/client/storybook-static");
+const website = resolve("apps/website/dist");
 const origin = "https://storybook.invalid";
+const site = "https://tuki.invalid";
 const composer = { padding: "21px 0 0", keepFocus: true };
+
+// A picture of the parrot’s button does nothing.
+const hideButtons = (page: Page) =>
+  page.addStyleTag({ content: ".perch button { display: none !important }" });
+
+async function refreshJobs(page: Page) {
+  await page.getByRole("button", { name: "Refresh project actions" }).click();
+  await page.getByText("Measure rendering").waitFor();
+  await page.getByRole("button", { name: "Run Check" }).waitFor();
+}
+
 const fixtures: Record<string, Fixture> = {
   "previous-thread": {
     story: "workspace-client--application",
@@ -105,6 +121,53 @@ const fixtures: Record<string, Fixture> = {
     crop: ".project-activity",
     width: 880,
     margin: 0,
+  },
+  "website-board": {
+    story: "workspace-client--project-activity-board",
+    crop: ".project-activity",
+    width: 880,
+    margin: 0,
+    keep: 560,
+  },
+  "website-board-phone": {
+    story: "workspace-client--project-activity-board",
+    crop: ".project-activity",
+    width: 390,
+    margin: 0,
+    keep: 392,
+    hasTouch: true,
+  },
+  // The page's own hero, for link previews and the repository README.
+  "website-social": {
+    crop: "body",
+    width: 1200,
+    height: 630,
+    margin: 0,
+    prepare: hideButtons,
+  },
+  "website-readme": {
+    crop: ".stage, .stage .perch",
+    width: 1000,
+    height: 1300,
+    margin: 32,
+    keep: 688,
+    prepare: hideButtons,
+  },
+  "website-jobs": {
+    story: "workspace-project-actions--review",
+    crop: ".dialog.project-actions",
+    width: 600,
+    margin: 0,
+    keep: 270,
+    prepare: refreshJobs,
+  },
+  "website-computers": {
+    story: "workspace-navigation--linked-computers",
+    crop: ".sidebar",
+    width: 360,
+    height: 700,
+    margin: 0,
+    keep: 505,
   },
   "project-timeline": {
     story: "workspace-client--project-activity-timeline",
@@ -412,11 +475,7 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-project-actions--review",
     crop: ".dialog.project-actions",
     width: 760,
-    prepare: async (page) => {
-      await page.getByRole("button", { name: "Refresh project actions" }).click();
-      await page.getByText("Measure rendering").waitFor();
-      await page.getByRole("button", { name: "Run Check" }).waitFor();
-    },
+    prepare: refreshJobs,
   },
   "record-action": {
     story: "workspace-project-actions--run-reviewed",
@@ -711,10 +770,12 @@ const fixtures: Record<string, Fixture> = {
 // No listener or signed-in profile. Every request is served from the build or blocked.
 async function localAsset(route: Route) {
   const url = new URL(route.request().url());
-  if (url.origin !== origin) return route.abort();
-  const file = resolve(root, "." + decodeURIComponent(url.pathname));
-  if (!file.startsWith(root + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
-    return route.fulfill({ status: 404, body: "Missing story asset" });
+  if (url.origin !== origin && url.origin !== site) return route.abort();
+  const base = url.origin === site ? website : root;
+  const path = url.pathname === "/" ? "/index.html" : url.pathname;
+  const file = resolve(base, "." + decodeURIComponent(path));
+  if (!file.startsWith(base + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    return route.fulfill({ status: 404, body: "Missing asset" });
   }
   await route.fulfill({ path: file });
 }
@@ -730,9 +791,7 @@ function bounds(elements: Element[], margin: number) {
   return { x, y, width: right - x, height: bottom - y };
 }
 
-async function capture(page: Page, fixture: Fixture) {
-  const { story, width = 820, height = 900, crop, margin = 18, padding, prepare } = fixture;
-  await page.setViewportSize({ width, height });
+async function openStory(page: Page, story: string) {
   await page.goto(origin + "/iframe.html?viewMode=story&id=" + story);
   // As in apps/desktop/tests/stories.ts, wait for the play function before interacting.
   await page.waitForFunction(
@@ -745,6 +804,13 @@ async function capture(page: Page, fixture: Fixture) {
   });
   if (result?.storyId !== story || result.status !== "success")
     throw Error("Story failed: " + story);
+}
+
+async function capture(page: Page, fixture: Fixture) {
+  const { story, width = 820, height = 900, crop, margin = 18, padding, prepare } = fixture;
+  await page.setViewportSize({ width, height });
+  if (story) await openStory(page, story);
+  else await page.goto(site);
   if (padding) await page.addStyleTag({ content: `#storybook-root { padding: ${padding} }` });
   await prepare?.(page);
   if (!fixture.keepFocus) {
@@ -757,6 +823,7 @@ async function capture(page: Page, fixture: Fixture) {
   for (const selector of crop.split(",")) await page.locator(selector.trim()).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   const clip = await page.locator(crop).evaluateAll(bounds, margin);
+  if (fixture.keep) clip.height = Math.min(clip.height, fixture.keep);
   return page.screenshot({ clip, animations: "disabled" });
 }
 
@@ -766,9 +833,16 @@ async function main(names: string[]) {
     if (!Object.hasOwn(fixtures, name) || !fixture) throw Error("Unknown fixture: " + name);
     return { name, fixture };
   });
-  if (!statSync(join(root, "iframe.html"), { throwIfNoEntry: false })?.isFile()) {
-    throw Error("Run moon run client:build-storybook first.");
-  }
+  for (const [needed, file, task] of [
+    [
+      selected.some(({ fixture }) => fixture.story),
+      join(root, "iframe.html"),
+      "client:build-storybook",
+    ],
+    [selected.some(({ fixture }) => !fixture.story), join(website, "index.html"), "website:build"],
+  ] as const)
+    if (needed && !statSync(file, { throwIfNoEntry: false })?.isFile())
+      throw Error("Run moon run " + task + " first.");
   const output = mkdtempSync(join(taskTemp(), "tuki-docs-"));
   console.log(output);
   const browser = await chromium.launch();
