@@ -1,5 +1,5 @@
-import { useAgents, useProviderName } from "../agents/agents";
-import { localAgent } from "../platform/agentRegistry";
+import { setInstalled, useAgents, useProviderName } from "../agents/agents";
+import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -363,6 +363,60 @@ function focusSidePrompt(input: HTMLTextAreaElement | null) {
   if (!document.activeElement?.matches(".panel-tab")) input?.focus();
 }
 
+function DetectedProviders() {
+  const host = useHost();
+  const { detect, useDetected: enable, canInstall } = host.platform.agents;
+  const [found, setFound] = useState<DetectedAgent[]>([]);
+  const [pending, setPending] = useState("");
+  const installing = useAgents((s) => s.installing);
+  useEffect(() => {
+    if (!detect || !enable || canInstall === false) return;
+    let active = true;
+    void detect().then(
+      (list) => {
+        if (active)
+          setFound(
+            list.filter((agent) =>
+              detectedAction(host.agents.getState().all, agent.id, host.chats.getState().threads),
+            ),
+          );
+      },
+      () => {
+        if (active) setFound([]);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [host, detect, enable, canInstall]);
+  if (!enable) return null;
+  return (
+    <>
+      {found.map((agent) => (
+        <button
+          type="button"
+          className="text-action"
+          key={agent.id}
+          disabled={!!pending || !!installing}
+          onClick={() => {
+            setPending(agent.id);
+            void enable(agent)
+              .then((result) => setInstalled(host, result))
+              .catch(host.report)
+              .finally(() => setPending(""));
+          }}
+        >
+          {pending === agent.id
+            ? "Setting up " + agent.name + "…"
+            : agent.adapter
+              ? "Use " + agent.name
+              : "Install adapter for " + agent.name}
+        </button>
+      ))}
+    </>
+  );
+}
+
 export function Composer({
   onSent,
   replacePrompt,
@@ -464,8 +518,11 @@ export function Composer({
   }
   const request = chat.permissions[0];
   const [sending, setSending] = useState(false);
+  const [blocked, setBlocked] = useState<string>();
   function send() {
+    if (!hasProvider && (draft.trim() || images.length)) setBlocked(id);
     if (!canSend || sending) return;
+    setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
     const side =
@@ -506,6 +563,9 @@ export function Composer({
       <div className="composer-panels">
         {!hasProvider && (
           <div className="provider-setup row" role="status">
+            {blocked === id && (draft.trim() || images.length > 0) && (
+              <span>Message not sent. Your draft is still here.</span>
+            )}
             {!configureAgents ? (
               "Open this thread on your computer to choose or enable an agent."
             ) : (
@@ -514,7 +574,8 @@ export function Composer({
                   ? "Enable this agent in Settings to continue."
                   : agents.some((agent) => agent.enabled)
                     ? "Select a model to start chatting."
-                    : "Choose an agent to load its models."}
+                    : "Choose an agent before sending."}
+                {!agents.length && <DetectedProviders />}
                 <button type="button" className="text-action" onClick={onAgents}>
                   Agent Providers
                 </button>

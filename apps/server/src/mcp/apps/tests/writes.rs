@@ -53,8 +53,10 @@ pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path)
         ask(
             state,
             "codex",
-            id.into(),
-            Role::Assistant { published: 1 },
+            Role::Assistant {
+                id: id.into(),
+                published: 1,
+            },
             "Describe the views".into(),
         )
     };

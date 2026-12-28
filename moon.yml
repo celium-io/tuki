@@ -294,7 +294,7 @@ tasks:
       - "libs/client/src/whiteboard/{shapes,shared,sketches}.ts"
       - "libs/client/src/whiteboard/{shared,sketches}.test.ts"
       - "libs/client/src/host/{host,preferences}.ts"
-      - "libs/client/src/model/{activity,home,model}.ts"
+      - "libs/client/src/model/{activity,attention,automationHistory,home,model}.ts"
       - "libs/client/src/platform/preferences.ts"
   verify:
     deps:

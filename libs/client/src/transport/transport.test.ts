@@ -1016,6 +1016,8 @@ test("desktop pages wait for this socket's registration and keep the latest sele
   });
   const client = new BrowserClient();
   const stop = client.onChange(() => {});
+  const progress: (string | undefined)[] = [];
+  const stopProgress = client.onStartup(() => progress.push(client.startup()));
   const state = { host: "desktop", activeId: "parent", tabs: [{ id: "parent" }, { id: "other" }] };
   async function connectViewer() {
     await tick();
@@ -1052,10 +1054,16 @@ test("desktop pages wait for this socket's registration and keep the latest sele
   await tick();
   const streamed = currentSocket();
   streamed.open();
-  streamed.receive({ type: "state", state: { ...state, host: "headless" } });
+  assert.deepEqual(progress, [], "native registration must not publish download progress");
+  const startup = "Downloading browser… 5 of 126 MiB";
+  streamed.receive({ type: "state", state: { ...state, host: "headless", startup } });
   await tick();
   assert.equal(streamed.sent.length, 0);
   assert.equal(client.state?.awaitingNative, false);
+  assert.deepEqual(progress, [startup]);
+  streamed.close();
+  assert.deepEqual(progress, [startup, undefined]);
+  stopProgress();
   stop();
 });
 
@@ -1067,8 +1075,18 @@ test("a rejected browser request cannot execute on reconnect", async () => {
   });
   const result = browser.open("https://example.invalid");
   await tick();
+  const progress: (string | undefined)[] = [];
+  const stopProgress = browser.onStartup(() => progress.push(browser.startup()));
+  const downloading = {
+    type: "state",
+    state: { tabs: [], startup: "Downloading browser… 5 of 126 MiB" },
+  };
+  currentSocket().receive(downloading);
+  currentSocket().receive(downloading);
   currentSocket().close();
   await assert.rejects(result, /disconnected/);
+  assert.deepEqual(progress, [downloading.state.startup, undefined]);
+  stopProgress();
   const unwatch = browser.watch("old", () => {});
   unwatch();
   const stop = browser.watch("current", () => {});

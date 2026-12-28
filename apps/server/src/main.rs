@@ -53,6 +53,10 @@ use tuki_server::{
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--check-browser-libraries"] {
+        println!("{}", tuki_server::browser::dependency_check());
+        return Ok(());
+    }
     if args.first().is_some_and(|flag| flag == "--backup") {
         // Offline maintenance must never start a listener, load proxies or launch an adapter.
         return tuki_server::backups::run(&args[1..]);

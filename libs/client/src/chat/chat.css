@@ -673,6 +673,9 @@ details.queued pre {
   border: 0;
   border-top: 1px solid var(--line);
 }
+.prose li.task-list-item {
+  list-style: none;
+}
 .table-scroll {
   overflow-x: auto;
 }

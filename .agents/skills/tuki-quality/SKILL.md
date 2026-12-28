@@ -139,6 +139,10 @@ For remote completion notices, keep the scripted parent busy in one turn from la
 
 A view that supports deletion can read records from the bin for recovery. Test assistant access by saving a live ID, deleting the row, then reading that exact ID through the same view. Checking the list alone misses direct lookups. The `app-storage` mutation removes the active-record check in [app queries](../../../apps/server/src/mcp/apps/query.rs).
 
+Send duplicate definition keys as raw JSON in the [scripted app request](../../../apps/server/src/mcp/apps/tests.rs). Decoding the proposal into a JSON value before validation silently kept the last key. Check that both preview and proposal reject it, then stage a valid draft in the same request. Looking up access before awaiting the body once let a delayed upload outlive the session. Revoke access as the body arrives and check for HTTP 401 and no workspace event.
+
+For [builder proposals](../../../apps/server/src/mcp/apps/tests/builder.rs), reveal a hidden field and check both the draft and its checkpoints before answering. The `app-storage` mutation skips the review in the writer. Check recovery of the oldest retained draft at the history limit, since pruning before reading it can lose the requested revision.
+
 For [app writes](../../../apps/server/src/mcp/apps/tests/writes.rs), pair an automatic create with an edit requiring approval. Read the stored rows before answering. Checking only the preview would miss a partial commit. The `app-storage` mutation bypasses mandatory review. Also change settings away and back before approving, then check that the old request fails. A queued write once outlived shutdown because only the waiting caller checked the signal. Hold the storage worker, signal shutdown before or after the transaction without polling the caller, then check both the rows and the reported outcome.
 
 ## 5. Change what CI selects
@@ -167,6 +171,8 @@ Then complete the [project context review](../../../AGENTS.md#project-context-re
 
 ## Nightly upgrades
 
+Keep the signing key in the `nightly-signing` environment on the publish job. A release once received an empty key because Quality omitted the [named secret mapping](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). Pass only `TUKI_UPDATE_SIGNING_KEY` and require it in `workflow_call`. The [workflow test](../../../.github/quality/repository/workflows.test.ts) checks both sides. After merging, dispatch Quality on main and verify the published `nightly.json` with the desktop's public key.
+
 The Windows installer refuses to replace a running app. Starting it while Electron is releasing the server can race that guard. Keep the bounded wait for updates, never terminate another profile, and check the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine. Run the [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys. No PR or package test needs the release key.
 
 An agent can report ready while a command or child keeps running. Check the background flag on unselected threads and its removal in [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts). A separate server can take over during reconnect. Check ownership again before replacing the application and test the [desktop restart](../../../apps/desktop/src/main/updates.test.ts) after a takeover. Use the packager's cache directory so the installer and downloader agree where to find the previous version. The hosted installer test checks the cached executable.
@@ -190,3 +196,21 @@ Do this whenever a fix, review or failure exposes an anti-pattern: an assertion 
 A run advances from the current workflow definition. Editing it while a gate waits would change what approval starts. In the [workflow tests](../../../apps/server/tests/integration/workflows/workflows.test.ts), hold a gate, try a second viewer’s stale revision, then edit an idle workflow and restart. Check the paused trigger and the actual model at the child agent. The workflow mutations remove each of those effects. Retain earlier step labels when an edit reuses a step ID.
 
 Check both kinds of waiting in the [capacity tests](../../../apps/server/tests/integration/workflows/capacity.test.ts). A run queued for a free place already owns its definition. Reject an edit from another viewer and check the original queue time. A schedule waiting for a missing agent has no run yet. Change agents and check that the edited trigger stays paused after restart.
+
+### Imports in isolated mutation tests
+
+A new Home import once broke the whiteboard baseline because the isolated test copied only part of the client. When a copied module gains a runtime import, follow its dependencies through the next imports. Update the copy list, mutation selection and Moon inputs together. Check selection with a real diff in the [planner tests](../../../.github/quality/plan.test.ts) and run `moon run root:mutations --force -- whiteboard` to verify the baseline and each detection.
+
+### Browser startup and scheduled history
+
+A browser that exited during launch once left the viewer waiting for a port file. In the [launch tests](../../../apps/server/src/browser/chromium.rs), check early exit separately from a timeout. Use a private marker in simulated loader output and check that only known libraries and installation steps reach the viewer. Check download status on a cold install and its absence on cache reuse.
+
+A single schedule once occupied several of Home’s eight slots. Apply the limit after grouping. Check the [recent list](../../../libs/client/src/model/home.test.ts) with more than eight threads, then open an older run through the shared client and check its thread ID.
+
+### Sidebar project actions
+
+Overlapping hidden buttons once sent a click on **Linked resources** to **New thread**. Expanding the whole folder button also put its center under the project menu on hover. Expand only the idle label. In the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), check the label width and button positions before and after focus. Keep the first click from outside the row in the [resources journey](../../../e2e/conversations/resources.spec.ts). Check folding and right-click in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).
+
+### No Project on desktop and in the CLI
+
+Filtering scratch folders in the shared project reply once removed the active folder from the desktop list. Check both callers. The [CLI journey](../../../apps/cli/tests/journey.ts) lists zero projects before adding a folder and one afterwards. The [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts) keep the scratch root in the list on first launch and after reopening a chat, even when the original project is offline. Run `moon run cli:test-startup desktop:test-startup` together.

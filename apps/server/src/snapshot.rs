@@ -6,7 +6,7 @@ use tuki_protocol::{ProfileTurn, ProjectFolder, ScheduledTask};
 // Only ancestry and usage ownership need to survive across conversation records.
 pub(crate) type Family = std::collections::HashMap<String, (Option<String>, String, bool)>;
 
-/// Each app owns the following published versions and records. Links are
+/// Each app owns its published versions, draft checkpoints and records. Links are
 /// derived from validated record fields and never supplied by an archive.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -19,6 +19,13 @@ pub(crate) enum AppEntry {
         published: Option<i64>,
         draft: Option<Value>,
         records: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checkpoints: Option<i64>,
+    },
+    Checkpoint {
+        app: String,
+        revision: i64,
+        definition: Value,
     },
     Version {
         app: String,

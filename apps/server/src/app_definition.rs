@@ -7,7 +7,7 @@ use std::collections::HashSet;
 #[cfg(test)]
 mod tests;
 
-const MAX_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_BYTES: usize = 256 * 1024;
 const MAX_RECORD_BYTES: usize = 16 * 1024;
 const MAX_FIELDS: usize = 64;
 const MAX_GROUPS: usize = 16;
@@ -224,7 +224,7 @@ impl Definition {
         Ok(next)
     }
 
-    fn check_successor(&self, next: &Self) -> Result<(), Invalid> {
+    pub(crate) fn check_successor(&self, next: &Self) -> Result<(), Invalid> {
         if self.0.collections.len() != next.0.collections.len() {
             return Err(invalid("collections", "collection membership changed"));
         }
@@ -252,9 +252,7 @@ impl Definition {
                 return Err(invalid(path, "new fields must be optional"));
             }
         }
-        if self.0.views.len() != next.0.views.len() {
-            return Err(invalid("views", "view membership changed"));
-        }
+        // Views may be added, but an existing ID must keep its target forever.
         for (i, v) in self.0.views.iter().enumerate() {
             if !next
                 .0
@@ -284,6 +282,11 @@ impl Definition {
                 }
             }
         }
+        for view in &self.0.views {
+            if restored.view(&view.id).is_err() {
+                restored.0.views.push(view.clone());
+            }
+        }
         // Combining old labels with newer fields can exceed the byte limit
         // even though both inputs fit independently.
         if serde_json::to_vec(&restored)
@@ -294,6 +297,75 @@ impl Definition {
             return Err(invalid("definition", "too large"));
         }
         Ok(restored)
+    }
+
+    /// Only presentation changes and additive, optional data are routine.
+    /// Compare with the working draft, independently of published compatibility.
+    pub(crate) fn needs_review(&self, next: &Self) -> bool {
+        if self.check_successor(next).is_err() {
+            return true;
+        }
+        next.0.views.iter().any(|view| {
+            let old = self.view(&view.id).ok();
+            let actions = old.map_or(&[][..], |v| v.actions.as_slice());
+            if actions.len() != view.actions.len()
+                || actions.iter().any(|a| !view.actions.contains(a))
+                || old.is_some_and(|v| v.fields.iter().any(|id| !view.visible(id)))
+            {
+                return true;
+            }
+            // Existing data needs review when first exposed or added to a writable view.
+            let writable = view
+                .actions
+                .iter()
+                .any(|a| matches!(a, Action::Create {} | Action::Edit {}));
+            view.fields.iter().any(|id| {
+                if old.is_some_and(|v| v.visible(id))
+                    || self
+                        .collection(&view.collection)
+                        .and_then(|c| c.field(id))
+                        .is_none()
+                {
+                    return false;
+                }
+                writable
+                    || !self
+                        .0
+                        .views
+                        .iter()
+                        .any(|v| v.collection == view.collection && v.visible(id))
+            })
+        })
+    }
+
+    /// Synthetic cells only. Image names are placeholders, never asset lookups.
+    pub(crate) fn sample(&self) -> Value {
+        let views: Vec<_> = self
+            .0
+            .views
+            .iter()
+            .map(|view| {
+                let collection = self.collection(&view.collection).expect("validated view");
+                let cells: Vec<_> = view
+                    .fields
+                    .iter()
+                    .map(|id| {
+                        let field = collection.field(id).expect("validated field");
+                        let value = match field.kind {
+                            Kind::Text {} => serde_json::json!("Sample text"),
+                            Kind::Integer {} => serde_json::json!(3),
+                            Kind::Money { .. } => serde_json::json!(1299),
+                            Kind::Boolean {} => serde_json::json!(true),
+                            Kind::Image {} => serde_json::json!("sample_image"),
+                            Kind::References { .. } => serde_json::json!([]),
+                        };
+                        serde_json::json!({"field":id, "value":value})
+                    })
+                    .collect();
+                serde_json::json!({"view":view.id,"layout":view.layout,"cells":cells})
+            })
+            .collect();
+        serde_json::json!({"simulated":true,"views":views})
     }
 
     pub(crate) fn view(&self, id: &str) -> Result<&View, Invalid> {

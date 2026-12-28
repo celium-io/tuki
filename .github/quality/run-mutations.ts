@@ -165,6 +165,8 @@ const sketchImports = [
   "src/host/host.ts",
   "src/host/preferences.ts",
   "src/model/activity.ts",
+  "src/model/attention.ts",
+  "src/model/automationHistory.ts",
   "src/model/home.ts",
   "src/model/model.ts",
   "src/platform/preferences.ts",
@@ -768,6 +770,16 @@ if (selected("app-storage")) {
   exercise(batch, review, undefined, ["--lib"]);
   writeFileSync(writes, rules.replace(ask, "Rule::Ask => Ok(false),"));
   exercise(batch, review, "unapproved batch changed records", ["--lib"]);
+  writeFileSync(writes, rules);
+
+  const draftReview = "let review = before.needs_review(&definition);";
+  const builderTest =
+    "mcp::apps::tests::builder::consequential_changes_hold_the_draft_and_its_history";
+  const builderLabel = "builder draft review";
+  assert.equal(rules.split(draftReview).length, 2, "Update mutation target for " + builderLabel);
+  exercise(builderTest, builderLabel, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(draftReview, "let review = false;"));
+  exercise(builderTest, builderLabel, "unapproved draft replaced prior work", ["--lib"]);
   writeFileSync(writes, rules);
 
   const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");

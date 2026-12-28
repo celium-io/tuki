@@ -579,6 +579,26 @@ export const ThreadList = meta.story({
     const list = canvas.getByRole("navigation", { name: "Threads" });
     const rows = within(list);
     const search = rows.getByRole("searchbox", { name: "Search threads" });
+    const prior = useChats.getState().threads;
+    const scheduled = {
+      ...thread,
+      title: "Forecast",
+      scheduleId: "weather",
+      scheduleStatus: "completed" as const,
+    };
+    useChats.setState({
+      threads: {
+        ...prior,
+        first: { ...scheduled, id: "first", busy: true, pinned: true },
+        second: { ...scheduled, id: "second" },
+      },
+    });
+    await userEvent.click(await rows.findByRole("button", { name: /Forecast.*2 runs/ }));
+    const runs = rows.getAllByRole("button", { name: /Forecast.*completed/ });
+    await expect(runs).toHaveLength(2);
+    const working = rows.getByRole("button", { name: /Forecast.*completed.*Working/ });
+    await expect(within(working).getByLabelText("Pinned")).toBeVisible();
+    useChats.setState({ threads: prior });
     await expect(rows.queryByText("Winter route")).toBeNull();
     await expect(rows.queryByText("Unsent draft")).toBeNull();
     await expect(rows.queryByText("Empty draft")).toBeNull();

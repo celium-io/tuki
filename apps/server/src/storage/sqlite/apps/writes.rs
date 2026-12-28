@@ -1,9 +1,9 @@
-//! Evaluate one assistant batch under the same writer lock as the records.
+//! Evaluate an app request under the writer lock, including draft review.
 //! For review, run the actual changes and roll back before returning the preview.
 use super::*;
 use crate::storage::{
     RecordChange, RecordOperation,
-    app_writes::{Change, Decision, Policy, Proposal, Rule, Settings, Submission},
+    app_writes::{Batch, Change, Decision, Plan, Policy, Proposal, Rule, Settings, Submission},
 };
 use std::collections::HashSet;
 
@@ -63,19 +63,72 @@ pub(in crate::storage::sqlite) fn submit(
     submission: Submission,
 ) -> Result<Value> {
     let Submission {
-        batch,
+        plan,
         reviewed,
         shutdown,
         live,
         deadline,
     } = submission;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (review, preview, applied) = match plan {
+        Plan::Records(batch) => records_batch(&tx, batch)?,
+        Plan::NewDraft(definition) => {
+            let mut saved = create(&tx, &serde_json::to_vec(&definition)?)?;
+            saved["sample"] = definition.sample();
+            (false, Value::Null, saved)
+        }
+        Plan::EditDraft {
+            app,
+            revision,
+            definition,
+        } => {
+            let state = App::load(&tx, &app)?;
+            let before = state
+                .draft
+                .as_ref()
+                .or(state.current.as_ref())
+                .ok_or("Missing draft")?;
+            let review = before.needs_review(&definition);
+            let preview = json!({"app":app,"revision":revision,"before":before,"after":definition,"sample":definition.sample()});
+            let mut saved = apply(
+                &tx,
+                &app,
+                revision,
+                AppChange::SaveDraft(serde_json::to_vec(&definition)?),
+                state,
+            )?;
+            saved["sample"] = preview["sample"].clone();
+            (review, preview, saved)
+        }
+    };
+    if reviewed
+        .as_ref()
+        .is_some_and(|expected| expected != &preview)
+    {
+        return Err("App review changed".into());
+    }
+    if live.upgrade().is_none()
+        || *shutdown.borrow()
+        || shutdown.has_changed().is_err()
+        || std::time::Instant::now() >= deadline
+    {
+        return Err("App request expired".into());
+    }
+    if review && reviewed.is_none() {
+        tx.rollback()?;
+        return Ok(json!({"review":preview}));
+    }
+    tx.commit()?;
+    Ok(json!({"applied":applied}))
+}
+
+fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> {
     let app = &batch.app;
-    let current = settings(&tx, app)?;
+    let current = settings(tx, app)?;
     if current != batch.settings || !(1..=50).contains(&batch.changes.len()) {
         return Err("App settings or batch changed".into());
     }
-    let definition = super::published(&tx, app, batch.published)?;
+    let definition = super::published(tx, app, batch.published)?;
     let mut review = false;
     let mut seen = HashSet::new();
     let mut preview = Vec::new();
@@ -99,7 +152,7 @@ pub(in crate::storage::sqlite) fn submit(
                 review |= needs_review(toggle, decision)?;
             }
         }
-        let run = |operation| records::run(&tx, app, &definition, &view, operation);
+        let run = |operation| records::run(tx, app, &definition, &view, operation);
         let (id, operation) = match action {
             Change::Create { fields } => (None, RecordOperation::Create(Value::Object(fields))),
             Change::Edit {
@@ -156,23 +209,5 @@ pub(in crate::storage::sqlite) fn submit(
         items.push(result);
     }
     let preview = json!({"app":app,"published":batch.published,"changes":preview});
-    if reviewed
-        .as_ref()
-        .is_some_and(|expected| expected != &preview)
-    {
-        return Err("App review changed".into());
-    }
-    if live.upgrade().is_none()
-        || *shutdown.borrow()
-        || shutdown.has_changed().is_err()
-        || std::time::Instant::now() >= deadline
-    {
-        return Err("App request expired".into());
-    }
-    if review && reviewed.is_none() {
-        tx.rollback()?;
-        return Ok(json!({"review":preview}));
-    }
-    tx.commit()?;
-    Ok(json!({"applied":items}))
+    Ok((review, preview, Value::Array(items)))
 }

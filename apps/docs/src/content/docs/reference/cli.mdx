@@ -13,7 +13,7 @@ description: "Look up a command for a computer that runs Tuki without a desktop.
 | `tuki setup` | Chooses the project, agent and network access. `--stdin` reads one answer per prompt from a trusted pipe. Never include credentials. |
 | `tuki serve` | Runs the host in this terminal. Press **Ctrl+C** to stop it. |
 | `tuki status` | Shows the version, address and warnings for the running host. |
-| `tuki doctor` | Checks the profile, runtime and network settings. |
+| `tuki doctor` | Checks the profile, runtime, network settings and [Linux browser libraries](/guides/headless#prepare-browser-tabs-on-linux) without downloading a browser. |
 | `tuki pair` | Creates a [pairing link](/guides/headless#pair-a-device). |
 | `tuki devices list`, `tuki devices revoke DEVICE_ID` | Lists or disconnects paired devices. They also work with `tuki serve --local`. |
 | `tuki service install`, `uninstall`, `start`, `stop`, `restart`, `status` | Manages the [background service](/guides/headless#run-at-login). To change the search path it uses, uninstall and install it again. |
@@ -29,7 +29,7 @@ If Tuki can’t read its saved devices, `tuki status` shows a warning. Keep remo
 Keep the host running.
 
 - `tuki projects add PATH` adds an existing folder. With several agents, `--agent ID` picks one for the first conversation. Adding a folder again keeps its conversations.
-- `tuki projects list` and `tuki agents list` show what’s available.
+- `tuki projects list` omits **No Project** folders. `tuki agents list` shows available agents.
 - `tuki agents add ID PATH` adds an ACP adapter that’s already on this computer. Put its arguments after `--`. Tuki saves them, so leave credentials out.
 - `tuki agents install ID PACKAGE@VERSION` installs one from npm. Installation scripts are disabled.
 - `tuki agents disable ID`, `enable ID` and `remove ID` manage an agent you added.
