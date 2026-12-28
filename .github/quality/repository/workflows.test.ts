@@ -555,7 +555,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   type NightlyJob = Pick<Job, "needs" | "steps" | "permissions"> & { if: string };
   const workflow = await readYaml<{
     on: {
-      workflow_call: { inputs: Record<string, unknown> };
+      workflow_call: { inputs: Record<string, unknown>; secrets: Record<string, unknown> };
       pull_request: { paths: string[] };
     };
     permissions: Record<string, string>;
@@ -576,12 +576,20 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
     publish: { type: "boolean", required: true },
   });
   const quality = await readYaml<{
-    jobs: { nightly: Job & { uses: string; with: { publish: boolean } } };
+    jobs: {
+      nightly: Job & { uses: string; with: { publish: boolean }; secrets: Record<string, string> };
+    };
   }>(".github/workflows/quality.yml");
   const nightly = quality.jobs.nightly;
   assert.deepEqual(nightly.needs, ["verify", "coverage", "mutations"]);
   assert.equal(nightly.uses, "./.github/workflows/nightly.yml");
   assert.deepEqual(nightly.with, { publish: true });
+  assert.deepEqual(nightly.secrets, {
+    TUKI_UPDATE_SIGNING_KEY: "${{ secrets.TUKI_UPDATE_SIGNING_KEY }}",
+  });
+  assert.deepEqual(workflow.on.workflow_call.secrets, {
+    TUKI_UPDATE_SIGNING_KEY: { required: true },
+  });
   assert.deepEqual(nightly.permissions, { contents: "write" });
   assert.equal(
     nightly.if?.trim(),
