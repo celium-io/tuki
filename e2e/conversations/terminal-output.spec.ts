@@ -13,12 +13,13 @@ test("terminal title and selected text stay separate from sending", async ({ wor
   const terminal = page.locator(".xterm-helper-textarea").first();
   await terminal.focus();
   await page.keyboard.type(
-    `node -e "process.stdout.write(String.fromCharCode(27)+']0;Garden check'+String.fromCharCode(7));console.log('orchid'+'result');setTimeout(()=>{},30000)"`,
+    `node -e "process.stdout.write(String.fromCharCode(27)+']0;Garden check'+String.fromCharCode(7));console.log('Orchid'+'Result','orchid'+'result');setTimeout(()=>{},30000)"`,
   );
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("button", { name: "Terminal 1, Garden check", exact: true }),
   ).toHaveText("Garden check");
+  await expect(page.locator(".xterm-rows")).toContainText("OrchidResult orchidresult");
   // Enter a match before ResizeObserver delivers the shorter terminal height.
   await page
     .getByRole("button", { name: "Find in terminal", exact: true })
@@ -30,6 +31,10 @@ test("terminal title and selected text stay separate from sending", async ({ wor
         throw Error("Find lost focus");
       input.setRangeText("orchidresult");
       input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      // The second match has different capitalization. A fresh search would
+      // silently append the first one when the terminal loses rows.
+      await Promise.resolve();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
   await expect(page.getByRole("searchbox", { name: "Search terminal" })).toHaveValue(
     "orchidresult",

@@ -100,10 +100,16 @@ function TerminalSession({
   const resize = useEffectEvent((terminal: Terminal, fit: FitAddon) => {
     // xterm clears its selection when the row count changes, including when
     // Find first opens. Restore only a match in the active search field.
-    const selected =
-      query && document.activeElement === searchInput.current && terminal.hasSelection();
+    const range =
+      query && document.activeElement === searchInput.current && terminal.getSelectionPosition();
+    const cols = terminal.cols;
+    const text = range && terminal.getSelection();
     fit.fit();
-    if (selected && !terminal.hasSelection()) find(query);
+    if (!range || terminal.hasSelection() || cols !== terminal.cols) return;
+    const { start, end } = range;
+    if (end.y >= terminal.buffer.active.length) return;
+    terminal.select(start.x, start.y, (end.y - start.y) * cols + end.x - start.x);
+    if (terminal.getSelection() !== text) terminal.clearSelection();
   });
 
   useEffect(() => {
