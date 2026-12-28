@@ -1,4 +1,5 @@
 use super::*;
+mod writes;
 use crate::storage::{AppChange, RecordOperation, sqlite::Sqlite};
 use tokio::sync::watch;
 use tuki_protocol::BrowserHost;
@@ -10,7 +11,7 @@ fn definition(name: &str) -> Vec<u8> {
         {"id":"kept","label":"Kept","required":false,"kind":{"type":"boolean"}},
         {"id":"notes","label":"Private notes","required":false,"kind":{"type":"text"}}
     ]}],"views":[
-        {"id":"catalog","collection":"plants","fields":["species","cost","kept"],"layout":"list","actions":[{"type":"create"},{"type":"delete"}]},
+        {"id":"catalog","collection":"plants","fields":["species","cost","kept"],"layout":"list","actions":[{"type":"create"},{"type":"delete"},{"type":"edit"},{"type":"toggle","field":"kept"}]},
         {"id":"cards","collection":"plants","fields":["species"],"layout":"table","actions":[]}
     ]}).to_string().into_bytes()
 }
@@ -194,6 +195,7 @@ const fs=require('node:fs');
 const fixture=process.argv[2]+'.scenario';
 const scenario=fs.existsSync(fixture)?fs.readFileSync(fixture,'utf8'):process.argv[1];
 const stage=name=>fs.appendFileSync(process.argv[2],name+'\n');
+const writing=scenario.startsWith('write-');
 const claude=scenario==='claude';
 const rpc=async(method,params={})=>{
     stage(method);
@@ -233,7 +235,7 @@ for await(const line of require('node:readline').createInterface({input:process.
         const init=await rpc('initialize');
         assert(!init.instructions);
         const tools=(await rpc('tools/list')).tools;
-        assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft']:['app_describe','app_query','app_get']);
+        assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft']:['app_describe','app_query','app_get',...(writing?['app_propose_changes']:[])]);
         assert((await rpc('tools/call',{name:tools[0].name})).isError);
         assert((await rpc('tools/call',{name:'app_query',arguments:{view:'catalog'}})).isError);
         reply({sessionId:'fresh'});
@@ -252,7 +254,7 @@ for await(const line of require('node:readline').createInterface({input:process.
                 send({method:'session/update',params:{sessionId:'fresh',update}});
             }
             const count=scenario==='extra'?2:1;
-            say('**MCP servers:** '+count+' ('+count+' connected)\n\n**Connected**\n- '+'`'+server.name+'`'+(scenario==='wrong-tools'?': 1 tool':': 3 tools'));
+            say('**MCP servers:** '+count+' ('+count+' connected)\n\n**Connected**\n- '+'`'+server.name+'`'+(scenario==='wrong-tools'?': 1 tool':writing?': 4 tools':': 3 tools'));
         }else{
             assert.deepEqual(params.prompt,[{type:'text',text:'Describe the views'}]);
             for(const name of ['preview_status','delegate_task','tuki_tasks',claude?'app_describe':'app_read_draft'])
@@ -280,6 +282,18 @@ for await(const line of require('node:readline').createInterface({input:process.
                 assert((await call('app_query',{view:'cards',summary:{field:'cost'}})).isError);
                 assert((await call('app_query',{...query,trash:true})).isError);
             }
+            const args={changes:[{view:'catalog',decision:scenario==='write-review'?'review':'apply',
+                action:{type:'create',fields:{species:'Almond'}}}]};
+            const proposal=await call('app_propose_changes',args);
+            assert((await call('app_approve',args)).isError);
+            if(writing){
+                assert(app.writePolicy);
+                assert.equal(JSON.parse(proposal.content[0].text).staged,1);
+                assert((await call('app_propose_changes',args)).isError);
+                const count=await call('app_query',{view:'catalog',summary:{}});
+                assert.equal(JSON.parse(count.content[0].text).count,1);
+                if(scenario==='write-failure'){reply({stopReason:'cancelled'});continue;}
+            }else assert(proposal.isError);
             say(claude?app.definition.name:app.name);
         }
         reply({stopReason:'end_turn'});
@@ -337,7 +351,7 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         )
         .await;
         assert_eq!(
-            answer.as_deref(),
+            answer.as_ref().map(|a| a.text.as_str()),
             Ok(expected),
             "{:?}",
             std::fs::read_to_string(&trace)
@@ -365,7 +379,7 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
             "initialize",
             "an unsupported adapter must not receive a session"
         );
-        assert_eq!(result, Err(DENIED));
+        assert_eq!(result.err(), Some(DENIED));
         assert!(state.tools.grants.lock().unwrap().is_empty());
         std::fs::write(&trace, "").unwrap();
     }
@@ -386,9 +400,10 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
             !stages.lines().any(|s| s == "prompt"),
             "unsafe session received app prompt: {invalid}"
         );
-        assert_eq!(refused, Err(DENIED));
+        assert_eq!(refused.err(), Some(DENIED));
         assert!(state.tools.grants.lock().unwrap().is_empty());
     }
+    writes::scripted(&state, &id, &scenario).await;
     std::fs::remove_file(scenario).unwrap();
     std::fs::write(&trace, "").unwrap();
     stop.send_replace(true);

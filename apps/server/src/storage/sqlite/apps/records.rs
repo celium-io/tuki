@@ -50,11 +50,23 @@ pub(in crate::storage::sqlite) fn execute(
     };
     let tx = db.transaction_with_behavior(behavior)?;
     let definition = super::published(&tx, app, published)?;
+    let result = run(&tx, app, &definition, view, operation)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub(super) fn run(
+    db: &Connection,
+    app: &str,
+    definition: &Definition,
+    view: &str,
+    operation: RecordOperation,
+) -> Result<Value> {
     let records = Collection {
-        db: &tx,
+        db,
         app,
         view: definition.view(view)?,
-        definition: &definition,
+        definition,
     };
     let result = match operation {
         RecordOperation::Read { id } => {
@@ -79,7 +91,7 @@ pub(in crate::storage::sqlite) fn execute(
                 data,
             };
             let projected = records.project(&record)?;
-            if tx.execute("INSERT INTO app_records(app,collection,id,revision,trashed,data) VALUES(?,?,?,1,0,?)",
+            if db.execute("INSERT INTO app_records(app,collection,id,revision,trashed,data) VALUES(?,?,?,1,0,?)",
                 params![app,records.view.collection,record.id,record.data.to_string()])? != 1 {
                 return Err("Record creation failed".into());
             }
@@ -92,7 +104,6 @@ pub(in crate::storage::sqlite) fn execute(
             change,
         } => records.change(&id, expected, change)?,
     };
-    tx.commit()?;
     Ok(result)
 }
 

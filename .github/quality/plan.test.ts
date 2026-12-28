@@ -780,13 +780,15 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "apps.rs",
     "apps/tests.rs",
     "apps/records.rs",
+    "apps/writes.rs",
     "apps/tests/records.rs",
     "backup/apps.rs",
     "backup/tests/app_data.rs",
   ]) {
     assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
   }
-  for (const file of ["query.rs", "tests.rs"]) {
+  assert.deepEqual(change("apps/server/src/storage/app_writes.rs").mutations, ["app-storage"]);
+  for (const file of ["query.rs", "tests.rs", "writes.rs", "tests/writes.rs"]) {
     assert.deepEqual(change("apps/server/src/mcp/apps/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
