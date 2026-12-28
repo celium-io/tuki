@@ -2,6 +2,7 @@
 // single Node test suite. These suites change TypeScript and need no Rust build.
 const node = [
   "draft",
+  "diagrams",
   "diff-progress",
   "scores",
   "whiteboard",
@@ -79,6 +80,8 @@ const inputs = new Map<string, string[]>([
   ["libs/client/src/model/home.ts", ["whiteboard"]],
   ["libs/client/src/model/model.ts", ["whiteboard"]],
   ["libs/client/src/platform/preferences.ts", ["whiteboard"]],
+  ["libs/client/src/chat/diagram.ts", ["diagrams"]],
+  ["libs/client/src/chat/diagram.test.ts", ["diagrams"]],
   ["libs/client/src/chat/planComments.ts", ["draft"]],
   ["libs/client/src/chat/planComments.test.ts", ["draft"]],
   ["libs/client/src/chat/codingScores.ts", ["scores"]],

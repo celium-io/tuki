@@ -31,7 +31,7 @@ const rustShards = [
   ...clientShards.slice(3),
 ];
 const all = [
-  "draft diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
+  "draft diagrams diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
   ...rustShards.slice(1),
 ];
 const full = {
@@ -167,6 +167,7 @@ test("nightlies compare the entire package against the last published preview", 
     "README.md",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/planComments.test.ts",
+    "libs/client/src/chat/diagram.test.ts",
     "libs/client/src/contexts/Contexts.stories.tsx",
     "libs/client/.storybook/preview.ts",
     "libs/client/.storybook/workspace.tsx",
@@ -686,6 +687,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
       ...node,
       mutations: ["whiteboard"],
     });
+  assert.deepEqual(change("libs/client/src/chat/diagram.test.ts"), {
+    ...node,
+    mutations: ["diagrams"],
+  });
   assert.deepEqual(change("libs/client/src/chat/planComments.test.ts"), {
     ...node,
     mutations: ["draft"],
@@ -770,6 +775,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
       mutations: ["whiteboard"],
     });
   assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/chat/diagram.ts"), {
+    ...ui,
+    mutations: ["diagrams"],
+  });
   assert.deepEqual(change("libs/client/src/chat/planComments.ts"), {
     ...ui,
     mutations: ["draft"],
@@ -986,6 +995,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "libs/client/src/workspace/diffProgress.test.ts",
     "apps/desktop/tests/story-states.ts",
     "libs/client/src/chat/planComments.test.ts",
+    "libs/client/src/chat/diagram.test.ts",
     "apps/desktop/tests/story-states.test.ts",
     "apps/desktop/src/main/speech-models.ts",
     "apps/desktop/src/main/speech-models.test.ts",
