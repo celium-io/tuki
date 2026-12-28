@@ -25,7 +25,7 @@ Tuki gives you a new private link each time the server starts. To connect from a
   ["Browser", "Open the same thread to continue typing."],
 ]} />
 
-Both windows share messages, drafts, attachments, approvals, queues and most [settings](/guides/settings). If you edit the same draft in both, the last edit wins.
+Both windows share messages, drafts, attachments, approvals, queues and most [settings](/guides/settings). If you edit the same draft in both, the last edit wins. [Project context](/agents/context-unifier#save-project-context) doesn't update on its own. Copy unsaved edits, then choose **Refresh project context**.
 
 Each window keeps its own selected thread, panels, terminals and [notification settings](/guides/settings#get-notified-about-other-threads). Reloading a window ends its terminals.
 
@@ -38,9 +38,9 @@ What stops your agents depends on what started the server.
 | Desktop | You close the last window on Windows or Linux, or choose **Quit** on macOS |
 | Desktop with [phone access](/guides/phone) on | You choose **Quit** from the tray or menu bar icon |
 | `moon run web:start` or `moon run server:start` | You press **Ctrl+C** in that terminal |
-| `tuki serve` | You press **Ctrl+C**, unless you [run it as a service](/guides/headless#run-at-login) |
+| `tuki serve`, or `tuki` if nothing was running | You press **Ctrl+C**, unless you [run it as a service](/guides/headless#run-at-login) |
 
-With phone access on, closing the window leaves Tuki in the tray. If you don't see an icon there, closing the last window stops the server.
+With phone access on, closing the window leaves Tuki in the tray. If there's no icon on Windows or Linux, closing the last window stops the server. On macOS, only **Quit** does.
 
 ## After a restart
 

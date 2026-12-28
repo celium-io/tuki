@@ -31,7 +31,7 @@ Choose the undo arrow beside a file under **Changes** or **Untracked**, check th
 
 <GuideShot src="/images/discard-file.png" width={952} height={448} alt="Discard changes explains that routes.txt will go to Trash and its staged version will return." />
 
-A tracked file goes back to its staged version, or to the last commit if nothing is staged. The version you discarded goes to Trash or the Recycle Bin. For an untracked file, that's the only copy.
+A tracked file goes back to its staged version, or to the last commit if nothing is staged. The version you discarded goes to Trash or the Recycle Bin. For an untracked file, that's the only copy. Recover it under a different name to keep both versions.
 
 ## Restore one agent edit
 
@@ -39,7 +39,7 @@ To undo a single agent edit, open the thread that made it, select its folder in 
 
 <GuideShot src="/images/code-checkpoint.png" width={1012} height={748} alt="The restore preview removes Garden and puts Lake back in routes.txt." />
 
-**Don't rely on checkpoints as a backup.** They last until the server stops and cover the latest edit to up to eight files. Shell commands, new files and edits the agent makes without Tuki don't create one.
+**Don't rely on checkpoints as a backup.** They last until the server stops and cover the latest edit to up to eight files. Only files Git already tracks count, up to 64 KiB. Shell commands and edits the agent makes without Tuki don't create one. If you change or stage the file or switch branches, Tuki can refuse to restore it.
 
 ## Commit a reviewed change
 

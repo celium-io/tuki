@@ -12,14 +12,14 @@ Install the Tuki CLI on the computer that holds your projects. You can close you
 ## Set up the host
 
 1. [Download and verify the CLI](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build it instead, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, then run `moon run cli:package`. On Linux, install `zip` first.
-2. Extract the ZIP into its own permanent folder, away from your projects and the desktop app. Add that folder to your `PATH` and check `tuki --version`.
+2. Extract the ZIP into its own permanent folder. Keep it apart from your projects, the desktop app and the [profile](/reference/configuration). Add that folder to your `PATH` and check `tuki --version`.
 3. Sign in to your agent in its own terminal login, under the account that will run Tuki.
 4. Quit any other Tuki running on this computer, then run `tuki setup`. Pick a project folder, an agent and [who can connect](#choose-how-to-connect).
 5. Run `tuki serve` and leave the terminal open, unless setup installed the [service](#run-at-login).
 
 `tuki status` shows the version and address. `tuki` opens the workspace in a browser on the same computer.
 
-By default, the CLI shares your desktop conversations. To keep them apart, pass `--data-dir` with the same absolute folder [on every command](/reference/configuration#use-a-separate-profile).
+By default, the CLI shares your desktop conversations. To keep them apart, pass `--data-dir` with the same absolute folder [on every command](/reference/configuration#use-a-separate-profile). **Never put a project inside the profile or the profile inside a project.**
 
 ## Choose how to connect
 
@@ -51,7 +51,7 @@ A new host accepts connections only from its own computer. Setup saves your choi
 
 <GuideShot src="/images/phone-pairing.png" width={748} height={852} alt="The phone pairing form shows the device name and host address above Pair device." />
 
-**Lost a device?** Run `tuki devices revoke DEVICE_ID` with the ID from the list. If you see **Nothing revoked**, the device may still have access. Check the full ID and try again. Work it already started keeps running.
+**Lost a device?** Run `tuki devices revoke DEVICE_ID` for every entry it has in the list. If you see **Nothing revoked**, it may still have access. Check the full ID. Work it already started keeps running. `--local` only blocks remote connections and keeps the pairings, so revoke what you don't trust before you turn remote access back on.
 
 ## Run at login
 

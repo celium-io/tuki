@@ -81,8 +81,10 @@ Some agents also let you archive, restore or **permanently delete** a session th
 
 ## Disconnect idle agents
 
-To free memory, open **Settings → Agent access → Review idle agents**, check the thread names and choose **Disconnect idle agents**. Agents with active work, open requests, queued messages or an elevated approval mode stay connected. Tuki can also disconnect an agent after 15 minutes if nobody is viewing its finished thread, unless it has browser control or workspace tools.
+To free memory, open **Settings → Agent access → Review idle agents**, check the thread names and choose **Disconnect idle agents**. This works only with agents that support ACP v2. A thread someone is viewing stays connected, and so does one with active or delegated work, an open request, queued messages or an elevated approval mode.
+
+Tuki also does this on its own 15 minutes after a thread finishes. It skips agents with browser control, workspace tools or a remembered approval choice.
 
 Send a message to reconnect. Turn **Browser control** and **Workspace tools** back on under **This session** if you need them. The agent may forget approval choices it remembered.
 
-If Tuki can’t confirm the model and approval mode, it holds your message. Check both before you resume the queue. If the old model is gone, copy the message into a new thread. This works only with agents that support ACP v2.
+If Tuki can’t confirm the model and approval mode, it holds your message. Check both before you resume the queue. If the agent comes back in a different approval mode, a notice in the conversation says so. If the old model is gone, copy the message into a new thread.

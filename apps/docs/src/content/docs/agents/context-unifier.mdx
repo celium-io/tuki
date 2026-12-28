@@ -39,7 +39,7 @@ For an [account in preview](/agents/models#try-multiple-accounts-in-preview), se
 
 Existing imports stay active. If Claude Code imports Codex instructions, it can read the shared section even when you select only Codex.
 
-Skills stay in their original folders. Tuki links global ones into the library and, where needed, into `~/.claude/skills/` or `~/.codex/skills/`. A project skill appears only in that project’s index.
+Skills stay in their original folders. Tuki links global ones into the library and, where needed, into `~/.claude/skills/` or `~/.codex/skills/`. Other apps may read those folders too. A project skill appears only in that project’s index.
 
 Tuki copies selected documents into the library. Edit the originals to update them. Sync never writes those copies back to the original memory stores. Back up the [library and original files](/guides/backups#save-a-copy) separately.
 
@@ -47,7 +47,7 @@ Tuki copies selected documents into the library. Edit the originals to update th
 
 ## Change or stop sharing
 
-Reopen **Review contexts**, adjust the selection and choose **Sync now**. Do this after you change a project's linked folders too. New files are never shared until you select them. **Refresh list** discards unsaved choices.
+Reopen **Review contexts**, adjust the selection and choose **Sync now**. Do this after you change a project's linked folders too. A new source needs your selection, but **files you add inside a linked skill folder are available right away**. **Refresh list** discards unsaved choices.
 
 To stop, choose **Stop syncing → Confirm stop**. Tuki removes unchanged links and instruction sections it created. Original files, imported copies and shared notes remain on disk. Check any warnings about edited sections or replaced links. Reconnect open sessions.
 

@@ -110,7 +110,14 @@ test("a guide that moved forwards readers to a real page and section", async () 
   const published = new URL("apps/docs/src/content/docs/", root);
   const list = await readFile(new URL("apps/docs/public/_redirects", root), "utf8");
   const rules = list.split("\n").filter(Boolean);
-  assert.ok(rules.length, "Expected redirects");
+  const sources = rules.map((rule) => rule.split(/\s+/)[0]);
+  assert.deepEqual(
+    sources,
+    [...new Set(sources)],
+    "Cloudflare uses only the first rule for a page",
+  );
+  for (const page of ["/guides/first-fix", "/guides/previews"])
+    assert.ok(sources.includes(page), "Keep the redirect for " + page);
   for (const rule of rules) {
     const [from = "", target = "", status] = rule.split(/\s+/);
     assert.equal(status, "301", rule);

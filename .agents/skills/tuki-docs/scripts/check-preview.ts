@@ -458,9 +458,12 @@ async function checkMoved(browser: Browser, origin: string) {
   console.log(links.length + " old section links reach their new place");
   if (built) {
     // Only Cloudflare and the built preview apply the redirects for whole pages.
-    await page.goto(origin + "/guides/previews");
-    await page.waitForURL(origin + "/guides/browser#preview-html");
-    await page.locator("main #preview-html").waitFor();
+    for (const hash of ["", "#save-a-visual-in-the-conversation"]) {
+      await page.goto("about:blank");
+      await page.goto(origin + "/guides/previews" + hash);
+      await page.waitForURL(origin + "/guides/browser#preview-html", { timeout: 8000 });
+      await page.locator("main #preview-html").waitFor();
+    }
   }
   await page.close();
 }

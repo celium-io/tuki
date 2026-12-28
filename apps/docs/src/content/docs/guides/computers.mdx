@@ -22,11 +22,11 @@ The computer appears in the sidebar as **View only** or **Control**. A link work
 
 <GuideShot src="/images/linked-hosts.png" width={559} height={663} alt="Linked hosts settings with Allow control checked and the Create control link button visible." caption="Leave Allow control unchecked to share only project and thread lists." />
 
-**A control link gives away much more.** Check **Allow control on the other computer and its paired devices** to create one. Everyone who can use Tuki on the receiving computer can then read conversations, send prompts and approve commands on this one. People using a workspace browser can also edit files and commit.
+**A control link lets other people read chats and approve commands.** To make one, check **Allow control on the other computer and its paired devices**, then choose **Create control link**. Everyone who can use Tuki on the receiving computer can then read conversations, send prompts and approve commands on this one. People using a workspace browser can also edit files and commit.
 
 ## Switch computers
 
-Choose a thread marked **Control**, or pick a computer under **Active host**. **Check the computer's name before you approve anything.** Keep the computer you signed in to running too, because it connects you to the others.
+Choose a thread marked **Control**, or pick a computer under **Active host**. **Check the computer's name and address before you approve anything.** Keep the computer you signed in to running too, because it connects you to the others.
 
 <GuideShot src="/images/switch-host.png" width={320} height={800} alt="Phone thread list with Desk selected, Studio marked View only and Cabin offline." caption="Inbox counts the request on Studio. A view-only link shows thread names, times and status. Answer the request on Studio." />
 
@@ -41,7 +41,7 @@ Send a task to another computer's checkout of the same repository. You need a co
 ]} />
 
 1. Open **Thread menu → New remote thread**.
-2. Under **Run on**, pick a computer, or [let Tuki choose](/reference/configuration#automatic-computer-choice). It uses that computer's agent and sign-in.
+2. Under **Run on**, pick a computer, or [let Tuki choose](/reference/configuration#automatic-computer-choice) with **Automatic**. **Automatic can pick a computer you've hidden.** The task uses that computer's agent and sign-in.
 3. Enter a new branch name, a title and the task. Choose **Start thread**, then **Open thread**.
 
 <GuideShot src="/images/remote-thread.png" width={480} height={564} alt="New remote thread set to run a trail guide review on Studio in the review/trails branch." caption="Only committed files travel through Git. Local edits and the original conversation stay on Desk." />
@@ -52,4 +52,4 @@ To bring the work back, commit and [push the branch](/guides/remotes#publish-or-
 
 ## Remove a link
 
-On the computer you shared, choose **Refresh hosts → Revoke → Confirm revoke**. On the other one, choose **Unlink → Confirm unlink**. If the shared computer was offline when you unlinked, **the link still works until you revoke it there**. Hiding a computer under **Show hosts** doesn't remove its link either. Tasks that already started keep running.
+On the computer you shared, choose **Refresh hosts → Revoke → Confirm revoke**. On the other one, choose **Unlink → Confirm unlink**. If the shared computer was offline when you unlinked, **the link still works until you revoke it there**. Hiding a computer under **Show hosts** silences its alerts but keeps the link. Tasks that already started keep running.

@@ -7,7 +7,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Review an action
 
-Look for **Waiting for approval** above the message box. Read the whole command or file path, then choose **Allow once** or **Deny**. **Cancel request** drops one action. **Stop** interrupts the agent.
+Look for **Waiting for approval** above the message box. Read the whole command or file path, then choose **Allow once** or **Deny**. Some agents offer other choices. **Cancel request** drops one action. **Stop** interrupts the agent.
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
@@ -39,7 +39,7 @@ With workspace tools, an agent can read other chats in the same working folder, 
 
 **New threads** sets the default for future chats. Workspace tools and [browser control](/guides/browser#let-an-agent-use-a-site) start on for new main chats you create. Handoffs, delegated tasks and automated runs start with both off.
 
-Clear **This session** to stop new requests. Disconnecting the agent ends access too. [Scheduled tasks](/guides/scheduled-tasks) and [delegated work](/agents/delegation) can continue, so check them separately.
+Clear **This session** to stop new requests. Disconnecting the agent ends access too, but reloading the window doesn't. [Scheduled tasks](/guides/scheduled-tasks) and [delegated work](/agents/delegation) can continue, and a [shared board](/guides/attachments#share-a-board) remembers its own permission. Check them separately.
 
 ## Control agent messages
 
@@ -47,9 +47,9 @@ Under **Settings → Agent access → Agent messages**, choose whether agents ca
 
 - **Off** blocks them, including follow-ups to a delegated task.
 - **On request** asks you before each one. This is the default.
-- **Automatic** sends them without asking if the other thread is idle, with an empty queue and no extra permissions.
+- **Automatic** sends them without asking, but only where the agent already has workspace access. The other thread has to be idle, with an empty queue, no extra permissions and no custom setup.
 
-To answer a request, open the sending thread on desktop or web and choose **Review message**. Check the destination, text and attachments. **Send once** starts a turn there. **Decline** leaves that thread alone. A request expires after 45 seconds.
+To answer a request, open the sending thread on desktop or web and choose **Review message**. Check the destination, text and attachments. **Send once** starts a turn there. **Decline** leaves that thread alone. A request expires after 45 seconds. Changing the setting cancels open requests, but a turn that already started can finish.
 
 <GuideShot src="/images/agent-message.png" width={1032} height={576} alt="A request to send a message and a text file to the Search report thread, with Decline and Send once buttons." />
 

@@ -27,7 +27,7 @@ If a thread already covers the issue, choose **Open linked thread**. If the issu
 
 ## Follow checks from a thread
 
-Open a pull request and choose **Watch checks**. The thread turns unread when the pull request changes. **Link to thread** saves it without notifications. Both appear under **Linked resources** in [Thread details](/guides/threads#thread-details).
+Open a pull request and choose **Watch checks**. The thread turns unread when the pull request changes. **Link to thread** saves it without notifications. Both appear under **Linked resources** in [Thread details](/guides/threads#thread-details). **Unlink** also clears the local results. Untracking a repository stops its watches.
 
 <GuideShot src="/images/checks.png" width={1020} height={2492} alt="GitHub checks followed by separate local results for the current pull request and an older commit" />
 
@@ -39,11 +39,11 @@ Open a pull request and choose **Watch checks**. The thread turns unread when th
 
 ## Compare workflow runs
 
-Open **Actions** and choose a **Workflow** or **Branch**. The pass rate covers the latest attempt of each run on the page. It leaves out skipped, cancelled and unfinished runs.
+Open **Actions** and choose a **Workflow** or **Branch**. The pass rate covers the latest attempt of each run on the page. It leaves out skipped, cancelled and unfinished runs. GitHub can report a billing block as a failure.
 
 <GuideShot src="/images/run-history.png" width={1012} height={1596} alt="Five runs with workflow and branch filters. One passed and one failed. The blocked, cancelled and skipped runs are excluded from the 50% pass rate." />
 
-Select a run and choose **Failed logs** to see what broke. To retry, choose **Rerun failed jobs**, check the commit and confirm.
+Select a run and choose **Failed logs** to see what broke. To retry, choose **Rerun failed jobs**, check the commit and attempt, then confirm. This can use paid CI minutes.
 
 ## Compare failure rates
 
