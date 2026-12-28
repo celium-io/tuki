@@ -164,6 +164,10 @@ export type ConfigChoice = { resolvedModel?: string, group?: string, id: string,
  */
 export type ConfigOption = { boolean: boolean, id: string, name: string, value: string, choices: Array<ConfigChoice>, };
 
+export type ConflictChoice = "working" | "current" | "incoming";
+
+export type ConflictFile = { path: string, code: string, supported: boolean, binary: boolean, missing: boolean, };
+
 export type ContextCatalog = { skills: Array<ContextEntry>, skillsReported: boolean, instructions: Array<ContextEntry>, memory: Array<ContextEntry>, limited: boolean, };
 
 /**
@@ -242,7 +246,9 @@ width: number, height: number, };
 
 export type GitAction = { "type": "stage", path: string, } | { "type": "unstage", path: string, } | { "type": "commit", message: string, snapshot: string, job?: string, } | { "type": "stageAll", paths: Array<string>, } | { "type": "unstageAll", paths: Array<string>, } | { "type": "reviewDiscard", path: string, } | { "type": "discard", path: string, version: string, };
 
-export type GitOperation = { "type": "merge", source: string, job?: string, } | { "type": "abortMerge" } | { "type": "completeMerge", job?: string, } | { "type": "fetch", remote: string, } | { "type": "push", remote: string, job?: string, } | { "type": "pull", remote: string, } | { "type": "createBranch", name: string, from: string, } | { "type": "switchBranch", name: string, } | { "type": "renameBranch", name: string, } | { "type": "deleteBranch", name: string, } | { "type": "addRemote", name: string, url: string, } | { "type": "setRemote", name: string, url: string, } | { "type": "removeRemote", name: string, };
+export type GitOperation = { "type": "merge", source: string, job?: string, } | { "type": "abortMerge" } | { "type": "resolveConflict", path: string, choice: ConflictChoice, } | { "type": "completeMerge", allowMarkers?: boolean, job?: string, } | { "type": "fetch", remote: string, } | { "type": "push", remote: string, job?: string, } | { "type": "pull", remote: string, } | { "type": "createBranch", name: string, from: string, } | { "type": "switchBranch", name: string, } | { "type": "renameBranch", name: string, } | { "type": "deleteBranch", name: string, } | { "type": "addRemote", name: string, url: string, } | { "type": "setRemote", name: string, url: string, } | { "type": "removeRemote", name: string, };
+
+export type GitProgress = "merge" | "rebase" | "cherryPick" | "revert" | "apply" | "conflicts";
 
 export type GitRemote = { name: string, fetch: string | null, push: string | null, };
 
@@ -293,6 +299,8 @@ export type GithubRun = { id: string, workflowId: string, workflow: string, titl
 export type GithubTrends = { previous: GithubPeriod, current: GithubPeriod, end: string, incomplete: boolean, };
 
 export type GithubWrite = { "type": "createIssue", title: string, body: string, } | { "type": "createPull", title: string, body: string, base: string, branch: string, head: string, draft: boolean, } | { "type": "update", kind: GithubKind, id: string, title: string, body: string, state: string, updatedAt: string, } | { "type": "comment", id: string, body: string, } | { "type": "reply", id: string, threadId: string, head: string, path: string, originalBody: string, updatedAt: string, body: string, } | { "type": "startDiscussion", id: string, head: string, target: GithubReviewLine, body: string, } | { "type": "resolveDiscussion", id: string, head: string, threadId: string, path: string, line: number, commentCount: number, revision: string, originalBody: string, updatedAt: string, } | { "type": "review", id: string, head: string, base: string, event: string, body: string, } | { "type": "merge", id: string, head: string, base: string, method: string, } | { "type": "rerun", id: string, head: string, attempt: number, };
+
+export type HistoryCommit = { id: string, author: string, date: string, subject: string, };
 
 /**
  * One section in the order shown. Viewers show sections missing from a saved
@@ -407,7 +415,7 @@ export type LocalCheck = { id: string, linkRevision: string, repo: string, actio
 
 export type ManagedJob = { id: string, label: string, resource: JobResource, threadId: string | null, workflowId: string | null, running: boolean, };
 
-export type MergeState = { conflicts: Array<string>, canAbort: boolean, ready: boolean, };
+export type MergeState = { operation: GitProgress, markers: Array<string>, conflicts: Array<ConflictFile>, canAbort: boolean, ready: boolean, };
 
 export type MessageMatch = { threadId: string, position: number, excerpt: string, };
 
@@ -575,9 +583,9 @@ export type RemoteChoices = { agents: { [key in string]: Array<string> }, tools:
  */
 export type RemoteRun = { host: string, branch: string, title: string, message: string, provider: string, model?: string, os?: string, tools?: Array<string>, minMemoryMb?: number, };
 
-export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "history", snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
+export type RepositoryAction = { "type": "initialize" } | { "type": "inspect" } | { "type": "history", commit?: string, snapshot: string, source: string | null, incoming: boolean, skip: number, path: string | null, } | { "type": "clone", url: string, folder: string, } | { "type": "update", snapshot: string, operation: GitOperation, };
 
-export type RepositoryHistory = { commits: Array<string>, more: boolean, files: Array<string>, patch: string | null, };
+export type RepositoryHistory = { commits: Array<HistoryCommit>, more: boolean, files: Array<string>, patch: string | null, };
 
 export type RepositoryInfo = { merge?: MergeState, upstream?: string, ahead?: number, behind?: number, snapshot: string, branch: string | null, head: string | null, dirty: boolean, branches: Array<string>, tracking: Array<string>, remotes: Array<GitRemote>, };
 

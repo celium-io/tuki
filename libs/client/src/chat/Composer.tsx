@@ -496,8 +496,14 @@ export function Composer({
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
   const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
+  const changingModel = !!chat.pendingModel && !chat.applyingModel;
   const ready =
-    !offline && hasProvider && !thread.worktreeProposal && !reading.length && !recovery.length;
+    !changingModel &&
+    !offline &&
+    hasProvider &&
+    !thread.worktreeProposal &&
+    !reading.length &&
+    !recovery.length;
   const canSend = ready && (!!draft.trim() || images.length > 0);
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
@@ -844,7 +850,7 @@ export function Composer({
               {chat.modelError}
             </div>
           )}
-          {!pickerVisibility[0] && chat.pendingModel && !chat.applyingModel && (
+          {!pickerVisibility[0] && changingModel && (
             <div role="status" className="model-notice">
               Applying model…
             </div>

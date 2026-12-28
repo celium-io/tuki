@@ -15,7 +15,7 @@ const node = [
 // Compare the "Baseline passed" and "Detected" times before moving a suite.
 const shards = [
   [...node, "status", "providers", "agent-tools", "context-unifier", "queue", "project-context"],
-  ["sessions", "app-storage", "accounts", "phones-workspace", "checkpoints"],
+  ["sessions", "app-storage", "accounts", "phones-workspace", "checkpoints", "merge"],
   ["browser-security", "prompt", "session-options", "diff-comments", "steering", "phones"],
   ["delegation", "predictions", "projects", "worktrees"],
   ["hosts", "boards", "failures", "session-actions", "phrases"],
@@ -50,6 +50,7 @@ export const integrationSuites: Record<string, string> = {
   projects: "apps/server/tests/integration/projects/projects.test.ts",
   worktrees: "apps/server/tests/integration/projects/worktrees.test.ts",
   github: "apps/server/tests/integration/projects/github.test.ts",
+  merge: "apps/server/tests/integration/workspace/workspace.test.ts",
   checkpoints: "apps/server/tests/integration/projects/code-checkpoints.test.ts",
   workflows: "apps/server/tests/integration/workflows/workflows.test.ts",
   "session-actions": "apps/server/tests/integration/agents/session-actions.test.ts",
@@ -214,6 +215,8 @@ const inputs = new Map<string, string[]>([
     "apps/server/src/runtime/viewers/" + name + ".rs",
     ["hosts"],
   ]),
+  ["apps/server/src/runtime/workspace/repository.rs", ["merge"]],
+  ["apps/server/src/runtime/workspace/repository/conflicts.rs", ["merge"]],
   ["apps/server/src/runtime/workspace/document.rs", ["phones-workspace", "checkpoints"]],
   ["apps/server/src/runtime/workspace/checkpoints.rs", ["checkpoints"]],
   ["apps/server/src/runtime/projects/project_actions/verification.rs", ["project-actions"]],

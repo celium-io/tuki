@@ -18,7 +18,7 @@ const e2e = ["verify-e2e-1", "verify-e2e-2", "verify-e2e-3"];
 const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
   "agent-tools context-unifier queue project-context",
-  "accounts phones-workspace checkpoints",
+  "accounts phones-workspace checkpoints merge",
   "prompt session-options diff-comments steering phones",
   "delegation predictions projects worktrees",
   "hosts boards failures session-actions phrases",
@@ -907,6 +907,12 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("apps/server/src/runtime/workspace/checkpoints.rs").mutations, [
     "checkpoints",
   ]);
+  for (const path of [
+    "apps/server/src/runtime/workspace/repository.rs",
+    "apps/server/src/runtime/workspace/repository/conflicts.rs",
+    "apps/server/tests/integration/workspace/workspace.test.ts",
+  ])
+    assert.deepEqual(change(path).mutations, ["merge"]);
   for (const module of ["draft", "lines", "read", "reviews", "search", "trends", "write"])
     assert.deepEqual(change(`apps/server/src/runtime/workspace/github/${module}.rs`).mutations, [
       "github",
@@ -990,6 +996,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "apps/mobile/watch.test.ts",
     "apps/mobile/status.ts",
     "apps/server/tests/integration/pairing/phones-workspace.test.ts",
+    "apps/server/tests/integration/workspace/workspace.test.ts",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/codingScores.test.ts",
     "libs/client/src/workspace/diffProgress.test.ts",

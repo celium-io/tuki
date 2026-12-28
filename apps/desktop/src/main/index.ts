@@ -9,6 +9,7 @@ import {
   nativeImage,
   powerMonitor,
   protocol,
+  screen,
   session,
   shell,
   Tray,
@@ -18,6 +19,8 @@ import { z } from "zod";
 import { webLink } from "@tuki/client/shared/webLink";
 import icon from "./tuki.png?asset";
 
+import { installTextMenu } from "./text-menu";
+import { windowPlacement } from "./window-state";
 import { desktopUpdates } from "./updates";
 import { agents } from "./agents";
 import { agentReviewer } from "./agent-review";
@@ -180,9 +183,8 @@ async function main() {
   let browser: ReturnType<typeof installBrowserHost> | undefined;
   let removeTray: (() => void) | undefined;
 
-  // Automated tests run a real window off-screen and never take focus.
-
   function createWindow(hash?: string) {
+    const placement = windowPlacement(dataDir, background, screen);
     const win = new BrowserWindow({
       title: "Tuki",
       icon,
@@ -194,11 +196,7 @@ async function main() {
         titleBarStyle: "hidden",
         titleBarOverlay: { color: "#00000000", symbolColor: "#e7ebf5", height: 40 },
       }),
-      width: 1440,
-      height: 930,
-      ...(background && { x: -20_000, y: -20_000, skipTaskbar: true }),
-      minWidth: 760,
-      minHeight: 530,
+      ...placement.options,
       backgroundColor: "#080b16",
       show: false,
       webPreferences: {
@@ -210,6 +208,8 @@ async function main() {
       },
     });
     currentWindow = win;
+    installTextMenu(win);
+    win.on("close", () => placement.remember?.(win));
     const host = win.webContents;
     host.setWindowOpenHandler(() => ({ action: "deny" }));
     const tabs = installBrowserHost(win);
@@ -438,6 +438,7 @@ async function main() {
       app.off("before-quit", allowClose);
     });
     win.once("ready-to-show", () => {
+      if (placement.maximized) win.maximize();
       reveal = () => {
         if (win.isMinimized()) win.restore();
         show();

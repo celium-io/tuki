@@ -61,7 +61,19 @@ export function useButtonTooltips() {
       if (!(event.target instanceof Element)) return;
       const button = event.target.closest<HTMLElement>('button, [role="button"]');
       if (!button || button === owner) return;
-      if (event.type === "focusin" && !button.matches(":focus-visible")) return;
+      if (event.type === "focusin") {
+        if (!button.matches(":focus-visible")) return;
+        // Entering a modal focuses its first control automatically. Keep Escape
+        // available to the dialog until the user moves between its controls.
+        const dialog = button.closest('dialog[open], [role="dialog"], [role="alertdialog"]');
+        if (
+          dialog &&
+          !(event.relatedTarget instanceof Node && dialog.contains(event.relatedTarget))
+        ) {
+          hide();
+          return;
+        }
+      }
       hide();
       owner = button;
       timer = window.setTimeout(() => show(button), 400);

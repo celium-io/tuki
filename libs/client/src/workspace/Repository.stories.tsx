@@ -1,3 +1,4 @@
+import { Conflicts } from "./Conflicts";
 import { expect, fn, within } from "storybook/test";
 import type { RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
@@ -21,7 +22,20 @@ const request = fn(async (command: WorkspaceCommand) => {
   if (command.action.type === "inspect") return info;
   if (command.action.type === "history")
     return {
-      commits: ["ab457ca Add the lake path", "cc9ab18 Mark the entrance"],
+      commits: [
+        {
+          id: "ab457ca",
+          subject: "Add the lake path",
+          author: "River Lane",
+          date: "2026-02-12T14:00:00Z",
+        },
+        {
+          id: "cc9ab18",
+          subject: "Mark the entrance",
+          author: "Avery Park",
+          date: "2026-02-10T10:02:00Z",
+        },
+      ],
       more: false,
       files: ["routes.txt", "map.png"],
       patch: command.action.path ? "@@ -1 +1 @@\n-Park\n+Park and lake" : null,
@@ -190,7 +204,7 @@ export const CompareBranch = meta.story({
   ),
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Incoming" }));
-    await userEvent.selectOptions(await canvas.findByLabelText(/Changed files/), "routes.txt");
+    await userEvent.click(await canvas.findByRole("button", { name: "routes.txt" }));
     await expect(await canvas.findByText(/Park and lake/)).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Merge into main" })).toBeEnabled();
   },
@@ -213,7 +227,15 @@ export const Conflict = meta.story({
   beforeEach() {
     request.mockResolvedValueOnce({
       ...info,
-      merge: { ready: false, canAbort: true, conflicts: ["routes.txt"] },
+      merge: {
+        operation: "merge",
+        markers: [],
+        ready: false,
+        canAbort: true,
+        conflicts: [
+          { path: "routes.txt", code: "UU", missing: false, binary: false, supported: true },
+        ],
+      },
     });
   },
   play: async ({ canvas, userEvent }) => {
@@ -239,5 +261,97 @@ export const FastForward = meta.story({
     const dialog = within(await within(document.body).findByRole("dialog"));
     await expect(await dialog.findByText(/3 behind/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Pull" })).toBeEnabled();
+  },
+});
+
+export const PhoneRebase = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...info,
+      branch: null,
+      merge: {
+        operation: "rebase",
+        markers: [],
+        ready: false,
+        canAbort: false,
+        conflicts: [{ path: "map.bin", code: "UU", missing: false, binary: true, supported: true }],
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(await dialog.findByRole("button", { name: /map.bin/ }));
+    await expect(dialog.getByRole("button", { name: "Keep replayed commit" })).toBeEnabled();
+    await expect(dialog.getByText("git rebase --continue")).toBeVisible();
+    await expect(dialog.queryByRole("button", { name: "Abort merge" })).toBeNull();
+  },
+});
+
+export const StagedMarkers = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...info,
+      merge: {
+        operation: "merge",
+        markers: ["routes.txt"],
+        ready: true,
+        canAbort: true,
+        conflicts: [],
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("routes.txt");
+    await userEvent.click(dialog.getByRole("button", { name: "Review markers" }));
+    await expect(dialog.getByRole("button", { name: "Confirm commit with markers" })).toBeEnabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Back" }));
+    await expect(dialog.queryByRole("button", { name: "Complete merge" })).toBeNull();
+  },
+});
+
+export const CommitFiles = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(await dialog.findByRole("button", { name: "History" }));
+    await userEvent.click(
+      await dialog.findByRole("button", { name: /Add the lake path.*River Lane/ }),
+    );
+    await userEvent.click(await dialog.findByRole("button", { name: "routes.txt" }));
+    await expect(await dialog.findByText(/Park and lake/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Back to commits" })).toBeEnabled();
+  },
+});
+
+export const DeletedOnOneSide = meta.story({
+  render: () => (
+    <div className="ws-repo" style={{ width: "min(520px,100%)" }}>
+      <Conflicts
+        root={root}
+        branch="main"
+        state={{
+          operation: "merge",
+          markers: [],
+          ready: false,
+          canAbort: true,
+          conflicts: [
+            { path: "map.bin", code: "UD", binary: true, missing: false, supported: true },
+          ],
+        }}
+        reload={fn()}
+        change={fn()}
+        done={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /map.bin/ }));
+    await expect(canvas.getByRole("button", { name: "Accept deletion" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Keep current version" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Keep incoming version" })).toBeNull();
   },
 });
