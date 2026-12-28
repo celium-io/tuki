@@ -61,7 +61,7 @@ async function review(user: Pick<typeof userEvent, "click">) {
   );
   await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
   const dialog = ui().getByRole("dialog");
-  const label = ui().getByText("Add bike routes", { selector: "p" });
+  const label = await ui().findByText("Add bike routes", { selector: "p" });
   await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
     dialog.getBoundingClientRect().right,
   );

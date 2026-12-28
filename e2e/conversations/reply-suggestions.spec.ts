@@ -165,7 +165,7 @@ test("intermediate steps are available through reply actions only", async ({ pag
   await expect(dialog.locator("strong")).toHaveText("Add tests");
   await expect(dialog.locator("code")).toHaveText("convert()");
   await expect(dialog.getByText("Select a suggestion to start")).toBeVisible();
-  await dialog.getByRole("checkbox").first().check();
+  await dialog.getByRole("checkbox", { name: "1. Add tests for convert()" }).check();
   await expect(dialog.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(
     /^Add tests for convert\(\)\n/,
   );

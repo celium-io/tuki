@@ -23,6 +23,10 @@ type Draft = SuggestionLaunch & {
   error?: string;
 };
 
+function plainLabel(original: string) {
+  return original.replace(/\*\*([^*]+)\*\*|`([^`]+)`/g, "$1$2");
+}
+
 export function ReplySuggestions({
   list,
   thread,
@@ -53,7 +57,7 @@ export function ReplySuggestions({
     const agent = agents.find((a) => a.id === thread.provider);
     return list.items.map(({ line, original }) => {
       const prompt =
-        original.replace(/^\d+[.)]\s+/, "").replace(/\*\*([^*]+)\*\*|`([^`]+)`/g, "$1$2") +
+        plainLabel(original).replace(/^\d+[.)]\s+/, "") +
         "\n\nSuggested in the conversation “" +
         thread.title +
         "”.";
@@ -242,6 +246,7 @@ export function ReplySuggestions({
             )}
             {drafts.map((d) => {
               const done = launched(d);
+              const label = plainLabel(d.original);
               const options =
                 d.root === thread.workspace &&
                 d.provider === thread.provider &&
@@ -254,16 +259,16 @@ export function ReplySuggestions({
               const models = options?.find((o) => o.id === "model")?.choices ?? [];
               const edit = (change: Partial<Draft>) => update(d.line, change);
               return (
-                <fieldset key={d.line} disabled={running} aria-label={d.original}>
+                <fieldset key={d.line} disabled={running} aria-label={label}>
                   <label className="reply-choice">
                     <input
                       type="checkbox"
-                      aria-label={d.original}
+                      aria-label={label}
                       checked={!!done || d.selected}
                       disabled={stale || done || (attempted && !d.selected && !d.error)}
                       onChange={(e) => edit({ selected: e.target.checked })}
                     />
-                    <Suspense fallback={<span>{d.original}</span>}>
+                    <Suspense fallback={<span>{label}</span>}>
                       <Answer text={d.original.replace(/^\d+[.)]\s+/, "")} readOnly />
                     </Suspense>
                     {done && <strong>Created</strong>}

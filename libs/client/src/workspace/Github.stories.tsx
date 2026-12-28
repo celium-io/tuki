@@ -782,6 +782,13 @@ export const HistoryFailed = meta.story({
   play: async ({ userEvent }) => {
     const open = spyOn(browser, "open").mockResolvedValue("example");
     try {
+      const pull = await openPull(userEvent.click);
+      await userEvent.click(pull.getByRole("link", { name: "Tests · success" }));
+      await expect(open).toHaveBeenCalledExactlyOnceWith(
+        "https://github.com/example/project/actions/runs/42",
+      );
+      await expect(within(document.body).queryByRole("dialog")).toBeNull();
+      open.mockClear();
       const history = await openActions(userEvent.click);
       await userEvent.click(history.getByRole("link", { name: "Open run #41 on GitHub" }));
       await expect(open).toHaveBeenCalledExactlyOnceWith(
