@@ -705,7 +705,7 @@
   border-radius: 5px;
 }
 
-.dialog.ws-repo:has(> div:not([hidden]) > .ws-history) {
+.dialog.ws-repo:has(> .ws-repo-wide) {
   width: min(850px, 94vw);
 }
 .ws-revisions {
@@ -764,7 +764,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 760px) {
-  .dialog .ws-review-files:has(pre) {
+  .dialog .ws-review-files.with-patch {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 }

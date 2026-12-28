@@ -211,7 +211,7 @@ export function BranchHistory({
           {(commit || selected) && (
             <>
               <h3>Changed files ({result.files.length})</h3>
-              <div className="ws-review-files">
+              <div className={result.patch ? "ws-review-files with-patch" : "ws-review-files"}>
                 <div className="ws-revisions">
                   {result.files.map((file) => (
                     <button

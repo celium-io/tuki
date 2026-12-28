@@ -209,6 +209,8 @@ function RepositoryActions({
     }
   }
 
+  const hidden = !!checkout || !!review || running;
+  const wide = !hidden && info && (info.merge || section === "History");
   return (
     <>
       {running && (job.controls ?? <p role="status">Working…</p>)}
@@ -243,7 +245,7 @@ function RepositoryActions({
           </div>
         </>
       )}
-      <div hidden={!!checkout || !!review || running}>
+      <div hidden={hidden} className={wide ? "ws-repo-wide" : undefined}>
         {!cloneOnly && !info?.merge && !from && (
           <nav aria-label="Repository actions">
             {sections.map((tab) => (
