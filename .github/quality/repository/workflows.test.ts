@@ -414,6 +414,7 @@ test("new commits supersede only their own Quality run and Dependabot runs take 
   for (const [event, author, ref, expected] of [
     ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
     ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],
+    ["release", "demo", "refs/tags/v1.0.0", ["refs/tags/v1.0.0", false, "single"]],
     ["schedule", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     ["workflow_dispatch", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
     // GitHub rejects a longer queue that also cancels the current run.

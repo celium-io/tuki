@@ -33,6 +33,9 @@ test("full Playwright runs and shards isolate timed files and keep narrower sele
     ["--last-failed"],
   ])
     assert.deepEqual(playwrightRuns(args, 10, true), [args]);
+  assert.deepEqual(playwrightRuns(["--last-failed", ...shard], 10, true), [
+    ["--last-failed", "--project=desktop"],
+  ]);
   // Hosted runners have four CPUs and longer waits than a contributor's computer.
   assert.deepEqual(playwrightRuns(shard, 3, true), [shard]);
   assert.deepEqual(playwrightRuns([], 4, false), [[]]);

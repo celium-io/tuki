@@ -6,6 +6,8 @@ import { availableParallelism } from "node:os";
 // Playwright applies a shard after filtering, so both groups together still run
 // every selected test once. Other selections stay on the original path.
 export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
+  // The saved list already names one shard's failures. Sharding it again would drop some.
+  if (args.includes("--last-failed")) return [args.filter((arg) => !arg.startsWith("--shard="))];
   const wide = args.every((arg) => /^--(?:shard=\d+\/\d+|project=\w+)$/.test(arg));
   if (!wide || cpus < (ci ? 4 : 6)) return [args];
   const timed = String.raw`(?:${[
