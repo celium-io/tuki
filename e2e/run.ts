@@ -16,11 +16,18 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
     "phone-reliability",
     "workflow-editor",
   ].join("|")})\.spec\.ts`;
+  // The first shard holds the slowest files of both groups. Pair each shard with
+  // the next one's timed files so the shards finish closer together.
+  const next = args.map((arg) =>
+    arg.replace(/^--shard=(\d+)\/(\d+)$/, (_, shard, count) => {
+      return "--shard=" + ((Number(shard) % Number(count)) + 1) + "/" + count;
+    }),
+  );
   return [
     [...args, "--workers=2", "--grep-invert", timed],
     // One project or shard can hold no timed file.
     [
-      ...args,
+      ...next,
       "--workers=1",
       "--grep",
       timed,

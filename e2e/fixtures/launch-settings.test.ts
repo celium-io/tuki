@@ -38,11 +38,19 @@ test("full Playwright runs and shards isolate timed files and keep narrower sele
   assert.deepEqual(playwrightRuns([], 4, false), [[]]);
   assert.equal(playwrightRuns(shard, 4, true).length, 2);
   const filter = playwrightRuns([], 6, false)[0]!.at(-1)!;
-  for (const args of [[], ["--shard=1/2"], shard])
-    assert.deepEqual(playwrightRuns(args, 6, false), [
+  // Each shard takes the next one's timed files, and every group still runs once.
+  for (const [args, next] of [
+    [[], []],
+    [["--shard=1/1"], ["--shard=1/1"]],
+    [["--shard=1/3"], ["--shard=2/3"]],
+    [["--shard=2/3"], ["--shard=3/3"]],
+    [["--shard=3/3"], ["--shard=1/3"]],
+    [shard, ["--shard=1/2", "--project=desktop"]],
+  ] as const)
+    assert.deepEqual(playwrightRuns([...args], 6, false), [
       [...args, "--workers=2", "--grep-invert", filter],
       [
-        ...args,
+        ...next,
         "--workers=1",
         "--grep",
         filter,

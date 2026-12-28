@@ -38,7 +38,7 @@ Use `moon run e2e:format-fix` to format the shared specs and fixtures.
 
 A full run or a shard of `moon run e2e:run` uses two workers and then runs the timing-sensitive specs alone. This needs four available CPUs on a GitHub runner, which gets longer waits, or six on your computer. Both groups must pass. A subsequent `--last-failed` sees failures from either group. A custom `PLAYWRIGHT_LAST_RUN_OUTPUT_FILE` keeps the single invocation. A spec that measures frames or latency, allows less than two seconds for a result or waits for a quiet host can fail beside another worker. Prefer the default wait. If the short limit matters, add the spec to the [shared filter](run.ts). The [boundary tests](../.github/quality/boundaries.test.ts) reject a timed spec missing from the filter. Compare the combined test names of both groups in every shard against the unfiltered list. Other arguments, such as a file name, keep the original Playwright selection.
 
-Playwright distributes whole files between CI shards with the current configuration. Keep related journeys together and split unrelated features into separate files. Before increasing worker counts, repeat each shard several times on hosted runners and compare elapsed time and failures. One green run cannot show a rare failure.
+Playwright distributes whole files between CI shards with the current configuration. Keep related journeys together and split unrelated features into separate files. Each shard runs the timing-sensitive specs of the next shard because the first shard otherwise holds the slowest files of both groups. Before increasing worker counts, repeat each shard several times on hosted runners and compare elapsed time and failures. One green run cannot show a rare failure.
 
 ## Share fixtures
 
