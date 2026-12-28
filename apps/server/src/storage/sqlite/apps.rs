@@ -7,6 +7,7 @@ use rusqlite::TransactionBehavior;
 use uuid::Uuid;
 
 pub(super) mod records;
+pub(super) mod writes;
 
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,10 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             draft TEXT,
             CHECK(published IS NOT NULL OR draft IS NOT NULL),
             FOREIGN KEY(id,published) REFERENCES app_versions(app,version));
+         CREATE TABLE IF NOT EXISTS app_write_settings(
+            app TEXT PRIMARY KEY NOT NULL REFERENCES apps(id),
+            revision INTEGER NOT NULL CHECK(revision > 0),
+            policy TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS app_versions(
             app TEXT NOT NULL REFERENCES apps(id),
             version INTEGER NOT NULL CHECK(version > 0),

@@ -133,6 +133,8 @@ For remote completion notices, keep the scripted parent busy in one turn from la
 
 A view that supports deletion can read records from the bin for recovery. Test assistant access by saving a live ID, deleting the row, then reading that exact ID through the same view. Checking the list alone misses direct lookups. The `app-storage` mutation removes the active-record check in [app queries](../../../apps/server/src/mcp/apps/query.rs).
 
+For [app writes](../../../apps/server/src/mcp/apps/tests/writes.rs), pair an automatic create with an edit requiring approval. Read the stored rows before answering. Checking only the preview would miss a partial commit. The `app-storage` mutation bypasses mandatory review. Also change settings away and back before approving, then check that the old request fails. A queued write once outlived shutdown because only the waiting caller checked the signal. Hold the storage worker, signal shutdown before or after the transaction without polling the caller, then check both the rows and the reported outcome.
+
 ## 5. Change what CI selects
 
 Run `moon run root:plan` to inspect the local selection. Separate Moon runs repeated protocol generation for compatible groups. Keep those targets in one graph and give each shard, scoped coverage report and mutation selection its own passthrough arguments. Check both paths in [check.test.ts](../../../.github/quality/check.test.ts).

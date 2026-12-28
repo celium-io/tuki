@@ -227,6 +227,9 @@ impl Storage for Sqlite {
         use Operation::*;
         let db = &mut self.0;
         match op {
+            AppSettings{app}=>return Ok(serde_json::to_value(apps::writes::settings(db,&app)?)?),
+            SetAppSettings{app,expected,policy}=>return apps::writes::configure(db,&app,expected,policy),
+            SubmitAppChanges(submission)=>return apps::writes::submit(db,submission),
             CreateApp { definition } => return apps::create(db, &definition),
             Apps { after } => return apps::list(db, after),
             DescribeApp { id, published } => {
