@@ -57,29 +57,29 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
   }
   if (workspace.showActions) add("Project actions", Play, workspace.showActions);
   if (workspace.canCreate)
-    add("New side chat", MessagesSquare, () => void workspace.panel.create(), "Ctrl Shift N");
+    add("New side chat", MessagesSquare, () => void workspace.panel.create(), "Ctrl+Shift+N");
   add("New subthread", GitFork, () => subthread(workspace.thread));
   if (manageHost && workspace.canCreate && !workspace.scratch)
     add("Git worktrees", GitBranch, workspace.openWorktrees);
-  add("New thread", SquarePen, () => newScratch(), "Ctrl N");
+  add("New thread", SquarePen, () => newScratch(), "Ctrl+N");
   for (const agent of workspace.agents)
     add("New " + agent.name + " thread", SquarePen, () => newScratch(agent.id));
   if (manageHost) {
     add("Manage providers", Settings2, () => setPage("agents"));
     add("New project", FolderPlus, workspace.createProject);
-    add("Open project", FolderPlus, workspace.openProject, "Ctrl O");
-    add("New browser tab", Plus, workspace.openTab, "Ctrl T");
-    add("Toggle browser", Globe, () => workspace.toggle("browser"), "Ctrl Shift B");
+    add("Open project", FolderPlus, workspace.openProject, "Ctrl+O");
+    add("New browser tab", Plus, workspace.openTab, "Ctrl+T");
+    add("Toggle browser", Globe, () => workspace.toggle("browser"), "Ctrl+Shift+B");
   }
-  add("Open file", Files, workspace.openFile, "Ctrl P");
-  add("Toggle files", toolIcons.files, () => workspace.toggle("files"), "Ctrl Shift E");
+  add("Open file", Files, workspace.openFile, "Ctrl+P");
+  add("Toggle files", toolIcons.files, () => workspace.toggle("files"), "Ctrl+Shift+E");
   if (!workspace.scratch)
-    add("Review changes", toolIcons.changes, () => workspace.toggle("changes"), "Ctrl Shift G");
-  if (terminal) add("Toggle terminal", toolIcons.terminal, workspace.toggleTerminal, "Ctrl `");
-  add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, "Ctrl B");
-  if (workspace.previous) add("Previous thread", ArrowLeft, workspace.previous, "Ctrl Tab");
+    add("Review changes", toolIcons.changes, () => workspace.toggle("changes"), "Ctrl+Shift+G");
+  if (terminal) add("Toggle terminal", toolIcons.terminal, workspace.toggleTerminal, "Ctrl+`");
+  add("Toggle sidebar", toolIcons.sidebar, workspace.toggleSidebar, "Ctrl+B");
+  if (workspace.previous) add("Previous thread", ArrowLeft, workspace.previous, "Ctrl+Tab");
   add("Thread details", toolIcons.details, () => workspace.panel.open("details"));
-  if (workspace.find) add("Find in thread", Search, workspace.find, "Ctrl F");
+  if (workspace.find) add("Find in thread", Search, workspace.find, "Ctrl+F");
   add("Export Markdown", toolIcons.export, workspace.exportChat);
   if (workspace.canCreate) {
     add("Continue in a new thread", GitFork, () => continueThread(workspace.thread));
@@ -91,8 +91,8 @@ export function workspaceCommands(workspace: WorkspaceCommands, recent: string[]
     add("Light theme", Sun, () => update({ theme: "light" }));
     add("Dark theme", Moon, () => update({ theme: "tuki" }));
     add("System theme", Monitor, () => update({ theme: "system" }));
-    add("Settings", Settings2, () => setPage("settings"), "Ctrl ,");
-    add("Usage", ChartNoAxesCombined, () => setPage("usage"), "Ctrl U");
+    add("Settings", Settings2, () => setPage("settings"), "Ctrl+,");
+    add("Usage", ChartNoAxesCombined, () => setPage("usage"), "Ctrl+U");
   }
   for (const { id, title, icon } of features)
     add(id === "contexts" ? "Toggle contexts" : title, icon, () => navigate(id));

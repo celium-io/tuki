@@ -264,7 +264,7 @@ async function openFind(
   click: (target: HTMLElement) => Promise<void>,
 ) {
   await checkFrame(await canvas.findByLabelText("Page"));
-  const toggle = canvas.getByRole("button", { name: "Find in page (Ctrl+F)" });
+  const toggle = canvas.getByRole("button", { name: /^Find in page \((Ctrl\+|⌘)F\)$/ });
   await click(toggle);
   const search = await canvas.findByRole("searchbox", { name: "Find in page" });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -315,10 +315,9 @@ export const FindClosed = meta.story({
     await expect(request).toHaveBeenCalledWith({ type: "find", id: tab.id, text: "" });
     await expect(canvas.queryByRole("searchbox")).toBeNull();
     await expect(canvas.queryByText("1 / 3")).toBeNull();
-    await expect(canvas.getByRole("button", { name: "Find in page (Ctrl+F)" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    await expect(
+      canvas.getByRole("button", { name: /^Find in page \((Ctrl\+|⌘)F\)$/ }),
+    ).toHaveAttribute("aria-pressed", "false");
   },
 });
 

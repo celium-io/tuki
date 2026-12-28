@@ -35,6 +35,7 @@ import {
   type BrowserState,
   type BrowserTab,
 } from "../platform/browser";
+import { keyLabel } from "../platform/keys";
 import { PageDialog } from "./PageDialog";
 import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
@@ -1017,7 +1018,11 @@ export function BrowserPanel({
             )}
           </>
         )}
-        <Tool label="New browser tab (Ctrl+T)" icon={Plus} onClick={() => perform("new")} />
+        <Tool
+          label={"New browser tab (" + keyLabel("Ctrl+T") + ")"}
+          icon={Plus}
+          onClick={() => perform("new")}
+        />
         <Tool label="Hide browser" icon={PanelRightClose} onClick={onClose} />
       </div>
       {!reviewing && (
@@ -1103,7 +1108,7 @@ export function BrowserPanel({
           )}
           {!blank && !editing && !tab?.error && (
             <Tool
-              label="Find in page (Ctrl+F)"
+              label={"Find in page (" + keyLabel("Ctrl+F") + ")"}
               icon={Search}
               pressed={finding}
               onClick={() => setFinding(!finding)}

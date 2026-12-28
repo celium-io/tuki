@@ -93,13 +93,11 @@ test("a blank composer stays out of the sidebar and the panel offers keyboard sh
   await button("Add tab").click();
   const menu = page.getByRole("menu");
   await expect(menu.getByText("Contexts")).toHaveCount(0);
-  await expect(menu.locator("kbd")).toHaveText([
-    "Ctrl Shift N",
-    "Ctrl Shift E",
-    "Ctrl Shift G",
-    "Ctrl Shift B",
-    "Ctrl `",
-  ]);
+  await expect(menu.locator("kbd")).toHaveText(
+    process.platform === "darwin"
+      ? ["⇧⌘N", "⇧⌘E", "⇧⌘G", "⇧⌘B", "⌃`"]
+      : ["Ctrl Shift N", "Ctrl Shift E", "Ctrl Shift G", "Ctrl Shift B", "Ctrl `"],
+  );
   await menu.getByRole("menuitem", { name: /Terminal/ }).click();
   await expect(page.getByRole("tab", { name: "Terminal" })).toHaveAttribute(
     "aria-selected",

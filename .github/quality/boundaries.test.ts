@@ -87,6 +87,39 @@ test("Playwright specs are independent entry points, never shared fixtures", () 
     if (/^(?:e2e|apps\/desktop\/tests|libs\/testing)\/.+\.ts$/.test(file)) check(file, read(file));
 });
 
+test("shortcut labels come from the shared helper, so a Mac never shows Ctrl", () => {
+  // Only these two list shortcuts in the helper's own form and pass them on.
+  const tables = /^libs\/client\/src\/app\/(?:commands\.ts|SidePanel\.tsx)$/;
+  function check(file: string, source: string) {
+    let rest = source
+      .replace(/\/\*[\s\S]*?\*\/|(?:^|\s)\/\/.*$/gm, "")
+      .replace(/\b(?:keyLabel|menuKeys|ariaKeys)\(\s*"[^"]*"/g, "");
+    if (tables.test(file)) rest = rest.replace(/"Ctrl\+[^" ]+"/g, "");
+    const fixed = /navigator\.platform|\bCtrl\b|\bAlt ?[+\d]|[⌃⌥⇧⌘]|aria-keyshortcuts="/;
+    assert.ok(!fixed.test(rest), file + " writes its own shortcut label");
+  }
+  for (const sample of [
+    "<kbd>Ctrl N</kbd>",
+    '<kbd>{"Ctrl+N"}</kbd>',
+    "<small>Release Ctrl to open</small>",
+    'title="Find in file (Ctrl+F)"',
+    'const shortcut = "Ctrl+Shift+D";',
+    'aria-keyshortcuts="Control+Shift+D"',
+    '"Send them with Alt+1"',
+    'navigator.platform.includes("Mac") ? "⌘" : "Control"',
+  ])
+    assert.throws(() => check("libs/client/src/app/Example.tsx", sample), /its own shortcut label/);
+  assert.throws(() => check("libs/client/src/app/commands.ts", '"Ctrl Shift N"'));
+  check("libs/client/src/app/commands.ts", 'add("Usage", icon, run, "Ctrl+U");');
+  check("libs/client/src/app/Example.tsx", 'menuKeys("Ctrl+N") // It\'s ⌘N on a Mac.');
+  for (const file of files)
+    if (
+      /^libs\/client\/src\/.*\.tsx?$/.test(file) &&
+      !/\.(?:test|stories)\.tsx?$/.test(file) &&
+      file !== "libs/client/src/platform/keys.ts"
+    )
+      check(file, read(file));
+});
 test("Playwright uses the platform shortcut for Select All", () => {
   const fixedModifier = /\.press\(\s*["'`](?:Control|Meta)\+a["'`]/i;
   assert.match('await page.keyboard.press("Control+a")', fixedModifier);
