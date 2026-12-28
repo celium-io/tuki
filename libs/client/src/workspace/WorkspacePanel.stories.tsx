@@ -29,6 +29,7 @@ const initialPatch = "@@ -8,2 +8,2 @@\n park\n-lake\n+garden\n";
 let patch = initialPatch;
 const writeDraft = fn();
 const request = fn(async (command: { text?: string; type?: string; action?: { type: string } }) => {
+  if (command.action?.type === "reviewDiscard") return { version: snapshot, tracked: true };
   if (command.type === "codeCheckpoints") {
     if (command.action?.type === "list") return [{ id: "edit", path: "routes.txt" }];
     if (command.action?.type === "preview")
@@ -69,7 +70,7 @@ const git = fn(async (_root: string, action: GitAction) => {
       action.type === "commit"
         ? page.changes.filter((file) => file.revision !== "staged")
         : page.changes.map((file) =>
-            file.path === action.path
+            "path" in action && file.path === action.path
               ? { ...file, revision: action.type === "stage" ? "staged" : "working" }
               : file,
           ),
@@ -339,6 +340,7 @@ export const NotRepository = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole("alert")).toHaveTextContent("not a Git repository");
+    await expect(canvas.getByRole("button", { name: "Initialize Git" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Clone" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "GitHub" })).toBeDisabled();
   },
@@ -417,6 +419,7 @@ export const SaveFile = meta.story({
     });
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(savedText);
     await expect(canvas.getByRole("status")).toHaveTextContent("Saved index.html");
+    await expect(within(document.body).queryByRole("dialog")).toBeNull();
   },
 });
 export const StaleFile = meta.story({
@@ -547,7 +550,7 @@ export const CommitFailed = meta.story({
     await expect(await canvas.findByRole("alert")).toHaveTextContent("The staged files changed.");
     await expect(git).toHaveBeenLastCalledWith(
       root,
-      { type: "commit", message: "Update paths", snapshot },
+      { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
       undefined,
     );
     await expect(message).toHaveValue("Update paths");
@@ -568,7 +571,7 @@ export const Clean = meta.story({
     );
     await expect(git).toHaveBeenCalledExactlyOnceWith(
       root,
-      { type: "commit", message: "Update paths", snapshot },
+      { type: "commit", message: "Update paths", snapshot, job: expect.any(String) },
       undefined,
     );
     await expect(await canvas.findByText("No local changes.")).toBeVisible();
@@ -693,5 +696,40 @@ export const PhoneDiff = meta.story({
     await expect(canvas.queryByRole("button", { name: "Attach file" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Edit file" })).toBeNull();
     await expect(git).not.toHaveBeenCalled();
+  },
+});
+
+export const DiscardReview = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("button", { name: "Stage all (2)" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Discard changes to routes.txt" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByText(/Staged changes stay intact/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Discard changes" })).toBeEnabled();
+  },
+});
+export const CreateFile = meta.story({
+  args: { tab: "files" },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "New file" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByRole("button", { name: "Create file" })).toBeDisabled();
+    await userEvent.type(dialog.getByLabelText("File name"), "garden.md");
+    await expect(dialog.getByRole("button", { name: "Create file" })).toBeEnabled();
+  },
+});
+export const ReadOnlyEncoding = meta.story({
+  args: documentArgs,
+  beforeEach() {
+    query.mockResolvedValueOnce({
+      type: "document",
+      path: "index.html",
+      text: "Garden",
+      warning: "Read-only preview. This file is not UTF-8.",
+    });
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/not UTF-8/)).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Edit file" })).toBeNull();
   },
 });

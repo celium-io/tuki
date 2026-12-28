@@ -124,7 +124,7 @@ export const ReviewPush = meta.story({
       action: {
         type: "update",
         snapshot: "reviewed",
-        operation: { type: "push", remote: "origin" },
+        operation: { type: "push", remote: "origin", job: expect.any(String) },
       },
     });
     await expect(args.changed).toHaveBeenCalledExactlyOnceWith(
@@ -144,7 +144,7 @@ export const LocalChanges = meta.story({
     await userEvent.click(dialog.getByRole("button", { name: "Branches" }));
     await expect(await dialog.findByRole("button", { name: "Switch" })).toBeDisabled();
     await userEvent.type(dialog.getByLabelText("New branch name"), "feature/example");
-    await expect(dialog.getByRole("button", { name: "Create and switch" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Create and switch" })).toBeEnabled();
     await userEvent.click(dialog.getByRole("button", { name: "Remotes" }));
     await expect(dialog.getByRole("button", { name: "Remove remote" })).toBeEnabled();
     await expect(dialog.getByRole("button", { name: "Add remote" })).toBeDisabled();
@@ -167,5 +167,23 @@ export const CloneIntoFolder = meta.story({
       root,
       action: { type: "clone", url: address, folder: "example" },
     });
+  },
+});
+
+export const FastForward = meta.story({
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...info,
+      dirty: false,
+      upstream: "origin/main",
+      ahead: 0,
+      behind: 3,
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(await dialog.findByText(/3 behind/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Pull" })).toBeEnabled();
   },
 });

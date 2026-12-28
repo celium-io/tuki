@@ -12,14 +12,26 @@ Press **Ctrl+Shift+G** to open **Changes**, then choose **Repository**.
 1. Open the parent folder and choose **Clone**. Enter a trusted HTTPS or SSH address without credentials, or an absolute local path.
 2. Name a new folder and choose **Clone repository**. Check the destination, then choose **Confirm clone → Open project**.
 
+If the clone fails, Tuki removes the new folder if it is empty. Check any remaining files before retrying.
+
 ## Start a branch for the fix
 
-Switching affects everyone using this folder. Commit or stash your changes first. Use a [worktree](/guides/worktrees) for parallel work.
+To move work off the current branch, start the new branch from the current branch (the default starting point). Your edits and staged files come with you. Commit or stash changes before switching to another commit. Switching affects everyone using this folder. Use a [worktree](/guides/worktrees) for parallel work.
 
 1. Under **Sync**, select a remote and **Fetch** to refresh branches without changing your files.
 2. Under **Branches**, enter a name, choose a starting point and select **Create and switch**.
 
 Use **Switch** for an existing branch, **Rename current** to rename yours or **Delete** for a merged local branch.
+
+## Pull changes
+
+Under **Sync**, choose **Fetch** to update the counts. **Ahead** counts commits only on your branch. **Behind** counts commits only on the branch you track.
+
+<GuideShot src="/images/pull-branch.png" width={1012} height={800} alt="Sync shows main three commits behind origin/main and offers Pull." />
+
+Select the remote you track. Commit or stash local work, including untracked files. Choose **Pull**, check the destination and choose **Confirm pull**. Tuki fetches again and moves the branch forward only if it can keep the existing history. If both branches have new commits, review them and merge or rebase in the [terminal](/guides/terminal).
+
+Git can hide edits to files marked `assume-unchanged` or `skip-worktree`. If Tuki cannot verify that the checkout is clean, **Pull** stops. Run `git ls-files -v` in the terminal and review entries marked with a lowercase letter or `S`. Sparse checkouts can have these flags by design.
 
 ## Publish or push a branch
 
@@ -27,7 +39,7 @@ After [committing](/guides/files-and-git), open **Sync**. Check the branch and p
 
 <GuideShot src="/images/publish.png" width={1012} height={620} alt="Push confirmation shows the local commit, remote branch and destination URL above Back and Confirm push." />
 
-If the remote is ahead, fetch and merge or rebase in the [terminal](/guides/terminal).
+If Git rejects the push, check the message and choose **Fetch**. If your branch is only behind, [pull changes](#pull-changes). After cancelling a push, check the remote before retrying.
 
 ## Manage remotes
 

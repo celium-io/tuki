@@ -1,0 +1,203 @@
+//! App identity belongs to the profile. Only publishing or restoring appends
+//! a version. The revision also advances on draft edits and discards.
+use super::*;
+use crate::app_definition::Definition;
+use crate::storage::AppChange;
+use rusqlite::TransactionBehavior;
+use uuid::Uuid;
+
+#[cfg(test)]
+mod tests;
+
+pub(super) fn open(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS apps(
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL,
+            created INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec')*1000 AS INTEGER)),
+            revision INTEGER NOT NULL CHECK(revision > 0),
+            published INTEGER,
+            draft TEXT,
+            CHECK(published IS NOT NULL OR draft IS NOT NULL),
+            FOREIGN KEY(id,published) REFERENCES app_versions(app,version));
+         CREATE TABLE IF NOT EXISTS app_versions(
+            app TEXT NOT NULL REFERENCES apps(id),
+            version INTEGER NOT NULL CHECK(version > 0),
+            created INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec')*1000 AS INTEGER)),
+            definition TEXT NOT NULL,
+            PRIMARY KEY(app,version)) WITHOUT ROWID;",
+    )?;
+    Ok(())
+}
+
+pub(super) fn create(db: &Connection, bytes: &[u8]) -> Result<Value> {
+    let draft = Definition::parse(bytes)?;
+    let id = Uuid::new_v4().to_string();
+    if db.execute(
+        "INSERT INTO apps(id,name,revision,draft) VALUES(?,?,1,?)",
+        params![id, draft.name(), serde_json::to_string(&draft)?],
+    )? != 1
+    {
+        return Err("App creation failed".into());
+    }
+    Ok(json!({"id":id, "revision":1, "published":null}))
+}
+
+pub(super) fn list(db: &Connection, after: Option<String>) -> Result<Value> {
+    many(
+        db,
+        "SELECT json_object('id',id,'name',name,'created',created,'revision',revision,
+        'published',published,'hasDraft',json(iif(draft IS NULL,'false','true')))
+        FROM apps WHERE id > ? ORDER BY id LIMIT 50",
+        [after.unwrap_or_default()],
+    )
+}
+
+pub(super) fn history(db: &Connection, id: &str, before: Option<i64>) -> Result<Value> {
+    many(
+        db,
+        "SELECT json_object('version',version,'created',created)
+        FROM app_versions WHERE app=? AND version < ? ORDER BY version DESC LIMIT 50",
+        params![id, before.unwrap_or(i64::MAX)],
+    )
+}
+
+pub(super) fn version(db: &Connection, id: &str, number: i64) -> Result<Definition> {
+    let data: String = db.query_row(
+        "SELECT definition FROM app_versions WHERE app=? AND version=?",
+        params![id, number],
+        |row| row.get(0),
+    )?;
+    Ok(Definition::parse(data.as_bytes())?)
+}
+
+struct App {
+    created: i64,
+    revision: i64,
+    published: Option<i64>,
+    current: Option<Definition>,
+    draft: Option<Definition>,
+}
+
+impl App {
+    fn load(db: &Connection, id: &str) -> Result<Self> {
+        let (created, revision, published, draft) = db.query_row(
+            "SELECT created,revision,published,draft FROM apps WHERE id=?",
+            [id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            },
+        )?;
+        let current = published
+            .map(|number| version(db, id, number))
+            .transpose()?;
+        let draft = draft
+            .map(|data| validate(current.as_ref(), data.as_bytes()))
+            .transpose()?;
+        Ok(Self {
+            created,
+            revision,
+            published,
+            current,
+            draft,
+        })
+    }
+}
+
+// Unpublished fields can still be removed. Only published fields constrain edits.
+fn validate(current: Option<&Definition>, bytes: &[u8]) -> Result<Definition> {
+    Ok(match current {
+        Some(definition) => definition.revise(bytes)?,
+        None => Definition::parse(bytes)?,
+    })
+}
+
+pub(super) fn read(db: &mut Connection, id: &str) -> Result<Value> {
+    let tx = db.transaction()?;
+    let app = App::load(&tx, id)?;
+    tx.commit()?;
+    Ok(
+        json!({"id":id, "created":app.created, "revision":app.revision,
+        "published":app.published, "current":app.current, "draft":app.draft}),
+    )
+}
+
+pub(super) fn change(
+    db: &mut Connection,
+    id: &str,
+    expected: i64,
+    change: AppChange,
+) -> Result<Value> {
+    // Take the writer slot before comparing the revision. No other writer
+    // can replace the draft between validation and publication.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut app = App::load(&tx, id)?;
+    if app.revision != expected {
+        return Err("App changed. Reload before editing.".into());
+    }
+    let revision = app
+        .revision
+        .checked_add(1)
+        .ok_or("App revision limit reached")?;
+    let publish = match change {
+        AppChange::SaveDraft(bytes) => {
+            app.draft = Some(validate(app.current.as_ref(), &bytes)?);
+            None
+        }
+        AppChange::DiscardDraft => {
+            if app.current.is_none() {
+                return Err("Cannot discard the only definition".into());
+            }
+            app.draft.take().ok_or("No draft to discard")?;
+            None
+        }
+        AppChange::Publish => Some(app.draft.take().ok_or("No draft to publish")?),
+        AppChange::Restore { version: earlier } => {
+            if app.draft.is_some() {
+                return Err("Publish or discard the draft before restoring".into());
+            }
+            if earlier >= app.published.ok_or("No published version")? {
+                return Err("Expected an earlier version".into());
+            }
+            let current = app.current.as_ref().ok_or("No published definition")?;
+            Some(current.restore(&version(&tx, id, earlier)?)?)
+        }
+    };
+    if let Some(definition) = publish {
+        let number = app
+            .published
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or("App version limit reached")?;
+        if tx.execute(
+            "INSERT INTO app_versions(app,version,definition) VALUES(?,?,?)",
+            params![id, number, serde_json::to_string(&definition)?],
+        )? != 1
+        {
+            return Err("Version creation failed".into());
+        }
+        app.published = Some(number);
+        app.current = Some(definition);
+    }
+    let name = app
+        .current
+        .as_ref()
+        .or(app.draft.as_ref())
+        .ok_or("Missing definition")?
+        .name();
+    let draft = app.draft.as_ref().map(serde_json::to_string).transpose()?;
+    if tx.execute(
+        "UPDATE apps SET name=?,revision=?,published=?,draft=? WHERE id=?",
+        params![name, revision, app.published, draft, id],
+    )? != 1
+    {
+        return Err("App update failed".into());
+    }
+    tx.commit()?;
+    Ok(json!({"id":id,"revision":revision,"published":app.published}))
+}

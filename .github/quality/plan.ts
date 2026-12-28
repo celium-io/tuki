@@ -335,6 +335,7 @@ function affectedTasks(paths: string[], cwd: string) {
 const rustTests = new Set([
   "apps/cli/src/service/tests.rs",
   "apps/cli/src/update/tests.rs",
+  "apps/server/src/app_definition/tests.rs",
   "apps/server/src/runtime/agents/accounts/tests.rs",
   "apps/server/src/runtime/contexts/discovery/tests.rs",
   "apps/server/src/runtime/viewers/phones/tests.rs",
@@ -342,6 +343,7 @@ const rustTests = new Set([
   "apps/server/src/runtime/conversations/profile/tests.rs",
   "apps/server/src/runtime/conversations/task/tests.rs",
   "apps/server/src/runtime/unifier/skills/tests.rs",
+  "apps/server/src/storage/sqlite/apps/tests.rs",
   "apps/server/src/storage/sqlite/backup/tests.rs",
   "apps/server/src/storage/sqlite/profile/tests.rs",
 ]);

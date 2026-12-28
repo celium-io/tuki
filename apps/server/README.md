@@ -65,6 +65,8 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/runtime/viewers/admin.rs` | Owner commands from the local CLI without opening a viewer |
 | [Project resources](src/runtime/projects/resources.rs) | Combine explicit agent references and GitHub creations with current thread links on demand. Use the project ID for membership and the working folder for file access. Dismissing a resource must leave every thread watch intact. Check both viewers and restart in the [GitHub tests](tests/integration/projects/github.test.ts). |
 | `src/runtime/workspace/document.rs` | Compare reviewed text and save a project file |
+| [File actions](src/runtime/workspace/files.rs) | Check the selected project and the reviewed file before removing or renaming it. Use system Trash. Refuse removal if recycling fails. Discard restores the index copy and leaves staged edits intact. |
+| [Git commands](src/runtime/workspace/git.rs) | Keep hook output local to the requesting viewer. Stream Git path records past the preview limit so long listings still respect ignores. Index flags once hid local edits from Changes and allowed Pull to proceed. Check tagged entries before reporting a clean folder and on both sides of fetch. The [workspace tests](tests/integration/workspace/workspace.test.ts) verify that hidden edits survive and the branch stays put. |
 | [Code checkpoints](src/runtime/workspace/checkpoints.rs) | Keep bounded before and after text for approved ACP file writes in the live thread. Check the checkout, index and working text again before restoring. |
 | [Local PR results](src/runtime/projects/project_actions/verification.rs) | An exit code alone cannot identify the tested checkout. Persist the pending run before launch, recheck the repository and files at exit and keep results out of GitHub watch summaries. The [project action test](tests/integration/projects/project-actions.test.ts) checks another viewer, interruption, unlink and restart. |
 | [Workflow comparisons](src/runtime/workspace/github/trends.rs) | GitHub can report a spending block as a failure. Inspect failed jobs on the selected attempt and check annotations for jobs without steps. Deduplicate before filtering outcomes. The [GitHub tests](tests/integration/projects/github.test.ts) put retries on different pages in both orders and check the exact attempts, including an unfinished retry. |
@@ -81,12 +83,15 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/browser/` | The shared browser engine over CDP, with native desktop tabs or headless Chromium |
 | `src/mcp.rs` | Per-thread MCP endpoint for browser, visual, workspace and handoff tools |
 | `src/storage/` | Domain storage operations, SQLite implementation and migrations |
+| [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
 | `tests/websocket.rs`, `tests/websocket/` | End-to-end protocol checks against a real listener |
 | `tests/*.ts`, `tests/proxy/` | Scripted ACP peers and the proxy relay that the WebSocket tests launch |
 | [`tests/integration/`](tests/integration) | WebSocket and scripted ACP scenarios with test-only Node dependencies |
 | `tests/browser.rs` | Ignored-by-default Chromium tests run by `server:test-browser` |
 
 ## Rules and pitfalls
+
+- A draft edit advances the app revision even when the published version stays the same. Check the [two-editor and interrupted publish tests](src/storage/sqlite/apps/tests.rs) before changing either counter. App storage is internal and profile archives do not yet include these tables.
 
 - Keep archive framing, file checks, command arguments and reporting in [backups.rs](src/backups.rs). The [snapshot records](src/snapshot.rs) connect the workspace validator to [SQLite](src/storage/sqlite/backup.rs). The database owns a consistent read and the restore transaction. Test the portable data, a damaged archive and rollback with the backup tests. Keep [external project creation](src/project.rs) independent of the database so registration and migration agree.
 

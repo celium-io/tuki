@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+import { useHost } from "../host/host";
+
+export function useWorkspaceRefresh(root: string) {
+  const host = useHost();
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function schedule() {
+      if (timer === undefined)
+        timer = setTimeout(() => {
+          timer = undefined;
+          setRevision((n) => n + 1);
+        }, 150);
+    }
+    const stop = host.chats.subscribe((state, prev) => {
+      if (state.threads === prev.threads && state.chats === prev.chats) return;
+      for (const [id, t] of Object.entries(state.threads)) {
+        if (t.workspace !== root) continue;
+        const before = prev.threads[id];
+        if (
+          (before?.busy && !t.busy) ||
+          t.completedTurn !== before?.completedTurn ||
+          state.chats[id]?.toolRevision !== prev.chats[id]?.toolRevision
+        ) {
+          schedule();
+          break;
+        }
+      }
+    });
+    window.addEventListener("focus", schedule);
+    return () => {
+      stop();
+      clearTimeout(timer);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [root, host]);
+  return [revision, () => setRevision((n) => n + 1)] as const;
+}

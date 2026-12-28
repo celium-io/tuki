@@ -40,7 +40,37 @@ pub(crate) fn check_profile_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Only a published app can discard a draft or restore an earlier version.
+pub enum AppChange {
+    SaveDraft(Vec<u8>),
+    DiscardDraft,
+    Publish,
+    Restore { version: i64 },
+}
+
 pub enum Operation {
+    CreateApp {
+        definition: Vec<u8>,
+    },
+    Apps {
+        after: Option<String>,
+    },
+    ReadApp {
+        id: String,
+    },
+    AppHistory {
+        id: String,
+        before: Option<i64>,
+    },
+    ReadAppVersion {
+        id: String,
+        version: i64,
+    },
+    ChangeApp {
+        id: String,
+        expected: i64,
+        change: AppChange,
+    },
     ReadBoard {
         thread: String,
     },

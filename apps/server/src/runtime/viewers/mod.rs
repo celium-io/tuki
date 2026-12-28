@@ -58,6 +58,7 @@ impl Viewer {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum ViewerRole {
     Owner,
     Local,
