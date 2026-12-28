@@ -510,6 +510,8 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   );
   assert.deepEqual(workflow.permissions, { contents: "read" });
   for (const path of [
+    "Cargo.lock",
+    "**/Cargo.toml",
     ".github/quality/nightly.ts",
     ".github/quality/plan.ts",
     "apps/desktop/src/main/launcher.ts",
