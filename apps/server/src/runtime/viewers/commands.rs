@@ -15,6 +15,35 @@ impl Viewer {
 }
 
 impl Hub {
+    // A connected viewer needs its scratch root to reopen No Project. The CLI
+    // lists registered projects without selecting a conversation.
+    pub(super) async fn project_list(&self, selected: Option<&str>) -> Value {
+        let d = self.data.lock().await;
+        let (mut projects, folders) = d.visible_projects(selected.unwrap_or_default());
+        if selected.is_none() {
+            let scratch: std::collections::HashSet<_> = folders
+                .into_iter()
+                .filter(|f| f.kind == tuki_protocol::ProjectFolderKind::Scratch)
+                .map(|f| &f.root)
+                .collect();
+            projects.retain(|path| !scratch.contains(path));
+        }
+        let root = if crate::paths::get().workspace.is_some()
+            && self
+                .app
+                .workspace
+                .to_str()
+                .is_some_and(|p| d.folder(p).is_some())
+        {
+            self.app.workspace.to_str()
+        } else {
+            selected
+                .and_then(|id| d.threads.get(id))
+                .map(|t| t.meta.workspace.as_str())
+        };
+        json!({"root":root,"projects":projects})
+    }
+
     pub(in crate::runtime) async fn command(
         self: &Arc<Self>,
         v: &mut Viewer,
@@ -883,23 +912,7 @@ impl Hub {
                 d.apply_new_chat_access(&v.selected)?;
             }
             Cmd::Ping => return Ok(Value::Null),
-            Cmd::Projects => {
-                let d = self.data.lock().await;
-                let root = if crate::paths::get().workspace.is_some()
-                    && self
-                        .app
-                        .workspace
-                        .to_str()
-                        .is_some_and(|p| d.folder(p).is_some())
-                {
-                    self.app.workspace.to_str()
-                } else {
-                    d.threads
-                        .get(&v.selected)
-                        .map(|t| t.meta.workspace.as_str())
-                };
-                return Ok(json!({"root":root,"projects":d.visible_projects(&v.selected).0}));
-            }
+            Cmd::Projects => return Ok(self.project_list(Some(&v.selected)).await),
             Cmd::Agents => return Ok(self.data.lock().await.installed()),
             Cmd::Preferences { changes } => {
                 // Let a project edit already writing files finish before opt-out.

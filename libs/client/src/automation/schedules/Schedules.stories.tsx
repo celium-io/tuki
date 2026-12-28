@@ -70,6 +70,7 @@ const meta = preview.meta({
 export const WaitingForSlot = meta.story({
   beforeEach: () => useChats.setState({ schedules: [{ ...task, nextRunAt: Date.now() - 60_000 }] }),
   play: async ({ canvas }) => {
+    await expect(canvas.getByRole("region", { name: "Task list" })).toBeVisible();
     await expect(canvas.getByText(/^Waiting to start · due /)).toBeVisible();
     await expect(
       canvas.getByText(/Up to four work at once, including workflow agents/),

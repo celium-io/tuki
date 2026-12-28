@@ -100,6 +100,15 @@ function layoutSize() {
   return window.innerWidth <= 680 ? "compact" : window.innerWidth < 1100 ? "narrow" : "wide";
 }
 
+function BrowserStartup() {
+  const status = useSyncExternalStore(browser.onStartup, browser.startup);
+  return status ? (
+    <div className="progress-label" role="status">
+      {status}
+    </div>
+  ) : null;
+}
+
 export function App() {
   // The portal stays mounted on the signed-in host even when its pane is detached.
   const [terminalHost] = useState(() => document.createElement("div"));
@@ -818,6 +827,7 @@ function ConnectedWorkspace({
                 </button>
               </header>
               {errorStrip}
+              {manageHost && <BrowserStartup />}
               {manageHost && chat?.agentMessageRequest && (
                 <AgentMessageApproval
                   key={chat.agentMessageRequest.requestId}

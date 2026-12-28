@@ -322,7 +322,7 @@ export function Schedules({
         />
       ) : (
         <>
-          <section aria-label="Scheduled tasks" className="schedule-list">
+          <section aria-label="Task list" className="schedule-list">
             {!tasks.length && (
               <div className="schedule-empty">
                 <CalendarClock />
