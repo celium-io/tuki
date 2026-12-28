@@ -30,6 +30,9 @@
 .project-actions .soft-btn {
   white-space: nowrap;
 }
+.project-actions .error-strip + ul:empty + .soft-btn {
+  margin-top: 10px;
+}
 .project-actions p {
   line-height: 1.5;
 }
