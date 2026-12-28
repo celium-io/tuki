@@ -235,14 +235,20 @@ test("Option sends a phrase in Firefox on a Mac while AltGr keeps typing elsewhe
         }),
       ),
     );
-  await expect(phrase(web, sentence)).toBeVisible();
-  expect(await press(), "AltGr must still type").toBe(true);
-  await web.addInitScript(() =>
-    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }),
-  );
-  await web.reload();
-  await expect(phrase(web, sentence)).toBeVisible();
-  expect(await press()).toBe(false);
+  for (const [platform, typed] of [
+    ["Win32", true],
+    ["MacIntel", false],
+  ] as const) {
+    // The computer running this test may be a Mac itself.
+    await web.addInitScript(
+      (value) =>
+        Object.defineProperty(navigator, "platform", { configurable: true, get: () => value }),
+      platform,
+    );
+    await web.reload();
+    await expect(phrase(web, sentence)).toBeVisible();
+    expect(await press(), platform).toBe(typed);
+  }
   for (const page of [desktop, web]) await expect(sent(page, sentence)).toHaveCount(1);
 });
 
