@@ -230,6 +230,7 @@ tasks:
       - "apps/server/tests/integration/workflows/schedules.test.ts"
       - "apps/server/tests/integration/workflows/workflow-actions.test.ts"
       - "apps/server/tests/integration/workspace/home.test.ts"
+      - "apps/server/tests/integration/workspace/workspace.test.ts"
       - "libs/testing/phone-host.ts"
       - "libs/testing/linked-hosts.ts"
       - "apps/server/tests/integration/agents/agent-tools.test.ts"

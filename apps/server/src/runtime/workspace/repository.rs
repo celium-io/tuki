@@ -104,6 +104,7 @@ async fn check_branch(root: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) mod conflicts;
 mod history;
 pub(in crate::runtime) async fn merging(root: &Path) -> Result<bool> {
     let dir = git(root, &["rev-parse", "--absolute-git-dir"]).await?;
@@ -208,7 +209,7 @@ async fn inspect(hub: &Hub, root: &Path) -> Result<RepositoryInfo> {
             push: address(&push),
         });
     }
-    info.merge = history::pending(hub, root, &mut hash).await?;
+    info.merge = conflicts::pending(hub, root, &status, &mut hash).await?;
     info.snapshot = hash
         .finalize()
         .iter()
@@ -244,10 +245,23 @@ async fn update(
             .as_deref()
             .ok_or("Switch to a local branch first.")
     };
-    if info.merge.is_some() && !matches!(operation, CompleteMerge { .. } | AbortMerge) {
-        return Err("Complete or abort the current merge first.".into());
+    if info.merge.is_some()
+        && !matches!(
+            operation,
+            CompleteMerge { .. } | AbortMerge | ResolveConflict { .. }
+        )
+    {
+        return Err("Finish the current Git operation or resolve the conflicts first.".into());
     }
     match operation {
+        ResolveConflict { path, choice } => {
+            super::check_profile(hub, project, root).await?;
+            let state = info
+                .merge
+                .as_ref()
+                .ok_or("There is no conflict to resolve.")?;
+            conflicts::resolve(root, state, &path, choice).await?;
+        }
         Merge { source, .. } => {
             clean()?;
             current()?;
@@ -267,6 +281,11 @@ async fn update(
                     "--no-squash",
                     "--commit",
                     "--no-edit",
+                    "-m",
+                    &format!(
+                        "Merge branch '{}'",
+                        source.splitn(3, '/').last().unwrap_or(&source)
+                    ),
                     "--no-autostash",
                     "--no-overwrite-ignore",
                     "--",
@@ -277,11 +296,12 @@ async fn update(
             )
             .await
             {
-                if let Some(state) = history::pending(hub, root, &mut Sha256::new()).await?
+                conflicts::remember(hub, root, info.head.as_deref().unwrap_or_default(), &commit)
+                    .await;
+                if let Some(state) = inspect(hub, root).await?.merge
                     && !state.conflicts.is_empty()
                 {
-                    history::remember_conflict(hub, root).await?;
-                    return Err("Merge paused with conflicts. Review the files, ask the agent or abort the merge.".into());
+                    return Err("Merge paused with conflicts.".into());
                 }
                 return Err(error);
             }
@@ -303,7 +323,24 @@ async fn update(
                 }
                 super::git::check_index(root).await?;
                 hub.data.lock().await.check_target(project, target)?;
-                super::git::execute(root, &["commit", "--no-edit", "--quiet"], None, true).await?;
+                if !state.markers.is_empty()
+                    && !matches!(
+                        operation,
+                        CompleteMerge {
+                            allow_markers: Some(true),
+                            ..
+                        }
+                    )
+                {
+                    return Err("Review staged conflict markers before committing.".into());
+                }
+                super::git::execute(
+                    root,
+                    &["commit", "--no-edit", "--cleanup=strip", "--quiet"],
+                    None,
+                    true,
+                )
+                .await?;
             }
             hub.merge_reviews.lock().await.remove(root);
         }
@@ -519,6 +556,7 @@ pub(in crate::runtime) async fn repository(
         }
         RepositoryAction::Inspect => Ok(serde_json::to_value(inspect(hub, root).await?)?),
         RepositoryAction::History {
+            commit,
             snapshot,
             source,
             incoming,
@@ -529,7 +567,7 @@ pub(in crate::runtime) async fn repository(
             if info.snapshot != snapshot {
                 return Err("The repository changed. Refresh before reviewing.".into());
             }
-            let result = history::read(root, &info, source, incoming, skip, path).await?;
+            let result = history::read(root, &info, source, incoming, skip, path, commit).await?;
             if inspect(hub, root).await?.snapshot != snapshot {
                 return Err(
                     "The repository changed during comparison. Refresh to try again.".into(),
@@ -582,6 +620,14 @@ pub(in crate::runtime) async fn repository(
             operation,
         } => {
             let _guard = git_lock(root).await?;
+            // Take the document lock after the Git lock, as checkpoint restore does.
+            // Keep saves out of the gap between fingerprinting and replacing a file.
+            let _document = if let GitOperation::ResolveConflict { path, .. } = &operation {
+                let local = relative(path).map_err(|_| "Select a conflict in this checkout.")?;
+                Some(lock_path(root.join(local)).await)
+            } else {
+                None
+            };
             let info = inspect(hub, root).await?;
             if info.snapshot != snapshot {
                 return Err("The repository changed. Refresh and review the action again.".into());
