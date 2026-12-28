@@ -106,6 +106,19 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({});
   } else if (method === "session/prompt") {
     appendFileSync(log, JSON.stringify(params) + "\n");
+    if (existsSync(log + ".usage"))
+      send({
+        method: "quota/status_update",
+        params: {
+          pools: [
+            {
+              poolId: "work",
+              label: "Work",
+              meters: [{ meterId: "requests", usedPercent: 30 }],
+            },
+          ],
+        },
+      });
     if (mode() === "signin-prompt") fail(-32000);
     else if (mode() === "reject") fail(-32602);
     else if (mode() === "exit") process.exit(3);

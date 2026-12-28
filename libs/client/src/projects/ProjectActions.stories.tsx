@@ -321,6 +321,32 @@ export const UnattendedRunsNeedReview = meta.story({
     });
   },
 });
+export const UnattendedActionMissing = meta.story({
+  beforeEach() {
+    const missing = {
+      ...catalog,
+      shared: [],
+      problem: "tuki.json, line 3, column 5: trailing comma.",
+      unattendedChanged: ["check"],
+    };
+    request.mockResolvedValueOnce(missing).mockResolvedValueOnce(missing);
+  },
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    const stop = await dialog.findByRole("button", { name: "Stop unattended runs" });
+    const row = within(stop.closest("li")!);
+    await expect(row.getByText("check")).toBeVisible();
+    await expect(row.getByText(/unattended runs need review/)).toBeVisible();
+    // Nothing here can be reviewed, so the approval can only end.
+    await expect(row.getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(stop);
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "projectActions",
+      ...context,
+      operation: { type: "unattended", revision: "first", id: "check", allowed: false },
+    });
+  },
+});
 export const RunReviewed = meta.story({
   beforeEach() {
     useChats.setState({

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, test, type TestContext } from "node:test";
@@ -614,7 +621,18 @@ test("an unattended action survives a restart and a commit until its approved de
   // The approval stays visible, so someone can end it without returning to its branch.
   view = await operation({ type: "inspect" }, viewer);
   assert.deepEqual([view.unattended, view.unattendedChanged], [[], ["check"]]);
+  for (const text of ['{"actions":[]}', "{"]) {
+    writeFileSync(join(root, "tuki.json"), text);
+    view = await operation({ type: "inspect" }, viewer);
+    assert.deepEqual(
+      [view.shared, view.unattended, view.unattendedChanged],
+      [[], [], ["check"]],
+      "An approval must stay visible while its action is missing or unreadable",
+    );
+  }
+  git("restore", "tuki.json");
   git("switch", "-q", "main");
+  configure([action]);
   view = await operation({ type: "inspect" }, viewer);
   assert.deepEqual([view.unattended, view.unattendedChanged], [["check"], []]);
   // A folder that shares the repository and the command needs its own approval.
@@ -627,9 +645,13 @@ test("an unattended action survives a restart and a commit until its approved de
   assert.match(latestRun(refusal).steps[0]?.message ?? "", /needs your approval/);
   assert.equal(existsSync(join(linked, "proof")), false);
   git("switch", "-q", "topic");
+  // The action can also be ended where this checkout no longer lists it.
+  configure([]);
   view = await operation({ type: "inspect" }, viewer);
+  assert.deepEqual([view.shared, view.unattendedChanged], [[], ["check"]]);
   view = await operation(allow(view.revision, "check", false), viewer);
   assert.deepEqual([view.unattended, view.unattendedChanged], [[], []]);
+  configure([action]);
   git("switch", "-q", "--ignore-other-worktrees", "main");
   view = await operation({ type: "inspect" }, viewer);
   assert.deepEqual(view.unattended, []);
@@ -646,7 +668,7 @@ test("an unattended action survives a restart and a commit until its approved de
   assert.equal(dismissed.enabled, false);
 });
 
-test("ending an unattended approval also stops a run that waits for its turn", async (t) => {
+test("a waiting run follows its approval when someone widens or ends it", async (t) => {
   const { root, trust, catalog } = await project(t, [
     {
       id: "hold",
@@ -666,18 +688,48 @@ test("ending an unattended approval also stops a run that waits for its turn", a
       .findLast((v) => v.jobs)
       ?.jobs?.filter((job) => !job.running)
       .map((job) => job.label);
-  for (const [end, reason] of [
-    ["stop", /approval for ‘Next’ changed before it could start/],
-    ["revoke", /‘Next’ needs your approval/],
-  ] as const) {
+  const waiting = async (trusted: () => Promise<unknown>) => {
     const holder = await run(await create(root, [step("hold")]));
     await t.waitFor(() => assert.equal(primary.views.findLast((v) => v.jobs)?.jobs?.length, 1), {
       timeout: 15000,
     });
-    assert.deepEqual((await allow()).unattended, ["next"]);
+    await trusted();
     const flow = await create(root, [step("next")]);
     await run(flow);
     await t.waitFor(() => assert.deepEqual(jobs(), ["Next"]), { timeout: 15000 });
+    return { holder, flow };
+  };
+  const release = async (holder: Workflow) => {
+    const held = current(holder.id);
+    assert.equal(latestRun(held).status, "running");
+    await request({ type: "cancelWorkflow", target: key(held), runId: latestRun(held).id });
+  };
+  // Allowing more than the run needs must leave its first approval valid.
+  const widened = await waiting(async () => {});
+  assert.deepEqual((await allow()).unattended, ["next"]);
+  await release(widened.holder);
+  const finished = await t.waitFor(
+    () => {
+      const flow = current(widened.flow.id);
+      assert.notEqual(latestRun(flow).status, "running");
+      return flow;
+    },
+    { timeout: 15000 },
+  );
+  assert.equal(
+    latestRun(finished).status,
+    "succeeded",
+    "Allowing more must not cancel a waiting run",
+  );
+  assert.ok(existsSync(join(root, "proof")));
+  rmSync(join(root, "proof"));
+  for (const [end, reason] of [
+    ["stop", /approval for ‘Next’ changed before it could start/],
+    ["revoke", /‘Next’ needs your approval/],
+  ] as const) {
+    const { holder, flow } = await waiting(async () =>
+      assert.deepEqual((await allow()).unattended, ["next"]),
+    );
     const { revision } = await catalog({ type: "inspect" });
     const ended = await catalog(
       end === "stop"
@@ -685,9 +737,7 @@ test("ending an unattended approval also stops a run that waits for its turn", a
         : { type: "trust", revision, id: "next", trusted: false },
     );
     assert.deepEqual(ended.unattended, [], "Revoking trust must end the wider approval too");
-    const held = current(holder.id);
-    assert.equal(latestRun(held).status, "running");
-    await request({ type: "cancelWorkflow", target: key(held), runId: latestRun(held).id });
+    await release(holder);
     const stopped = await wait(t, flow, "interrupted");
     assert.match(latestRun(stopped).steps[0]?.message ?? "", reason);
   }

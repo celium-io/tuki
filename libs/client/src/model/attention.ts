@@ -8,6 +8,16 @@ export interface WorkflowGate {
   stepId: string;
 }
 
+/** A one-time trigger whose moment has passed can be dismissed but not resumed. */
+export function expired({ enabled, definition: { trigger } }: Workflow) {
+  return (
+    !enabled &&
+    trigger.type === "schedule" &&
+    trigger.timing.type === "once" &&
+    trigger.timing.at <= Date.now()
+  );
+}
+
 /** The step that needs a decision, or the one that made Tuki pause the trigger. */
 function waitingGate(workflow: Workflow): WorkflowGate | undefined {
   const run = workflow.runs[0];
@@ -27,6 +37,7 @@ export function waitingWorkflows(workflows: Workflow[]) {
           {
             gate,
             paused: workflow.runs[0]!.status === "waiting" ? undefined : workflow.paused,
+            review: expired(workflow) ? "Review stopped run" : "Review and resume",
             workspace: workflow.root,
             title: workflow.definition.name,
             updated: workflow.runs[0]!.startedAt,

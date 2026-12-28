@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import type { AgentAccountStatus } from "@tuki/protocol";
 import { start, type Harness } from "./prompt-harness.ts";
 
 const adapter = "failures.ts";
@@ -132,6 +133,45 @@ for (const [mode, version] of [
     await w.wait((c) => c.status === "ready" && !c.queue.length);
     assert.equal(w.requests().length, sent + 1);
     assert.equal(w.users().length, 1);
+  });
+
+for (const version of ["v1", "v2"])
+  test(`a usage report cannot stand in for signing in (${version})`, async (t) => {
+    const w = await failing(t, "ok", version);
+    await account(w, "test");
+    const status = async () => {
+      const accounts = (await w.command({ type: "agentAccounts" })) as AgentAccountStatus[];
+      return accounts.find((a) => a.id === w.provider());
+    };
+    assert.match((await status())?.state ?? "", /^authenticated/);
+    // The account expired after its last check.
+    w.set("mode", "signin-prompt");
+    await w.submit("Review the build");
+    await queued(w);
+    assert.equal(failure(w)?.kind, "signIn");
+    const refused = w.selected();
+    // Another conversation in the same project reports usage without a new sign-in.
+    w.set("mode", "ok");
+    w.set("usage", "");
+    await w.command({
+      type: "newThread",
+      root: w.workspace,
+      provider: w.provider()!,
+      parentId: null,
+      draft: "",
+    });
+    await t.waitFor(() => assert.notEqual(w.selected(), refused));
+    await w.submit("Check the tests");
+    await t.waitFor(async () => assert.match((await status())?.quota.join() ?? "", /30%/), {
+      timeout: 15000,
+    });
+    const other = await w.otherViewer(refused);
+    assert.equal(
+      other.initial.threads[refused]?.agentFailure?.kind,
+      "signIn",
+      "Only a confirmed account may clear the warning",
+    );
+    other.close();
   });
 
 for (const [mode, version, expected] of [

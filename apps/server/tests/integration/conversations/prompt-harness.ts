@@ -183,6 +183,7 @@ export async function start(
       while (!check({ ...view.chat, ...view.outbox })) await once(socket, "message", { signal });
       return { ...view.chat, ...view.outbox };
     },
+    selected: () => view.selected,
     thread: () => view.threads[view.selected],
     pause: () => view.threads[view.selected]?.quotaPause,
     waiting: () => view.threads[view.selected]?.waiting,

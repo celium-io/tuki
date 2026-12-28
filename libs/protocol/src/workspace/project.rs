@@ -61,8 +61,9 @@ pub struct ProjectActions {
     /// Workflows may run these after a restart or a commit, until the
     /// approved definition, branch or checkout changes.
     pub unattended: Vec<String>,
-    /// Approved earlier with another command, branch or checkout. Workflows
-    /// cannot run these until someone reviews them or that state returns.
+    /// Approved earlier with another command, branch or checkout. The action can
+    /// be missing from both lists. Workflows cannot run these until someone
+    /// reviews them or that state returns.
     #[serde(rename = "unattendedChanged")]
     pub unattended_changed: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

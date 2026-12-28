@@ -174,6 +174,10 @@ const required = new Map<string, string[]>([
     ],
   ],
   [
+    "workspace-project-actions--unattended-action-missing",
+    ["toBeVisible", "toBeVisible", "toHaveLength", "click", "toHaveBeenLastCalledWith"],
+  ],
+  [
     "workspace-project-actions--allow-unattended-runs",
     [
       "toBeNull",

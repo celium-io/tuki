@@ -499,7 +499,7 @@ function RunHistory({
                   className="text-action"
                   onClick={() => openWorkflowApproval(host, approval.gate)}
                 >
-                  {approval.paused ? "Review and resume" : "Review approval"}
+                  {approval.paused ? approval.review : "Review approval"}
                 </button>
               ) : (
                 !run.rows.length && <small>{run.status}</small>

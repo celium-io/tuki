@@ -146,8 +146,7 @@ export function ThreadList({
                     <bdi>{currentName}</bdi> ·{" "}
                   </>
                 )}
-                {t.paused ? "Review and resume" : "Workflow approval"} ·{" "}
-                <bdi>{project(t.workspace)}</bdi>
+                {t.paused ? t.review : "Workflow approval"} · <bdi>{project(t.workspace)}</bdi>
               </small>
               {t.paused && (
                 <small className="pause-reason" dir="auto">

@@ -67,6 +67,8 @@ Trust normally ends when the server restarts or you make a commit. Allow unatten
 
 If the command, branch or checkout folder changes, workflows stop using the action and it shows **unattended runs need review**. Review it and allow unattended runs again, or change it back.
 
+If the action is missing from this checkout or Tuki can’t read `tuki.json`, only the action’s ID appears. The permission applies again if the action returns unchanged. Choose **Stop unattended runs** to end it now.
+
 Running the action yourself still needs **Trust command** after a restart. Choose **Stop unattended runs** or **Revoke trust** to end the permission. [Backups](/guides/backups) leave it out.
 
 ## Record a local check

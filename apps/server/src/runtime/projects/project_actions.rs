@@ -320,19 +320,21 @@ impl Data {
         };
         let grants = self.unattended(root);
         let mut unattended = Vec::new();
-        let mut unattended_changed = Vec::new();
         for (own, list) in [(true, &shared), (false, &local)] {
             for action in list {
-                let Some(grant) = grants.get(&action.id) else {
-                    continue;
-                };
-                if grant.scope == grant_scope(&files.scope, own, action)? {
+                if let Some(grant) = grants.get(&action.id)
+                    && grant.scope == grant_scope(&files.scope, own, action)?
+                {
                     unattended.push(action.id.clone());
-                } else {
-                    unattended_changed.push(action.id.clone());
                 }
             }
         }
+        // Include approvals whose action is missing here, so someone can end them.
+        let mut unattended_changed: Vec<_> = grants
+            .into_keys()
+            .filter(|id| !unattended.contains(id))
+            .collect();
+        unattended_changed.sort_unstable();
         let digest: [u8; 32] = Sha256::new()
             .chain_update(files.digest)
             .chain_update(serde_json::to_vec(&local)?)
@@ -629,11 +631,18 @@ impl Hub {
         };
         let approved = actions.unattended.iter().any(|allowed| allowed == id);
         let changed = standing.is_some() && !approved;
-        let grant = standing.filter(|_| approved).map(|g| g.token).or_else(|| {
-            let review = d.action_reviews.get(root)?;
-            review.trusted.get(id).cloned()
-        });
-        let Some(grant) = grant else {
+        // Every approval that covers this action now, the standing one first.
+        let grants: Vec<_> = standing
+            .filter(|_| approved)
+            .map(|grant| grant.token)
+            .into_iter()
+            .chain(
+                d.action_reviews
+                    .get(root)
+                    .and_then(|review| review.trusted.get(id).cloned()),
+            )
+            .collect();
+        let Some(grant) = grants.first().cloned() else {
             return Err(match caller {
                 Caller::Viewer(..) => "Review and trust this action before running it.".into(),
                 Caller::Workflow(_) if changed => Blocked(format!(
@@ -648,7 +657,11 @@ impl Hub {
                 .into(),
             });
         };
-        if admitted.as_ref().is_some_and(|(_, token)| *token != grant) {
+        // Allowing more while a run waits must not cancel the approval it started with.
+        if admitted
+            .as_ref()
+            .is_some_and(|(_, token)| !grants.contains(token))
+        {
             return Err(match caller {
                 Caller::Viewer(..) => CHANGED.into(),
                 Caller::Workflow(_) => Blocked(format!(

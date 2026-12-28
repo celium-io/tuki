@@ -470,8 +470,9 @@ trusted: Array<string>,
  */
 unattended: Array<string>, 
 /**
- * Approved earlier with another command, branch or checkout. Workflows
- * cannot run these until someone reviews them or that state returns.
+ * Approved earlier with another command, branch or checkout. The action can
+ * be missing from both lists. Workflows cannot run these until someone
+ * reviews them or that state returns.
  */
 unattendedChanged: Array<string>, conflict?: string, 
 /**

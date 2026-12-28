@@ -329,6 +329,11 @@ export const PausedAutomation = meta.story({
       stepId: "check",
     });
     await expect(request).not.toHaveBeenCalled();
+    // A one-time run whose moment has passed can only be reviewed and dismissed.
+    const trigger = { type: "schedule", timing: { type: "once", at: 1 } } as const;
+    useChats.setState({ workflows: [{ ...flow, definition: { ...flow.definition, trigger } }] });
+    await waitFor(() => expect(row).toHaveTextContent("Review stopped run"));
+    await expect(row).not.toHaveTextContent("resume");
     useChats.setState({ workflows: [{ ...flow, paused: undefined }] });
     await waitFor(() => expect(row).not.toBeInTheDocument());
     useChats.setState({ openWorkflow: undefined, workflows: [flow] });

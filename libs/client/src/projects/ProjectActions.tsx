@@ -144,6 +144,13 @@ export function ProjectActions({
   const blocked = busy || !!catalog?.conflict;
   const actions =
     catalog && [...catalog.shared, ...catalog.local].filter((a) => !hook || a.hook === hook);
+  // An approval outlives its action, for example on another branch or in an unreadable file.
+  const missing =
+    !catalog || hook || checkout
+      ? []
+      : catalog.unattendedChanged.filter(
+          (id) => ![...catalog.shared, ...catalog.local].some((a) => a.id === id),
+        );
   return (
     <Dialog.Root
       open
@@ -369,6 +376,29 @@ export function ProjectActions({
                     </li>
                   );
                 })}
+                {missing.map((id) => (
+                  <li key={"missing:" + id}>
+                    <div>
+                      <strong>{id}</strong>
+                      <span>Missing here · unattended runs need review</span>
+                      <p>
+                        Tuki can’t find this action in this checkout. The approval applies again if
+                        the action returns unchanged.
+                      </p>
+                      <div className="row">
+                        <button
+                          className="soft-btn"
+                          disabled={busy || !!edit}
+                          onClick={() =>
+                            change({ type: "unattended", revision, id, allowed: false })
+                          }
+                        >
+                          Stop unattended runs
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
               </ul>
               {!hook &&
                 (edit ? (

@@ -1,4 +1,4 @@
-import { isWaiting, type WorkflowGate } from "../../model/attention";
+import { expired, isWaiting, type WorkflowGate } from "../../model/attention";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUpRight, Copy, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import type {
@@ -195,11 +195,7 @@ export function Workflows({
             const step = run?.steps.at(-1);
             const gate = steps.find((s) => s.id === step?.id)?.run;
             const automatic = trigger.type !== "manual";
-            const expired =
-              !enabled &&
-              trigger.type === "schedule" &&
-              trigger.timing.type === "once" &&
-              trigger.timing.at <= Date.now();
+            const past = expired(workflow);
             return (
               <article className="schedule-row" key={id}>
                 <div className="schedule-summary">
@@ -210,7 +206,7 @@ export function Workflows({
                     {automatic && (
                       <>
                         {" · "}
-                        <span>{enabled ? "Enabled" : expired ? "Expired" : "Paused"}</span>
+                        <span>{enabled ? "Enabled" : past ? "Expired" : "Paused"}</span>
                       </>
                     )}
                   </small>
@@ -262,10 +258,10 @@ export function Workflows({
                     }
                   >
                     <span dir="auto">
-                      <strong>{expired ? "This run stopped." : "Tuki paused this trigger."}</strong>{" "}
+                      <strong>{past ? "This run stopped." : "Tuki paused this trigger."}</strong>{" "}
                       {paused}
                     </span>
-                    {!expired && (
+                    {!past && (
                       <button
                         className="schedule-primary"
                         disabled={pending}
@@ -280,7 +276,7 @@ export function Workflows({
                       disabled={pending}
                       onClick={() => submit({ type: "setWorkflowEnabled", target, enabled: false })}
                     >
-                      {expired ? "Dismiss" : "Keep paused"}
+                      {past ? "Dismiss" : "Keep paused"}
                     </button>
                   </div>
                 )}
@@ -382,7 +378,7 @@ export function Workflows({
                             Run now
                           </button>
                         )}
-                        {automatic && !expired && !(paused && !active) && (
+                        {automatic && !past && !(paused && !active) && (
                           <button
                             disabled={pending}
                             onClick={() =>

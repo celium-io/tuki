@@ -125,8 +125,19 @@ test("a paused workflow asks for attention with its reason until it runs or resu
   const { items, workflowCount } = inbox(flow("interrupted", "Tuki restarted."));
   assert.equal(workflowCount, 1);
   assert.deepEqual(items, [
-    { gate, paused: "Tuki restarted.", workspace: "/trails", title: "Nightly", updated: 1 },
+    {
+      gate,
+      paused: "Tuki restarted.",
+      review: "Review and resume",
+      workspace: "/trails",
+      title: "Nightly",
+      updated: 1,
+    },
   ]);
+  // A one-time run whose moment has passed offers nothing to resume.
+  const past = flow("interrupted", "Tuki restarted.");
+  past.definition.trigger = { type: "schedule", timing: { type: "once", at: 1 } };
+  assert.partialDeepStrictEqual(inbox(past).items, [{ gate, review: "Review stopped run" }]);
   assert.ok(isWaiting([flow("interrupted", "Tuki restarted.")], gate));
   assert.deepEqual(inbox(flow("interrupted")).items, []);
   assert.deepEqual(inbox(flow("running", "Tuki restarted.")).items, []);

@@ -734,7 +734,12 @@ interface ClientMutation {
   from: string | RegExp;
   to: string;
   suite: string;
-  spec?: typeof promptRecovery | typeof promptRewind | typeof threadActions;
+  spec?:
+    | typeof promptRecovery
+    | typeof promptRewind
+    | typeof schedules
+    | typeof threadActions
+    | typeof workflowActions;
   pattern: string;
   messages: string[];
 }
@@ -1749,6 +1754,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/mod.rs",
+  from: 'match patch["state"].as_str() {',
+  to: 'match Some(patch["state"].as_str().unwrap_or("authenticated")) {',
+  suite: "failures",
+  pattern: "^a usage report cannot stand in for signing in \\(v1\\)$",
+  messages: ["Only a confirmed account may clear the warning"],
+});
+
+exerciseClientMutation({
   file: "runtime/conversations/transcript.rs",
   from: "if !files && text.starts_with(&repeat.seen) {",
   to: "if false && !files && text.starts_with(&repeat.seen) {",
@@ -1779,12 +1793,22 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/projects/project_actions.rs",
-  from: "if grant.scope == grant_scope(&files.scope, own, action)? {",
-  to: "if grant_scope(&files.scope, own, action).is_ok() {",
+  from: "&& grant.scope == grant_scope(&files.scope, own, action)?",
+  to: "&& grant_scope(&files.scope, own, action).is_ok()",
   suite: "workflows",
   spec: workflowActions,
   pattern: "^an unattended action survives a restart and a commit",
   messages: ["An unattended approval covers only the reviewed command"],
+});
+
+exerciseClientMutation({
+  file: "runtime/projects/project_actions.rs",
+  from: ".is_some_and(|(_, token)| !grants.contains(token))",
+  to: ".is_some_and(|(_, token)| grants.first() != Some(token))",
+  suite: "workflows",
+  spec: workflowActions,
+  pattern: "^a waiting run follows its approval when someone widens or ends it$",
+  messages: ["Allowing more must not cancel a waiting run"],
 });
 
 if (clientMutations.length) {
