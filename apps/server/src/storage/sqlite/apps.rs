@@ -6,6 +6,8 @@ use crate::storage::AppChange;
 use rusqlite::TransactionBehavior;
 use uuid::Uuid;
 
+pub(super) mod records;
+
 #[cfg(test)]
 mod tests;
 
@@ -27,7 +29,7 @@ pub(super) fn open(db: &Connection) -> Result<()> {
             definition TEXT NOT NULL,
             PRIMARY KEY(app,version)) WITHOUT ROWID;",
     )?;
-    Ok(())
+    records::open(db)
 }
 
 pub(super) fn create(db: &Connection, bytes: &[u8]) -> Result<Value> {

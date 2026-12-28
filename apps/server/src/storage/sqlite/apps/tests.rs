@@ -1,6 +1,8 @@
 use super::*;
 use crate::storage::{AppChange::*, Operation::*, Store};
 
+mod records;
+
 fn sample(name: &str) -> Value {
     json!({"format":1,"name":name,"collections":[{"id":"plants","fields":[
         {"id":"species","label":"Species","required":true,"kind":{"type":"text"}}
