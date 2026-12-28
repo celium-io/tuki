@@ -74,11 +74,22 @@ for (const client of ["Electron", "narrow web"]) {
       await button("Confirm merge").click();
       await expect(dialog.getByText("garden.txt", { exact: true })).toBeVisible();
       await writeFile(path, "Park and lake\n");
-      await button("Refresh").click();
-      await dialog.getByRole("button", { name: /garden.txt.*Both modified/ }).click();
+      if (client === "narrow web") {
+        await button("Close repository").click();
+        await page.getByText("garden.txt", { exact: true }).click();
+        await button("Resolve conflict").click();
+      } else {
+        await button("Refresh").click();
+        await dialog.getByRole("button", { name: /garden.txt.*Both modified/ }).click();
+      }
       await expect(dialog.getByLabel("Conflict in garden.txt")).toContainText("Park and lake");
       await button("Stage resolution").click();
       await button("Confirm stage resolution").click();
+      if (client === "narrow web") {
+        await expect(dialog).toBeHidden();
+        await expect(button("Resolve conflict")).toHaveCount(0);
+        await button("Repository").click();
+      }
       await expect(button("Complete merge")).toBeEnabled();
       await expect(button("Abort merge")).toBeDisabled();
       await button("Complete merge").click();
