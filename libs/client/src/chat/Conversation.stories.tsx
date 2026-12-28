@@ -332,7 +332,7 @@ export const SideChatTabs = meta.story({
     );
     await userEvent.click(canvas.getByRole("button", { name: "Add tab" }));
     await userEvent.click(
-      await within(document.body).findByRole("menuitem", { name: /Files.*Ctrl Shift E/ }),
+      await within(document.body).findByRole("menuitem", { name: /Files.*(Ctrl Shift |⇧⌘)E/ }),
     );
     await expect(canvas.getByRole("tab", { name: "Files" })).toHaveAttribute(
       "aria-selected",
@@ -417,7 +417,7 @@ export const SideChatTabs = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Close Thread details tab" }));
     await userEvent.click(canvas.getByRole("button", { name: "Add tab" }));
     await userEvent.click(
-      await within(document.body).findByRole("menuitem", { name: /Files.*Ctrl Shift E/ }),
+      await within(document.body).findByRole("menuitem", { name: /Files.*(Ctrl Shift |⇧⌘)E/ }),
     );
     await userEvent.click(canvas.getByRole("button", { name: "Close Files tab" }));
     await expect(canvas.getByRole("textbox", { name: "Side message" })).toBeVisible();

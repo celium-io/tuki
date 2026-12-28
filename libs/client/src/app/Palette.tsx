@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { MessageMatch } from "@tuki/protocol";
+import { menuKeys } from "../platform/keys";
 import { MessageSearch } from "./MessageSearch";
 import { hasDraft, hasWork, threadUpdated } from "../model/model";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -131,7 +132,7 @@ export function Palette({
                   <span>
                     <MatchedText text={title} />
                   </span>
-                  {key && <kbd>{key}</kbd>}
+                  {key && <kbd>{menuKeys(key)}</kbd>}
                 </Command.Item>
               ))}
             </Command.Group>

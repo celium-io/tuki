@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Mic, Square, X } from "lucide-react";
 import type { SpeechModel, SpeechSettings } from "../platform/platform";
+import { ariaKeys, keyLabel } from "../platform/keys";
 import { modelSize, recognizers, useDictation } from "./dictation";
 import { localHost, useHost } from "../host/host";
 import { namesIn, spellNames, spokenWords } from "./spokenWords";
@@ -10,7 +11,7 @@ import { tidySpeech } from "./tidySpeech";
 import { registerDictation } from "./dictationKey";
 import "./dictation.css";
 
-const shortcut = (navigator.platform.includes("Mac") ? "⌘" : "Ctrl") + "+Shift+D";
+const shortcut = keyLabel("Ctrl+Shift+D");
 type State =
   | { phase: "choose"; settings: SpeechSettings }
   | { phase: "download"; progress?: SpeechSettings["download"] }
@@ -241,7 +242,7 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
           if (element) composer.current = element.closest(".composer") ?? element;
         }}
         className="icon"
-        aria-keyshortcuts="Control+Shift+D Meta+Shift+D"
+        aria-keyshortcuts={ariaKeys("Ctrl+Shift+D")}
         onClick={(event) => {
           setByKeyboard(false);
           returnFocus.current = false;

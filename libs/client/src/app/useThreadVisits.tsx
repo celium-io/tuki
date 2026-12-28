@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { useHost } from "../host/host";
 import { canRevisit, visits } from "../host/visits";
 import { useChats, useChatActions } from "../chat/store";
+import { controlKey } from "../platform/keys";
 import { useProjectLabel } from "../preferences/store";
 
 function useThreadVisibility(mainId: string | null, sideId: string | null) {
@@ -135,7 +136,7 @@ export function useThreadVisits(
               Recent threads · <bdi>{label(candidate.workspace)}</bdi>
             </small>
             <strong dir="auto">{candidate.title}</strong>
-            <small>Release Ctrl to open · Esc to cancel</small>
+            <small>Release {controlKey} to open · Esc to cancel</small>
           </>
         )}
       </div>
