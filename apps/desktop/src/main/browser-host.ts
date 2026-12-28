@@ -268,9 +268,12 @@ export function installBrowserHost(win: BrowserWindow) {
     }
     const scale = host.getZoomFactor();
     const { width, height } = win.getContentBounds();
-    const x = Math.max(0, Math.round(slot.x * scale));
+    // Fit uses the rounded panel width. Rounding a half-pixel left edge up
+    // as well would push the tab past the window and clip a pixel off it.
+    const slotWidth = Math.round(slot.width * scale);
+    const x = Math.max(0, Math.round((slot.x + slot.width) * scale) - slotWidth);
     const y = Math.max(0, Math.round(slot.y * scale));
-    const w = Math.min(width - x, Math.round(slot.width * scale));
+    const w = Math.min(width - x, slotWidth);
     const h = Math.min(height - y, Math.round(slot.height * scale));
     if (w < 1 || h < 1) return hide(tabId);
     const previous = tab.view.getBounds();

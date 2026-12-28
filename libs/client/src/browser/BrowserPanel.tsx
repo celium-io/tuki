@@ -145,10 +145,12 @@ function StreamPage({
     let sized = "";
     let refresh: number;
     function measure() {
-      const { width, height } = element.getBoundingClientRect();
+      // Fit uses clientWidth. Round the split before dividing by the zoom
+      // so the page gets its full CSS width at fractional panel sizes.
+      const { clientWidth: width, clientHeight: height } = element;
       if (width < 1 || height < 1) return;
       const scale = window.devicePixelRatio || 1;
-      const key = [Math.round(width), Math.round(height), scale, phone].join();
+      const key = [width, height, scale, phone].join();
       if (key === sized) return;
       sized = key;
       window.clearTimeout(refresh);

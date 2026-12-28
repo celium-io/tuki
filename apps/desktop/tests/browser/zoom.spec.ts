@@ -20,7 +20,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     if (req.url === "/rtl") {
       res.end(`<!doctype html><title>Right aligned</title>
         <meta name="viewport" content="width=device-width">
-        <body style="margin:0 96px"><div dir="rtl"><main style="width:560px">News</main></div>`);
+        <body style="margin:0 96px"><div dir="rtl"><main style="width:360px">News</main></div>`);
       return;
     }
     res.end(`<!doctype html><title>${req.url === "/" ? "Bulletin" : "Weather"}</title>
@@ -113,12 +113,20 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
     await expect(button("100% Reset zoom")).toHaveText("100%");
     await expect.poll(async () => (await metrics())?.width).toBe(width);
+    // Reproduce a split on a half pixel at the right edge of the window.
+    // The content fits by itself, but its right inset clips the left edge.
+    await page.getByTitle("Reset zoom").click();
+    const split = await page.addStyleTag({
+      content: ".bp-stage { width: 400.5px; align-self: flex-end; }",
+    });
     await address.fill(origin + "/rtl");
     await address.press("Enter");
     await expect(button("Right aligned")).toBeVisible();
-    // The content alone is narrower than the panel, but its right inset clips the left edge.
-    expect(width).toBeGreaterThan(560);
+    await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
+    expect((await metrics()).width).toBe(401);
+    await button("Fit to width").click();
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await split.evaluate((style) => style.parentNode!.removeChild(style));
     await address.fill(origin + "/relative");
     await address.press("Enter");
     await expect(button("Relative margins")).toBeVisible();

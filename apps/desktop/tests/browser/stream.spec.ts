@@ -136,8 +136,9 @@ async function checkFit(rtl: boolean) {
       return;
     }
     res.end(`<!doctype html><title>Schedule</title><style>
-    body{margin:0;width:1200px;height:100vh;background:blue}
-    button{margin-left:900px;width:300px;height:100vh;background:red;border:0}
+    body{margin:0;width:1200px;background:blue}
+    button{margin-left:900px;width:300px;height:75vh;background:blue;border:0}
+    @media (min-width:1200px){button{background:red}}
     </style><button onclick="document.body.style.background='lime'">Confirm</button>`);
   });
   fixture.listen(0, "127.0.0.1");
@@ -151,6 +152,8 @@ async function checkFit(rtl: boolean) {
     await address.press("Enter");
     await shows([0, 0, 255], 20_000);
     const canvas = page.locator(".bp-stream canvas");
+    // Red appears only when the full 1200 CSS pixels fit, even at a fractional split.
+    if (!rtl) await page.addStyleTag({ content: ".bp-stage { width: 400.5px; }" });
     const zoom = page.getByRole("button", { name: "Page zoom" });
     await zoom.click();
     await page.getByRole("button", { name: "Fit to width" }).click();
