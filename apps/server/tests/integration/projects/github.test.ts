@@ -118,7 +118,14 @@ test("issues, PRs and workflows use the reviewed data and reject stale operation
     const result = await op({ type: "read", kind, id: number });
     assert.equal(result.item.id, number);
     if (kind === "issue") assert.equal(result.body, "Handle spaces");
-    else assert.deepEqual(result.checks, ["desktop · failure"]);
+    else
+      assert.deepEqual(result.checks, [
+        {
+          name: "desktop",
+          status: "failure",
+          url: "https://github.com/example/project/actions/runs/100/job/1",
+        },
+      ]);
     if (kind === "pull")
       assert.deepEqual(result.comments, ["bob · Tested locally", "alice · APPROVED · LGTM"]);
   }

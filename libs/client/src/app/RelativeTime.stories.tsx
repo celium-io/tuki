@@ -2,7 +2,7 @@ import { expect, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { noop, setupWorkspace, thread, workspaceFrame } from "../../.storybook/workspace";
 import { useChats } from "../chat/store";
-import { RelativeTime } from "./RelativeTime";
+import { RelativeTime, WakeTime } from "./RelativeTime";
 import { Sidebar } from "./Sidebar";
 
 const meta = preview.meta({
@@ -34,6 +34,25 @@ export const AgentTimestamp = meta.story({
         "datetime",
         new Date(thread.updated).toISOString(),
       ),
+    );
+  },
+});
+
+const until = Date.UTC(2026, 11, 21, 9);
+export const SnoozeReturn = meta.story({
+  render: () => <WakeTime until={until} />,
+  play: async ({ canvasElement }) => {
+    const date = new Date(until);
+    const wake = canvasElement.querySelector("time");
+    await expect(wake).toHaveAttribute("datetime", date.toISOString());
+    await expect(wake).toHaveAttribute("title", "Wakes " + date.toLocaleString());
+    await expect(wake).toHaveTextContent(
+      date.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
     );
   },
 });

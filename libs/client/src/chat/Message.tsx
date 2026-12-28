@@ -890,6 +890,14 @@ export const Message = memo(function Message({
               )}
             </div>
           )}
+          {entry.type === "agent" && !!entry.startedSuggestions?.length && (
+            <div className="reply-created">
+              Started here{" "}
+              {entry.startedSuggestions.map((s) => (
+                <TaskLink key={s.threadId} id={s.threadId} />
+              ))}
+            </div>
+          )}
           <div className="message-meta">
             <time>
               {new Date(entry.time).toLocaleString([], {

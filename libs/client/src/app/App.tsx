@@ -275,6 +275,7 @@ function ConnectedWorkspace({
         break;
     }
   }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
+  const folds = useState<string[]>([]);
   const [sidebar, setSidebar] = useState(true);
   const openBeside = useCallback(
     (id: string) => {
@@ -535,6 +536,7 @@ function ConnectedWorkspace({
               groupResizeBehavior="preserve-pixel-size"
             >
               <Sidebar
+                folds={folds}
                 view={view?.id === "activity" ? undefined : view?.id}
                 onActivity={manageHost ? navigation.openActivity : undefined}
                 onChat={showChat}

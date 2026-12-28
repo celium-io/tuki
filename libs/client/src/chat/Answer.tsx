@@ -158,7 +158,6 @@ function rehypeDirection(prefix: string) {
           }
         }
       }
-      if (tag === "ol" && parent.type === "root") child.properties["data-suggestions"] = true;
       if (tag === "code" || tag === "pre") {
         child.properties.dir = "ltr";
       } else {
@@ -199,7 +198,44 @@ function mailAddress(url: string) {
   }
 }
 
-function renderers(host: Host, prefix: string, onFile?: (path: string) => void): Components {
+// Use the parsed top-level lists so examples in fences, nested lists and quotes stay inert.
+function replyActions() {
+  return (root: MarkdownParent) => {
+    const lists = root.children.filter(
+      (child) => child.type === "element" && child.tagName === "ol",
+    );
+    if (!lists.length) return;
+    const last = root.children.findLast((child) => child.type === "element");
+    const earlier: number[] = [];
+    for (const list of lists) {
+      if (list.type !== "element") continue;
+      if (list === last) {
+        list.properties["data-suggestions"] = true;
+        continue;
+      }
+      for (const item of list.children) {
+        if (item.type === "element" && item.tagName === "li" && item.position) {
+          const { start, end } = item.position;
+          earlier.push(start.line, start.offset!, end.offset!);
+        }
+      }
+    }
+    if (earlier.length)
+      root.children.push({
+        type: "element",
+        tagName: "aside",
+        properties: { "data-items": earlier },
+        children: [],
+      });
+  };
+}
+
+function renderers(
+  host: Host,
+  prefix: string,
+  onFile?: (path: string) => void,
+  onSidebar?: () => void,
+): Components {
   function link(url: string | undefined, children: ReactNode, description?: string) {
     if (!url) return children;
     if (url.startsWith("#"))
@@ -246,7 +282,12 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
       );
     }
     const web = /^https?:\/\//i.test(url);
-    if (web && canOpenWebLinks()) return <WebLink href={url}>{children}</WebLink>;
+    if (web && canOpenWebLinks())
+      return (
+        <WebLink href={url} onSidebar={onSidebar}>
+          {children}
+        </WebLink>
+      );
     if (web || !onFile || !host.platform.capabilities.browseProject)
       return (
         <span>
@@ -315,10 +356,14 @@ export default function Answer({
   match,
   onComment,
   planSource,
+  readOnly,
+  onSidebar,
   onSuggestions,
 }: {
   onComment?: (step: Step) => void;
   planSource?: PlanSource;
+  readOnly?: boolean;
+  onSidebar?: () => void;
   onSuggestions?: (items: ReplyList["items"]) => void;
   match?: SearchHit;
   text: string;
@@ -329,8 +374,27 @@ export default function Answer({
   const prefix = useId() + "-";
   const [source, setSource] = useState<SearchHit>();
   const components = useMemo(() => {
-    const base = renderers(host, prefix, onFile);
+    const base = renderers(host, prefix, onFile, onSidebar);
+    if (readOnly) base.pre = ({ children }) => <pre dir="ltr">{children}</pre>;
     if (onSuggestions && !streaming) {
+      base.aside = ({ node }) => {
+        const offsets = node?.properties["data-items"];
+        if (!Array.isArray(offsets)) return null;
+        const items: ReplyList["items"] = [];
+        for (let i = 0; i < offsets.length; i += 3) {
+          const original = text.slice(Number(offsets[i + 1]), Number(offsets[i + 2])).trim();
+          if (/^\d{1,9}[.)]\s+\S/.test(original))
+            items.push({ line: Number(offsets[i]), original });
+        }
+        return items.length ? (
+          <details className="agent-detail">
+            <summary>Reply actions</summary>
+            <button className="soft-btn" onClick={() => onSuggestions(items)}>
+              Start threads from earlier items
+            </button>
+          </details>
+        ) : null;
+      };
       base.ol = ({ node, children, start, className }) => {
         const items = node?.properties["data-suggestions"]
           ? node.children.flatMap((child) => {
@@ -397,7 +461,18 @@ export default function Answer({
       </p>
     );
     return base;
-  }, [host, prefix, onFile, onComment, planSource, text, onSuggestions, streaming]);
+  }, [
+    host,
+    prefix,
+    onFile,
+    onComment,
+    planSource,
+    text,
+    onSuggestions,
+    streaming,
+    readOnly,
+    onSidebar,
+  ]);
   const content = useMemo(
     () => (
       <Markdown
@@ -423,6 +498,8 @@ export default function Answer({
               ]
             : []),
           [rehypeDirection, prefix],
+          ...(onSuggestions && !streaming ? [replyActions] : []),
+          // Bound the number of syntax spans mounted with a single reply.
           ...(streaming || text.length > 32 * 1024
             ? []
             : [
@@ -437,7 +514,7 @@ export default function Answer({
         {text}
       </Markdown>
     ),
-    [components, streaming, text, prefix],
+    [components, streaming, text, prefix, onSuggestions],
   );
   // A URL or fence language can match in Markdown but disappear when rendered.
   if (match && (match.source || source === match))

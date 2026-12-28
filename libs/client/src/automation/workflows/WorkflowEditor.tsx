@@ -1,3 +1,4 @@
+import { previewFor, useModelPreviews } from "../../chat/modelPreviews";
 import { editorDrafts, useDiscard } from "../../host/editorDrafts";
 import { useLayoutEffect, useEffect, useId, useState } from "react";
 import {
@@ -208,22 +209,40 @@ function ActionField({
 }
 
 function AgentFields({
+  root,
   agents,
   defaultProvider,
   sources,
   change,
 }: {
+  root: string;
   agents: WorkflowAgent[];
   defaultProvider: string;
   sources: string[];
   change: (agents: WorkflowAgent[]) => void;
 }) {
   const installed = useAgents((s) => s.all);
+  const prefixId = useId();
+  const liveProvider = useChats((s) =>
+    s.threads[s.selected]?.workspace === root ? s.threads[s.selected]?.provider : undefined,
+  );
+  const liveModel = useChats((s) => s.chats[s.selected]?.options.find((o) => o.id === "model"));
+  const previews = useModelPreviews((s) =>
+    s.data?.workspace === root ? s.data.providers : undefined,
+  );
   const available = installed.filter((a) => a.enabled);
   return (
     <>
       {agents.map((agent, i) => {
         const inputs = agent.inputs ?? [];
+        const choices = (
+          (agent.provider === liveProvider ? liveModel : undefined) ??
+          previewFor(
+            previews,
+            available.find((a) => a.id === agent.provider),
+          ).find((o) => o.id === "model")
+        )?.choices;
+        const models = prefixId + "-models-" + i;
         const update = (patch: Partial<WorkflowAgent>) =>
           change(agents.with(i, { ...agent, ...patch }));
         return (
@@ -233,7 +252,7 @@ function AgentFields({
                 Agent {i + 1}
                 <select
                   value={agent.provider}
-                  onChange={(e) => update({ provider: e.target.value })}
+                  onChange={(e) => update({ provider: e.target.value, model: undefined })}
                 >
                   {!available.some((a) => a.id === agent.provider) && (
                     <option disabled value={agent.provider}>
@@ -246,6 +265,22 @@ function AgentFields({
                     </option>
                   ))}
                 </select>
+              </label>
+              <label>
+                Model {i + 1}
+                <input
+                  list={models}
+                  value={agent.model ?? ""}
+                  placeholder="Agent default"
+                  onChange={(e) => update({ model: e.target.value || undefined })}
+                />
+                <datalist id={models}>
+                  {choices?.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </datalist>
               </label>
               {agents.length > 1 && (
                 <button
@@ -319,7 +354,11 @@ function AgentFields({
 }
 
 type EditorProps = {
-  initial: { root: string; definition: WorkflowDefinition };
+  initial: {
+    root: string;
+    definition: WorkflowDefinition;
+    target?: import("@tuki/protocol").WorkflowTarget;
+  };
   pending: boolean;
   error: string;
   clearError: () => void;
@@ -443,7 +482,7 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
       {guard.dialog}
       <fieldset disabled={pending}>
         <div className="workflow-editor-bar">
-          <h2>Workflow template</h2>
+          <h2>{initial.target ? "Edit workflow" : "Workflow template"}</h2>
           <div role="group" aria-label="Editor mode" className="workflow-modes">
             <button
               type="button"
@@ -492,6 +531,7 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
           <label>
             Project
             <select
+              disabled={!!initial.target}
               value={root}
               onChange={(e) => {
                 resetReview();
@@ -662,6 +702,7 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
                         )}
                         {run.type === "agents" && (
                           <AgentFields
+                            root={root}
                             agents={run.agents}
                             defaultProvider={defaultProvider}
                             sources={steps
@@ -772,6 +813,12 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
           which command each action ID runs in this project.
         </p>
         {(issue || error || warning) && <p role="alert">{issue || error || warning}</p>}
+        {initial.target && (
+          <p>
+            Saving keeps earlier runs and pauses automatic triggers. Review the changes before
+            enabling a trigger again.
+          </p>
+        )}
         <label className="workflow-review">
           <input
             type="checkbox"
@@ -786,7 +833,7 @@ export function WorkflowEditor({ initial, pending, error, clearError, cancel, sa
             Cancel
           </button>
           <button className="schedule-primary" disabled={!!issue || !reviewed}>
-            Save template
+            {initial.target ? "Save changes" : "Save template"}
           </button>
         </div>
       </fieldset>

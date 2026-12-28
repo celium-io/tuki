@@ -1,6 +1,6 @@
+import { lazy, Suspense, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { SuggestionLaunch } from "@tuki/protocol";
-import { useRef, useState } from "react";
+import type { ConfigChoice, SuggestionLaunch } from "@tuki/protocol";
 import { useAgents } from "../agents/agents";
 import { useDiscard } from "../host/editorDrafts";
 import { entryAt } from "../model/transcript";
@@ -9,6 +9,8 @@ import type { Entry, Thread } from "./history";
 import { previewFor, useModelPreviews } from "./modelPreviews";
 import { busy, useChats, type Conversation } from "./store";
 
+const Answer = lazy(() => import("./Answer"));
+
 export type ReplyList = {
   entry: Extract<Entry, { type: "agent" }>;
   items: { line: number; original: string }[];
@@ -16,10 +18,20 @@ export type ReplyList = {
 type Draft = SuggestionLaunch & {
   original: string;
   selected: boolean;
-  reviewed: boolean;
+  initialPrompt: string;
   started?: boolean;
   error?: string;
 };
+
+function plainLabel(original: string) {
+  return original.replace(/\*\*([^*]+)\*\*|`([^`]+)`/g, "$1$2");
+}
+
+function withCurrentModel(choices: ConfigChoice[], model?: string | null) {
+  return model && !choices.some((choice) => choice.id === model)
+    ? [{ id: model, name: model }, ...choices]
+    : choices;
+}
 
 export function ReplySuggestions({
   list,
@@ -44,25 +56,34 @@ export function ReplySuggestions({
     current.suggestionsChanged ||
     current.time !== entry.time ||
     current.text !== entry.text;
+  const activeModel = chat.options.find((o) => o.id === "model");
+  const [reviewed, setReviewed] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>(() => {
     const project = projects.find((p) => p.root === thread.workspace);
     const agent = agents.find((a) => a.id === thread.provider);
-    return list.items.map(({ line, original }) => ({
-      line,
-      original,
-      selected: false,
-      reviewed: false,
-      position: entry.position,
-      time: entry.time,
-      reply: entry.text,
-      prompt: original,
-      root: project?.root ?? "",
-      projectId: project?.id ?? "",
-      provider: agent?.id ?? "",
-      revision: agent?.revision ?? null,
-      model: null,
-      isolated: false,
-    }));
+    return list.items.map(({ line, original }) => {
+      const prompt =
+        plainLabel(original).replace(/^\d+[.)]\s+/, "") +
+        "\n\nSuggested in the conversation “" +
+        thread.title +
+        "”.";
+      return {
+        line,
+        original,
+        selected: false,
+        initialPrompt: prompt,
+        position: entry.position,
+        time: entry.time,
+        reply: entry.text,
+        prompt,
+        root: project?.root ?? "",
+        projectId: project?.id ?? "",
+        provider: agent?.id ?? "",
+        revision: agent?.revision ?? null,
+        model: activeModel?.value || thread.lastModelId || null,
+        isolated: false,
+      };
+    });
   });
   const [running, setRunning] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -74,24 +95,26 @@ export function ReplySuggestions({
       current?.type === "agent" &&
       current.startedSuggestions?.some((s) => s.line === draft.line));
   const guard = useDiscard(
-    drafts.some((d) => !d.started && (d.prompt !== d.original || !!d.error)),
+    drafts.some((d) => !d.started && (d.prompt !== d.initialPrompt || !!d.branch || !!d.error)),
   );
   const pending = drafts.filter((d) => d.selected && !launched(d));
+  const sharedModel = pending.every((d) => d.model === pending[0]?.model)
+    ? (pending[0]?.model ?? "")
+    : undefined;
   const projectFor = (d: Draft) => projects.find((p) => p.root === d.root && p.id === d.projectId);
   const agentFor = (d: Draft) =>
     agents.find((a) => a.id === d.provider && (a.revision ?? null) === d.revision);
   const valid = (d: Draft) =>
     !!(projectFor(d) && agentFor(d) && d.prompt.trim() && (!d.model || d.model.trim()));
-  const blocked =
-    running ||
-    stale ||
-    busy(chat) ||
-    !pending.length ||
-    pending.some((d) => !d.reviewed || !valid(d));
+  const invalid = pending.some((d) => !valid(d));
+  const blocked = running || stale || busy(chat) || !pending.length || !reviewed || invalid;
+  function apply(change: Partial<Draft>) {
+    setReviewed(false);
+    setDrafts((all) => all.map((d) => (pending.includes(d) ? { ...d, ...change } : d)));
+  }
   function update(line: number, change: Partial<Draft>) {
-    setDrafts((all) =>
-      all.map((d) => (d.line === line ? { ...d, reviewed: false, ...change } : d)),
-    );
+    if (!change.started && !change.error) setReviewed(false);
+    setDrafts((all) => all.map((d) => (d.line === line ? { ...d, ...change } : d)));
   }
   async function start() {
     if (blocked) return;
@@ -128,13 +151,13 @@ export function ReplySuggestions({
             revision,
             model,
             isolated,
+            branch: isolated ? draft.branch?.trim() || undefined : undefined,
           },
         });
         update(line, { started: true, error: undefined });
       } catch (error) {
         update(line, {
           error: error instanceof Error ? error.message : "Could not create the thread.",
-          reviewed: true,
         });
       }
     }
@@ -167,11 +190,68 @@ export function ReplySuggestions({
             Start separate threads
           </Dialog.Title>
           <Dialog.Description>
-            Choose suggestions and review each prompt. Only the prompt goes to the new thread.
+            Select suggestions, then review what each agent will receive. You can edit the source
+            note in each prompt.
           </Dialog.Description>
           <div className="reply-list">
+            {pending.length > 1 && !stale && (
+              <fieldset disabled={running} aria-label="Selected suggestions">
+                <div className="reply-options">
+                  {pending.every(
+                    (d) => d.provider === thread.provider && d.root === thread.workspace,
+                  ) && activeModel?.choices.length ? (
+                    <label>
+                      Model for selected
+                      <select
+                        value={sharedModel === undefined ? "" : ":" + sharedModel}
+                        onChange={(e) => apply({ model: e.target.value.slice(1) || null })}
+                      >
+                        {/* Reserve the empty value for a mixed selection, regardless of model IDs. */}
+                        <option value="" disabled>
+                          Mixed models
+                        </option>
+                        <option value=":">Agent default</option>
+                        {withCurrentModel(activeModel.choices, sharedModel).map((m) => (
+                          <option key={m.id} value={":" + m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label>
+                      Model ID for selected
+                      <input
+                        type="text"
+                        value={sharedModel ?? ""}
+                        placeholder={sharedModel === undefined ? "Mixed models" : "Set model ID"}
+                        onChange={(e) => apply({ model: e.target.value || null })}
+                      />
+                    </label>
+                  )}
+                  {host.platform.capabilities.manageHost && (
+                    <label className="reply-choice">
+                      <input
+                        type="checkbox"
+                        checked={pending.every((d) => d.isolated)}
+                        ref={(el) => {
+                          if (el)
+                            el.indeterminate =
+                              pending.some((d) => d.isolated) && !pending.every((d) => d.isolated);
+                        }}
+                        onChange={(e) => apply({ isolated: e.target.checked })}
+                      />
+                      Isolate selected checkouts
+                    </label>
+                  )}
+                </div>
+              </fieldset>
+            )}
             {drafts.map((d) => {
               const done = launched(d);
+              const editing = d.selected && !done && !stale;
+              const editBranch = editing && d.isolated && host.platform.capabilities.manageHost;
+              const label = plainLabel(d.original);
               const options =
                 d.root === thread.workspace &&
                 d.provider === thread.provider &&
@@ -184,30 +264,33 @@ export function ReplySuggestions({
               const models = options?.find((o) => o.id === "model")?.choices ?? [];
               const edit = (change: Partial<Draft>) => update(d.line, change);
               return (
-                <fieldset key={d.line} disabled={running} aria-label={d.original}>
+                <fieldset key={d.line} disabled={running} aria-label={label}>
                   <label className="reply-choice">
                     <input
                       type="checkbox"
+                      aria-label={label}
                       checked={!!done || d.selected}
                       disabled={stale || done || (attempted && !d.selected && !d.error)}
                       onChange={(e) => edit({ selected: e.target.checked })}
                     />
-                    <span dir="auto">{d.original}</span>
+                    <Suspense fallback={<span>{label}</span>}>
+                      <Answer text={d.original.replace(/^\d+[.)]\s+/, "")} readOnly />
+                    </Suspense>
                     {done && <strong>Created</strong>}
                   </label>
-                  {!d.started && (d.selected || d.prompt !== d.original) && (
+                  {!d.started && (d.selected || d.prompt !== d.initialPrompt) && (
                     <label>
                       {done || !d.selected ? "Your unsent prompt" : "Prompt"}
                       <textarea
                         dir="auto"
                         rows={3}
-                        readOnly={!d.selected || stale || !!done}
+                        readOnly={!editing}
                         value={d.prompt}
                         onChange={(e) => edit({ prompt: e.target.value })}
                       />
                     </label>
                   )}
-                  {d.selected && !done && !stale && (
+                  {editing && (
                     <>
                       <div className="reply-options">
                         <label>
@@ -221,6 +304,7 @@ export function ReplySuggestions({
                                 projectId: project?.id ?? "",
                                 model: null,
                                 isolated: false,
+                                branch: undefined,
                               });
                             }}
                           >
@@ -273,10 +357,7 @@ export function ReplySuggestions({
                               onChange={(e) => edit({ model: e.target.value || null })}
                             >
                               <option value="">Agent default</option>
-                              {d.model && !models.some((m) => m.id === d.model) && (
-                                <option value={d.model}>{d.model}</option>
-                              )}
-                              {models.map((m) => (
+                              {withCurrentModel(models, d.model).map((m) => (
                                 <option key={m.id} value={m.id}>
                                   {m.name}
                                 </option>
@@ -295,22 +376,41 @@ export function ReplySuggestions({
                           Isolated checkout from the current Git commit
                         </label>
                       )}
-                      {d.error && <div role="alert">{d.error}</div>}
-                      <label className="reply-choice">
-                        <input
-                          type="checkbox"
-                          disabled={!valid(d)}
-                          checked={d.reviewed && valid(d)}
-                          onChange={(e) => edit({ reviewed: e.target.checked })}
-                        />
-                        Reviewed
-                      </label>
                     </>
                   )}
+                  {!d.started && (editBranch || d.branch) && (
+                    <label>
+                      {editBranch ? "Branch name" : "Your unsent branch name"}
+                      <input
+                        type="text"
+                        readOnly={!editBranch}
+                        value={d.branch ?? ""}
+                        placeholder="Automatic follow-up name"
+                        onChange={(e) => edit({ branch: e.target.value || undefined })}
+                      />
+                    </label>
+                  )}
+                  {editing && d.error && <div role="alert">{d.error}</div>}
                 </fieldset>
               );
             })}
           </div>
+          {invalid && !stale && (
+            <p role="alert">
+              Check the project, agent, model and prompt for every selected suggestion.
+            </p>
+          )}
+          {!!pending.length && !stale && (
+            <label className="reply-choice">
+              <input
+                type="checkbox"
+                disabled={running || invalid}
+                checked={reviewed}
+                onChange={(e) => setReviewed(e.target.checked)}
+              />
+              I reviewed the selected prompts and destinations
+            </label>
+          )}
           {stale ? (
             <div role="alert">The reply changed. Copy your edits and review a fresh reply.</div>
           ) : (
@@ -320,7 +420,8 @@ export function ReplySuggestions({
             <Dialog.Close className="soft-btn" disabled={running}>
               {attempted ? "Close" : "Cancel"}
             </Dialog.Close>
-            {(!attempted || pending.length > 0 || running) && (
+            {!pending.length && !attempted && <span>Select a suggestion to start</span>}
+            {(pending.length > 0 || running) && (
               <button className="primary-btn" disabled={blocked} onClick={() => void start()}>
                 {running
                   ? "Starting…"

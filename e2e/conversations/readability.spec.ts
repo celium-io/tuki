@@ -149,6 +149,21 @@ test("read formatted replies and preview a diagram on request", async ({
     await view.keyboard.press("Escape");
   }
 });
+test("formatted replies keep the final list separate from earlier items", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const text =
+    "1. Check the bank\n\n<details><summary>Notes</summary>Low tide</details>\n\n1. Press <kbd>F</kbd> to **review**";
+  await seed(page, workspace.dir, [{ type: "agent", text }]);
+  await expect(page.locator(".prose summary", { hasText: "Notes" })).toBeVisible();
+  await expect(page.getByText("Reply actions", { exact: true })).toBeVisible();
+  await button(page, "Choose suggestions").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".reply-choice")).toHaveCount(1);
+  await expect(dialog.locator("kbd")).toHaveText("F");
+  await expect(dialog.locator("strong")).toHaveText("review");
+  await expect(dialog).not.toContainText("Check the bank");
+});
+
 test("Find visits the same phrase in formatted text and a closed note", async ({ workspace }) => {
   const page = await workspace.open(peer);
   await seed(page, workspace.dir, [

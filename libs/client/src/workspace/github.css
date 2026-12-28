@@ -206,3 +206,21 @@
 .gh-local-check code {
   font-family: var(--mono);
 }
+
+.gh-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-block: 5px;
+  overflow-wrap: anywhere;
+}
+.gh-check[data-state="failure"] svg {
+  color: var(--accent);
+}
+.gh-check[data-state="success"] svg {
+  color: var(--lime);
+}
+.gh-description .prose {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
