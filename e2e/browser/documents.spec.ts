@@ -78,6 +78,26 @@ for (const mode of ["desktop", "headless"]) {
       const origin = proxy?.origin ?? "http://127.0.0.1:" + port;
       try {
         const desktop = await workspace.open(peer, { TUKI_BROWSER_HOST: mode });
+        const delayNative = mode === "desktop" && scenario === "popup";
+        if (delayNative) {
+          // Reconnect before navigating from the other viewer. Hold only desktop
+          // registration, leaving state updates and navigation replies in order.
+          await desktop.addInitScript(() => {
+            const send = WebSocket.prototype.send;
+            const released = new Promise<void>((resolve) =>
+              window.addEventListener("release-native", () => resolve(), { once: true }),
+            );
+            WebSocket.prototype.send = function (data) {
+              if (typeof data === "string" && data.includes('"type":"nativeViewer"')) {
+                void released.then(() => send.call(this, data));
+              } else send.call(this, data);
+            };
+          });
+          await desktop.reload();
+          await expect(
+            desktop.getByRole("textbox", { name: "Message", exact: true }),
+          ).toBeVisible();
+        }
         const page = mode === "desktop" ? desktop : web;
         const other = mode === "desktop" ? web : desktop;
         await page.keyboard.press("Control+t");
@@ -126,6 +146,12 @@ for (const mode of ["desktop", "headless"]) {
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
         } else if (popup || scenario === "delayed sign-in") {
           await expect(page.locator(".bp-select")).toHaveText("Parent");
+          if (delayNative) {
+            await expect(page.getByText("Connecting to browser…")).toBeVisible();
+            await expect(page.locator(".bp-frame")).toHaveCount(0);
+            await page.evaluate(() => window.dispatchEvent(new Event("release-native")));
+            await expect(page.locator(".bp-frame")).toBeVisible();
+          }
           if (mode === "desktop")
             await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
               const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
