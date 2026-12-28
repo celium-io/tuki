@@ -15,7 +15,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     if (req.url === "/rtl") {
       res.end(`<!doctype html><title>Right aligned</title>
         <meta name="viewport" content="width=device-width">
-        <body style="margin:0"><div dir="rtl"><main style="width:1240px">News</main></div>`);
+        <body style="margin:0 96px"><div dir="rtl"><main style="width:560px">News</main></div>`);
       return;
     }
     res.end(`<!doctype html><title>${req.url === "/" ? "Bulletin" : "Weather"}</title>
@@ -111,6 +111,8 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await address.fill(origin + "/rtl");
     await address.press("Enter");
     await expect(button("Right aligned")).toBeVisible();
+    // The content alone is narrower than the panel, but its right inset clips the left edge.
+    expect(width).toBeGreaterThan(560);
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
   } finally {
     fixture.close();

@@ -95,7 +95,9 @@ const shows = (color: [number, number, number], timeout = 10_000) =>
     })
     .toBe(true);
 
-test("fit keeps the far edge of a streamed page clickable", async () => {
+test("fit keeps the far edge of a streamed page clickable", async () => checkFit(false));
+
+test("fit recovers a stale frame and reveals an inset RTL button", async () => {
   // Reproduce Chromium missing the last repaint after two quick resizes.
   // Keep the old frame until the viewer asks for a fresh one.
   let stale = false;
@@ -117,8 +119,22 @@ test("fit keeps the far edge of a streamed page clickable", async () => {
   });
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+  await checkFit(true);
+  expect(refreshed).toBe(true);
+});
+
+async function checkFit(rtl: boolean) {
+  const target = rtl ? 0.03 : 0.9;
   const fixture = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
+    if (rtl) {
+      res.end(`<!doctype html><title>Schedule</title><style>
+        body{margin:0 96px;background:blue}main{width:1200px}
+        button{display:block;width:80px;height:100vh;background:red;border:0}
+        </style><div dir="rtl"><main dir="ltr">
+        <button onclick="document.body.style.background='lime'">Confirm</button></main></div>`);
+      return;
+    }
     res.end(`<!doctype html><title>Schedule</title><style>
     body{margin:0;width:1200px;height:100vh;background:blue}
     button{margin-left:900px;width:300px;height:100vh;background:red;border:0}
@@ -138,19 +154,20 @@ test("fit keeps the far edge of a streamed page clickable", async () => {
     const zoom = page.getByRole("button", { name: "Page zoom" });
     await zoom.click();
     await page.getByRole("button", { name: "Fit to width" }).click();
-    await expect.poll(async () => (await pixel(0.9, 0.5))[0]).toBeGreaterThan(220);
-    expect(refreshed).toBe(true);
+    // Sample the solid background above the button label.
+    const red = async () => (await pixel(target, 0.25))[0];
+    await expect.poll(red).toBeGreaterThan(220);
     const box = await canvas.boundingBox();
-    await canvas.click({ position: { x: box!.width * 0.9, y: box!.height * 0.5 } });
+    await canvas.click({ position: { x: box!.width * target, y: box!.height * 0.5 } });
     await shows([0, 255, 0]);
     await page.keyboard.press("Control+0");
     await expect(page.getByRole("button", { name: "Reset zoom" })).toHaveText("100%");
-    await expect.poll(async () => (await pixel(0.9, 0.5))[0]).toBeLessThan(40);
+    await expect.poll(red).toBeLessThan(40);
   } finally {
     fixture.close();
     fixture.closeAllConnections();
   }
-});
+}
 
 test("streamed tabs draw frames and take pointer and keyboard input", async () => {
   // Click anywhere turns the page red; typing "ok" in the field turns it green.

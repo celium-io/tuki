@@ -50,10 +50,14 @@ type PageAction =
       if (box !== root) {
         const style = getComputedStyle(box);
         if (style.overflowX !== "visible" || style.display === "none") continue;
-        if (style.direction === "rtl" && box.scrollWidth > width) {
+        if (style.direction === "rtl" && box.scrollWidth > box.clientWidth) {
           const rect = box.getBoundingClientRect();
-          if (rect.right > 0 && rect.left < root.clientWidth)
-            width = box.scrollWidth;
+          if (rect.right <= 0 || rect.left >= root.clientWidth) continue;
+          // The content ends at the container's inner right edge. A margin
+          // can clip its left edge even when the content alone would fit.
+          const right = rect.left + box.clientLeft + box.clientWidth;
+          const inset = Math.ceil(root.clientWidth - right);
+          width = Math.max(width, box.scrollWidth + inset);
         }
       }
       for (const child of box.children) {
