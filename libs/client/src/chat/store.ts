@@ -115,6 +115,13 @@ export const chatActions = perHost((host: Host) => {
       handoffPosition: thread?.handoffPosition,
     });
   }
+  function reportAction(error: unknown) {
+    // A direct model selection can race the send. The thread's pendingModel
+    // already owns this notice and clears it when the agent replies.
+    if (error instanceof Error && error.message === "Wait for model availability before sending.")
+      return;
+    report(error);
+  }
   function action(target: string | Thread, command: ThreadAction) {
     if (
       command.type === "forkThread" ||
@@ -122,7 +129,7 @@ export const chatActions = perHost((host: Host) => {
       command.type === "importSession"
     )
       navigating();
-    return requestAction(target, command).catch(report);
+    return requestAction(target, command).catch(reportAction);
   }
   // Pending reads follow edits in this viewer only. A replacement by another
   // viewer must fail the original draft check when the file finishes reading.
@@ -370,7 +377,7 @@ export const chatActions = perHost((host: Host) => {
     }).then(
       () => true,
       (error: unknown) => {
-        report(error);
+        reportAction(error);
         return false;
       },
     );

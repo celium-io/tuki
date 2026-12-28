@@ -7,6 +7,10 @@ description: Design and review Tuki interfaces and branding. Use for workspace l
 
 Start with the nearest existing control and its [Storybook story](../../../DEVELOPMENT.md#storybook). Identify what the user needs to choose, what changes after the action and which state must stay visible.
 
+## Dialog focus
+
+Automatic focus on a dialog button once opened a tooltip that consumed Escape. In [agent sessions](../../../apps/desktop/tests/agents/sessions.spec.ts), wait past the hint delay before pressing Escape. Reopen and Tab to the next button. That deliberate hint should dismiss first.
+
 ## Brand and typography
 
 - Use the [Tuki mark](../../../libs/client/src/marks/tuki.svg) inside the workspace, the [square icon](../../../libs/client/src/icons/tuki.svg) for app branding and the [native image](../../../apps/desktop/src/main/tuki.png) for desktop windows. Preserve their proportions and colors. Follow the [provider branding rules](../../../AGENTS.md#agent-accounts-and-provider-terms).

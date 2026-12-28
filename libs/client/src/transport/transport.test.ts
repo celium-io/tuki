@@ -2073,6 +2073,42 @@ test("workflow alerts follow new live gates, including a second step in the same
   );
 });
 
+test("a late pending-model rejection preserves the draft and unrelated warnings", async () => {
+  setWindow({ tuki: platform(async () => ({ url: "mock", token: "test" })) });
+  const start = window.tuki.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", workspace: "/demo", draft: "Keep this" } },
+      chat: {},
+      outbox: { queue: [], images: [] },
+    },
+  });
+  await start;
+  const sent = submit(displayedThread(), "Keep this");
+  const id = ws.last.id;
+  ws.receive({
+    view: {
+      selected: "next",
+      threads: { next: { id: "next" } },
+      chat: {},
+      outbox: { queue: [], images: [] },
+    },
+  });
+  useChats.setState({ error: "Unsaved draft" });
+  ws.receive({ id, error: "Wait for model availability before sending." });
+  assert.equal(await sent, false);
+  assert.equal(useChats.getState().error, "Unsaved draft");
+  assert.equal(useChats.getState().threads.id?.draft, "Keep this");
+  const other = submit(useChats.getState().threads.next!, "Test");
+  ws.receive({ id: ws.last.id, error: "Another failure" });
+  assert.equal(await other, false);
+  assert.match(useChats.getState().error ?? "", /Another failure/);
+});
+
 test("quoted file contents cannot attach a second file when submitted", async () => {
   setWindow({ tuki: platform(async () => ({ url: "mock", token: "test" })) });
   const start = window.tuki.remote.start();

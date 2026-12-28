@@ -13,6 +13,7 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
   workspace,
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const { desktop, close } = await openPhone(workspace, page);
   const gate = join(workspace.dir, ".hold-follow-up");
   try {
@@ -43,6 +44,51 @@ test("a paired phone reads the open chat and shows unseen replies on the thread 
     await expect(page.getByText("Received: delayed follow-up")).toHaveCount(2);
     await button(page, "Threads").click();
     await expect(row.getByLabel("Unread")).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
+
+test("paired tablet keeps threads beside the chat across rotation and resize", async ({
+  workspace,
+  page,
+}) => {
+  await page.setViewportSize({ width: 810, height: 1080 });
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await prompt(desktop).fill("Garden map");
+    await prompt(desktop).press("Enter");
+    await expect(page.getByText("Received: Garden map")).toBeVisible();
+    const list = page.getByRole("navigation", { name: "Threads" });
+    await prompt(page).fill("Keep this draft");
+    for (const [width, height] of [
+      [810, 1080],
+      [1080, 810],
+      [768, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(list).toBeInViewport();
+      const box = (await list.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual((await prompt(page).boundingBox())!.x);
+      await expect(prompt(page)).toHaveValue("Keep this draft");
+      await expect(button(page, "Settings")).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await button(page, "New thread").click();
+    await expect(prompt(page)).toHaveValue("");
+    await list.getByRole("button", { name: /Garden map/ }).click();
+    await expect(prompt(page)).toHaveValue("Keep this draft");
+    await button(page, "Threads").click();
+    await expect(list).toBeHidden();
+    await button(page, "Threads").click();
+    await expect(list).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(list).toBeHidden();
+    await button(page, "Threads").click();
+    await expect(prompt(page)).toBeHidden();
+    await page.setViewportSize({ width: 810, height: 1080 });
+    await expect(prompt(page)).toBeVisible();
+    await expect(list).toBeVisible();
   } finally {
     await close();
   }
