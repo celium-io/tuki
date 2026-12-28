@@ -193,11 +193,13 @@ impl Registry {
         self.run(move |links| links.touch(&grant.id)).await
     }
 
-    /// An unknown secret already has no access.
-    pub async fn forget(&self, token: String) -> Result<()> {
-        self.run(move |links| match links.grant(&token)? {
-            Some((id, _)) => links.revoke(&id).map(|_| ()),
-            None => Ok(()),
+    /// Returns the link that ended. An unknown secret already has no access.
+    pub async fn forget(&self, token: String) -> Result<Option<String>> {
+        self.run(move |links| {
+            let Some((id, _)) = links.grant(&token)? else {
+                return Ok(None);
+            };
+            Ok(links.revoke(&id)?.then_some(id))
         })
         .await
     }

@@ -106,7 +106,7 @@ test("nightlies compare the entire package against the last published preview", 
   });
   const build = (base: string, head: string) =>
     shouldPublish(
-      "workflow_run",
+      true,
       head,
       () =>
         JSON.stringify([
@@ -652,10 +652,11 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...node,
     mutations: ["draft"],
   });
-  assert.deepEqual(change("libs/client/src/whiteboard/sketches.test.ts"), {
-    ...node,
-    mutations: ["whiteboard"],
-  });
+  for (const name of ["shared", "sketches"])
+    assert.deepEqual(change("libs/client/src/whiteboard/" + name + ".test.ts"), {
+      ...node,
+      mutations: ["whiteboard"],
+    });
   assert.deepEqual(change("libs/client/src/chat/planComments.test.ts"), {
     ...node,
     mutations: ["draft"],
@@ -733,10 +734,11 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...ui,
     mutations: ["draft"],
   });
-  assert.deepEqual(change("libs/client/src/whiteboard/sketches.ts"), {
-    ...ui,
-    mutations: ["whiteboard"],
-  });
+  for (const name of ["shapes", "shared", "sketches"])
+    assert.deepEqual(change("libs/client/src/whiteboard/" + name + ".ts"), {
+      ...ui,
+      mutations: ["whiteboard"],
+    });
   assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
   assert.deepEqual(change("libs/client/src/chat/planComments.ts"), {
     ...ui,

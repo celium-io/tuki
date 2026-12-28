@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import type { Workflow as WorkflowRecord } from "@tuki/protocol";
-import { Eye, LoaderCircle, ShieldQuestion, Workflow } from "lucide-react";
+import { Eye, LoaderCircle, PenLine, ShieldQuestion, Workflow } from "lucide-react";
 import { AgentIcon } from "../agents/AgentIcon";
 import { useChats, useChatActions } from "../chat/store";
 import { useSwitcher } from "../host/HostSwitcher";
@@ -28,17 +28,19 @@ export function useInbox(
   const disconnected = useChats((s) => s.disconnected);
   const original = useStore(home.chats, (s) => (threads && host.id ? s.threads : undefined));
   const directory = useStore(home.chats, (s) => (threads && !s.disconnected ? s.hosts : undefined));
+  const boards = useChats((s) => s.pendingBoards);
   const hidden = switcher?.hidden;
   return useMemo(
     () =>
       inboxItems(threads, workflows, {
+        boards,
         active: host.id,
         disconnected,
         directory,
         hidden,
         original,
       }),
-    [threads, workflows, host.id, disconnected, directory, hidden, original],
+    [threads, workflows, boards, host.id, disconnected, directory, hidden, original],
   );
 }
 
@@ -110,6 +112,27 @@ export function ThreadList({
       {items.map((t) =>
         "computer" in t ? (
           <ComputerRequest key={JSON.stringify([t.computer, t.id])} item={t} />
+        ) : "board" in t ? (
+          <button
+            key={t.board}
+            onClick={() => {
+              const state = host.chats.getState();
+              // Another window can answer the request while the pointer is down.
+              if (!state.pendingBoards?.some((request) => request.id === t.board)) return;
+              onOpen?.(t.threadId);
+              void selectThread(t.threadId, () => host.chats.setState({ openBoard: t.threadId }));
+            }}
+          >
+            <PenLine className="needs-review" />
+            <span>
+              <strong dir="auto" title={t.title}>
+                {t.title || "Untitled"}
+              </strong>
+              <small>
+                Whiteboard request · <bdi>{t.host}</bdi>
+              </small>
+            </span>
+          </button>
         ) : "gate" in t ? (
           <button key={JSON.stringify(t.gate)} onClick={() => openWorkflowApproval(host, t.gate)}>
             <Workflow className="needs-review" />

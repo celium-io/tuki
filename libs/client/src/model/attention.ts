@@ -1,4 +1,4 @@
-import type { Workflow } from "@tuki/protocol";
+import type { PendingBoard, Workflow } from "@tuki/protocol";
 import type { HostDirectory } from "./linkedHosts";
 import type { Thread } from "./model";
 
@@ -42,16 +42,31 @@ export function isWaiting(workflows: Workflow[], gate: WorkflowGate) {
   return current?.runId === gate.runId && current.stepId === gate.stepId;
 }
 
-export type AttentionItem = Thread | ReturnType<typeof waitingWorkflows>[number];
+/** A linked thread that asks for this computer's whiteboard. */
+interface BoardRequest {
+  board: string;
+  threadId: string;
+  title: string;
+  host: string;
+  updated: number;
+}
+
+export type AttentionItem = Thread | ReturnType<typeof waitingWorkflows>[number] | BoardRequest;
 
 function waitingThreads(threads: Record<string, Thread>) {
   return Object.values(threads).filter((t) => t.waiting && !t.archived && !t.transient);
 }
 
-export function attentionItems(threads: Record<string, Thread>, workflows: Workflow[] = []) {
+export function attentionItems(
+  threads: Record<string, Thread>,
+  workflows: Workflow[] = [],
+  boards: PendingBoard[] = [],
+) {
   const approvals = waitingWorkflows(workflows);
   const items: AttentionItem[] = waitingThreads(threads);
   items.push(...approvals);
+  for (const { id, threadId, title, host, requested } of boards)
+    items.push({ board: id, threadId, title, host, updated: requested });
   items.sort((a, b) => b.updated - a.updated);
   return { items, workflowCount: approvals.length };
 }
@@ -77,8 +92,10 @@ export function inboxItems(
     directory,
     hidden,
     original,
+    boards,
   }: {
     active: string;
+    boards?: PendingBoard[];
     disconnected?: boolean;
     directory?: HostDirectory;
     hidden?: ReadonlySet<string>;
@@ -88,7 +105,7 @@ export function inboxItems(
   // The directory and the active viewer reconnect independently.
   const connected =
     !active || (!disconnected && directory?.linked.get(active)?.status === "connected");
-  const local = connected ? attentionItems(threads ?? {}, workflows) : attentionItems({});
+  const local = connected ? attentionItems(threads ?? {}, workflows, boards) : attentionItems({});
   const items: InboxItem[] = local.items;
   const offline: string[] = [];
   if (!threads || !directory?.linked.size)

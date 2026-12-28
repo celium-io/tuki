@@ -275,6 +275,7 @@ pub struct Hub {
     phones: Option<phones::Registry>,
     // Off unless the server starts with TUKI_LINKED_HOSTS=1.
     hosts: Option<hosts::Hosts>,
+    board_requests: boards::BoardRequests,
     token: String,
 }
 impl Hub {

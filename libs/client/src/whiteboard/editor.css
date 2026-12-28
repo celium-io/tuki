@@ -26,7 +26,8 @@
   --text-primary-color: var(--fg);
   --icon-fill-color: var(--fg);
 }
-/* Sketches stay on this device. Hide the editor's own menu, library, links and help. */
+/* Sketches stay on this device. Hide the editor's own menu, library and help. A shared
+   board cannot hold links or frames, so hide those controls too. */
 .whiteboard-editor
   :is(
     .main-menu-trigger,
@@ -36,6 +37,10 @@
     .App-toolbar__divider:has(+ .App-toolbar__extra-tools-trigger),
     .context-menu-item-separator:has(+ li[data-testid="addToLibrary"]),
     .context-menu-item-separator:has(+ li[data-testid="hyperlink"]),
+    button:is([aria-label="Add link"], [aria-label="Edit link"]),
+    li[data-testid="selectAllElementsInFrame"],
+    li[data-testid="removeAllElementsFromFrame"],
+    li[data-testid="wrapSelectionInFrame"],
     li[data-testid="addToLibrary"],
     li[data-testid="hyperlink"],
     li[data-testid="copyElementLink"]

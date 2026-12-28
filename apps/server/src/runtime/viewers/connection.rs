@@ -104,6 +104,9 @@ pub(in crate::runtime) async fn viewer(
     session(ws, h, role, selection).await;
 }
 
+/// A slow board owner must not collect unlimited drawings from one viewer.
+const BOARDS: usize = 8;
+
 /// Local, paired and linked viewers share selection, authorization and delivery.
 pub(super) async fn session(
     mut ws: WebSocket,
@@ -161,6 +164,7 @@ pub(super) async fn session(
     let mut steering_id = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
+    let mut boards = tokio::task::JoinSet::new();
     // Only monitor this viewer's open folder. A disconnected drive must not
     // block the socket or build up filesystem requests.
     let mut folder_check: Option<tokio::task::JoinHandle<()>> = None;
@@ -255,6 +259,15 @@ pub(super) async fn session(
                 };
                 if !send(&mut ws,reply).await {break}
             }
+            Some(answer) = boards.join_next() => {
+                let Ok((id, result)): Result<(Value, crate::runtime::Result<Value>), _> = answer else { break };
+                if viewer.check_connected().is_err() { continue; }
+                let reply = match result {
+                    Ok(value) => json!({"id":id,"value":value}),
+                    Err(error) => json!({"id":id,"error":error.to_string()}),
+                };
+                if !send(&mut ws, reply).await { break }
+            }
             // A paged GitHub read must not stall the viewer. Dropping the
             // future also stops the CLI on disconnect or replacement.
             result = async { comparison.as_mut().expect("pending comparison").2.as_mut().await }, if comparison.is_some() => {
@@ -311,6 +324,13 @@ pub(super) async fn session(
                     remote_id=Some(req["id"].take());
                     continue;
                 }
+                if let Some(request) = viewer.board.take() {
+                    if boards.len() < BOARDS {
+                        let id = req["id"].take();
+                        boards.spawn(async move { (id, request.await) });
+                    } else if !send(&mut ws, json!({"id":req["id"],"error":"Wait for the whiteboard to answer, then try again."})).await { break }
+                    continue;
+                }
                 if let Some(read) = viewer.comparison.take() {
                     if let Some((id, _, _)) = comparison.replace((req["id"].take(), viewer.selected.clone(), read))
                         && !send(&mut ws, json!({"id":id,"error":"Comparison replaced."})).await { break }
@@ -340,6 +360,8 @@ pub(super) async fn session(
     }
     drop(frames);
     viewer.detach_shells(&h);
+    // Closing a window must not cancel a save that is on its way.
+    boards.detach_all();
     viewer.pending_actions.clear();
     if !viewer.held_composers.is_empty() {
         viewer.release_idle_composers(&mut *h.data.lock().await);

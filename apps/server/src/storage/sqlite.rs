@@ -228,6 +228,15 @@ impl Storage for Sqlite {
             ReadBoard { thread } => {
                 return one(db, "SELECT data FROM whiteboards WHERE thread=?", [thread]);
             }
+            SharedBoards => {
+                return many(
+                    db,
+                    "SELECT json_quote(thread) FROM whiteboards
+                     WHERE CASE WHEN json_valid(data)
+                         THEN json_array_length(data,'$.content.Local.grants')>0 ELSE 0 END",
+                    [],
+                );
+            }
             WriteBoard { thread, previous, board } => {
                 // Compare and write in one statement, including creation and withdrawal.
                 let changed = match (previous, board) {

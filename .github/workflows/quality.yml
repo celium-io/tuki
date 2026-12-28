@@ -396,3 +396,15 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           RESULT: ${{ needs.mutation-cases.result }}
         run: test "$PLAN/$RESULT" = success/success
+
+  nightly:
+    needs: [verify, coverage, mutations]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      vars.PAUSE_NIGHTLY != 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/nightly.yml
+    with:
+      publish: true

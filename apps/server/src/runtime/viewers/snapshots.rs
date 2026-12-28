@@ -2,8 +2,8 @@
 //! Phones initially receive only the end of each selected or watched transcript.
 //! Transcript revisions survive coalesced notifications and position reuse.
 use crate::runtime::{
-    Arc, Composer, Data, HashMap, Hub, LabFeature, Result, Thread, Value, Viewer, delegation, json,
-    phones,
+    Arc, Composer, Data, HashMap, Hub, LabFeature, Result, Thread, Value, Viewer, ViewerRole,
+    delegation, json, phones,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use tuki_protocol::{ChatPatch, EntryPatch, ProjectFolder, ScheduledTask, WorkspacePatch};
@@ -46,6 +46,7 @@ pub(in crate::runtime) struct Previous {
     automated_worktrees: Option<Vec<String>>,
     hidden_thread_ids: Option<Vec<String>>,
     schedules: Option<Vec<ScheduledTask>>,
+    pending_boards: Option<Vec<tuki_protocol::PendingBoard>>,
     agents: Option<Value>,
     preferences: Option<Value>,
     model_previews: Option<Value>,
@@ -216,6 +217,17 @@ impl Hub {
             let mut ids: Vec<_> = d.removed_threads().map(Thread::id).collect();
             ids.sort_unstable();
             view.hidden_thread_ids = changed(&mut prev.hidden_thread_ids, ids);
+        }
+        // Only the owner can answer a request.
+        if matches!(v.role, ViewerRole::Owner) {
+            view.pending_boards = changed(
+                &mut prev.pending_boards,
+                self.pending_boards(|id| {
+                    d.threads
+                        .get(id)
+                        .is_some_and(|t| t.meta.fields["archived"] != true)
+                }),
+            );
         }
         if !phone {
             view.jobs = self.app.jobs.patch(&mut prev.jobs_revision);

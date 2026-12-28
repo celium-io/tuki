@@ -58,6 +58,26 @@ test("Inbox keeps identical IDs on different computers separate and uses the act
   );
 });
 
+test("Inbox lists whiteboard requests by age and hides them while the viewer is disconnected", () => {
+  const boards = [
+    { id: "ask", threadId: "one", title: "Trail map", host: "Orchard", requested: 5 },
+  ];
+  const { items } = inboxItems(local, [], { active: "", boards });
+  assert.deepEqual(
+    items.map((t) => t.title),
+    ["Trail map", "Local"],
+  );
+  assert.deepEqual(items[0], {
+    board: "ask",
+    threadId: "one",
+    title: "Trail map",
+    host: "Orchard",
+    updated: 5,
+  });
+  const away = { active: "studio", disconnected: true, directory, boards };
+  assert.deepEqual(inboxItems({}, [], away).items, []);
+});
+
 test("a disconnected active viewer hides its cached request but keeps the original computer live", () => {
   const inbox = inboxItems(local, [], {
     active: "studio",
