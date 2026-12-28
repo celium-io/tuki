@@ -95,15 +95,7 @@ To have an agent look into a failure, add a step after it and set **Run when** t
 2. Save, then choose **Enable trigger**. Keep [Tuki running](/desktop-and-web).
 3. If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
 
-## Wait for a free place
-
-Automatic workflows and [scheduled tasks](/guides/scheduled-tasks#check-a-run) share four places for working agents. A run without room shows **Waiting for a free place**.
-
-- Work starts in the order it was due. A later step joins the line when the one before it finishes.
-- A step starts when all its agents fit. With more than four, it waits until no other automatic work runs.
-- **Run now** starts right away but still uses places. An agent that waits for your approval doesn’t.
-
-If nothing moves, stop the task or agent that hangs.
+If scheduled tasks or other workflows are busy, a run can show **Waiting for a free place**. See [what starts first](/guides/scheduled-tasks#wait-for-a-free-place).
 
 ## Resume a paused trigger
 
