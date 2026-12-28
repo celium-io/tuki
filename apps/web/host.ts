@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingMessage } from "node:http";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Socket } from "node:net";
 import type { RunningServer } from "@tuki/protocol";
 
@@ -18,21 +18,35 @@ const types = new Map([
   ["png", "image/png"],
   ["webmanifest", "application/manifest+json"],
 ]);
-function asset(path: string) {
+const publicFiles = ["manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png"];
+function asset(dist: string, path: string) {
+  const fixed = publicFiles.find((file) => path === "/" + file);
+  const name = fixed ?? basename(path);
   if (
-    !/^\/(?:assets\/[a-zA-Z0-9_.-]+|manifest\.webmanifest|sw\.js|icon-(?:192|512)\.png)$/.test(path)
+    !fixed &&
+    (path !== "/assets/" + name || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.[a-z0-9]+$/.test(name))
   )
     return;
-  return types.get(path.slice(path.lastIndexOf(".") + 1));
+  const type = types.get(name.slice(name.lastIndexOf(".") + 1));
+  if (!type) return;
+  const file = fixed ? join(dist, fixed) : join(dist, "assets", name);
+  // Vite's content hash is eight URL-safe characters. Keep stable names uncached.
+  const immutable = !fixed && /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(name);
+  return { type, file, immutable };
 }
 
 // An omitted identity weight is a fallback when no requested encoding is available.
 function encodings(header: string | undefined) {
   const weights = new Map<string, number>();
   for (const part of header?.toLowerCase().split(",") ?? []) {
-    const [name, parameter] = part.trim().split(/\s*;\s*/);
-    const q = parameter === undefined ? 1 : Number(parameter.replace(/^q=/, ""));
-    weights.set(name!, Number.isFinite(q) && q >= 0 && q <= 1 ? q : 0);
+    const [name, parameter, extra] = part.split(";", 3);
+    const weight = parameter?.trim();
+    if (
+      extra !== undefined ||
+      (weight !== undefined && !/^q=(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(weight))
+    )
+      continue;
+    weights.set(name!.trim(), weight === undefined ? 1 : Number(weight.slice(2)));
   }
   const all = weights.get("*");
   const choices = [
@@ -52,8 +66,8 @@ function encodings(header: string | undefined) {
 async function listen(dist: string, api: number, port: number, paired = false) {
   let temporary = false;
   const sockets = new Set<Socket>();
-  async function indexPage() {
-    const page = await readFile(join(dist, "index.html"), "utf8");
+  async function indexPage(file: string) {
+    const page = await readFile(file, "utf8");
     if (paired) return page.replace("<html ", '<html data-paired="true" ');
     return temporary ? page.replace("<html ", '<html data-temporary-port="true" ') : page;
   }
@@ -98,16 +112,17 @@ async function listen(dist: string, api: number, port: number, paired = false) {
     }
     if (req.method === "GET" || req.method === "HEAD") {
       const index = path === "/" || path === "/index.html";
-      const type = index ? "text/html; charset=utf-8" : asset(path);
-      if (type) {
-        // Vite's content hash is eight URL-safe characters. Keep stable names uncached.
-        const immutable = /^\/assets\/.+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(path);
+      const resource = index
+        ? { type: "text/html; charset=utf-8", file: join(dist, "index.html"), immutable: false }
+        : asset(dist, path);
+      if (resource) {
+        const { type, file, immutable } = resource;
         const compressible = immutable && /\.(?:js|css|svg)$/.test(path);
         let body: Buffer | string | undefined;
         if (compressible) {
           res.setHeader("Vary", "Accept-Encoding");
           for (const coding of encodings(req.headers["accept-encoding"])) {
-            body = await readFile(join(dist, path.slice(1) + coding.suffix)).catch(() => undefined);
+            body = await readFile(file + coding.suffix).catch(() => undefined);
             if (body) {
               if (coding.suffix) res.setHeader("Content-Encoding", coding.name);
               break;
@@ -115,7 +130,7 @@ async function listen(dist: string, api: number, port: number, paired = false) {
           }
           if (
             !body &&
-            (await access(join(dist, path.slice(1))).then(
+            (await access(file).then(
               () => true,
               () => false,
             ))
@@ -125,8 +140,8 @@ async function listen(dist: string, api: number, port: number, paired = false) {
           }
         } else
           body = index
-            ? await indexPage().catch(() => undefined)
-            : await readFile(join(dist, path.slice(1))).catch(() => undefined);
+            ? await indexPage(file).catch(() => undefined)
+            : await readFile(file).catch(() => undefined);
         if (body) {
           res
             .writeHead(200, {

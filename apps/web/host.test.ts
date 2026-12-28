@@ -272,6 +272,36 @@ test("a linked host reaches only its own address and a web page never does", asy
   }
 });
 
+test("both listeners only serve public filenames and single asset names", async (t) => {
+  const { path, close, local, paired } = await site(t);
+  try {
+    await mkdir(join(path, "assets"));
+    for (const file of ["assets/.hidden-Abcd1234.js", "assets/js", "assets/app.js", "other.js"])
+      await writeFile(join(path, file), "fixture");
+    for (const origin of [local, paired]) {
+      for (const route of [
+        "/assets/.hidden-Abcd1234.js",
+        "/assets/js",
+        "/other.js",
+        "/assets/../other.js",
+        "/assets/%2e%2e%2fother.js",
+        "/assets/sub/app.js",
+        "/assets/sub\\app.js",
+        "/unknown/app.js",
+      ]) {
+        // Send the raw path so URL normalization cannot hide a routing error.
+        const req = request(origin, { path: route }).end();
+        const [response] = await once(req, "response");
+        response.resume();
+        assert.equal(response.statusCode, 404, route);
+        assert.equal(response.headers["cache-control"], "no-store");
+      }
+    }
+  } finally {
+    await close();
+  }
+});
+
 test("both listeners negotiate only built assets and never cache private or missing responses", async (t) => {
   const { path, close, local, paired } = await site(t);
   try {
@@ -285,6 +315,10 @@ test("both listeners negotiate only built assets and never cache private or miss
     for (const origin of [local, paired]) {
       for (const [offer, choice] of [
         ["gzip, br", "br"],
+        ["gzip ; q=0.7, br ; q=0.5", "gzip"],
+        ["br" + " ".repeat(4096) + "invalid, gzip", "gzip"],
+        ["br;1, gzip;q=0.5", "gzip"],
+        ["br;q=1;extra, gzip;q=0.5", "gzip"],
         ["br;q=0, gzip", "gzip"],
         ["br;q=0.3, gzip;q=0.9", "gzip"],
         ["gzip;q=0, *;q=0.5", "br"],

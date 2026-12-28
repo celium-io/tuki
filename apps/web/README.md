@@ -11,6 +11,8 @@ Moon builds the page and the server independently. `start.ts` launches `tuki-ser
 
 The web build writes Brotli and gzip copies beside large text assets. Ship the complete `dist/` directory. Both listeners negotiate the encoding and cache only content-hashed assets. Keep the entry page, service worker, private routes and errors uncached so an old tab can recover after an update. Run [the listener tests](host.test.ts) and [the recovery journeys](../../e2e/browser/load-recovery.spec.ts) with a built client. Check the second network request and the restored draft. Remounting a rejected React lazy component alone once left the whole page blank.
 
+Both listeners accept fixed public files and single filenames under `assets/`. Build file paths from those names, including for compressed copies and existence checks. Parse encoding offers with literal separators and trim each field. A whitespace pattern once made the host rescan long headers. The listener tests send raw paths and check negotiation with whitespace and malformed weights.
+
 ## Common tasks
 
 Run these from the repository root.
