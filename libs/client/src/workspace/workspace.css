@@ -705,7 +705,7 @@
   border-radius: 5px;
 }
 
-.dialog.ws-repo:has(.ws-history) {
+.dialog.ws-repo:has(> div:not([hidden]) > .ws-history) {
   width: min(850px, 94vw);
 }
 .ws-revisions {
