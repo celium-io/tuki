@@ -54,6 +54,10 @@ pub enum RecordOperation {
         id: String,
     },
     List(RecordQuery),
+    Summary {
+        filters: Vec<RecordFilter>,
+        field: Option<String>,
+    },
     Change {
         id: String,
         expected: i64,
@@ -75,20 +79,42 @@ pub enum RecordChange {
     Purge,
 }
 
-#[derive(Default)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordFilter {
+    pub field: String,
+    pub op: Comparison,
+    pub value: Value,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Comparison {
+    Eq,
+    Contains,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+}
+
+#[derive(Clone, Default)]
 pub struct RecordQuery {
     pub trash: bool,
-    pub filter: Option<(String, Value)>,
+    pub filters: Vec<RecordFilter>,
     pub sort: Option<RecordSort>,
     pub after: Option<RecordCursor>,
     pub limit: Option<u32>,
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RecordSort {
     pub field: String,
     pub descending: bool,
 }
 
+#[derive(Clone, Deserialize)]
 pub struct RecordCursor {
     pub id: String,
     pub revision: i64,
@@ -106,6 +132,10 @@ pub enum Operation {
     },
     Apps {
         after: Option<String>,
+    },
+    DescribeApp {
+        id: String,
+        published: i64,
     },
     ReadApp {
         id: String,
