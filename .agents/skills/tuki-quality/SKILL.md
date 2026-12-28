@@ -44,6 +44,8 @@ After adding a project, identify its initial thread by workspace. A new viewer c
 
 Git can report a clean checkout while an index flag hides an edit. Check the whole index before reporting a clean result. In the [settlement test](../../../apps/server/tests/integration/projects/worktrees.test.ts), set `assume-unchanged` or `skip-worktree` after a clean review, edit the tracked file and verify that status is empty. The next review must report unknown local changes and reject the earlier confirmation.
 
+In [message search](../../../apps/server/tests/integration/conversations/message-search.test.ts), a selection reply arrived before the viewer update. Waiting for any thread other than the parent then accepted the original empty thread. Wait for the viewer to select the parent before continuing and check the child's parent ID and draft from a second viewer.
+
 For steering, wait for a running update at the viewer before asserting that an unsupported adapter has no control. A prompt log alone can pass before negotiation finishes. Send idle and the steering reply together in both orders. Verify the adapter saw exactly one prompt and that only an injection confirmed before idle survives restart.
 
 When a scripted adapter shares a request log across restarts, wait for both `session/cancel` in the log and the viewer's ready state after Stop. An acknowledged Stop once left the previous test's cancellation in the next turn's request sequence. Check the exact sequence even when the adapter is slow to record cancellation.
