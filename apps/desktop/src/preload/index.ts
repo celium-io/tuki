@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { browserApi } from "./browser";
+import { browserApi, menuZoom } from "./browser";
 import type { Native } from "@tuki/client/shared/view";
 import type { SpeechActivity } from "@tuki/client/shared/platform";
 
@@ -110,6 +110,7 @@ const api: Native = {
   releaseVisual: (url) => ipcRenderer.invoke("visual:release", url),
 };
 contextBridge.exposeInMainWorld("desktop", api);
+ipcRenderer.on("menu:zoom", menuZoom);
 
 if (process.platform === "darwin") {
   window.addEventListener("DOMContentLoaded", () => {
