@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { visibleChunks } from "./visibleText.ts";
+import { visibleText } from "./visibleText.ts";
 
-test("index a large reply incrementally, preserving complete formatted lines", () => {
+test("keep formatting across long lines and preserve literal text inside fences", () => {
+  const prefix = "x".repeat(2034);
   const line = "Read the **blue** map before the survey.\n";
-  const chunks = [...visibleChunks(line.repeat(4000))];
-  assert.ok(chunks.length > 40);
-  assert.equal(chunks.join(""), "read the blue map before the survey.\n".repeat(4000).trimEnd());
-  const long = "x".repeat(160000);
-  const parts = [...visibleChunks(long)];
-  assert.ok(parts.every((part) => part.length <= 2048));
-  assert.equal(parts.join(""), long);
+  assert.equal(visibleText(prefix + " " + line), prefix + " read the blue map before the survey.");
+  const fenced = "~~~md\n" + line.repeat(500) + "~~~";
+  assert.equal(visibleText(fenced), line.repeat(500).trimEnd().toLowerCase());
+  assert.equal(
+    visibleText(line.repeat(4000)),
+    "read the blue map before the survey.\n".repeat(4000).trimEnd(),
+  );
 });

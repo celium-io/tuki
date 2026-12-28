@@ -12,6 +12,7 @@ fileGroups:
     - "/tsconfig.base.json"
   shared:
     - "/libs/client/src/**/*"
+    - "/libs/client/scripts/build.ts"
     - "!/libs/client/**/*.test.ts"
     - "/libs/client/package.json"
     - "/libs/client/tsconfig.json"

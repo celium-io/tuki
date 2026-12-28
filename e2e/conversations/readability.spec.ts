@@ -153,7 +153,9 @@ test("Find visits the same phrase in formatted text and a closed note", async ({
   await seed(page, workspace.dir, [
     {
       type: "agent",
-      text: "Read the **blue** map\n\n<details><summary>Survey</summary>Read the blue map</details>",
+      text:
+        "x".repeat(2034) +
+        " Read the **blue** map\n\n<details><summary>Survey</summary>Read the blue map</details>",
     },
   ]);
   const note = page.locator(".prose details");
@@ -181,19 +183,24 @@ test("reply links stay in their message or open a project file or folder", async
   const file = join(dir, "units.js");
   await writeFile(file, Array.from({ length: 120 }, (_, i) => "// unit " + (i + 1)).join("\n"));
   await writeFile(join(workspace.dir, "main.js"), await readFile(file));
+  const drive = "[drive backslash](C:\\survey\\map.js:73)";
   const text =
-    "## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
+    drive +
+    " [absolute](" +
+    file.replaceAll(" ", "%20") +
+    ":73)\n\n## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
     pathToFileURL(file).href +
     ") [blocked](../outside.txt)\n\nSurvey (" +
     pathToFileURL(file).href +
     ")\n\n[^1]: Map notes";
   await seed(page, workspace.dir, [
-    { type: "agent", text },
+    { type: "agent", text: text.replace("<kbd>F</kbd>", "F") },
     { type: "agent", text },
   ]);
   const prose = page.locator(".prose").last();
   const link = (name: string) => prose.getByRole("link", { name, exact: true });
   await expect(link("drive")).toBeVisible();
+  await expect(page.getByRole("link", { name: "drive backslash" })).toHaveCount(2);
   await expect(link("unsafe")).toHaveCount(0);
   await link("single").click();
   await expect(page.locator(".cm-content")).toContainText("// unit 73");
@@ -205,13 +212,21 @@ test("reply links stay in their message or open a project file or folder", async
   await expect(prose.locator("sup span")).toBeFocused();
   await expect(link("mail")).toHaveCount(0);
   await expect(prose).toContainText("field@example.invalid");
-  for (const label of ["dot", "win", "local", pathToFileURL(file).href, "range"]) {
+  await link("folder").click();
+  const filter = page.getByLabel("Filter files");
+  await filter.fill("extra");
+  await writeFile(join(dir, "units-extra.js"), "// Fresh");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("units-extra.js", { exact: true }).last()).toBeVisible();
+  await expect(filter).toHaveValue("extra");
+  await filter.clear();
+  for (const label of ["dot", "win", "local", pathToFileURL(file).href, "range", "absolute"]) {
     await link("folder").click();
     await expect(page.locator(".cm-content")).toHaveCount(0);
     await expect(page.getByText("units.js", { exact: true }).last()).toBeVisible();
     await link(label).click();
     await expect(page.locator(".cm-content")).toContainText(
-      label === "range" ? "// unit 73" : "// unit 1",
+      label === "range" || label === "absolute" ? "// unit 73" : "// unit 1",
     );
   }
   await link("blocked").click();

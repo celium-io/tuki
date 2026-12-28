@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react";
-import { whiteboardAssets } from "@tuki/client/build";
+import { clientPlugins } from "@tuki/client/build";
 import { defineConfig } from "electron-vite";
 import { resolve } from "node:path";
 
@@ -28,7 +28,7 @@ export default defineConfig({
     },
   },
   renderer: {
-    plugins: [react(), whiteboardAssets()],
+    plugins: [react(), ...clientPlugins()],
     // Preserve font-src 'self' even for the smallest bundled font subsets.
     build: { minify: true, assetsInlineLimit: 0 },
   },

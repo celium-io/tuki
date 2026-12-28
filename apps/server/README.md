@@ -93,6 +93,9 @@ The v2 steering refusal test needs a working session. Without a session capabili
 
 ## Rules and pitfalls
 
+- [Prompt delivery](src/session/commands.rs) keeps the attachment index and uses `percent-encoding` for the filename in resource and image URIs. Send audio names as metadata. Verify the blocks at the [scripted adapter](tests/integration/conversations/prompt.test.ts).
+- [Agent updates](src/updates.rs) use `similar` to show a unified patch for whole-file changes. Keep the 2 MiB input limit and 50 ms diff deadline on previews. An approval must still show the proposed operation. A linked folder needs an explicit `allowFolder` request through the authorized document reader. Ordinary document reads must reject directories.
+
 - A draft edit advances the app revision even when the published version stays the same. Check the [two-editor and interrupted publish tests](src/storage/sqlite/apps/tests.rs) before changing either counter.
 - Record changes check both the published version and the row revision. Patch the stored record so restoring an older layout keeps newer fields. Pages contain up to 50 rows. Keep the same filter and sort between pages and restart if the cursor row changes.
 - Delete moves a record to the bin. A live reference blocks deletion. A reference from the bin still blocks permanent removal, so restore targets before their dependents. Purge requires its own view action and the current revision in the bin. The [record tests](src/storage/sqlite/apps/tests/records.rs) repeat a deletion from two connections and check the saved result after restart.

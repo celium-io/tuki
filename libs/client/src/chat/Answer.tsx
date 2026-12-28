@@ -100,7 +100,7 @@ function CodeBlock({
 
 function linkUrl(url: string) {
   // Make drive letters and single-file line references paths, never URL schemes.
-  if (/^[a-z]:[\\/]/i.test(url)) return "/" + url;
+  if (/^[a-z]:(?:[\\/]|%5c|%2f)/i.test(url)) return "/" + url;
   if (/^[^:/]+:\d+(?::\d+)?$/.test(url)) return "./" + url;
   if (/^file:\/\/\/(?!\/)/i.test(url)) return url;
   return defaultUrlTransform(url);

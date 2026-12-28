@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
 import { defineMain } from "@storybook/react-vite/node";
-import { whiteboardAssets } from "../src/whiteboard/editorAssets.ts";
+import { clientPlugins } from "../scripts/build.ts";
 
 export default defineMain({
   async viteFinal(config) {
     config.plugins ??= [];
-    config.plugins.push(whiteboardAssets());
+    config.plugins.push(...clientPlugins());
     if (process.env.TUKI_COVERAGE) {
       const { default: istanbul } = await import("vite-plugin-istanbul");
       config.plugins.push(

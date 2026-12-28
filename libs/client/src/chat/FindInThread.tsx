@@ -1,61 +1,52 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { delegationNotice, type Entry } from "./history";
 import "./find-in-thread.css";
 
 const rendered = new WeakMap<Entry, string>();
 
-// A first search can include thousands of formatted replies. Keep source
-// hits available and yield to typing between short batches of immutable rows.
+// Parse each reply as one Markdown document off the UI thread. Finish the
+// current batch even if streaming replaces the last entry in the meantime.
 function useRenderedText(entries: readonly Entry[], open: boolean) {
   const [revision, refresh] = useState(0);
   const [pending, setPending] = useState(false);
+  const worker = useRef<Worker | undefined>(undefined);
   useEffect(() => {
     if (!open) return;
+    return () => {
+      worker.current?.terminate();
+      worker.current = undefined;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || worker.current?.onmessage) return;
     const missing = entries.filter(
       (e): e is Extract<Entry, { type: "agent" }> =>
-        e.type === "agent" && /[*_~`[<]/.test(e.text) && !rendered.has(e),
+        e.type === "agent" && /[*_~`[<&]/.test(e.text) && !rendered.has(e),
     );
     setPending(!!missing.length);
     if (!missing.length) return;
-    let timer: number | undefined;
-    let cancelled = false;
-    void import("./visibleText").then(
-      ({ visibleChunks }) => {
-        if (cancelled) return;
-        function* indexReplies() {
-          for (const entry of missing) {
-            let text = "";
-            for (const chunk of visibleChunks(entry.text)) {
-              text += chunk;
-              yield;
-            }
-            rendered.set(entry, text);
-          }
-        }
-        const index = indexReplies();
-        function batch() {
-          const end = performance.now() + 5;
-          while (performance.now() < end) {
-            if (index.next().done) {
-              setPending(false);
-              refresh((n) => n + 1);
-              return;
-            }
-          }
-          timer = window.setTimeout(batch);
-        }
-        timer = window.setTimeout(batch);
-      },
-      () => {
-        if (!cancelled) setPending(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, entries]);
+    function failed() {
+      worker.current?.terminate();
+      worker.current = undefined;
+      setPending(false);
+    }
+    try {
+      const index = (worker.current ??= new Worker(new URL("./search.worker.ts", import.meta.url), {
+        type: "module",
+      }));
+      index.onmessage = ({ data }: { data: string[] }) => {
+        index.onmessage = null;
+        data.forEach((text, i) => rendered.set(missing[i]!, text));
+        refresh((n) => n + 1);
+      };
+      index.onerror = failed;
+      index.postMessage(missing.map((entry) => entry.text));
+    } catch {
+      failed();
+    }
+  }, [open, entries, revision]);
   return { revision, pending };
 }
 

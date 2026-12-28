@@ -356,6 +356,7 @@ function WorkspaceContents({
   const [reviewFiles, setReviewFiles] = useState<Diff[]>([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(saved?.filter ?? "");
+  const linkedFolder = useRef<string | undefined>(undefined);
   const commitKey = JSON.stringify([threadId, root, repository?.id]);
   const [message = "", writeMessage] = useCommitDraft(commitKey);
   const setMessage = (text: string) => writeMessage(text || undefined);
@@ -391,7 +392,10 @@ function WorkspaceContents({
         if (tab !== "files") return;
         if (result.type === "files") {
           setFolder(result.path);
-          if (requested.type === "document") setFilter("");
+          if (requested.type === "document" && linkedFolder.current !== result.path) {
+            linkedFolder.current = result.path;
+            setFilter("");
+          }
         }
         if (result.type === "document" && requested.type === "document") {
           const line = requested.path === target?.path ? target.line : undefined;
