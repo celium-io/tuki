@@ -45,7 +45,7 @@ Run these from the repository root.
 | `src/automation/` | Workflows, scheduled tasks and their shared timing controls |
 | `src/agents/` | Provider catalog, installation commands and progress |
 | `src/projects/`, `src/contexts/` | Project settings and actions, [host job status](src/projects/ManagedJobs.tsx), working folders and context discovery |
-| `src/browser/` | Browser panel and screencast client. A fixed right-to-left layout can extend past the left edge without increasing the document's scroll width. Check the declared viewport and include the right inset of visible right-to-left containers. A margin can hide a button even when the content alone fits. Percentage margins grow as the viewport widens, so recheck the fitted layout with a fixed retry limit. Widen the panel after fitting at 25% and confirm the hidden edge appears without toggling Fit. A quick resize once left a stream showing its previous frame. Request a fresh frame if its dimensions stay stale. Wait for a new tab’s empty address before typing so the previous page cannot receive it. Check the hidden button after zooming in the [native tab](../../apps/desktop/tests/browser/zoom.spec.ts) and the [stream](../../apps/desktop/tests/browser/stream.spec.ts). |
+| `src/browser/` | Browser panel and screencast client |
 | `src/transport/transport.ts` | Socket lifecycle and platform interface. Keep draft acknowledgements in [drafts.ts](src/transport/drafts.ts) and chat reconstruction in [snapshots.ts](src/transport/snapshots.ts) |
 | `src/transport/notifications.ts` | Desktop and web alerts from live thread changes. Ignore the initial snapshot on every connection. Test replay with [transport.test.ts](src/transport/transport.test.ts). |
 | [`src/host/host.ts`](src/host/host.ts) | One server’s connection, permissions and state. Views read the host around them with `useHost`. `localHost` is the server this client signed in to. |
@@ -58,6 +58,9 @@ Run these from the repository root.
 | `src/platform/` | Platform capabilities, session helpers and types used by the shells |
 
 ## Rules and pitfalls
+
+- A fixed right-to-left page can extend past the left edge without increasing document scroll width. Include the declared viewport and the right inset of visible RTL containers. Recheck growing percentage margins with a bounded retry. In the [native tab test](../../apps/desktop/tests/browser/zoom.spec.ts), wait for the new tab’s empty address before typing, click the hidden button after fitting and widen the panel from 25% without toggling Fit.
+- A streamed page can miss a repaint after a quick resize. Request one fresh frame if its dimensions stay stale. The automation tool’s 200 px minimum once made 175% and 200% look identical in a narrow panel. Keep viewer dimensions separate. The [stream tests](../../apps/desktop/tests/browser/stream.spec.ts) withhold a repaint, click the far edge and measure a rendered stripe at both zoom levels.
 
 - In [pinned phrase stories](src/chat/PinnedPhrases.stories.tsx), check the displayed shortcut (⌥1 on Mac, Alt+1 elsewhere) separately from `aria-keyshortcuts="Alt+1"`. When checking an unavailable choice, verify the slot itself is missing. A Windows label alone could miss a visible Mac option.
 - A recent pull request can belong to a previous GitHub origin. Check the exact number even when it appears in the list and verify the origin again before changing the draft. Read title searches only from the separate search field so the prompt stays out of the query. The [GitHub journey](../../e2e/conversations/github-history.spec.ts) switches repositories before lookup and again before insertion.

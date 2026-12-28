@@ -169,6 +169,49 @@ async function checkFit(rtl: boolean) {
   }
 }
 
+test("manual zoom enlarges a streamed page at minimum panel width", async () => {
+  const fixture = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<!doctype html><title>Stripe</title><style>
+      body{margin:0;background:blue}main{width:40px;height:100vh;background:red}
+    </style><main></main>`);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  try {
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill(
+      "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port,
+    );
+    await address.press("Enter");
+    await shows([0, 0, 255], 20_000);
+    await page.getByRole("separator").last().press("End");
+    await page.getByRole("button", { name: "Page zoom" }).click();
+    const canvas = page.locator(".bp-stream canvas");
+    const stripe = () =>
+      canvas.evaluate((element: HTMLCanvasElement) => {
+        const bounds = element.getBoundingClientRect();
+        const scale = Math.min(bounds.width / element.width, bounds.height / element.height);
+        const row = element.getContext("2d")!.getImageData(0, 10, element.width, 1).data;
+        let pixels = 0;
+        while (row[pixels * 4]! > 128) pixels++;
+        return Math.round(pixels * scale);
+      });
+    await expect.poll(stripe).toBe(40);
+    const plus = page.getByRole("button", { name: "Zoom in", exact: true });
+    for (let step = 0; step < 4; step++) await plus.click();
+    await expect(page.getByTitle("Reset zoom")).toHaveText("175%");
+    await expect.poll(stripe).toBe(70);
+    await plus.click();
+    await expect(page.getByTitle("Reset zoom")).toHaveText("200%");
+    await expect.poll(stripe).toBe(80);
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+});
+
 test("streamed tabs draw frames and take pointer and keyboard input", async () => {
   // Click anywhere turns the page red; typing "ok" in the field turns it green.
   const fixture = createServer((_req, res) => {

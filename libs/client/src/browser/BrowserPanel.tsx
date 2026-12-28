@@ -151,8 +151,9 @@ function StreamPage({
       if (key === sized) return;
       sized = key;
       window.clearTimeout(refresh);
-      const pageWidth = Math.round(width / zoom);
-      const pageHeight = Math.round(height / zoom);
+      // Use the stream limits for both the request and the stale-frame check.
+      const pageWidth = Math.min(3840, Math.round(width / zoom));
+      const pageHeight = Math.min(2160, Math.round(height / zoom));
       void browser
         .request({
           type: "viewport",
