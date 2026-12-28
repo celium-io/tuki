@@ -22,11 +22,16 @@ impl Thread {
     }
 
     pub(in crate::runtime) fn can_handoff(&self) -> bool {
+        self.outbox.queue.is_empty() && self.can_switch()
+    }
+
+    /// Queued messages stay paused through a switch until someone resumes them.
+    pub(in crate::runtime) fn can_switch(&self) -> bool {
         let state = &self.chat.fields;
         matches!(self.chat.status, ThreadStatus::Idle | ThreadStatus::Ready)
             && self.meta.fields["archived"] != true
             && self.meta.fields["pendingSession"].is_null()
-            && self.outbox.queue.is_empty()
+            && self.queue_undelivered()
             && self.outbox.pending.is_none()
             && !self.recovering_prompt()
             && !self.direct_model_pending()
@@ -72,11 +77,13 @@ impl Thread {
         if self.meta.provider != from || provider == from {
             return Err("The agent changed. Review this thread and try again.".into());
         }
-        if !self.can_handoff() {
-            return Err("Finish outstanding work and pending requests, and empty the queue before handing off an active thread.".into());
+        if !self.can_switch() {
+            return Err("Finish outstanding work and pending requests, and pause the queue before switching agents.".into());
         }
         // Commit the boundary and new identity together before revoking the old connection.
         let prior = self.meta.fields.clone();
+        let queue = self.outbox.queue.clone();
+        self.detach_queue();
         self.add(json!({"type":"handoff", "from":from, "to":provider}));
         self.meta.provider = provider;
         let quota = self.meta.fields["quotaPause"].is_object();
@@ -89,7 +96,13 @@ impl Thread {
         fields["handoffPosition"] = json!(self.entries.last().expect("handoff entry").position);
         fields["updated"] = json!(now());
         Self::clear_prepared(fields);
-        for key in ["setup", "agentUpdatedAt", "usage", "metadata"] {
+        for key in [
+            "setup",
+            "agentUpdatedAt",
+            "usage",
+            "metadata",
+            "agentFailure",
+        ] {
             fields[key] = Value::Null;
         }
         if let Err(error) = self.save(store).await {
@@ -97,6 +110,7 @@ impl Thread {
             self.dirty.pop();
             self.meta.fields = prior;
             self.meta.provider = from;
+            self.outbox_mut().queue = queue;
             return Err(error);
         }
         self.disconnect();

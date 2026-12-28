@@ -5,7 +5,7 @@ use super::{
 use crate::session::file_position;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
-use tuki_protocol::{DraftFile, DraftInsertion, PlanCommentSource};
+use tuki_protocol::{DraftFile, DraftInsertion, FailureKind, PlanCommentSource};
 
 struct Wake<'a> {
     id: &'a str,
@@ -253,6 +253,31 @@ impl Thread {
         }
         self.chat.paused = false;
         self.connect(hub)
+    }
+
+    /// Queued messages belong to the person who wrote them, so they survive a
+    /// change of agent. Settings and layouts came from the previous agent.
+    pub(super) fn detach_queue(&mut self) {
+        if self
+            .outbox
+            .queue
+            .iter()
+            .any(|q| q.next_model.is_some() || q.prompt.layout.is_some())
+        {
+            for queued in &mut self.outbox_mut().queue {
+                queued.next_model = None;
+                queued.prompt.layout = None;
+            }
+        }
+    }
+
+    /// Nothing in the queue reached an agent or can leave without a decision.
+    pub(super) fn queue_undelivered(&self) -> bool {
+        self.outbox.queue.is_empty()
+            || (self.chat.paused
+                && self.outbox.pending.is_none()
+                && !self.recovering_prompt()
+                && !self.has_active_task())
     }
 
     // A handoff invalidates the layout for delivery, but the unchanged text
@@ -1017,10 +1042,7 @@ impl Thread {
             return None;
         }
         let session = self.meta.fields["sessionId"].as_str()?;
-        if session.is_empty()
-            || error.strip_prefix("Agent stopped: ").unwrap_or(error)
-                != crate::agent::EMPTY_CODEX_SESSION
-        {
+        if session.is_empty() || error != crate::agent::EMPTY_CODEX_SESSION {
             return None;
         }
         let mut turns = self
@@ -1089,13 +1111,61 @@ impl Thread {
         position: i64,
         reason: &str,
     ) -> Result<()> {
+        self.requeue(store, position, reason).await?;
+        Ok(())
+    }
+
+    /// Hold a message that the agent refused until someone signs in.
+    /// An accepted message has an ID and never returns to the queue. Neither does
+    /// one with an open receipt, because the agent may already have it.
+    pub(super) async fn requeue_refused(
+        &mut self,
+        store: &Store,
+        new_session: bool,
+    ) -> Result<bool> {
+        let Some(position) = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.fields["type"] == "user")
+            .filter(|e| e.fields["messageId"].is_null() && self.outbox.pending.is_none())
+            .map(|e| e.position)
+        else {
+            return Ok(false);
+        };
+        self.set_failure(
+            FailureKind::SignIn,
+            "This agent needs you to sign in before it can answer. Sign in, then resume the queue.",
+        );
+        // Another agent can take the message while no session has seen one.
+        if new_session
+            && self
+                .entries
+                .iter()
+                .filter(|e| matches!(e.fields["type"].as_str(), Some("user" | "agent")))
+                .count()
+                == 1
+        {
+            for key in ["sessionId", "canFork", "canList", "canTitle"] {
+                self.meta.fields[key] = Value::Null;
+            }
+        }
+        self.requeue(
+            store,
+            position,
+            "The agent needs you to sign in. Your message is first in the paused queue.",
+        )
+        .await
+    }
+
+    async fn requeue(&mut self, store: &Store, position: i64, reason: &str) -> Result<bool> {
         let Some(index) = self.entries.iter().position(|e| {
             e.position == position
                 && e.fields["type"] == "user"
                 && e.fields["taskId"].is_null()
                 && e.fields["automated"] != true
         }) else {
-            return Ok(());
+            return Ok(false);
         };
         let prompt = serde_json::from_value(self.entries[index].fields.clone())?;
         self.entries.remove(index);
@@ -1108,8 +1178,16 @@ impl Thread {
             prompt,
         });
         self.chat.paused = true;
-        self.notice(reason);
-        self.save_recovery(store, position).await
+        // Another attempt with the same result adds nothing to the history.
+        if self
+            .entries
+            .last()
+            .is_none_or(|e| e.fields["type"] != "notice" || e.fields["text"] != reason)
+        {
+            self.notice(reason);
+        }
+        self.save_recovery(store, position).await?;
+        Ok(true)
     }
 
     async fn save_recovery(&mut self, store: &Store, position: i64) -> Result<()> {

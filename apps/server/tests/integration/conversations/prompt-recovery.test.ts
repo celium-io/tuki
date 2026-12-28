@@ -298,7 +298,7 @@ test("confirmed rejection is never offered for retry", async (t) => {
   const connected = await w.wait((c) => c.status === "ready");
   assert.ok(!connected.uncertainPrompt);
   assert.doesNotMatch(JSON.stringify(w.entries()), /private rejection detail/);
-  assert.ok(w.entries().some((e) => e.type === "notice" && e.text.includes("Invalid params")));
+  assert.ok(w.entries().some((e) => e.type === "notice" && e.text.includes("(error -32602)")));
   assert.deepEqual((await w.profile()).turns, []);
   assert.equal(w.requests().length, 1);
 });

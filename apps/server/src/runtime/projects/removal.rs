@@ -262,6 +262,9 @@ impl Hub {
                     .chain(std::iter::once(&root))
                     .collect::<Vec<_>>()
             );
+            if let Some(allowed) = prefs["unattendedActions"].as_object_mut() {
+                allowed.retain(|root, _| !roots.contains(root));
+            }
             d.pause_project(&self.store, prefs, &roots).await?;
             d.hide_project(root, &roots);
             Ok(())

@@ -7,16 +7,12 @@ impl Session {
             ClientMessage::ForkAt { .. } | ClientMessage::BrowserAccess { .. } => None,
             ClientMessage::Rewind { cursor_id } => {
                 if !matches!(self.turn, Turn::Idle) || !self.updates.can_rewind(&cursor_id) {
-                    return Some(ServerMessage::Error {
-                        message: "Rewind unavailable.".into(),
-                    });
+                    return Some(ServerMessage::error("Rewind unavailable."));
                 }
                 self.commands
                     .try_send(Command::Rewind(cursor_id))
                     .err()
-                    .map(|_| ServerMessage::Error {
-                        message: "Could not rewind.".into(),
-                    })
+                    .map(|_| ServerMessage::error("Could not rewind."))
             }
             ClientMessage::Answer {
                 request_id,
@@ -235,9 +231,7 @@ impl Session {
         let mut blocks = match prompt_blocks(text, images, layout, file_offsets) {
             Ok(blocks) => blocks,
             Err(message) => {
-                return Some(ServerMessage::Error {
-                    message: message.into(),
-                });
+                return Some(ServerMessage::error(message));
             }
         };
         for uri in links
@@ -265,9 +259,7 @@ impl Session {
             })
             .is_err()
         {
-            return Some(ServerMessage::Error {
-                message: "Agent unavailable. Try again.".into(),
-            });
+            return Some(ServerMessage::error("Agent unavailable. Try again."));
         }
         self.calls = Default::default();
         self.turn = Turn::Running(cancel);

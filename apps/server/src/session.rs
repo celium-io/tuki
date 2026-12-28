@@ -120,9 +120,7 @@ impl Session {
                 // ACP error data can include stderr and provider credentials.
                 tracing::warn!(code = ?error.code, "agent stopped");
                 let _ = tx
-                    .send(Event::Message(ServerMessage::Error {
-                        message: format!("Agent stopped: {}", error.message),
-                    }))
+                    .send(Event::Message(agent::failure::message(&error)))
                     .await;
             }
         });
@@ -238,9 +236,9 @@ impl Session {
             {
                 if self.after_load.len() >= 256 {
                     self.worker.abort();
-                    return Some(ServerMessage::Error {
-                        message: "Too many updates during session setup.".into(),
-                    });
+                    return Some(ServerMessage::error(
+                        "Too many updates during session setup.",
+                    ));
                 }
                 self.after_load.push_back(event);
                 continue;
@@ -549,14 +547,11 @@ impl Session {
                     if lost_mode || unsupported || agent::duplicate_modes(options) {
                         self.cancel();
                         self.worker.abort();
-                        return Some(ServerMessage::Error {
-                            message: if lost_mode {
-                                "Agent stopped reporting its approval mode. Session stopped."
-                            } else {
-                                "Agent switched to an unsupported approval mode. Session stopped."
-                            }
-                            .into(),
-                        });
+                        return Some(ServerMessage::error(if lost_mode {
+                            "Agent stopped reporting its approval mode. Session stopped."
+                        } else {
+                            "Agent switched to an unsupported approval mode. Session stopped."
+                        }));
                     }
                     if confirmed_mode.is_some() && confirmed_mode == &self.requested_mode {
                         self.requested_mode = None;

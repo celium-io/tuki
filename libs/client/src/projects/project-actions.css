@@ -18,11 +18,20 @@
   margin-top: 8px;
   flex-wrap: wrap;
 }
+.project-actions .unattended {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--orange);
+  background: var(--surface);
+}
 .project-actions form.row {
   gap: 8px;
 }
 .project-actions .soft-btn {
   white-space: nowrap;
+}
+.project-actions .error-strip + ul:empty + .soft-btn {
+  margin-top: 10px;
 }
 .project-actions p {
   line-height: 1.5;

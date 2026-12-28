@@ -735,7 +735,7 @@ pub(in crate::runtime) async fn account(
                         "methods":methods,"terminals":choices
                     }));
                 }
-                tuki_protocol::ServerMessage::Error { message } => return Err(message.into()),
+                tuki_protocol::ServerMessage::Error { message, .. } => return Err(message.into()),
                 _ => (),
             }
         }

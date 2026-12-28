@@ -24,6 +24,13 @@ pub(super) fn append_text(target: &mut Value, delta: &Value, remaining: &mut usi
     }
 }
 
+/// Text an agent sent again for an earlier message while it compacts.
+#[derive(Default)]
+pub(super) struct Repeat {
+    seen: String,
+    done: bool,
+}
+
 fn cancel_unfinished(row: &mut Value, session_ended: bool) -> bool {
     if (row["type"] == "tool" || (session_ended && row["type"] == "work"))
         && matches!(
@@ -70,6 +77,65 @@ impl Thread {
             .filter(|&i| {
                 self.entries[i].task.is_none() && self.active_marker().is_none_or(|start| i > start)
             })
+    }
+
+    // Compacting can stream earlier messages again under their original IDs.
+    // Hold text back only while it repeats what that message already says.
+    fn repeats(&mut self, i: usize, m: &mut Value) -> bool {
+        let compacting = self.chat.status == ThreadStatus::Working
+            && !m["messageId"].is_null()
+            && self
+                .last_in_session(|e| e["type"] == "user")
+                .filter(|&turn| i < turn)
+                .is_some_and(|turn| {
+                    self.entries[turn].fields["text"]
+                        .as_str()
+                        .is_some_and(|text| text.split_whitespace().next() == Some("/compact"))
+                        || self.entries[turn..].iter().any(|e| {
+                            e.fields["id"]
+                                .as_str()
+                                .is_some_and(|id| id.starts_with("compact:"))
+                        })
+                });
+        if !compacting {
+            return false;
+        }
+        let entry = &self.entries[i];
+        let repeat = self.repeats.entry(entry.position).or_default();
+        if repeat.done {
+            return false;
+        }
+        repeat.seen.push_str(m["text"].as_str().unwrap_or_default());
+        let text = entry.fields["text"].as_str().unwrap_or_default();
+        let files = m["images"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty());
+        if !files && text.starts_with(&repeat.seen) {
+            repeat.done = text.len() == repeat.seen.len();
+            return true;
+        }
+        // The agent is adding to this message. Return what was held back.
+        repeat.done = true;
+        m["text"] = json!(std::mem::take(&mut repeat.seen));
+        false
+    }
+
+    /// Keep text that only looked like the start of a repeated message.
+    pub(super) fn settle_repeats(&mut self) {
+        for (position, repeat) in std::mem::take(&mut self.repeats) {
+            if repeat.done || repeat.seen.is_empty() {
+                continue;
+            }
+            if let Ok(i) = self.entries.binary_search_by_key(&position, |e| e.position) {
+                let entry = &mut self.entries[i];
+                append_text(
+                    &mut entry.fields["text"],
+                    &json!(repeat.seen),
+                    &mut entry.masked_remaining,
+                );
+                self.dirty.push(i);
+            }
+        }
     }
 
     pub(super) fn content(&mut self, mut m: Value, importing: bool) {
@@ -281,6 +347,13 @@ impl Thread {
             "media" | "visual" | "extension" => (),
             _ => return,
         }
+        if kind == "chunk"
+            && !importing
+            && let Some(i) = index
+            && self.repeats(i, &mut m)
+        {
+            return;
+        }
         if !importing && (kind != "snapshot" || m["contentChanged"] != false) {
             let position = index.map_or_else(|| self.next_position(), |i| self.entries[i].position);
             // Root approvals have no owner. Normalize the v2 root tool for the
@@ -402,6 +475,71 @@ mod tests {
         t.disconnect();
         assert!(!t.background_work());
         assert_eq!(t.entries[0].fields["status"], "cancelled");
+    }
+
+    fn compacting(prompt: &str) -> Thread {
+        let mut t = Thread::new(
+            json!({"id":"thread","workspace":"project","provider":"codex"}),
+            vec![],
+            Value::Null,
+        )
+        .unwrap();
+        t.add(json!({"type":"user","text":"Review"}));
+        t.add(json!({"type":"agent","messageId":"old","text":"prior result"}));
+        t.add(json!({"type":"user","text":prompt}));
+        t.chat.status = ThreadStatus::Working;
+        t
+    }
+    fn chunk(id: &str, text: &str) -> Value {
+        json!({"type":"chunk","role":"agent","messageId":id,"text":text})
+    }
+
+    #[test]
+    fn compaction_keeps_one_copy_of_a_repeated_message() {
+        for (prompt, compacts) in [
+            ("/compact", false),
+            ("/compact the plan", false),
+            ("Go on", true),
+        ] {
+            let mut t = compacting(prompt);
+            if compacts {
+                t.content(
+                    json!({"type":"activity","id":"compact:run","title":"Compacting","text":""}),
+                    false,
+                );
+            }
+            t.content(chunk("old", "prior "), false);
+            t.content(chunk("old", "result"), false);
+            t.content(chunk("new", "Summary"), false);
+            t.settle_repeats();
+            assert_eq!(t.entries[1].fields["text"], "prior result", "{prompt}");
+            assert_eq!(t.entries.last().unwrap().fields["text"], "Summary");
+        }
+    }
+
+    #[test]
+    fn text_that_is_not_a_repeat_always_survives_compaction() {
+        // A different ending returns the text that was held back.
+        let mut t = compacting("/compact");
+        t.content(chunk("old", "prior "), false);
+        t.content(chunk("old", "findings"), false);
+        assert_eq!(t.entries[1].fields["text"], "prior resultprior findings");
+        // So does a repeat that never finishes.
+        let mut t = compacting("/compact");
+        t.content(chunk("old", "prior"), false);
+        assert_eq!(t.entries[1].fields["text"], "prior result");
+        t.settle_repeats();
+        assert_eq!(t.entries[1].fields["text"], "prior resultprior");
+        // More text after a full repeat continues the message.
+        let mut t = compacting("/compact");
+        t.content(chunk("old", "prior result"), false);
+        t.content(chunk("old", ", continued"), false);
+        t.settle_repeats();
+        assert_eq!(t.entries[1].fields["text"], "prior result, continued");
+        // Without compaction there is nothing to tell a repeat from new text.
+        let mut t = compacting("Go on");
+        t.content(chunk("old", "prior result"), false);
+        assert_eq!(t.entries[1].fields["text"], "prior resultprior result");
     }
 
     #[test]

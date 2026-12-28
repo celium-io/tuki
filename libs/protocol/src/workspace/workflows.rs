@@ -97,6 +97,10 @@ pub struct Workflow {
     pub enabled: bool,
     #[ts(type = "number | null")]
     pub next_run_at: Option<u64>,
+    /// Why Tuki turned the trigger off. Resuming or keeping it off clears this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paused: Option<String>,
     pub runs: Vec<WorkflowRun>,
 }
 

@@ -161,7 +161,10 @@ async fn incompatible_proxy_cannot_be_bypassed_and_other_providers_stay_direct()
     send(&mut ws, json!({"type":"start"})).await;
     let failure = check(&mut ws, "error").await;
     // A proxy's initialization error can contain credentials, just like the agent's.
-    assert_eq!(failure["message"], "Agent stopped: Method not found");
+    assert_eq!(
+        failure["message"],
+        "The agent reported a problem (error -32601)."
+    );
     assert!(
         !profile.join("agent.log").exists(),
         "unprotected initialize reached the agent"

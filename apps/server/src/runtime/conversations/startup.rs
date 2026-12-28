@@ -74,7 +74,14 @@ impl Thread {
     }
 
     pub(super) fn clear_prepared(meta: &mut Value) {
-        for key in ["sessionId", "canList", "canTitle", "canFork", "lastModel"] {
+        for key in [
+            "sessionId",
+            "canList",
+            "canTitle",
+            "canFork",
+            "lastModel",
+            "lastMode",
+        ] {
             meta[key] = Value::Null;
         }
     }

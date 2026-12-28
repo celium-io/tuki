@@ -6,7 +6,7 @@ use crate::runtime::{
 };
 use std::collections::HashSet;
 use tuki_protocol::{
-    Workflow, WorkflowAction, WorkflowCheckpoint, WorkflowCondition, WorkflowDefinition,
+    Timing, Workflow, WorkflowAction, WorkflowCheckpoint, WorkflowCondition, WorkflowDefinition,
     WorkflowRun, WorkflowStatus::*, WorkflowTarget, WorkflowTask, WorkflowTrigger,
 };
 
@@ -15,6 +15,9 @@ mod hooks;
 mod run;
 pub(in crate::runtime) use action::ActionRun;
 pub(in crate::runtime) use hooks::webhook;
+
+const RESTARTED: &str =
+    "Tuki restarted while this step was running. Check what it changed before you run it again.";
 
 pub(in crate::runtime) enum Change {
     Run,
@@ -32,6 +35,24 @@ pub(in crate::runtime) fn active(flow: &Workflow) -> bool {
     flow.runs
         .first()
         .is_some_and(|r| matches!(r.status, Running | Waiting))
+}
+
+/// Turn off an automatic trigger and keep the reason until someone decides what
+/// happens next. A one-time trigger is already off while its own run works. Any
+/// other trigger that is off was turned off by a person, so nothing paused it.
+fn pause(flow: &mut Workflow, reason: &str) {
+    let once = matches!(
+        flow.definition.trigger,
+        WorkflowTrigger::Schedule {
+            timing: Timing::Once { .. }
+        }
+    );
+    let automatic = flow.enabled || once && flow.runs.first().is_some_and(|r| r.source != "Manual");
+    flow.enabled = false;
+    flow.next_run_at = None;
+    if automatic {
+        flow.paused = Some(reason.to_owned());
+    }
 }
 
 pub(in crate::runtime) fn uses_agent(flow: &Workflow, provider: &str) -> bool {
@@ -116,14 +137,14 @@ impl Data {
                 && step.status == Running
             {
                 step.status = Interrupted;
+                step.message = Some(RESTARTED.into());
                 run.status = Interrupted;
-                flow.enabled = false;
-                flow.next_run_at = None;
                 for task in &mut step.tasks {
                     if task.status == Running {
                         task.status = Interrupted;
                     }
                 }
+                pause(flow, RESTARTED);
                 flow.revision = uuid();
                 store
                     .run(SaveWorkflow {
@@ -213,6 +234,7 @@ impl Hub {
             definition,
             enabled: false,
             next_run_at: None,
+            paused: None,
             runs: vec![],
         };
         self.checkpoint(&mut data, flow, None, &[]).await
@@ -258,9 +280,11 @@ impl Hub {
                 return Ok(Value::Null);
             }
             Change::Enable(enabled) => {
-                if enabled == flow.enabled {
+                // Keeping a paused trigger off is a decision too. It clears the reason.
+                if enabled == flow.enabled && flow.paused.is_none() {
                     return Ok(json!(flow));
                 }
+                flow.paused = None;
                 flow.enabled = enabled;
                 flow.next_run_at = None;
                 if enabled {
@@ -272,6 +296,13 @@ impl Hub {
             }
             Change::Run => {
                 run::begin(&data, &mut flow, "Manual".into())?;
+                // A one-time trigger whose moment has passed cannot be resumed.
+                if let WorkflowTrigger::Schedule { timing } = &flow.definition.trigger
+                    && !flow.enabled
+                    && schedules::next(timing, now()).is_err()
+                {
+                    flow.paused = None;
+                }
             }
             Change::Answer {
                 run_id,

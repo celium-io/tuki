@@ -292,7 +292,9 @@ for (const version of ["v1", "v2"]) {
       for (const viewer of [editor, observer]) {
         await expect(picker(viewer)).toHaveAccessibleName("Select model, Claude Code, Plus Low");
         await expect(
-          viewer.getByText(/Agent stopped|Choose another model|private diagnostic/),
+          viewer.getByText(
+            /The agent (?:ran into|could not)|Choose another model|private diagnostic/,
+          ),
         ).toHaveCount(0);
       }
       const calls = (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
@@ -680,8 +682,9 @@ for (const version of ["v1", "v2"]) {
       await starter.getByRole("button", { name: /^Select model,/ }).click();
       const basic = starter.getByRole("option", { name: /Basic.*Claude Code/ });
       await expect(basic).toBeVisible();
-      if (type === "forkAt") await expect(basic).toHaveAttribute("aria-disabled", "true");
-      await starter.getByRole("option", { name: /Start session$/ }).click();
+      // A waiting message must not block a model choice or lose the pending fork.
+      if (type === "forkAt") await basic.click();
+      else await starter.getByRole("option", { name: /Start session$/ }).click();
       await expect(
         starter.getByRole("group", { name: "Approvals" }).getByRole("button", { name: "Plan" }),
       ).toHaveAttribute("aria-pressed", "true");

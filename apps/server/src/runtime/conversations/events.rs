@@ -1,9 +1,10 @@
+use super::failure::{Failure, Stage, ended};
 use super::{
     Entry, Result, Store, Thread, ThreadStatus, Truncate, Value, agent_tools, anchor, array, json,
     now, session_plan, uuid,
 };
 use agent_tools::secrets::{redact, redact_event, redact_text};
-use tuki_protocol::ServerMessage as Event;
+use tuki_protocol::{FailureKind, ServerMessage as Event};
 
 // Transcript entries and viewer fields are JSON. Keep all other routing typed.
 fn project(event: Event) -> Value {
@@ -102,6 +103,23 @@ impl Thread {
             other => other,
         };
         let failed = matches!(&event, Event::Error { .. });
+        let stage = self.failure_stage();
+        // Repeat the next step everywhere the failure is reported.
+        let (kind, event) = match event {
+            Event::Error {
+                message,
+                kind,
+                code,
+            } => {
+                let failure = Failure {
+                    kind,
+                    code,
+                    message,
+                };
+                (kind, Event::error(failure.explain(stage)))
+            }
+            other => (FailureKind::Other, other),
+        };
         match event {
             Event::Session {
                 mut session_id,
@@ -119,7 +137,9 @@ impl Thread {
                 }
                 self.replay_size = 0;
                 self.chat.status = ThreadStatus::Ready;
+                self.chat.new_session = !resumed;
                 self.chat.fields["startingAt"] = Value::Null;
+                self.clear_failure();
                 // Empty Codex sessions cannot be resumed after process exit.
                 if self.is_codex()
                     && self.meta.fields["sessionId"].is_null()
@@ -345,6 +365,7 @@ impl Thread {
                         old.value.clone_from(&current.value);
                     }
                 }
+                self.note_mode(&options);
                 self.chat.options = options;
                 self.chat.configured = true;
                 if confirmed_config.as_deref() == Some("model")
@@ -413,8 +434,10 @@ impl Thread {
             }
             | Event::Error {
                 message: mut outcome,
+                ..
             } => {
                 mask(&mut outcome);
+                self.settle_repeats();
                 self.cancel_open_tools(false);
                 self.reconcile_work(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
@@ -491,16 +514,37 @@ impl Thread {
                     });
                 }
                 if failed {
+                    let new_session = self.chat.new_session;
                     self.disconnect();
-                    self.recover_or_notice(store, &outcome).await?;
+                    let sign_in = kind == FailureKind::SignIn;
+                    let unanswered = stage == Stage::Unanswered;
+                    if unanswered && kind == FailureKind::Rejected && self.clearing() {
+                        self.offer_new_thread();
+                    } else if !(unanswered
+                        && sign_in
+                        && self.requeue_refused(store, new_session).await?)
+                    {
+                        let starting = stage == Stage::Starting;
+                        if starting || sign_in {
+                            self.set_failure(kind, &outcome);
+                        }
+                        if !starting {
+                            self.recover_or_notice(store, &outcome).await?;
+                        }
+                    }
                 } else if !normal {
                     self.recover_delivery();
                     if let Some((at, rejected)) = quota {
                         self.pause_for_quota(at, rejected);
                     } else if outcome == "cancelled" {
                         self.notice("Stopped");
+                    } else if stage == Stage::Unanswered
+                        && matches!(outcome.as_str(), "error" | "refusal")
+                        && self.clearing()
+                    {
+                        self.offer_new_thread();
                     } else {
-                        self.notice(&format!("Turn ended · {}", outcome.replace('_', " ")));
+                        self.notice(&ended(&outcome, stage == Stage::Partial));
                     }
                     self.chat.paused = !self.outbox.queue.is_empty();
                 } else if working {

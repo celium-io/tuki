@@ -1,4 +1,11 @@
-import type { PromptImage, ServerMessage, Usage, SessionSetup, Prompt } from "@tuki/protocol";
+import type {
+  FailureKind,
+  Prompt,
+  PromptImage,
+  ServerMessage,
+  SessionSetup,
+  Usage,
+} from "@tuki/protocol";
 import type { Provider, Visual } from "../platform/session";
 
 // Saved rows contain resolved fields, never the incoming wire patch.
@@ -9,6 +16,8 @@ type UsageSnapshot = Saved<Omit<Usage, "cleared" | "clearCumulative" | "cumulati
 export interface Thread extends SavedMetadata {
   transient?: boolean;
   resumeId?: string | null;
+  // The current reason this agent cannot answer. A retry replaces it.
+  agentFailure?: { kind: FailureKind; text: string } | null;
   quotaPause?: {
     id: string;
     resetAt?: number | null;
@@ -117,6 +126,7 @@ type Content =
       linkedTask?: boolean;
       remoteThread?: { host: string; threadId: string };
       resumeId?: string;
+      newThread?: boolean;
       steered?: boolean;
     }
   | { type: "handoff"; from: Provider; to: Provider }

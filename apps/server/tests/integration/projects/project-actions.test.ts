@@ -601,21 +601,70 @@ test("bad config, misleading labels, unsafe previews and missing folders fail cl
     ].map((preview) => ({ actions: [{ ...action, preview }] })),
   ]) {
     writeFileSync(file, JSON.stringify(invalid));
-    await assert.rejects(actions(inspect));
+    const broken = await actions(inspect);
+    assert.match(broken.problem ?? "", /^tuki\.json/);
+    assert.deepEqual(broken.shared, []);
+    await assert.rejects(actions(trust(broken.revision)), /tuki\.json/);
+    await assert.rejects(actions(run(broken.revision)), /tuki\.json/);
   }
   writeFileSync(file, " ".repeat(65537));
-  await assert.rejects(actions(inspect), /64 KiB/);
+  assert.match((await actions(inspect)).problem ?? "", /64 KiB/);
   rmSync(file);
   mkdirSync(file);
-  await assert.rejects(actions(inspect), /regular/);
+  assert.match((await actions(inspect)).problem ?? "", /regular/);
   rmSync(file, { recursive: true });
   writeFileSync(file, JSON.stringify({ actions: [action] }));
   const catalog = await actions(inspect);
+  assert.equal(catalog.problem, undefined);
   await assert.rejects(actions({ type: "save", revision: catalog.revision, action }), /unique/i);
   const approved = await actions(trust(catalog.revision));
   rmSync(root, { recursive: true, force: true });
   await assert.rejects(actions(run(approved.revision)), /missing/i);
 });
+
+test("a broken tuki.json names its location and keeps local actions available", async (t) => {
+  const { root } = project(t);
+  const file = join(root, "tuki.json");
+  const { actions, viewer } = await open(root);
+  const local = { ...action, id: "local", command: "echo local > proof" };
+  const shared = { ...action, id: "shared", command: "echo shared > proof" };
+  let catalog = await actions({
+    type: "save",
+    revision: (await actions(inspect)).revision,
+    action: local,
+  });
+  catalog = await actions(trust(catalog.revision, "local"));
+  const before = catalog.revision;
+  writeFileSync(file, '{\n  "actions": [\n    { "id": "shared", }\n  ]\n}');
+  await assert.rejects(actions(run(before, "local")), /changed/i);
+  catalog = await actions(inspect);
+  assert.match(catalog.problem ?? "", /line 3, column \d+/);
+  assert.deepEqual(catalog.local, [local]);
+  assert.deepEqual(catalog.trusted, []);
+  // Repairing the list must not depend on the broken file.
+  const other = { ...action, id: "other" };
+  catalog = await actions({ type: "save", revision: catalog.revision, action: other });
+  catalog = await actions({ type: "delete", revision: catalog.revision, id: "other" });
+  catalog = await actions(trust(catalog.revision, "local"));
+  const start = run(catalog.revision, "local");
+  await actions(start);
+  assert.equal((await outcome(t, viewer, start.terminalId)).code, 0);
+  assert.match(readFileSync(join(root, "proof")).toString().replaceAll("\0", ""), /local/);
+  // A readable file with one unsafe command blocks its neighbours too, and a
+  // shared ID that matches a local one stays ambiguous.
+  writeFileSync(file, JSON.stringify({ actions: [shared, { ...local, command: "echo \u202e" }] }));
+  catalog = await actions(inspect);
+  assert.match(catalog.problem ?? "", /action 2/i);
+  assert.deepEqual(catalog.shared, []);
+  assert.match(catalog.conflict ?? "", /local/);
+  await assert.rejects(actions(trust(catalog.revision, "local")), /unique/i);
+  writeFileSync(file, JSON.stringify({ actions: [shared] }));
+  catalog = await actions(inspect);
+  assert.equal(catalog.problem, undefined);
+  assert.deepEqual(catalog.shared, [shared]);
+  assert.deepEqual(catalog.trusted, []);
+});
+
 test("tracked Git changes, commits, local push, GitHub and isolated checkout all use the selected repository", async (t) => {
   const main = project(t),
     other = project(t),

@@ -261,7 +261,10 @@ for (const version of ["v1", "v2"]) {
       await approval(page, "Default").click();
       for (const viewer of [page, observer]) {
         await expect(
-          viewer.getByText("Agent stopped: Invalid params", { exact: true }),
+          viewer.getByText(
+            "The agent ran into a problem and stopped (error -32602). Send a message to start it again.",
+            { exact: true },
+          ),
         ).toBeVisible();
         // The last confirmed label survives the disconnect. Live controls do not.
         await expect(picker(viewer)).toHaveAccessibleName("Select model, Claude Code, Basic");

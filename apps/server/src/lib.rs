@@ -465,9 +465,7 @@ fn decode_command(
     let message = match serde_json::from_str::<ClientMessage>(text) {
         Ok(message) => message,
         Err(err) => {
-            return Some(ServerMessage::Error {
-                message: format!("invalid message: {err}"),
-            });
+            return Some(ServerMessage::error(format!("invalid message: {err}")));
         }
     };
     // The direct socket has no workspace viewer or live confirmation revision.
@@ -548,9 +546,9 @@ fn dispatch(
     }
     match agent {
         Some(agent) => agent.handle(message),
-        None => Some(ServerMessage::Error {
-            message: "no agent is configured for this provider".into(),
-        }),
+        None => Some(ServerMessage::error(
+            "no agent is configured for this provider",
+        )),
     }
 }
 

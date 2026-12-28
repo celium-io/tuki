@@ -208,6 +208,10 @@ impl Hub {
         {
             return Err("The agent changed. Review this thread and try again.".into());
         }
+        // Keep the draft and queue until someone restores the conversation.
+        if t.meta.fields["archived"] == true && needs_agent(&action) {
+            return Err("Restore this conversation before continuing.".into());
+        }
         match action {
             ContinueTask {
                 provider,
@@ -638,4 +642,25 @@ impl Hub {
         }
         t.save(store).await
     }
+}
+
+fn needs_agent(action: &ThreadAction) -> bool {
+    use ThreadAction::*;
+    matches!(
+        action,
+        Connect
+            | Submit { .. }
+            | SendIndependent { .. }
+            | Steer { .. }
+            | ResumeQueue
+            | RetryPrompt { .. }
+            | ContinueTask { .. }
+            | ResumeInterrupted { .. }
+            | ResumeQuota { .. }
+            | ScheduleQuotaResume { .. }
+            | SelectModel { .. }
+            | Handoff { .. }
+            | ChangeProvider { .. }
+            | RewindThread { .. }
+    )
 }

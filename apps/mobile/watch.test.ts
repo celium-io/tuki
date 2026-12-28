@@ -95,6 +95,19 @@ function harness(t: TestContext) {
   };
 }
 
+test("the watch says why an agent stopped until it starts again", async (t) => {
+  const h = harness(t);
+  const text = "This agent needs you to sign in before it can answer.";
+  const agentFailure = { kind: "signIn", text };
+  const chat = { ...first.chat, status: "idle" };
+  const threads = { garden: { ...summary, agentFailure } };
+  const view = await h.connected({ ...first, chat, threads });
+  assert.deepEqual(view.detail?.messages.at(-1), { role: "notice", text });
+  h.last().receive({ view: { selected: "garden", chat: { ...chat, status: "starting" } } });
+  await h.wait(300);
+  assert.equal(h.views.at(-1)?.detail?.messages.at(-1)?.role, "agent");
+});
+
 test("the watch gets readable text and never a draft or a pairing", async (t) => {
   const h = harness(t);
   const view = await h.connected();

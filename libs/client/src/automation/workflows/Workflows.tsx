@@ -1,4 +1,4 @@
-import type { WorkflowGate } from "../../model/attention";
+import { expired, isWaiting, type WorkflowGate } from "../../model/attention";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUpRight, Copy, Play, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import type {
@@ -184,28 +184,18 @@ export function Workflows({
               </p>
             </div>
           )}
-          {workflows.map(({ id, root, revision, definition, enabled, nextRunAt, runs }) => {
+          {workflows.map((workflow) => {
+            const { id, root, revision, definition, enabled, nextRunAt, paused, runs } = workflow;
             const target = { id, root, revision };
             const { trigger, steps } = definition;
             const run = runs[0];
             // Keep an unfinished template mounted while reviewing an incoming request.
-            if (
-              editor &&
-              (id !== focus?.workflowId ||
-                run?.id !== focus.runId ||
-                run.status !== "waiting" ||
-                run.steps.at(-1)?.id !== focus.stepId)
-            )
-              return null;
+            if (editor && !(focus && isWaiting([workflow], focus))) return null;
             const active = run?.status === "running" || run?.status === "waiting";
             const step = run?.steps.at(-1);
             const gate = steps.find((s) => s.id === step?.id)?.run;
             const automatic = trigger.type !== "manual";
-            const expired =
-              !enabled &&
-              trigger.type === "schedule" &&
-              trigger.timing.type === "once" &&
-              trigger.timing.at <= Date.now();
+            const past = expired(workflow);
             return (
               <article className="schedule-row" key={id}>
                 <div className="schedule-summary">
@@ -216,7 +206,7 @@ export function Workflows({
                     {automatic && (
                       <>
                         {" · "}
-                        <span>{enabled ? "Enabled" : expired ? "Expired" : "Paused"}</span>
+                        <span>{enabled ? "Enabled" : past ? "Expired" : "Paused"}</span>
                       </>
                     )}
                   </small>
@@ -226,6 +216,12 @@ export function Workflows({
                     <p>{root}</p>
                     <pre>{JSON.stringify(definition, null, 2)}</pre>
                   </details>
+                  {automatic && steps.some((step) => step.run.type === "projectAction") && (
+                    <small>
+                      To keep this running after a restart or a commit, open Project actions and
+                      choose Allow unattended runs for each action it uses.
+                    </small>
+                  )}
                   {(trigger.type === "github" || trigger.type === "webhook") && (
                     <details>
                       <summary>Webhook setup</summary>
@@ -251,6 +247,39 @@ export function Workflows({
                     "No runs yet"
                   )}
                 </div>
+                {paused && !active && (
+                  <div
+                    className="schedule-buttons workflow-gate"
+                    role="group"
+                    aria-label={"Paused: " + definition.name}
+                    tabIndex={-1}
+                    ref={
+                      focus?.workflowId === id && focus.runId === run?.id ? activeGate : undefined
+                    }
+                  >
+                    <span dir="auto">
+                      <strong>{past ? "This run stopped." : "Tuki paused this trigger."}</strong>{" "}
+                      {paused}
+                    </span>
+                    {!past && (
+                      <button
+                        className="schedule-primary"
+                        disabled={pending}
+                        onClick={() =>
+                          submit({ type: "setWorkflowEnabled", target, enabled: true })
+                        }
+                      >
+                        Resume trigger
+                      </button>
+                    )}
+                    <button
+                      disabled={pending}
+                      onClick={() => submit({ type: "setWorkflowEnabled", target, enabled: false })}
+                    >
+                      {past ? "Dismiss" : "Keep paused"}
+                    </button>
+                  </div>
+                )}
                 {run && (
                   <div className="workflow-history">
                     <RunSteps run={run} steps={steps} onClose={onClose} />
@@ -349,7 +378,7 @@ export function Workflows({
                             Run now
                           </button>
                         )}
-                        {automatic && !expired && (
+                        {automatic && !past && !(paused && !active) && (
                           <button
                             disabled={pending}
                             onClick={() =>

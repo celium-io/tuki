@@ -13,6 +13,7 @@ import {
   ListPlus,
   MonitorPlay,
   Paperclip,
+  ShieldCheck,
   Square,
   Archive,
   Link2,
@@ -34,6 +35,8 @@ import { PromptAttachments, supported, useAttachments } from "./PromptAttachment
 import { Question } from "./Question";
 import { Approval } from "./Approval";
 import { AgentAccount } from "./AgentAccount";
+import { AgentFailure } from "./AgentFailure";
+import { approvalName, isFullAccess } from "./SessionOption";
 import { preview } from "./MessageActions";
 import { usePromptSuggestions } from "./usePromptSuggestions";
 import { usePromptEditor } from "./usePromptEditor";
@@ -55,21 +58,49 @@ function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
 
 function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const providerName = useProviderName();
-  const { current, next, level, summary, warning } = modelSummary(chat, thread);
+  const { current, next, level, summary, warning, mode } = modelSummary(chat, thread);
+  const approvals = mode && approvalName(mode);
   const name = providerName(thread.provider);
   return (
-    <small className="phone-model" title={[name, summary, warning].filter(Boolean).join(" / ")}>
+    <small className="phone-model" title={[name, summary, approvals].filter(Boolean).join(" / ")}>
       <span className="phone-model-name">
         <span className="model-label">{current ? (next ? "Next " + current : current) : name}</span>
         {current && level && <ModelEffort level={level} />}
       </span>
-      {warning && (
-        <span className="model-access-warning">
-          <TriangleAlert size={13} aria-hidden />
-          {warning}
+      {approvals && (
+        <span className={warning ? "model-access-warning" : "model-access"}>
+          {warning ? (
+            <TriangleAlert size={13} aria-hidden />
+          ) : (
+            <ShieldCheck size={13} aria-hidden />
+          )}
+          <span className="model-label">{approvals}</span>
         </span>
       )}
     </small>
+  );
+}
+
+/** The agent's confirmed approval mode, where people look before they send. */
+function ApprovalMode({ chat, open }: { chat: Conversation; open: () => void }) {
+  const mode = chat.options.find((o) => o.id === "mode");
+  if (!mode) return null;
+  const title = "Approvals: " + approvalName(mode);
+  return (
+    <button
+      type="button"
+      className={
+        isFullAccess(mode.value)
+          ? "text-action approval-mode full-access"
+          : "text-action approval-mode"
+      }
+      title={title}
+      aria-label={title}
+      onClick={open}
+    >
+      <ShieldCheck size={13} aria-hidden />
+      <span>{approvalName(mode)}</span>
+    </button>
   );
 }
 
@@ -317,7 +348,6 @@ export function Composer({
   const host = useHost();
   const { chooseSuggestion, connect, dismissPrompt, respond, retryPrompt, stop, submit } =
     useChatActions();
-  const providerName = useProviderName();
   const { id, draft } = thread;
   const { capabilities } = host.platform;
   const dictation = useDictation((s) => s.enabled);
@@ -401,7 +431,6 @@ export function Composer({
     document.getElementById(inputId)?.focus();
   }
   const request = chat.permissions[0];
-  const last = chat.entries.at(-1);
   const [sending, setSending] = useState(false);
   function send() {
     if (!canSend || sending) return;
@@ -461,14 +490,15 @@ export function Composer({
             )}
           </div>
         )}
-        {capabilities.configureAgents &&
-          last?.type === "notice" &&
-          /authentication required|not authenticated|sign in required/i.test(last.text) &&
-          chat.status === "idle" && (
-            <button className="soft-btn" onClick={() => setAccount(true)}>
-              Sign in to {providerName(thread.provider)}
-            </button>
-          )}
+        {hasProvider && (
+          <AgentFailure
+            thread={thread}
+            chat={chat}
+            signIn={() => setAccount(true)}
+            onAgents={onAgents}
+            switchAgent={configureAgents ? () => pickerVisibility[1](true) : undefined}
+          />
+        )}
         {account && <AgentAccount thread={thread} close={() => setAccount(false)} />}
         {request?.type === "question" && (
           <Question key={request.requestId} request={request} id={id} />
@@ -777,6 +807,7 @@ export function Composer({
               </Menu.Portal>
             </Menu.Root>
             <div className="spacer" />
+            {configureAgents && <ApprovalMode chat={chat} open={() => pickerVisibility[1](true)} />}
             {capabilities.previewHtml &&
               /^\s*<(?:!doctype|html|body|svg|div|style|script)\b/i.test(draft) && (
                 <button

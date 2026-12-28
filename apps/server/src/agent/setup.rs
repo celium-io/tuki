@@ -453,7 +453,7 @@ pub(super) async fn initialize(
         )?),
     )
     .await
-    .map_err(|_| Error::new(ErrorCode::INTERNAL_ERROR, "Agent initialization timed out."))??;
+    .map_err(|_| Error::new(ErrorCode::INTERNAL_ERROR, "The agent took too long to start. Try again. If it keeps happening, update the agent in Settings > Agent Providers."))??;
 
     Ok(init)
 }

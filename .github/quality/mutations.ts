@@ -12,7 +12,7 @@ const clients = [
     "steering",
     "phones",
   ],
-  ["phones-workspace", "home", "hosts", "boards"],
+  ["phones-workspace", "home", "hosts", "boards", "failures"],
   ["agent-tools", "context-unifier", "workflows", "session-actions", "delegation", "accounts"],
   ["project-context", "projects", "project-actions", "worktrees", "github", "checkpoints"],
 ];
@@ -37,6 +37,8 @@ const shards = [
 
 export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
+export const schedules = "apps/server/tests/integration/workflows/schedules.test.ts";
+export const workflowActions = "apps/server/tests/integration/workflows/workflow-actions.test.ts";
 export const promptRewind = "apps/server/tests/integration/conversations/prompt-rewind.test.ts";
 
 export const integrationSuites: Record<string, string> = {
@@ -65,6 +67,7 @@ export const integrationSuites: Record<string, string> = {
   accounts: "apps/server/tests/integration/agents/accounts.test.ts",
   predictions: "apps/server/tests/integration/conversations/predictions.test.ts",
   phrases: "apps/server/tests/integration/conversations/phrases.test.ts",
+  failures: "apps/server/tests/integration/conversations/failures.test.ts",
 };
 
 const inputs = new Map<string, string[]>([
@@ -127,7 +130,13 @@ const inputs = new Map<string, string[]>([
   ["libs/testing/linked-hosts.ts", ["hosts", "boards"]],
   ["apps/web/host.ts", ["web-host"]],
   ["apps/web/host.test.ts", ["web-host"]],
-  ["apps/server/tests/integration/conversations/prompt-harness.ts", ["prompt"]],
+  ["apps/server/tests/integration/conversations/prompt-harness.ts", ["prompt", "failures"]],
+  [schedules, ["workflows"]],
+  [workflowActions, ["workflows"]],
+  ["apps/server/tests/failures.ts", ["failures"]],
+  ["apps/server/src/agent/failure.rs", ["failures"]],
+  ["apps/server/src/runtime/conversations/failure.rs", ["failures"]],
+  ["apps/server/src/runtime/automation/schedules.rs", ["workflows", "predictions"]],
   [threadActions, ["delegation"]],
   [promptRecovery, ["prompt"]],
   [promptRewind, ["prompt"]],
@@ -166,7 +175,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/conversations/suggestions.rs", ["reply-suggestions"]],
   ["apps/server/src/runtime/conversations/predictions.rs", ["predictions"]],
   ["apps/server/src/agent/work.rs", ["status", "prompt"]],
-  ["apps/server/src/runtime/conversations/transcript.rs", ["prompt"]],
+  ["apps/server/src/runtime/conversations/transcript.rs", ["prompt", "failures"]],
   ["apps/server/src/runtime/conversations/quota.rs", ["prompt"]],
   ["apps/server/src/runtime/conversations/profile.rs", ["prompt"]],
   ["apps/server/src/runtime/conversations/profile/page.rs", ["prompt"]],

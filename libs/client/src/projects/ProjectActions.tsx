@@ -44,6 +44,7 @@ export function ProjectActions({
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [edit, setEdit] = useState<ProjectAction>();
+  const [allowing, setAllowing] = useState<string>();
   const guard = useFormDiscard();
   const projects = useChats((s) => s.projects);
   const links = useChats((s) => s.threads[threadId]?.githubLinks);
@@ -73,8 +74,9 @@ export function ProjectActions({
       })
       .then((data) => {
         if (!active) return;
-        if (hook === "setup" && ![...data.shared, ...data.local].some((a) => a.hook === hook))
-          dismiss();
+        // An unreadable file may define hooks. Say so instead of skipping them silently.
+        const hooks = [...data.shared, ...data.local].some((a) => a.hook === hook);
+        if (hook === "setup" && !hooks && !data.problem) dismiss();
         else setCatalog(data);
       })
       .catch((err: Error) => {
@@ -92,6 +94,7 @@ export function ProjectActions({
       if (command.type === "projectActions") {
         setCatalog(await host.platform.remote.request<Catalog>(command));
         setEdit(undefined);
+        setAllowing(undefined);
       } else await host.platform.remote.request(command);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -141,6 +144,13 @@ export function ProjectActions({
   const blocked = busy || !!catalog?.conflict;
   const actions =
     catalog && [...catalog.shared, ...catalog.local].filter((a) => !hook || a.hook === hook);
+  // An approval outlives its action, for example on another branch or in an unreadable file.
+  const missing =
+    !catalog || hook || checkout
+      ? []
+      : catalog.unattendedChanged.filter(
+          (id) => ![...catalog.shared, ...catalog.local].some((a) => a.id === id),
+        );
   return (
     <Dialog.Root
       open
@@ -181,6 +191,12 @@ export function ProjectActions({
           {!catalog && !error && <p role="status">Reading project actions…</p>}
           {catalog && (
             <>
+              {catalog.problem && (
+                <div className="error-strip" role="alert">
+                  {catalog.problem} Fix the file, then refresh to use its actions.
+                  {!hook && !catalog.conflict && " Local actions still work."}
+                </div>
+              )}
               {catalog.conflict && (
                 <div className="error-strip" role="alert">
                   {catalog.conflict}
@@ -193,7 +209,7 @@ export function ProjectActions({
                   until the server restarts or the configuration or checkout changes.
                 </p>
               )}
-              {actions?.length === 0 && (
+              {actions?.length === 0 && !catalog.problem && (
                 <p>
                   {hook
                     ? "No " + hook + " hooks configured."
@@ -246,6 +262,10 @@ export function ProjectActions({
                 {actions?.map((action) => {
                   const local = catalog.local.includes(action);
                   const trusted = catalog.trusted.includes(action.id);
+                  const unattended = catalog.unattended.includes(action.id);
+                  const changed = catalog.unattendedChanged.includes(action.id);
+                  const allow = (allowed: boolean) =>
+                    change({ type: "unattended", revision, id: action.id, allowed });
                   return (
                     <li key={`${local ? "local" : "shared"}:${action.id}`}>
                       <div>
@@ -254,6 +274,8 @@ export function ProjectActions({
                           {local ? "Local" : "tuki.json"}
                           {action.resource && " · " + action.resource}
                           {action.hook && " · " + action.hook}
+                          {unattended && " · unattended runs allowed"}
+                          {changed && " · unattended runs need review"}
                         </span>
                         <small>ID · {action.id}</small>
                         <code dir="ltr">{action.command}</code>
@@ -268,6 +290,25 @@ export function ProjectActions({
                           >
                             {trusted ? "Revoke trust" : "Trust command"}
                           </button>
+                          {!checkout && trusted && !unattended && (
+                            <button
+                              className="soft-btn"
+                              aria-expanded={allowing === action.id}
+                              disabled={blocked || !!edit}
+                              onClick={() => setAllowing(action.id)}
+                            >
+                              Allow unattended runs
+                            </button>
+                          )}
+                          {!checkout && (unattended || changed) && (
+                            <button
+                              className="soft-btn"
+                              disabled={busy || !!edit}
+                              onClick={() => allow(false)}
+                            >
+                              Stop unattended runs
+                            </button>
+                          )}
                           {local && !hook && (
                             <>
                               <button
@@ -295,10 +336,69 @@ export function ProjectActions({
                             Run <bdi>{action.label}</bdi>
                           </button>
                         </div>
+                        {allowing === action.id && trusted && !unattended && (
+                          <div
+                            className="unattended"
+                            role="group"
+                            aria-label="Allow unattended runs"
+                          >
+                            <p>
+                              Workflows in this project will run this command without asking,
+                              including after a restart or a commit.{" "}
+                              <strong>You also trust future code it runs.</strong> If an agent or a
+                              teammate changes a script this command calls, the new version runs.
+                            </p>
+                            <p>
+                              Workflows stop using it if this command, the branch or the checkout
+                              changes, until you review it or change it back. Running it yourself
+                              still needs a review after a restart.
+                            </p>
+                            <div className="row">
+                              <button
+                                className="soft-btn"
+                                disabled={busy}
+                                onClick={() => setAllowing(undefined)}
+                              >
+                                Cancel
+                              </button>
+                              <span className="spacer" />
+                              <button
+                                className="primary-btn"
+                                disabled={blocked}
+                                onClick={() => allow(true)}
+                              >
+                                Trust future code and allow
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </li>
                   );
                 })}
+                {missing.map((id) => (
+                  <li key={"missing:" + id}>
+                    <div>
+                      <strong>{id}</strong>
+                      <span>Missing here · unattended runs need review</span>
+                      <p>
+                        Tuki can’t find this action in this checkout. The approval applies again if
+                        the action returns unchanged.
+                      </p>
+                      <div className="row">
+                        <button
+                          className="soft-btn"
+                          disabled={busy || !!edit}
+                          onClick={() =>
+                            change({ type: "unattended", revision, id, allowed: false })
+                          }
+                        >
+                          Stop unattended runs
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
               </ul>
               {!hook &&
                 (edit ? (

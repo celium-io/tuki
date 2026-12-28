@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, test, type TestContext } from "node:test";
@@ -487,4 +495,301 @@ test("cancel and restart preserve the exact action claim without replaying or ad
   } finally {
     writeFileSync(join(root, "release"), "");
   }
+});
+
+test("an unattended action survives a restart and a commit until its approved definition or branch changes", async (t) => {
+  const action = { id: "check", label: "Check", command: "echo ran >> proof" };
+  const { root, web, configure, catalog } = await project(t, [
+    action,
+    { id: "other", label: "Other", command: "echo other >> proof" },
+  ]);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { windowsHide: true, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  for (const [name, value] of [
+    ["user.name", "Test"],
+    ["user.email", "test@example.com"],
+    ["commit.gpgSign", "false"],
+    ["core.hooksPath", join(root, "disabled")],
+  ] as const)
+    git("config", name, value);
+  git("commit", "--allow-empty", "-qm", "base");
+  const lines = () => {
+    if (!existsSync(join(root, "proof"))) return 0;
+    const text = readFileSync(join(root, "proof")).toString().replaceAll("\0", "");
+    return text.match(/ran/g)?.length ?? 0;
+  };
+  const allow = (revision: string, id = "check", allowed = true) => ({
+    type: "unattended" as const,
+    revision,
+    id,
+    allowed,
+  });
+  const operation = <T extends ProjectActionCommand>(operation: T, client = primary) =>
+    client.request({
+      type: "projectActions",
+      root,
+      threadId: web.views[0].selected,
+      operation,
+    }) as Promise<ProjectActions>;
+
+  let view = await catalog({ type: "inspect" });
+  await assert.rejects(catalog(allow(view.revision)), /review/i);
+  view = await catalog({ type: "trust", revision: view.revision, id: "check", trusted: true });
+  assert.deepEqual(view.unattended, []);
+  const stale = view.revision;
+  view = await catalog(allow(view.revision));
+  assert.deepEqual(view.unattended, ["check"]);
+  await assert.rejects(catalog(allow(stale, "check", false)), /changed/i);
+
+  const steps = [step("check")];
+  const schedule: WorkflowTrigger = { type: "schedule", timing: { type: "interval", minutes: 60 } };
+  let flow = await create(root, steps, schedule);
+  flow = await request({ type: "setWorkflowEnabled", target: key(flow), enabled: true });
+  git("add", "tuki.json");
+  git("commit", "-qm", "ordinary work");
+  await restartAfter(0);
+  const threadId = web.views[0].selected;
+  const viewer = await connect(threadId);
+  view = await operation({ type: "inspect" }, viewer);
+  // Only the workflow permission persists. A person still reviews before running it by hand.
+  assert.deepEqual(view.trusted, []);
+  assert.deepEqual(view.unattended, ["check"]);
+  assert.doesNotMatch(JSON.stringify(viewer.views[0].preferences), /unattended/i);
+  await assert.rejects(
+    operation(
+      { type: "run", revision: view.revision, id: "check", terminalId: crypto.randomUUID() },
+      viewer,
+    ),
+    /review/i,
+  );
+  assert.equal(lines(), 0);
+  const settle = async (target: Workflow, status: WorkflowStatus) => {
+    const { id } = latestRun(await run(target));
+    const value = await t.waitFor(
+      () => {
+        const value = current(flow.id);
+        assert.equal(latestRun(value).id, id);
+        assert.notEqual(latestRun(value).status, "running");
+        return value;
+      },
+      { timeout: 20000 },
+    );
+    assert.equal(
+      latestRun(value).status,
+      status,
+      "An unattended approval covers only the reviewed command",
+    );
+    return value;
+  };
+  await settle(current(flow.id), "succeeded");
+  assert.equal(lines(), 1);
+  // The approval exists for runs that nobody starts.
+  const timed = await create(root, steps, {
+    type: "schedule",
+    timing: { type: "once", at: Date.now() + 1500 },
+  });
+  await request({ type: "setWorkflowEnabled", target: key(timed), enabled: true });
+  await t.waitFor(() => assert.ok(current(timed.id).runs.length), { timeout: 20000 });
+  const fired = await wait(t, timed, "succeeded");
+  assert.equal(latestRun(fired).source, "Scheduled");
+  assert.equal(lines(), 2);
+
+  // Changing another action leaves this one approved.
+  configure([action, { id: "other", label: "Other", command: "echo changed" }]);
+  await settle(current(flow.id), "succeeded");
+  assert.equal(lines(), 3);
+
+  async function refused(reason: RegExp) {
+    let paused = current(flow.id);
+    if (!paused.enabled)
+      paused = await request({ type: "setWorkflowEnabled", target: key(paused), enabled: true });
+    assert.equal(paused.paused, undefined);
+    const before = lines();
+    const stopped = await settle(paused, "interrupted");
+    assert.equal(lines(), before);
+    assert.equal(stopped.enabled, false);
+    assert.match(stopped.paused ?? "", reason);
+    assert.equal(latestRun(stopped).steps[0]?.message, stopped.paused);
+    return stopped;
+  }
+  configure([{ ...action, command: "echo ran twice >> proof" }]);
+  await refused(/Check.*changed.*Allow unattended runs/s);
+  configure([action]);
+  git("switch", "-q", "-c", "topic");
+  await refused(/changed/);
+  // The approval stays visible, so someone can end it without returning to its branch.
+  view = await operation({ type: "inspect" }, viewer);
+  assert.deepEqual([view.unattended, view.unattendedChanged], [[], ["check"]]);
+  for (const text of ['{"actions":[]}', "{"]) {
+    writeFileSync(join(root, "tuki.json"), text);
+    view = await operation({ type: "inspect" }, viewer);
+    assert.deepEqual(
+      [view.shared, view.unattended, view.unattendedChanged],
+      [[], [], ["check"]],
+      "An approval must stay visible while its action is missing or unreadable",
+    );
+  }
+  git("restore", "tuki.json");
+  git("switch", "-q", "main");
+  configure([action]);
+  view = await operation({ type: "inspect" }, viewer);
+  assert.deepEqual([view.unattended, view.unattendedChanged], [["check"], []]);
+  // A folder that shares the repository and the command needs its own approval.
+  const linked = `${root} linked`;
+  git("worktree", "add", "-q", "--force", linked, "main");
+  await request({ type: "addRoot", root: linked });
+  const elsewhere = await create(linked, steps);
+  await run(elsewhere);
+  const refusal = await wait(t, elsewhere, "interrupted");
+  assert.match(latestRun(refusal).steps[0]?.message ?? "", /needs your approval/);
+  assert.equal(existsSync(join(linked, "proof")), false);
+  git("switch", "-q", "topic");
+  // The action can also be ended where this checkout no longer lists it.
+  configure([]);
+  view = await operation({ type: "inspect" }, viewer);
+  assert.deepEqual([view.shared, view.unattendedChanged], [[], ["check"]]);
+  view = await operation(allow(view.revision, "check", false), viewer);
+  assert.deepEqual([view.unattended, view.unattendedChanged], [[], []]);
+  configure([action]);
+  git("switch", "-q", "--ignore-other-worktrees", "main");
+  view = await operation({ type: "inspect" }, viewer);
+  assert.deepEqual(view.unattended, []);
+  const paused = await refused(/Check.*Allow unattended runs/s);
+  // The reason survives a restart and one viewer can dismiss it for everyone.
+  await restartAfter(0);
+  assert.equal(current(flow.id).paused, paused.paused);
+  const dismissed: Workflow = await request({
+    type: "setWorkflowEnabled",
+    target: key(current(flow.id)),
+    enabled: false,
+  });
+  assert.equal(dismissed.paused, undefined);
+  assert.equal(dismissed.enabled, false);
+});
+
+test("a waiting run follows its approval when someone widens or ends it", async (t) => {
+  const { root, trust, catalog } = await project(t, [
+    {
+      id: "hold",
+      label: "Hold",
+      resource: "performance",
+      command: 'node -e "setTimeout(Boolean,60000)"',
+    },
+    { id: "next", label: "Next", resource: "heavy", command: "echo ran > proof" },
+  ]);
+  await trust("hold", "next");
+  const allow = async () => {
+    const { revision } = await catalog({ type: "inspect" });
+    return catalog({ type: "unattended", revision, id: "next", allowed: true });
+  };
+  const jobs = () =>
+    primary.views
+      .findLast((v) => v.jobs)
+      ?.jobs?.filter((job) => !job.running)
+      .map((job) => job.label);
+  const waiting = async (trusted: () => Promise<unknown>) => {
+    const holder = await run(await create(root, [step("hold")]));
+    await t.waitFor(() => assert.equal(primary.views.findLast((v) => v.jobs)?.jobs?.length, 1), {
+      timeout: 15000,
+    });
+    await trusted();
+    const flow = await create(root, [step("next")]);
+    await run(flow);
+    await t.waitFor(() => assert.deepEqual(jobs(), ["Next"]), { timeout: 15000 });
+    return { holder, flow };
+  };
+  const release = async (holder: Workflow) => {
+    const held = current(holder.id);
+    assert.equal(latestRun(held).status, "running");
+    await request({ type: "cancelWorkflow", target: key(held), runId: latestRun(held).id });
+  };
+  // Allowing more than the run needs must leave its first approval valid.
+  const widened = await waiting(async () => {});
+  assert.deepEqual((await allow()).unattended, ["next"]);
+  await release(widened.holder);
+  const finished = await t.waitFor(
+    () => {
+      const flow = current(widened.flow.id);
+      assert.notEqual(latestRun(flow).status, "running");
+      return flow;
+    },
+    { timeout: 15000 },
+  );
+  assert.equal(
+    latestRun(finished).status,
+    "succeeded",
+    "Allowing more must not cancel a waiting run",
+  );
+  assert.ok(existsSync(join(root, "proof")));
+  rmSync(join(root, "proof"));
+  for (const [end, reason] of [
+    ["stop", /approval for ‘Next’ changed before it could start/],
+    ["revoke", /‘Next’ needs your approval/],
+  ] as const) {
+    const { holder, flow } = await waiting(async () =>
+      assert.deepEqual((await allow()).unattended, ["next"]),
+    );
+    const { revision } = await catalog({ type: "inspect" });
+    const ended = await catalog(
+      end === "stop"
+        ? { type: "unattended", revision, id: "next", allowed: false }
+        : { type: "trust", revision, id: "next", trusted: false },
+    );
+    assert.deepEqual(ended.unattended, [], "Revoking trust must end the wider approval too");
+    await release(holder);
+    const stopped = await wait(t, flow, "interrupted");
+    assert.match(latestRun(stopped).steps[0]?.message ?? "", reason);
+  }
+  assert.equal(existsSync(join(root, "proof")), false);
+});
+
+test("a workflow interrupted by a restart explains its pause until someone resumes it", async (t) => {
+  const { root, trust } = await project(t, [
+    { id: "hold", label: "Hold", command: 'node -e "setTimeout(Boolean,60000)"' },
+  ]);
+  await trust("hold");
+  const manual = await create(root, [step("hold")]);
+  const schedule: WorkflowTrigger = { type: "schedule", timing: { type: "interval", minutes: 60 } };
+  const created = await create(root, [step("hold")], schedule);
+  const enabled: Workflow = await request({
+    type: "setWorkflowEnabled",
+    target: key(created),
+    enabled: true,
+  });
+  await run(enabled);
+  await run(manual);
+  // Its only occurrence turns the trigger off before the step starts.
+  const once = await create(root, [step("hold")], {
+    type: "schedule",
+    timing: { type: "once", at: Date.now() + 1500 },
+  });
+  await request({ type: "setWorkflowEnabled", target: key(once), enabled: true });
+  await t.waitFor(() => assert.ok(current(once.id).runs.length), { timeout: 15000 });
+  // Someone turns this one off while it runs.
+  const off = await create(root, [step("hold")], schedule);
+  await run(await request({ type: "setWorkflowEnabled", target: key(off), enabled: true }));
+  for (const flow of [enabled, manual, once, off])
+    await t.waitFor(() => assert.equal(latestRun(current(flow.id)).steps[0]?.status, "running"), {
+      timeout: 15000,
+    });
+  await request({ type: "setWorkflowEnabled", target: key(current(off.id)), enabled: false });
+  await restartAfter(0);
+  assert.equal(current(off.id).paused, undefined, "A person already turned this trigger off");
+  assert.equal(latestRun(current(off.id)).status, "interrupted");
+  assert.match(current(once.id).paused ?? "", /restarted/);
+  const stopped = current(enabled.id);
+  assert.equal(stopped.enabled, false);
+  assert.match(stopped.paused ?? "", /restarted/);
+  assert.equal(latestRun(stopped).steps[0]?.message, stopped.paused);
+  // Nothing was automatic here, so nothing is paused.
+  assert.equal(current(manual.id).paused, undefined);
+  assert.equal(latestRun(current(manual.id)).status, "interrupted");
+  const resumed: Workflow = await request({
+    type: "setWorkflowEnabled",
+    target: key(stopped),
+    enabled: true,
+  });
+  assert.equal(resumed.paused, undefined);
+  assert.ok(resumed.nextRunAt);
 });

@@ -1,5 +1,6 @@
 pub(in crate::runtime) mod delegation;
 mod events;
+mod failure;
 pub(in crate::runtime) mod history;
 pub(super) mod idle;
 mod lifecycle;
@@ -126,6 +127,9 @@ pub(super) struct ConversationState {
     // The current connection has reported its settings, even an empty list.
     #[serde(skip)]
     pub configured: bool,
+    // This connection opened the session, so nothing earlier can be lost with it.
+    #[serde(skip)]
+    pub new_session: bool,
     #[serde(skip)]
     remembered_choice: bool,
     pub options: Vec<tuki_protocol::ConfigOption>,
@@ -162,6 +166,7 @@ impl ConversationState {
     fn new(paused: bool) -> Self {
         Self {
             configured: false,
+            new_session: false,
             remembered_choice: false,
             options: vec![],
             next_model: None,
@@ -285,6 +290,7 @@ pub(super) struct Thread {
     dirty: Vec<usize>,
     replay: Vec<Value>,
     replay_size: usize,
+    repeats: std::collections::HashMap<i64, transcript::Repeat>,
 }
 fn array(v: &mut Value) -> &mut Vec<Value> {
     if !v.is_array() {
@@ -378,6 +384,7 @@ impl Thread {
             dirty: vec![],
             replay: vec![],
             replay_size: 0,
+            repeats: Default::default(),
         };
         thread.expire_tasks();
         thread.recover_work();
@@ -433,7 +440,7 @@ impl Thread {
         provider: String,
     ) -> Result<()> {
         if self.has_history()
-            || !self.outbox.queue.is_empty()
+            || !self.queue_undelivered()
             || self.meta.fields["pendingSession"].is_object()
             || self.busy()
             || (self.meta.fields["sessionId"].is_string() && !self.can_abandon())
@@ -447,10 +454,20 @@ impl Thread {
                 next.fields["setup"]["initial"] = Value::Null;
             }
             next.fields["setupRevision"] = json!(uuid());
+            next.fields["agentFailure"] = Value::Null;
+            next.fields["lastModel"] = Value::Null;
+            next.fields["lastMode"] = Value::Null;
         }
         next.provider = provider;
         next.fields["pendingSession"] = Value::Null;
-        self.commit_settings(&hub.store, next).await?;
+        let queue = self.outbox.queue.clone();
+        if next.provider != self.meta.provider {
+            self.detach_queue();
+        }
+        if let Err(error) = self.commit_settings(&hub.store, next).await {
+            self.outbox_mut().queue = queue;
+            return Err(error);
+        }
         self.prepare_new(hub)
     }
 
@@ -494,7 +511,7 @@ impl Thread {
         if !matches!(
             self.chat.status,
             ThreadStatus::Idle | ThreadStatus::Starting
-        ) || !self.outbox.queue.is_empty()
+        ) || !self.queue_undelivered()
             || self.requested_model.is_some()
             || self.resuming
             || self.retrying
@@ -592,6 +609,7 @@ impl Thread {
     }
 
     pub fn disconnect(&mut self) {
+        self.settle_repeats();
         self.cancel_open_tools(true);
         self.processes = Default::default();
         self.reconcile_work(true);

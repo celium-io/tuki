@@ -146,8 +146,13 @@ export function ThreadList({
                     <bdi>{currentName}</bdi> ·{" "}
                   </>
                 )}
-                Workflow approval · <bdi>{project(t.workspace)}</bdi>
+                {t.paused ? t.review : "Workflow approval"} · <bdi>{project(t.workspace)}</bdi>
               </small>
+              {t.paused && (
+                <small className="pause-reason" dir="auto">
+                  {t.paused}
+                </small>
+              )}
             </span>
           </button>
         ) : (

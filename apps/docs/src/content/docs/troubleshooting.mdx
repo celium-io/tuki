@@ -90,9 +90,24 @@ In the desktop app, open **Settings → Agent Providers** and choose **Refresh**
 
 </details>
 <details>
+<summary>My agent won’t start or stops early</summary>
+
+Read the message above the message box or in the conversation.
+
+- **Needs you to sign in** – [Sign in, then resume the queue](/agents/setup#sign-in-when-a-message-is-waiting).
+- **This version of the agent does not work with this version of Tuki** – Choose **Agent Providers** and [update the agent](/agents/setup), or [update Tuki](/quickstart).
+- **Could not start** or **closed before it was ready** – Choose **Agent Providers** and check that the agent is installed, enabled and up to date. Try again.
+- **Could not answer this message** – Send it again. If the same message fails twice, start a new thread.
+- **It may have changed some files** – The agent stopped partway through. Review [Changes](/guides/files-and-git) before sending anything else.
+- **Reached its output limit** or **step limit** – Send a message to continue.
+
+You can also choose **Switch agent**. Messages that were never delivered stay in the queue. An error number identifies the agent’s response. Tuki leaves out the agent’s own error text because it can contain private details.
+
+</details>
+<details>
 <summary>My message is stuck</summary>
 
-Check for a [sign-in request](/agents/setup), a question or an approval. If the queue is paused, review it before choosing **Resume queue**. If delivery is uncertain, [check before retrying](/guides/queue).
+Check for a [sign-in request](/agents/setup#sign-in-when-a-message-is-waiting), a question or an approval. If the queue is paused, review it before choosing **Resume queue**. If delivery is uncertain, [check before retrying](/guides/queue).
 
 </details>
 <details>
@@ -104,7 +119,13 @@ Look in the message box or at the front of the paused queue. Send the restored p
 <details>
 <summary>I can't switch agents</summary>
 
-Restore the thread if archived. Finish pending work and check the queue. Check **Settings → Agent Providers**, or [continue in a new thread](/guides/handoffs).
+Restore the thread if archived. Finish pending work. If the queue is waiting for the current agent, choose **Stop** to pause it. Check **Settings → Agent Providers**, or [continue in a new thread](/guides/handoffs).
+
+</details>
+<details>
+<summary>/clear doesn’t work</summary>
+
+Some agents can’t clear a conversation in Tuki. Choose **New thread** below the message. Your current conversation stays in the sidebar.
 
 </details>
 <details>
@@ -154,6 +175,18 @@ On desktop or web, open [**Settings → Lab**](/guides/settings#try-experimental
 <details>
 <summary>A scheduled task didn't start</summary>
 
-Check that Tuki is running and **Scheduled tasks** is on in **Settings → Lab**. Turning the feature off or restoring defaults pauses every [task](/guides/scheduled-tasks). Choose **Resume** on the task and check its time zone and any outstanding approvals.
+Check that Tuki is running and **Scheduled tasks** is on in **Settings → Lab**. Turning the feature off or restoring defaults pauses every [task](/guides/scheduled-tasks). Choose **Resume** on the task and check its time zone and any outstanding approvals. If it says **Waiting to start**, four scheduled tasks are already working. It starts when one finishes.
+
+</details>
+<details>
+<summary>A workflow stopped running on its own</summary>
+
+Open the workflow from **Inbox** or **Home → Needs attention** and read why Tuki paused it. Fix the cause, then choose **Resume trigger**. To keep project actions running after a restart or a commit, [allow unattended runs](/guides/project-actions#allow-unattended-runs).
+
+</details>
+<details>
+<summary>Project actions reports a problem in tuki.json</summary>
+
+Read the message and fix the file. A typing mistake shows its line and column. A problem with one action shows its position, such as **Action 2**. Then choose **Refresh project actions**. Your local actions keep working meanwhile. If a shared action has the same ID as a local one, rename one of them.
 
 </details>

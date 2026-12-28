@@ -628,10 +628,8 @@ for (const version of ["v1", "v2"]) {
           assert.ok(
             trace().length > 1 ||
               viewer.views.some((view) =>
-                view.entries?.changed.some(
-                  ([, entry]) =>
-                    entry.type === "notice" &&
-                    entry.text.includes("did not confirm a safe approval mode"),
+                view.threads?.[threadId]?.agentFailure?.text.includes(
+                  "did not confirm a safe approval mode",
                 ),
               ),
           ),
@@ -1348,9 +1346,7 @@ for (const [reason, description, expected] of [
         assert.ok(
           primary.views
             .slice(before)
-            .some((v) =>
-              v.entries?.changed.some(([, e]) => e.type === "notice" && e.text.includes(expected)),
-            ),
+            .some((v) => v.threads?.[threadId]?.agentFailure?.text.includes(expected)),
         ),
       { timeout: 15000 },
     );

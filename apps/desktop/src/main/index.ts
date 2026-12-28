@@ -263,7 +263,7 @@ async function main() {
         title: "Tuki",
         body:
           kind === "workflow"
-            ? "A workflow needs approval."
+            ? "A workflow needs your attention."
             : kind === "attention"
               ? "A thread needs your attention."
               : "A turn finished.",
