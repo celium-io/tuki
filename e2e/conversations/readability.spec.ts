@@ -392,6 +392,26 @@ test("a section link opens all enclosing notes", async ({ workspace }) => {
   await expect(heading).toBeInViewport();
 });
 
+test("escaped filenames in drive paths open the intended file and line", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const cases = ["my_file.js", "report(final).md"];
+  const links = [];
+  for (const name of cases) {
+    const path = join(workspace.dir, name);
+    await writeFile(
+      path,
+      Array.from({ length: 120 }, (_, i) => name + " line " + (i + 1)).join("\n"),
+    );
+    const escaped = path.replaceAll(" ", "%20").replace(/[\\_()]/g, "\\$&");
+    links.push("[" + name + "](" + escaped + ":73)");
+  }
+  await seed(page, workspace.dir, [{ type: "agent", text: links.join(" ") }]);
+  for (const name of cases) {
+    await page.locator(".prose").getByRole("link", { name, exact: true }).click();
+    await expect(page.locator(".cm-content")).toContainText(name + " line 73");
+  }
+});
+
 test("reply links stay in their message or open a project file or folder", async ({
   workspace,
 }) => {

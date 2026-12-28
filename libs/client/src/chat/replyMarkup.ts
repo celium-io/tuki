@@ -14,7 +14,9 @@ export function windowsDestinations(this: Processor) {
     const node = this.stack.at(-1);
     if (node?.type !== "link" && node?.type !== "image" && node?.type !== "definition") return;
     const raw = this.sliceSerialize(token);
-    node.url = /^[a-z]:\\/i.test(raw) ? decodeHTMLStrict(raw.replaceAll("\\\\", "\\")) : url;
+    // A doubled drive separator signals Markdown escaping throughout the path,
+    // including escaped underscores or parentheses within a filename.
+    node.url = /^[a-z]:\\(?!\\)/i.test(raw) ? decodeHTMLStrict(raw.replaceAll("\\\\", "\\")) : url;
   };
   extensions.push({
     exit: { resourceDestinationString: destination, definitionDestinationString: destination },
