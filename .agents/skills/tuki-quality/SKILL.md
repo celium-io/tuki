@@ -201,6 +201,10 @@ A browser that exited during launch once left the viewer waiting for a port file
 
 A single schedule once occupied several of Home’s eight slots. Apply the limit after grouping. Check the [recent list](../../../libs/client/src/model/home.test.ts) with more than eight threads, then open an older run through the shared client and check its thread ID.
 
+### Sidebar project actions
+
+Overlapping hidden buttons once sent a click on **Linked resources** to **New thread**. Expanding the whole folder button also put its center under the project menu on hover. Expand only the idle label. In the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), check the label width and button positions before and after focus. Keep the first click from outside the row in the [resources journey](../../../e2e/conversations/resources.spec.ts). Check folding and right-click in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).
+
 ### No Project on desktop and in the CLI
 
 Filtering scratch folders in the shared project reply once removed the active folder from the desktop list. Check both callers. The [CLI journey](../../../apps/cli/tests/journey.ts) lists zero projects before adding a folder and one afterwards. The [desktop startup tests](../../../apps/desktop/tests/packaged-startup.test.ts) keep the scratch root in the list on first launch and after reopening a chat, even when the original project is offline. Run `moon run cli:test-startup desktop:test-startup` together.

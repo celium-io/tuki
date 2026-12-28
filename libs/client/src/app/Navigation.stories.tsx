@@ -89,6 +89,22 @@ export const Navigation = meta.story({
     const width = rail.style.width;
     rail.style.width = "250px";
     await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    const resources = canvas.getByRole("button", {
+      name: "Linked resources in Observatory Toolkit",
+    });
+    const create = canvas.getByRole("button", { name: "New thread in Observatory Toolkit" });
+    const folder = canvas.getByRole("button", { name: "Observatory Toolkit" });
+    const folderBounds = folder.getBoundingClientRect();
+    const idle = resources.getBoundingClientRect();
+    await expect(idle.right).toBeLessThanOrEqual(create.getBoundingClientRect().left);
+    resources.focus();
+    await expect(folder.getBoundingClientRect().right).toBe(folderBounds.right);
+    await expect(folderBounds.height).toBeGreaterThanOrEqual(24);
+    await expect(resources.getBoundingClientRect().left).toBe(idle.left);
+    await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+      resources.getBoundingClientRect().left,
+    );
+    resources.blur();
     rail.style.width = width;
     useChats.setState({ projectFolders: folders });
     const project = await canvas.findByRole("button", { name: "trails" });
