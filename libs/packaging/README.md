@@ -11,13 +11,14 @@ Each app assembles its own download. This library checks the build machine, comp
 
 ## Common tasks
 
-Run these from the repository root. The library has no tasks of its own.
+Run these from the repository root.
 
 | Command | What it does |
 | --- | --- |
 | `moon run cli:test-package` | Builds the CLI archive, extracts it and exercises it |
 | `moon run desktop:test-package` | Builds the installer and launches the packaged app |
 | `moon run packaging:lint packaging:format packaging:typecheck` | Checks the packaging scripts |
+| `moon run packaging:format-fix` | Apply the formatting checked above |
 
 ## Rules and pitfalls
 

@@ -1,4 +1,4 @@
-// Run from the checkout after `moon run client:build-storybook`.
+// Run moon run root:capture-docs with optional fixture names after --.
 import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { chromium, type Page, type Route } from "@playwright/test";
@@ -761,7 +761,7 @@ async function main(names: string[]) {
     return { name, fixture };
   });
   if (!statSync(join(root, "iframe.html"), { throwIfNoEntry: false })?.isFile()) {
-    throw Error("Run moon run client:build-storybook first.");
+    throw Error("Use moon run root:capture-docs to build Storybook first.");
   }
   const output = mkdtempSync(join(taskTemp(), "tuki-docs-"));
   console.log(output);

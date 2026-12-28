@@ -280,12 +280,20 @@ test("applications consume libraries through their public entry points and own t
   }
 });
 
+type MoonTask = {
+  command: string;
+  args: string[];
+  inputs: (string | { file?: string })[];
+  options: { cache: boolean; runInCI: boolean };
+  deps?: { target: string }[];
+};
+
 type MoonProject = {
   id: string;
   source: string;
   layer: string;
   dependencies?: { id: string; source: string; scope: string }[];
-  tasks?: Record<string, { deps?: { target: string }[] }>;
+  tasks?: Record<string, MoonTask>;
 };
 
 function moonProjects(cwd: string | URL): MoonProject[] {
@@ -335,7 +343,64 @@ test("Moon classifies every project by its role", () => {
   const projects = moonProjects(root);
   assert.deepEqual(new Map(projects.map(({ source, layer }) => [source, layer])), expected);
   checkPrerequisites(projects);
+  checkLocalCommands(projects);
 });
+
+function checkLocalCommands(projects: MoonProject[]) {
+  const local = (project: string, name: string) => {
+    const task = projects.find((p) => p.id === project)?.tasks?.[name];
+    assert.ok(task, project + ":" + name);
+    assert.equal(task.options.cache, false, name);
+    assert.equal(task.options.runInCI, false, name);
+    return task;
+  };
+  for (const { id, tasks } of projects) {
+    assert.ok(tasks, id);
+    for (const name of ["format", "format-ts"]) {
+      const check: MoonTask | undefined = tasks[name];
+      if (!check) continue;
+      const fix = local(id, name + "-fix");
+      const command: string =
+        id === "desktop"
+          ? (JSON.parse(read("apps/desktop/package.json")).scripts.format as string)
+          : [check.command, ...check.args].join(" ");
+      assert.equal(
+        [fix.command, ...fix.args].join(" "),
+        command.replace(" --check", check.command === "cargo" ? "" : " --write"),
+        id,
+      );
+      if (name === "format-ts")
+        assert.deepEqual(
+          tasks["format-fix"]!.deps?.map((d) => d.target),
+          [id + ":format-ts-fix"],
+        );
+    }
+  }
+  for (const [task, file] of [
+    ["test-boundaries", "boundaries.test.ts"],
+    ["test-privacy", "public-tree.test.ts"],
+  ] as const)
+    assert.deepEqual(local("root", task).args, ["--test", ".github/quality/" + file]);
+  const capture = local("root", "capture-workspace");
+  for (const path of [
+    "apps/docs/package.json",
+    "apps/docs/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  ])
+    assert.ok(
+      capture.inputs.some((input) => typeof input === "object" && input.file === path),
+      path,
+    );
+  assert.deepEqual(local("root", "plan").args, [".github/quality/check.ts", "plan"]);
+  for (const [owner, name, deps] of [
+    ["root", "capture-docs", ["client:build-storybook"]],
+    ["root", "capture-workspace", ["desktop:build", "web:build", "server:build"]],
+    ["docs", "preview-check", ["docs:build"]],
+  ] as const)
+    assert.deepEqual(
+      local(owner, name).deps?.map((d) => d.target),
+      deps,
+    );
+}
 
 // Moon checks layer relationships in the same stack. Cross-stack dependencies
 // and task prerequisites still need Tuki's independent build rules.

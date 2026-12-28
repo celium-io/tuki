@@ -21,6 +21,7 @@ Follow the [source setup](../../DEVELOPMENT.md#set-up). Run these commands from 
 | `moon run mobile:test` | Run [shell tests](tests/mobile.test.ts) and [watch relay tests](watch.test.ts) for storage, link handling, lost connections and platform settings with Node |
 | `moon run mobile:integration` | Build the server and check the [watch relay](tests/integration/watch.test.ts) with a paired phone and a scripted agent |
 | `moon run mobile:format mobile:lint mobile:typecheck` | Check source formatting, lint and TypeScript |
+| `moon run mobile:format-fix` | Apply the formatting checked above |
 
 For Android, set `JAVA_HOME` and `ANDROID_HOME` for the build shell. The Gradle wrapper downloads the pinned distribution. Xcode signs the simulator app locally with an ad hoc identity so it can use Keychain without a developer account. Use Xcode for physical iPhone builds and select a development team locally. The native tasks run locally and never upload a build.
 

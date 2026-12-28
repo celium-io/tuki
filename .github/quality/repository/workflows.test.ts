@@ -130,7 +130,19 @@ test("quality jobs own their checks and install only the tools they use", async 
   const workspace = await readYaml<{ runs: { steps: Step[] } }>(
     ".github/actions/install-workspace/action.yml",
   );
-  assert.equal(workspace.runs.steps.at(-1)!.run, "pnpm install --frozen-lockfile");
+  const [full, filtered] = workspace.runs.steps.slice(-2);
+  assert.equal(full?.if, "inputs.include-sites == 'true'");
+  assert.equal(full?.run, "pnpm install --frozen-lockfile");
+  assert.equal(filtered?.if, "inputs.include-sites != 'true'");
+  assert.equal(
+    filtered?.run,
+    "pnpm --filter '!@tuki/docs' --filter '!@tuki/website' install --frozen-lockfile",
+  );
+  for (const job of [groups, server, ui])
+    assert.equal(
+      job.steps.find((step) => step.run?.startsWith("moon run"))!.env.MOON_SKIP_INSTALL_DEPS,
+      "javascript",
+    );
   const cache = workspace.runs.steps.find((step) => step.uses?.startsWith("actions/cache@"));
   assert.ok(cache);
   assert.equal(cache.with.path, "${{ steps.store.outputs.path }}");
@@ -532,6 +544,8 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   );
   const smoke = build.steps.find((step) => step.run?.includes("desktop:test-package"));
   assert.ok(smoke);
+  assert.match(smoke.run!, /moon run desktop:test-package cli:test-package --force$/);
+  assert.equal(build.steps.filter((step) => step.run?.includes(":test-package")).length, 1);
   const install = build.steps.findIndex(
     (step) => step.uses === "./.github/actions/install-workspace",
   );
@@ -539,10 +553,15 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
     (step) => step.run === "moon run root:licenses-js --force",
   );
   assert.ok(install >= 0 && install < licenses && licenses < build.steps.indexOf(smoke));
+  assert.deepEqual(build.steps[install]?.with, { "include-sites": "true" });
   assert.equal(smoke.env.TUKI_VERSION, "${{ needs.plan.outputs.version }}");
   const sourceArchive = plan.steps.at(-2);
   const upload = plan.steps.at(-1);
-  assert.equal(sourceArchive?.run, "node apps/desktop/packaging/ffmpeg.ts");
+  assert.equal(sourceArchive?.run, "moon run desktop:ffmpeg-source --force");
+  const sourceTask = (await readYaml("apps/desktop/moon.yml")).tasks["ffmpeg-source"]!;
+  assert.equal(sourceTask.command, "node packaging/ffmpeg.ts");
+  assert.deepEqual(sourceTask.toolchains, ["system"]);
+  assert.equal(sourceTask.options.cache, false);
   assert.equal(sourceArchive?.if, "steps.plan.outputs.publish == 'true' || !inputs.publish");
   assert.equal(upload?.if, sourceArchive?.if);
   assert.match(upload?.uses ?? "", /^actions\/upload-artifact@/);
