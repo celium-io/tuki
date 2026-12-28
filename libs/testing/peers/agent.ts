@@ -410,6 +410,25 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(id, { stopReason: "end_turn" });
       continue;
     }
+    if (text.startsWith("hold remote:")) {
+      const { run, readResult } = JSON.parse(text.slice("hold remote:".length));
+      const launch = await tools.callTool({ name: "tuki_run_remote", arguments: run });
+      const receipt = toolText(launch);
+      assert.ok(!launch.isError, receipt);
+      say(receipt);
+      while (existsSync(join(cwd, ".hold-follow-up"))) await delay(10);
+      if (readResult) {
+        const { host, taskId } = JSON.parse(receipt);
+        const result = await tools.callTool({
+          name: "tuki_remote_result",
+          arguments: { host, taskId },
+        });
+        assert.equal(JSON.parse(toolText(result)).status, "completed");
+        say("Read completed result " + taskId);
+      }
+      reply(id, { stopReason: "end_turn" });
+      continue;
+    }
     if (text.startsWith("tuki:")) {
       const call = JSON.parse(text.slice(5));
       let answer;

@@ -570,6 +570,16 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   ] satisfies WorkspaceCommand[])
     await assert.rejects(viewer.request(forbidden), /unavailable/, "Keep bulk staging local");
   assert.equal(git("ls-files"), "");
+  const untracked = {
+    type: "query",
+    root,
+    query: { type: "diffVersion", path: save.path, revision: "untracked" },
+  } as const;
+  const original = await viewer.request<WorkspaceCommand, { version: string }>(untracked);
+  assert.match(original.version, /^[0-9a-f]{64}$/);
+  assert.deepEqual(await second.request(untracked), original);
+  assert.notDeepEqual(await primary.request(untracked), original);
+  await assert.rejects(viewer.request({ ...untracked, root: dirname(root) }));
   const stage = { type: "git", root, action: { type: "stage", path: save.path } } as const;
   await viewer.request(stage);
   assert.equal(git("show", ":notes.txt"), "reviewed");

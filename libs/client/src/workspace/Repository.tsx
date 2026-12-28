@@ -1,3 +1,6 @@
+import { BranchHistory } from "./BranchHistory";
+import { GitHelp } from "./GitHelp";
+import "./workspace.css";
 import { useGitJob } from "./useGitJob";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowDownToLine, ArrowUpFromLine, GitBranch, X } from "lucide-react";
@@ -12,16 +15,21 @@ import { useHost } from "../host/host";
 
 interface Props {
   target?: RepositoryTarget;
+  from?: string;
+  threadId?: string;
   root: string;
   busy: boolean;
   cloneOnly: boolean;
   changed: (text: string) => void;
 }
 
-const sections = ["Sync", "Branches", "Remotes", "Clone"] as const;
+const sections = ["Sync", "History", "Branches", "Remotes", "Clone"] as const;
 type Section = (typeof sections)[number];
 type Review = { action: RepositoryAction; label: string; detail: string };
 const outcomes: Record<GitOperation["type"], string> = {
+  merge: "Merged the reviewed branch.",
+  abortMerge: "Aborted the merge.",
+  completeMerge: "Completed the merge.",
   fetch: "Fetched remote branches.",
   pull: "Updated the branch from its upstream.",
   push: "Pushed the branch and set its upstream.",
@@ -34,13 +42,13 @@ const outcomes: Record<GitOperation["type"], string> = {
   removeRemote: "Removed the remote.",
 };
 
-export function Repository({ root, target, busy, cloneOnly, changed }: Props) {
+export function Repository({ root, target, from, threadId, busy, cloneOnly, changed }: Props) {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState(false);
   return (
     <Dialog.Root open={open} onOpenChange={(value) => !running && setOpen(value)}>
       <Dialog.Trigger className="ws-repo-trigger" disabled={busy}>
-        <GitBranch size={14} /> {cloneOnly ? "Clone" : "Repository"}
+        <GitBranch size={14} /> {from ? "Review merge" : cloneOnly ? "Clone" : "Repository"}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
@@ -58,6 +66,8 @@ export function Repository({ root, target, busy, cloneOnly, changed }: Props) {
           </Dialog.Close>
           <Dialog.Description>{root}</Dialog.Description>
           <RepositoryActions
+            from={from}
+            threadId={threadId}
             target={target}
             root={root}
             cloneOnly={cloneOnly}
@@ -75,20 +85,24 @@ export function Repository({ root, target, busy, cloneOnly, changed }: Props) {
 }
 
 function RepositoryActions({
+  from,
+  threadId,
   target,
   root,
   cloneOnly,
   running,
   setRunning,
   done,
-}: Pick<Props, "root" | "cloneOnly" | "target"> & {
+}: Pick<Props, "root" | "cloneOnly" | "target" | "from" | "threadId"> & {
   running: boolean;
   setRunning: (value: boolean) => void;
   done: (text: string) => void;
 }) {
   const host = useHost();
   const job = useGitJob();
-  const [section, setSection] = useState<Section>(cloneOnly ? "Clone" : "Sync");
+  const [section, setSection] = useState<Section>(cloneOnly ? "Clone" : from ? "History" : "Sync");
+  const [start, setStart] = useState(from ? "refs/heads/" + from : undefined);
+  const [status, setStatus] = useState("");
   const [info, setInfo] = useState<RepositoryInfo>();
   const [review, setReview] = useState<Review>();
   const [error, setError] = useState("");
@@ -110,7 +124,23 @@ function RepositoryActions({
     };
   }, [root, target, cloneOnly, refresh]);
 
-  async function confirm() {
+  function change(operation: GitOperation, label: string, detail: string) {
+    if (!info || running) return;
+    const next: Review = {
+      action: { type: "update", snapshot: info.snapshot, operation },
+      label,
+      detail,
+    };
+    if (operation.type === "fetch") void confirm(next);
+    else setReview(next);
+  }
+  function reload() {
+    setInfo(undefined);
+    setRefresh((n) => n + 1);
+  }
+  async function confirm(reviewed = review) {
+    const review = reviewed;
+    setStatus("");
     setError("");
     setRunning(true);
     try {
@@ -123,7 +153,10 @@ function RepositoryActions({
           root,
           target,
           action:
-            review.action.type === "update" && review.action.operation.type === "push"
+            review.action.type === "update" &&
+            (review.action.operation.type === "push" ||
+              review.action.operation.type === "merge" ||
+              review.action.operation.type === "completeMerge")
               ? { ...review.action, operation: { ...review.action.operation, job: job.start() } }
               : review.action,
         });
@@ -131,15 +164,21 @@ function RepositoryActions({
           setCheckout(folder);
           setReview(undefined);
         } else if (review.action.type === "update") {
-          done(outcomes[review.action.operation.type]);
+          if (review.action.operation.type === "fetch") {
+            setInfo(
+              await host.platform.remote.request<RepositoryInfo>({
+                type: "repository",
+                root,
+                target,
+                action: { type: "inspect" },
+              }),
+            );
+            setStatus(outcomes.fetch);
+          } else done(outcomes[review.action.operation.type]);
         }
       }
     } catch (reason) {
-      if (
-        review?.action.type === "update" &&
-        ["push", "pull"].includes(review.action.operation.type)
-      )
-        setRefresh((n) => n + 1);
+      if (review?.action.type === "update" && review.action.operation.type !== "fetch") reload();
       setError(reason instanceof Error ? reason.message : "Git action failed.");
       setReview(undefined);
     } finally {
@@ -150,7 +189,7 @@ function RepositoryActions({
 
   return (
     <>
-      {running && job.controls}
+      {running && (job.controls ?? <p role="status">Working…</p>)}
       {(checkout || review) && (
         <>
           <div className="ws-commit-details">
@@ -182,8 +221,8 @@ function RepositoryActions({
           </div>
         </>
       )}
-      <div hidden={!!checkout || !!review}>
-        {!cloneOnly && (
+      <div hidden={!!checkout || !!review || running}>
+        {!cloneOnly && !info?.merge && !from && (
           <nav aria-label="Repository actions">
             {sections.map((tab) => (
               <button
@@ -191,6 +230,8 @@ function RepositoryActions({
                 aria-pressed={section === tab}
                 onClick={() => {
                   setSection(tab);
+                  setStart(undefined);
+                  setStatus("");
                   if (info) setError("");
                 }}
               >
@@ -216,20 +257,99 @@ function RepositoryActions({
             )}
           </div>
         )}
-        {section === "Clone" ? (
+        {status && <p role="status">{status}</p>}
+        {info?.merge ? (
+          <div className="ws-history">
+            <strong>Merge in progress · {info.branch}</strong>
+            {info.merge.conflicts.map((file) => (
+              <p key={file}>{file}</p>
+            ))}
+            <p>
+              {info.merge.ready
+                ? "Review the staged changes before completing the merge."
+                : "Resolve conflicts and stage the resolutions before completing the merge."}
+            </p>
+            {!info.merge.canAbort && (
+              <p>
+                Automatic abort is unavailable because the original conflict state could not be
+                verified. Save your edits before using Git in the terminal.
+              </p>
+            )}
+            <div className="row">
+              <button className="soft-btn" onClick={reload}>
+                Refresh merge
+              </button>
+              {threadId && (
+                <GitHelp
+                  threadId={threadId}
+                  root={root}
+                  done={() => done("Added the merge request to your draft. Review before sending.")}
+                />
+              )}
+              <button
+                className="soft-btn"
+                disabled={!info.merge.canAbort}
+                onClick={() =>
+                  change(
+                    { type: "abortMerge" },
+                    "Abort merge",
+                    "Restore " + info.branch + " to the state before this merge.",
+                  )
+                }
+              >
+                Abort merge
+              </button>
+              <button
+                className="primary-btn"
+                disabled={!info.merge.ready}
+                onClick={() =>
+                  change(
+                    { type: "completeMerge" },
+                    "Complete merge",
+                    "Commit the staged resolutions on " +
+                      info.branch +
+                      ". Git may run commit hooks.",
+                  )
+                }
+              >
+                Complete merge
+              </button>
+            </div>
+          </div>
+        ) : section === "History" && info ? (
+          <BranchHistory
+            key={info.snapshot}
+            root={root}
+            target={target}
+            start={start}
+            info={info}
+            merge={(source, label) =>
+              change(
+                { type: "merge", source },
+                "Merge",
+                "Merge " +
+                  label +
+                  " into " +
+                  info.branch +
+                  " at " +
+                  info.head?.slice(0, 10) +
+                  ". Git will update this checkout and may run hooks or pause for conflicts. Nothing will be pushed.",
+              )
+            }
+          />
+        ) : section === "Clone" ? (
           <Clone review={setReview} />
         ) : info ? (
           <Manage
             key={section}
             section={section}
             info={info}
-            change={(operation, label, detail) =>
-              setReview({
-                action: { type: "update", snapshot: info.snapshot, operation },
-                label,
-                detail,
-              })
-            }
+            compare={(upstream) => {
+              setStart("refs/remotes/" + upstream);
+              setSection("History");
+              setError("");
+            }}
+            change={change}
           />
         ) : (
           !error && <p role="status">Reading repository…</p>
@@ -299,11 +419,13 @@ function Clone({ review }: { review: (value: Review) => void }) {
 }
 
 function Manage({
+  compare,
   section,
   info,
   change,
 }: {
   section: Section;
+  compare: (upstream: string) => void;
   info: RepositoryInfo;
   change: (operation: GitOperation, label: string, detail: string) => void;
 }) {
@@ -349,6 +471,11 @@ function Manage({
               : info.ahead + " ahead · " + info.behind + " behind"}
           </p>
         )}
+        {info.upstream && !!info.behind && !!info.ahead && (
+          <button className="soft-btn" onClick={() => compare(info.upstream!)}>
+            Review incoming changes
+          </button>
+        )}
         {remotePicker}
         {!remote ? (
           <p>Add a remote in Remotes to fetch or publish this branch.</p>
@@ -360,7 +487,7 @@ function Manage({
             )}
             {!branch || !head ? <p>Push requires a local branch with a commit.</p> : null}
             {dirty && info.upstream?.startsWith(selected + "/") && (
-              <small>Commit or stash local changes before pulling.</small>
+              <small>Commit local changes or move them out of this checkout before pulling.</small>
             )}
             <div className="row" style={{ flexWrap: "wrap" }}>
               {info.upstream?.startsWith(selected + "/") && (
@@ -422,8 +549,8 @@ function Manage({
         <strong>Current branch · {current}</strong>
         {dirty && (
           <p>
-            Create a branch from the current commit to keep your changes. Commit or stash them
-            before switching to another commit.
+            Create a branch from the current commit to keep your changes. Commit them or move them
+            out of this checkout before switching to another commit.
           </p>
         )}
         {target && (

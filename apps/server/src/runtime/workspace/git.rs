@@ -38,7 +38,8 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
         cmd.env("GIT_ALLOW_PROTOCOL", "https:ssh:file")
             .env("GCM_INTERACTIVE", "never");
     }
-    if !matches!(args[0], "commit" | "push") {
+    if !(matches!(args[0], "commit" | "push") || args[0] == "merge" && args.contains(&"--no-edit"))
+    {
         cmd.args(["-c", "core.hooksPath=/dev/null"]);
     }
 
@@ -109,7 +110,11 @@ pub(super) async fn check_index(root: &Path) -> Result<()> {
     }
 }
 
-async fn ls_files(root: &Path, args: &[&str], mut visit: impl FnMut(&[u8])) -> Result<bool> {
+pub(super) async fn ls_files(
+    root: &Path,
+    args: &[&str],
+    mut visit: impl FnMut(&[u8]),
+) -> Result<bool> {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut cmd = command(root, args, false);
     #[cfg(windows)]
@@ -145,7 +150,7 @@ async fn ls_files(root: &Path, args: &[&str], mut visit: impl FnMut(&[u8])) -> R
             listing?;
             return Ok(true);
         }
-        let message = failure("ls-files", &error, false);
+        let message = failure("ls-files", &error, &[]);
         if message == PLAIN {
             Ok(false)
         } else {
@@ -162,9 +167,20 @@ pub(super) async fn execute(
     input: Option<&[u8]>,
     details: bool,
 ) -> Result<String> {
+    Ok(String::from_utf8(
+        Box::pin(bytes(root, args, input, details)).await?,
+    )?)
+}
+
+pub(super) async fn bytes(
+    root: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    details: bool,
+) -> Result<Vec<u8>> {
     let cmd = command(root, args, input.is_some());
     let network = matches!(args[0], "clone" | "fetch" | "push");
-    let long = matches!(args[0], "commit" | "push");
+    let long = matches!(args[0], "commit" | "push") || (args[0] == "merge" && details);
     let mut command = CommandWrap::from(cmd);
     command.wrap(KillOnDrop);
     #[cfg(windows)]
@@ -194,6 +210,7 @@ pub(super) async fn execute(
         let stdin = child.0.stdin().take();
         let mut bytes = Vec::new();
         let mut diagnostic = Vec::new();
+        let mut summary = Vec::new();
         tokio::try_join!(
             async {
                 if let (Some(mut writer), Some(data)) = (stdin, input) {
@@ -207,8 +224,54 @@ pub(super) async fn execute(
                 Ok(())
             },
             async {
-                (&mut err).take(16384).read_to_end(&mut diagnostic).await?;
-                tokio::io::copy(&mut err, &mut tokio::io::sink()).await?;
+                // Bound memory even if a hook prints an unterminated line. Keep both
+                // the initial diagnosis and the last complete lines, masking before eviction.
+                let mut buf = vec![0; 4096];
+                let mut line = Vec::new();
+                let mut private = false;
+                let mut tail = std::collections::VecDeque::new();
+                let mut count = 0;
+                loop {
+                    let n = err.read(&mut buf).await?;
+                    summary.extend_from_slice(&buf[..n.min(16384 - summary.len())]);
+                    if !details {
+                        if n == 0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    for &b in &buf[..n] {
+                        if b == b'\n' {
+                            let safe = masked(&line, &mut private);
+                            if count < 4 {
+                                diagnostic.extend_from_slice(safe.as_bytes());
+                                diagnostic.push(b'\n');
+                            } else {
+                                if tail.len() == 32 {
+                                    tail.pop_front();
+                                }
+                                tail.push_back(safe);
+                            }
+                            line.clear();
+                            count += 1;
+                        } else if line.len() < 1025 {
+                            line.push(b);
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                if count > 36 {
+                    diagnostic.extend_from_slice(b"... earlier output omitted ...\n");
+                }
+                for entry in tail {
+                    diagnostic.extend_from_slice(entry.as_bytes());
+                    diagnostic.push(b'\n');
+                }
+                if !line.is_empty() {
+                    diagnostic.extend_from_slice(masked(&line, &mut private).as_bytes());
+                }
                 Ok(())
             }
         )?;
@@ -216,18 +279,18 @@ pub(super) async fn execute(
             return Err("Git output exceeds the 2 MiB preview limit.".into());
         }
         if !child.0.wait().await?.success() {
-            return Err(failure(args[0], &diagnostic, details).into());
+            return Err(failure(args[0], &summary, &diagnostic).into());
         }
         if long {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
-        Ok(String::from_utf8(bytes)?)
+        Ok(bytes)
     })
     .await
     .map_err(|_| "Git timed out. Check the repository before retrying.")?
 }
 
-fn failure(action: &str, bytes: &[u8], details: bool) -> String {
+fn failure(action: &str, bytes: &[u8], diagnostic: &[u8]) -> String {
     let output = String::from_utf8_lossy(bytes);
     let lower = output.to_lowercase();
     let message = if lower.contains("not a git repository") {
@@ -253,66 +316,84 @@ fn failure(action: &str, bytes: &[u8], details: bool) -> String {
     } else {
         "Git failed. Check the project and refresh."
     };
-    if !details {
+
+    let output = String::from_utf8_lossy(diagnostic);
+    if output.trim().is_empty() {
         return message.into();
     }
-    let mut lines = Vec::new();
-    let mut private = false;
-    for line in output.lines().take(10) {
-        let key = line.to_lowercase();
-        if key.contains("-----begin") {
-            private = true
-        }
-        let unsafe_line = private
-            || line.chars().any(|c| {
-                c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-            })
-            || [
-                "://",
-                "@",
-                "token",
-                "secret",
-                "credential",
-                "authorization",
-                "cookie",
-                "password",
-                "passwd",
-                "bearer",
-                "api_key",
-                "api-key",
-                "apikey",
-                "private key",
-                "ghp_",
-                "gho_",
-                "github_pat_",
-                "sk-",
-                "ssh-",
-                "access_key",
-                "signature",
-                "=",
-                "/users/",
-                "\\users\\",
-                "/home/",
-            ]
-            .iter()
-            .any(|x| key.contains(x))
-            || line
-                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-                .any(|s| s.len() >= 24);
-        if key.contains("-----end") {
-            private = false
-        }
-        lines.push(if unsafe_line {
-            "[private output hidden]"
-        } else {
-            line
-        });
+    format!("{message}\n{}", output.trim_end())
+}
+
+fn masked(bytes: &[u8], private: &mut bool) -> String {
+    let raw = strip_ansi_escapes::strip_str(String::from_utf8_lossy(bytes)).replace('\t', " ");
+    let line = raw.trim_end_matches('\r');
+    let key = line.to_lowercase();
+    if key.contains("-----begin") {
+        *private = true
     }
-    if lines.is_empty() {
-        return message.into();
+    let line = line.trim_start();
+    let line = line.strip_prefix("> ").unwrap_or(line);
+    let package = line.split_whitespace().next().is_some_and(|word| {
+        let Some((name, version)) = word.rsplit_once('@') else {
+            return false;
+        };
+        !name.is_empty()
+            && name
+                .trim_start_matches('@')
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+            && version.split('.').count() == 3
+            && version.split('.').all(|v| v.parse::<u32>().is_ok())
+            && !line.strip_prefix(word).unwrap_or(line).contains('@')
+    });
+    let unsafe_line = *private
+        || bytes.len() > 1024
+        || (line.contains('@') && !package)
+        || key
+            .replace("===", "")
+            .replace("==", "")
+            .replace("=>", "")
+            .replace("!=", "")
+            .contains('=')
+        || line
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        || [
+            "://",
+            "token",
+            "secret",
+            "credential",
+            "authorization",
+            "cookie",
+            "password",
+            "passwd",
+            "bearer",
+            "api_key",
+            "api-key",
+            "apikey",
+            "private key",
+            "ghp_",
+            "gho_",
+            "github_pat_",
+            "sk-",
+            "ssh-",
+            "access_key",
+            "signature",
+            "/users/",
+            "\\users\\",
+            "/home/",
+        ]
+        .iter()
+        .any(|x| key.contains(x))
+        || line
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+            .any(|s| s.len() >= 24);
+    if key.contains("-----end") {
+        *private = false
     }
-    format!(
-        "{message}\n{}",
-        lines.join("\n").chars().take(2000).collect::<String>()
-    )
+    if unsafe_line {
+        "[private output hidden]".into()
+    } else {
+        line.to_owned()
+    }
 }

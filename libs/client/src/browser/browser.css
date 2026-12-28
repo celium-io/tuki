@@ -77,6 +77,28 @@
   background: var(--hover);
 }
 
+.bp-zoom {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.tuki-browser .bp-zoom button:not(.bp-tool) {
+  height: 27px;
+  padding: 0 8px;
+}
+.bp-percent {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.tuki-browser .bp-zoom button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--accent);
+}
+
 .bp-tabs {
   flex: 1;
   min-width: 0;

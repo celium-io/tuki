@@ -14,7 +14,9 @@ import {
   Eye,
   Globe,
   LoaderCircle,
+  Minus,
   Monitor,
+  ZoomIn,
   MessageSquare,
   PanelRightClose,
   Plus,
@@ -68,10 +70,11 @@ function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
 
 function NativePage({
   id,
+  zoom,
   onError,
 }: {
   id: string;
-  phone: boolean;
+  zoom: number;
   onError: (error: unknown) => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
@@ -80,7 +83,7 @@ function NativePage({
     function measure() {
       const { x, y, width, height } = element.getBoundingClientRect();
       void localHost.platform.browser
-        .layout?.(id, width && height ? { x, y, width, height } : null)
+        .layout?.(id, width && height ? { x, y, width, height, zoom } : null)
         .catch(onError);
     }
     const observer = new ResizeObserver(measure);
@@ -91,9 +94,14 @@ function NativePage({
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
-      void localHost.platform.browser.layout?.(id, null).catch(onError);
     };
-  }, [id, onError]);
+  }, [id, zoom, onError]);
+  useLayoutEffect(
+    () => () => {
+      void localHost.platform.browser.layout?.(id, null).catch(onError);
+    },
+    [id, onError],
+  );
   return <div className="bp-frame" ref={slot} />;
 }
 
@@ -117,10 +125,12 @@ const BUTTONS = ["left", "middle", "right"] as const;
 function StreamPage({
   locked,
   id,
+  zoom,
   phone,
   onError,
 }: {
   locked: boolean;
+  zoom: number;
   id: string;
   phone: boolean;
   onError: (error: unknown) => void;
@@ -133,29 +143,49 @@ function StreamPage({
     const element = canvas.current!;
     if (locked) return;
     let sized = "";
+    let refresh: number;
     function measure() {
-      const { width, height } = element.getBoundingClientRect();
+      // Fit uses clientWidth. Round the split before dividing by the zoom
+      // so the page gets its full CSS width at fractional panel sizes.
+      const { clientWidth: width, clientHeight: height } = element;
       if (width < 1 || height < 1) return;
       const scale = window.devicePixelRatio || 1;
-      const key = [Math.round(width), Math.round(height), scale, phone].join();
+      const key = [width, height, scale, phone].join();
       if (key === sized) return;
       sized = key;
+      window.clearTimeout(refresh);
+      // Use the stream limits for both the request and the stale-frame check.
+      const pageWidth = Math.min(3840, Math.round(width / zoom));
+      const pageHeight = Math.min(2160, Math.round(height / zoom));
       void browser
         .request({
           type: "viewport",
           id,
-          width: Math.round(width),
-          height: Math.round(height),
-          scale,
+          width: pageWidth,
+          height: pageHeight,
+          scale: scale * zoom,
           mobile: phone,
+        })
+        .then(() => {
+          if (sized !== key || phone) return;
+          // Chromium can omit the final repaint after consecutive resizes.
+          // Ask once for the settled frame if the canvas still has the old size.
+          refresh = window.setTimeout(() => {
+            const last = viewport.current;
+            if (last.width !== pageWidth || last.height !== pageHeight) browser.refreshFrame(id);
+          }, 250);
         })
         .catch(onError);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     measure();
-    return () => observer.disconnect();
-  }, [id, phone, onError, locked]);
+    return () => {
+      sized = "";
+      window.clearTimeout(refresh);
+      observer.disconnect();
+    };
+  }, [id, phone, onError, locked, zoom]);
 
   // Restarting a watch requests a first frame under the screenshot lock.
   // A width change only needs the viewport command above.
@@ -363,12 +393,16 @@ function StreamPage({
   );
 }
 
+const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+type Zoom = number | "fit";
+
 function Page({
   native,
   ...props
 }: {
   id: string;
   phone: boolean;
+  zoom: number;
   native: boolean;
   locked: boolean;
   onError: (error: unknown) => void;
@@ -627,6 +661,9 @@ export function BrowserPanel({
   const [picker, setPicker] = useState<Picker>();
   const [dismissed, setDismissed] = useState<string>();
   const [phone, setPhone] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [zooms, setZooms] = useState(new Map<string, Zoom>());
+  const [fitScale, setFitScale] = useState(1);
   const [finding, setFinding] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [before, setBefore] = useState<Shot>();
@@ -651,6 +688,79 @@ export function BrowserPanel({
   const reviewing = !!baseline && !!after;
   const native = state?.host === "desktop" && !!localHost.platform?.browser.layout;
   const locked = !native && !!tab?.desktopVisible;
+  const zoomMode = activeId && !phone && !locked ? (zooms.get(activeId) ?? 1) : 1;
+  const zoom = zoomMode === "fit" ? fitScale : zoomMode;
+  const canZoom = tab && !blank && !editing && !tab.error && !tab.dialog && !reviewing;
+  function setZoom(value: Zoom) {
+    if (!activeId || phone || locked) return;
+    setZooms((current) => new Map(current).set(activeId, value));
+  }
+  const smaller = zoomSteps.findLast((step) => step < zoom - 0.001);
+  const larger = zoomSteps.find((step) => step > zoom + 0.001);
+  useEffect(() => {
+    if ([...zooms.keys()].some((id) => !tabs.some((tab) => tab.id === id))) {
+      setZooms(new Map([...zooms].filter(([id]) => tabs.some((tab) => tab.id === id))));
+    }
+  }, [zooms, tabs]);
+
+  // Measure at normal size. Once a fixed width is known, dragging the
+  // divider only changes the scale and needs no further page reads.
+  useLayoutEffect(() => {
+    if (reviewing) return;
+    setFitScale(1);
+    const stage = panel.current?.querySelector<HTMLElement>(".bp-stage");
+    if (!stage || !activeId || !canZoom || zoomMode !== "fit" || tab.loading) return;
+    let target = 0;
+    let settled = false;
+    let width = 0;
+    let timer: number;
+    let revision = 0;
+    const apply = () => setFitScale(Math.min(1, Math.max(0.25, width / target)));
+    const measure = (current: number, remaining: number) => {
+      timer = window.setTimeout(() => {
+        void browser
+          .request({ type: "pageWidth", id: activeId })
+          .then((value) => {
+            if (current !== revision) return;
+            const required = Number(value);
+            if (required <= target) {
+              settled = target > 0;
+              return;
+            }
+            target = required;
+            apply();
+            // Percentage margins grow with the fitted viewport. Check the
+            // new layout, but stop on pages that keep expanding indefinitely.
+            if (remaining > 0 && width / target > 0.25) measure(current, remaining - 1);
+          })
+          .catch((reason) => {
+            if (current === revision) {
+              setZooms((previous) => new Map(previous).set(activeId, 1));
+              report(reason);
+            }
+          });
+      }, 60);
+    };
+    const observer = new ResizeObserver(() => {
+      if (!stage.clientWidth || width === stage.clientWidth) return;
+      width = stage.clientWidth;
+      if (target) {
+        apply();
+        // A fit stopped at minimum zoom can still have hidden content.
+        // Resume measuring once the wider panel gives it room.
+        if (settled || width / target <= 0.25) return;
+      }
+      window.clearTimeout(timer);
+      measure(++revision, 6);
+    });
+    observer.observe(stage);
+    return () => {
+      revision++;
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [activeId, canZoom, reviewing, tab?.url, tab?.loading, zoomMode, report]);
+
   const transfer = tab?.blockedTransfer;
   useEffect(() => browser.onPicker(setPicker), []);
   useEffect(() => setPicker(undefined), [activeId, tab?.url, tab?.loading]);
@@ -667,7 +777,7 @@ export function BrowserPanel({
     return () => {
       generation.current++;
     };
-  }, [activeId, state?.host, tab?.url, tab?.loading, tab?.error, editing, phone]);
+  }, [activeId, state?.host, tab?.url, tab?.loading, tab?.error, editing, phone, zoom]);
 
   useEffect(() => {
     if (before && !tabs.some((item) => item.id === before.id)) setBefore(undefined);
@@ -767,7 +877,11 @@ export function BrowserPanel({
     );
   }
   function perform(action: BrowserShortcut) {
-    if (action === "find") {
+    if (action === "zoomIn" || action === "zoomOut" || action === "zoomReset") {
+      if (!canZoom || locked || phone) return;
+      const value = action === "zoomReset" ? 1 : action === "zoomIn" ? larger : smaller;
+      if (value) setZoom(value);
+    } else if (action === "find") {
       if (blank || editing || tab?.error) return;
       setFinding(true);
       const field = panel.current?.querySelector<HTMLInputElement>('input[type="search"]');
@@ -1002,6 +1116,15 @@ export function BrowserPanel({
               onClick={() => setFinding(!finding)}
             />
           )}
+          {canZoom && (
+            <Tool
+              label="Page zoom"
+              icon={ZoomIn}
+              disabled={locked || phone}
+              pressed={zoomOpen && !locked && !phone}
+              onClick={() => setZoomOpen(!zoomOpen)}
+            />
+          )}
           <Tool
             label={phone ? "Use full width" : "Use phone width"}
             icon={phone ? Monitor : Smartphone}
@@ -1009,6 +1132,37 @@ export function BrowserPanel({
             pressed={phone && !locked}
             onClick={() => setPhone(!phone)}
           />
+        </div>
+      )}
+      {canZoom && zoomOpen && !locked && !phone && (
+        <div className="bp-zoom" role="group" aria-label="Zoom controls">
+          <Tool
+            label="Zoom out"
+            icon={Minus}
+            disabled={!smaller}
+            onClick={() => smaller && setZoom(smaller)}
+          />
+          <button
+            className="bp-percent"
+            title="Reset zoom"
+            aria-label={`${Math.round(zoom * 100)}% Reset zoom`}
+            onClick={() => setZoom(1)}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <Tool
+            label="Zoom in"
+            icon={Plus}
+            disabled={!larger}
+            onClick={() => larger && setZoom(larger)}
+          />
+          <button
+            aria-pressed={zoomMode === "fit"}
+            onClick={() => setZoom(zoomMode === "fit" ? 1 : "fit")}
+          >
+            Fit to width
+          </button>
+          <Tool label="Close zoom controls" icon={X} onClick={() => setZoomOpen(false)} />
         </div>
       )}
       {!reviewing && finding && tab && !editing && !tab.error && (
@@ -1113,6 +1267,7 @@ export function BrowserPanel({
             phone={phone && !locked}
             locked={locked}
             native={native}
+            zoom={zoom}
             onError={report}
           />
         )}

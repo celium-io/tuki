@@ -364,7 +364,7 @@ const illustratedSections: Record<string, string[]> = {
     "track-task-dependencies",
     "continue-after-a-restart",
   ],
-  "guides/browser": ["compare-two-screenshots"],
+  "guides/browser": ["fit-a-wide-page", "compare-two-screenshots"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",
@@ -394,7 +394,12 @@ const illustratedSections: Record<string, string[]> = {
     "restore-one-agent-edit",
     "commit-a-reviewed-change",
   ],
-  "guides/remotes": ["pull-changes", "publish-or-push-a-branch"],
+  "guides/remotes": [
+    "compare-and-merge-branches",
+    "resolve-a-merge",
+    "pull-changes",
+    "publish-or-push-a-branch",
+  ],
   "guides/github": [
     "draft-a-thread-from-an-issue",
     "follow-checks-from-a-thread",

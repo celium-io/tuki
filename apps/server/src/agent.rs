@@ -11,7 +11,9 @@ use tokio::time::timeout;
 use tuki_protocol::{ConfigOption, ServerMessage, Usage};
 
 use crate::updates::{config_options, wire_name};
+pub(crate) mod apps;
 pub(crate) mod failure;
+mod isolated;
 mod management;
 pub(crate) mod predict;
 mod prompt;

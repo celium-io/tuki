@@ -6,11 +6,35 @@ export function reviewKey(scope: string, file: Diff) {
   return "tuki.viewed." + JSON.stringify([scope, file.revision, file.path]);
 }
 
-export function reviewOrder(changes: Change[]) {
+// Root files keep their place in Git's list. Only named folders collect later siblings.
+export function groupChanges(changes: Change[]) {
+  const rows: (Change | { folder: string; files: Change[] })[] = [];
+  const folders = new Map<string, Change[]>();
+  for (const change of changes) {
+    const folder = change.path.slice(0, change.path.lastIndexOf("/") + 1);
+    if (!folder) {
+      rows.push(change);
+      continue;
+    }
+    let files = folders.get(folder);
+    if (!files) {
+      files = [];
+      folders.set(folder, files);
+      rows.push({ folder, files });
+    }
+    files.push(change);
+  }
+  return rows;
+}
+
+export function reviewOrder(changes: Change[], includeUntracked = true) {
   return [
-    ...changes.filter((change) => change.revision === "working"),
-    ...changes.filter((change) => change.revision === "staged"),
-  ];
+    changes.filter((change) => change.revision === "working"),
+    changes.filter((change) => change.revision === "staged"),
+    changes.filter((change) => includeUntracked && change.revision === "untracked"),
+  ]
+    .flatMap(groupChanges)
+    .flatMap((row) => ("folder" in row ? row.files : row));
 }
 
 export function nextUnread(
