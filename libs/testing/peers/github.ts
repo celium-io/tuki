@@ -26,6 +26,7 @@ const pull = {
   number: 12,
   state: existsSync(join(dir, "pull-closed")) ? "closed" : "open",
   title: "Fix search",
+  body: "Handle **spaces** in `query()`",
   head: { sha: current, ref: "topic" },
   base: { ref: "main", repo: { full_name: repo } },
 };
@@ -143,6 +144,7 @@ const resolutions = join(dir, "resolved-discussions");
 const resolved = existsSync(resolutions) ? readFileSync(resolutions, "utf8").split("\n") : [];
 const check = {
   name: "desktop",
+  html_url: "https://github.com/example/project/actions/runs/100/job/1",
   conclusion: checksPass ? "success" : "failure",
 };
 const send = (v: unknown) => process.stdout.write(JSON.stringify(v));

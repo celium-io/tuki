@@ -230,6 +230,17 @@ pub struct GithubItem {
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
+pub struct GithubCheck {
+    pub name: String,
+    pub status: String,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -240,7 +251,7 @@ pub struct GithubDetail {
     pub item: GithubItem,
     pub body: String,
     pub comments: Vec<String>,
-    pub checks: Vec<String>,
+    pub checks: Vec<GithubCheck>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_threads: Option<Vec<GithubReviewThread>>,

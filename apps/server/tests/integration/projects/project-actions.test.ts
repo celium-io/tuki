@@ -1059,7 +1059,13 @@ test("linked pull results use the trusted action, actual checkout and exit, sepa
     return read();
   };
   const first = await execute();
-  assert.deepEqual(first.checks, ["desktop · failure"]);
+  assert.deepEqual(first.checks, [
+    {
+      name: "desktop",
+      status: "failure",
+      url: "https://github.com/example/project/actions/runs/100/job/1",
+    },
+  ]);
   const record = first.localChecks?.[0];
   assert.equal(record?.commit, commit, "record the actual checkout commit");
   assert.ok(record && record.startedAt > 0);

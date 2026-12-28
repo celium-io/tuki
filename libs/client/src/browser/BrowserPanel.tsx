@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -83,10 +84,12 @@ function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
 function NativePage({
   id,
   zoom,
+  layouts,
   onError,
 }: {
   id: string;
   zoom: number;
+  layouts: Set<Promise<void>>;
   onError: (error: unknown) => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
@@ -94,9 +97,13 @@ function NativePage({
     const element = slot.current!;
     function measure() {
       const { x, y, width, height } = element.getBoundingClientRect();
-      void localHost.platform.browser
+      const layout = localHost.platform.browser
         .layout?.(id, width && height ? { x, y, width, height, zoom } : null)
         .catch(onError);
+      if (layout) {
+        layouts.add(layout);
+        void layout.then(() => layouts.delete(layout));
+      }
     }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -107,7 +114,7 @@ function NativePage({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [id, zoom, onError]);
+  }, [id, zoom, layouts, onError]);
   useLayoutEffect(
     () => () => {
       void localHost.platform.browser.layout?.(id, null).catch(onError);
@@ -408,20 +415,6 @@ function StreamPage({
 const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 type Zoom = number | "fit";
 
-function Page({
-  native,
-  ...props
-}: {
-  id: string;
-  phone: boolean;
-  zoom: number;
-  native: boolean;
-  locked: boolean;
-  onError: (error: unknown) => void;
-}) {
-  return native ? <NativePage {...props} /> : <StreamPage key={props.id} {...props} />;
-}
-
 function Address({
   tab,
   navigate,
@@ -703,6 +696,7 @@ export function BrowserPanel({
   const baseline = before?.id === activeId ? before : undefined;
   const reviewing = !!baseline && !!after;
   const native = state?.host === "desktop" && !!localHost.platform?.browser.layout;
+  const layouts = useMemo(() => new Set<Promise<void>>(), [activeId, native]);
   const locked = !native && !!tab?.desktopVisible;
   const zoomMode = activeId && !phone && !locked ? (zooms.get(activeId) ?? 1) : 1;
   const zoom = zoomMode === "fit" ? fitScale : zoomMode;
@@ -732,10 +726,15 @@ export function BrowserPanel({
     let timer: number;
     let revision = 0;
     const apply = () => setFitScale(Math.min(1, Math.max(0.25, width / target)));
+    const readWidth = async (current: number) => {
+      // The native resize and the width query travel over different connections.
+      // Measuring the old zoom can make a clipped page look fully visible.
+      while (current === revision && layouts.size) await Promise.all(layouts);
+      if (current === revision) return browser.request({ type: "pageWidth", id: activeId });
+    };
     const measure = (current: number, remaining: number) => {
       timer = window.setTimeout(() => {
-        void browser
-          .request({ type: "pageWidth", id: activeId })
+        void readWidth(current)
           .then((value) => {
             if (current !== revision) return;
             const required = Number(value);
@@ -775,7 +774,7 @@ export function BrowserPanel({
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [activeId, canZoom, reviewing, tab?.url, tab?.loading, zoomMode, report]);
+  }, [activeId, canZoom, layouts, reviewing, tab?.url, tab?.loading, zoomMode, report]);
 
   const transfer = tab?.blockedTransfer;
   useEffect(() => browser.onPicker(setPicker), []);
@@ -1283,12 +1282,14 @@ export function BrowserPanel({
               <CodeXml size={15} /> Paste HTML
             </button>
           </div>
+        ) : native ? (
+          <NativePage id={tab!.id} zoom={zoom} layouts={layouts} onError={report} />
         ) : (
-          <Page
+          <StreamPage
+            key={tab!.id}
             id={tab!.id}
             phone={phone && !locked}
             locked={locked}
-            native={native}
             zoom={zoom}
             onError={report}
           />

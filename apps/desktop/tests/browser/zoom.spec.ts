@@ -130,9 +130,15 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await address.fill(origin + "/relative");
     await address.press("Enter");
     await expect(button("Relative margins")).toBeVisible();
-    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
-    // Fit should stop at the first width that reveals the whole page.
-    expect((await metrics()).width).toBeLessThanOrEqual(1413);
+    // During a resize the old zoom can briefly reveal the left edge at an oversized width.
+    const expectRelativeFit = () =>
+      expect
+        .poll(async () => {
+          const sample = await metrics();
+          return { visible: sample?.left >= 0, withinWidth: sample?.width <= 1413 };
+        })
+        .toEqual({ visible: true, withinWidth: true });
+    await expectRelativeFit();
 
     // Start a fresh fit at minimum panel width, then widen without toggling it.
     await page.getByTitle("Reset zoom").click();
@@ -141,9 +147,26 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await button("Fit to width").click();
     await expect(button("25% Reset zoom")).toBeVisible();
     await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
+    // A wider panel can show the old scale while the guest applies the new viewport.
+    // Hold the correction past the next page measurement to exercise that order.
+    await app.evaluate(({ BrowserWindow, WebContentsView }) => {
+      const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
+        c.getVisible(),
+      );
+      if (!(child instanceof WebContentsView)) throw new Error("No visible guest");
+      const tap = child.webContents.debugger;
+      const send = tap.sendCommand.bind(tap);
+      let afterWide = false;
+      tap.sendCommand = async (method, params, sessionId) => {
+        if (method === "Emulation.setDeviceMetricsOverride") {
+          if (afterWide) await new Promise((r) => setTimeout(r, 175));
+          if (params && "width" in params && Number(params.width) > 1413) afterWide = true;
+        }
+        return send(method, params, sessionId);
+      };
+    });
     for (let step = 0; step < 3; step++) await divider.press("ArrowLeft");
-    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
-    expect((await metrics()).width).toBeLessThanOrEqual(1413);
+    await expectRelativeFit();
   } finally {
     fixture.close();
     fixture.closeAllConnections();

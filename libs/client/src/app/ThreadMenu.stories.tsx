@@ -81,6 +81,9 @@ export const SharedActions = meta.story({
       "Pin",
       "Settle",
       "Snooze for 1 hour",
+      "Snooze until tomorrow at 9 AM",
+      "Snooze until next Monday at 9 AM",
+      "Snooze until…",
       "Archive",
       "Delete",
     ]) {

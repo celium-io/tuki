@@ -80,6 +80,7 @@ impl Thread {
             "canTitle",
             "canFork",
             "lastModel",
+            "lastModelId",
             "lastMode",
         ] {
             meta[key] = Value::Null;
