@@ -12,6 +12,11 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
       res.end("<!doctype html><title>Fluid</title><main>Fits the available width</main>");
       return;
     }
+    if (req.url === "/relative") {
+      res.end(`<!doctype html><title>Relative margins</title>
+        <body style="margin:0 15%"><div dir="rtl"><main style="width:1200px">News</main></div>`);
+      return;
+    }
     if (req.url === "/rtl") {
       res.end(`<!doctype html><title>Right aligned</title>
         <meta name="viewport" content="width=device-width">
@@ -114,6 +119,12 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     // The content alone is narrower than the panel, but its right inset clips the left edge.
     expect(width).toBeGreaterThan(560);
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await address.fill(origin + "/relative");
+    await address.press("Enter");
+    await expect(button("Relative margins")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    // Fit should stop at the first width that reveals the whole page.
+    expect((await metrics()).width).toBeLessThanOrEqual(1413);
   } finally {
     fixture.close();
     fixture.closeAllConnections();

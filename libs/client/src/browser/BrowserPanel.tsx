@@ -711,19 +711,19 @@ export function BrowserPanel({
     let timer: number;
     let revision = 0;
     const apply = () => setFitScale(Math.min(1, Math.max(0.25, width / target)));
-    const observer = new ResizeObserver(() => {
-      if (!stage.clientWidth || width === stage.clientWidth) return;
-      width = stage.clientWidth;
-      if (target) return apply();
-      const current = ++revision;
-      window.clearTimeout(timer);
+    const measure = (current: number, remaining: number) => {
       timer = window.setTimeout(() => {
         void browser
           .request({ type: "pageWidth", id: activeId })
           .then((value) => {
             if (current !== revision) return;
-            target = Number(value);
-            if (target > 0) apply();
+            const required = Number(value);
+            if (required <= target) return;
+            target = required;
+            apply();
+            // Percentage margins grow with the fitted viewport. Check the
+            // new layout, but stop on pages that keep expanding indefinitely.
+            if (remaining > 0 && width / target > 0.25) measure(current, remaining - 1);
           })
           .catch((reason) => {
             if (current === revision) {
@@ -732,6 +732,13 @@ export function BrowserPanel({
             }
           });
       }, 60);
+    };
+    const observer = new ResizeObserver(() => {
+      if (!stage.clientWidth || width === stage.clientWidth) return;
+      width = stage.clientWidth;
+      if (target) return apply();
+      window.clearTimeout(timer);
+      measure(++revision, 6);
     });
     observer.observe(stage);
     return () => {
