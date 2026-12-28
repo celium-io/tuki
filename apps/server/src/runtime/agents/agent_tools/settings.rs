@@ -211,7 +211,8 @@ pub(super) async fn call(
         }
         Action::SettingsRead {} => return Ok(settings(&d.preferences)),
         Action::SettingsUpdate(patch) => {
-            if patch.lab_contexts.is_some()
+            if patch.lab_apps.is_some()
+                || patch.lab_contexts.is_some()
                 || patch.lab_thread_profiler.is_some()
                 || patch.lab_pinned_phrases.is_some()
                 || patch.lab_home.is_some()

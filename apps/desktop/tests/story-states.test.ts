@@ -29,6 +29,14 @@ test("recording requires the selected scope, launch payload and stale result aft
     "toBeVisible",
   ];
   for (const [id, calls] of [
+    [
+      "workspace-personal-apps--publish-pending",
+      ["click", "click", "toHaveBeenLastCalledWith", "toBeDisabled"],
+    ],
+    [
+      "workspace-personal-apps--rejected-edit",
+      ["click", "type", "click", "toHaveTextContent", "toHaveValue"],
+    ],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {

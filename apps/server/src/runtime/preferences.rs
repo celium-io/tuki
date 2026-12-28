@@ -22,6 +22,7 @@ pub(super) const BUILT_INS: [&str; 3] = [DEFAULT_THEME, "light", "system"];
 pub(super) enum LabFeature {
     Workflows,
     ScheduledTasks,
+    Apps,
     Contexts,
     ThreadProfiler,
     PinnedPhrases,
@@ -33,6 +34,7 @@ impl LabFeature {
         match self {
             Self::Workflows => ("labWorkflows", "Workflows"),
             Self::ScheduledTasks => ("labScheduledTasks", "Scheduled tasks"),
+            Self::Apps => ("labApps", "Apps"),
             Self::Contexts => ("labContexts", "Contexts"),
             Self::ThreadProfiler => ("labThreadProfiler", "Thread profiler"),
             Self::PinnedPhrases => ("labPinnedPhrases", "Pinned phrases"),
@@ -53,7 +55,7 @@ pub(super) fn agent_messages(prefs: &Value) -> tuki_protocol::AgentMessages {
 pub(super) fn defaults() -> Value {
     json!({"theme":DEFAULT_THEME,"fontSize":14,"autoResume":true,"provider":"claude","sendKey":"enter","overrides":{},
         "openLinksExternally":false,"promptSuggestions":PromptSuggestions::default(),"defaultBrowserAccess":true,"defaultWorkspaceTools":true,"agentMessages":tuki_protocol::AgentMessages::OnRequest,
-        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labThreadProfiler":false,
+        "labWorkflows":false,"labScheduledTasks":false,"labContexts":false,"labApps":false,"labThreadProfiler":false,
         "labPinnedPhrases":false,"labHome":false,"homeLayout":[]})
 }
 

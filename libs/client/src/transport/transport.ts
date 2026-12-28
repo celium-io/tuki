@@ -326,6 +326,7 @@ export function platform(
       if (recovered().length) changes.recoveredDrafts = recovered();
     }
     if (!ready || view.jobs) changes.jobs = view.jobs ?? [];
+    if (!ready || view.appsRevision) changes.appsRevision = view.appsRevision;
     if (!ready || view.resourceRevision) changes.resourceRevision = view.resourceRevision;
     if (!ready || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;

@@ -37,6 +37,7 @@ pub(in crate::runtime) struct Previous {
     main: Transcript,
     side: Transcript,
     jobs_revision: Option<u64>,
+    apps_revision: Option<String>,
     resource_revision: Option<String>,
     task_signal: Option<u64>,
     hosts: Option<super::hosts::Sent>,
@@ -231,6 +232,9 @@ impl Hub {
         }
         if !phone {
             view.jobs = self.app.jobs.patch(&mut prev.jobs_revision);
+            if d.lab_enabled(LabFeature::Apps) {
+                view.apps_revision = changed(&mut prev.apps_revision, d.apps_revision.clone());
+            }
             view.resource_revision =
                 changed(&mut prev.resource_revision, d.resource_revision.clone());
             if prev.model_generation != d.models.generation

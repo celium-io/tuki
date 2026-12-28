@@ -85,6 +85,7 @@ export interface State {
   openBoard?: string;
   projects: string[];
   jobs?: import("@tuki/protocol").ManagedJob[];
+  appsRevision?: string;
   resourceRevision?: string;
   taskGraphRevision?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];

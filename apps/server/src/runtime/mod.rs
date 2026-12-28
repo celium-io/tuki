@@ -110,6 +110,7 @@ impl Drop for RemoteTask {
 #[cfg_attr(test, derive(Default))]
 struct Data {
     jobs: Arc<Jobs>,
+    apps_revision: String,
     resource_revision: String,
     startup_thread: Option<StartupThread>,
     action_reviews: HashMap<String, project_actions::Review>,

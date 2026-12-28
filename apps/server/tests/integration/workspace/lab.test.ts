@@ -15,6 +15,7 @@ import {
 useServer();
 
 const disabled = {
+  labApps: false,
   labContexts: false,
   labWorkflows: false,
   labScheduledTasks: false,
@@ -23,6 +24,7 @@ const disabled = {
   labHome: false,
 };
 const allEnabled = {
+  labApps: true,
   labContexts: true,
   labWorkflows: true,
   labScheduledTasks: true,

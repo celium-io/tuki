@@ -13,6 +13,7 @@ impl Hub {
             map.remove("labWorkflows");
             map.remove("labScheduledTasks");
             map.remove("labContexts");
+            map.remove("labApps");
             map.remove("labThreadProfiler");
             map.remove("labPinnedPhrases");
             map.remove("pinnedPhrases");
