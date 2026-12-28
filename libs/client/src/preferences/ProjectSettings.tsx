@@ -27,6 +27,15 @@ const icons = [
 
 type Project = ProjectFolder & { id: string };
 
+// Older profiles still use the verbatim spelling as their preferences key.
+function folderLabel(root: string) {
+  if (!root.startsWith("\\\\?\\UNC\\")) return root;
+  const rest = root.slice(8);
+  if (rest.length + 2 >= 248 || rest.split("\\").some((name) => !name || /[. ]$|[/:?]/.test(name)))
+    return root;
+  return "\\\\" + rest;
+}
+
 export function ProjectSettings() {
   const { addProject } = useChatActions();
   const removed = usePreferences((s) => s.removedProjects);
@@ -57,7 +66,7 @@ export function ProjectSettings() {
           {removed.map((root) => (
             <div key={root} className="prefs-field">
               <span dir="auto" style={{ overflowWrap: "anywhere" }}>
-                {root}
+                {folderLabel(root)}
               </span>
               <button
                 className="soft-btn"
@@ -145,13 +154,13 @@ function ProjectDisplay({
         <select
           id="display-project"
           value={project.id}
-          title={project.root}
+          title={folderLabel(project.root)}
           disabled={saving || changed}
           onChange={(event) => select(event.target.value)}
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
-              {titles[p.root] ?? p.name} — {p.root}
+              {titles[p.root] ?? p.name} — {folderLabel(p.root)}
             </option>
           ))}
         </select>
