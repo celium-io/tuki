@@ -85,7 +85,7 @@ pub struct AppPage {
     pub views: Vec<AppView>,
 }
 
-#[derive(Serialize, Deserialize, TS)]
+#[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct AppRowKey {
@@ -134,6 +134,10 @@ pub struct AppTarget {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum AppCommand {
+    Chat {
+        target: AppTarget,
+        action: AppChatAction,
+    },
     List {
         after: Option<String>,
     },
@@ -186,4 +190,147 @@ pub enum AppRecords {
     Restore {
         row: AppRowKey,
     },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "protocol.ts")]
+#[serde(rename_all = "camelCase")]
+pub enum AppRule {
+    Deny,
+    Ask,
+    AgentDecides,
+    Automatic,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "protocol.ts")]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub enum AppPolicy {
+    ReadOnly {},
+    AskFirst {},
+    AgentDecides {},
+    FullAuto {},
+    Custom {
+        create: AppRule,
+        edit: AppRule,
+        toggle: AppRule,
+        delete: AppRule,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppWriteSettings {
+    #[ts(type = "number")]
+    pub revision: i64,
+    pub policy: AppPolicy,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppChatAction {
+    Read {
+        before: Option<String>,
+    },
+    Configure {
+        #[ts(type = "number")]
+        revision: i64,
+        policy: AppPolicy,
+    },
+    Send {
+        agent: String,
+        model: String,
+        text: String,
+        #[ts(type = "number")]
+        revision: i64,
+        selection: Vec<AppRowKey>,
+        scope: AppScope,
+    },
+    Resolve {
+        id: String,
+        approve: bool,
+    },
+    Stop {
+        id: String,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppScope {
+    Selected,
+    WholeApp,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppExchange {
+    pub id: String,
+    pub question: String,
+    pub answer: String,
+    pub agent: String,
+    pub model: String,
+    pub scope: AppScope,
+    pub selected: u32,
+    pub result: AppChatResult,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppChatResult {
+    Answer {},
+    Saved { count: u32 },
+    Declined {},
+    Pending {},
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppChat {
+    #[serde(rename = "failedQuestion")]
+    pub failed_question: Option<String>,
+    pub agents: BTreeMap<String, Vec<String>>,
+    pub settings: AppWriteSettings,
+    pub history: Vec<AppExchange>,
+    pub older: bool,
+    pub pending: Option<AppPending>,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppPending {
+    Working {
+        id: String,
+        question: String,
+    },
+    Review {
+        id: String,
+        exchange: AppExchange,
+        changes: Vec<AppReviewChange>,
+        #[ts(type = "number")]
+        expires: i64,
+    },
+    Saving {},
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppReviewChange {
+    pub view: String,
+    pub before: Option<AppRow>,
+    pub after: AppReviewRow,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppReviewRow {
+    pub fields: BTreeMap<String, AppValue>,
+    #[serde(default)]
+    pub trashed: bool,
 }

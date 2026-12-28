@@ -10,27 +10,36 @@ pub(crate) struct Source {
     pub count: i64,
     records: bool,
     checkpoints: bool,
+    exchanges: bool,
 }
 
 impl Source {
     pub(crate) fn inspect(db: &Sqlite) -> Result<Option<Self>> {
-        // A read-only backup can open a profile from before either schema addition.
-        let (apps, records, checkpoints): (u32, u32, bool) = db.0.query_row(
+        // Older profiles may predate records, checkpoints or chat.
+        let (apps, records, checkpoints, exchanges): (u32, u32, bool, bool) = db.0.query_row(
             "SELECT count(*) FILTER (WHERE name IN ('apps','app_versions')),
                     count(*) FILTER (WHERE name IN ('app_records','app_record_links')),
-                    count(*) FILTER (WHERE name='app_checkpoints')
+                    count(*) FILTER (WHERE name='app_checkpoints'),
+                    count(*) FILTER (WHERE name='app_exchanges')
              FROM sqlite_schema WHERE type='table'",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         match (apps, records) {
-            (0, 0) if !checkpoints => return Ok(None),
+            (0, 0) if !checkpoints && !exchanges => return Ok(None),
             (2, 0) | (2, 2) => (),
             _ => return Err("Incomplete app storage".into()),
         }
         let records = records == 2;
-        for table in ["app_versions", "app_records", "app_checkpoints"] {
-            if (table == "app_records" && !records) || (table == "app_checkpoints" && !checkpoints)
+        for table in [
+            "app_versions",
+            "app_records",
+            "app_checkpoints",
+            "app_exchanges",
+        ] {
+            if (table == "app_exchanges" && !exchanges)
+                || (table == "app_records" && !records)
+                || (table == "app_checkpoints" && !checkpoints)
             {
                 continue;
             }
@@ -51,6 +60,7 @@ impl Source {
             count,
             records,
             checkpoints,
+            exchanges,
         }))
     }
 
@@ -84,7 +94,17 @@ impl Source {
             } else {
                 0
             };
+            let exchanges: i64 = if self.exchanges {
+                db.0.query_row(
+                    "SELECT count(*) FROM app_exchanges WHERE app=?",
+                    [&id],
+                    |row| row.get(0),
+                )?
+            } else {
+                0
+            };
             write(AppEntry::App {
+                exchanges: (exchanges > 0).then_some(exchanges),
                 id: id.clone(),
                 name: row.get(1)?,
                 created: row.get(2)?,
@@ -113,6 +133,17 @@ impl Source {
                         app: id.clone(),
                         revision: saved.get(0)?,
                         definition: serde_json::from_str(&saved.get::<_, String>(1)?)?,
+                    })?;
+                }
+            }
+            if exchanges > 0 {
+                let mut statement =
+                    db.0.prepare("SELECT exchange FROM app_exchanges WHERE app=? ORDER BY seq")?;
+                let mut turns = statement.query([&id])?;
+                while let Some(turn) = turns.next()? {
+                    write(AppEntry::Exchange {
+                        app: id.clone(),
+                        exchange: serde_json::from_str(&turn.get::<_, String>(0)?)?,
                     })?;
                 }
             }
@@ -193,12 +224,14 @@ impl Target<'_> {
                 draft,
                 records,
                 checkpoints,
+                exchanges,
             } = next()?
             else {
                 return Err("Expected app".into());
             };
             if !valid_id(&id)
                 || records < 0
+                || exchanges.is_some_and(|n| n < 1 || published.is_none())
                 || checkpoints.is_some_and(|n| !(1..=schema::MAX_CHECKPOINTS).contains(&n))
                 || created < 0
                 || !valid_revision(revision)
@@ -272,6 +305,15 @@ impl Target<'_> {
                     "INSERT INTO app_checkpoints(app,revision,definition) VALUES(?,?,?)",
                     params![id, saved, bytes],
                 )?)?;
+            }
+            for _ in 0..exchanges.unwrap_or(0) {
+                let AppEntry::Exchange { app, exchange } = next()? else {
+                    return Err("Missing app exchange".into());
+                };
+                if app != id {
+                    return Err("Incorrect app exchange owner".into());
+                }
+                schema::save_exchange(db, &id, &exchange)?;
             }
             if let Some(definition) = current {
                 for _ in 0..records {

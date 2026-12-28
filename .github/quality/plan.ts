@@ -223,6 +223,7 @@ function covered(path: string, has: HasTask) {
         has("web:typecheck") &&
         has("mobile:typecheck")
       );
+    if (path === "libs/testing/peers/app.ts") return has("server:integration-workspace") && browser;
     if (/\/peers\/(?:agent|github)\.ts$/.test(path))
       return integration && desktopStartup && browser;
     return /\/(?:browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(path) && browser;

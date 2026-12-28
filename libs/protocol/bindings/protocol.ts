@@ -34,7 +34,15 @@ export type AgentMessages = "off" | "onRequest" | "automatic";
 
 export type AppAction = { "type": "create", } | { "type": "edit", } | { "type": "toggle", field: string, } | { "type": "delete", } | { "type": "purge", };
 
-export type AppCommand = { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+export type AppChat = { failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
+
+export type AppChatAction = { "type": "read", before: string | null, } | { "type": "configure", revision: number, policy: AppPolicy, } | { "type": "send", agent: string, model: string, text: string, revision: number, selection: Array<AppRowKey>, scope: AppScope, } | { "type": "resolve", id: string, approve: boolean, } | { "type": "stop", id: string, };
+
+export type AppChatResult = { "type": "answer", } | { "type": "saved", count: number, } | { "type": "declined", } | { "type": "pending", };
+
+export type AppCommand = { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+
+export type AppExchange = { id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
 
 export type AppField = { id: string, label: string, required: boolean, kind: AppFieldKind, };
 
@@ -44,15 +52,27 @@ export type AppLayout = "table" | "list" | "gallery";
 
 export type AppPage = { name: string, views: Array<AppView>, };
 
+export type AppPending = { "type": "working", id: string, question: string, } | { "type": "review", id: string, exchange: AppExchange, changes: Array<AppReviewChange>, expires: number, } | { "type": "saving", };
+
+export type AppPolicy = { "mode": "readOnly", } | { "mode": "askFirst", } | { "mode": "agentDecides", } | { "mode": "fullAuto", } | { "mode": "custom", create: AppRule, edit: AppRule, toggle: AppRule, delete: AppRule, };
+
 export type AppReceipt = { id: string, revision: number, published: number | null, };
 
 export type AppRecords = { "type": "list", trash: boolean, after: AppRowKey | null, } | { "type": "create", fields: { [key in string]: AppValue }, } | { "type": "edit", row: AppRowKey, set: { [key in string]: AppValue }, clear: Array<string>, } | { "type": "setFlag", row: AppRowKey, field: string, value: boolean, } | { "type": "delete", row: AppRowKey, } | { "type": "restore", row: AppRowKey, };
+
+export type AppReviewChange = { view: string, before: AppRow | null, after: AppReviewRow, };
+
+export type AppReviewRow = { fields: { [key in string]: AppValue }, trashed: boolean, };
 
 export type AppRow = { id: string, revision: number, fields: { [key in string]: AppValue }, };
 
 export type AppRowKey = { id: string, revision: number, };
 
 export type AppRows = { items: Array<AppRow>, next: AppRowKey | null, };
+
+export type AppRule = "deny" | "ask" | "agentDecides" | "automatic";
+
+export type AppScope = "selected" | "wholeApp";
 
 export type AppSummary = { id: string, name: string, revision: number, published: number | null, hasDraft: boolean, };
 
@@ -61,6 +81,8 @@ export type AppTarget = { app: string, published: number, view: string, };
 export type AppValue = string | number | boolean | Array<string>;
 
 export type AppView = { id: string, collection: string, layout: AppLayout, fields: Array<AppField>, actions: Array<AppAction>, };
+
+export type AppWriteSettings = { revision: number, policy: AppPolicy, };
 
 export type ArchivedBlocker = { title: string, status: DelegatedTaskStatus, };
 

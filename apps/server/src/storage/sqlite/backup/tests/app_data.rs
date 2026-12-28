@@ -75,9 +75,27 @@ fn restored_links_protect_their_targets() -> Result<()> {
         expected: 0,
         policy: crate::storage::app_writes::Policy::FullAuto {},
     })?;
+    db.execute(SaveAppExchange {
+        app: app.clone(),
+        published: 1,
+        exchange: serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4().to_string(),
+            "question": "How many?", "answer": "Two.",
+            "agent": "Example", "model": "Basic",
+            "selected": 0, "scope": "wholeApp", "result": {"type": "answer"}
+        }))?,
+    })?;
     let path = dir.0.join("library.tuki");
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
+    assert_eq!(
+        copy.execute(AppChatHistory {
+            app: app.clone(),
+            published: 1,
+            before: None
+        })?[0]["answer"],
+        "Two."
+    );
     assert_eq!(
         copy.execute(AppSettings { app: app.clone() })?["policy"]["mode"],
         "readOnly"
@@ -325,6 +343,11 @@ fn old_profiles_export_without_migrating_the_source() -> Result<()> {
     assert!(db.0.prepare("SELECT * FROM app_records").is_err());
     db.0.execute_batch("DELETE FROM apps; DROP TABLE app_versions; DROP TABLE apps;")?;
     let path = dir.0.join("legacy.tuki");
+    assert!(
+        export(&dir.0, &path).is_err(),
+        "orphaned chat table ignored"
+    );
+    db.0.execute_batch("DROP TABLE app_exchanges;")?;
     export(&dir.0, &path)?;
     assert!(fs::read_to_string(&path)?.starts_with("TUKI-BACKUP 2 "));
     assert!(db.0.prepare("SELECT * FROM apps").is_err());

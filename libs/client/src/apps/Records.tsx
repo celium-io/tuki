@@ -24,6 +24,7 @@ import type {
   AppValue,
   AppView,
 } from "@tuki/protocol";
+import type { Picked } from "./AppChatPanel";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
 import { edit, formatAmount } from "./values";
@@ -42,8 +43,14 @@ function key(row: AppRow): AppRowKey {
   return { id: row.id, revision: row.revision };
 }
 
-type Props = { app: string; published: number; view: AppView; unavailable?: ReactNode };
-export function Records({ app, published, view, unavailable }: Props) {
+type Props = {
+  app: string;
+  published: number;
+  view: AppView;
+  unavailable?: ReactNode;
+  selection?: { picked: Picked[]; pick: (rows: Picked[]) => void };
+};
+export function Records({ app, published, view, unavailable, selection }: Props) {
   const [trash, showBin] = useState(false);
   const [pages, setPages] = useState<AppRowKey[]>([]);
   const [editing, setEditing] = useState<AppRow | "new">();
@@ -97,8 +104,14 @@ export function Records({ app, published, view, unavailable }: Props) {
     if (typeof value === "boolean") return value ? "Yes" : "No";
     return <bdi>{Array.isArray(value) ? value.join(", ") : value}</bdi>;
   }
-  const hasRowActions = trash || can("edit") || can("delete");
+  const hasRowActions = !!selection || trash || can("edit") || can("delete");
   function actions(row: AppRow) {
+    const title = view.fields.find((f) => f.kind.type === "text");
+    const label = String(
+      (title && Object.hasOwn(row.fields, title.id) && row.fields[title.id]) || row.id,
+    );
+    const checked =
+      selection?.picked.some((item) => item.id === row.id && item.view === view.id) ?? false;
     return (
       <div className="apps-buttons">
         {trash ? (
@@ -111,6 +124,28 @@ export function Records({ app, published, view, unavailable }: Props) {
           </button>
         ) : (
           <>
+            {selection && (
+              <button
+                className="text-action apps-pick"
+                aria-label={"Select " + label + " for app chat"}
+                aria-pressed={checked}
+                disabled={
+                  busy ||
+                  (!checked &&
+                    (selection.picked.length >= 50 ||
+                      selection.picked.some((item) => item.view !== view.id)))
+                }
+                onClick={() =>
+                  selection.pick(
+                    checked
+                      ? selection.picked.filter((item) => item.id !== row.id)
+                      : [...selection.picked, { ...key(row), label, view: view.id, published }],
+                  )
+                }
+              >
+                {checked ? "Selected" : "Select"}
+              </button>
+            )}
             {can("edit") && (
               <button
                 className="text-action"

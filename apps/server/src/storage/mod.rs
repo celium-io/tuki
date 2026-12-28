@@ -123,6 +123,16 @@ pub struct RecordCursor {
 }
 
 pub enum Operation {
+    AppChatHistory {
+        app: String,
+        published: i64,
+        before: Option<String>,
+    },
+    SaveAppExchange {
+        app: String,
+        published: i64,
+        exchange: tuki_protocol::AppExchange,
+    },
     AppSettings {
         app: String,
     },
