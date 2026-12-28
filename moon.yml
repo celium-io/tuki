@@ -262,6 +262,8 @@ tasks:
       - "libs/client/src/workspace/diffProgress.ts"
       - "libs/client/src/workspace/diffProgress.test.ts"
       - "libs/client/src/chat/codingScores.test.ts"
+      - "libs/client/src/chat/diagram.ts"
+      - "libs/client/src/chat/diagram.test.ts"
       - "libs/client/src/chat/planComments.ts"
       - "libs/client/src/chat/planComments.test.ts"
       - "libs/client/src/chat/modelChoices.ts"

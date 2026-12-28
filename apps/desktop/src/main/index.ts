@@ -169,7 +169,13 @@ async function main() {
       app.off("will-quit", shutdown);
       setImmediate(() => app.quit());
     };
-    void starting.then((current) => current?.stop?.()).then(finish, finish);
+    void starting
+      .then(async (current) => {
+        if (!current?.stop) return;
+        await current.stop();
+        await updates?.restartAppImage();
+      })
+      .then(finish, finish);
   });
   let browser: ReturnType<typeof installBrowserHost> | undefined;
   let removeTray: (() => void) | undefined;
