@@ -1,19 +1,19 @@
 ---
-title: "Install a preview package"
-description: "Check, install and update a Tuki package on Windows, macOS or Linux."
+title: "Install Tuki"
+description: "Install a preview on Windows, macOS or Linux, or build it from source."
 ---
 
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-Open [GitHub Releases](https://github.com/yuvalb/tuki/releases) and choose the newest **Nightly** with a package for your computer. Download it and the matching `SHA256SUMS` under **Assets**. A new nightly appears only when changes affect the packages and all checks pass.
+Open [GitHub Releases](https://github.com/yuvalb/tuki/releases) and choose the newest **Nightly** with a file for your computer. Download that file and `SHA256SUMS`.
 
-No matching package yet? [Run Tuki from source](/quickstart#run-from-source) on Windows, macOS or Linux. To run without a desktop, [build the command-line host](/guides/headless#set-up-the-host).
+If there’s nothing for your computer, [build from source](#run-from-source). For a computer without a display, [set up a headless host](/guides/headless).
 
-Previews can break, and Tuki has no verified publisher signature yet. Desktop previews use FFmpeg without proprietary codecs. Some attachments, including AAC audio in M4A files, may not play. Each release includes the corresponding source in `FFmpeg-source.tar.gz`. You don’t need that archive to install Tuki.
+Previews can break, and they don’t have a verified publisher signature yet.
 
 ## Check and install
 
-Put the file for your computer and the `SHA256SUMS` that came with it in an empty folder. Open a terminal in that folder. Compare the checksum below with the line for your file in `SHA256SUMS`. **Stop if the checksums differ.**
+Put both files in an empty folder and open a terminal there. Compare the checksum with the line for your file in `SHA256SUMS`. **Stop if they differ.**
 
 <Tabs>
   <TabItem label="Windows">
@@ -23,7 +23,7 @@ Put the file for your computer and the `SHA256SUMS` that came with it in an empt
     Get-FileHash .\Tuki-Setup-*.exe
     ```
 
-    Run the installer. If SmartScreen warns about an unknown publisher, confirm where the file came from before choosing **More info** and **Run anyway**. Follow the [Windows setup steps](/quickstart#install-the-desktop-app).
+    Run the installer. If SmartScreen warns about an unknown publisher and you trust the file, choose **More info → Run anyway**. Then open **Tuki** from the Start menu. **Unify agent contexts** is optional and lets you [review what to share](/agents/context-unifier) on first launch.
   </TabItem>
   <TabItem label="macOS">
     For a Mac with Apple silicon, use `Tuki-<version>-mac-arm64.dmg`.
@@ -32,9 +32,9 @@ Put the file for your computer and the `SHA256SUMS` that came with it in an empt
     shasum -a 256 Tuki-*.dmg
     ```
 
-    Open the disk image, drag **Tuki** to **Applications**, then open it from there. The desktop ZIP contains the same app.
+    Open the disk image, drag **Tuki** to **Applications** and open it from there.
 
-    Tuki has an ad-hoc signature and hasn't been notarized by Apple. If macOS can't verify the developer, review [Apple's guidance](https://support.apple.com/guide/mac-help/mh40616/mac). If you trust this build, open **System Settings** and choose **Privacy & Security**, then **Open Anyway** for Tuki.
+    Apple hasn’t notarized Tuki. If macOS blocks it and you trust the file, open **System Settings → Privacy & Security** and choose **Open Anyway**. See [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac).
   </TabItem>
   <TabItem label="Linux">
     For Ubuntu or Debian x64, use the `.deb`. For other x64 distributions, use the `.AppImage`.
@@ -43,13 +43,11 @@ Put the file for your computer and the `SHA256SUMS` that came with it in an empt
     sha256sum --check --ignore-missing SHA256SUMS
     ```
 
-    Check that your file shows **OK**. On Ubuntu or Debian, install the package and open Tuki from your apps.
+    Your file should show **OK**. Install the `.deb`, or make the AppImage executable and run it.
 
     ```sh
     sudo apt install ./Tuki-*.deb
     ```
-
-    For the AppImage, make it executable and run it.
 
     ```sh
     chmod +x Tuki-*.AppImage
@@ -58,35 +56,89 @@ Put the file for your computer and the `SHA256SUMS` that came with it in an empt
   </TabItem>
 </Tabs>
 
-The first launch opens **No Project**. [Choose an agent and sign in](/agents/setup), then [start a chat](/quickstart#your-first-chat). An existing profile keeps its projects and chats.
+Next, [connect an agent](/agents/setup). There are no packages for Intel Macs or ARM versions of Windows and Linux yet.
 
-## Update
+## Update or uninstall
 
-Packages update manually. Finish active work, quit Tuki and stop any separate Tuki server using the same profile. On macOS, choose **Quit** from the Dock. Install the newer package the same way, replacing the previous app. Your profile, conversations and projects stay in place.
+Tuki doesn’t update itself. Finish active work and quit Tuki, including from the system tray or Dock. Stop any separate Tuki server that uses the same profile. Then install the newer package over the old one. Your profile, conversations and projects stay.
 
-Packages aren't available for Windows and Linux on ARM or Intel Macs yet.
+To uninstall on Windows, [stop sharing contexts](/agents/context-unifier#change-or-stop-sharing) if you turned that on, then remove **Tuki** under **Apps** in Windows Settings. Your conversations and files stay on the computer.
 
-## Check a CLI ZIP
+## Run from source
 
-Put the ZIP for your computer and the `SHA256SUMS` that came with it in an empty folder. Open a terminal in that folder.
+Set aside about 25 GB. Install [Git](https://git-scm.com/downloads) and your system’s build tools.
+
+- **Windows:** [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio) with **Desktop development with C++**.
+- **macOS:** run `xcode-select --install`.
+- **Linux:** your distribution’s C/C++ toolchain, such as `build-essential`.
+
+Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/install), and open a new terminal.
 
 <Tabs>
   <TabItem label="Windows">
-    For Windows x64, choose `Tuki-CLI-<version>-win32-x64.zip`. Check it in PowerShell.
+    ```powershell
+    Set-ExecutionPolicy -Scope Process RemoteSigned -Force
+    git clone https://github.com/yuvalb/tuki.git
+    Set-Location tuki
+    moon setup
+    rustup toolchain install
+    $env:Path = (Split-Path (moon bin node)) + ";" + $env:Path
+    & (moon bin pnpm) install --frozen-lockfile
+    ```
 
+    The first line allows local scripts in this terminal only. Run it again in each new terminal.
+  </TabItem>
+  <TabItem label="macOS and Linux">
+    ```sh
+    git clone https://github.com/yuvalb/tuki.git
+    cd tuki
+    moon setup
+    rustup toolchain install
+    export PATH="$(dirname "$(moon bin node)"):$PATH"
+    "$(moon bin pnpm)" install --frozen-lockfile
+    ```
+  </TabItem>
+</Tabs>
+
+If rustup asks for a toolchain name, run `rustup self update` and try again. If the last command stops with `fetch failed`, run it again.
+
+Start Tuki from the same terminal. The first launch takes longer while it builds.
+
+<Tabs>
+  <TabItem label="Desktop">
+    ```sh
+    moon run desktop:start
+    ```
+  </TabItem>
+  <TabItem label="Web">
+    ```sh
+    moon run web:start
+    ```
+
+    Open the **Private Tuki link** on this computer. **Never share it.** Anyone with the link can use your files and terminal. Keep the terminal open while you use Tuki.
+  </TabItem>
+</Tabs>
+
+## Check a CLI ZIP
+
+The [headless host](/guides/headless#set-up-the-host) comes as a ZIP named `Tuki-CLI-<version>` for Windows x64, Linux x64 or a Mac with Apple silicon. Put it in an empty folder with its `SHA256SUMS`, then compare the checksum. **Stop if they differ.**
+
+<Tabs>
+  <TabItem label="Windows">
     ```powershell
     Get-FileHash .\Tuki-CLI-*.zip
     ```
   </TabItem>
   <TabItem label="macOS and Linux">
-    For a Mac with Apple silicon, choose `Tuki-CLI-<version>-darwin-arm64.zip`. For Linux x64, choose `Tuki-CLI-<version>-linux-x64.zip`. Check it in a Unix shell.
-
     ```sh
     shasum -a 256 Tuki-CLI-*.zip
     ```
-
-    On Linux you can also use `sha256sum Tuki-CLI-*.zip`.
   </TabItem>
 </Tabs>
 
-Compare the result with the line for that ZIP in `SHA256SUMS`. **Stop if they differ.** Then [set up a host](/guides/headless#set-up-the-host) or [update an existing CLI](/guides/headless#update-the-cli).
+<details>
+<summary>Why won’t some audio play?</summary>
+
+Desktop previews use FFmpeg without proprietary codecs, so AAC audio in M4A files may not play. Each release includes the matching source in `FFmpeg-source.tar.gz`. You don’t need it to install Tuki.
+
+</details>

@@ -27,11 +27,11 @@ Snoozed threads stay snoozed until their original wake time. If that time has pa
 
 Backups include recorded timing even when **Thread profiler** is off. After restoring a backup, turn on **Settings → Lab → Thread profiler** to see it. Earlier backups restore without timing. Use a version of Tuki with the timeline to open new backups.
 
-A [suggested follow-up](/guides/messages#review-a-suggested-follow-up) saved in a draft or queue comes back as an ordinary message with the visible text and attachments. Review its links before sending.
+A [suggested follow-up](/guides/prompts#use-a-suggested-follow-up) saved in a draft or queue comes back as an ordinary message with the visible text and attachments. Review its links before sending.
 
 Back up [working files and project context](/reference/configuration#where-tuki-stores-files) separately. Text you added to a draft or sent in a message can still appear in the backup. Backups exclude private sketches, [shared boards](/guides/attachments#share-a-board) and board permissions. Attached pictures and any drawing details quoted in messages can still appear.
 
-[Project activity](/agents/delegation#track-task-dependencies) tasks and blocker links stay in the original profile. Plans and messages in the conversation history can still mention them.
+[Project activity](/guides/board) tasks and blocker links stay in the original profile. Plans and messages in the conversation history can still mention them.
 
 [Delegation notices](/agents/delegation#follow-the-result) keep links to local threads in the backup. A notice from another computer has no link after restore. Restoring a question or completion notice never restarts the task.
 
@@ -39,7 +39,7 @@ New backups keep the **Direction accepted** label on [directions you sent during
 
 [Linked resources](/guides/projects#find-linked-resources) and dismissals stay in the original profile. The backup excludes the [Context Unifier](/agents/context-unifier) library and sync choices. Save shared notes and original skill folders separately. Restoring a profile leaves existing agent links and instructions on this computer in place.
 
-Running sessions, pending delivery receipts, agent installations, sign-ins, approvals and browser data stay behind. Saved HTML previews become text. Conversations from [accounts you added](/agents/setup#use-more-than-one-account) return under the agent’s first account. If you chose an extra account for prompt suggestions, suggestions stay off in the restored profile until you choose a model again.
+Running sessions, pending delivery receipts, agent installations, sign-ins, approvals and browser data stay behind. Saved HTML previews become text. Conversations from [accounts you added](/agents/models#use-more-than-one-account) return under the agent’s first account. If you chose an extra account for prompt suggestions, suggestions stay off in the restored profile until you choose a model again.
 
 [Agent messages](/agents/permissions#control-agent-messages) stays **Off** if you disabled it. All other backups open with **On request**. Choose **Automatic** again only if you want unattended sends on this host.
 
@@ -71,7 +71,7 @@ If none of the saved folders are available, the installed Windows app asks you t
 
 If Tuki reports that it couldn't open the profile, try **Open restored profile** again. The copy is already saved.
 
-Restored projects get new IDs and start with empty [project context](/guides/projects#save-project-context). Edits to files at the original paths still affect both profiles.
+Restored projects get new IDs and start with empty [project context](/agents/context-unifier#save-project-context). Edits to files at the original paths still affect both profiles.
 
 Agents start fresh sessions. [Sign in](/agents/setup) if needed. Review [queued messages](/guides/queue) before resuming them.
 

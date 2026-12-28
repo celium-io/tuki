@@ -5,7 +5,7 @@ description: "Expand an action in the conversation to see what the agent did."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-- **Plan** shows the steps the agent intends to take. If the agent sends a checklist, you can [comment on individual steps](/guides/messages#comment-on-plan-steps). Plans written as ordinary text have no step controls.
+- **Plan** shows the steps the agent intends to take. If the agent sends a checklist, you can [comment on individual steps](/guides/plans). Plans written as ordinary text have no step controls.
 - **Tool** entries can include commands, output and links to files. If a test result is missing, [run it yourself](/guides/terminal).
 - **Reasoning** shows what the agent chose to share.
 - **Context compaction** means the agent is summarizing earlier messages to [make room](/guides/usage#check-the-context-window).
@@ -15,7 +15,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 ## Why a control is missing
 
-Open the [model picker](/agents/setup#choose-a-model-or-mode) between turns to check the available settings. While a reply is running, you can choose a model and effort for the [next message](/guides/queue#choose-a-model-for-the-next-message). Speed, approvals and provider changes wait until the turn finishes.
+Open the [model picker](/agents/models#choose-a-model-or-mode) between turns to check the available settings. While a reply is running, you can choose a model and effort for the [next message](/guides/queue#choose-a-model-for-the-next-message). Speed, approvals and provider changes wait until the turn finishes.
 
 The agent tells Tuki which commands, tools and checkpoints it supports. An agent can [list saved sessions](/agents/sessions#reopen-a-provider-session) without being able to reopen them or load earlier messages. If you can't fork a conversation, [start a new one with a summary](/guides/handoffs).
 
