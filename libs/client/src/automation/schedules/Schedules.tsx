@@ -3,8 +3,9 @@ import { useState } from "react";
 import { editorDrafts, useDiscard } from "../../host/editorDrafts";
 import { ArrowUpRight, CalendarClock, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import type { ScheduledTask, ScheduleSpec, WorkspaceCommand } from "@tuki/protocol";
-import { useAgents, useProviderName } from "../../agents/agents";
+import { useAgents, useMissingAgents, useProviderName } from "../../agents/agents";
 import { dateLabel, defaultTiming, timingDescription, TimingFields } from "../timing/TimingFields";
+import { useDueRefresh } from "../timing/useDueRefresh";
 import type { Thread } from "../../model/model";
 import { useChats, useChatActions } from "../../chat/store";
 import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
@@ -281,6 +282,8 @@ export function Schedules({
       setPending(false);
     }
   }
+  const missingAgents = useMissingAgents();
+  useDueRefresh(tasks.map((task) => task.nextRunAt));
   const now = Date.now();
   const sorted = tasks.toSorted(
     (a, b) =>
@@ -291,8 +294,8 @@ export function Schedules({
     <div className="schedules">
       <div className="schedule-header">
         <p>
-          Tasks run while the Tuki server is online. Up to four work at once and the rest wait in
-          the order they are due. Missed runs are combined into one.
+          Tasks run while the Tuki server is online. Up to four work at once, including workflow
+          agents. The rest wait in the order they are due. Missed runs are combined into one.
         </p>
         {!edit && (
           <button
@@ -332,6 +335,7 @@ export function Schedules({
               const last = task.lastThreadId ? threads[task.lastThreadId] : undefined;
               const earlier = priorRuns.get(id)?.filter((run) => run.id !== last?.id);
               const active = !!(last?.busy || last?.waiting);
+              const missing = missingAgents([spec.provider]);
               const finished =
                 spec.timing.type === "once" &&
                 !enabled &&
@@ -356,7 +360,9 @@ export function Schedules({
                       {task.nextRunAt
                         ? active || task.nextRunAt > now
                           ? "Next · " + dateLabel(task.nextRunAt)
-                          : "Waiting to start · due " + dateLabel(task.nextRunAt)
+                          : (missing ? "Waiting for " + missing : "Waiting to start") +
+                            " · due " +
+                            dateLabel(task.nextRunAt)
                         : finished
                           ? "Finished"
                           : "Paused"}

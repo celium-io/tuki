@@ -37,6 +37,12 @@ pub(in crate::runtime) fn active(flow: &Workflow) -> bool {
         .is_some_and(|r| matches!(r.status, Running | Waiting))
 }
 
+/// When an unfinished run joined the line for a free place.
+pub(in crate::runtime) fn queued(flow: &Workflow) -> Option<u64> {
+    let run = flow.runs.first().filter(|run| run.status == Running)?;
+    run.queued_at
+}
+
 /// Turn off an automatic trigger and keep the reason until someone decides what
 /// happens next. A one-time trigger is already off while its own run works. Any
 /// other trigger that is off was turned off by a person, so nothing paused it.
@@ -47,7 +53,8 @@ fn pause(flow: &mut Workflow, reason: &str) {
             timing: Timing::Once { .. }
         }
     );
-    let automatic = flow.enabled || once && flow.runs.first().is_some_and(|r| r.source != "Manual");
+    let automatic =
+        flow.enabled || once && flow.runs.first().is_some_and(|r| r.source != run::MANUAL);
     flow.enabled = false;
     flow.next_run_at = None;
     if automatic {
@@ -295,7 +302,7 @@ impl Hub {
                 }
             }
             Change::Run => {
-                run::begin(&data, &mut flow, "Manual".into())?;
+                run::begin(&data, &mut flow, run::MANUAL.into())?;
                 // A one-time trigger whose moment has passed cannot be resumed.
                 if let WorkflowTrigger::Schedule { timing } = &flow.definition.trigger
                     && !flow.enabled

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InstalledAgent } from "../platform/session.ts";
 import {
+  missingAgents,
   agentGroups,
   providerColor,
   providerName,
@@ -111,4 +112,12 @@ test("sign-in text separates signed out, unknown and never checked", () => {
     signedOut: false,
     text: "This agent doesn’t report its sign-in",
   });
+});
+
+test("saved work names every agent that is turned off or gone, once", () => {
+  const off = { ...account("codex", "Codex", "codex", "Work"), enabled: false };
+  const all = [personal, off];
+  assert.equal(missingAgents([personal.id], all), "");
+  assert.equal(missingAgents(["codex", personal.id, "codex"], all), off.name);
+  assert.equal(missingAgents(["codex", "registry-gone"], all), off.name + " and gone");
 });
