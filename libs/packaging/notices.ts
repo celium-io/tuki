@@ -81,12 +81,22 @@ export function writeNotices(folder: string, target: string, desktop: boolean) {
   function visit(item: Module) {
     if (seen.has(item.path)) return;
     seen.add(item.path);
-    const { name, version, license } = JSON.parse(text(join(item.path, "package.json")));
+    const { name, version, license, optionalDependencies } = JSON.parse(
+      text(join(item.path, "package.json")),
+    );
     if (!name.startsWith("@tuki/")) add(name, version, item.path, license);
     for (const [dependency, dep] of Object.entries({
       ...item.dependencies,
       ...item.optionalDependencies,
     })) {
+      // Both clients render PDFs in the browser. pnpm also lists the Node-only
+      // canvas backend and its native binaries for platforms it did not install.
+      if (
+        name === "pdfjs-dist" &&
+        dependency === "@napi-rs/canvas" &&
+        optionalDependencies?.[dependency]
+      )
+        continue;
       // pnpm lists Windows speech packages even when it skipped installation.
       // The Windows packager copies these trees with their own notices.
       if (

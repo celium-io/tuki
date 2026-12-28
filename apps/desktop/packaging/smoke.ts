@@ -166,6 +166,7 @@ for (const required of [
   "FFmpeg-source.tar.gz",
   "crates.io/api/v1/crates/option-ext/",
   "@fontsource-variable/inter",
+  "pdfjs-dist ",
   "electron-updater ",
   "argparse ",
   "sax ",
@@ -175,6 +176,7 @@ for (const required of [
   "tokio ",
 ])
   assert.ok(notices.includes(required), required);
+assert.doesNotMatch(notices, /^@napi-rs\/canvas[ -]/m);
 if (process.platform === "darwin") {
   for (const crate of ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"]) {
     const notice = notices.split("\n" + crate + "\n")[1];

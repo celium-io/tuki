@@ -33,10 +33,12 @@ test("the extracted CLI works without Electron", { timeout: 120000 }, async () =
   for (const required of [
     "crates.io/api/v1/crates/option-ext/",
     "@fontsource-variable/inter",
+    "pdfjs-dist ",
     "react ",
     "tokio ",
   ])
     assert.ok(notices.includes(required), required);
   assert.doesNotMatch(notices, /FFmpeg-source/);
+  assert.doesNotMatch(notices, /^@napi-rs\/canvas[ -]/m);
   await exercise(join(dir.path, exe));
 });
