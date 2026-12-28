@@ -6,10 +6,11 @@ export function reviewKey(scope: string, file: Diff) {
   return "tuki.viewed." + JSON.stringify([scope, file.revision, file.path]);
 }
 
-export function reviewOrder(changes: Change[]) {
+export function reviewOrder(changes: Change[], includeUntracked = true) {
   return [
     ...changes.filter((change) => change.revision === "working"),
     ...changes.filter((change) => change.revision === "staged"),
+    ...changes.filter((change) => includeUntracked && change.revision === "untracked"),
   ];
 }
 

@@ -83,6 +83,71 @@ test("review and commit only staged changes in a new repository", async ({
   expect(git("branch", "--show-current")).toBe("review/topic");
 });
 
+test("review and merge a linked checkout, then fetch without closing Sync", async ({
+  desktop: { page, button, workspace, root, git, threadAction },
+}) => {
+  git("add", ".");
+  git("commit", "-qm", "First page");
+  const branch = git("branch", "--show-current");
+  const bare = join(root, "mirror.git");
+  git("init", "--bare", "-q", bare);
+  git("remote", "add", "origin", bare);
+  git("push", "-qu", "origin", branch);
+  const linked = join(root, "linked");
+  git("worktree", "add", "-qb", "topic", linked);
+  await writeFile(join(linked, "notes.txt"), "See the lake");
+  git("-C", linked, "add", ".");
+  git("-C", linked, "commit", "-qm", "Add notes");
+  await threadAction("Git worktrees");
+  await button("Review merge").click();
+  const dialog = page.getByRole("dialog", { name: "Git repository" });
+  await expect(dialog.getByText(/Add notes/)).toBeVisible();
+  await dialog.getByLabel(/Changed files/).selectOption("notes.txt");
+  await expect(dialog.locator("pre")).toContainText("+See the lake");
+  await button("Merge into " + branch).click();
+  await expect(button("Confirm merge")).toBeEnabled();
+  expect(git("rev-parse", "HEAD")).not.toBe(git("rev-parse", "topic"));
+  await button("Confirm merge").click();
+  await expect(dialog).toBeHidden();
+  expect(await readFile(join(workspace, "notes.txt"), "utf8")).toBe("See the lake");
+  expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "topic"));
+  await page.getByRole("dialog").getByRole("button", { name: /Close/ }).click();
+  await button("Changes").click();
+  await button("Repository").click();
+  await button("Fetch").click();
+  await expect(dialog.getByText("Fetched remote branches.")).toBeVisible();
+  await expect(button("Pull")).toBeEnabled();
+  await button("History").click();
+  await expect(dialog.getByText(/Add notes/)).toBeVisible();
+});
+
+test("a hook failure keeps the last diagnostic and drafts a repair without sending", async ({
+  desktop: { root, page, button, prompt },
+}) => {
+  const hooks = join(root, "disabled");
+  await mkdir(hooks, { recursive: true });
+  await writeFile(
+    join(hooks, "pre-commit"),
+    "#!/bin/sh\necho 'orchard@1.0.0 lint'\n" +
+      "echo running\n".repeat(1800) +
+      "echo 'password=fixture-value'\necho 'tree.js:9 expected ==='\nexit 1\n",
+    { mode: 0o755 },
+  );
+  await button("Changes").click();
+  await button("Stage index.html").click();
+  await page.getByLabel("Commit message").fill("Add home page");
+  await button("Commit staged").click();
+  await button("Confirm commit").click();
+  await page.getByText("Show output").click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("orchard@1.0.0 lint");
+  await expect(alert).toContainText("tree.js:9");
+  await expect(alert).not.toContainText("fixture-value");
+  await button("Ask agent to fix").click();
+  await expect(prompt()).toHaveValue(/tree.js:9/);
+  await expect(prompt()).not.toHaveValue(/fixture-value/);
+  await expect(page.getByLabel("Commit message")).toHaveValue("Add home page");
+});
 test("Changes warns when the index hides a local edit", async ({
   desktop: { page, workspace, button, git },
 }) => {

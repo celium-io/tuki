@@ -1,6 +1,7 @@
 import { expect, fn, within } from "storybook/test";
 import type { RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
+import { BranchHistory } from "./BranchHistory";
 import { Repository } from "./Repository";
 import "./workspace.css";
 
@@ -18,6 +19,13 @@ const info: RepositoryInfo = {
 const request = fn(async (command: WorkspaceCommand) => {
   if (command.type !== "repository") return;
   if (command.action.type === "inspect") return info;
+  if (command.action.type === "history")
+    return {
+      commits: ["ab457ca Add the lake path", "cc9ab18 Mark the entrance"],
+      more: false,
+      files: ["routes.txt", "map.png"],
+      patch: command.action.path ? "@@ -1 +1 @@\n-Park\n+Park and lake" : null,
+    };
   if (command.action.type === "clone") return root + "/" + command.action.folder;
 });
 const meta = preview.meta({
@@ -84,9 +92,8 @@ export const FetchFailed = meta.story({
   play: async ({ args, canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
-    await userEvent.click(await dialog.findByRole("button", { name: "Fetch" }));
     request.mockRejectedValueOnce(new Error("The remote is unavailable."));
-    await userEvent.click(dialog.getByRole("button", { name: "Confirm fetch" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Fetch" }));
     await expect(await dialog.findByRole("alert")).toHaveTextContent("The remote is unavailable.");
     await expect(dialog.getByRole("button", { name: "Refresh" })).toBeEnabled();
     await expect(args.changed).not.toHaveBeenCalled();
@@ -170,6 +177,53 @@ export const CloneIntoFolder = meta.story({
   },
 });
 
+export const CompareBranch = meta.story({
+  render: () => (
+    <div className="ws-repo" style={{ width: "min(420px, 100%)" }}>
+      <BranchHistory
+        root={root}
+        info={{ ...info, dirty: false }}
+        start="refs/heads/feature/sidebar"
+        merge={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Incoming" }));
+    await userEvent.selectOptions(await canvas.findByLabelText(/Changed files/), "routes.txt");
+    await expect(await canvas.findByText(/Park and lake/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Merge into main" })).toBeEnabled();
+  },
+});
+export const ReviewMerge = meta.story({
+  args: { from: "feature/sidebar" },
+  beforeEach() {
+    request.mockResolvedValueOnce({ ...info, dirty: false });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Review merge" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(await dialog.findByRole("button", { name: "Merge into main" }));
+    await expect(dialog.getByText(/Merge feature.* into main/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Confirm merge" })).toBeEnabled();
+  },
+});
+export const Conflict = meta.story({
+  args: { threadId: "trail" },
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...info,
+      merge: { ready: false, canAbort: true, conflicts: ["routes.txt"] },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Repository" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(await dialog.findByText("routes.txt")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Abort merge" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Complete merge" })).toBeDisabled();
+  },
+});
 export const FastForward = meta.story({
   beforeEach() {
     request.mockResolvedValueOnce({

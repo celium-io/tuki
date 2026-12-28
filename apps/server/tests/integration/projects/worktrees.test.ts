@@ -140,6 +140,16 @@ test("settling checks the actual checkout and refuses stale or missing reviews",
   writeFileSync(join(path, "cache"), "ignored");
   const clean = await inspect();
   assert.equal(clean.needsReview, false);
+  git("remote", "add", "origin", join(root, "..", "mirror.git"));
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  assert.equal((await inspect()).needsReview, false);
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  assert.match((await inspect()).unavailable ?? "", /remote base/);
+  git("remote", "rename", "origin", "upstream");
+  git("update-ref", "refs/remotes/upstream/trunk", "HEAD");
+  git("symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/trunk");
+  assert.equal((await inspect()).needsReview, false);
+  git("remote", "remove", "upstream");
   for (const flag of ["assume-unchanged", "skip-worktree"]) {
     git("-C", path, "update-index", "--" + flag, "tracked");
     writeFileSync(join(path, "tracked"), "hidden edit");

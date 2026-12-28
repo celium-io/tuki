@@ -31,7 +31,7 @@ fn location(root: &Path, path: &str) -> Result<PathBuf> {
     Ok(file)
 }
 
-fn hex(hash: Sha256) -> String {
+pub(super) fn hex(hash: Sha256) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 fn version(path: &Path) -> Result<String> {
@@ -73,7 +73,8 @@ pub(in crate::runtime) async fn file_action(
     let root = tokio::fs::canonicalize(project).await?;
     check_workspace(hub, &viewer.selected, project, &root).await?;
     let path = match &action {
-        FileAction::Create { path }
+        FileAction::CreateFolder { path }
+        | FileAction::Create { path }
         | FileAction::Review { path }
         | FileAction::Rename { path, .. }
         | FileAction::Delete { path, .. } => path,
@@ -85,6 +86,10 @@ pub(in crate::runtime) async fn file_action(
         let _guard = guard;
         let exists = "This file already exists or cannot be created.";
         match action {
+            FileAction::CreateFolder { path } => {
+                fs::create_dir(location(&root, &path)?)
+                    .map_err(|_| "Choose a new folder name in an existing folder.")?;
+            }
             FileAction::Create { path } => {
                 fs::File::create_new(location(&root, &path)?).map_err(|_| exists)?;
             }
@@ -95,11 +100,23 @@ pub(in crate::runtime) async fn file_action(
                 version: expected,
             } => {
                 let dest = location(&root, &to)?;
-                if dest.parent() != file.parent() {
-                    return Err("Rename the file in its current folder.".into());
-                }
                 if location(&root, &path)? != file || version(&file)? != expected {
                     return Err(CHANGED.into());
+                }
+                if dest == file {
+                    return Err("Choose a different file name.".into());
+                }
+                // On a case-insensitive volume both spellings already resolve to this file.
+                #[cfg(windows)]
+                if file.parent() == dest.parent()
+                    && path.eq_ignore_ascii_case(&to)
+                    && dest
+                        .canonicalize()
+                        .is_ok_and(|actual| Some(actual) == file.canonicalize().ok())
+                    && !dest.symlink_metadata()?.file_type().is_symlink()
+                {
+                    fs::rename(file, dest).map_err(|_| exists)?;
+                    return Ok(Value::Null);
                 }
                 // A hard link reserves the new name without replacing a concurrent creation.
                 fs::hard_link(&file, &dest).map_err(|_| exists)?;

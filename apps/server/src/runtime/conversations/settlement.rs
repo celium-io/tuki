@@ -96,7 +96,7 @@ impl Hub {
         if restricted {
             // A workspace grant allows organization but not task, GitHub or arbitrary folder reads.
             review.evidence.tasks.clear();
-            review.evidence.unknown = true;
+            review.unavailable("Task, pull request and checkout checks require host access.");
             impact.tasks = 0;
             impact.unfinished = 0;
             impact.remote_tasks = 0;
@@ -124,6 +124,17 @@ impl Hub {
 }
 
 impl Review {
+    fn unavailable(&mut self, reason: &str) {
+        self.evidence.unknown = true;
+        let message = self.evidence.unavailable.get_or_insert_default();
+        if !message.contains(reason) {
+            if !message.is_empty() {
+                message.push(' ');
+            }
+            message.push_str(reason);
+        }
+    }
+
     fn record(&mut self, repo: String, item: GithubItem) {
         self.digest.update(item.head.as_bytes());
         if !self
@@ -181,7 +192,7 @@ impl Review {
                     comparisons.insert(root.clone(), comparison);
                 }
                 Ok(Ok(None)) => (),
-                _ => self.evidence.unknown = true,
+                _ => self.unavailable("Could not check pull requests for the current branch."),
             }
         }
         let deadline = Instant::now() + Duration::from_secs(6);
@@ -197,7 +208,7 @@ impl Review {
             match timeout_at(deadline, self.checkout(path, managed, comparison, &mut row)).await {
                 Ok(Ok(false)) => continue,
                 Ok(Ok(true)) => (),
-                _ => self.evidence.unknown = true,
+                _ => self.unavailable("Could not verify the checkout or compare its commits."),
             }
             self.evidence.repositories.push(row);
         }
@@ -235,7 +246,7 @@ impl Review {
         let items = timeout(Duration::from_secs(3), github::branch_pulls(&repo, branch)).await??;
         for item in items {
             if base.as_ref().is_some_and(|name| name != &item.base) {
-                self.evidence.unknown = true;
+                self.unavailable("Pull requests use different base branches.");
             }
             base = Some(item.base.clone());
             self.record(repo.clone(), item);
@@ -288,6 +299,8 @@ impl Review {
             .split('\0')
             .find_map(|line| line.strip_prefix("# branch.head "))
             .ok_or("Missing branch")?;
+        let mut needs_tracking_base = false;
+        let mut remote = String::from("origin");
         let base = if let Some(checked) = comparison {
             if branch != checked.branch || github::origin(root).await? != checked.repo {
                 return Err("Checkout changed during review.".into());
@@ -295,14 +308,43 @@ impl Review {
             self.digest.update(checked.repo.as_bytes());
             checked.base
         } else {
-            if !git(path, &["remote"]).await?.is_empty() {
-                self.evidence.unknown = true;
+            let names = git(path, &["remote"]).await?;
+            if !names.is_empty() {
+                needs_tracking_base = true;
+                if !names.lines().any(|s| s == "origin") {
+                    if names.lines().count() != 1 {
+                        return Err("Missing default remote.".into());
+                    }
+                    remote = names.trim().to_owned();
+                }
+                let origin = git(path, &["remote", "get-url", "--all", "--", &remote]).await?;
+                self.digest.update(origin.as_bytes());
+                let url = origin.trim();
+                let github = reqwest::Url::parse(url)
+                    .ok()
+                    .and_then(|url| url.host_str().map(|h| h.eq_ignore_ascii_case("github.com")))
+                    .unwrap_or_else(|| {
+                        url.split_once(':').is_some_and(|(host, _)| {
+                            host.rsplit('@')
+                                .next()
+                                .is_some_and(|name| name.eq_ignore_ascii_case("github.com"))
+                        })
+                    });
+                if origin.lines().count() != 1 || github {
+                    self.unavailable(
+                        "Could not verify the GitHub origin and branch pull requests.",
+                    );
+                }
             }
             None
         };
         let default = git(
             path,
-            &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+            &[
+                "symbolic-ref",
+                "--quiet",
+                &format!("refs/remotes/{remote}/HEAD"),
+            ],
         )
         .await
         .ok();
@@ -310,7 +352,7 @@ impl Review {
             default
                 .as_deref()?
                 .trim()
-                .strip_prefix("refs/remotes/origin/")
+                .strip_prefix(&format!("refs/remotes/{remote}/"))
                 .map(str::to_owned)
         }) {
             vec![name]
@@ -320,10 +362,12 @@ impl Review {
         let mut refs = Vec::new();
         for name in names {
             refs.push((
-                format!("refs/remotes/origin/{name}"),
-                format!("origin/{name}"),
+                format!("refs/remotes/{remote}/{name}"),
+                format!("{remote}/{name}"),
             ));
-            refs.push((format!("refs/heads/{name}"), name));
+            if !needs_tracking_base {
+                refs.push((format!("refs/heads/{name}"), name));
+            }
         }
         for (reference, name) in refs {
             let Ok(target) = git(
@@ -364,6 +408,9 @@ impl Review {
                 .parse()?,
             );
             break;
+        }
+        if needs_tracking_base && row.ahead.is_none() {
+            self.unavailable("Fetch the remote base branch to compare local commits.");
         }
         Ok(true)
     }

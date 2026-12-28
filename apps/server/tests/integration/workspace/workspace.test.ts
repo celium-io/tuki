@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   unlinkSync,
   rmdirSync,
@@ -15,7 +16,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import type { RepositoryAction, RepositoryInfo, GitOperation } from "@tuki/protocol";
+import type {
+  RepositoryAction,
+  RepositoryHistory,
+  RepositoryInfo,
+  GitOperation,
+} from "@tuki/protocol";
 import {
   useServer,
   applyGitAction,
@@ -451,7 +457,13 @@ function repository(root: string, viewer = primary) {
   const send = <A extends RepositoryAction>(
     action: A,
   ): Promise<
-    A extends { type: "inspect" } ? RepositoryInfo : A extends { type: "clone" } ? string : null
+    A extends { type: "history" }
+      ? RepositoryHistory
+      : A extends { type: "inspect" }
+        ? RepositoryInfo
+        : A extends { type: "clone" }
+          ? string
+          : null
   > => viewer.request({ type: "repository", root, action });
   const inspect = (): Promise<RepositoryInfo> => send({ type: "inspect" });
   return {
@@ -509,7 +521,7 @@ test("Git publishes and fetches a reviewed branch, clones into a new folder and 
   assert.equal(fetched.ahead, 0);
   const draft = join(checkout, "draft");
   writeFileSync(draft, "unfinished");
-  await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /Commit or stash/);
+  await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /Commit local/);
   assert.equal(readFileSync(draft, "utf8"), "unfinished");
   unlinkSync(draft);
   for (const flag of ["assume-unchanged", "skip-worktree"]) {
@@ -572,6 +584,65 @@ test("Git publishes and fetches a reviewed branch, clones into a new folder and 
   await assert.rejects(second.update({ type: "removeRemote", name: "origin" }, stale), /changed/);
   await repo.update({ type: "removeRemote", name: "origin" });
   assert.deepEqual((await repo.inspect()).remotes, []);
+});
+
+test("review a linked branch and reject stale merges, aborts and completions", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const path = join(root, "count.txt");
+  writeFileSync(path, "one\n");
+  git("add", ".");
+  git("commit", "-qm", "Start");
+  const topic = join(dirname(root), "topic");
+  git("worktree", "add", "-qb", "fruit", topic);
+  writeFileSync(join(topic, "count.txt"), "two\n");
+  git("-C", topic, "commit", "-qam", "Two");
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root),
+    other = repository(root, await connect());
+  const source = "refs/heads/fruit";
+  const state = await other.inspect();
+  const history = {
+    type: "history",
+    snapshot: state.snapshot,
+    incoming: true,
+    source,
+    skip: 0,
+    path: "count.txt",
+  } as const;
+  const result = await repo.send(history);
+  assert.match(result.commits[0]!, /Two/);
+  assert.deepEqual(result.files, ["count.txt"]);
+  assert.match(result.patch!, /\+two/);
+  await assert.rejects(repo.send({ ...history, source: "--help" }));
+  const merge = { type: "merge", source } as const;
+  writeFileSync(path, "three\n");
+  await assert.rejects(repo.update(merge), /Commit/);
+  git("commit", "-qam", "Three");
+  await assert.rejects(other.update(merge, state), /changed/);
+  assert.equal(readFileSync(path, "utf8"), "three\n");
+  const before = git("rev-parse", "HEAD");
+  await assert.rejects(repo.update(merge), /conflict/i);
+  const conflict = await other.inspect();
+  assert.deepEqual(conflict.merge?.conflicts, ["count.txt"]);
+  await assert.rejects(repo.update({ type: "completeMerge" }), /resolve/i);
+  await other.update({ type: "abortMerge" }, conflict);
+  assert.equal(git("rev-parse", "HEAD"), before);
+  assert.equal(git("status", "--porcelain"), "");
+  await assert.rejects(repo.update(merge), /conflict/i);
+  const old = await other.inspect();
+  writeFileSync(path, "four\n");
+  await assert.rejects(other.update({ type: "abortMerge" }, old), /changed/);
+  assert.equal(readFileSync(path, "utf8"), "four\n");
+  git("add", ".");
+  const reviewed = await other.inspect();
+  writeFileSync(path, "five\n");
+  git("add", ".");
+  await assert.rejects(other.update({ type: "completeMerge" }, reviewed), /changed/);
+  await repo.update({ type: "completeMerge" });
+  assert.equal(git("rev-parse", "HEAD^2"), git("rev-parse", "fruit"));
+  assert.equal((await other.inspect()).merge, undefined);
+  assert.equal(readFileSync(path, "utf8"), "five\n");
 });
 
 test("branch operations reject stale checkouts, dirty files, unmerged deletions and option injection", async (t) => {
@@ -653,13 +724,18 @@ test("Git errors explain identity, locks and hooks without exposing credentials"
   mkdirSync(hooks);
   writeFileSync(
     join(hooks, "pre-commit"),
-    "#!/bin/sh\necho 'Run checks first' >&2\necho 'https://private:secret@example.invalid' >&2\necho 'Authorization: Bearer fixture-only' >&2\nexit 1\n",
+    "#!/bin/sh\necho 'Run checks first' >&2\necho 'orchard@1.0.0 lint' >&2\necho 'https://private:secret@example.invalid' >&2\necho 'Authorization: Bearer fixture-only' >&2\n" +
+      "echo preparing-checks\n".repeat(1200) +
+      "echo 'count.ts:8:4 expected ===' >&2\nexit 1\n",
     { mode: 0o755 },
   );
   await assert.rejects(
     commit(),
     (e: Error) =>
-      /Run checks first/.test(e.message) && !/private:|secret|fixture-only/.test(e.message),
+      /Run checks first/.test(e.message) &&
+      /orchard@1.0.0 lint/.test(e.message) &&
+      /count.ts:8:4 expected ===/.test(e.message) &&
+      !/private:|secret|fixture-only/.test(e.message),
   );
   assert.equal(git("ls-files").trim(), "a");
 });
@@ -699,6 +775,58 @@ test("Git keeps uncommitted files on a new branch and commits Unicode messages a
   });
   assert.equal(git("log", "-1", "--format=%s").trim(), message);
   assert.equal(git("rev-parse", "HEAD:library").trim(), head);
+});
+test("Changes compares staged and working images and encoded text without writing the files", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const versions = (n: number) => [
+    Buffer.concat([png, Buffer.from([n])]),
+    Buffer.from("\ufeffTree " + n, "utf16le"),
+    Buffer.from("caf\xe9 " + n, "latin1"),
+  ];
+  const names = ["badge.png", "wide.txt", "plain.txt"];
+  const write = (n: number) =>
+    versions(n).forEach((v, i) => writeFileSync(join(root, names[i]!), v));
+  write(1);
+  git("add", ".");
+  git("commit", "-qm", "Base");
+  write(2);
+  git("add", ".");
+  write(3);
+  await primary.request({ type: "addRoot", root });
+  for (const revision of ["staged", "working"] as const) {
+    const n = revision === "staged" ? 1 : 2;
+    for (const [i, path] of names.entries()) {
+      const doc = await readWorkspace(root, { type: "document", path, revision });
+      const value = (id: number) =>
+        i === 0
+          ? "data:image/png;base64," + versions(id)[0]!.toString("base64")
+          : i === 1
+            ? "Tree " + id
+            : "caf\u00e9 " + id;
+      assert.equal(doc.comparison?.before, value(n));
+      assert.equal(doc.comparison.after, value(n + 1));
+      assert.equal(
+        (await readWorkspace(root, { type: "diffVersion", path, revision })).version,
+        doc.version,
+      );
+      assert.deepEqual(readFileSync(join(root, path)), versions(3)[i]);
+    }
+  }
+  const path = "new.txt";
+  writeFileSync(join(root, path), "red");
+  const query = { path, revision: "untracked" } as const;
+  const first = await readWorkspace(root, { ...query, type: "document" });
+  assert.ok(first.version);
+  writeFileSync(join(root, path), "blue");
+  assert.notEqual(
+    first.version,
+    (await readWorkspace(root, { ...query, type: "diffVersion" })).version,
+  );
 });
 test("non UTF-8 files and patches are clearly read-only", async (t) => {
   const root = fixture(t),
@@ -794,6 +922,15 @@ test("file mutations require a current review and refuse overwrite and traversal
   await act({ type: "rename", path, version: fresh, to: "new.txt" });
   assert.equal(readFileSync(join(root, "existing"), "utf8"), "neighbor");
   assert.equal(readFileSync(join(root, "new.txt"), "utf8"), "work");
+  await act({ type: "createFolder", path: "notes" });
+  await assert.rejects(act({ type: "createFolder", path: "../bad" }));
+  const rename = async (path: string, to: string) =>
+    act({ type: "rename", path, to, version: await act({ type: "review", path }) });
+  await rename("new.txt", "New.txt");
+  assert.ok(readdirSync(root).includes("New.txt"));
+  await rename("New.txt", "notes/New.txt");
+  assert.equal(readFileSync(join(root, "notes", "New.txt"), "utf8"), "work");
+  assert.ok(!existsSync(join(root, "New.txt")));
   assert.equal(existsSync(join(root, path)), false);
 });
 
