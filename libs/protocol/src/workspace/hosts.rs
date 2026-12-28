@@ -238,7 +238,11 @@ pub enum HostReply {
     Board {
         view: super::BoardView,
     },
-    BoardDenied,
+    BoardDenied {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        missing: Option<bool>,
+    },
     BoardStale,
     Execution {
         reply: ExecutionReply,
@@ -332,4 +336,38 @@ pub struct HostsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub linked: BTreeMap<String, Option<LinkedHostPatch>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn missing_board_extends_the_existing_denial() {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "camelCase")]
+        enum OlderReply {
+            BoardDenied,
+        }
+
+        let denied = json!({"type":"boardDenied"});
+        assert!(matches!(
+            from_value::<HostReply>(denied.clone()).unwrap(),
+            HostReply::BoardDenied { missing: None }
+        ));
+        assert_eq!(
+            to_value(HostReply::BoardDenied { missing: None }).unwrap(),
+            denied
+        );
+        let missing = to_value(HostReply::BoardDenied {
+            missing: Some(true),
+        })
+        .unwrap();
+        assert_eq!(missing, json!({"type":"boardDenied","missing":true}));
+        assert!(matches!(
+            from_value::<OlderReply>(missing).unwrap(),
+            OlderReply::BoardDenied
+        ));
+    }
 }

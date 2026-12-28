@@ -536,6 +536,14 @@ impl Data {
         if prefs["provider"].as_str().is_some_and(&gone) {
             prefs["provider"] = preferences::defaults()["provider"].clone();
         }
+        if let Some(changes) = prefs["agentChanges"].as_array_mut() {
+            changes.retain(|c| {
+                c["field"] != "provider"
+                    || !["before", "after"]
+                        .iter()
+                        .any(|key| c[*key].as_str().is_some_and(&gone))
+            });
+        }
         if let Some(map) = prefs["overrides"].as_object_mut() {
             map.retain(|_, provider| !provider.as_str().is_some_and(&gone));
         }

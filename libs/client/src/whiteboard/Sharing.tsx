@@ -35,7 +35,7 @@ export function Sharing({
         host,
         thread,
         revision,
-        title: link.name + " / " + (t.title || thread),
+        title: link.name + " / " + (t.title || "Untitled"),
       }));
   });
   const selected = options.find((o) => key(o) === target);
@@ -111,7 +111,10 @@ export function Sharing({
                           ))}
                         </select>
                       </label>
-                      <p>The owner sees this server and thread name. Your sketch stays here.</p>
+                      <p>
+                        Choose a thread where the owner created a shared board. The owner sees this
+                        server and thread name. Your sketch stays here.
+                      </p>
                       <button
                         className="soft-btn"
                         type="button"
@@ -145,7 +148,10 @@ export function Sharing({
                     <div>
                       <strong dir="auto">{r.title || "Untitled"}</strong>
                       <p>
-                        {r.host} · {r.thread}
+                        <bdi>{r.host}</bdi>
+                        {r.requested > 0 && (
+                          <> · Requested {new Date(r.requested).toLocaleString()}</>
+                        )}
                       </p>
                     </div>
                     {access("Access for " + r.title, r.access, (a) => ({

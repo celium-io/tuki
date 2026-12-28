@@ -98,28 +98,34 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
             let Some(grant) = grant else {
                 return close(&mut ws, 4401, "Unauthorized").await;
             };
+            const DENIED_BOARD: HostReply = HostReply::BoardDenied { missing: None };
             let result = async {
                 if !grant.control || *grant.revoked.borrow() || body.len() > 3 << 20 {
-                    return Some(HostReply::BoardDenied);
+                    return Some(DENIED_BOARD);
                 }
                 let Ok(peer) = serde_json::from_str(&body) else {
-                    return Some(HostReply::BoardDenied);
+                    return Some(DENIED_BOARD);
                 };
                 let grants = hosts.registry.grants().await.ok()?;
                 let Some(host) = grants.into_iter().find(|g| g.id == grant.id) else {
-                    return Some(HostReply::BoardDenied);
+                    return Some(DENIED_BOARD);
                 };
                 let response = hub
                     .peer_board(&grant.id, host.name, peer, &grant.revoked)
                     .await;
                 Some(match response {
-                    _ if *grant.revoked.borrow() => HostReply::BoardDenied,
+                    _ if *grant.revoked.borrow() => DENIED_BOARD,
                     Ok(view) => HostReply::Board { view },
+                    Err(e) if e.is::<crate::runtime::boards::MissingBoard>() => {
+                        HostReply::BoardDenied {
+                            missing: Some(true),
+                        }
+                    }
                     Err(e) if e.is::<crate::runtime::boards::Lost>() => return None,
                     Err(e) if e.to_string() == crate::runtime::boards::STALE => {
                         HostReply::BoardStale
                     }
-                    Err(_) => HostReply::BoardDenied,
+                    Err(_) => DENIED_BOARD,
                 })
             }
             .await;

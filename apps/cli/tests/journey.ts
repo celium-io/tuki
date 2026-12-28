@@ -152,6 +152,14 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     assert.equal(call.status, 0, call.stderr);
     return JSON.parse(call.stdout);
   };
+  function assertLinkedHostsOff() {
+    const call = invoke("hosts", "list");
+    assert.equal(call.status, 1);
+    assert.equal(
+      JSON.parse(call.stderr).error,
+      "Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1.",
+    );
+  }
   function unchanged(group: "hosts" | "devices", id: string) {
     const plain = spawnSync(program, [group, "revoke", id], {
       env,
@@ -288,7 +296,7 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     }
     assert.equal(run("status").origin, origin);
     const remote = "http://127.0.0.1:" + port;
-    assert.match(invoke("hosts", "list").stderr, /Linked hosts are not available/);
+    assertLinkedHostsOff();
     assert.equal((await fetch(remote + "/admin", { method: "POST" })).status, 404);
     const info = JSON.parse(readFileSync(join(profile, "running.json"), "utf8"));
     const admin = "http://127.0.0.1:" + info.port + "/admin";
@@ -451,7 +459,7 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   env.TUKI_WORKSPACE = workspace;
   env.TUKI_LINKED_HOSTS = "1";
   await start(["serve", "--local", "--exit-on-stdin-eof"], async () => {
-    assert.match(invoke("hosts", "list").stderr, /Linked hosts are not available/);
+    assertLinkedHostsOff();
   });
   await start(args, async () => {
     const initial = run("hosts", "invite");

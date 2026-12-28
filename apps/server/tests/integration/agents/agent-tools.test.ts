@@ -1365,3 +1365,116 @@ test("organization tools enforce the current project and revision and preserve t
   assert.equal((await connect(parent)).views[0].threads[threadId]?.archived, true);
   assert.equal((await organize("restore", archived.revision)).archived, false);
 });
+
+test("agent settings have durable, field-specific undo and schedules retain their source", async (t) => {
+  const p = await workspace(t);
+  const observer = await connect();
+  await observer.request({
+    type: "preferences",
+    changes: { fontSize: 14, sendKey: "enter", labScheduledTasks: true },
+  });
+  await p.call(t, "tuki_settings_update", { fontSize: 22, sendKey: "mod-enter" });
+  const current = async () => (await connect()).views[0].preferences;
+  const prefs = await current();
+  const font = prefs.agentChanges?.find((c) => c.field === "fontSize");
+  const key = prefs.agentChanges?.find((c) => c.field === "sendKey");
+  assert.equal(font?.threadId, p.threadId);
+  assert.ok(font && key);
+  assert.equal(font.provider, "claude");
+  assert.equal(font.before, 14);
+  assert.equal(font.after, 22);
+  const task = await p.call(t, "schedule_task", {
+    name: "Audit",
+    prompt: "identify",
+    timing: { type: "interval", minutes: 1 },
+  });
+  assert.equal(task.createdBy, undefined);
+  assert.deepEqual(await p.call(t, "list_scheduled_tasks"), [task]);
+  const visible = (await connect()).views[0].schedules.find((s) => s.id === task.id);
+  assert.deepEqual(visible?.createdBy, { threadId: p.threadId, provider: "claude", pending: true });
+  await t.waitFor(() =>
+    assert.ok(
+      observer.views.some((v) =>
+        v.schedules?.some((s) => s.id === task.id && s.createdBy?.threadId === p.threadId),
+      ),
+    ),
+  );
+  await observer.request({ type: "preferences", changes: { fontSize: 18 } });
+  const review = (id: string) => ({ type: "reviewAgentSetting" as const, id, undo: true });
+  await assert.rejects(observer.request(review(font.id)), /changed/);
+  assert.equal((await current()).fontSize, 18);
+  await observer.request({ type: "preferences", changes: { fontSize: 22 } });
+  await assert.rejects(observer.request(review(font.id)), /changed/);
+  await p.call(t, "tuki_theme_set", { theme: "harbor", colors: { accent: "#66ccff" } });
+  await p.call(t, "tuki_theme_set", { theme: "harbor", colors: { accent: "#44cc44" } });
+  const theme = (await current()).agentChanges.find((c) => c.field === "theme");
+  assert.ok(theme);
+  await observer.request(review(theme.id));
+  assert.equal((await current()).customThemes.harbor?.colors.accent, "#66ccff");
+  await restartAfter(0);
+  const other = await connect();
+  await other.request(review(key.id));
+  assert.equal((await current()).sendKey, "enter");
+  await assert.rejects(other.request(review(key.id)), /changed/);
+  await other.request({ type: "acknowledgeSchedule", id: task.id, revision: task.revision });
+  const saved = (await connect()).views[0].schedules?.find((s) => s.id === task.id);
+  assert.equal(saved?.createdBy?.pending, false);
+  assert.equal(saved?.createdBy?.threadId, p.threadId);
+  assert.ok(saved);
+  await other.request({ type: "deleteSchedule", id: saved.id, revision: saved.revision });
+});
+
+test("agent diagram commits once with bound text and connectors or leaves the board untouched", async (t) => {
+  const p = await workspace(t);
+  const view = await connect(p.threadId);
+  const board = (action: import("@tuki/protocol").BoardAction) =>
+    view.request({ type: "board", threadId: p.threadId, action });
+  const start = await board({ type: "publish", elements: [] });
+  const box = { type: "rectangle", x: 0, y: 0, width: 120, height: 60, key: "a", label: "Start" };
+  const shapes = [
+    box,
+    { ...box, key: "b", label: "Finish", x: 200 },
+    { type: "arrow", from: "a", to: "b" },
+  ];
+  const add = (revision: string, shapes: object[]) =>
+    p.call(t, "tuki_whiteboard", { action: "addMany", revision, shapes });
+  assert.ok((await add(start.revision, shapes)).error);
+  const edit = await board({ type: "agent", revision: start.revision, access: "edit" });
+  for (const bad of [
+    [...shapes, box],
+    [box, shapes[2]!],
+    Array.from({ length: 51 }, (_, i) => ({ ...box, key: String(i) })),
+    [box, { ...box, key: "bad", width: -1 }],
+    [box, { type: "rectangle", x: 2, y: 4, width: 0, height: 0 }],
+  ]) {
+    assert.ok((await add(edit.revision, bad)).error);
+    assert.deepEqual((await board({ type: "read" })).elements, []);
+  }
+  const saved = await add(edit.revision, shapes);
+  assert.ok(saved.revision, "valid diagram was refused");
+  assert.ok((await add(edit.revision, shapes)).error);
+  const scene = await board({ type: "read" });
+  assert.equal(scene.revision, saved.revision);
+  assert.equal(scene.elements?.length, 5);
+  const [first, label, last, , arrow] = scene.elements as Record<string, unknown>[];
+  assert.equal(label!.containerId, first!.id, "Bind the label to the created box");
+  assert.equal(label!.text, "Start");
+  assert.deepEqual(first!.boundElements, [
+    { id: label!.id, type: "text" },
+    { id: arrow!.id, type: "arrow" },
+  ]);
+  assert.partialDeepStrictEqual(arrow!, {
+    startBinding: { elementId: first!.id },
+    endBinding: { elementId: last!.id },
+  });
+  const move = await p.call(t, "tuki_whiteboard", {
+    action: "update",
+    id: first!.id,
+    revision: saved.revision,
+    shape: { x: 20 },
+  });
+  assert.ok(move.revision);
+  const moved = (await board({ type: "read" })).elements as Record<string, unknown>[];
+  assert.equal(moved[1]!.x, Number(label!.x) + 20);
+  assert.equal(moved[4]!.x, Number(arrow!.x) + 20);
+});

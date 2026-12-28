@@ -339,3 +339,16 @@ export const Paused = meta.story({
     await expect(canvas.queryByText(/Next ·/)).toBeNull();
   },
 });
+
+export const CreatedByAgent = meta.story({
+  beforeEach: () =>
+    useChats.setState({
+      schedules: [
+        { ...task, createdBy: { threadId: "example", provider: "claude", pending: false } },
+      ],
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Created by/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Check tests" })).toBeEnabled();
+  },
+});
