@@ -685,6 +685,17 @@ if (selected("app-storage")) {
   exercise(deleted, visibility, "app lookup exposed a deleted record", ["--lib"]);
   writeFileSync(query, lookup);
 
+  const writes = join(copy.path, "apps/server/src/storage/sqlite/apps/writes.rs");
+  const rules = readFileSync(writes, "utf8");
+  const ask = "Rule::Ask => Ok(true),";
+  const batch = "mcp::apps::tests::writes::mandatory_review_holds_the_whole_batch";
+  const review = "mandatory app review";
+  assert.equal(rules.split(ask).length, 2, "Update mutation target for " + review);
+  exercise(batch, review, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(ask, "Rule::Ask => Ok(false),"));
+  exercise(batch, review, "unapproved batch changed records", ["--lib"]);
+  writeFileSync(writes, rules);
+
   const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");
   const importer = readFileSync(backup, "utf8");
   const links = "if seen.insert((kind, target)) {";
