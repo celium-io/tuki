@@ -83,6 +83,12 @@ tasks:
     outputs:
       - "out"
 
+  ffmpeg-source:
+    command: node packaging/ffmpeg.ts
+    toolchains: [system]
+    inputs: ["packaging/ffmpeg.ts", "package.json"]
+    options:
+      cache: false
   package:
     command: "pnpm run package"
     deps: ["~:build", "web:build"]
@@ -186,6 +192,13 @@ tasks:
     command: "pnpm run lint"
     inputs: ["@group(packages)", "@group(checks)"]
 
+  format-fix:
+    extends: format
+    command: prettier --write src tests packaging *.ts *.json
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: "pnpm run format"
     inputs: ["@group(packages)", "@group(checks)"]

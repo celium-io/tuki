@@ -9,7 +9,7 @@ Call `useServer()` once at the top of a test file that needs the server. Imports
 - [Server environment](server-environment.ts) removes inherited phone host settings. Supply isolated overrides for paired tests.
 - [Phone host](phone-host.ts) starts a paired session, opens sockets the way the native app does, reads the thread list a phone receives and creates conversations. [Linked hosts](linked-hosts.ts) starts several servers with separate profiles. The [agent](peers/agent.ts) and [GitHub](peers/github.ts) peers are scripts for tests.
 
-Run `moon run testing:test testing:typecheck testing:lint testing:format` and the consuming integration suite. The output-free unit suite can [resume](../../DEVELOPMENT.md#resuming-checks). Add each new helper to the consuming Moon tasks and check [CI selection](../../.github/quality/plan.test.ts) before moving or renaming it.
+Use `moon run testing:format-fix` to format the helpers. Run `moon run testing:test testing:typecheck testing:lint testing:format` and the consuming integration suite. The output-free unit suite can [resume](../../DEVELOPMENT.md#resuming-checks). Add each new helper to the consuming Moon tasks and check [CI selection](../../.github/quality/plan.test.ts) before moving or renaming it.
 
 ## Managed projects
 

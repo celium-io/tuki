@@ -28,6 +28,7 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 | `moon run server:test-relay` | Tests the local phone relay with fake APNs and FCM senders |
 | `moon run server:lint` | Runs Clippy with warnings denied |
 | `moon run server:format` | Checks `rustfmt` |
+| `moon run server:format-fix` | Format Rust and TypeScript sources |
 
 Workspace file queries return typed pages. Keep Git review decisions on the typed changes and serialize once at dispatch. Terminal frames carry an internal generation until the viewer checks it. Keep that field off the wire. Run `moon run server:integration-workspace server:integration-projects server:test` for query results, terminal output and exit events, and the generation check.
 

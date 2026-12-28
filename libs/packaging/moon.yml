@@ -2,6 +2,13 @@ language: typescript
 layer: library
 
 tasks:
+  format-fix:
+    extends: format
+    command: pnpm --workspace-root exec prettier --write --print-width 100 libs/packaging/*.ts
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: pnpm --workspace-root exec prettier --check --print-width 100 libs/packaging/*.ts
     toolchains: [node]

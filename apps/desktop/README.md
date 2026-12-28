@@ -27,6 +27,7 @@ Run these from the repository root.
 | `moon run desktop:typecheck` | Type-checks the Electron app, tests and packaging |
 | `moon run desktop:lint` | Runs oxlint with warnings denied |
 | `moon run desktop:format` | Checks Prettier formatting |
+| `moon run desktop:format-fix` | Apply the formatting checked above |
 | `moon run desktop:package` | Builds the installer for the current platform into `release/`: NSIS on Windows, ad-hoc signed DMG and ZIP on macOS, AppImage and deb on Linux |
 | `moon run desktop:test-package` | Builds and launches the packaged app with a disposable profile. It sends a prompt only to a local scripted agent. |
 | `moon run desktop:test-providers` | Starts [explicitly configured adapters](../../DEVELOPMENT.md#run-the-checks) with your local logins. It's optional and stays out of `root:verify`. |
@@ -118,7 +119,7 @@ When a build is needed, all three platforms package and smoke-test the same comm
 - GitHub CLI uploads all files to a draft before publishing. If an upload fails, re-run all jobs to get a new tag with the attempt number appended. A partial draft is never counted as published.
 - With repository-wide immutable releases enabled, published assets and tags are locked. Publish a new build to replace a download. A deleted immutable release's tag can never be reused.
 
-Keep the alternate FFmpeg library. Removing the DLL crashed the renderer before a plain page loaded on Windows. When updating Electron, match its Chromium version to the FFmpeg revision in Chromium’s DEPS, update the [source and library pins](packaging/ffmpeg.ts) and check the release’s alternate binaries before signing. From the repository root run `node apps/desktop/packaging/ffmpeg.ts` on Linux before packaging. The source upload must succeed before any preview binaries can be shared. Inspect the source archive for the applied Electron patches, build settings and LGPL text. Ship that archive alongside redistributed desktop downloads.
+Keep the alternate FFmpeg library. Removing the DLL crashed the renderer before a plain page loaded on Windows. When updating Electron, match its Chromium version to the FFmpeg revision in Chromium’s DEPS, update the [source and library pins](packaging/ffmpeg.ts) and check the release’s alternate binaries before signing. From the repository root run `moon run desktop:ffmpeg-source` on Linux before packaging. The source upload must succeed before any preview binaries can be shared. Inspect the source archive for the applied Electron patches, build settings and LGPL text. Ship that archive alongside redistributed desktop downloads.
 
 On macOS, electron-builder copies only `Electron.app` from the unpacked distribution. That once left both license files outside the bundle. Keep them in `mac.extraResources` so they enter `Contents/Resources` before signing. The Mac package test compares both files in the signed app with the originals.
 
