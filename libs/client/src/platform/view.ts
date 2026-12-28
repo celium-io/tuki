@@ -39,6 +39,7 @@ export interface Native {
   openExternal(url: string): Promise<void>;
   chooseFolder(): Promise<string | undefined>;
   exportThread(content: string): Promise<void>;
+  saveAttachment?: import("./platform").Platform["saveAttachment"];
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;
   catalog(): Promise<import("./session").RegistryEntry[]>;

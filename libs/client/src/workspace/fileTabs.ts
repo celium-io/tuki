@@ -15,7 +15,10 @@ interface FileSession {
 export const fileSessions = perHost(() => new Map<string, FileSession>());
 
 export function fileLocation(reference: string): FileTab {
-  const target = reference.match(/^(.*?)(?::(\d+)(?::\d+)?|#L(\d+))$/);
+  if (!/^[a-z]:[\\/]/i.test(reference))
+    reference = reference.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+  if (reference === ".") return { path: "" };
+  const target = reference.match(/^(.*?)(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/);
   return target?.[1]
     ? { path: target[1], line: Number(target[2] ?? target[3]) }
     : { path: reference };

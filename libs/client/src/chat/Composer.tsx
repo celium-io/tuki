@@ -696,8 +696,15 @@ export function Composer({
                   void connect(id);
               }}
               onPaste={(event) => {
-                if (!event.clipboardData.files.length) {
-                  const hash = pastedPromptHash(event.clipboardData.getData("text/plain"));
+                const clip = event.clipboardData;
+                const plain = clip.getData("text/plain");
+                const cells =
+                  plain && (plain.includes("\t") || /<table\b/i.test(clip.getData("text/html")));
+                if (
+                  !clip.files.length ||
+                  (cells && Array.from(clip.files).every((file) => file.type.startsWith("image/")))
+                ) {
+                  const hash = pastedPromptHash(plain);
                   if (hash) {
                     event.preventDefault();
                     setTools({ id, hash });

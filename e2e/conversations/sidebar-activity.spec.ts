@@ -58,7 +58,12 @@ test("a live reply supersedes an older agent timestamp after reopening", async (
   const message = desktop.getByRole("textbox", { name: "Message", exact: true });
   await message.fill("rich");
   await message.press("Enter");
-  await expect(web.getByText("writer → editor")).toBeVisible();
+  const reply = web.locator("details.agent-detail");
+  await reply.getByText("Agent message", { exact: true }).click();
+  await expect(reply.getByText("Check", { exact: true })).toBeVisible();
+  await expect(reply.getByText("writer → editor")).toBeHidden();
+  await reply.getByText("Message details").click();
+  await expect(reply.getByText("writer → editor")).toBeVisible();
   await expect(desktop.locator(".sidebar time")).toHaveText("now");
   // A running thread also shows "now". End the turn so the saved time is what reopens.
   await expect(desktop.getByRole("button", { name: "Send message" })).toBeVisible();
