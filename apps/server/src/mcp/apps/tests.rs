@@ -6,9 +6,11 @@ use tuki_protocol::BrowserHost;
 fn definition(name: &str) -> Vec<u8> {
     json!({"format":1,"name":name,"collections":[{"id":"plants","fields":[
         {"id":"species","label":"Species","required":true,"kind":{"type":"text"}},
+        {"id":"cost","label":"Cost","required":false,"kind":{"type":"money","currency":"USD"}},
+        {"id":"kept","label":"Kept","required":false,"kind":{"type":"boolean"}},
         {"id":"notes","label":"Private notes","required":false,"kind":{"type":"text"}}
     ]}],"views":[
-        {"id":"catalog","collection":"plants","fields":["species"],"layout":"list","actions":[{"type":"create"}]},
+        {"id":"catalog","collection":"plants","fields":["species","cost","kept"],"layout":"list","actions":[{"type":"create"},{"type":"delete"}]},
         {"id":"cards","collection":"plants","fields":["species"],"layout":"table","actions":[]}
     ]}).to_string().into_bytes()
 }
@@ -39,7 +41,7 @@ async fn profile() -> (Store, String) {
             app: id.clone(),
             published: 1,
             view: "catalog".into(),
-            operation: RecordOperation::Create(json!({"species":"Lemon"})),
+            operation: RecordOperation::Create(json!({"species":"Lemon","cost":120,"kept":true})),
         })
         .await
         .unwrap();
@@ -108,6 +110,11 @@ async fn requests_are_bound_to_one_role_version_and_turn() {
     assert!(a.call("app_describe", json!({})).await.is_ok());
     change(&store, &id, 4, AppChange::Publish).await;
     assert!(a.call("app_describe", json!({})).await.is_err());
+    assert!(
+        a.call("app_query", json!({"view":"catalog"}))
+            .await
+            .is_err()
+    );
     drop(builder);
     drop(assistant);
     assert!(tools.grants.lock().unwrap().is_empty());
@@ -120,18 +127,26 @@ async fn revoking_access_discards_an_in_flight_result() {
         started: tokio::sync::oneshot::Sender<()>,
         resume: std::sync::mpsc::Receiver<()>,
     }
-    impl Storage for Option<HeldRead> {
+    impl Storage for (Option<HeldRead>, Arc<AtomicUsize>) {
         fn execute(&mut self, op: Operation) -> Result<Value> {
-            assert!(matches!(op, Operation::ReadApp { .. }));
-            let held = self.take().unwrap();
+            self.1.fetch_add(1, Ordering::Relaxed);
+            assert!(matches!(
+                op,
+                Operation::Records {
+                    operation: RecordOperation::List(_),
+                    ..
+                }
+            ));
+            let held = self.0.take().unwrap();
             held.started.send(()).unwrap();
             held.resume.recv_timeout(Duration::from_secs(15))?;
-            Ok(json!({"published":1,"current":{"name":"Orchard","views":[]}}))
+            Ok(json!({"items":[{"fields":{"species":"Lemon"}}],"next":null}))
         }
     }
     let (started, wait) = tokio::sync::oneshot::channel();
     let (release, resume) = std::sync::mpsc::channel();
-    let store = Store::new(Some(HeldRead { started, resume }));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let store = Store::new((Some(HeldRead { started, resume }), reads.clone()));
     let tools = Tools::default();
     let access = tools.app(store, "orchard".into(), Role::Assistant { published: 1 });
     let held = access.grant.clone();
@@ -142,11 +157,26 @@ async fn revoking_access_discards_an_in_flight_result() {
         format!("Bearer {}", access.token).parse().unwrap(),
     );
     assert!(tools.find(&headers).is_some());
-    let call = tokio::spawn(async move { held.call("app_describe", json!({})).await });
+    let call = tokio::spawn(async move { held.call("app_query", json!({"view":"catalog"})).await });
     wait.await.unwrap();
+    let queued = access.grant.clone();
+    let next = queued.call("app_query", json!({"view":"catalog","summary":{}}));
+    tokio::pin!(next);
+    tokio::select! {
+        biased;
+        _=&mut next=>panic!("second query finished during a held read"),
+        _=tokio::task::yield_now()=>{}
+    }
+    assert_eq!(queued.reads.load(Ordering::Relaxed), 2);
     drop(access);
     assert!(tools.find(&headers).is_none());
     release.send(()).unwrap();
+    assert_eq!(next.await, Err(DENIED.into()));
+    assert_eq!(
+        reads.load(Ordering::Relaxed),
+        1,
+        "revoked query reached storage"
+    );
     assert_eq!(
         call.await.unwrap(),
         Err(DENIED.into()),
@@ -203,8 +233,9 @@ for await(const line of require('node:readline').createInterface({input:process.
         const init=await rpc('initialize');
         assert(!init.instructions);
         const tools=(await rpc('tools/list')).tools;
-        assert.deepEqual(tools.map(t=>t.name),[claude?'app_read_draft':'app_describe']);
+        assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft']:['app_describe','app_query','app_get']);
         assert((await rpc('tools/call',{name:tools[0].name})).isError);
+        assert((await rpc('tools/call',{name:'app_query',arguments:{view:'catalog'}})).isError);
         reply({sessionId:'fresh'});
     }else if(method==='session/prompt'){
         assert(server);
@@ -221,7 +252,7 @@ for await(const line of require('node:readline').createInterface({input:process.
                 send({method:'session/update',params:{sessionId:'fresh',update}});
             }
             const count=scenario==='extra'?2:1;
-            say('**MCP servers:** '+count+' ('+count+' connected)\n\n**Connected**\n- '+'`'+server.name+'`'+': 1 tool');
+            say('**MCP servers:** '+count+' ('+count+' connected)\n\n**Connected**\n- '+'`'+server.name+'`'+(scenario==='wrong-tools'?': 1 tool':': 3 tools'));
         }else{
             assert.deepEqual(params.prompt,[{type:'text',text:'Describe the views'}]);
             for(const name of ['preview_status','delegate_task','tuki_tasks',claude?'app_describe':'app_read_draft'])
@@ -230,6 +261,25 @@ for await(const line of require('node:readline').createInterface({input:process.
             assert(!result.isError);
             say('foreign reply','previous');
             const app=JSON.parse(result.content[0].text);
+            const call=(name,args)=>rpc('tools/call',{name,arguments:args});
+            const query={view:'catalog',filters:[{field:'kept',op:'eq',value:true},
+                {field:'cost',op:'lt',value:130},{field:'species',op:'contains',value:'EMO'}]};
+            const page=await call('app_query',query);
+            if(claude){
+                assert(page.isError);
+                assert((await call('app_get',{view:'catalog',id:'unknown'})).isError);
+            }else{
+                assert.equal(app.views[0].fields[1].kind.currency,'USD');
+                const {items,next}=JSON.parse(page.content[0].text);
+                assert.equal(items.length,1);
+                assert.equal(next,null);
+                const summary=await call('app_query',{...query,summary:{field:'cost'}});
+                assert.equal(JSON.parse(summary.content[0].text).sum,'120');
+                const row=await call('app_get',{view:'cards',id:items[0].id});
+                assert.deepEqual(JSON.parse(row.content[0].text).fields,{species:'Lemon'});
+                assert((await call('app_query',{view:'cards',summary:{field:'cost'}})).isError);
+                assert((await call('app_query',{...query,trash:true})).isError);
+            }
             say(claude?app.definition.name:app.name);
         }
         reply({stopReason:'end_turn'});
@@ -319,7 +369,7 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         assert!(state.tools.grants.lock().unwrap().is_empty());
         std::fs::write(&trace, "").unwrap();
     }
-    for invalid in ["mode", "config", "extra"] {
+    for invalid in ["mode", "config", "extra", "wrong-tools"] {
         std::fs::write(&trace, "").unwrap();
         std::fs::write(&scenario, invalid).unwrap();
         let refused = ask(
@@ -350,4 +400,235 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
     assert!(std::fs::read_to_string(&trace).unwrap().is_empty());
     assert!(state.tools.grants.lock().unwrap().is_empty());
     server.abort();
+}
+
+async fn result(grant: &Grant, name: &str, args: Value) -> Value {
+    let blocks = grant.call(name, args).await.unwrap();
+    serde_json::from_str(blocks[0]["text"].as_str().unwrap()).unwrap()
+}
+
+async fn record(store: &Store, id: &str, operation: RecordOperation) -> Value {
+    store
+        .run(Operation::Records {
+            app: id.into(),
+            published: 1,
+            view: "catalog".into(),
+            operation,
+        })
+        .await
+        .unwrap()
+}
+
+fn assistant<'a>(tools: &'a Tools, store: &Store, id: &str) -> Access<'a> {
+    let access = tools.app(store.clone(), id.into(), Role::Assistant { published: 1 });
+    access.grant.active.store(true, Ordering::Release);
+    access
+}
+
+#[tokio::test]
+async fn deleted_records_are_unavailable_even_to_views_with_delete() {
+    let (store, id) = profile().await;
+    let tools = Tools::default();
+    let access = assistant(&tools, &store, &id);
+    let a = &access.grant;
+    let page = result(a, "app_query", json!({"view":"catalog"})).await;
+    let key = page["items"][0]["id"].as_str().unwrap();
+    let args = json!({"view":"catalog","id":key});
+    assert_eq!(
+        result(a, "app_get", args.clone()).await["fields"]["species"],
+        "Lemon"
+    );
+    record(
+        &store,
+        &id,
+        RecordOperation::Change {
+            id: key.into(),
+            expected: 1,
+            change: crate::storage::RecordChange::Delete,
+        },
+    )
+    .await;
+    assert_eq!(
+        a.call("app_get", args).await.err(),
+        Some(DENIED.into()),
+        "app lookup exposed a deleted record"
+    );
+    assert_eq!(
+        result(a, "app_query", json!({"view":"catalog"})).await["items"],
+        json!([])
+    );
+    let summary = result(
+        a,
+        "app_query",
+        json!({"view":"catalog","summary":{"field":"cost"}}),
+    )
+    .await;
+    assert_eq!(summary["count"], 0);
+    assert!(summary["min"].is_null() && summary["sum"].is_null() && summary["average"].is_null());
+}
+
+#[tokio::test]
+async fn queries_keep_the_view_filter_and_order_within_one_grant() {
+    let (store, id) = profile().await;
+    let tools = Tools::default();
+    let access = assistant(&tools, &store, &id);
+    let a = &access.grant;
+    for (species, cost, kept) in [
+        ("Lime", 200, true),
+        ("Olive", 130, false),
+        ("Fig", 180, true),
+        ("Plum", 500, true),
+        ("Lemon", 90, true),
+    ] {
+        record(
+            &store,
+            &id,
+            RecordOperation::Create(json!({"species":species,"cost":cost,"kept":kept})),
+        )
+        .await;
+    }
+    let filters = json!([{"field":"species","op":"contains","value":"L"},
+        {"field":"cost","op":"gte","value":120},{"field":"cost","op":"lte","value":200},
+        {"field":"kept","op":"eq","value":true}]);
+    let page = result(
+        a,
+        "app_query",
+        json!({"view":"catalog","filters":filters,
+        "sort":{"field":"cost","descending":true},"limit":1}),
+    )
+    .await;
+    assert_eq!(page["items"][0]["fields"]["species"], "Lime");
+    let next = json!({"cursor":page["next"]});
+    let other = assistant(&tools, &store, &id);
+    assert!(other.grant.call("app_query", next.clone()).await.is_err());
+    assert!(
+        a.call("app_query", json!({"cursor":page["next"],"view":"cards"}))
+            .await
+            .is_err()
+    );
+    let last = result(a, "app_query", next.clone()).await;
+    assert_eq!(last["items"][0]["fields"]["species"], "Lemon");
+    assert!(last["next"].is_null());
+    assert_eq!(
+        result(
+            a,
+            "app_query",
+            json!({"view":"catalog","filters":filters,"summary":{"field":"cost"}})
+        )
+        .await,
+        json!({"count":2,"values":2,"field":"cost","kind":{"type":"money","currency":"USD"},
+        "sum":"320","average":160.0,"min":120,"max":200})
+    );
+    let key = page["items"][0]["id"].as_str().unwrap();
+    record(
+        &store,
+        &id,
+        RecordOperation::Change {
+            id: key.into(),
+            expected: 1,
+            change: crate::storage::RecordChange::Delete,
+        },
+    )
+    .await;
+    assert!(a.call("app_query", next).await.is_err());
+    assert_eq!(
+        result(
+            a,
+            "app_query",
+            json!({"view":"catalog","filters":filters,"summary":{}})
+        )
+        .await,
+        json!({"count":1})
+    );
+}
+
+#[tokio::test]
+async fn queries_reject_out_of_scope_and_malformed_arguments() {
+    let (store, id) = profile().await;
+    let tools = Tools::default();
+    let access = assistant(&tools, &store, &id);
+    let a = &access.grant;
+    let other = store
+        .run(Operation::CreateApp {
+            definition: definition("Second"),
+        })
+        .await
+        .unwrap();
+    let foreign = other["id"].as_str().unwrap();
+    change(&store, foreign, 1, AppChange::Publish).await;
+    let row = record(
+        &store,
+        foreign,
+        RecordOperation::Create(json!({"species":"Other"})),
+    )
+    .await;
+    assert!(
+        a.call("app_get", json!({"view":"catalog","id":row["id"]}))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        result(a, "app_query", json!({"view":"catalog","summary":{}})).await,
+        json!({"count":1})
+    );
+    let page = result(a, "app_query", json!({"view":"catalog"})).await;
+    let args = json!({"view":"catalog","id":page["items"][0]["id"]});
+    let b = tools.app(store.clone(), id.clone(), Role::Builder { revision: 3 });
+    b.grant.active.store(true, Ordering::Release);
+    assert!(b.grant.call("app_get", args.clone()).await.is_err());
+    assert!(
+        b.grant
+            .call("app_query", json!({"view":"catalog"}))
+            .await
+            .is_err()
+    );
+    assert!(
+        a.call(
+            "app_get",
+            json!({"view":"catalog","id":args["id"],"trash":true})
+        )
+        .await
+        .is_err()
+    );
+    for args in [
+        json!({}),
+        json!({"view":"unknown"}),
+        json!({"view":"catalog","app":foreign}),
+        json!({"view":"catalog","published":1}),
+        json!({"view":"catalog","trash":true}),
+        json!({"view":"catalog","limit":0}),
+        json!({"view":"catalog","limit":51}),
+        json!({"view":"catalog","filters":null}),
+        json!({"view":"catalog","sort":["cost",true]}),
+        json!({"view":"catalog","summary":{"field":"cost"},"limit":1}),
+        json!({"view":"catalog","summary":{"field":"kept"}}),
+        json!({"view":"cards","summary":{"field":"cost"}}),
+        json!({"view":"cards","sort":{"field":"cost","descending":true}}),
+        json!({"view":"cards","filters":[{"field":"cost","op":"gt","value":0}]}),
+        json!({"view":"catalog","filters":[{"field":"cost","op":"contains","value":1}]}),
+        json!({"view":"catalog","filters":[{"field":"species","op":"lt","value":"x"}]}),
+        json!({"view":"catalog","filters":[{"field":"species","op":"eq","value":1}]}),
+        json!({"view":"catalog","filters":vec![json!({"field":"cost","op":"gt","value":0});9]}),
+    ] {
+        assert_eq!(a.call("app_query", args).await, Err(DENIED.into()));
+    }
+}
+
+#[tokio::test]
+async fn one_record_budget_covers_pages_and_lookups_until_the_request_ends() {
+    let (store, id) = profile().await;
+    let tools = Tools::default();
+    let access = assistant(&tools, &store, &id);
+    let page = json!({"view":"catalog"});
+    for _ in 0..32 {
+        let rows = result(&access.grant, "app_query", page.clone()).await;
+        let get = json!({"view":"catalog","id":rows["items"][0]["id"]});
+        let row = result(&access.grant, "app_get", get).await;
+        assert_eq!(row, rows["items"][0]);
+    }
+    let fresh = assistant(&tools, &store, &id);
+    let rows = result(&fresh.grant, "app_query", page.clone()).await;
+    let get = json!({"view":"catalog","id":rows["items"][0]["id"]});
+    assert!(access.grant.call("app_get", get).await.is_err());
+    assert!(access.grant.call("app_query", page).await.is_err());
 }

@@ -7,10 +7,11 @@ use crate::{
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::Duration;
 
+mod query;
 #[cfg(test)]
 mod tests;
 
@@ -42,6 +43,8 @@ pub(super) struct Grant {
     role: Role,
     active: AtomicBool,
     refused: Arc<AtomicBool>,
+    reads: AtomicUsize,
+    pages: tokio::sync::Mutex<query::Pages>,
 }
 
 impl Grant {
@@ -49,27 +52,38 @@ impl Grant {
         self.active.load(Ordering::Acquire) && !self.refused.load(Ordering::Acquire)
     }
 
-    pub(super) fn definitions(&self) -> Value {
+    pub(super) fn definitions(&self) -> Vec<Value> {
         let (name, description) = self.role.tool();
-        json!([{"name":name,"description":description,"inputSchema":{
+        let mut tools = vec![json!({"name":name,"description":description,"inputSchema":{
             "type":"object","properties":{},"additionalProperties":false
-        }}])
+        }})];
+        if matches!(self.role, Role::Assistant { .. }) {
+            tools.extend(query::tools());
+        }
+        tools
     }
 
     async fn read(&self) -> Result<Value, &'static str> {
-        let mut app = self
-            .store
-            .run(Operation::ReadApp {
-                id: self.id.clone(),
-            })
-            .await
-            .map_err(|_| DENIED)?;
         match self.role {
-            Role::Assistant { published } if app["published"] == published => {
-                let current = &app["current"];
-                Ok(json!({"name":current["name"],"version":published,"views":current["views"]}))
-            }
-            Role::Builder { revision } if app["revision"] == revision => {
+            Role::Assistant { published } => self
+                .store
+                .run(Operation::DescribeApp {
+                    id: self.id.clone(),
+                    published,
+                })
+                .await
+                .map_err(|_| DENIED),
+            Role::Builder { revision } => {
+                let mut app = self
+                    .store
+                    .run(Operation::ReadApp {
+                        id: self.id.clone(),
+                    })
+                    .await
+                    .map_err(|_| DENIED)?;
+                if app["revision"] != revision {
+                    return Err(DENIED);
+                }
                 let key = if app["draft"].is_null() {
                     "current"
                 } else {
@@ -77,18 +91,39 @@ impl Grant {
                 };
                 Ok(json!({"revision":revision,"definition":app[key].take()}))
             }
-            _ => Err(DENIED),
         }
     }
 
     pub(super) async fn call(&self, name: &str, args: Value) -> Result<Vec<Value>, String> {
-        if !self.allowed()
-            || self.role.tool().0 != name
-            || !args.as_object().is_some_and(|a| a.is_empty())
-        {
+        if !self.allowed() || !args.is_object() || args.to_string().len() > 32 * 1024 {
             return Err(DENIED.into());
         }
-        let result = json_block(&self.read().await?);
+        let data = match (self.role, name) {
+            (_, name)
+                if name == self.role.tool().0 && args.as_object().is_some_and(|a| a.is_empty()) =>
+            {
+                self.read().await?
+            }
+            (Role::Assistant { published }, "app_query" | "app_get") => {
+                // Bound database work and the number of retained cursors per request.
+                if self.reads.fetch_add(1, Ordering::Relaxed) >= 64 {
+                    return Err(DENIED.into());
+                }
+                // Only one record read per grant may enter the shared store.
+                // A request waiting behind it can lose access in the meantime.
+                let mut pages = self.pages.lock().await;
+                if !self.allowed() {
+                    return Err(DENIED.into());
+                }
+                if name == "app_query" {
+                    self.query(published, args, &mut pages).await?
+                } else {
+                    self.get(published, args).await?
+                }
+            }
+            _ => return Err(DENIED.into()),
+        };
+        let result = json_block(&data);
         // A caller can already hold the grant while the database is busy.
         if !self.allowed() {
             return Err(DENIED.into());
@@ -122,6 +157,8 @@ impl Tools {
             role,
             active: AtomicBool::new(false),
             refused: Default::default(),
+            reads: AtomicUsize::new(0),
+            pages: Default::default(),
         });
         Access {
             tools: self,
@@ -165,9 +202,15 @@ pub async fn ask(
             access.grant.active.store(true, Ordering::Release);
             Ok(access)
         };
-        let answer = agent::apps::ask(launch, prompt, ready, grant.refused.clone())
-            .await
-            .map_err(|_| DENIED)?;
+        let answer = agent::apps::ask(
+            launch,
+            prompt,
+            ready,
+            grant.refused.clone(),
+            grant.definitions().len(),
+        )
+        .await
+        .map_err(|_| DENIED)?;
         grant.read().await?;
         Ok(answer)
     };
