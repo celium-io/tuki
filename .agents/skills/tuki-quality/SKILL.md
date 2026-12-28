@@ -15,6 +15,8 @@ A prompt can block the socket that must answer it. Test messages on initial navi
 
 ## 1. Choose the evidence before writing code
 
+In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), an approval from one scripted agent once started a short deadline for a sibling that was still starting. Observe the pending permission and the other task's completion by ID in parallel, using the agent startup budget. Delay the first reply until the second agent requests approval and verify that only the unread child wakes the parent.
+
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
 2. Find the row for the flow in the [regression cases](../../../AGENTS.md#regression-cases) table and extend that test file. Add a new file only when no row fits.
 3. Write the assertion against the effect, not the acknowledgement. Read the state back on a fresh read or from a second viewer, check an unchanged neighbour and cover the stale, denied and malformed paths. See [test the effect of an action](../../../AGENTS.md#test-the-effect-of-an-action).
