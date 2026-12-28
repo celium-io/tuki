@@ -3,6 +3,8 @@ import { AppImageUpdater, NsisUpdater, Provider, type UpdateInfo } from "electro
 import type { ProviderRuntimeOptions } from "electron-updater/out/providers/Provider";
 import type { DesktopUpdate, UpdateAction } from "@tuki/client/shared/platform";
 import { gt } from "semver";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, writeFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import {
@@ -77,6 +79,24 @@ export function desktopUpdates(
   let prepared:
     { path: string; file: FileInfo; updater: ReturnType<typeof downloader> } | undefined;
   let busy = false;
+  let restartDigest: string | undefined;
+
+  async function restartAppImage() {
+    if (!image || !restartDigest) return;
+    const digest = restartDigest;
+    restartDigest = undefined;
+    try {
+      await checkBytes(image, digest);
+      // Electron's Linux relauncher sets NoNewPrivs, preventing FUSE from mounting the image.
+      app.releaseSingleInstanceLock();
+      const child = spawn(image, [], { detached: true, stdio: "ignore" });
+      await once(child, "spawn");
+      child.unref();
+    } catch {
+      dialog.showErrorBox("Tuki could not restart", "Verify the AppImage before reopening Tuki.");
+    }
+  }
+
   function send() {
     const win = window();
     if (win && !win.isDestroyed()) win.webContents.send("update:state", state);
@@ -169,7 +189,7 @@ export function desktopUpdates(
         if (!ownsServer()) throw Error("Server changed during update");
         if (image) {
           await replaceImage(path, image, file.sha512, ownsServer);
-          app.relaunch({ execPath: image, args: [] });
+          restartDigest = file.sha512;
           app.quit();
         } else {
           updater.once("error", () => {
@@ -189,5 +209,5 @@ export function desktopUpdates(
   }
   setInterval(() => void run("check"), 6 * 60 * 60 * 1000).unref();
   void run("check");
-  return { send, run };
+  return { send, run, restartAppImage };
 }
