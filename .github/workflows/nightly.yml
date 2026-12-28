@@ -6,6 +6,9 @@ on:
       publish:
         type: boolean
         required: true
+    secrets:
+      TUKI_UPDATE_SIGNING_KEY:
+        required: true
   pull_request:
     branches: [main]
     paths:

@@ -409,3 +409,5 @@ jobs:
     uses: ./.github/workflows/nightly.yml
     with:
       publish: true
+    secrets:
+      TUKI_UPDATE_SIGNING_KEY: ${{ secrets.TUKI_UPDATE_SIGNING_KEY }}
