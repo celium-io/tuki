@@ -38,6 +38,7 @@ import { EditorState, StateEffect, Text } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
+import { keyLabel } from "../platform/keys";
 import { Commit, StageButton } from "./SourceControl";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { Repository } from "./Repository";
@@ -846,7 +847,7 @@ function WorkspaceContents({
           <button
             className="ws-action"
             aria-label="Find in file"
-            title="Find in file (Ctrl+F)"
+            title={"Find in file (" + keyLabel("Ctrl+F") + ")"}
             onClick={() => editor.current && openSearchPanel(editor.current)}
           >
             <Search size={15} />
