@@ -66,6 +66,15 @@ const meta = preview.meta({
   ],
 });
 
+export const WaitingForSlot = meta.story({
+  beforeEach: () => useChats.setState({ schedules: [{ ...task, nextRunAt: Date.now() - 60_000 }] }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Waiting to start · due /)).toBeVisible();
+    await expect(canvas.getByText(/Up to four work at once/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Run now" })).toBeEnabled();
+  },
+});
+
 export const WeeklyTask = meta.story({
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByText("Claude Code")).toBeVisible();

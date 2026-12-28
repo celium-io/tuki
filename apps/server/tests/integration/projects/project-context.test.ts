@@ -243,7 +243,7 @@ for (const version of ["v1", "v2"]) {
       if (version === "v2") assert.deepEqual(load.replayFrom, { type: "start" });
       assert.deepEqual(load.systemPrompt, requests[1].systemPrompt);
       assert.ok(!JSON.stringify(primary.views).includes(changed.instructions));
-      for (const [flag, notice] of [
+      for (const [flag, reason] of [
         ["--contexts", /does not support custom instructions/i],
         ["--reject-project-context", /could not start/i],
       ] as const) {
@@ -254,8 +254,8 @@ for (const version of ["v1", "v2"]) {
         await next.act({ type: "connect" });
         await t.waitFor(
           () => {
-            const entries = viewer.views.slice(before).flatMap((v) => v.entries?.changed ?? []);
-            assert.ok(entries.some(([, e]) => e.type === "notice" && notice.test(e.text)));
+            const seen = viewer.views.slice(before).map((v) => v.threads?.[threadId]);
+            assert.ok(seen.some((thread) => reason.test(thread?.agentFailure?.text ?? "")));
             assert.equal(latestChat(viewer, threadId)?.status, "idle");
           },
           { timeout: 15000 },

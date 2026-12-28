@@ -41,6 +41,18 @@ To disconnect a local installation from Tuki, follow the [uninstall steps](/agen
 
 Signing out may disconnect other apps that use this account. Choose **Cancel sign out** to keep the account connected. If you start a terminal sign-in, complete it in the terminal, then close the terminal to check the result.
 
+### Sign in when a message is waiting
+
+If a signed-out agent can’t answer, your message stays in the paused queue. Every connected window shows the reason above the message box.
+
+1. On the computer running Tuki, choose **Sign in to** and the agent’s name.
+2. Finish signing in. The warning clears once the agent confirms your account.
+3. Choose **Resume queue** in the same window. Nothing is sent before you choose it.
+
+<GuideShot src="/images/sign-in-needed.png" width={1120} height={568} alt="This agent needs you to sign in before it can answer, with Sign in to Codex and Switch agent above the paused message." />
+
+Choose **Switch agent** to continue with another agent instead. On a paired phone, sign in on your computer first, then resume the queue from either device.
+
 **Sign-in stays with the agent.** The agent runs its own sign-in, such as a form, a terminal it opens in Tuki or a page in your browser. Only the window that started a sign-in terminal sees it, and Tuki doesn't keep what you type there.
 
 Turns you run with a provider's agent can count toward that provider's plan limits, including scheduled runs, workflows and parallel tasks. Check your plan before automating heavy work.
@@ -102,7 +114,7 @@ When you reopen a thread, the composer shows the last model the agent confirmed.
 2. Type a family, version or provider in **Search models**. Use the arrow keys to browse and press **Enter** to choose a model. You can also click a row.
 3. Choose **Effort** if available. The picker stays open so you can adjust both settings. Changes take effect as you make them. Choose **Done** or press **Esc** to return to your draft.
 
-<GuideShot src="/images/model-effort.png" width={1160} height={908} alt="The picker above the draft shows a checkmark beside Meadow 7.2 and High effort. The message box shows both choices." caption="Check the model and effort beside the microphone before sending." />
+<GuideShot src="/images/model-effort.png" width={1160} height={976} alt="The picker above the draft shows a checkmark beside Meadow 7.2 and High effort. The message box shows both choices." caption="Check the model and effort beside the microphone before sending." />
 
 To narrow the list without switching agents, select a provider below the search field. Choose **All** to clear the filter. With **All** selected, typing a provider’s full name shows only that provider’s results. If several providers offer the same model, check the provider name beside it before pressing **Enter**.
 
@@ -154,7 +166,13 @@ Previews, dated versions and models with a similar name from another company sho
 
 Between turns, use the buttons at the bottom of the picker. Under **Speed**, choose **Standard** or **Fast** if offered.
 
-Check **Approvals** before sending. Tuki asks for confirmation before switching to an unfamiliar mode. Choose **Cancel** to keep the current setting.
+The current approval mode appears beside the model in the message box and under it on your phone. Check it before sending. On your computer, choose it to open the picker.
+
+<GuideShot src="/images/approval-mode.png" width={1240} height={840} alt="Default approvals beside Meadow 7.2 in the message box, below a notice that approvals changed when the agent reconnected." />
+
+An agent can return to a safer mode when it reconnects. A notice names the old and new modes. Tuki never turns the earlier mode back on, so choose it again if you still want it.
+
+Tuki asks for confirmation before switching to an unfamiliar mode. Choose **Cancel** to keep the current setting.
 
 **Full access** can let the agent run commands, edit files outside your project and use the network without asking. If the connected agent offers it, choose **Full access → Allow full access** only if you trust it. A warning triangle beside the model shows when it’s active.
 

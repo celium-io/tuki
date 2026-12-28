@@ -18,7 +18,7 @@ const e2e = ["verify-e2e-1", "verify-e2e-2"];
 const frontend = ["verify-static", "verify-storybook"];
 const clientShards = [
   "prompt session-options queue diff-comments reply-suggestions phrases predictions steering phones",
-  "phones-workspace home hosts boards",
+  "phones-workspace home hosts boards failures",
   "agent-tools context-unifier workflows session-actions delegation accounts",
   "project-context projects project-actions worktrees github checkpoints",
 ];
@@ -155,6 +155,7 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/runtime/viewers/phones/devices/tests.rs",
     "apps/server/src/app_definition/tests.rs",
     "apps/server/src/storage/sqlite/apps/tests.rs",
+    "apps/server/src/storage/sqlite/apps/tests/records.rs",
     "README.md",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/planComments.test.ts",
@@ -195,6 +196,7 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/main.rs",
     "apps/server/src/app_definition.rs",
     "apps/server/src/storage/sqlite/apps.rs",
+    "apps/server/src/storage/sqlite/apps/records.rs",
     "apps/server/src/runtime/viewers/phones/devices.rs",
     "apps/server/src/new-module/tests.rs",
     "libs/protocol/src/workspace.rs",
@@ -671,12 +673,14 @@ test("Moon selects the required checks from the actual PR diff", () => {
   for (const name of clientShards.join(" ").split(" ")) {
     assert.deepEqual(change(integrationSuites[name]!), { ...node, mutations: [name] }, name);
   }
-  for (const file of ["prompt-recovery.test.ts", "prompt-rewind.test.ts", "prompt-harness.ts"]) {
-    assert.deepEqual(
-      change("apps/server/tests/integration/conversations/" + file),
-      { ...node, mutations: ["prompt"] },
-      file,
-    );
+  for (const [file, mutations] of [
+    ["conversations/prompt-recovery.test.ts", ["prompt"]],
+    ["conversations/prompt-rewind.test.ts", ["prompt"]],
+    ["conversations/prompt-harness.ts", ["prompt", "failures"]],
+    ["workflows/schedules.test.ts", ["workflows"]],
+    ["workflows/workflow-actions.test.ts", ["workflows"]],
+  ] as const) {
+    assert.deepEqual(change("apps/server/tests/integration/" + file), { ...node, mutations }, file);
   }
   const rpc = ["workspace-rpc", "server", "viewer", "threads", "workspace"];
   for (const name of [...rpc, "paths", "server-environment", "peers/agent", "peers/github"]) {
@@ -757,7 +761,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: ["status providers", "sessions app-storage", ...clientShards],
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
-  for (const file of ["apps.rs", "apps/tests.rs"]) {
+  for (const file of ["apps.rs", "apps/tests.rs", "apps/records.rs", "apps/tests/records.rs"]) {
     assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);

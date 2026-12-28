@@ -354,6 +354,7 @@ const illustratedSections: Record<string, string[]> = {
     "try-multiple-accounts-in-preview",
     "choose-a-model-or-mode",
     "sort-models-by-coding-score",
+    "change-speed-and-approvals",
   ],
   "agents/sessions": ["set-instructions-and-folders", "explore-contexts"],
   "agents/permissions": ["review-an-action", "allow-workspace-tools", "control-agent-messages"],
@@ -417,6 +418,7 @@ const illustratedSections: Record<string, string[]> = {
     "return-to-a-recent-thread",
     "find-the-right-thread",
     "set-a-thread-aside",
+    "archive-or-delete",
   ],
   "guides/settings": [
     "find-a-setting",
@@ -424,8 +426,16 @@ const illustratedSections: Record<string, string[]> = {
     "try-experimental-features-in-lab",
     "agent-access-and-speech",
   ],
-  "guides/project-actions": ["record-a-local-check", "manage-builds-and-tests"],
-  "guides/workflows": ["run-two-reviews-in-parallel", "build-your-own-steps"],
+  "guides/project-actions": [
+    "allow-unattended-runs",
+    "record-a-local-check",
+    "manage-builds-and-tests",
+  ],
+  "guides/workflows": [
+    "run-two-reviews-in-parallel",
+    "build-your-own-steps",
+    "resume-a-paused-trigger",
+  ],
   "guides/phone": [
     "pair-your-phone",
     "continue-a-chat",

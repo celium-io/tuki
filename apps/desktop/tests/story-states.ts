@@ -87,6 +87,9 @@ const phoneControls = new Set([
   "workspace-client--phone-uncertain-delivery",
   "workspace-client--more-suggestions",
   "workspace-files-and-changes--phone-diff",
+  "workspace-agent-failures--phone-sign-in-required",
+  "workspace-agent-failures--phone-archived",
+  "workspace-agent-failures--phone-approval-mode",
 ]);
 
 export function checkPhoneLayout(id: string, phone: boolean) {
@@ -117,6 +120,97 @@ const welcome = [
 ];
 
 const required = new Map<string, string[]>([
+  [
+    "workspace-agent-failures--sign-in-required",
+    ["toHaveTextContent", "click", "toBeVisible", "toBeNull", "click", "toBeNull", "toBeVisible"],
+  ],
+  [
+    "workspace-agent-failures--signed-in-with-queue",
+    ["click", "toBeEnabled", "toHaveBeenCalledWith"],
+  ],
+  [
+    "workspace-agent-failures--outdated-agent",
+    ["toHaveTextContent", "toBeEnabled", "click", "toBeVisible", "toHaveAttribute"],
+  ],
+  [
+    "workspace-agent-failures--setup-problem",
+    ["toHaveTextContent", "toBeNull", "toBeNull", "toBeEnabled"],
+  ],
+  ["workspace-agent-failures--retry-hides-the-old-reason", ["toBeNull", "toBeVisible"]],
+  [
+    "workspace-agent-failures--archived",
+    ["toBeVisible", "toBeNull", "toBeNull", "click", "toHaveBeenCalledExactlyOnceWith"],
+  ],
+  ["workspace-agent-failures--paired-archived", ["toBeEnabled", "toBeNull"]],
+  ["workspace-agent-failures--approval-mode-changed", ["toBeVisible", "click", "toBeVisible"]],
+  ["workspace-agent-failures--refused-clear", ["click", "toHaveBeenCalledWith"]],
+  [
+    "workspace-home--paused-automation",
+    ["toHaveTextContent", "click", "toEqual", "toHaveBeenCalled", "toBeVisible"],
+  ],
+  ["workspace-scheduled-tasks--waiting-for-slot", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
+  [
+    "workspace-workflows--paused-trigger",
+    [
+      "toHaveTextContent",
+      "toBeNull",
+      "click",
+      "toHaveBeenLastCalledWith",
+      "click",
+      "toHaveBeenLastCalledWith",
+    ],
+  ],
+  ["workspace-workflows--paused-one-time-run", ["toBeNull", "toBeEnabled", "toBeEnabled"]],
+  [
+    "workspace-project-actions--unattended-runs-need-review",
+    [
+      "toBeVisible",
+      "toBeNull",
+      "toBeEnabled",
+      "click",
+      "toBeEnabled",
+      "click",
+      "toHaveBeenLastCalledWith",
+    ],
+  ],
+  [
+    "workspace-project-actions--unattended-action-missing",
+    ["toBeVisible", "toBeVisible", "toHaveLength", "click", "toHaveBeenLastCalledWith"],
+  ],
+  [
+    "workspace-project-actions--allow-unattended-runs",
+    [
+      "toBeNull",
+      "click",
+      "click",
+      "toHaveBeenCalledTimes",
+      "toBeVisible",
+      "click",
+      "toBeNull",
+      "click",
+      "click",
+      "toHaveBeenLastCalledWith",
+      "toBeVisible",
+      "click",
+      "toHaveBeenLastCalledWith",
+    ],
+  ],
+  [
+    "workspace-project-actions--broken-configuration",
+    [
+      "toHaveTextContent",
+      "toBeEnabled",
+      "toBeEnabled",
+      "click",
+      "toBeVisible",
+      "click",
+      "toBeVisible",
+    ],
+  ],
+  [
+    "workspace-project-actions--broken-setup-hook",
+    ["toHaveTextContent", "toBeEnabled", "toHaveBeenCalled"],
+  ],
   [
     "workspace-client--thread-menu",
     [

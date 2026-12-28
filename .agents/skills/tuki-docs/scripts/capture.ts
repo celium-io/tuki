@@ -488,6 +488,33 @@ const fixtures: Record<string, Fixture> = {
     crop: ".dialog.project-actions",
     width: 760,
   },
+  "unattended-runs": {
+    story: "workspace-project-actions--allow-unattended-runs",
+    crop: ".dialog.project-actions",
+    width: 560,
+  },
+  "sign-in-needed": {
+    story: "workspace-agent-failures--sign-in-required",
+    crop: ".agent-failure, .composer",
+    width: 560,
+  },
+  "approval-mode": {
+    story: "workspace-agent-failures--approval-mode-changed",
+    crop: "#storybook-root",
+    margin: 0,
+    width: 620,
+    height: 420,
+  },
+  archived: {
+    story: "workspace-agent-failures--archived",
+    crop: ".archived-conversation",
+    width: 560,
+  },
+  "workflow-paused": {
+    story: "workspace-workflows--paused-trigger",
+    crop: ".workflows .schedule-row",
+    width: 620,
+  },
   thread: {
     story: "workspace-client--empty-project",
     crop: "#storybook-root",

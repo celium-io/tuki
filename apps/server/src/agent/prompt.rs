@@ -37,7 +37,7 @@ pub(super) async fn prompt(
                 break match timeout(Duration::from_secs(5), response).await {
                     Ok(Err(_)) => return Ok(stopped),
                     Ok(reply) => reply,
-                    Err(_) => return Err(Error::new(ErrorCode::INTERNAL_ERROR, "Agent ignored cancellation. Reconnect to continue.")),
+                    Err(_) => return Err(Error::new(ErrorCode::INTERNAL_ERROR, failure::UNRESPONSIVE)),
                 }
             }
             () = &mut steer => unreachable!(),
@@ -52,9 +52,7 @@ pub(super) async fn prompt(
             });
         }
         Err(err) => {
-            return Ok(ServerMessage::Error {
-                message: err.message,
-            });
+            return Ok(failure::message(&err));
         }
     };
     if let Some(usage) = reply.usage {

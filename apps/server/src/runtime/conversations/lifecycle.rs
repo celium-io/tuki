@@ -1,3 +1,5 @@
+use tuki_protocol::FailureKind;
+
 use super::{
     Arc, ClientMessage, Delivery, Hub, Input, PathBuf, REOPEN_FOLDERS, Receipt, Result,
     ServerMessage, Submission, Thread, ThreadStatus, WsParams, agent_tools, dispatch, json, mpsc,
@@ -110,9 +112,7 @@ impl Thread {
                     ) => crate::unavailable(status),
                     _ => "Enable this agent in Settings > Agent Providers first.",
                 };
-                let error = ServerMessage::Error {
-                    message: message.into(),
-                };
+                let error = ServerMessage::failure(FailureKind::Setup, message);
                 if let Some(hub) = weak.upgrade()
                     && hub.receive(&id, generation, error).await.is_err()
                 {
@@ -123,7 +123,10 @@ impl Thread {
             {
                 let Some(hub) = weak.upgrade() else { return };
                 let Ok((rules, guide)) = hub.project_instructions(&id, generation).await else {
-                    let error = ServerMessage::Error {message:"Could not read project instructions. Review the Project section in Contexts.".into()};
+                    let error = ServerMessage::failure(
+                        FailureKind::Other,
+                        "Could not read project instructions. Review the Project section in Contexts.",
+                    );
                     if hub.receive(&id, generation, error).await.is_err() {
                         tracing::error!("could not record project instructions failure");
                     }
@@ -170,7 +173,7 @@ impl Thread {
                         let Some(hub) = weak.upgrade() else { break };
                         if let Err(e) = hub.record_prompt(&id, generation, receipt).await {
                             tracing::error!(%e, "could not record prompt receipt");
-                            Some(ServerMessage::Error { message: e.to_string() })
+                            Some(ServerMessage::error(e.to_string()))
                         } else {
                             let _ = saved.send(());
                             continue;
@@ -214,9 +217,7 @@ impl Thread {
                                         (_, reply) => reply,
                                     }
                                 } else {
-                                    Some(ServerMessage::Error {
-                                        message: REOPEN_FOLDERS.into(),
-                                    })
+                                    Some(ServerMessage::failure(FailureKind::Setup, REOPEN_FOLDERS))
                                 }
                             }
                             Some(Input::Prompt { prompt, history, position, retry }) => {
@@ -239,7 +240,7 @@ impl Thread {
                                     let submission = Submission { position, retry, receipts: receipts.clone() };
                                     agent.prompt(prompt, history, Some(submission))
                                 } else {
-                                    Some(ServerMessage::Error { message: crate::project::UNAVAILABLE.into() })
+                                    Some(ServerMessage::error(crate::project::UNAVAILABLE))
                                 };
                                 if reply.is_some() {
                                     let Some(hub) = weak.upgrade() else { break };
@@ -258,12 +259,17 @@ impl Thread {
                 };
                 let Some(hub) = weak.upgrade() else { break };
                 let closed = event.is_none();
-                let mut event = event.unwrap_or(ServerMessage::Error {
-                    message: "Agent disconnected. Check what ran before retrying.".into(),
-                });
+                let mut event = event.unwrap_or(ServerMessage::failure(
+                    FailureKind::Stopped,
+                    "The agent stopped unexpectedly.",
+                ));
                 // An adapter can echo the rejected session request in its error.
                 if private_setup
-                    && let ServerMessage::Error { message } = &mut event
+                    && let ServerMessage::Error {
+                        message,
+                        kind: FailureKind::Other,
+                        ..
+                    } = &mut event
                     && message != REOPEN_FOLDERS
                     && message != crate::project::UNAVAILABLE
                 {

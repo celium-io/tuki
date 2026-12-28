@@ -1,0 +1,74 @@
+import { expect, type Page } from "@playwright/test";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole("button", { name, exact: true });
+const editor = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+
+test("a signed-out agent keeps the message until someone signs in and resumes", async ({
+  page: web,
+  workspace,
+}) => {
+  const log = join(workspace.dir, "failures.jsonl");
+  const mode = (value: string) => writeFile(log + ".mode", value);
+  const prompts = async () =>
+    (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+  await mode("signin");
+  const desktop = await workspace.open("failures.ts", { FAILURES_LOG: log });
+  await editor(desktop).fill("Check the trail map");
+  await editor(desktop).press("Enter");
+  const signIn = button(desktop, "Sign in to Claude Code");
+  await expect(signIn).toBeVisible();
+  await expect(web.getByRole("alert")).toContainText("needs you to sign in");
+  await expect(desktop.getByText("Check the trail map").last()).toBeVisible();
+  expect(await prompts()).toBe(0);
+
+  await signIn.click();
+  const dialog = desktop.getByRole("dialog");
+  await expect(dialog.getByText("unauthenticated", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Resume queue" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Test account", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Resume queue" })).toBeVisible();
+  // Signing in clears the warning for every viewer and sends nothing.
+  await expect(web.getByRole("alert")).toHaveCount(0);
+  expect(await prompts()).toBe(0);
+  await dialog.getByRole("button", { name: "Resume queue" }).click();
+  for (const viewer of [desktop, web])
+    await expect(viewer.getByText("Answer", { exact: true })).toBeVisible();
+  expect(await prompts()).toBe(1);
+
+  await mode("crash");
+  await editor(desktop).fill("Rename the trails");
+  await editor(desktop).press("Enter");
+  for (const viewer of [desktop, web])
+    await expect(
+      viewer.getByText(/stopped unexpectedly before it finished.*Check Changes before/),
+    ).toBeVisible();
+});
+
+test("an archived conversation offers Restore and keeps its draft", async ({
+  page: web,
+  workspace,
+}) => {
+  const log = join(workspace.dir, "failures.jsonl");
+  const desktop = await workspace.open("failures.ts", { FAILURES_LOG: log });
+  await editor(desktop).fill("Check the trail map");
+  await editor(desktop).press("Enter");
+  await expect(web.getByText("Answer", { exact: true })).toBeVisible();
+  await editor(desktop).fill("Finish the summary");
+  await expect(editor(web)).toHaveValue("Finish the summary");
+
+  await button(desktop, "Thread menu").click();
+  await desktop.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  const confirm = desktop.getByRole("dialog").getByRole("button", { name: "Archive", exact: true });
+  await confirm.click();
+  await expect(button(web, "Restore conversation")).toBeVisible();
+  await expect(web.getByText("Your unsent message is saved with it.")).toBeVisible();
+  await expect(editor(web)).toHaveCount(0);
+  await button(web, "Restore conversation").click();
+  await expect(editor(web)).toHaveValue("Finish the summary");
+  await editor(web).press("Enter");
+  await expect(web.getByText("Answer", { exact: true })).toHaveCount(2);
+});

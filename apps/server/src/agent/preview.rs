@@ -611,10 +611,10 @@ pub(super) async fn run(
             .map_err(|_| {
                 Error::new(
                     agent_client_protocol::ErrorCode::INTERNAL_ERROR,
-                    "Agent initialization timed out.",
+                    "The agent took too long to start. Try again. If it keeps happening, update the agent in Settings > Agent Providers.",
                 )
             })?
-            .map_err(|error| super::request_error(error, None))?;
+            .map_err(super::failure::initialize)?;
             match outcome {
                 InitializeOutcome::Initialized(agent) => {
                     drive(
@@ -639,7 +639,7 @@ pub(super) async fn run(
                 {
                     Ok(Some((launch, requests, children)))
                 }
-                _ => Err(Error::invalid_request()),
+                _ => Err(super::failure::incompatible()),
             }
         })
         .await
@@ -750,7 +750,10 @@ async fn drive(
                 .and_then(|s| s.override_.as_ref())
                 .is_none())
     {
-        return Err(Error::invalid_params());
+        return Err(Error::new(
+            super::ErrorCode::INVALID_PARAMS,
+            "This agent does not support the folders or system prompt in Session setup.",
+        ));
     }
     super::require_workspace(&launch.cwd).await?;
     let cwd = v::AbsolutePath::new(launch.cwd);
@@ -994,7 +997,7 @@ async fn drive(
             biased;
             _ = tokio::time::sleep_until(stop_deadline), if stopping => {
                 return Err(Error::new(agent_client_protocol::ErrorCode::INTERNAL_ERROR,
-                    "Agent ignored cancellation. Reconnect to continue."));
+                    super::failure::UNRESPONSIVE));
             }
             _ = async { if let Some(deadline) = retry_deadline { tokio::time::sleep_until(deadline).await; } }, if retry_deadline.is_some() => {
                 return Err(Error::new(agent_client_protocol::ErrorCode::INTERNAL_ERROR,
@@ -1110,6 +1113,12 @@ async fn drive(
                                 }).await?;
                                 continue;
                             }
+                            if let Some(v::StopReason::Error(reason)) = &idle.stop_reason
+                                && let Some(error) = &reason.error
+                                && error.code == v::ErrorCode::AuthRequired
+                            {
+                                return Err(Error::new(agent_client_protocol::ErrorCode::AUTH_REQUIRED, "Sign in required."));
+                            }
                             let stop_reason = idle.stop_reason.map_or_else(
                                 || "end_turn".into(),
                                 |r| serde_json::json!(r)["stopReason"].as_str().unwrap_or("unknown").to_owned(),
@@ -1144,7 +1153,7 @@ async fn drive(
             }
             () = cx.peer.incoming_closed() => return Err(if rewind_request.is_some() { rewind_error() } else {
                 Error::new(agent_client_protocol::ErrorCode::INTERNAL_ERROR,
-                    "Agent disconnected. Check what ran before retrying.")
+                    super::failure::DISCONNECTED)
             }),
             Some(child) = children.recv() => cx.peer.send_notification(v::CancelSessionNotification::new(child))?,
             // Session::prompt already enforces one active turn. An outstanding

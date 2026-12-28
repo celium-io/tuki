@@ -235,6 +235,7 @@ impl Storage for Sqlite {
                 return Ok(serde_json::to_value(apps::version(db, &id, version)?)?);
             }
             ChangeApp { id, expected, change } => return apps::change(db, &id, expected, change),
+            Records { app, published, view, operation } => return apps::records::execute(db, &app, published, &view, operation),
             ReadBoard { thread } => {
                 return one(db, "SELECT data FROM whiteboards WHERE thread=?", [thread]);
             }

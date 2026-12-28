@@ -3,11 +3,16 @@ use super::{
     ActionRun, Arc, Cancelled, Data, Failed, Hub, Interrupted, LabFeature, Result, Running,
     Skipped, Store, Succeeded, Thread, Value, Waiting, Workflow, WorkflowAction,
     WorkflowCheckpoint, WorkflowCondition, WorkflowRun, WorkflowTask, WorkflowTrigger, active,
-    delegation, github, now, schedules, uuid, validate,
+    delegation, github, now, pause, schedules, uuid, validate,
 };
 use crate::runtime::conversations::TaskState;
 use delegation::{Launch, Owner};
 use tuki_protocol::{WorkflowAgent, WorkflowStatus};
+
+pub(super) const ORIGIN: &str =
+    "The project’s GitHub origin no longer matches this workflow’s trigger.";
+const LOST: &str =
+    "Tuki lost contact with an agent in this step. Open its thread and check what it changed.";
 
 pub(super) fn begin(data: &Data, flow: &mut Workflow, source: String) -> Result<()> {
     if active(flow) {
@@ -80,6 +85,9 @@ async fn refresh(
         .unwrap_or(Succeeded);
     if matches!(step.status, Interrupted | Cancelled) {
         run.status = step.status;
+        if step.status == Interrupted {
+            step.message = Some(LOST.into());
+        }
     }
     Ok(true)
 }
@@ -320,6 +328,7 @@ impl Hub {
         {
             return Ok(());
         }
+        let mut origin_changed = false;
         // A gate may have been waiting through a restart or a project move.
         if let WorkflowTrigger::Github { repo, .. } = &flow.definition.trigger
             && flow.runs[0].status == Running
@@ -340,13 +349,14 @@ impl Hub {
                 return Ok(());
             }
             if !matches {
+                origin_changed = true;
                 flow.runs[0].status = Interrupted;
             }
         }
         let children = next_group(self, &data, &mut flow);
         if flow.runs[0].status == Interrupted {
-            flow.enabled = false;
-            flow.next_run_at = None;
+            let reason = if origin_changed { ORIGIN } else { LOST };
+            pause(&mut flow, reason);
         }
         let action = ActionRun::from_step(&flow);
         let run_id = flow.runs[0].id.clone();

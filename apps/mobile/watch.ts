@@ -217,12 +217,13 @@ function ask(request: Permission | Question): WatchAsk {
   };
 }
 
-function messages(entries: Entry[], sending: { text: string }[]) {
+function messages(entries: Entry[], sending: { text: string }[], failure?: string) {
   type Message = NonNullable<WatchView["detail"]>["messages"][number];
   const recent = sending.slice(-messageCount).map(({ text }): Message => ({
     role: "user",
     text: cut(plain(text), messageLimit),
   }));
+  if (failure) recent.push({ role: "notice", text: cut(failure, messageLimit) });
   for (let i = entries.length - 1; i >= 0 && recent.length < messageCount; i--) {
     const entry = entries[i]!;
     if (entry.type !== "user" && entry.type !== "agent" && entry.type !== "notice") continue;
@@ -442,7 +443,11 @@ export function watchRelay(
       destination: JSON.stringify([thread.id, thread.provider, thread.handoffPosition]),
       title: activityTitle(thread),
       status,
-      messages: messages(entries.entries, chat.paused ? [] : (chat.queue ?? [])),
+      messages: messages(
+        entries.entries,
+        chat.paused ? [] : (chat.queue ?? []),
+        running ? undefined : thread.agentFailure?.text,
+      ),
       doing: !request && (waiting || running || limit) ? doing : undefined,
       ask: request && ask(request),
       held: chat.paused ? (chat.queue?.length ?? 0) : 0,

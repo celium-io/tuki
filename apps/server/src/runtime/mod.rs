@@ -161,8 +161,13 @@ impl Data {
                 account: account.clone(),
             })
             .await?;
+        let provider = key.0.clone();
         self.accounts.insert(key, account);
-        Ok(())
+        // A usage report keeps the last known state without confirming it.
+        match patch["state"].as_str() {
+            Some(state) => self.clear_sign_in(store, &provider, state).await,
+            None => Ok(()),
+        }
     }
     fn discard_composer(&mut self, id: &str) {
         // Keep the adapter and its reservation until the last change is resolved.

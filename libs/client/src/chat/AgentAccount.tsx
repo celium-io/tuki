@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { Account, AccountRequest } from "../platform/session";
 import { TerminalPanel } from "../workspace";
 import type { Thread } from "./history";
+import { useChatActions, useChats } from "./store";
 import { useHost } from "../host/host";
 import { useProviderName } from "../agents/agents";
 
@@ -25,6 +26,12 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
   const [login, setLogin] = useState<string>();
   const [confirm, setConfirm] = useState(false);
   const { provider, workspace } = thread;
+  const { resumeQueue } = useChatActions();
+  const waiting = useChats((s) => {
+    const chat = s.chats[thread.id];
+    return chat?.status === "idle" && chat.paused && !chat.uncertainPrompt ? chat.queue.length : 0;
+  });
+  const signedIn = /^(?:authenticated|not_required)(?: \/ |$)/.test(account?.state ?? "");
   const [request, setRequest] = useState<AccountRequest>({
     type: "account",
     method: null,
@@ -98,6 +105,19 @@ export function AgentAccount({ thread, close }: { thread: Thread; close: () => v
                     : account?.state.replaceAll("_", " ")) ||
                   "Contacting agent..."}
               </p>
+              {signedIn && waiting > 0 && (
+                <p>
+                  <button
+                    className="soft-btn"
+                    onClick={() => {
+                      void resumeQueue(thread.id);
+                      close();
+                    }}
+                  >
+                    Resume queue
+                  </button>
+                </p>
+              )}
               {account?.quota.map((line, index) => (
                 <p key={index}>{line}</p>
               ))}

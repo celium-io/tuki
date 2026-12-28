@@ -20,6 +20,7 @@ import type { ActionTab } from "../projects/ProjectActions";
 import { useThreadSearch } from "../chat/FindInThread";
 import type { TranscriptJump } from "../chat/Timeline";
 import { Composer } from "../chat/Composer";
+import { ArchivedConversation } from "../chat/AgentFailure";
 import { useReadingAttachments } from "../chat/PromptAttachments";
 import { SecretPrompt } from "../chat/SecretPrompt";
 import { Message } from "../chat/Message";
@@ -139,7 +140,7 @@ const Transcript = memo(function Transcript({
   id: string;
   onComment?: (step: Step) => void;
   sideParent?: string;
-  reuse: (text: string) => void;
+  reuse?: (text: string) => void;
 }) {
   const host = useHost();
   const { loadHistory } = useChatActions();
@@ -522,7 +523,9 @@ export function Chat({
   // this thread so the new agent can offer its effort and speed choices.
   const modelPicker = useState(false);
   const [sent, setSent] = useState(0);
-  const composer = (
+  const composer = thread.archived ? (
+    <ArchivedConversation thread={thread} chat={chat} />
+  ) : (
     <Composer
       replacePrompt={replacePrompt}
       onSent={() => {
@@ -561,7 +564,7 @@ export function Chat({
           sideParent={thread.sideChat ? (thread.parentId ?? "") : undefined}
           chat={chat}
           onFile={onFile}
-          reuse={reuse}
+          reuse={thread.archived ? undefined : reuse}
           closeSearch={closeSearch}
           jump={jump}
           onJumped={onJumped}
@@ -576,7 +579,7 @@ export function Chat({
         />
       )}
       {empty && <TurnProgress chat={chat} />}
-      {quote && onSideChat && (
+      {quote && onSideChat && !thread.archived && (
         <div
           className="row ask-selection"
           style={{ left: quote.x, top: quote.y }}

@@ -279,6 +279,101 @@ test("a pending approval blocks overlapping runs and a stop releases the schedul
   });
 });
 
+test("missed tasks start four at a time in due order while a decision frees its slot", async (t) => {
+  const { root } = await request({ type: "projects" });
+  const at = Date.now() + 5000;
+  const names: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const { id } = await request({
+      type: "createSchedule",
+      spec: {
+        name: "Task " + i,
+        root,
+        provider: "claude",
+        // The second task asks for a decision. The others keep working until stopped.
+        prompt: i === 1 ? "approval" : "hold command",
+        // Creation order is the reverse of the due order.
+        timing: { type: "once", at: at - i * 100 },
+      },
+    });
+    names.push(id);
+  }
+  names.reverse();
+  await restartAfter(at);
+  const tasks = () => {
+    const current = primary.views.findLast((v) => v.schedules)?.schedules ?? [];
+    return names.map((id) => current.find((task) => task.id === id));
+  };
+  const started = () => tasks().map((task) => !!task?.lastThreadId);
+  // The approval is the sixth in due order, so four working tasks fill every slot first.
+  await t.waitFor(() => assert.ok(started().filter(Boolean).length >= 4), { timeout: 15000 });
+  // Several timer ticks must not start the rest.
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.deepEqual(
+    started(),
+    [true, true, true, true, false, false, false],
+    "Only four scheduled tasks may work at once",
+  );
+  await t.waitFor(
+    async () => {
+      const { threads } = (await connect()).views[0];
+      const running = tasks().filter((task) => threads[task?.lastThreadId ?? ""]?.running);
+      assert.equal(running.length, 4);
+    },
+    { timeout: 15000 },
+  );
+  const stop = async (index: number) => {
+    const threadId = tasks()[index]?.lastThreadId;
+    assert.ok(threadId);
+    await request({ type: "thread", threadId, action: { type: "stop" } });
+  };
+  await stop(0);
+  await t.waitFor(() => assert.deepEqual(started(), [true, true, true, true, true, false, false]), {
+    timeout: 15000,
+  });
+  await stop(1);
+  // The sixth task waits for a decision, which lets the last one start.
+  await t.waitFor(() => assert.deepEqual(started(), Array(7).fill(true)), { timeout: 15000 });
+  for (const index of [2, 3, 4, 5, 6]) await stop(index);
+
+  // A message sent after a run belongs to a person and holds no place.
+  const followUps = [0, 2, 3, 4].map((index) => tasks()[index]!.lastThreadId!);
+  // A message sent while a stop is still finishing stays in the paused queue.
+  await t.waitFor(
+    async () => {
+      const { threads } = (await connect()).views[0];
+      for (const id of followUps) assert.equal(threads[id]?.scheduleStatus, "stopped");
+    },
+    { timeout: 15000 },
+  );
+  for (const threadId of followUps)
+    await request({ type: "thread", threadId, action: { type: "submit", text: "hold command" } });
+  await t.waitFor(
+    async () => {
+      const { threads } = (await connect()).views[0];
+      for (const id of followUps) assert.equal(threads[id]?.running, true);
+    },
+    { timeout: 15000 },
+  );
+  const { id } = await request({
+    type: "createSchedule",
+    spec: {
+      name: "Later task",
+      root,
+      provider: "claude",
+      prompt: "hold command",
+      timing: { type: "once", at: Date.now() + 1500 },
+    },
+  });
+  const later = () =>
+    primary.views.findLast((v) => v.schedules)?.schedules?.find((task) => task.id === id);
+  await t.waitFor(() => assert.ok(later()?.lastThreadId), { timeout: 15000 }).catch(() => {});
+  const threadId = later()?.lastThreadId;
+  assert.ok(threadId, "Follow-up messages must not delay scheduled tasks");
+  for (const target of [threadId, ...followUps])
+    await request({ type: "thread", threadId: target, action: { type: "stop" } });
+});
+
 test("restart runs a missed occurrence once and never replays its interrupted approval", async (t) => {
   const { root } = await request({ type: "projects" });
   const at = Date.now() + 2000;

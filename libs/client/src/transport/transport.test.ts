@@ -1871,7 +1871,7 @@ test("workflow alerts follow new live gates, including a second step in the same
         workflows: [
           {
             id: "flow",
-            definition: { name: "Review" },
+            definition: { name: "Review", trigger: { type: "manual" } },
             runs: [{ id, status: "waiting", steps: [{ id: step, status: "waiting" }] }],
           },
         ],

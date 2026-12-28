@@ -284,7 +284,7 @@ async fn missing_session_never_silently_runs_the_prompt_in_a_fresh_session() {
     let mut ws = connect(addr, "&sessionId=missing").await;
     send(&mut ws, json!({"type":"prompt","text":"continue"})).await;
     assert!(
-        matches!(receive(&mut ws, "resume error").await, ServerMessage::Error { message } if message.contains("Could not resume"))
+        matches!(receive(&mut ws, "resume error").await, ServerMessage::Error { message, .. } if message.contains("Could not reopen"))
     );
 }
 
@@ -477,7 +477,7 @@ async fn unsafe_defaults_must_be_changed_and_verified_before_prompting() {
         send(&mut ws, json!({"type":"prompt", "text":"must never run"})).await;
         assert!(matches!(
             receive(&mut ws, "mode error").await,
-            ServerMessage::Error { message } if message.contains("approval mode")
+            ServerMessage::Error { message, .. } if message.contains("approval mode")
         ));
     }
 }
@@ -840,7 +840,7 @@ async fn cold_adapter_negotiation_can_outlast_a_normal_frame() {
                 reply["message"]
                     .as_str()
                     .unwrap()
-                    .contains("Could not resume")
+                    .contains("Could not reopen")
             );
         }
     }

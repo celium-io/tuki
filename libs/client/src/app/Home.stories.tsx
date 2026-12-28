@@ -294,6 +294,53 @@ export const AnsweredElsewhere = meta.story({
   },
 });
 
+export const PausedAutomation = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const paused = "‘Check’ needs your approval. Review it in Project actions.";
+    const flow: import("@tuki/protocol").Workflow = {
+      id: "nightly",
+      root,
+      revision: "one",
+      enabled: false,
+      nextRunAt: null,
+      paused,
+      definition: {
+        name: "Nightly check",
+        trigger: { type: "schedule", timing: { type: "interval", minutes: 60 } },
+        steps: [{ id: "check", run: { type: "projectAction", actionId: "check" } }],
+      },
+      runs: [
+        {
+          id: "stopped",
+          source: "Scheduled",
+          startedAt: Date.now(),
+          status: "interrupted",
+          steps: [{ id: "check", status: "interrupted", tasks: [], message: paused }],
+        },
+      ],
+    };
+    useChats.setState({ workflows: [flow] });
+    const row = await canvas.findByRole("button", { name: /Nightly check.*Review and resume/ });
+    await expect(row).toHaveTextContent(paused);
+    await userEvent.click(row);
+    await expect(useChats.getState().openWorkflow).toEqual({
+      workflowId: "nightly",
+      runId: "stopped",
+      stepId: "check",
+    });
+    await expect(request).not.toHaveBeenCalled();
+    // A one-time run whose moment has passed can only be reviewed and dismissed.
+    const trigger = { type: "schedule", timing: { type: "once", at: 1 } } as const;
+    useChats.setState({ workflows: [{ ...flow, definition: { ...flow.definition, trigger } }] });
+    await waitFor(() => expect(row).toHaveTextContent("Review stopped run"));
+    await expect(row).not.toHaveTextContent("resume");
+    useChats.setState({ workflows: [{ ...flow, paused: undefined }] });
+    await waitFor(() => expect(row).not.toBeInTheDocument());
+    useChats.setState({ openWorkflow: undefined, workflows: [flow] });
+    await expect(await canvas.findByText(paused)).toBeVisible();
+  },
+});
+
 export const Customize = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Customize Home" }));

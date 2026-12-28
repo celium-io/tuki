@@ -24,6 +24,12 @@ export function isFullAccess(value: string) {
   );
 }
 
+export function approvalName(mode: { value: string; choices: { id: string; name: string }[] }) {
+  return isFullAccess(mode.value)
+    ? "Full access"
+    : mode.choices.find((c) => c.id === mode.value)?.name || mode.value;
+}
+
 export function SessionOption({
   thread,
   option,
