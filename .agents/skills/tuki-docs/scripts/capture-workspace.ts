@@ -1,4 +1,4 @@
-// From the checkout, run `moon run desktop:build web:build server:build`, then run this script with Node.
+// Use moon run root:capture-workspace to build all three applications first.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { accessSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

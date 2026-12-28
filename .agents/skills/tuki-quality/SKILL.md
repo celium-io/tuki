@@ -122,6 +122,8 @@ For remote execution, use two separate Git clones. Send a multibyte title and ta
 
 ## 5. Change what CI selects
 
+Run `moon run root:plan` to inspect the local selection. Separate Moon runs repeated protocol generation for compatible groups. Keep those targets in one graph and give each shard, scoped coverage report and mutation selection its own passthrough arguments. Check both paths in [check.test.ts](../../../.github/quality/check.test.ts).
+
 - Declare every file a task reads in its Moon `inputs`, including fixtures, guides and skills it parses. Follow the [Tuki Moon skill](../tuki-moon/SKILL.md#check-the-graph-and-the-result) to check the resolved task.
 - Edit [`plan.ts`](../../../.github/quality/plan.ts) only for paths Moon cannot express. Add a case to `plan.test.ts` that builds a real Git diff for the new path and asserts the selected jobs. Include a path that must still select the full suite.
 - A docs capture edit once selected every mutation because the planner did not recognize the script. Only list audited scripts and policies in `plan.ts`. Check the required Moon edges, both sites for `check-preview.ts`, and a mixed diff with a protected operation in `plan.test.ts`. Keep runtime variables out of the file query and in the execution hash.

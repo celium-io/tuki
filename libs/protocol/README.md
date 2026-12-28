@@ -18,6 +18,7 @@ Run these from the repository root.
 | `moon run protocol:test` | Runs the crate's tests, excluding the export |
 | `moon run protocol:lint` | Runs Clippy with warnings denied |
 | `moon run protocol:format` | Checks `rustfmt` |
+| `moon run protocol:format-fix` | Apply the formatting checked above |
 
 ## Layout
 

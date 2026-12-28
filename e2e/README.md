@@ -24,6 +24,8 @@ This workspace runs cross-client journeys and owns Playwright setup. Its Moon la
 
 Place `*.test.ts` beside the module it exercises. Keep package-wide startup and platform checks in the owning package's `tests/` directory. Group integration tests by owner and server area. Group cross-client journeys by feature in `e2e/<area>/`. Use `apps/desktop/tests/<area>/` for Electron-only specs.
 
+Use `moon run e2e:format-fix` to format the shared specs and fixtures.
+
 ## Run one area
 
 - Run all conversation journeys across both Playwright projects with `moon run e2e:run -- conversations`. Add `--project=desktop` to restrict the run to Electron-only specs.

@@ -19,6 +19,7 @@ Run these from the repository root with the [isolated environment](../../DEVELOP
 | `moon run cli:test` | Test command validation, service definitions and update rollback |
 | `moon run cli:test-startup` | Launch the real CLI, server and web host against temporary profiles |
 | `moon run cli:lint cli:format` | Check Clippy and formatting |
+| `moon run cli:format-fix` | Format Rust and TypeScript sources |
 | `moon run cli:test-package` | Create a native ZIP in `out/`, extract and exercise it without Electron |
 
 ## Layout

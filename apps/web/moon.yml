@@ -75,6 +75,13 @@ tasks:
   lint:
     command: oxlint --deny-warnings .
     inputs: ["@group(sources)", "/.gitignore"]
+  format-fix:
+    extends: format
+    command: prettier --write *.ts *.tsx tsconfig.json public tests
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: prettier --check *.ts *.tsx tsconfig.json public tests
     inputs: ["@group(sources)", ".prettierrc.json", "/.gitignore"]

@@ -329,6 +329,11 @@ appendFileSync(process.env.TEMP_RECORD, tmpdir() + "\\n");`,
       },
     );
   };
+  const preview = invoke("plan");
+  assert.equal(preview.status, 0);
+  const planned = JSON.parse(preview.stdout);
+  assert.equal(planned.selection.full, false);
+  assert.equal(readFileSync(join(dir.path, "calls"), "utf8"), "");
   for (const mode of ["full", "affected"]) {
     assert.equal(invoke(mode).status, 0);
     const calls = () =>
@@ -337,6 +342,7 @@ appendFileSync(process.env.TEMP_RECORD, tmpdir() + "\\n");`,
         .split("\n")
         .map((line) => JSON.parse(line) as string[]);
     assert.ok(calls().every((args) => !args.includes("--force")));
+    if (mode === "affected") assert.deepEqual(planned.commands, calls());
     if (mode === "full") {
       assert.deepEqual(calls(), [
         [
@@ -376,6 +382,8 @@ test("affected execution retains every selected shard and validates fresh covera
     full: false,
     reuse: true,
     groups: [
+      { name: "verify-static", targets: "web:typecheck desktop:typecheck" },
+      { name: "verify-node", targets: "web:integration" },
       { name: "verify-e2e-1", targets: "e2e:run -- --shard=1/3" },
       { name: "verify-e2e-2", targets: "e2e:run -- --shard=2/3" },
       { name: "verify-e2e-3", targets: "e2e:run -- --shard=3/3" },
@@ -385,23 +393,34 @@ test("affected execution retains every selected shard and validates fresh covera
     sites: ["docs"],
   };
   assert.deepEqual(checkCommands(selection), [
-    ["root:test-repository", "root:test-quality", "root:licenses-rust", "root:licenses-js"],
+    [
+      "root:test-repository",
+      "root:test-quality",
+      "root:licenses-rust",
+      "root:licenses-js",
+      "web:typecheck",
+      "desktop:typecheck",
+      "web:integration",
+      "root:coverage-server",
+      "docs:performance",
+    ],
     ["e2e:run", "--", "--shard=1/3"],
     ["e2e:run", "--", "--shard=2/3"],
     ["e2e:run", "--", "--shard=3/3"],
-    ["root:coverage-server"],
     ["root:coverage-report", "--", "server"],
     ["root:mutations", "--", "prompt", "phrases"],
-    ["docs:performance"],
   ]);
   assert.deepEqual(
     checkCommands({ ...selection, groups: [], coverage: "none", mutations: [], sites: [] }),
     [["root:test-repository", "root:test-quality", "root:licenses-rust", "root:licenses-js"]],
   );
-  assert.deepEqual(checkCommands({ ...selection, coverage: "ui" }).slice(4, 6), [
-    ["desktop:coverage-ui"],
-    ["root:coverage-report", "--", "ui"],
-  ]);
+  const ui = checkCommands({ ...selection, coverage: "ui" });
+  assert.ok(ui[0]!.includes("desktop:coverage-ui"));
+  assert.deepEqual(ui[4], ["root:coverage-report", "--", "ui"]);
+  const both = checkCommands({ ...selection, coverage: "both", reuse: false });
+  assert.ok(both[0]!.includes("root:coverage"));
+  assert.equal(both.length, 5);
+  assert.ok(both.every((args) => args[0] === "--force"));
 });
 
 test("unknown inputs cannot reuse stale build or static-check caches", () => {
