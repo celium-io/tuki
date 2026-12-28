@@ -17,6 +17,10 @@ const images = {
   website: { mobile: "board-phone.", desktop: "board." },
 };
 
+// Chromium's first page load on a fresh runner can block for a second or more.
+// Load the page once without measuring it. Each later collect clears prior reports.
+export const passes = { mobile: [1, 3], desktop: [3] };
+
 type Site = keyof typeof budgets;
 type Mode = keyof typeof budgets.docs;
 interface Report {
@@ -91,24 +95,26 @@ export async function measure(site: Site, origin: string, chromePath: string) {
   const cli = createRequire(import.meta.url).resolve("@lhci/cli/src/cli.js");
   const url = origin + "/";
   const failures = [];
+  const collect = (mode: Mode, runs: number, cwd: string) =>
+    promisify(execFile)(
+      process.execPath,
+      [
+        cli,
+        "collect",
+        "--url=" + url,
+        "--numberOfRuns=" + runs,
+        "--chromePath=" + chromePath,
+        "--settings.onlyCategories=performance",
+        ...(mode === "desktop" ? ["--settings.preset=desktop"] : []),
+      ],
+      { cwd },
+    );
   for (const mode of ["mobile", "desktop"] as const) {
     const cwd = resolve("test-results/lighthouse", site, mode);
     mkdirSync(cwd, { recursive: true });
     try {
       // collect clears prior runs for this profile and writes local HTML and JSON only.
-      await promisify(execFile)(
-        process.execPath,
-        [
-          cli,
-          "collect",
-          "--url=" + url,
-          "--numberOfRuns=3",
-          "--chromePath=" + chromePath,
-          "--settings.onlyCategories=performance",
-          ...(mode === "desktop" ? ["--settings.preset=desktop"] : []),
-        ],
-        { cwd },
-      );
+      for (const runs of passes[mode]) await collect(mode, runs, cwd);
       const dir = join(cwd, ".lighthouseci");
       const reports = readdirSync(dir)
         .filter((name) => name.startsWith("lhr-") && name.endsWith(".json"))

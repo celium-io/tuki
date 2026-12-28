@@ -51,30 +51,34 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.ok(repository.steps.some((step) => step.run === "moon run root:test-quality --force"));
   const sites = workflow.jobs.sites;
   assert.equal(sites.needs, "plan");
-  assert.equal(sites.strategy["fail-fast"], false);
   assert.ok(
     sites.steps.some(
       (step) =>
-        step.run?.includes("--filter tuki --filter '@tuki/${{ matrix.site }}'") &&
+        step.run?.includes("--filter tuki --filter '@tuki/docs' --filter '@tuki/website'") &&
         step.run.includes("--ignore-scripts"),
     ),
   );
   assert.equal(sites.if, "needs.plan.outputs.sites != '[]'");
-  assert.equal(sites.strategy.matrix.site, "${{ fromJSON(needs.plan.outputs.sites) }}");
-  const measure = sites.steps.find(
-    (step) => step.run === "moon run ${{ matrix.site }}:performance --force",
+  // A failure on the first site must not hide the result for the second.
+  assert.deepEqual(
+    sites.steps
+      .filter((step) => step.run?.startsWith("moon run"))
+      .map((step) => [step.run, step.if]),
+    [
+      ["moon run docs:performance --force", "contains(fromJSON(needs.plan.outputs.sites), 'docs')"],
+      [
+        "moon run website:performance --force",
+        "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.sites), 'website') }}",
+      ],
+    ],
   );
-  assert.ok(measure && !measure.if);
   const reports = sites.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
   assert.ok(reports);
   assert.equal(reports.if, "${{ !cancelled() }}");
   assert.equal(reports.with["if-no-files-found"], "error");
   assert.equal(reports.with["include-hidden-files"], true);
-  assert.equal(
-    reports.with.path,
-    "test-results/lighthouse/${{ matrix.site }}/*/.lighthouseci/lhr-*",
-  );
-  assert.equal(reports.with.name, "lighthouse-${{ matrix.site }}");
+  assert.equal(reports.with.path, "test-results/lighthouse/*/*/.lighthouseci/lhr-*");
+  assert.equal(reports.with.name, "lighthouse");
   const { tasks } = await readYaml("moon.yml");
   assert.match(tasks["test-quality"]!.command, /site-performance\.test\.ts/);
   assert.equal(tasks["install-site-browser"]!.options.runInCI, "only");
@@ -373,13 +377,41 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
   assert.deepEqual(actions.directories, ["/", "/.github/actions/*"]);
 });
 
-test("new commits supersede only Quality runs for the same PR or main push", async () => {
+test("new commits supersede only their own Quality run and Dependabot runs take turns", async () => {
   const { concurrency } = await readYaml<Workflow>(".github/workflows/quality.yml");
-  assert.deepEqual(concurrency, {
-    group: "quality-${{ github.event_name }}-${{ github.ref }}",
-    "cancel-in-progress":
-      "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}",
-  });
+  function resolve(event_name: string, actor: string, ref: string) {
+    // These expressions use only operators that mean the same in JavaScript.
+    const evaluate = (text: unknown) => {
+      const parts = String(text).split(/\$\{\{(.*?)\}\}/);
+      const values = parts.map((part, i) =>
+        i % 2 ? new Function("github", "return " + part)({ event_name, actor, ref }) : part,
+      );
+      return parts.length === 3 && !parts[0] && !parts[2] ? values[1] : values.join("");
+    };
+    return {
+      group: evaluate(concurrency.group),
+      cancel: evaluate(concurrency["cancel-in-progress"]),
+      queue: evaluate(concurrency.queue),
+    };
+  }
+  const bot = "dependabot[bot]";
+  for (const [event, actor, ref, expected] of [
+    ["pull_request", "demo", "refs/pull/1/merge", ["refs/pull/1/merge", true, "single"]],
+    ["push", "demo", "refs/heads/main", ["refs/heads/main", true, "single"]],
+    ["push", bot, "refs/heads/main", ["refs/heads/main", true, "single"]],
+    ["schedule", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
+    ["workflow_dispatch", "demo", "refs/heads/main", ["refs/heads/main", false, "single"]],
+    // GitHub rejects a longer queue that also cancels the current run.
+    ["pull_request", bot, "refs/pull/2/merge", ["dependabot", false, "max"]],
+    ["pull_request", bot, "refs/pull/3/merge", ["dependabot", false, "max"]],
+  ] as const) {
+    const [group, cancel, queue] = expected;
+    assert.deepEqual(
+      resolve(event, actor, ref),
+      { group: "quality-" + event + "-" + group, cancel, queue },
+      event + " by " + actor,
+    );
+  }
 });
 
 test("only workers request cancellation after a pull request failure", async () => {

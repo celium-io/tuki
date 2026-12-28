@@ -376,8 +376,9 @@ test("affected execution retains every selected shard and validates fresh covera
     full: false,
     reuse: true,
     groups: [
-      { name: "verify-e2e-1", targets: "e2e:run -- --shard=1/2" },
-      { name: "verify-e2e-2", targets: "e2e:run -- --shard=2/2" },
+      { name: "verify-e2e-1", targets: "e2e:run -- --shard=1/3" },
+      { name: "verify-e2e-2", targets: "e2e:run -- --shard=2/3" },
+      { name: "verify-e2e-3", targets: "e2e:run -- --shard=3/3" },
     ],
     coverage: "server",
     mutations: ["prompt phrases"],
@@ -385,8 +386,9 @@ test("affected execution retains every selected shard and validates fresh covera
   };
   assert.deepEqual(checkCommands(selection), [
     ["root:test-repository", "root:test-quality", "root:licenses-rust", "root:licenses-js"],
-    ["e2e:run", "--", "--shard=1/2"],
-    ["e2e:run", "--", "--shard=2/2"],
+    ["e2e:run", "--", "--shard=1/3"],
+    ["e2e:run", "--", "--shard=2/3"],
+    ["e2e:run", "--", "--shard=3/3"],
     ["root:coverage-server"],
     ["root:coverage-report", "--", "server"],
     ["root:mutations", "--", "prompt", "phrases"],
@@ -396,7 +398,7 @@ test("affected execution retains every selected shard and validates fresh covera
     checkCommands({ ...selection, groups: [], coverage: "none", mutations: [], sites: [] }),
     [["root:test-repository", "root:test-quality", "root:licenses-rust", "root:licenses-js"]],
   );
-  assert.deepEqual(checkCommands({ ...selection, coverage: "ui" }).slice(3, 5), [
+  assert.deepEqual(checkCommands({ ...selection, coverage: "ui" }).slice(4, 6), [
     ["desktop:coverage-ui"],
     ["root:coverage-report", "--", "ui"],
   ]);

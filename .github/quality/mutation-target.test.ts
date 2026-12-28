@@ -68,7 +68,7 @@ test("local workers preserve each selected suite exactly once within the Cargo b
   const all = mutationShards().join(" ").split(" ");
   const plan = mutationWorkers(all, 5, 10, 32);
   assert.deepEqual([...plan.primary, ...plan.secondary].sort(), [...all].sort());
-  assert.ok(plan.secondary.includes("prompt"));
+  assert.ok(plan.secondary.includes("workflows"));
   assert.ok(plan.primary.includes("agent-tools"));
   assert.equal(plan.jobs, 3);
   assert.equal(plan.otherJobs, 2);

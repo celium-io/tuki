@@ -27,10 +27,10 @@ Place `*.test.ts` beside the module it exercises. Keep package-wide startup and 
 ## Run one area
 
 - Run all conversation journeys across both Playwright projects with `moon run e2e:run -- conversations`. Add `--project=desktop` to restrict the run to Electron-only specs.
-- Run one file with `moon run e2e:run -- phone.spec.ts` or reproduce a CI shard with `moon run e2e:run -- --shard=1/2`.
+- Run one file with `moon run e2e:run -- phone.spec.ts` or reproduce a CI shard with `moon run e2e:run -- --shard=1/3`.
 - Scope account controls to the agent region. Both Claude Code and Codex can have a **Manage Default** button, so a page-wide lookup fails. The [account journey](agents/accounts.spec.ts) renames one default account and checks that the other keeps its name.
 - For a controlled textarea inside a label, find the textbox by role and accessible name. Exact label text can stop matching once the textarea contains a value. The [steering journey](conversations/steering.spec.ts) checks that a rejected direction stays editable and can be sent again.
-- When a [phone journey](pairing/phone.spec.ts) fails on your computer, open its trace from `test-results/` with `pnpm exec playwright show-trace <trace.zip>`. The failure report only describes the desktop page. The trace also shows what the phone displayed at each step. A failed GitHub run keeps the same files in its `verify-e2e-1-failures` or `verify-e2e-2-failures` artifact.
+- When a [phone journey](pairing/phone.spec.ts) fails on your computer, open its trace from `test-results/` with `pnpm exec playwright show-trace <trace.zip>`. The failure report only describes the desktop page. The trace also shows what the phone displayed at each step. A failed GitHub run keeps the same files in the `verify-e2e-<shard>-failures` artifact.
 - GitHub’s runners get longer waits because they can stall just after they start. See `timeout` in [the configuration](playwright.config.ts). Keep a journey’s own limit above it with `test.slow()`.
 - Run `moon run server:integration-pairing` to build the Rust binary and exercise phone permissions. Substitute `agents`, `conversations`, `projects`, `workflows` or `workspace` for `pairing` to run another area. Add `web:integration` when the change also affects the web host and `mobile:integration` when it affects the watch relay.
 
@@ -63,7 +63,7 @@ On touch devices a prepended page can show the previous row before the scroll of
 
 Declare the test workspace's client and protocol dependencies with `scope: development` in [Moon](moon.yml). Otherwise Moon can add them to the production dependencies on the next run, breaking a clean frozen install. Run `moon run e2e:typecheck` and confirm `git diff --exit-code -- e2e/package.json pnpm-lock.yaml` stays clean after staging the intended changes.
 
-Only the launch-settings unit test can [resume](../DEVELOPMENT.md#resuming-checks). Keep specs independent and put shared behavior in fixtures. The planner runs both shards of the changed project for a spec-only change and both projects for shared inputs.
+Only the launch-settings unit test can [resume](../DEVELOPMENT.md#resuming-checks). Keep specs independent and put shared behavior in fixtures. The planner runs every shard of the changed project for a spec-only change and both projects for shared inputs.
 
 ## Move a suite
 

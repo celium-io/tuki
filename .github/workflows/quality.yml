@@ -15,8 +15,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && 'dependabot' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' }}
+  queue: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && 'max' || 'single' }}
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -83,13 +84,8 @@ jobs:
   sites:
     needs: plan
     if: needs.plan.outputs.sites != '[]'
-    name: ${{ matrix.site }} performance
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        site: ${{ fromJSON(needs.plan.outputs.sites) }}
     env:
       MOON_SKIP_INSTALL_DEPS: javascript
     steps:
@@ -97,13 +93,16 @@ jobs:
       - uses: ./.github/actions/setup-quality
       - run: |
           npm install --global pnpm@${{ env.PNPM_VERSION }}
-          pnpm --filter tuki --filter '@tuki/${{ matrix.site }}' install --frozen-lockfile --ignore-scripts --fail-if-no-match
-      - run: moon run ${{ matrix.site }}:performance --force
+          pnpm --filter tuki --filter '@tuki/docs' --filter '@tuki/website' install --frozen-lockfile --ignore-scripts --fail-if-no-match
+      - if: contains(fromJSON(needs.plan.outputs.sites), 'docs')
+        run: moon run docs:performance --force
+      - if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.sites), 'website') }}
+        run: moon run website:performance --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: lighthouse-${{ matrix.site }}
-          path: test-results/lighthouse/${{ matrix.site }}/*/.lighthouseci/lhr-*
+          name: lighthouse
+          path: test-results/lighthouse/*/*/.lighthouseci/lhr-*
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
@@ -174,7 +173,7 @@ jobs:
           key: &moon-key ${{ steps.archives.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ steps.archives.outputs.prefix }}
       - id: restored
-        if: steps.archives.outputs.prefix != '' && matrix.name != 'verify-e2e-2'
+        if: steps.archives.outputs.prefix != '' && (matrix.name == 'verify-e2e-1' || !startsWith(matrix.name, 'verify-e2e-'))
         shell: bash
         run: echo "digest=${{ hashFiles('.moon/cache/outputs/*.tar.gz') }}" >> "$GITHUB_OUTPUT"
       # PowerShell drops `--` before the npm moon shim, so Moon would read shard arguments as targets.
@@ -189,7 +188,8 @@ jobs:
           TMP: ${{ runner.temp }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: >-
-          steps.archives.outputs.prefix != '' && !cancelled() && matrix.name != 'verify-e2e-2' &&
+          steps.archives.outputs.prefix != '' && !cancelled() &&
+          (matrix.name == 'verify-e2e-1' || !startsWith(matrix.name, 'verify-e2e-')) &&
           hashFiles('.moon/cache/outputs/*.tar.gz') != steps.restored.outputs.digest &&
           ((github.event_name == 'push' && success()) ||
           (needs.plan.outputs.reuse == 'true' && github.event_name == 'pull_request' &&

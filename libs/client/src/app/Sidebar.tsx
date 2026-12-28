@@ -56,6 +56,7 @@ import { ProjectResources } from "../projects/ProjectResources";
 import type { Page } from "./Navigation";
 import type { Selection } from "./ThreadDialog";
 import { useHost } from "../host/host";
+import { preserveNewFocus } from "./focusPrompt";
 import { RelativeTime } from "./RelativeTime";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 
@@ -343,11 +344,6 @@ export function OrganizationItems({
       )}
     </>
   );
-}
-
-// Radix restores focus after unmount. A new target may already be receiving input.
-export function preserveNewFocus(event: Event) {
-  if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
 }
 
 // The menu trigger can disappear as soon as the menu closes. Escape

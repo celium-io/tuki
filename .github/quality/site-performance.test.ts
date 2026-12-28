@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkReports } from "./site-performance.ts";
+import { checkReports, passes } from "./site-performance.ts";
 
 const url = "http://127.0.0.1:4321/";
 const screenshots = {
@@ -67,6 +67,10 @@ test("each metric uses the median of three valid runs and includes the boundary"
     damage(broken);
     assert.throws(() => check(report(), broken, report()));
   }
+});
+
+test("the first page load on a fresh runner is never one of the three measured runs", () => {
+  assert.deepEqual(passes, { mobile: [1, 3], desktop: [3] });
 });
 
 test("each site and device has its own transfer ceiling", () => {
