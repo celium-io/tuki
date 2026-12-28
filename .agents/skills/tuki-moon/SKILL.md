@@ -23,6 +23,8 @@ Find the caller in the project's `moon.yml` and inspect the resolved task with `
 
 Check toolchains when a command crosses language boundaries. Moon infers Rust for Cargo. Declare Node alongside Rust here because the [server build](../../../apps/server/build.rs) calls Node to prepare the browser script. A system installation can hide a missing toolchain.
 
+CI once failed before integration tests because proto downloaded Node again after setup had already installed it. Keep [CI setup](../../../.github/actions/setup-quality/action.yml) on `MOON_TOOLCHAIN_FORCE_GLOBALS=node` so Moon uses the pinned Node on `PATH`. Local builds still use proto. The [workflow tests](../../../.github/quality/repository/workflows.test.ts) check that the setup attempts match the Moon pin and that the retry must succeed. Check the integration job log for a single Node installation.
+
 When a task extends another and replaces its command, inspect the resolved arguments. Moon appended the original test list to a focused check and kept `--check` on a formatter meant to write files. Use `mergeArgs: replace` for these overrides. The [boundary tests](../../../.github/quality/boundaries.test.ts) compare the resolved commands using the existing graph query. Keep tasks that rewrite sources local and uncached.
 
 ## Check the graph and the result

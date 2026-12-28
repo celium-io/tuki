@@ -147,10 +147,7 @@ if (import.meta.main) {
     const version = plan(JSON.parse(manifest).version, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT, date);
     const release = shouldPublish(PUBLISH === "true", SHA, gh);
     console.log("Nightly", version, SHA, { publish: release });
-    appendFileSync(
-      GITHUB_OUTPUT,
-      "sha=" + SHA + "\nversion=" + version + "\npublish=" + release + "\n",
-    );
+    appendFileSync(GITHUB_OUTPUT, "version=" + version + "\npublish=" + release + "\n");
   } else if (action === "assets") {
     assert.ok(GITHUB_OUTPUT && VERSION, "Missing nightly output or version");
     const paths = assets("apps/desktop/release", "apps/cli/out", VERSION, process.platform);
