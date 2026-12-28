@@ -867,7 +867,19 @@ const required = new Map<string, string[]>([
   ],
   [
     "workspace-client--survey-diagram",
-    ["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"],
+    [
+      "toBeVisible",
+      "keyboard",
+      "toHaveTextContent",
+      "toHaveAttribute",
+      "keyboard",
+      "toHaveFocus",
+      "keyboard",
+      "toBeVisible",
+      "toHaveFocus",
+      "keyboard",
+      "toBeVisible",
+    ],
   ],
   ["workspace-client--large-draft", ["toHaveValue", "toBeNull", "toBeEnabled"]],
   [
@@ -1039,6 +1051,12 @@ const required = new Map<string, string[]>([
   [
     "workspace-browser--loading",
     [
+      "toBeVisible",
+      "toBeDisabled",
+      "click",
+      "toHaveTextContent",
+      "click",
+      "toHaveTextContent",
       "toHaveTextContent",
       "click",
       "toHaveFocus",

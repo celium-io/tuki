@@ -9,6 +9,7 @@ self.onmessage = async ({ data }: { data: { source: string; theme: "light" | "da
       securityLevel: "strict",
       maxTextSize: 16384,
       maxEdges: 300,
+      gantt: { useMaxWidth: false },
       flowchart: { useMaxWidth: false, minNodeWidth: 64, rankSpacing: 28 },
     });
     const { svg } = await render("diagram", data.source);

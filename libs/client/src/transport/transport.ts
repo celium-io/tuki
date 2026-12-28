@@ -62,7 +62,11 @@ export function platform(
   const report = (error: unknown) => reportTo(host, error);
   const limited = !!(phone || link);
   native?.onHostWarning?.((hostWarning) => host.chats.setState({ hostWarning }));
-  const capabilities: Platform["capabilities"] = limited ? {} : localCapabilities;
+  const capabilities: Platform["capabilities"] = limited
+    ? {}
+    : native && !native.dictation
+      ? { ...localCapabilities, dictation: undefined }
+      : localCapabilities;
   let grant: View["remoteAccess"];
   const linkedViewers = new Set<Platform["remote"]>();
   if (!host.id && !link) {

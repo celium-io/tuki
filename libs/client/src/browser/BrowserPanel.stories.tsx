@@ -116,9 +116,27 @@ async function checkFrame(page: HTMLCanvasElement) {
   ]);
 }
 
+function twoPages() {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] /Resources << >> >>",
+    "<< /Type /Page /Parent 2 0 R >>",
+    "<< /Type /Page /Parent 2 0 R >>",
+  ];
+  let body = "%PDF-1.4\n";
+  let index = "xref\n0 5\n0000000000 65535 f \n";
+  for (const [i, object] of objects.entries()) {
+    index += String(body.length).padStart(10, "0") + " 00000 n \n";
+    body += i + 1 + " 0 obj\n" + object + "\nendobj\n";
+  }
+  return btoa(
+    body + index + "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + body.length + "\n%%EOF",
+  );
+}
+
 // Exercise each private interstitial before returning to the loading page.
 function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(-1);
   useEffect(() => {
     const challenge = spyOn(browser, "challenge");
     request.mockImplementation(async (command) => {
@@ -145,6 +163,13 @@ function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
       challenge.mockRestore();
     };
   }, []);
+  if (step === -1)
+    return (
+      <div className="tuki-browser" style={{ width: 300, height: 350 }}>
+        <PdfPage id={tab.id} document="sample" />
+        <button onClick={() => setStep(0)}>Open expired document</button>
+      </div>
+    );
   if (step === 0)
     return (
       <>
@@ -172,13 +197,30 @@ function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
 export const Loading = meta.story({
   render: (args) => <LoadingDocument {...args} />,
   beforeEach() {
+    request.mockImplementation(async (command) =>
+      command.type === "readPdf" && command.document === "sample" ? twoPages() : undefined,
+    );
     browser.list = async () => ({ ...state, tabs: [{ ...tab, loading: true }] });
   },
   play: async ({ canvas, userEvent }) => {
+    const field = await canvas.findByRole("spinbutton", { name: "Page number" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "2");
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByLabelText("PDF page 2")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Next page" })).toBeDisabled();
+    await userEvent.click(canvas.getByLabelText("Zoom in"));
+    await expect(canvas.getByLabelText("Reset zoom")).toHaveTextContent("125%");
+    await userEvent.click(canvas.getByLabelText("Zoom out"));
+    await expect(canvas.getByLabelText("Reset zoom")).toHaveTextContent("100%");
+    await userEvent.click(canvas.getByText("Open expired document"));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not display this PDF");
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(await canvas.findByLabelText("Website username")).toHaveFocus();
     await expect(canvas.getByLabelText("Website password")).toHaveAttribute("type", "password");
+    await expect(
+      canvas.getByText("https://example.org").getBoundingClientRect().top,
+    ).toBeGreaterThanOrEqual(canvas.getByText("Sign in to website").getBoundingClientRect().bottom);
     await userEvent.keyboard("{Escape}");
     await expect(request).toHaveBeenCalledWith({
       type: "answerChallenge",

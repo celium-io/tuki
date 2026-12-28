@@ -87,6 +87,10 @@ function installPhoneTray(win: BrowserWindow, showWindow: () => void) {
 }
 
 async function main() {
+  if (app.isPackaged) {
+    app.setName("Tuki (Beta)");
+    if (process.platform === "win32") app.setAppUserModelId("app.tuki.desktop");
+  }
   const dataDir = configureProfile();
   if (!app.requestSingleInstanceLock()) return app.quit();
   let reveal: (() => void) | undefined;

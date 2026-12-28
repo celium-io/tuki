@@ -5,7 +5,7 @@ description: "Open your running app beside the chat, test it at phone width or s
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-1. Click a web link in a chat or [terminal](/guides/terminal), or press **Ctrl+T** and enter an address. For a local site, the port is enough. `3000` opens `http://localhost:3000/`.
+1. Click a chat or [terminal](/guides/terminal) link, or press **Ctrl+T** and enter an address. `3000` opens `http://localhost:3000/`.
 2. Choose **Use phone width** to test a small screen and **Use full width** to go back.
 3. Choose **Attach screenshot to draft** to show the agent what you see. Check the page for private details before you send it.
 
@@ -23,13 +23,13 @@ Choose **Page zoom → Fit to width**. Tuki shrinks the page as you resize the p
 
 ## Read a PDF
 
-Open a link to a PDF and use **Next page** and **Previous page**. Other windows keep their own page. Files over 12 MiB, with a password or that start a download need **Open in external browser**.
+Type a page number and press **Enter**, or use the arrows. Zoom with **+** or **−**. Select the percentage to fit the width. Page and zoom are local to each window. Files over 12 MiB, with a password or that start a download need **Open in external browser**.
 
-<GuideShot src="/images/garden-document.png" width={536} height={470} alt="A garden club PDF open on page one of two with Next page enabled." />
+<GuideShot src="/images/garden-document.png" width={536} height={430} alt="Page number, arrows and zoom controls above the garden club schedule." />
 
 ## Sign in to a website
 
-A sign-in popup becomes the active tab only in your window. A speech bubble marks tabs awaiting your reply. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
+Closing a tab selects its right neighbour, then its left if needed. Sign-in popups take focus only in your window and return you to their opener. A speech bubble marks tabs awaiting your reply. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
 
 - **Sign in to website** is the site's own password prompt. It needs HTTPS, except on `localhost` or a loopback address. Use a test account there, because plain HTTP isn't encrypted.
 - **Allow connection** appears only for an untrusted certificate on those local addresses. Choose **Cancel** unless you know the server, because another program could be posing as it. Other tabs can reuse the connection until it closes.
@@ -44,7 +44,7 @@ Only the window that started the request can answer. Agents can't.
 
 <GuideShot src="/images/browser-comparison.png" width={1236} height={916} alt="Before and After show a checkout button that now fits the panel but has changed from green to blue." caption="The button fits after the change. Compare the color too." />
 
-If the views don't line up, go back to the same address, width, zoom and scroll position. Closing the tab or switching threads clears the **Before** image.
+For matching views, use the same address, width, zoom and scroll position. Closing the tab or switching threads clears the **Before** image.
 
 ## Let an agent use a site
 
@@ -56,16 +56,14 @@ Clear **This session** to take the browser away. **Stop** only interrupts the cu
 
 ## Preview HTML
 
-You don't need a server to try a page or a snippet:
-
 - Open an HTML file in [Files](/guides/files) and choose **Preview HTML**.
 - Hover over trusted code and choose **Run HTML** at bottom right.
 - Press **Ctrl+T**, choose **Paste HTML** and select **Render in new tab**.
 
-You can also ask an agent to show an interactive visual in the chat. It's still there when you reopen the thread.
+Ask for an interactive visual in chat to keep it with the thread.
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
 
-Edit **HTML source** to try a change. The original file stays as it was. Previews run offline and hold up to 2 MiB, so open the running app if the page loads other files or submits a form.
+Edit **HTML source** without changing the file. Previews run offline (2 MiB maximum). Open the running app for forms or external files.
 
 **A preview runs the scripts in the page, even with browser control off.** If you click a web link in one, check the address that appears above it before you open the site.

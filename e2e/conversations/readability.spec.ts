@@ -145,6 +145,18 @@ test("read formatted replies with automatic diagrams and unobtrusive actions", a
     const diagram = prose.locator(".code-block").last();
     await expect(diagram.locator("pre")).toBeHidden();
     await diagram.hover();
+
+    await diagram.getByRole("button", { name: "Expand diagram" }).click();
+    const expanded = view.getByRole("dialog", { name: "Mermaid diagram" });
+    await expect(expanded.getByRole("img")).toHaveAttribute(
+      "src",
+      (await diagram.locator("img").getAttribute("src")) ?? "",
+    );
+    await expanded.getByRole("button", { name: "Zoom in" }).click();
+    await expect(expanded.getByRole("button", { name: "Reset zoom" })).toHaveText("125%");
+    await view.keyboard.press("Escape");
+    await expect(expanded).toHaveCount(0);
+    await expect(diagram.getByRole("button", { name: "Expand diagram" })).toBeFocused();
     await mockClipboard(view);
     await diagram.getByRole("button", { name: "Copy" }).click();
     await expect(view.locator("body")).toHaveAttribute(
@@ -189,6 +201,42 @@ test("read formatted replies with automatic diagrams and unobtrusive actions", a
   }
 });
 
+test("large charts can be read at full size and fitted back into the viewer", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await page.setViewportSize({ width: 960, height: 740 });
+  const flow =
+    "flowchart LR\n" +
+    Array.from({ length: 120 }, (_, i) => "A" + i + "[Step " + i + "]").join("-->");
+  const gantt =
+    "gantt\n title Schedule\n dateFormat YYYY-MM-DD\n" +
+    Array.from({ length: 24 }, (_, i) => "Stage " + i + " :2026-01-01, " + (i + 1) + "d").join(
+      "\n",
+    );
+  for (const source of [flow, gantt]) {
+    await seed(page, workspace.dir, [{ type: "agent", text: "~~~mermaid\n" + source + "\n~~~" }]);
+    const image = page.getByRole("img", { name: "Mermaid diagram" });
+    await expect(image).toBeVisible();
+    await image.hover();
+    await page.getByLabel("Expand diagram").click();
+    const viewer = page.getByRole("dialog", { name: "Mermaid diagram" });
+    const pan = viewer.getByRole("region");
+    const size = () => viewer.getByRole("img").evaluate((img) => img.getBoundingClientRect().width);
+    const initial = await size();
+    expect(initial).toBeGreaterThan(800);
+    await viewer.getByLabel("Zoom in").click();
+    await expect.poll(size).toBeGreaterThan(initial);
+    await pan.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => pan.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await viewer.getByText("Fit to window").click();
+    await expect(viewer.getByLabel("Zoom out")).toBeDisabled();
+    await expect.poll(() => pan.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await viewer.getByLabel("Close diagram").click();
+    await expect(viewer).toHaveCount(0);
+  }
+});
 test("a folded diagram stays idle and opens as an isolated image", async ({ workspace }) => {
   const page = await workspace.open(peer);
   const requests: string[] = [];

@@ -475,9 +475,28 @@ test("the long code story must prove that search scrolled inside the block", () 
 
 test("the diagram story must show source before switching back", () => {
   const id = "workspace-client--survey-diagram";
-  const open = ["click", "toBeVisible", "toBeVisible", "keyboard"];
+  const open = [
+    "click",
+    "toBeVisible",
+    "toBeVisible",
+    "keyboard",
+    "toHaveTextContent",
+    "toHaveAttribute",
+    "keyboard",
+    "toHaveFocus",
+    "keyboard",
+  ];
   const close = ["toHaveFocus", "keyboard", "toBeVisible"];
   checkStoryAssertions(id, [...open, "toBeVisible", ...close]);
+  assert.throws(
+    () =>
+      checkStoryAssertions(id, [
+        ...open.filter((call) => call !== "toHaveAttribute"),
+        "toBeVisible",
+        ...close,
+      ]),
+    /missing successful interaction/,
+  );
   assert.throws(
     () => checkStoryAssertions(id, [...open, ...close]),
     /missing successful interaction/,

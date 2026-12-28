@@ -19,6 +19,7 @@ for (const mode of ["desktop", "headless"]) {
       const hits: string[] = [];
       const sample = crypto.randomUUID();
       let pdf: Buffer | undefined;
+      let closePopup: (() => void) | undefined;
       let release: (() => void) | undefined;
       const popup = scenario.startsWith("popup");
       if (scenario === "PDF") {
@@ -30,6 +31,10 @@ for (const mode of ["desktop", "headless"]) {
       const site = createServer((req, res) => {
         const path = req.url!;
         hits.push(path);
+        if (path === "/hold") {
+          closePopup = () => res.end("ok");
+          return;
+        }
         if (path === "/large") {
           res.writeHead(200, { "Content-Type": "application/pdf" });
           res.end(Buffer.alloc(13 * 1024 * 1024));
@@ -67,7 +72,7 @@ for (const mode of ["desktop", "headless"]) {
             : path === "/popup"
               ? `<title>Parent</title><button style="position:fixed;inset:0" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
               : path === "/child"
-                ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin)</script>`
+                ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin);fetch("/hold").then(()=>window.close())</script>`
                 : "<title>Welcome</title>",
         );
       });
@@ -125,6 +130,7 @@ for (const mode of ["desktop", "headless"]) {
         if (scenario === "Basic") {
           const password = page.getByLabel("Website password");
           await expect(password).toBeVisible();
+          await expect(page.locator(".bp-dialog-site")).toHaveText(origin);
           await expect(other.getByLabel("Website password")).toHaveCount(0);
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
           await expect(page.locator(".bp-select")).toHaveText("Denied");
@@ -151,6 +157,22 @@ for (const mode of ["desktop", "headless"]) {
             await expect(page.locator(".bp-frame")).toHaveCount(0);
             await page.evaluate(() => window.dispatchEvent(new Event("release-native")));
             await expect(page.locator(".bp-frame")).toBeVisible();
+          }
+          if (scenario === "popup") {
+            for (const path of ["one", "popup", "two"]) {
+              if (path !== "one") {
+                await page.getByRole("button", { name: /^New browser tab/ }).click();
+                await expect(address).toHaveValue("");
+              }
+              await address.fill(origin + "/" + path);
+              await address.press("Enter");
+              await expect(page.locator('.bp-select[aria-current="page"]')).toHaveText(
+                path === "popup" ? "Parent" : "Welcome",
+              );
+            }
+            await page.locator(".bp-select").nth(1).click();
+            await other.locator(".bp-select").nth(1).click();
+            await expect(address).toHaveValue(origin + "/popup");
           }
           if (mode === "desktop")
             await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
@@ -211,10 +233,23 @@ for (const mode of ["desktop", "headless"]) {
           await expect.poll(() => hits).toContain("/reply");
           expect(hits).not.toContain("/unsolicited");
           expect(hits).toContain("/handle");
-          await expect(page.locator(".bp-select")).toHaveCount(2);
+          await expect(page.locator(".bp-select")).toHaveCount(4);
           expect(hits.filter((h) => h === "/child")).toHaveLength(1);
           await expect(address).toHaveValue(origin + "/child");
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+          await expect.poll(() => !!closePopup).toBe(true);
+          closePopup!();
+          await expect(page.locator(".bp-select")).toHaveCount(3);
+          await expect(address).toHaveValue(origin + "/popup");
+          await other.locator(".bp-select").first().click();
+          await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
+          await page
+            .locator(".bp-tab")
+            .nth(1)
+            .getByRole("button", { name: /^Close/ })
+            .click();
+          await expect(address).toHaveValue(origin + "/two");
+          await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
         } else {
           const canvas = page.getByLabel("PDF page 1");
           await expect(canvas).toBeVisible();
@@ -230,9 +265,24 @@ for (const mode of ["desktop", "headless"]) {
               ),
             )
             .toBe(204);
+
           await page.getByRole("button", { name: "Next page", exact: true }).click();
           await expect(page.getByLabel("PDF page 2")).toBeVisible();
           await expect(other.getByLabel("PDF page 1")).toBeVisible();
+          const jump = page.getByRole("spinbutton", { name: "Page number" });
+          await jump.fill("9");
+          await jump.press("Enter");
+          await expect(page.getByLabel("PDF page 2")).toBeVisible();
+          await jump.fill("1");
+          await jump.press("Enter");
+          await expect(canvas).toBeVisible();
+          const width = () => canvas.evaluate((c) => c.clientWidth);
+          const original = await width();
+          await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+          await expect.poll(width).toBeGreaterThan(original);
+          await page.getByRole("button", { name: "Reset zoom", exact: true }).click();
+          await expect.poll(width).toBe(original);
+          await page.getByRole("button", { name: "Next page", exact: true }).click();
           expect(hits.filter((h) => h === "/PDF")).toHaveLength(1);
           await address.fill(origin + "/large");
           await address.press("Enter");
