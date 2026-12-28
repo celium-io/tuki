@@ -5,6 +5,12 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 # Tuki client changes
 
+## Paired layouts and transient feedback
+
+The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
+
+A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
+
 ## Choose the owner
 
 Start with the [shared client](../../../libs/client/README.md) and [shared state rules](../../../AGENTS.md#shared-state). Trace the action from the screen through the typed command, Rust authorization, durable change and resulting view. Keep one implementation of chat, composer, approvals, diffs and transport in `libs/client`. Adapt navigation to screen size. Keep native capabilities in the [mobile shell](../../../apps/mobile/README.md). A separate renderer needs a measured bottleneck, a comparison on the same device and explicit agreement on the trade-off.

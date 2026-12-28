@@ -5,6 +5,39 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
+test("direct model changes keep the draft without a stale global warning", async ({
+  workspace,
+}) => {
+  const editor = await workspace.open("session-options.ts", { TUKI_TEST_PREVIEW: "v1-catalog" });
+  const prompt = editor.getByRole("textbox", { name: "Message", exact: true });
+  const hold = join(workspace.dir, "hold-start");
+  await editor.getByRole("button", { name: /^Select model,/ }).click();
+  const menu = editor.getByRole("dialog", { name: "Select model" });
+  await writeFile(hold, "");
+  try {
+    await menu.getByRole("option", { name: /Plus.*Claude Code/ }).click();
+    await menu.getByRole("button", { name: "Done" }).click();
+    await expect(editor.locator(".model-notice")).toHaveText("Applying model…");
+    await prompt.fill("Verify task model");
+    await prompt.press("Enter");
+    await expect(editor.locator(".composer .send")).toBeDisabled();
+    await expect(prompt).toHaveValue("Verify task model");
+  } finally {
+    await unlink(hold);
+  }
+  await expect(editor.locator(".composer .send")).toBeEnabled();
+  await expect(editor.locator(".error-strip")).toHaveCount(0);
+  await expect(prompt).toHaveValue("Verify task model");
+  await prompt.press("Enter");
+  await expect(editor.getByText("Running plus")).toBeVisible();
+  await editor
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(editor.getByText("Running plus")).toBeHidden();
+  await expect(editor.locator(".error-strip")).toHaveCount(0);
+});
+
 async function setup(page: Page) {
   await page.getByRole("button", { name: "Thread menu" }).click();
   const item = page.getByRole("menuitem", { name: "Session setup", exact: true });
