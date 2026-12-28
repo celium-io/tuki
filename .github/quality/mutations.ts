@@ -184,6 +184,8 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/storage/sqlite/profile.rs", ["prompt"]],
   ["apps/server/src/storage/sqlite/apps.rs", ["app-storage"]],
   ["apps/server/src/storage/sqlite/apps/tests.rs", ["app-storage"]],
+  ["apps/server/src/storage/sqlite/apps/records.rs", ["app-storage"]],
+  ["apps/server/src/storage/sqlite/apps/tests/records.rs", ["app-storage"]],
   ["apps/server/src/agent/management.rs", ["providers", "sessions", "session-actions"]],
   ["apps/server/src/agent/preview/management.rs", ["providers", "sessions", "session-actions"]],
   ["apps/server/src/runtime/boards.rs", ["boards", "agent-tools"]],

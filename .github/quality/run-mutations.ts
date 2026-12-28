@@ -642,6 +642,17 @@ if (selected("app-storage")) {
   writeFileSync(path, original.replace(guard, "if false {"));
   exercise(test, label, "stale publish consumed the newer draft", ["--lib"]);
   writeFileSync(path, original);
+
+  const records = join(copy.path, "apps/server/src/storage/sqlite/apps/records.rs");
+  const source = readFileSync(records, "utf8");
+  const revision = "if record.revision != expected {";
+  const purge = "storage::sqlite::apps::tests::records::stale_purge_cannot_remove_a_later_deletion";
+  const check = "record revision check";
+  assert.equal(source.split(revision).length, 2, "Update mutation target for " + check);
+  exercise(purge, check, undefined, ["--lib"]);
+  writeFileSync(records, source.replace(revision, "if false {"));
+  exercise(purge, check, "stale purge removed a newer record", ["--lib"]);
+  writeFileSync(records, source);
 }
 if (selected("agent-tools")) {
   const path = join(copy.path, "apps/server/src/runtime/agents/agent_tools.rs");

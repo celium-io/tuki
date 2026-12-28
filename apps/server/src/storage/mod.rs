@@ -48,7 +48,59 @@ pub enum AppChange {
     Restore { version: i64 },
 }
 
+pub enum RecordOperation {
+    Create(Value),
+    Read {
+        id: String,
+    },
+    List(RecordQuery),
+    Change {
+        id: String,
+        expected: i64,
+        change: RecordChange,
+    },
+}
+
+pub enum RecordChange {
+    Edit {
+        set: serde_json::Map<String, Value>,
+        clear: Vec<String>,
+    },
+    SetFlag {
+        field: String,
+        value: bool,
+    },
+    Delete,
+    Restore,
+    Purge,
+}
+
+#[derive(Default)]
+pub struct RecordQuery {
+    pub trash: bool,
+    pub filter: Option<(String, Value)>,
+    pub sort: Option<RecordSort>,
+    pub after: Option<RecordCursor>,
+    pub limit: Option<u32>,
+}
+
+pub struct RecordSort {
+    pub field: String,
+    pub descending: bool,
+}
+
+pub struct RecordCursor {
+    pub id: String,
+    pub revision: i64,
+}
+
 pub enum Operation {
+    Records {
+        app: String,
+        published: i64,
+        view: String,
+        operation: RecordOperation,
+    },
     CreateApp {
         definition: Vec<u8>,
     },

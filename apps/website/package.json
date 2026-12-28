@@ -5,6 +5,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": { "check": "astro check && tsc --noEmit" },
+  "dependencies": {
+    "@tuki/client": "workspace:*"
+  },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "astro": "7.5.2",

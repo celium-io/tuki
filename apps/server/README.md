@@ -85,6 +85,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/mcp.rs` | Per-thread MCP endpoint for browser, visual, workspace and handoff tools |
 | `src/storage/` | Domain storage operations, SQLite implementation and migrations |
 | [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
+| [`src/storage/sqlite/apps/records.rs`](src/storage/sqlite/apps/records.rs) | Resolve each record operation against a published view. Store complete records and their references together. Return only visible fields. |
 | `tests/websocket.rs`, `tests/websocket/` | End-to-end protocol checks against a real listener |
 | `tests/*.ts`, `tests/proxy/` | Scripted ACP peers and the proxy relay that the WebSocket tests launch |
 | [`tests/integration/`](tests/integration) | WebSocket and scripted ACP scenarios with test-only Node dependencies |
@@ -93,6 +94,9 @@ The v2 steering refusal test needs a working session. Without a session capabili
 ## Rules and pitfalls
 
 - A draft edit advances the app revision even when the published version stays the same. Check the [two-editor and interrupted publish tests](src/storage/sqlite/apps/tests.rs) before changing either counter. App storage is internal and profile archives do not yet include these tables.
+- Record changes check both the published version and the row revision. Patch the stored record so restoring an older layout keeps newer fields. Pages contain up to 50 rows. Keep the same filter and sort between pages and restart if the cursor row changes.
+- Delete moves a record to the bin. A live reference blocks deletion. A reference from the bin still blocks permanent removal, so restore targets before their dependents. Purge requires its own view action and the current revision in the bin. The [record tests](src/storage/sqlite/apps/tests/records.rs) repeat a deletion from two connections and check the saved result after restart.
+- An ignored link deletion once left a record blocking its former target after an edit. Verify that all old links are gone before inserting replacements. The [rollback and retry test](src/storage/sqlite/apps/tests/records.rs) checks both the original fields and whether the target can be deleted.
 
 - Keep archive framing, file checks, command arguments and reporting in [backups.rs](src/backups.rs). The [snapshot records](src/snapshot.rs) connect the workspace validator to [SQLite](src/storage/sqlite/backup.rs). The database owns a consistent read and the restore transaction. Test the portable data, a damaged archive and rollback with the backup tests. Keep [external project creation](src/project.rs) independent of the database so registration and migration agree.
 

@@ -55,9 +55,9 @@ enum Kind {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct View {
-    id: String,
-    collection: String,
+pub(crate) struct View {
+    pub(crate) id: String,
+    pub(crate) collection: String,
     layout: Layout,
     fields: Vec<String>,
     actions: Vec<Action>,
@@ -73,10 +73,12 @@ enum Layout {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-enum Action {
+pub(crate) enum Action {
     Create {},
     Edit {},
     Toggle { field: String },
+    Delete {},
+    Purge {},
 }
 
 /// Locations use indices so that errors never repeat submitted values.
@@ -294,18 +296,60 @@ impl Definition {
         Ok(restored)
     }
 
+    pub(crate) fn view(&self, id: &str) -> Result<&View, Invalid> {
+        self.0
+            .views
+            .iter()
+            .find(|v| v.id == id)
+            .ok_or_else(|| invalid("view", "unknown view"))
+    }
+
+    pub(crate) fn visible_scalar(
+        &self,
+        view: &View,
+        id: &str,
+        value: Option<&Value>,
+    ) -> Result<(), Invalid> {
+        let field = self
+            .collection(&view.collection)
+            .and_then(|c| c.field(id))
+            .filter(|f| view.visible(id) && !matches!(f.kind, Kind::References { .. }))
+            .ok_or_else(|| invalid("query", "expected visible scalar field"))?;
+        if value.is_some_and(|v| !field.kind.accepts(v)) {
+            return Err(invalid("query", "invalid filter value"));
+        }
+        Ok(())
+    }
+
+    /// Call after validating the full record, including fields hidden in this view.
+    pub(crate) fn references<'a>(
+        &'a self,
+        view: &View,
+        record: &'a Value,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.collection(&view.collection)
+            .expect("validated view")
+            .fields
+            .iter()
+            .filter_map(move |f| {
+                let Kind::References { collection } = &f.kind else {
+                    return None;
+                };
+                Some((collection.as_str(), record.get(&f.id)?.as_array()?))
+            })
+            .flat_map(|(collection, ids)| {
+                ids.iter()
+                    .filter_map(move |id| Some((collection, id.as_str()?)))
+            })
+    }
+
     /// Return cells in display order. An absent optional value remains unknown.
     pub fn project<'a>(
         &'a self,
         view_id: &str,
         record: &'a Value,
     ) -> Result<Vec<Cell<'a>>, Invalid> {
-        let v = self
-            .0
-            .views
-            .iter()
-            .find(|v| v.id == view_id)
-            .ok_or_else(|| invalid("view", "unknown view"))?;
+        let v = self.view(view_id)?;
         let c = self.collection(&v.collection).expect("validated view");
         let object = record
             .as_object()
@@ -362,6 +406,17 @@ impl Kind {
 }
 
 impl View {
+    pub(crate) fn visible(&self, id: &str) -> bool {
+        self.fields.iter().any(|field| field == id)
+    }
+
+    pub(crate) fn require(&self, action: Action) -> Result<(), Invalid> {
+        if !self.actions.contains(&action) {
+            return Err(invalid("view", "action unavailable"));
+        }
+        Ok(())
+    }
+
     fn validate(&self, c: &Collection, path: &str) -> Result<(), Invalid> {
         if self.fields.is_empty() {
             return Err(invalid(format!("{path}.fields"), "empty view"));
@@ -394,7 +449,8 @@ impl View {
                     .fields
                     .iter()
                     .all(|f| !f.required || visible.contains(&f.id)),
-                Action::Edit {} => true,
+                Action::Edit {} | Action::Delete {} => true,
+                Action::Purge {} => self.actions.contains(&Action::Delete {}),
             };
             if !valid || !actions.insert(action) {
                 return Err(invalid(
