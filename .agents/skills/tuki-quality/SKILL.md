@@ -80,7 +80,7 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 
 ## 3. Read a failure
 
-Use [runShellCommand](../../../e2e/fixtures/desktop.ts) for interactive shell commands in Playwright. The paired paste test sometimes sent its first command while xterm was still blank. Its input exists before the shell prints a prompt. Wait for visible shell output, then assert the program's own response before testing paste or reconnect. Keep login and project commands on their own readiness checks.
+Use [runShellCommand](../../../e2e/fixtures/desktop.ts) for interactive shell commands in Playwright. The paired paste test timed out with a blank xterm before any input. A slow PSReadLine module on an inherited path reproduced the stall. Keep the [test environment](../../../e2e/playwright.config.ts) free of inherited PowerShell module paths and check mixed-case names in [launch settings](../../../e2e/fixtures/launch-settings.test.ts). Wait for visible shell output, then assert the program's own response before testing paste or reconnect. Keep login and project commands on their own readiness checks.
 
 | Signal | Where to look | Usual cause |
 | --- | --- | --- |
