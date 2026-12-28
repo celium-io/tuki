@@ -95,12 +95,13 @@ test("shortcut labels come from the shared helper, so a Mac never shows Ctrl", (
       .replace(/\/\*[\s\S]*?\*\/|(?:^|\s)\/\/.*$/gm, "")
       .replace(/\b(?:keyLabel|menuKeys|ariaKeys)\(\s*"[^"]*"/g, "");
     if (tables.test(file)) rest = rest.replace(/"Ctrl\+[^" ]+"/g, "");
-    const fixed = /navigator\.platform|\bCtrl\b|\bAlt ?[+\d]|[⌃⌥⇧⌘]|aria-keyshortcuts="/;
+    const fixed = /navigator\.platform|\bCtrl\b|\bAlt ?[+\d]|[⌃⌥⇧⌘]|aria-keyshortcuts="|<kbd>\{/;
     assert.ok(!fixed.test(rest), file + " writes its own shortcut label");
   }
   for (const sample of [
     "<kbd>Ctrl N</kbd>",
     '<kbd>{"Ctrl+N"}</kbd>',
+    '<kbd>{menuKeys("Ctrl+N")}</kbd>',
     "<small>Release Ctrl to open</small>",
     'title="Find in file (Ctrl+F)"',
     'const shortcut = "Ctrl+Shift+D";',
@@ -116,7 +117,8 @@ test("shortcut labels come from the shared helper, so a Mac never shows Ctrl", (
     if (
       /^libs\/client\/src\/.*\.tsx?$/.test(file) &&
       !/\.(?:test|stories)\.tsx?$/.test(file) &&
-      file !== "libs/client/src/platform/keys.ts"
+      file !== "libs/client/src/platform/keys.ts" &&
+      file !== "libs/client/src/ShortcutLabel.tsx"
     )
       check(file, read(file));
 });

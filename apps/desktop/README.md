@@ -38,6 +38,7 @@ Run these from the repository root.
 | --- | --- |
 | `src/main/server.ts`, `src/main/launcher.ts` | Profile selection, server discovery, optional web host, process ownership and shutdown |
 | `src/main/` | Local agent detection, registry installs, native tabs, visuals, dictation and backups |
+| `src/main/menu.ts` | The Mac menu bar. Windows and Linux have no menu |
 | `src/main/recognizer.ts` | Separate speech process that loads Parakeet or, on a separate graphics card, Whisper. [`speech-engine.ts`](src/main/speech-engine.ts) starts it, shares it between recordings and stops it after five quiet minutes |
 | `src/main/recorder.ts`, `src/preload/recorder.ts` | Hidden page that holds the microphone in a session of its own and sends 16 kHz audio to `dictation.ts`. Closing the page releases the microphone |
 | `src/main/live-preview.ts` | Reads the words since the last pause again while the recording is open. The final text still comes from the whole recording |
@@ -58,6 +59,7 @@ Run these from the repository root.
 
 - The native title bar captures pointer events in draggable areas. Give header controls and labels with hover text `app-region: no-drag` in [titlebar.css](src/renderer/titlebar.css). Check the computed style in Electron, as the [account test](../../e2e/agents/accounts.spec.ts) does. A browser story can show a title even when the desktop window captures the pointer.
 
+- On macOS, `Menu.setApplicationMenu(null)` keeps Electron's default menu. Its **⌘W** once closed the whole window and **⌘R** reloaded it whenever the Browser panel wasn't focused. Change the keys in [menu.ts](src/main/menu.ts) and check them in the [menu test](tests/window/menu.spec.ts). Automated key presses never reach the native menu, so press them by hand on a Mac.
 - On Unix, `writeFile` only applies its mode when creating a file. Use `chmod` when turning a fixture into an executable. In `agent-detection.test.ts`, verify the rescan finds the CLI and the stale choice still fails before review.
 - A mounted iframe can still have an empty document. The built [HTML visual check](tests/story-states.ts) waits for its heading, slider value and progress value before capture. Its blank-frame control must fail. Keep the reviewed screenshot and pixel budget unchanged when fixing readiness.
 - A label search for Message can also find Send message. In built stories, check the draft with an exact textbox role and name. The exact pull request story verifies the original draft and selected result before insertion.

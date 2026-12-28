@@ -45,6 +45,9 @@ test("Mac labels name keys that work in the app and in a browser", async ({ work
     await viewer.getByRole("button", { name: "Add tab" }).click();
     const menu = viewer.getByRole("menu");
     await expect(menu.locator("kbd")).toHaveText([newChat, "⇧⌘E", "⇧⌘G", "⇧⌘B", "⌃`"]);
+    // The usual label font draws ⌃ and ` only a few pixels wide.
+    await expect(menu.locator("kbd").last()).toHaveCSS("font-size", "12px");
+    await expect(menu.locator("kbd span")).toHaveText("`");
     const item = (name: string) => menu.getByRole("menuitem", { name });
     await expect(item("New side chat")).toHaveAttribute("aria-keyshortcuts", control + "+Shift+N");
     await expect(item("Files")).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+E");

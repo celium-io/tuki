@@ -2,6 +2,7 @@ import { runLabel, scheduleRows, type ScheduleRow } from "../model/automationHis
 import { useRef, useState } from "react";
 import type { MessageMatch } from "@tuki/protocol";
 import { menuKeys } from "../platform/keys";
+import { ShortcutLabel } from "../ShortcutLabel";
 import { MessageSearch } from "./MessageSearch";
 import { hasDraft, hasWork, threadUpdated } from "../model/model";
 import { AgentIcon } from "../agents/AgentIcon";
@@ -151,7 +152,7 @@ export function Palette({
                   <span>
                     <MatchedText text={title} />
                   </span>
-                  {key && <kbd>{menuKeys(key)}</kbd>}
+                  {key && <ShortcutLabel>{menuKeys(key)}</ShortcutLabel>}
                 </Command.Item>
               ))}
             </Command.Group>

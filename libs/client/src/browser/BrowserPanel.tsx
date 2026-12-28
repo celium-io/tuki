@@ -336,6 +336,8 @@ function StreamPage({
         workspaceShortcut(event.code, event.ctrlKey || event.metaKey, event.altKey, event.shiftKey)
       )
         return;
+      // A page streamed from another computer must not hold the Mac menu's Close Window key.
+      if (event.metaKey && event.shiftKey && !event.altKey && event.code === "KeyW") return;
       if (
         (event.ctrlKey || event.metaKey) &&
         event.code === "KeyC" &&

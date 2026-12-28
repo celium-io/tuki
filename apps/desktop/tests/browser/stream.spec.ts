@@ -244,6 +244,22 @@ test("streamed tabs draw frames and take pointer and keyboard input", async () =
     await canvas.click({ position: { x: 60, y: 18 } });
     await page.keyboard.type("ok");
     await shows([0, 255, 0]);
+    // The Mac menu closes the window with this key only if the page view leaves it alone.
+    const unhandled = (shiftKey: boolean, code: string) =>
+      canvas.evaluate(
+        (view, init) =>
+          view.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              ...init,
+              metaKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        { shiftKey, code },
+      );
+    expect(await unhandled(true, "KeyW")).toBe(true);
+    expect(await unhandled(true, "KeyA")).toBe(false);
     expect(hasServerDescriptor()).toBe(true);
     expect(await browserProfiles()).toHaveLength(1);
     await page.screenshot({ path: test.info().outputPath("stream.png") });

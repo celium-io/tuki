@@ -214,6 +214,38 @@ test("a phrase shortcut in a side chat sends there", async ({ workspace }) => {
   await expect(inSide).toHaveCount(3);
 });
 
+test("Option sends a phrase in Firefox on a Mac while AltGr keeps typing elsewhere", async ({
+  page: web,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await enable(desktop);
+  await pin(desktop, sentence, "history", "1");
+  await startAgent(desktop);
+  // Firefox on a Mac reports Option as both modifiers.
+  const press = () =>
+    message(web).evaluate((field) =>
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: "Digit1",
+          altKey: true,
+          modifierAltGraph: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  await expect(phrase(web, sentence)).toBeVisible();
+  expect(await press(), "AltGr must still type").toBe(true);
+  await web.addInitScript(() =>
+    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }),
+  );
+  await web.reload();
+  await expect(phrase(web, sentence)).toBeVisible();
+  expect(await press()).toBe(false);
+  for (const page of [desktop, web]) await expect(sent(page, sentence)).toHaveCount(1);
+});
+
 test("a paired phone uses phrases without managing them", async ({ workspace, context }) => {
   const phone = await context.newPage();
   await phone.setViewportSize({ width: 320, height: 700 });

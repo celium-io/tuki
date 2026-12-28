@@ -38,7 +38,8 @@ export function browserShortcut(
     case "KeyT":
       return "new";
     case "KeyW":
-      return "close";
+      // With Shift, the key closes the window.
+      return shift ? undefined : "close";
     case "KeyR":
       return "reload";
     case "KeyF":
