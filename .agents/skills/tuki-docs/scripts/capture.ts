@@ -1,4 +1,4 @@
-// Run from the checkout after `moon run client:build-storybook`.
+// Use root:capture-docs for stories and root:capture-website for the finished page.
 import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { chromium, type Page, type Route } from "@playwright/test";
@@ -828,9 +828,17 @@ async function capture(page: Page, fixture: Fixture) {
 }
 
 async function main(names: string[]) {
-  const selected = [...new Set(names.length ? names : Object.keys(fixtures))].map((name) => {
+  const source = names[0] === "--stories" || names[0] === "--website" ? names.shift() : undefined;
+  const matches = (fixture: Fixture) =>
+    !source || Boolean(fixture.story) === (source === "--stories");
+  const defaults = Object.keys(fixtures).filter((name) => matches(fixtures[name]!));
+  const selected = [...new Set(names.length ? names : defaults)].map((name) => {
     const fixture = fixtures[name];
     if (!Object.hasOwn(fixtures, name) || !fixture) throw Error("Unknown fixture: " + name);
+    if (!matches(fixture)) {
+      const task = fixture.story ? "root:capture-docs" : "root:capture-website";
+      throw Error("Use moon run " + task + " -- " + name);
+    }
     return { name, fixture };
   });
   for (const [needed, file, task] of [

@@ -22,6 +22,7 @@ Run these from the repository root.
 | `moon run client:typecheck` | Type-checks the library, including its stories |
 | `moon run client:lint` | Runs oxlint with warnings denied |
 | `moon run client:format` | Checks Prettier formatting |
+| `moon run client:format-fix` | Apply the formatting checked above |
 | `moon run client:test` | Runs client logic and controlled socket tests without building Electron or the server |
 | `moon run client:storybook` | Opens the client's stories in Storybook on port 6006 |
 | `moon run client:build-storybook` | Builds the static catalog in `storybook-static/` |

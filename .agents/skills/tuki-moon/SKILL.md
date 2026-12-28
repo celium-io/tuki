@@ -23,6 +23,8 @@ Find the caller in the project's `moon.yml` and inspect the resolved task with `
 
 Check toolchains when a command crosses language boundaries. Moon infers Rust for Cargo. Declare Node alongside Rust here because the [server build](../../../apps/server/build.rs) calls Node to prepare the browser script. A system installation can hide a missing toolchain.
 
+When a task extends another and replaces its command, inspect the resolved arguments. Moon appended the original test list to a focused check and kept `--check` on a formatter meant to write files. Use `mergeArgs: replace` for these overrides. The [boundary tests](../../../.github/quality/boundaries.test.ts) compare the resolved commands using the existing graph query. Keep tasks that rewrite sources local and uncached.
+
 ## Check the graph and the result
 
 Run targets that share `protocol:gen` in one Moon invocation or let the first run finish before starting another in that checkout. Generation rewrites the bindings in place. Concurrent type checks can read a partial file and two writers can duplicate declarations. After an unchanged protocol build, check `git diff --exit-code -- libs/protocol/bindings`.

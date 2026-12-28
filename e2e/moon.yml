@@ -87,6 +87,13 @@ tasks:
   lint:
     command: oxlint --deny-warnings .
     inputs: ["@group(checks)", "/.gitignore"]
+  format-fix:
+    extends: format
+    command: prettier --write --print-width 100 "**/*.ts" "*.json"
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     command: prettier --check --print-width 100 "**/*.ts" "*.json"
     inputs: ["@group(checks)", ".prettierrc.json", "/.gitignore"]
