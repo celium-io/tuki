@@ -105,6 +105,40 @@ tasks:
     inputs: ["@group(quality-inputs)", "@group(repository)"]
     options:
       runInCI: false
+  plan:
+    command: node .github/quality/check.ts plan
+    toolchains: [system]
+    inputs: ["@group(quality-inputs)", "@group(repository)"]
+    options:
+      runInCI: false
+  capture-docs:
+    command: node .agents/skills/tuki-docs/scripts/capture.ts --stories
+    deps: [client:build-storybook]
+    inputs: &capture-inputs [".agents/skills/tuki-docs/scripts/capture.ts", ".github/quality/clean.ts", "package.json", "pnpm-lock.yaml"]
+    options:
+      runInCI: false
+  capture-website:
+    command: node .agents/skills/tuki-docs/scripts/capture.ts --website
+    deps: [website:build]
+    inputs: *capture-inputs
+    options:
+      runInCI: false
+  capture-workspace:
+    command: node .agents/skills/tuki-docs/scripts/capture-workspace.ts
+    deps: [desktop:build, web:build, server:build]
+    inputs:
+      - ".agents/skills/tuki-docs/scripts/capture-workspace.ts"
+      - ".agents/skills/tuki-docs/scripts/compose-workspace.ts"
+      - "apps/docs/package.json"
+      - "apps/docs/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"
+      - ".github/quality/clean.ts"
+      - "libs/testing/**/*.ts"
+      - "e2e/fixtures/*.ts"
+      - "apps/web/host.ts"
+      - "package.json"
+      - "pnpm-lock.yaml"
+    options:
+      runInCI: false
   check-affected:
     command: "node .github/quality/check.ts affected"
     toolchains: ["system"]
@@ -290,6 +324,18 @@ tasks:
     inputs: ["pnpm-workspace.yaml", "package.json", "pnpm-lock.yaml"]
     options:
       runInCI: only
+  test-privacy:
+    command: node --test .github/quality/public-tree.test.ts
+    toolchains: [system]
+    inputs: ["**/*"]
+    options:
+      runInCI: false
+  test-boundaries:
+    extends: test-quality
+    command: node --test .github/quality/boundaries.test.ts
+    options:
+      mergeArgs: replace
+      runInCI: false
   test-repository:
     command: "node --test .github/quality/public-tree.test.ts .github/quality/provider-terms.test.ts .github/quality/repository/*.test.ts .github/quality/coverage-report.test.ts"
     toolchains: ["system"]
@@ -387,6 +433,13 @@ tasks:
       - "server:integration"
       - "mobile:test"
       - "e2e:run"
+  format-fix:
+    extends: format
+    command: prettier --write --print-width 100 ".github/quality/**/*.ts" .agents/skills/tuki-docs/scripts/*.ts
+    options:
+      mergeArgs: replace
+      cache: false
+      runInCI: false
   format:
     options:
       cache: true
