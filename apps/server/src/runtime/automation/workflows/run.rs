@@ -186,10 +186,15 @@ fn should_run(step: &WorkflowStep, failed: bool) -> bool {
     }
 }
 
+/// A step with one finished agent can still have others at work.
+fn between_steps(run: &WorkflowRun) -> bool {
+    run.status == Running && run.steps.last().is_none_or(|s| s.status != Running)
+}
+
 /// How many agents the next step of an automatic run would start.
 fn next_agents(flow: &Workflow) -> usize {
     let run = &flow.runs[0];
-    if run.status != Running || run.source == MANUAL {
+    if !between_steps(run) || run.source == MANUAL {
         return 0;
     }
     let failed = run.steps.iter().any(|s| s.status == Failed);
@@ -202,7 +207,7 @@ fn next_agents(flow: &Workflow) -> usize {
 
 fn next_group(hub: &Hub, data: &Data, flow: &mut Workflow) -> Vec<Thread> {
     let run = &mut flow.runs[0];
-    if run.status != Running || run.steps.last().is_some_and(|s| s.status == Running) {
+    if !between_steps(run) {
         return vec![];
     }
     let failed = run.steps.iter().any(|s| s.status == Failed);
@@ -379,11 +384,7 @@ impl Hub {
         let mut origin_changed = false;
         // A gate may have been waiting through a restart or a project move.
         if let WorkflowTrigger::Github { repo, .. } = &flow.definition.trigger
-            && flow.runs[0].status == Running
-            && !flow.runs[0]
-                .steps
-                .last()
-                .is_some_and(|s| s.status == Running)
+            && between_steps(&flow.runs[0])
             && flow.runs[0].steps.len() < flow.definition.steps.len()
         {
             drop(data);

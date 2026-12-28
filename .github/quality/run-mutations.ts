@@ -1826,6 +1826,26 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: "if !between_steps(run) || run.source == MANUAL {",
+  to: "if run.status != Running || run.source == MANUAL {",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^a run joins the line only between steps$",
+  messages: ["A working step must not join the line"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: ".filter(|_| validate(&data, &f.root, &f.definition).is_ok())?",
+  to: "?",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^overdue work waits for a missing agent without blocking the line$",
+  messages: ["Waiting for an agent must not fill the log"],
+});
+
+exerciseClientMutation({
   file: "runtime/automation/schedules.rs",
   from: "due.retain(|(at, _)| *at <= first);",
   to: "let _ = first;",

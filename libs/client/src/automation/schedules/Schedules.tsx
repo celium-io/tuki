@@ -5,6 +5,7 @@ import { ArrowUpRight, CalendarClock, Pause, Pencil, Play, Plus, Trash2 } from "
 import type { ScheduledTask, ScheduleSpec, WorkspaceCommand } from "@tuki/protocol";
 import { useAgents, useMissingAgents, useProviderName } from "../../agents/agents";
 import { dateLabel, defaultTiming, timingDescription, TimingFields } from "../timing/TimingFields";
+import { useDueRefresh } from "../timing/useDueRefresh";
 import type { Thread } from "../../model/model";
 import { useChats, useChatActions } from "../../chat/store";
 import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
@@ -282,6 +283,7 @@ export function Schedules({
     }
   }
   const missingAgents = useMissingAgents();
+  useDueRefresh(tasks.map((task) => task.nextRunAt));
   const now = Date.now();
   const sorted = tasks.toSorted(
     (a, b) =>

@@ -13,6 +13,7 @@ import { useChats, useChatActions } from "../../chat/store";
 import { WorkflowEditor, useWorkflowDraft } from "./WorkflowEditor";
 import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
 import { timingDescription } from "../timing/TimingFields";
+import { useDueRefresh } from "../timing/useDueRefresh";
 import "../automation.css";
 import "./workflows.css";
 import { starter } from "./starter";
@@ -108,6 +109,7 @@ export function Workflows({
   );
   const projectLabel = useProjectLabel();
   const missingAgents = useMissingAgents();
+  useDueRefresh(workflows.map((workflow) => workflow.nextRunAt));
   const [saved, write] = useWorkflowDraft("editor");
   const [editor, setEditor] = useState(saved?.initial);
   const activeGate = useRef<HTMLDivElement>(null);

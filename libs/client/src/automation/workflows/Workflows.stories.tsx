@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, spyOn, waitFor, within } from "storybook/test";
 import type { Workflow } from "@tuki/protocol";
 import preview from "../../../.storybook/preview";
 import { Workflows } from "./Workflows";
@@ -317,8 +317,14 @@ export const WaitingForAgent = meta.story({
       definition: { ...workflow.definition, trigger },
       runs: [],
     };
+    const clock = spyOn(Date, "now").mockReturnValue(overdue.nextRunAt - 100);
     useChats.setState({ workflows: [overdue] });
-    await expect(await canvas.findByText(/^Waiting to start · due /)).toBeVisible();
+    await expect(await canvas.findByText(/^Next run · /)).toBeVisible();
+    // An open page must notice the due time without an update from the server.
+    clock.mockRestore();
+    await expect(
+      await canvas.findByText(/^Waiting to start · due /, {}, { timeout: 5000 }),
+    ).toBeVisible();
     useAgents.setState((state) => ({
       all: state.all.map((a) => (a.id === "claude" ? { ...a, enabled: false } : a)),
     }));

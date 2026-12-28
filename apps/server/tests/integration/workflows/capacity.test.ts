@@ -1,7 +1,14 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { Workflow, WorkflowDefinition, WorkflowTarget } from "@tuki/protocol";
-import { connect, primary, request, restartAfter, useServer } from "@tuki/testing/workspace-rpc";
+import {
+  connect,
+  primary,
+  request,
+  restartAfter,
+  serverLog,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
 
 useServer();
 
@@ -149,6 +156,47 @@ test("a step larger than the limit starts alone, survives a restart and can be c
   await stop(next);
 });
 
+test("a run joins the line only between steps", async (t) => {
+  await enableLab();
+  const { root } = await request({ type: "projects" });
+  const busy = await schedule(root, Date.now() + 1000);
+  await t.waitFor(() => assert.ok(task(busy).lastThreadId), slow);
+  const summary = agents(...hold(4)).map((step) => ({ ...step, id: "summary" }));
+  const at = Date.now() + 2000;
+  // One reviewer finishes while the other still works or waits for a person.
+  const reviews = [];
+  for (const prompt of ["hold command", "approval"])
+    reviews.push(await timed(root, prompt, at, [...agents("Check the notes", prompt), ...summary]));
+  for (const id of reviews)
+    await t.waitFor(
+      () => assert.equal(flow(id).runs[0]?.steps[0]?.tasks[0]?.status, "succeeded"),
+      slow,
+    );
+  // Two places are taken. The next step of each review needs four.
+  const next = await schedule(root, Date.now() + 1000);
+  await pause(3500);
+  for (const id of reviews) {
+    const [run] = flow(id).runs;
+    assert.equal(run!.steps[0]!.status, "running");
+    assert.equal(run!.queuedAt, undefined, "A working step must not join the line");
+  }
+  assert.ok(task(next).lastThreadId, "A working step must not hold back later work");
+  for (const id of reviews) await cancel(id);
+
+  // A finished step does join, and leaves once the next one fits.
+  const large = await timed(root, "Large", Date.now() + 1000, [
+    ...agents("Check the notes"),
+    ...summary,
+  ]);
+  await waits(t, large);
+  assert.equal(flow(large).runs[0]!.steps[0]!.status, "succeeded");
+  await stop(busy);
+  await stop(next);
+  await starts(t, large, 5);
+  assert.equal(flow(large).runs[0]!.queuedAt, undefined);
+  await cancel(large);
+});
+
 test("an agent that waits for a decision frees its place for a workflow", async (t) => {
   await enableLab();
   const { root } = await request({ type: "projects" });
@@ -174,6 +222,8 @@ test("overdue work waits for a missing agent without blocking the line", async (
   const ready = await timed(root, "Ready", at + 200, agents("Check the notes"));
   await restartAfter(at + 300, { noCodex: true });
   await t.waitFor(() => assert.equal(flow(ready).runs[0]?.status, "succeeded"), slow);
+  await pause(1500);
+  assert.doesNotMatch(serverLog(), /Could not/, "Waiting for an agent must not fill the log");
   assert.equal(task(missingTask).lastThreadId, null);
   assert.equal(task(missingTask).enabled, true);
   assert.deepEqual(flow(missingFlow).runs, []);
