@@ -120,7 +120,7 @@ tasks:
   test-package:
     command: "pnpm run test-package"
     deps: ["~:package", "~:install-chromium"]
-    inputs: ["@group(packages)", "packaging/smoke.ts", "packaging/ffmpeg.ts", "/apps/server/tests/prompt.ts", "$TUKI_VERSION", "src/main/launcher.ts", "/libs/protocol/bindings/**/*"]
+    inputs: ["@group(packages)", "packaging/smoke.ts", "$TUKI_TEST_INSTALLER", "$GITHUB_ACTIONS", "$RUNNER_ENVIRONMENT", "packaging/ffmpeg.ts", "/apps/server/tests/prompt.ts", "$TUKI_VERSION", "src/main/launcher.ts", "/libs/protocol/bindings/**/*"]
     options:
       cache: false
 

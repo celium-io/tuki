@@ -37,6 +37,7 @@ function mitOwner(name: string, id: string, repository?: string | null) {
     ["objc2 0.6.5", "objc2-encode 4.1.0", "objc2-foundation 0.3.2"].includes(id)
   )
     return "Mads Marquart and the objc2 contributors";
+  if (id === "lazy-val 1.0.5") return "Vladimir Krivosheev";
   if (name.startsWith("@radix-ui/")) return "2022 WorkOS";
   if (name === "@excalidraw/excalidraw") return "2020 Excalidraw";
   if (name === "ts-rs") return "2020 Aleph Alpha GmbH";
@@ -80,12 +81,22 @@ export function writeNotices(folder: string, target: string, desktop: boolean) {
   function visit(item: Module) {
     if (seen.has(item.path)) return;
     seen.add(item.path);
-    const { name, version, license } = JSON.parse(text(join(item.path, "package.json")));
+    const { name, version, license, optionalDependencies } = JSON.parse(
+      text(join(item.path, "package.json")),
+    );
     if (!name.startsWith("@tuki/")) add(name, version, item.path, license);
     for (const [dependency, dep] of Object.entries({
       ...item.dependencies,
       ...item.optionalDependencies,
     })) {
+      // Both clients render PDFs in the browser. pnpm also lists the Node-only
+      // canvas backend and its native binaries for platforms it did not install.
+      if (
+        name === "pdfjs-dist" &&
+        dependency === "@napi-rs/canvas" &&
+        optionalDependencies?.[dependency]
+      )
+        continue;
       // pnpm lists Windows speech packages even when it skipped installation.
       // The Windows packager copies these trees with their own notices.
       if (

@@ -488,6 +488,13 @@ kbd {
   width: 31px;
   height: 31px;
 }
+.sidebar-foot .update-trigger {
+  color: var(--accent);
+}
+.update-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .workspace-host {
   color: var(--muted);
   font-size: 12px;

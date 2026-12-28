@@ -1,4 +1,4 @@
-import { test } from "../../../../e2e/fixtures/desktop.ts";
+import { runShellCommand, test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
 
 test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
@@ -42,13 +42,12 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   ).toBeVisible();
   await button("Close panel").click();
   await button("Terminal").click();
-  const shell = page.locator(".xterm-helper-textarea").first();
-  await shell.focus();
-  await page.keyboard.type("echo TUKI_SHELL");
-  await page.keyboard.press("Enter");
+  await runShellCommand(page, "echo TUKI_SHELL");
   await expect(page.locator(".xterm-rows").first()).toContainText("TUKI_SHELL");
   await button("New terminal").click();
-  await expect(button("Terminal 2")).toBeVisible();
+  const second = button(/^Terminal 2(?:, .+)?$/);
+  await expect(second).toBeVisible();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
   await button("Close terminal panel").click();
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -132,10 +131,7 @@ test("terminal stays alive while switching to a saved conversation", async ({
   await page.reload();
   await expect(prompt()).toHaveValue("New draft");
   await button("Terminal").click();
-  const shell = page.locator(".xterm-helper-textarea").first();
-  await shell.focus();
-  await page.keyboard.type("echo first-check");
-  await page.keyboard.press("Enter");
+  await runShellCommand(page, "echo first-check");
   await expect(page.locator(".xterm-rows").first()).toContainText("first-check");
   const projects = page.getByRole("navigation", { name: "Projects" });
   await expect(projects).toBeHidden();

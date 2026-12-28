@@ -374,6 +374,9 @@ impl Hub {
             // Invalidate only. Never scan task history on typing or streaming.
             // The actual edit revision is checked separately for the project.
             if !phone {
+                if thread.background_work() {
+                    summary["backgroundWork"] = json!(true);
+                }
                 if thread.meta.fields["archived"] == true {
                     id.hash(&mut task_signal);
                 }
