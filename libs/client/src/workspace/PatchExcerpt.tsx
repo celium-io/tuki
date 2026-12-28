@@ -7,13 +7,17 @@ export const PatchExcerpt = memo(function PatchExcerpt({
   text: string;
   label: string;
 }) {
+  // Keep the whole patch selectable without mounting a node for every short line.
+  const lines = text.split(/(?<=\n)/, 2001);
   return (
     <pre className="ws-patch" tabIndex={0} role="region" aria-label={label}>
-      {text.split(/(?<=\n)/).map((line, index) => (
-        <span key={index} data-sign={line[0]}>
-          {line}
-        </span>
-      ))}
+      {lines.length > 2000
+        ? text
+        : lines.map((line, index) => (
+            <span key={index} data-sign={line[0]}>
+              {line}
+            </span>
+          ))}
     </pre>
   );
 });

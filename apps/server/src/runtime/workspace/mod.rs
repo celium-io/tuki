@@ -23,12 +23,20 @@ pub(super) use repository::{git_lock, merging, repository};
 const LIMIT: usize = 2 * 1024 * 1024;
 fn relative(path: &str) -> Result<&Path> {
     let value = Path::new(path);
-    if path.contains(['\0', ':', '\\'])
+    if path.contains('\0')
+        || cfg!(windows) && path.contains([':', '\\'])
         || value
             .components()
             .any(|c| !matches!(c,Component::Normal(s) if !s.eq_ignore_ascii_case(".git")))
     {
-        return Err("Choose a path inside the project.".into());
+        let name: String = path
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(160)
+            .collect();
+        return Err(format!("Cannot use {name:?}. Choose a path inside the project.").into());
     }
     Ok(value)
 }
@@ -430,7 +438,7 @@ pub(super) async fn query(
             .strip_prefix(&root)
             .map_err(|_| "Choose a file inside the project.")?
             .to_string_lossy()
-            .replace('\\', "/");
+            .replace(std::path::MAIN_SEPARATOR, "/");
     }
     relative(&path)?;
     if path.is_empty() && !allow_folder {

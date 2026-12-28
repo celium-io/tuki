@@ -26,7 +26,7 @@ Past approvals and stop buttons stay inactive when you reopen a conversation. A 
 
 Tuki requests Agent Client Protocol (ACP) v2 preview. If the agent selects v1, Tuki reconnects with v1 before starting the session.
 
-- **v1** — Tuki asks before each file read, write or terminal launch it performs for the agent. Tuki reads UTF-8 files up to 2 MiB, keeps up to 2 MiB of output per terminal and allows 16 terminals per session. Approved commands run with your operating system permissions and can access files outside the project.
+- **v1** — Tuki asks before each file read, write or terminal launch it performs for the agent. For file writes, Tuki declines linked files, non-regular files and binary content before asking. The old text, new text and review must each fit within 2 MiB. Tuki reads UTF-8 files up to 2 MiB, keeps up to 2 MiB of output per terminal and allows 16 terminals per session. Approved commands run with your operating system permissions and can access files outside the project.
 - **v2 preview** — The agent runs its own terminals. You can view their output in Tuki and stop a running command if the agent offers cancellation. If the connection drops before the agent confirms a message, [check before retrying](/guides/queue#resolve-uncertain-delivery).
 
 For [external MCP tools](/agents/sessions#configure-external-tools), both versions support HTTP and stdio when available. Only v1 supports SSE. If the agent rejects your setup, remove unsupported servers and reconnect.

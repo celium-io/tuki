@@ -18,9 +18,51 @@ import {
   thread,
   restartAfter,
 } from "@tuki/testing/workspace-rpc";
-import { createThread, exchange, freePort } from "@tuki/testing/phone-host";
+import { createThread, exchange, freePort, nativeSocket } from "@tuki/testing/phone-host";
 
 useServer();
+
+test("file approvals show removed lines only to viewers with project access", async (t) => {
+  const profile = createRpcProfile();
+  t.after(async () => {
+    await restartAfter(0);
+    profile.remove();
+  });
+  const port = await freePort();
+  await restartAfter(0, { remotePort: port, dataDir: profile.path });
+  const desktop = primary;
+  const id = await createThread(t, desktop, "Review");
+  const { root } = await desktop.request({ type: "projects" });
+  const file = join(root, "routes.txt");
+  await writeFile(file, "Home\nPrivate route\n");
+  const { viewer: workspace } = await browser(port, false, id);
+  const url = "ws://127.0.0.1:" + port + "/client";
+  const { pair } = await desktop.request({ type: "phones", action: "pair" });
+  const device = await exchange(url, pair);
+  const phone = await connectViewer(nativeSocket(url), { version: 1, device, selected: id });
+  const owner = thread(desktop, id);
+  await owner.act({ type: "submit", text: "edit tracked file" });
+  await t.waitFor(
+    () => {
+      for (const viewer of [desktop, workspace, phone]) {
+        const approval = requiredChat(viewer, id).permissions[0];
+        assert.ok(approval && "detail" in approval);
+        assert.equal(approval.hasInput, viewer !== phone);
+        assert.match(approval.detail, /\+Garden/);
+        assert.equal(approval.detail.includes("-Private route"), viewer !== phone);
+      }
+    },
+    { timeout: 15000 },
+  );
+  assert.ok(!JSON.stringify(phone.views).includes("Private route"));
+  await owner.act({
+    type: "respond",
+    requestId: requiredChat(desktop, id).permissions[0]!.requestId,
+    optionId: null,
+  });
+  await t.waitFor(() => assert.equal(requiredChat(desktop, id).status, "ready"));
+  assert.equal(await readFile(file, "utf8"), "Home\nPrivate route\n");
+});
 
 test("a paired viewer of the sending thread cannot see or release a live agent message", async (t) => {
   const profile = createRpcProfile();

@@ -69,38 +69,134 @@ async fn contents(root: &Path, path: &str) -> Result<String> {
     .await?
 }
 
+pub(crate) struct WriteReview {
+    root: PathBuf,
+    path: String,
+    before: Option<String>,
+}
+
+impl WriteReview {
+    // Bind the decision to the original directory and exact bytes. Never follow
+    // a link to produce a preview or fall back to truncation after a stale save.
+    pub(crate) fn prepare(
+        project: &Path,
+        workspace: &Path,
+        request: &WriteTextFileRequest,
+    ) -> Result<(Self, String)> {
+        let root = project.canonicalize()?;
+        let path = request
+            .path
+            .strip_prefix(project)?
+            .to_str()
+            .ok_or(STALE)?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        // The allowed root may be a child working directory or an additional
+        // project. Only shorten paths relative to the visible workspace.
+        let display = match request.path.strip_prefix(workspace) {
+            Ok(local) => local
+                .to_str()
+                .ok_or(STALE)?
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+            Err(_) => request.path.to_str().ok_or(STALE)?.to_owned(),
+        };
+        if path.is_empty()
+            || display.chars().any(char::is_control)
+            || request.content.len() > super::LIMIT
+            || request.content.contains('\0')
+        {
+            return Err(STALE.into());
+        }
+        let target = root.join(relative(&path)?);
+        let parent = target.parent().ok_or(STALE)?;
+        if parent.canonicalize()? != parent {
+            return Err(STALE.into());
+        }
+        let before = if let Some(file) = project_context::regular(&target)? {
+            let mut text = String::new();
+            file.take(super::LIMIT as u64 + 1)
+                .read_to_string(&mut text)?;
+            if text.len() > super::LIMIT || text.contains('\0') {
+                return Err(STALE.into());
+            }
+            Some(text)
+        } else {
+            None
+        };
+        let label = if before.is_some() {
+            "Replace"
+        } else {
+            "Create"
+        };
+        let patch = similar::TextDiff::configure()
+            .timeout(std::time::Duration::from_millis(50))
+            .diff_lines(
+                before.as_deref().unwrap_or_default(),
+                request.content.as_str(),
+            )
+            .unified_diff()
+            .to_string();
+        let detail = if patch.is_empty() {
+            let status = if before.is_some() {
+                "No changes."
+            } else {
+                "Empty file."
+            };
+            format!("{label} {display}\n{status}")
+        } else {
+            format!("{label} {display}\n{patch}")
+        };
+        Ok((Self { root, path, before }, detail))
+    }
+}
+
 impl Checkpoints {
     pub(crate) async fn write(
         &self,
-        root: PathBuf,
+        project: PathBuf,
         request: WriteTextFileRequest,
+        review: WriteReview,
     ) -> io::Result<()> {
-        let path = request
-            .path
-            .strip_prefix(&root)
-            .ok()
-            .and_then(Path::to_str)
-            .map(|p| p.replace(std::path::MAIN_SEPARATOR, "/"));
-        if let Some(path) = path
-            && request.content.len() <= LIMIT
-            && !request.content.contains('\0')
-            && let Ok(root) = tokio::fs::canonicalize(&root).await
-            && let Ok(before) = contents(&root, &path).await
-            && before != request.content
-            && let Ok(_git) = git_lock(&root).await
-            && let Ok(checkout) = checkout(&root, &path).await
-        {
-            let guard = repository::lock_path(root.join(&path)).await;
-            document::replace(
-                root.clone(),
-                path.clone(),
-                before.clone(),
-                request.content.clone(),
-                guard,
-                None,
-            )
-            .await
-            .map_err(|_| io::Error::other("Could not replace the reviewed file."))?;
+        let WriteReview { root, path, before } = review;
+        let target = root.join(&path);
+        let eligible = before
+            .as_ref()
+            .is_some_and(|old| old.len() <= LIMIT && old != &request.content)
+            && request.content.len() <= LIMIT;
+        let git = if eligible {
+            git_lock(&root).await.ok()
+        } else {
+            None
+        };
+        let guard = repository::lock_path(target.clone()).await;
+        if tokio::fs::canonicalize(&project).await? != root {
+            return Err(io::Error::other(STALE));
+        }
+        let Some(before) = before else {
+            let parent = target.parent().ok_or_else(|| io::Error::other(STALE))?;
+            if tokio::fs::canonicalize(parent).await? != parent {
+                return Err(io::Error::other(STALE));
+            }
+            use tokio::io::AsyncWriteExt;
+            let mut file = tokio::fs::File::create_new(target).await?;
+            file.write_all(request.content.as_bytes()).await?;
+            return file.flush().await;
+        };
+        let identity = if git.is_some() {
+            checkout(&root, &path).await.ok()
+        } else {
+            None
+        };
+        document::replace(
+            root.clone(),
+            path.clone(),
+            before.clone(),
+            request.content.clone(),
+            guard,
+            None,
+        )
+        .await
+        .map_err(|_| io::Error::other(STALE))?;
+        if let Some(checkout) = identity {
             let mut edits = self.0.lock().await;
             edits.retain(|e| e.root != root || e.path != path);
             edits.push_front(Arc::new(Edit {
@@ -113,12 +209,8 @@ impl Checkpoints {
                 after: request.content,
             }));
             edits.truncate(8);
-            return Ok(());
         }
-        // New, untracked and large files retain the ordinary ACP write behavior.
-        tokio::task::spawn_blocking(move || crate::host::write(&root, &request))
-            .await
-            .map_err(io::Error::other)?
+        Ok(())
     }
 }
 
@@ -198,4 +290,75 @@ pub(in crate::runtime) async fn command(
     .await?;
     checkpoints.0.lock().await.retain(|e| e.id != id);
     Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approvals_distinguish_files_in_different_roots() {
+        let dir = std::env::temp_dir().join(uuid());
+        let primary = dir.join("garden");
+        let other = dir.join("orchard");
+        let child = primary.join("maps");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let detail = |root: &Path| {
+            let request = WriteTextFileRequest::new("test", root.join("routes.txt"), "Lake");
+            WriteReview::prepare(root, &primary, &request).unwrap().1
+        };
+        let main = detail(&primary);
+        let additional = detail(&other);
+        let nested = detail(&child);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(main.starts_with("Create routes.txt\n"));
+        assert!(
+            additional.starts_with(&format!("Create {}\n", other.join("routes.txt").display()))
+        );
+        assert!(nested.starts_with("Create maps/routes.txt\n"));
+    }
+
+    #[tokio::test]
+    async fn new_and_untracked_writes_require_the_reviewed_state() {
+        let root = std::env::temp_dir().join(uuid());
+        std::fs::create_dir(&root).unwrap();
+        let target = root.join("routes.txt");
+        let changes = Checkpoints::default();
+        let request = || WriteTextFileRequest::new("test", target.clone(), "Garden\n");
+        let prepare = || WriteReview::prepare(&root, &root, &request()).unwrap();
+        let (missing, detail) = prepare();
+        assert!(detail.starts_with("Create routes.txt\n"));
+        std::fs::write(&target, "Lake\n").unwrap();
+        assert!(
+            changes
+                .write(root.clone(), request(), missing)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "Lake\n");
+        let (existing, detail) = prepare();
+        assert!(detail.contains("-Lake\n+Garden"));
+        std::fs::write(&target, "Park\n").unwrap();
+        assert!(
+            changes
+                .write(root.clone(), request(), existing)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "Park\n");
+        changes
+            .write(root.clone(), request(), prepare().0)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "Garden\n");
+        std::fs::remove_file(&target).unwrap();
+        changes
+            .write(root.clone(), request(), prepare().0)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "Garden\n");
+        assert!(changes.0.lock().await.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

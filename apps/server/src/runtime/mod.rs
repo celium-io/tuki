@@ -53,7 +53,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 use tuki_protocol::{PHONE_PROTOCOL_VERSION, ViewerHandshake, WorkspaceUpdate};
 pub use viewers::phones::PhoneEndpoint;
 use viewers::{Viewer, ViewerRole, hosts, phones};
-pub(crate) use workspace::checkpoints::Checkpoints;
+pub(crate) use workspace::checkpoints::{Checkpoints, WriteReview};
 use workspace::{github, terminal};
 
 enum Composer {

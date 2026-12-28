@@ -197,6 +197,17 @@ const fixtures: Record<string, Fixture> = {
   "merge-conflict": { story: "workspace-repository--conflict", crop: ".dialog", width: 540 },
   "pull-branch": { story: "workspace-repository--fast-forward", crop: ".dialog", width: 540 },
   changes: { story: "workspace-client--changes", crop: ".ws-panel", width: 440, height: 490 },
+  "diff-comment": {
+    story: "workspace-files-and-changes--marked-diff",
+    crop: ".ws-panel",
+    width: 430,
+    height: 245,
+  },
+  "replace-file": {
+    story: "workspace-client--replace-file",
+    crop: ".approval",
+    width: 620,
+  },
   "review-progress": {
     story: "workspace-files-and-changes--review-progress",
     crop: ".ws-panel",

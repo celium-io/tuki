@@ -5,6 +5,15 @@ export type DiffComment = ChangedLine & {
   comment: string;
 };
 
+// Only collapse the preamble of an ordinary single-file text diff.
+export function compactPatch(patch: string) {
+  if (patch.includes("\ndiff --git ")) return patch;
+  return patch.replace(
+    /^diff --git [^\n]+\n(?:index [0-9a-f]+\.\.[0-9a-f]+(?: 100(?:644|755))?\n)?--- [^\n]+\n\+\+\+ [^\n]+\n(?=@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/,
+    "",
+  );
+}
+
 // The server asks Git for a single file without renames. Only complete unified
 // hunks have unambiguous source locations. CodeMirror row numbers include headers.
 export function changedLines(patch: string) {
