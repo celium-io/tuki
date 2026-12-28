@@ -31,7 +31,7 @@ A new host accepts connections only from its own computer. Setup saves your choi
 | `tuki serve --tailscale` | Paired devices on your Tailscale network |
 | `tuki serve --lan --origin https://tuki.example` | Paired devices through your own private HTTPS proxy |
 
-**Tailscale** is the easiest. Turn on MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) first. The computer's name appears in public certificate logs. Don't use Funnel, which makes the address public.
+**Tailscale** is the easiest. Turn on MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) first. The computer's name appears in public certificate logs. Use Tailscale's access rules to limit who can reach the port. Don't use Funnel, which makes it public.
 
 **A private proxy** has to support WebSockets and have a certificate your devices trust. Forward only to `http://127.0.0.1:39141` and give Tuki its own hostname. **Never expose it to the internet or forward the local workspace port.**
 
