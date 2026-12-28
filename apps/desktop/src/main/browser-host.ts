@@ -65,6 +65,8 @@ interface Tab {
   view: WebContentsView;
   html?: string;
   dialogs?: ReturnType<typeof websiteDialogs>;
+  popupReady?: boolean;
+  popupLogin?: { id: string; start: () => void; reply: (user?: string, secret?: string) => void };
 }
 
 function privateSession(blocked?: (source: Electron.WebContents) => void) {
@@ -173,6 +175,44 @@ export function installBrowserHost(win: BrowserWindow) {
             webContents: Electron.WebContents;
           };
           const guest = create({ tabId: childId, context, kind: "web" }, webContents);
+          if (context === "personal") {
+            // The first response can arrive before the debugger is attached.
+            // Handle only this popup navigation until Fetch takes over.
+            const tab = tabs.get(childId)!;
+            const login = (
+              event: Electron.Event,
+              details: Electron.AuthenticationResponseDetails,
+              auth: Electron.AuthInfo,
+              callback: (user?: string, secret?: string) => void,
+            ) => {
+              if (
+                !details.isRequestForNavigation ||
+                details.url !== url ||
+                auth.isProxy ||
+                auth.scheme !== "basic" ||
+                tab.popupLogin
+              )
+                return;
+              event.preventDefault();
+              const request = randomUUID();
+              const start = () => emit("Tuki.popupLogin", { url, request }, childId);
+              const reply = (user?: string, secret?: string) => {
+                if (tab.popupLogin?.id !== request) return;
+                tab.popupLogin = undefined;
+                clearTimeout(timeout);
+                if (!guest.isDestroyed()) callback(user, secret);
+              };
+              const timeout = setTimeout(reply, 65000);
+              tab.popupLogin = { id: request, start, reply };
+              if (tab.popupReady) start();
+            };
+            guest.on("login", login);
+            guest.once("did-navigate", () => {
+              guest.off("login", login);
+              tab.popupLogin?.reply();
+            });
+            guest.once("destroyed", () => tab.popupLogin?.reply());
+          }
           setImmediate(() => {
             if (!guest.isDestroyed()) emit("Tuki.popup", { tabId: id, childId, url });
           });
@@ -273,6 +313,23 @@ export function installBrowserHost(win: BrowserWindow) {
     if (method === "Tuki.closeTab") return (close(z.uuid().parse(params.tabId)), {});
     const tab = sessionId && tabs.get(sessionId);
     if (!tab) throw new Error("This tab has been closed.");
+    if (method === "Fetch.enable" && !tab.popupReady) {
+      tab.popupReady = true;
+      tab.popupLogin?.start();
+    }
+    if (method === "Tuki.answerPopupLogin") {
+      const login = tab.popupLogin;
+      if (login && params.request === login.id) {
+        if (
+          params.accept === true &&
+          typeof params.username === "string" &&
+          typeof params.password === "string"
+        )
+          login.reply(params.username, params.password);
+        else login.reply();
+      }
+      return {};
+    }
     if (method === "Tuki.requestClose") {
       tab.view.webContents.close({ waitForBeforeUnload: true });
       return {};

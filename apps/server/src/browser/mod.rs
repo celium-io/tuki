@@ -92,8 +92,10 @@ struct Tab {
     dialog: Option<automation::DialogReply>,
     requested: Option<String>,
     viewer: Option<documents::Viewer>,
+    popup_url: Option<String>,
+    popup_viewer: Option<documents::Viewer>,
     gesture: Option<std::time::Instant>,
-    document_request: Option<String>,
+    document_request: Option<documents::DocumentRequest>,
     challenge: Option<documents::Challenge>,
     pdf: Option<documents::Pdf>,
     pending_dialog: Option<tuki_protocol::BrowserDialog>,
@@ -107,8 +109,20 @@ struct Tab {
 }
 
 impl Tab {
+    fn begin_viewer_navigation(&mut self, viewer: Option<documents::Viewer>) {
+        if let Some(viewer) = viewer
+            && self.owner.is_none()
+        {
+            self.viewer = Some(viewer);
+            self.gesture = None;
+        }
+        self.requested = None;
+        self.invalidate_navigation();
+    }
+
     fn invalidate_navigation(&mut self) {
         self.document_request = None;
+        self.popup_viewer = None;
         self.navigation = self.navigation.wrapping_add(1);
     }
 
@@ -329,8 +343,8 @@ impl Browser {
         .await?;
         cdp.call(
             None,
-            "Target.setDiscoverTargets",
-            json!({ "discover": true }),
+            "Target.setAutoAttach",
+            json!({"autoAttach":true, "waitForDebuggerOnStart":true, "flatten":true, "filter":[{"type":"page"}]}),
         )
         .await?;
         state.active = Some(Host {
@@ -485,8 +499,8 @@ impl Browser {
         title: String,
         html: Option<String>,
         owner: Option<String>,
-        popup: Option<(HeadlessTarget, String)>,
-        adopted: Option<(String, String)>,
+        popup: Option<(HeadlessTarget, String, String)>,
+        adopted: Option<(String, String, Option<documents::Viewer>)>,
     ) -> Result<String, String> {
         if self.tabs().tabs.len() >= MAX_TABS {
             return Err("Close a tab before opening another one.".into());
@@ -494,7 +508,7 @@ impl Browser {
         let (cdp, generation) = self.connect().await?;
         let id = adopted
             .as_ref()
-            .map(|(id, _)| id.clone())
+            .map(|(id, _, _)| id.clone())
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         // Each preview gets fresh storage. Web tabs share the user's or the agent's.
         let context_key = match (kind, &owner) {
@@ -504,8 +518,8 @@ impl Browser {
         };
         let opening_url = popup
             .as_ref()
-            .map(|(_, url)| url.clone())
-            .or_else(|| adopted.as_ref().map(|(_, url)| url.clone()));
+            .map(|(_, url, _)| url.clone())
+            .or_else(|| adopted.as_ref().map(|(_, url, _)| url.clone()));
         let (session, target) = match self.0.kind {
             BrowserHost::Desktop if adopted.is_some() => (id.clone(), None),
             BrowserHost::Desktop => {
@@ -518,25 +532,40 @@ impl Browser {
                 (id.clone(), None)
             }
             BrowserHost::Headless => {
-                let target = match popup {
-                    Some((target, _)) => target,
-                    None => self.new_target(generation, &context_key).await?,
+                let (target, attached) = match popup {
+                    Some((target, _, session)) => (target, Some(session)),
+                    None => (self.new_target(generation, &context_key).await?, None),
                 };
                 if target.context.generation != generation {
                     return Err("The browser was replaced.".into());
                 }
-                let session = cdp
-                    .call(
-                        None,
-                        "Target.attachToTarget",
-                        json!({ "targetId": target.id, "flatten": true }),
-                    )
-                    .await?["sessionId"]
-                    .as_str()
-                    .ok_or("No session")?
-                    .to_owned();
+                let session = match attached {
+                    Some(session) => session,
+                    None => cdp
+                        .call(
+                            None,
+                            "Target.attachToTarget",
+                            json!({ "targetId": target.id, "flatten": true }),
+                        )
+                        .await?["sessionId"]
+                        .as_str()
+                        .ok_or("No session")?
+                        .to_owned(),
+                };
                 // Set the tab up before viewers see it, so their viewport wins.
-                prepare(&cdp, &session, kind).await?;
+                if opening_url.is_some() {
+                    // A noopener target can hold Page and Emulation replies until
+                    // Runtime resumes. Queue setup before releasing the first request.
+                    cdp.send(Some(&session), "Page.enable", json!({}));
+                    cdp.send(Some(&session), "Inspector.enable", json!({}));
+                    cdp.send(
+                        Some(&session),
+                        "Emulation.setDeviceMetricsOverride",
+                        default_metrics(),
+                    );
+                } else {
+                    prepare(&cdp, &session, kind).await?;
+                }
                 (session, Some(target))
             }
         };
@@ -544,7 +573,10 @@ impl Browser {
         // Seed its frame before publication so downloads and hash changes can
         // be attributed immediately. Later frameNavigated events replace it.
         let frame = if opening_url.is_some() {
-            Some(main_frame_id(&cdp, &session).await?)
+            match &target {
+                Some(target) => Some(target.id.clone()),
+                None => Some(main_frame_id(&cdp, &session).await?),
+            }
         } else {
             None
         };
@@ -577,6 +609,8 @@ impl Browser {
                     requested: None,
                     viewer: None,
                     gesture: None,
+                    popup_url: None,
+                    popup_viewer: adopted.and_then(|(_, _, viewer)| viewer),
                     document_request: None,
                     challenge: None,
                     pdf: None,
@@ -707,12 +741,7 @@ impl Browser {
             if tab.pending_dialog.is_some() || tab.challenge.is_some() {
                 return Err("Answer the website message first.".into());
             }
-            if let Some(viewer) = viewer
-                && tab.owner.is_none()
-            {
-                tab.viewer = Some(viewer);
-                tab.gesture = None;
-            }
+            tab.begin_viewer_navigation(viewer);
             tab.requested = reqwest::Url::parse(&url).ok().map(|mut u| {
                 u.set_fragment(None);
                 u.to_string()
@@ -723,7 +752,6 @@ impl Browser {
             tab.error = None;
             // Readers wait for this until Chromium reports the load has stopped.
             tab.loading = true;
-            tab.invalidate_navigation();
             let started = (tab.navigation, tab.url.clone());
             self.publish(&tabs);
             started
@@ -758,6 +786,7 @@ impl Browser {
                     }
                     tab.loading = false;
                     tab.url = url;
+                    tab.pdf = None;
                     tab.error = Some(message);
                 });
             }
@@ -765,7 +794,12 @@ impl Browser {
         Ok(())
     }
 
-    async fn history_step(&self, id: &str, step: i64) -> Result<(), String> {
+    async fn history_step(
+        &self,
+        id: &str,
+        step: i64,
+        viewer: Option<documents::Viewer>,
+    ) -> Result<(), String> {
         let (cdp, session) = self.session(id).await?;
         let navigation = self
             .tabs()
@@ -790,7 +824,7 @@ impl Browser {
             {
                 return Err("The page changed. Try again.".into());
             }
-            tab.invalidate_navigation();
+            tab.begin_viewer_navigation(viewer);
         }
         self.navigation_call(
             &cdp,
@@ -803,14 +837,18 @@ impl Browser {
     }
 
     pub async fn back(&self, id: &str) -> Result<(), String> {
-        self.history_step(id, -1).await
+        self.history_step(id, -1, None).await
     }
 
     pub async fn forward(&self, id: &str) -> Result<(), String> {
-        self.history_step(id, 1).await
+        self.history_step(id, 1, None).await
     }
 
     pub async fn reload(&self, id: &str) -> Result<(), String> {
+        self.reload_for(id, None).await
+    }
+
+    async fn reload_for(&self, id: &str, viewer: Option<documents::Viewer>) -> Result<(), String> {
         let retry = {
             let tabs = self.tabs();
             let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
@@ -821,10 +859,17 @@ impl Browser {
                 .then(|| tab.url.clone())
         };
         if let Some(url) = retry {
-            return self.navigate(id, &url).await;
+            return self.navigate_for(id, &url, viewer).await;
         }
         let (cdp, session) = self.session(id).await?;
-        self.update(id, Tab::invalidate_navigation);
+        {
+            let mut tabs = self.tabs();
+            let tab = tabs.tabs.get_mut(id).ok_or("This tab has been closed.")?;
+            if tab.challenge.is_some() || tab.pending_dialog.is_some() {
+                return Err("Answer the website request first.".into());
+            }
+            tab.begin_viewer_navigation(viewer);
+        }
         self.navigation_call(&cdp, &session, "Page.reload", json!({}))
             .await
             .map(drop)
@@ -921,17 +966,21 @@ async fn main_frame_id(cdp: &Cdp, session: &str) -> Result<String, String> {
         .to_owned())
 }
 
+fn default_metrics() -> Value {
+    let (width, height) = DEFAULT_VIEWPORT;
+    json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false })
+}
+
 /// Enables what a headless tab needs: page events, crash reports, its default
 /// viewport, and for previews the interception that serves them offline.
 async fn prepare(cdp: &Cdp, session: &str, kind: TabKind) -> Result<(), String> {
     let session = Some(session);
     cdp.call(session, "Page.enable", json!({})).await?;
     cdp.call(session, "Inspector.enable", json!({})).await?;
-    let (width, height) = DEFAULT_VIEWPORT;
     cdp.call(
         session,
         "Emulation.setDeviceMetricsOverride",
-        json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false }),
+        default_metrics(),
     )
     .await?;
     if kind == TabKind::Html {

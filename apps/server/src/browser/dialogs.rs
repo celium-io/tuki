@@ -200,7 +200,30 @@ mod tests {
         let (second, mut observer) = tokio::sync::mpsc::unbounded_channel();
         browser.bind_viewer(&tab, first.clone(), false);
         while outgoing.try_recv().is_ok() {}
-        let params = json!({"requestId":"one","resourceType":"Document","request":{"url":"https://example.org/"},"authChallenge":{"source":"Server","scheme":"basic","origin":"https://example.org"}});
+        browser.update(&tab, |t| t.frame = Some("main".into()));
+        let params = json!({"frameId":"main","requestId":"one","resourceType":"Document","request":{"url":"https://example.org/"},"authChallenge":{"source":"Server","scheme":"basic","origin":"https://example.org"}});
+        browser.response(&cdp, &tab, &params);
+        assert!(
+            outgoing
+                .try_recv()
+                .unwrap()
+                .contains("Fetch.continueRequest")
+        );
+        let mut back = pin!(browser.history_step(&tab, -1, Some(second.clone())));
+        assert!(poll!(&mut back).is_pending());
+        let history: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
+        cdp.receive(
+            &json!({"id": history["id"], "result": {"currentIndex":0, "entries":[]}}).to_string(),
+        );
+        assert!(back.await.is_err());
+        assert!(
+            browser.tabs().tabs[&tab]
+                .viewer
+                .as_ref()
+                .unwrap()
+                .same_channel(&first)
+        );
+        browser.bind_viewer(&tab, second.clone(), true);
         browser.challenge(&cdp, &tab, &params, false);
         let BrowserEvent::Challenge { challenge, .. } = private.try_recv().unwrap() else {
             panic!("missing challenge")
@@ -255,6 +278,19 @@ mod tests {
                 .is_err()
         );
         assert!(outgoing.try_recv().is_err());
+        browser.challenge(&cdp, &tab, &params, false);
+        assert!(
+            outgoing.try_recv().unwrap().contains("CancelAuth"),
+            "late 401 after Stop"
+        );
+        assert!(observer.try_recv().is_err());
+        browser.response(&cdp, &tab, &params);
+        assert!(
+            outgoing
+                .try_recv()
+                .unwrap()
+                .contains("Fetch.continueRequest")
+        );
         browser.update(&tab, |t| t.owner = Some("agent".into()));
         browser.challenge(&cdp, &tab, &params, false);
         assert!(outgoing.try_recv().unwrap().contains("CancelAuth"));

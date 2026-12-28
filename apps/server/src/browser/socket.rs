@@ -77,9 +77,6 @@ async fn handle(
         let _ = replies.send(BrowserEvent::Reply { id, value, error });
     };
     match &command {
-        Reload { id } | Back { id } | Forward { id } => {
-            browser.bind_viewer(id, replies.clone(), false)
-        }
         Mouse {
             id,
             action: super::MouseAction::Down,
@@ -279,9 +276,9 @@ async fn run(
         AnswerChallenge { .. } => unreachable!(),
         Render { html, title } => browser.render(html, title.as_deref(), None).await.map(Some),
         Navigate { id, url } => none(browser.navigate_for(&id, &url, Some(viewer.clone())).await),
-        Back { id } => none(browser.back(&id).await),
-        Forward { id } => none(browser.forward(&id).await),
-        Reload { id } => none(browser.reload(&id).await),
+        Back { id } => none(browser.history_step(&id, -1, Some(viewer.clone())).await),
+        Forward { id } => none(browser.history_step(&id, 1, Some(viewer.clone())).await),
+        Reload { id } => none(browser.reload_for(&id, Some(viewer.clone())).await),
         Stop { id } => none(browser.stop(&id).await),
         AnswerDialog {
             id,

@@ -6,6 +6,11 @@ use tuki_protocol::BrowserEvent;
 pub(super) type Viewer = tokio::sync::mpsc::UnboundedSender<BrowserEvent>;
 const MAX_PDF: usize = 12 * 1024 * 1024;
 
+pub(super) struct DocumentRequest {
+    id: String,
+    viewer: Viewer,
+}
+
 pub(super) struct Pdf {
     pub id: String,
     pub url: String,
@@ -53,7 +58,15 @@ fn respond(
     username: String,
     password: String,
 ) {
-    if certificate {
+    if let Some(token) = request.get("popup") {
+        cdp.send(
+            Some(session),
+            "Tuki.answerPopupLogin",
+            json!({
+                "request": token, "accept": accept, "username":username, "password":password
+            }),
+        );
+    } else if certificate {
         cdp.send(
             Some(session),
             "Security.handleCertificateError",
@@ -177,15 +190,24 @@ impl Browser {
     }
 
     pub(super) fn challenge(&self, cdp: &Cdp, session: &str, params: &Value, certificate: bool) {
-        let url = if certificate {
+        let popup = self.kind() == BrowserHost::Desktop && params["request"].is_string();
+        let url = if popup {
+            &params["url"]
+        } else if certificate {
             &params["requestURL"]
         } else {
             &params["request"]["url"]
         };
-        let request = params[if certificate { "eventId" } else { "requestId" }].clone();
+        let request = if popup {
+            json!({"popup":params["request"]})
+        } else {
+            params[if certificate { "eventId" } else { "requestId" }].clone()
+        };
         let auth = &params["authChallenge"];
         let url = url.as_str().unwrap_or_default();
-        let eligible = if certificate {
+        let eligible = if popup {
+            true
+        } else if certificate {
             params["errorType"] == "ERR_CERT_AUTHORITY_INVALID"
         } else {
             params["resourceType"] == "Document"
@@ -199,12 +221,25 @@ impl Browser {
             && tab.owner.is_none()
             && tab.kind == TabKind::Web
             && tab.challenge.is_none()
-            && (if certificate {
-                tab.requested.as_deref() == Some(url)
+            && let Some(viewer) = (if popup {
+                tab.popup_viewer
+                    .clone()
+                    .filter(|_| tab.url == url && tab.navigation == 0)
+            } else if certificate {
+                tab.viewer
+                    .clone()
+                    .filter(|_| tab.requested.as_deref() == Some(url))
             } else {
-                tab.frame.as_ref().is_none_or(|f| params["frameId"] == *f)
+                // A delayed 401 belongs to the original request, even if another
+                // viewer has since clicked or typed in the shared tab.
+                tab.document_request
+                    .as_ref()
+                    .filter(|doc| {
+                        request == doc.id
+                            && tab.frame.as_ref().is_none_or(|f| params["frameId"] == *f)
+                    })
+                    .map(|doc| doc.viewer.clone())
             })
-            && let Some(viewer) = tab.viewer.clone()
             && !viewer.is_closed()
         {
             let id = uuid::Uuid::new_v4().to_string();
@@ -271,7 +306,17 @@ impl Browser {
                 .as_ref()
                 .map_or(tab.requested.is_some(), |id| params["frameId"] == *id);
             if main && params.get("responseStatusCode").is_none() {
-                tab.document_request = params["requestId"].as_str().map(String::from);
+                if tab.frame.is_none() {
+                    tab.frame = params["frameId"].as_str().map(String::from);
+                }
+                tab.document_request =
+                    params["requestId"]
+                        .as_str()
+                        .zip(tab.viewer.clone())
+                        .map(|(id, viewer)| DocumentRequest {
+                            id: id.to_owned(),
+                            viewer,
+                        });
             }
             main
         };
@@ -322,7 +367,11 @@ impl Browser {
             let Some(tab) = tabs.by_session(&session) else {
                 return;
             };
-            if tab.document_request.as_deref() != request.as_str() {
+            if tab
+                .document_request
+                .as_ref()
+                .is_none_or(|doc| request != doc.id)
+            {
                 cdp.send(
                     Some(&session),
                     "Fetch.failRequest",
@@ -331,6 +380,9 @@ impl Browser {
                 return;
             }
             let Ok(data) = result else {
+                tab.pdf = None;
+                tab.url = url;
+                tab.document_request = None;
                 tab.error = Some("Could not read PDF. Open a document up to 12 MiB.".into());
                 tab.loading = false;
                 browser.publish(&tabs);

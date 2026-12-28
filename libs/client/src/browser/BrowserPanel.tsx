@@ -1091,7 +1091,7 @@ export function BrowserPanel({
         )}
         {challenge ? (
           <WebsiteChallenge key={challenge.challenge} request={challenge} onError={report} />
-        ) : tab?.pdf ? (
+        ) : tab?.pdf && !tab.error ? (
           <Suspense fallback={<p>Opening PDF...</p>}>
             <PdfPage key={tab.pdf} id={tab.id} document={tab.pdf} />
           </Suspense>
