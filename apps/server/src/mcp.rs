@@ -22,6 +22,7 @@ use tuki_protocol::ServerMessage;
 use crate::AppState;
 use crate::browser::{Browser, MAX_HTML, web_url};
 use crate::runtime::agent_tools;
+pub mod apps;
 
 /// Most subthread drafts one agent session may propose.
 const MAX_DRAFTS: u32 = 8;
@@ -48,10 +49,17 @@ struct Grant {
     events: mpsc::UnboundedSender<ServerMessage>,
 }
 
-/// Bearer tokens of connected threads.
+// Choose a tool surface before discovery or dispatch. An app grant has no
+// workspace, browser, or conversation session to fall back to.
+#[derive(Clone)]
+enum Scope {
+    Workspace(Arc<Grant>),
+    App(Arc<apps::Grant>),
+}
+
 #[derive(Default)]
 pub struct Tools {
-    grants: Mutex<HashMap<String, Arc<Grant>>>,
+    grants: Mutex<HashMap<String, Scope>>,
 }
 
 /// A thread's access to the tools. Dropping it revokes the token.
@@ -106,11 +114,6 @@ impl Tools {
         browser: bool,
     ) -> (Access, mpsc::UnboundedReceiver<ServerMessage>) {
         let (events, receiver) = mpsc::unbounded_channel();
-        let token = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
         let grant = Arc::new(Grant {
             session: OnceLock::new(),
             workspace,
@@ -121,10 +124,7 @@ impl Tools {
             previews: Mutex::default(),
             events,
         });
-        self.grants
-            .lock()
-            .expect("lock poisoned")
-            .insert(token.clone(), grant.clone());
+        let token = self.register(Scope::Workspace(grant.clone()));
         let access = Access {
             tools: self.clone(),
             token,
@@ -133,7 +133,20 @@ impl Tools {
         (access, receiver)
     }
 
-    fn find(&self, headers: &HeaderMap) -> Option<Arc<Grant>> {
+    fn register(&self, scope: Scope) -> String {
+        let token = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
+        self.grants
+            .lock()
+            .expect("lock poisoned")
+            .insert(token.clone(), scope);
+        token
+    }
+
+    fn find(&self, headers: &HeaderMap) -> Option<Scope> {
         let token = headers
             .get(header::AUTHORIZATION)?
             .to_str()
@@ -190,14 +203,26 @@ pub async fn endpoint(
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": definitions(&grant) })),
+        "tools/list" => {
+            let tools = match &grant {
+                Scope::Workspace(workspace) => definitions(workspace),
+                Scope::App(app) => app.definitions(),
+            };
+            Ok(json!({ "tools": tools }))
+        }
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             let arguments = params
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            Ok(match call(&state.browser, &grant, name, arguments).await {
+            let reply = match &grant {
+                Scope::Workspace(workspace) => {
+                    call(&state.browser, workspace, name, arguments).await
+                }
+                Scope::App(app) => app.call(name, arguments).await,
+            };
+            Ok(match reply {
                 Ok(content) => json!({ "content": content }),
                 Err(error) => json!({ "content": [text_block(&error)], "isError": true }),
             })
@@ -207,7 +232,8 @@ pub async fn endpoint(
     let reply = match result {
         Ok(mut result) => {
             if matches!(method, "initialize" | "server/discover" | "tools/list")
-                && let Some(session) = grant.session.get()
+                && let Scope::Workspace(workspace) = &grant
+                && let Some(session) = workspace.session.get()
             {
                 session.discovered().await;
                 if matches!(method, "initialize" | "server/discover") {

@@ -83,7 +83,8 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | `src/runtime/conversations/predictions.rs`, `src/agent/predict.rs` | Prompt suggestions from a picked model: when to ask, and the isolated session that answers |
 | `src/updates.rs`, `src/updates/` | Turns incremental ACP notifications into complete updates |
 | `src/browser/` | The shared browser engine over CDP, with native desktop tabs or headless Chromium |
-| `src/mcp.rs` | Per-thread MCP endpoint for browser, visual, workspace and handoff tools |
+| `src/mcp.rs` | Select browser, visual, workspace and handoff tools for a thread, or a separate set of tools for one app request. |
+| [`src/mcp/apps.rs`](src/mcp/apps.rs) | Bind one request to the published app or an explicitly chosen builder revision. Only the server can issue this access. |
 | `src/storage/` | Domain storage operations, SQLite implementation and migrations |
 | [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
 | [`src/storage/sqlite/apps/records.rs`](src/storage/sqlite/apps/records.rs) | Resolve each record operation against a published view. Store complete records and their references together. Return only visible fields. |
@@ -95,6 +96,9 @@ The v2 steering refusal test needs a working session. Without a session capabili
 ## Rules and pitfalls
 
 - A draft edit advances the app revision even when the published version stays the same. Check the [two-editor and interrupted publish tests](src/storage/sqlite/apps/tests.rs) before changing either counter.
+- The [app request](src/agent/apps.rs) starts a fresh ACP v1 session with one HTTP MCP server. The assistant can describe every published view. The builder can read the editable definition. Neither tool returns records. No viewer command starts these sessions. Before enabling a provider, verify its native tools and configured servers with a dedicated test account. A fresh working directory alone cannot restrict an adapter's own tools.
+- An explicit `false` once passed the ephemeral session check because it was non-null. Require the advertised capability object. A mode change during MCP discovery could also invalidate the startup check before the prompt. App requests never change settings, so a mode or configuration update ends access. The scripted adapter reports both forms of change and verifies that it receives no user prompt.
+- Tool discovery can run during startup. Withhold app content until the session checks finish, and check access again after a database read because cancellation can arrive while the read waits. The [app permission tests](src/mcp/apps/tests.rs) call unlisted tools directly, change the draft and publication independently, interrupt a read and check that an unexpected MCP server prevents prompt delivery.
 - Record changes check both the published version and the row revision. Patch the stored record so restoring an older layout keeps newer fields. Pages contain up to 50 rows. Keep the same filter and sort between pages and restart if the cursor row changes.
 - Delete moves a record to the bin. A live reference blocks deletion. A reference from the bin still blocks permanent removal, so restore targets before their dependents. Purge requires its own view action and the current revision in the bin. The [record tests](src/storage/sqlite/apps/tests/records.rs) repeat a deletion from two connections and check the saved result after restart.
 - An ignored link deletion once left a record blocking its former target after an edit. Verify that all old links are gone before inserting replacements. The [rollback and retry test](src/storage/sqlite/apps/tests/records.rs) checks both the original fields and whether the target can be deleted.
