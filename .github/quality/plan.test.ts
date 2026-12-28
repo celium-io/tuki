@@ -24,7 +24,7 @@ const clientShards = [
 ];
 const all = [
   "draft diff-progress scores whiteboard speech stories web-host watch status providers",
-  "sessions app-storage",
+  "sessions app-storage browser-security",
   ...clientShards,
 ];
 const full = {
@@ -760,7 +760,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...ui,
     groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
     coverage: "server",
-    mutations: ["status providers", "sessions app-storage", ...clientShards],
+    mutations: ["status providers", "sessions app-storage browser-security", ...clientShards],
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
   for (const file of [

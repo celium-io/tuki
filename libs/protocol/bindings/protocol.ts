@@ -66,7 +66,7 @@ drawing: string, access: BoardAccess, agent: BoardAccess, requests: Array<BoardR
 /**
  * A browser command from a client. Tab IDs come from [`BrowserState`].
  */
-export type BrowserCommand = { "type": "open", url?: string, } | { "type": "render", html: string, title?: string, } | { "type": "navigate", id: string, url: string, } | { "type": "back", id: string, } | { "type": "forward", id: string, } | { "type": "reload", id: string, } | { "type": "stop", id: string, } | { "type": "close", id: string, } | { "type": "selection", id: string, } | { "type": "choose", id: string, picker: string, value: string, } | { "type": "answerDialog", id: string, dialogId: string, accept: boolean, promptText: string, } | { "type": "find", id: string, text: string, forward?: boolean, } | { "type": "source", id: string, } | { "type": "capture", id: string, } | { "type": "captureComparison", id: string, } | { "type": "watch", id?: string, } | { "type": "viewport", id: string, width: number, height: number, scale: number, mobile: boolean, } | { "type": "mouse", id: string, action: MouseAction, x: number, y: number, button: string, buttons: number, clickCount: number, modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: string, action: KeyAction, key: string, code: string, keyCode: number, modifiers: number, text?: string, } | { "type": "insertText", id: string, text: string, };
+export type BrowserCommand = { "type": "nativeViewer", key: string, } | { "type": "readPdf", id: string, document: string, } | { "type": "answerChallenge", id: string, challenge: string, accept: boolean, username: string, password: string, } | { "type": "open", url?: string, } | { "type": "render", html: string, title?: string, } | { "type": "navigate", id: string, url: string, } | { "type": "back", id: string, } | { "type": "forward", id: string, } | { "type": "reload", id: string, } | { "type": "stop", id: string, } | { "type": "close", id: string, } | { "type": "selection", id: string, } | { "type": "choose", id: string, picker: string, value: string, } | { "type": "answerDialog", id: string, dialogId: string, accept: boolean, promptText: string, } | { "type": "find", id: string, text: string, forward?: boolean, } | { "type": "source", id: string, } | { "type": "capture", id: string, } | { "type": "captureComparison", id: string, } | { "type": "watch", id?: string, } | { "type": "viewport", id: string, width: number, height: number, scale: number, mobile: boolean, } | { "type": "mouse", id: string, action: MouseAction, x: number, y: number, button: string, buttons: number, clickCount: number, modifiers: number, deltaX: number, deltaY: number, } | { "type": "key", id: string, action: KeyAction, key: string, code: string, keyCode: number, modifiers: number, text?: string, } | { "type": "insertText", id: string, text: string, };
 
 /**
  * A website request pending in one tab. A reply is valid only for this ID.
@@ -79,7 +79,7 @@ export type BrowserDialog = { id: string, origin: string, kind: PageDialogKind, 
  * Streamed frames arrive as binary messages instead: a big-endian `u16` header
  * length, a JSON [`FrameHeader`], then the JPEG bytes.
  */
-export type BrowserEvent = { "type": "picker", tab: string, picker: string, control: PagePicker, } | { "type": "comparison", id: number, shot: BrowserShot, } | { "type": "state", state: BrowserState, } | { "type": "reply", id: number, value?: string, error?: string, };
+export type BrowserEvent = { "type": "popup", opener: string, tab: string, } | { "type": "challenge", tab: string, challenge: string, origin: string, certificate: boolean, } | { "type": "challengeClosed", challenge: string, } | { "type": "picker", tab: string, picker: string, control: PagePicker, } | { "type": "comparison", id: number, shot: BrowserShot, } | { "type": "state", state: BrowserState, } | { "type": "reply", id: number, value?: string, error?: string, };
 
 /**
  * Where the environment's browser tabs run.
@@ -104,7 +104,7 @@ export type BrowserState = { host: BrowserHost, activeId: string | null, tabs: A
 /**
  * One browser tab as clients display it.
  */
-export type BrowserTab = { id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
+export type BrowserTab = { pdf?: string, id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
 
 /**
  * A missing section retains the viewer's previous value.

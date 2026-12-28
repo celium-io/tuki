@@ -56,6 +56,12 @@ async function selectedRow(row: number) {
 export const Search = meta.story({
   play: async ({ canvas, userEvent }) => {
     await output();
+    const shell = canvas.getByRole("button", { name: "Terminal 1" });
+    const [receive] = listeners.values();
+    receive?.({ data: "\x1b]0;Garden check\x07" });
+    await waitFor(() => expect(shell).toHaveTextContent("Garden check"));
+    receive?.({ data: "\x1b]0;\x07" });
+    await waitFor(() => expect(shell).toHaveTextContent("1"));
     const toggle = canvas.getByRole("button", { name: "Find in terminal" });
     await userEvent.click(toggle);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");

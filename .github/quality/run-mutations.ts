@@ -630,6 +630,32 @@ function exercise(
   console.log(baseline ? label + " baseline passed" : "Detected missing " + label);
 }
 
+if (selected("browser-security")) {
+  const path = join(copy.path, "apps/server/src/browser/documents.rs");
+  const original = readFileSync(path, "utf8");
+  for (const [test, label, guard, replacement, message] of [
+    [
+      "browser::documents::tests::limits_website_challenges",
+      "loopback certificate check",
+      "!local || parsed.scheme()",
+      "false || parsed.scheme()",
+      "non-local certificate exception",
+    ],
+    [
+      "browser::dialogs::tests::website_challenge_belongs_to_one_viewer_and_cannot_be_replayed",
+      "private challenge check",
+      "c.id == challenge && c.viewer.same_channel(viewer)",
+      "c.id == challenge",
+      "second viewer answered a website challenge",
+    ],
+  ] as const) {
+    assert.equal(original.split(guard).length, 2, "Update mutation target for " + label);
+    exercise(test, label, undefined, ["--lib"]);
+    writeFileSync(path, original.replace(guard, replacement));
+    exercise(test, label, message, ["--lib"]);
+    writeFileSync(path, original);
+  }
+}
 if (selected("app-storage")) {
   const path = join(copy.path, "apps/server/src/storage/sqlite/apps.rs");
   const original = readFileSync(path, "utf8");

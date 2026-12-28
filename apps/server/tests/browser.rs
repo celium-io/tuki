@@ -290,6 +290,9 @@ async fn agents_preview_and_drive_their_own_tabs() {
                     assert_eq!(error, None, "viewer command {id}");
                     replies.push(id);
                 }
+                BrowserEvent::Popup { .. }
+                | BrowserEvent::Challenge { .. }
+                | BrowserEvent::ChallengeClosed { .. } => panic!("unsolicited browser interaction"),
                 BrowserEvent::Comparison { .. } => panic!("unsolicited comparison"),
                 BrowserEvent::Picker { .. } => panic!("unsolicited page picker"),
                 BrowserEvent::State { state } => {

@@ -13,6 +13,8 @@ A page can keep receiving input even when a menu covers its slot in React. Check
 
 A prompt can block the socket that must answer it. Test messages on initial navigation, stale replies and closing a tab in [page dialogs](../../../e2e/browser/page-dialogs.spec.ts). The guest preload may ask a website question but must never expose the application bridge. For Stop, let the scripted adapter finish cancellation only after the browser tool returns. Check that the same tab and permission work on the next turn in [agent pages](../../../e2e/browser/agent-pages.spec.ts). Follow a link in the visual and verify its edited field survives. If focus is incidental to the story, move it off the frame before checking the final link. Keyboard focus styling once varied between serial and parallel captures. For a dropped connection, verify the original shell process, input after reconnect, expiry, revocation and a denied second viewer. Keep sign-in traffic out of recovery.
 
+In [website tests](../../../e2e/browser/documents.spec.ts), exercise both hosts with another viewer. A response-only Fetch pattern once missed HTTP authentication. Keep request interception enabled and cancel before testing success. Reading the frame tree while a PDF response was paused blocked the navigation that the read needed. Match the reported frame and check a rendered pixel on a real page. Verify one popup request, the opener reply and both windows' selections. Run the browser-security mutations for certificate scope and private challenge replies.
+
 ## 1. Choose the evidence before writing code
 
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).

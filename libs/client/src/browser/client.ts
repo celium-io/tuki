@@ -14,6 +14,7 @@ export interface Frame {
   image: Blob;
 }
 
+export type Challenge = Extract<BrowserEvent, { type: "challenge" }>;
 export type Picker = Extract<BrowserEvent, { type: "picker" }>;
 
 type Pending = {
@@ -39,8 +40,21 @@ class BrowserClient {
   private watching: string | null = null;
   private retry = 0;
   private states = new Set<(state: BrowserState) => void>();
+  private challenges = new Map<string, Challenge>();
+  private challengeListeners = new Set<() => void>();
+  challenge = (tab: string | null | undefined) => (tab ? this.challenges.get(tab) : undefined);
+  onChallenge = (listener: () => void) => {
+    this.challengeListeners.add(listener);
+    return () => void this.challengeListeners.delete(listener);
+  };
   private pickers = new Set<(event: Picker) => void>();
   private selected?: string;
+  private newAddress?: string;
+  focusNewAddress(id: string) {
+    if (this.newAddress !== id) return false;
+    this.newAddress = undefined;
+    return true;
+  }
   private frames = new Set<(frame: Frame) => void>();
   private shows = new Set<() => void>();
 
@@ -60,6 +74,12 @@ class BrowserClient {
     this.socket = socket;
     socket.onopen = () => {
       this.retry = 0;
+      void localHost.platform.browser
+        .nativeKey?.()
+        .then((key) => {
+          if (this.socket === socket) this.write({ type: "nativeViewer", key });
+        })
+        .catch(localHost.report);
       if (this.watching) this.write({ type: "watch", id: this.watching });
       for (const message of this.queued.splice(0)) socket.send(message);
     };
@@ -75,6 +95,8 @@ class BrowserClient {
 
   private reconnect(error: Error) {
     this.socket = undefined;
+    this.challenges.clear();
+    for (const notify of this.challengeListeners) notify();
     for (const { reject } of this.pending.values()) reject(error);
     this.pending.clear();
     this.queued.length = 0;
@@ -83,6 +105,18 @@ class BrowserClient {
   }
 
   private receive(event: BrowserEvent) {
+    if (event.type === "popup") {
+      if (this.selected === event.opener && this.states.size) this.select(event.tab);
+      return;
+    }
+    if (event.type === "challenge" || event.type === "challengeClosed") {
+      if (event.type === "challenge") this.challenges.set(event.tab, event);
+      else
+        for (const [tab, c] of this.challenges)
+          if (c.challenge === event.challenge) this.challenges.delete(tab);
+      for (const notify of this.challengeListeners) notify();
+      return;
+    }
     if (event.type === "picker") {
       if (event.tab === this.watching) for (const listener of this.pickers) listener(event);
       return;
@@ -99,6 +133,8 @@ class BrowserClient {
   }
 
   private publish(state: BrowserState) {
+    for (const tab of this.challenges.keys())
+      if (!state.tabs.some((t) => t.id === tab)) this.challenges.delete(tab);
     // An open panel can contain an unfinished address or HTML without a tab.
     // Keep that empty selection until this viewer opens or selects a tab.
     const editingBlank = this.states.size > 0 && this.state?.activeId === null;
@@ -229,6 +265,7 @@ class BrowserClient {
   private async openTab(command: Extract<Request, { type: "open" | "render" }>) {
     const id = await this.request(command);
     if (!id) throw new Error("The browser did not return a tab.");
+    this.newAddress = command.type === "open" && !command.url ? id : undefined;
     this.select(id);
     for (const listener of this.shows) listener();
     return id;

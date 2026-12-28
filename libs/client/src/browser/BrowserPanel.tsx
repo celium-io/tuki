@@ -1,5 +1,15 @@
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useSyncExternalStore,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { BrowserShot, PromptImage } from "@tuki/protocol";
 import {
   ArrowLeft,
@@ -34,6 +44,7 @@ import {
   type BrowserTab,
 } from "../platform/browser";
 import { keyLabel } from "../platform/keys";
+import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
 import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
@@ -42,6 +53,7 @@ import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
 
+const PdfPage = lazy(() => import("./PdfPage"));
 interface ToolProps {
   label: string;
   icon: LucideIcon;
@@ -405,7 +417,9 @@ function Address({
         aria-label="Browser address"
         placeholder="Enter a URL or localhost port"
         spellCheck={false}
-        autoFocus={!tab?.url}
+        ref={(input) => {
+          if (input && tab && browser.focusNewAddress(tab.id)) input.focus();
+        }}
         autoComplete="off"
         value={draft ?? tab?.url ?? ""}
         onFocus={(event) => event.currentTarget.select()}
@@ -639,9 +653,11 @@ export function BrowserPanel({
   const panel = useRef<HTMLElement>(null);
   const { tabs, activeId } = state ?? { tabs: [] as BrowserTab[], activeId: null };
   const tab = tabs.find((t) => t.id === activeId);
+  const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(activeId));
   const preview = tab?.kind === "html";
   const blank = !tab?.url && !preview;
   const editing = source?.id === activeId && (preview || blank);
+  const pageTools = !blank && !editing && !tab?.error && !tab?.pdf && !challenge;
 
   const report = useCallback((reason: unknown) => {
     setError(reason instanceof Error ? reason.message : String(reason));
@@ -768,7 +784,7 @@ export function BrowserPanel({
   }
   function perform(action: BrowserShortcut) {
     if (action === "find") {
-      if (blank || editing || tab?.error) return;
+      if (!pageTools) return;
       setFinding(true);
       const field = panel.current?.querySelector<HTMLInputElement>('input[type="search"]');
       field?.focus();
@@ -870,7 +886,7 @@ export function BrowserPanel({
                     <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
                   )}
                   <span dir="auto">{t.title || t.url}</span>
-                  {t.dialog && t.id !== activeId && (
+                  {(t.dialog || browser.challenge(t.id)) && t.id !== activeId && (
                     <MessageSquare size={14} aria-label="Website message" />
                   )}
                 </button>
@@ -879,7 +895,7 @@ export function BrowserPanel({
             );
           })}
         </nav>
-        {tab && !blank && !editing && !tab.error && !reviewing && (
+        {tab && pageTools && !reviewing && (
           <>
             <button
               className="bp-compare"
@@ -986,7 +1002,7 @@ export function BrowserPanel({
               }}
             />
           )}
-          {tab && !blank && !editing && !tab.error && (
+          {tab && pageTools && (
             <Tool
               label={capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
               icon={capturing ? LoaderCircle : Camera}
@@ -994,7 +1010,7 @@ export function BrowserPanel({
               onClick={() => void attachScreenshot(tab.id)}
             />
           )}
-          {!blank && !editing && !tab?.error && (
+          {pageTools && (
             <Tool
               label={"Find in page (" + keyLabel("Ctrl+F") + ")"}
               icon={Search}
@@ -1005,13 +1021,13 @@ export function BrowserPanel({
           <Tool
             label={phone ? "Use full width" : "Use phone width"}
             icon={phone ? Monitor : Smartphone}
-            disabled={locked}
+            disabled={locked || !!tab?.pdf || !!challenge}
             pressed={phone && !locked}
             onClick={() => setPhone(!phone)}
           />
         </div>
       )}
-      {!reviewing && finding && tab && !editing && !tab.error && (
+      {!reviewing && finding && tab && pageTools && (
         <FindBar
           key={tab.id}
           tab={tab}
@@ -1073,7 +1089,13 @@ export function BrowserPanel({
             onError={report}
           />
         )}
-        {tab?.dialog ? (
+        {challenge ? (
+          <WebsiteChallenge key={challenge.challenge} request={challenge} onError={report} />
+        ) : tab?.pdf ? (
+          <Suspense fallback={<p>Opening PDF...</p>}>
+            <PdfPage key={tab.pdf} id={tab.id} document={tab.pdf} />
+          </Suspense>
+        ) : tab?.dialog ? (
           <PageDialog key={tab.dialog.id} tab={tab} onError={report} />
         ) : baseline && after ? (
           <Comparison

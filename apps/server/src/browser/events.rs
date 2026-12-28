@@ -64,6 +64,18 @@ impl Browser {
                 }
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
+                    tab.requested = None;
+                    tab.document_request = None;
+                    if let Some(pdf) = tab.pdf.as_mut() {
+                        if pdf.pending && pdf.url == url {
+                            pdf.pending = false;
+                        } else {
+                            tab.pdf = None;
+                        }
+                    }
+                    if let Some(challenge) = tab.challenge.take() {
+                        challenge.finish(cdp, &tab.session, false, String::new(), String::new());
+                    }
                     tab.frame = frame["id"].as_str().map(str::to_owned);
                     tab.blocked_transfer = None;
                     tab.world = None;
@@ -109,6 +121,17 @@ impl Browser {
                 let id = self.on_session(session, |tab| {
                     if tab.frame.is_none() || tab.frame.as_deref() == Some(text("frameId")) {
                         tab.loading = started;
+                        if !started {
+                            tab.requested = None;
+                        }
+                        // Electron can commit the first response before Page.enable produces a frame event.
+                        if !started
+                            && let Some(pdf) = tab.pdf.as_mut()
+                            && pdf.pending
+                        {
+                            pdf.pending = false;
+                            tab.url.clone_from(&pdf.url);
+                        }
                         if started {
                             tab.error = None;
                         }
@@ -144,7 +167,28 @@ impl Browser {
                     let _ = self.0.frames.send(frame);
                 }
             }
-            "Fetch.requestPaused" => self.serve_preview(cdp, session, params),
+            "Fetch.requestPaused" => {
+                if let Some(session) = session
+                    && self
+                        .tabs()
+                        .by_session(session)
+                        .is_some_and(|tab| tab.kind == TabKind::Web)
+                {
+                    self.response(cdp, session, params);
+                } else {
+                    self.serve_preview(cdp, session, params)
+                }
+            }
+            "Fetch.authRequired" | "Security.certificateError" => {
+                if let Some(session) = session {
+                    self.challenge(
+                        cdp,
+                        session,
+                        params,
+                        event.method == "Security.certificateError",
+                    );
+                }
+            }
             "Inspector.targetCrashed" => {
                 self.on_session(session, |tab| {
                     tab.pending_dialog = None;
@@ -161,6 +205,19 @@ impl Browser {
                 });
                 if let Some(id) = gone {
                     self.forget(&id);
+                }
+            }
+            "Tuki.gesture" => {
+                let mut tabs = self.tabs();
+                let viewer = tabs.native.clone();
+                if let Some(tab) = session.and_then(|s| tabs.by_session(s))
+                    && tab.desktop_visible
+                    && tab.owner.is_none()
+                    && tab.challenge.is_none()
+                    && tab.requested.is_none()
+                    && let Some(viewer) = viewer
+                {
+                    tab.viewer = Some(viewer);
                 }
             }
             "Tuki.visibility" => {
@@ -187,7 +244,7 @@ impl Browser {
                 }
             }
             // Desktop relay events.
-            "Tuki.popup" => self.popup(text("tabId"), text("url")),
+            "Tuki.popup" => self.popup(cdp, text("tabId"), text("childId"), text("url")),
             "Tuki.tabClosed" => {
                 self.forget(text("tabId"));
             }
@@ -210,12 +267,27 @@ impl Browser {
     }
 
     fn adopt_popup(&self, cdp: &Cdp, opener: &str, id: &str, url: &str) {
-        let source = self.tabs().tabs.values().find_map(|tab| {
+        let source = self.tabs().tabs.values_mut().find_map(|tab| {
             let target = tab.target.as_ref()?;
-            (tab.kind == TabKind::Web && target.id == opener)
-                .then(|| (tab.owner.clone(), target.context.clone()))
+            if tab.kind != TabKind::Web || target.id != opener {
+                return None;
+            }
+            if tab.owner.is_none()
+                && !tab
+                    .gesture
+                    .take()
+                    .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
+            {
+                return None;
+            }
+            Some((
+                tab.id.clone(),
+                tab.owner.clone(),
+                target.context.clone(),
+                tab.viewer.clone(),
+            ))
         });
-        let (Some((owner, context)), Some(url)) = (source, web_url(url)) else {
+        let (Some((opener, owner, context, viewer)), Some(url)) = (source, web_url(url)) else {
             cdp.send(None, "Target.closeTarget", json!({"targetId":id}));
             return;
         };
@@ -226,38 +298,61 @@ impl Browser {
         };
         let browser = self.clone();
         tokio::spawn(async move {
-            match browser
+            if let Ok(id) = browser
                 .create(
                     TabKind::Web,
                     "New tab".into(),
                     None,
                     owner,
                     Some((target, url)),
+                    None,
                 )
                 .await
             {
-                Ok(id) => browser.refresh(id),
-                Err(error) => tracing::debug!(%error, "popup blocked"),
+                browser.popup_ready(opener, id, viewer);
             }
         });
     }
 
-    /// Desktop denies the native popup and forwards its requested address.
-    fn popup(&self, opener: &str, url: &str) {
-        let Some(url) = web_url(url) else { return };
-        let owner = {
-            let tabs = self.tabs();
-            match tabs.tabs.get(opener) {
-                Some(tab) if tab.kind == TabKind::Web && tabs.tabs.len() < MAX_TABS => {
-                    tab.owner.clone()
-                }
-                _ => return,
-            }
-        };
+    fn popup_ready(&self, opener: String, id: String, viewer: Option<documents::Viewer>) {
+        self.refresh(id.clone());
+        if let Some(viewer) = viewer {
+            self.bind_viewer(&id, viewer.clone(), false);
+            let _ = viewer.send(tuki_protocol::BrowserEvent::Popup { opener, tab: id });
+        }
+    }
+
+    fn popup(&self, cdp: &Cdp, opener: &str, child: &str, url: &str) {
+        if self.kind() != BrowserHost::Desktop || uuid::Uuid::parse_str(child).is_err() {
+            return;
+        }
+        let source = self
+            .tabs()
+            .tabs
+            .get(opener)
+            .filter(|tab| tab.kind == TabKind::Web)
+            .map(|tab| (tab.owner.clone(), tab.viewer.clone()));
+        let cdp = cdp.clone();
         let browser = self.clone();
+        let opener = opener.to_string();
+        let child = child.to_string();
+        let url = web_url(url);
         tokio::spawn(async move {
-            if let Err(error) = browser.open(Some(&url), owner).await {
-                tracing::debug!(%error, "popup blocked");
+            if let (Some((owner, viewer)), Some(url)) = (source, url)
+                && let Ok(id) = browser
+                    .create(
+                        TabKind::Web,
+                        "New tab".into(),
+                        None,
+                        owner,
+                        None,
+                        Some((child.clone(), url)),
+                    )
+                    .await
+            {
+                browser.popup_ready(opener, id, viewer);
+            } else {
+                cdp.send(None, "Tuki.closeTab", json!({"tabId":child}));
             }
         });
     }

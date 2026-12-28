@@ -9,6 +9,7 @@ pub(crate) use automation::{Action, action_schema};
 pub mod cdp;
 mod chromium;
 mod dialogs;
+mod documents;
 mod events;
 mod input;
 mod interaction;
@@ -89,6 +90,12 @@ struct Tab {
     frame: Option<String>,
     world: Option<i64>,
     dialog: Option<automation::DialogReply>,
+    requested: Option<String>,
+    viewer: Option<documents::Viewer>,
+    gesture: Option<std::time::Instant>,
+    document_request: Option<String>,
+    challenge: Option<documents::Challenge>,
+    pdf: Option<documents::Pdf>,
     pending_dialog: Option<tuki_protocol::BrowserDialog>,
     recording: Option<recording::Recording>,
     desktop_visible: bool,
@@ -101,12 +108,18 @@ struct Tab {
 
 impl Tab {
     fn invalidate_navigation(&mut self) {
+        self.document_request = None;
         self.navigation = self.navigation.wrapping_add(1);
     }
 
     fn view(&self) -> BrowserTab {
         BrowserTab {
             id: self.id.clone(),
+            pdf: self
+                .pdf
+                .as_ref()
+                .filter(|p| !p.pending)
+                .map(|pdf| pdf.id.clone()),
             kind: self.kind,
             title: self.title.clone(),
             url: self.url.clone(),
@@ -125,6 +138,7 @@ impl Tab {
 
 #[derive(Default)]
 struct Tabs {
+    native: Option<documents::Viewer>,
     order: Vec<String>,
     tabs: HashMap<String, Tab>,
     watchers: HashMap<String, usize>,
@@ -472,20 +486,28 @@ impl Browser {
         html: Option<String>,
         owner: Option<String>,
         popup: Option<(HeadlessTarget, String)>,
+        adopted: Option<(String, String)>,
     ) -> Result<String, String> {
         if self.tabs().tabs.len() >= MAX_TABS {
             return Err("Close a tab before opening another one.".into());
         }
         let (cdp, generation) = self.connect().await?;
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = adopted
+            .as_ref()
+            .map(|(id, _)| id.clone())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         // Each preview gets fresh storage. Web tabs share the user's or the agent's.
         let context_key = match (kind, &owner) {
             (TabKind::Html, _) => format!("preview:{id}"),
             (TabKind::Web, Some(owner)) => format!("agent:{owner}"),
             (TabKind::Web, None) => "personal".to_owned(),
         };
-        let opening_url = popup.as_ref().map(|(_, url)| url.clone());
+        let opening_url = popup
+            .as_ref()
+            .map(|(_, url)| url.clone())
+            .or_else(|| adopted.as_ref().map(|(_, url)| url.clone()));
         let (session, target) = match self.0.kind {
+            BrowserHost::Desktop if adopted.is_some() => (id.clone(), None),
             BrowserHost::Desktop => {
                 cdp.call(
                     None,
@@ -552,6 +574,12 @@ impl Browser {
                     frame,
                     world: None,
                     dialog: None,
+                    requested: None,
+                    viewer: None,
+                    gesture: None,
+                    document_request: None,
+                    challenge: None,
+                    pdf: None,
                     pending_dialog: None,
                     recording: None,
                     desktop_visible: false,
@@ -597,6 +625,14 @@ impl Browser {
 
     /// Opens a web tab, optionally at an address. Agent tabs pass their owner.
     pub async fn open(&self, url: Option<&str>, owner: Option<String>) -> Result<String, String> {
+        self.open_for(url, owner, None).await
+    }
+    async fn open_for(
+        &self,
+        url: Option<&str>,
+        owner: Option<String>,
+        viewer: Option<documents::Viewer>,
+    ) -> Result<String, String> {
         let url = url
             .map(|url| {
                 web_url(url).ok_or("Use an HTTP or HTTPS address without embedded credentials.")
@@ -607,7 +643,12 @@ impl Browser {
             .and_then(|u| u.split("//").nth(1)?.split('/').next())
             .unwrap_or("New tab")
             .to_owned();
-        let id = self.create(TabKind::Web, title, None, owner, None).await?;
+        let id = self
+            .create(TabKind::Web, title, None, owner, None, None)
+            .await?;
+        if let Some(v) = viewer {
+            self.bind_viewer(&id, v, false);
+        }
         if let Some(url) = url {
             self.navigate(&id, &url).await?;
         }
@@ -628,7 +669,7 @@ impl Browser {
             .map(|t| t.trim().chars().take(256).collect::<String>())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| "HTML preview".into());
-        self.create(TabKind::Html, title, Some(html), owner, None)
+        self.create(TabKind::Html, title, Some(html), owner, None, None)
             .await
     }
 
@@ -646,6 +687,14 @@ impl Browser {
     }
 
     pub async fn navigate(&self, id: &str, url: &str) -> Result<(), String> {
+        self.navigate_for(id, url, None).await
+    }
+    async fn navigate_for(
+        &self,
+        id: &str,
+        url: &str,
+        viewer: Option<documents::Viewer>,
+    ) -> Result<(), String> {
         let url =
             web_url(url).ok_or("Use an HTTP or HTTPS address without embedded credentials.")?;
         let (cdp, session) = self.session(id).await?;
@@ -655,9 +704,19 @@ impl Browser {
             if tab.kind != TabKind::Web {
                 return Err("Open a web tab to navigate.".into());
             }
-            if tab.pending_dialog.is_some() {
+            if tab.pending_dialog.is_some() || tab.challenge.is_some() {
                 return Err("Answer the website message first.".into());
             }
+            if let Some(viewer) = viewer
+                && tab.owner.is_none()
+            {
+                tab.viewer = Some(viewer);
+                tab.gesture = None;
+            }
+            tab.requested = reqwest::Url::parse(&url).ok().map(|mut u| {
+                u.set_fragment(None);
+                u.to_string()
+            });
             if tab.url.is_empty() {
                 tab.url.clone_from(&url);
             }
@@ -725,7 +784,10 @@ impl Browser {
         {
             let mut tabs = self.tabs();
             let tab = tabs.tabs.get_mut(id).ok_or("This tab has been closed.")?;
-            if tab.navigation != navigation || tab.pending_dialog.is_some() {
+            if tab.navigation != navigation
+                || tab.pending_dialog.is_some()
+                || tab.challenge.is_some()
+            {
                 return Err("The page changed. Try again.".into());
             }
             tab.invalidate_navigation();
@@ -752,6 +814,9 @@ impl Browser {
         let retry = {
             let tabs = self.tabs();
             let tab = tabs.tabs.get(id).ok_or("This tab has been closed.")?;
+            if tab.challenge.is_some() {
+                return Err("Answer the website request first.".into());
+            }
             (tab.error.is_some() && tab.kind == TabKind::Web && !tab.url.is_empty())
                 .then(|| tab.url.clone())
         };
@@ -769,6 +834,10 @@ impl Browser {
         let (cdp, session) = self.session(id).await?;
         self.update(id, |tab| {
             tab.invalidate_navigation();
+            tab.requested = None;
+            if let Some(challenge) = tab.challenge.take() {
+                challenge.finish(&cdp, &session, false, String::new(), String::new());
+            }
             tab.loading = false;
         });
         cdp.call(Some(&session), "Page.stopLoading", json!({}))

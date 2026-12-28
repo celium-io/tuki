@@ -40,7 +40,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
                         Ok(request) => {
                             handle(&browser, request, &mut watching, &replies).await;
                         }
-                        Err(error) => tracing::debug!(%error, "invalid browser request"),
+                        Err(_) => tracing::debug!("invalid browser request"),
                     }
                     None
                 }
@@ -54,6 +54,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
             break;
         }
     }
+    browser.disconnect_viewer(&replies);
     if let Some(id) = watching {
         browser.watch(&id, -1);
     }
@@ -75,7 +76,34 @@ async fn handle(
         };
         let _ = replies.send(BrowserEvent::Reply { id, value, error });
     };
+    match &command {
+        Reload { id } | Back { id } | Forward { id } => {
+            browser.bind_viewer(id, replies.clone(), false)
+        }
+        Mouse {
+            id,
+            action: super::MouseAction::Down,
+            ..
+        }
+        | Key {
+            id,
+            action: super::KeyAction::Down,
+            ..
+        } if watching.as_ref() == Some(id) => browser.bind_viewer(id, replies.clone(), true),
+        _ => {}
+    }
     match command {
+        AnswerChallenge {
+            id: tab,
+            challenge,
+            accept,
+            username,
+            password,
+        } => done(
+            browser
+                .answer_challenge(&tab, &challenge, replies, accept, username, password)
+                .map(|_| None),
+        ),
         // A following Watch must take its first frame at the requested size.
         Viewport {
             id: tab,
@@ -88,13 +116,18 @@ async fn handle(
             // stalls viewport changes until this same socket answers it. The
             // client measures again when it returns from the question.
             let mut changes = browser.changes();
-            let interrupted = changes.wait_for(|state| {
-                state
-                    .tabs
-                    .iter()
-                    .find(|item| item.id == tab)
-                    .is_none_or(|item| item.dialog.is_some())
-            });
+            let interrupted = async {
+                loop {
+                    if browser.tabs().tabs.get(&tab).is_none_or(|item| {
+                        item.pending_dialog.is_some() || item.challenge.is_some()
+                    }) {
+                        break;
+                    }
+                    if changes.changed().await.is_err() {
+                        break;
+                    }
+                }
+            };
             tokio::select! {
                 _ = interrupted => done(Ok(None)),
                 result = browser.viewport(&tab, width, height, scale, mobile) => done(result.map(|()| None)),
@@ -204,7 +237,7 @@ async fn handle(
             let browser = browser.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let result = run(&browser, command).await;
+                let result = run(&browser, command, &replies).await;
                 let (value, error) = match result {
                     Ok(value) => (value, None),
                     Err(error) => (None, Some(error)),
@@ -215,13 +248,37 @@ async fn handle(
     }
 }
 
-async fn run(browser: &Browser, command: BrowserCommand) -> Result<Option<String>, String> {
+async fn run(
+    browser: &Browser,
+    command: BrowserCommand,
+    viewer: &super::documents::Viewer,
+) -> Result<Option<String>, String> {
     use BrowserCommand::*;
     let none = |result: Result<(), String>| result.map(|()| None);
     match command {
-        Open { url } => browser.open(url.as_deref(), None).await.map(Some),
+        NativeViewer { key } => {
+            if browser.kind() != super::BrowserHost::Desktop || key.len() != 36 {
+                return Err("Native browser unavailable.".into());
+            }
+            let cdp = browser.cdp_now().ok_or("Browser disconnected.")?;
+            if cdp
+                .call(None, "Tuki.verifyNative", serde_json::json!({"key":key}))
+                .await?["valid"]
+                != true
+            {
+                return Err("Invalid native viewer.".into());
+            }
+            browser.tabs().native = Some(viewer.clone());
+            Ok(None)
+        }
+        Open { url } => browser
+            .open_for(url.as_deref(), None, Some(viewer.clone()))
+            .await
+            .map(Some),
+        ReadPdf { id, document } => browser.read_pdf(&id, &document).map(Some),
+        AnswerChallenge { .. } => unreachable!(),
         Render { html, title } => browser.render(html, title.as_deref(), None).await.map(Some),
-        Navigate { id, url } => none(browser.navigate(&id, &url).await),
+        Navigate { id, url } => none(browser.navigate_for(&id, &url, Some(viewer.clone())).await),
         Back { id } => none(browser.back(&id).await),
         Forward { id } => none(browser.forward(&id).await),
         Reload { id } => none(browser.reload(&id).await),

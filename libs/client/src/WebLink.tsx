@@ -30,41 +30,55 @@ export function openWebLink(
 // Terminal links are painted cells. Keep the target when the pointer moves into the menu.
 export function LinkMenu({
   url,
+  actions,
   children,
   onSidebar,
 }: {
   url?: string;
+  actions?: () => ReactNode;
   children: ReactElement;
   onSidebar?: () => void;
 }) {
   const host = useHost();
   const [target, setTarget] = useState<string>();
+  const [items, setItems] = useState<ReactNode>();
   return (
-    <Menu.Root onOpenChange={(open) => setTarget(open ? url : undefined)}>
+    <Menu.Root
+      onOpenChange={(open) => {
+        setTarget(open ? url : undefined);
+        setItems(open ? actions?.() : undefined);
+      }}
+    >
       {/* Disable only the menu, without marking the terminal itself as disabled. */}
-      <Menu.Trigger asChild disabled={!url} data-disabled={undefined}>
+      <Menu.Trigger asChild disabled={!url && !actions} data-disabled={undefined}>
         {children}
       </Menu.Trigger>
-      {target && (
+      {(target || items) && (
         <Menu.Portal>
-          <Menu.Content className="popup" aria-label="Open link">
-            {!host.id && localHost.platform.capabilities.openLinks && (
-              <Menu.Item onSelect={() => openWebLink(host, target, false, onSidebar)}>
-                Open in sidebar browser
-              </Menu.Item>
+          <Menu.Content className="popup" aria-label={target ? "Open link" : "Terminal actions"}>
+            {items}
+            {items && target && <Menu.Separator />}
+            {target && (
+              <>
+                {!host.id && localHost.platform.capabilities.openLinks && (
+                  <Menu.Item onSelect={() => openWebLink(host, target, false, onSidebar)}>
+                    Open in sidebar browser
+                  </Menu.Item>
+                )}
+                <Menu.Item
+                  disabled={!localHost.platform?.openExternal}
+                  onSelect={() => openWebLink(host, target, true)}
+                >
+                  Open in external browser
+                </Menu.Item>
+                <Menu.Separator />
+                <Menu.Item
+                  onSelect={() => void navigator.clipboard.writeText(target).catch(host.report)}
+                >
+                  Copy link
+                </Menu.Item>
+              </>
             )}
-            <Menu.Item
-              disabled={!localHost.platform?.openExternal}
-              onSelect={() => openWebLink(host, target, true)}
-            >
-              Open in external browser
-            </Menu.Item>
-            <Menu.Separator />
-            <Menu.Item
-              onSelect={() => void navigator.clipboard.writeText(target).catch(host.report)}
-            >
-              Copy link
-            </Menu.Item>
           </Menu.Content>
         </Menu.Portal>
       )}

@@ -29,7 +29,7 @@ impl Browser {
             if self
                 .tabs()
                 .by_session(session)
-                .is_some_and(|tab| tab.pending_dialog.is_some())
+                .is_some_and(|tab| tab.pending_dialog.is_some() || tab.challenge.is_some())
             {
                 DIALOG_TIMEOUT + Duration::from_secs(5)
             } else {
@@ -190,6 +190,74 @@ mod tests {
         assert_eq!(enable["method"], "Page.enable");
         cdp.receive(&json!({"id": enable["id"], "result": {}}).to_string());
         (browser, cdp, tab, outgoing)
+    }
+
+    #[tokio::test]
+    async fn website_challenge_belongs_to_one_viewer_and_cannot_be_replayed() {
+        use tuki_protocol::BrowserEvent;
+        let (browser, cdp, tab, mut outgoing) = open_tab().await;
+        let (first, mut private) = tokio::sync::mpsc::unbounded_channel();
+        let (second, mut observer) = tokio::sync::mpsc::unbounded_channel();
+        browser.bind_viewer(&tab, first.clone(), false);
+        while outgoing.try_recv().is_ok() {}
+        let params = json!({"requestId":"one","resourceType":"Document","request":{"url":"https://example.org/"},"authChallenge":{"source":"Server","scheme":"basic","origin":"https://example.org"}});
+        browser.challenge(&cdp, &tab, &params, false);
+        let BrowserEvent::Challenge { challenge, .. } = private.try_recv().unwrap() else {
+            panic!("missing challenge")
+        };
+        assert!(observer.try_recv().is_err());
+        assert!(
+            !serde_json::to_string(&browser.list())
+                .unwrap()
+                .contains(&challenge)
+        );
+        let answer = |viewer| {
+            browser.answer_challenge(
+                &tab,
+                &challenge,
+                viewer,
+                false,
+                String::new(),
+                String::new(),
+            )
+        };
+        assert_eq!(
+            answer(&second).err().as_deref(),
+            Some("This request is no longer available."),
+            "second viewer answered a website challenge"
+        );
+        assert!(outgoing.try_recv().is_err());
+        answer(&first).unwrap();
+        assert!(outgoing.try_recv().unwrap().contains("CancelAuth"));
+        browser.challenge(&cdp, &tab, &params, false);
+        assert!(answer(&first).is_err());
+        browser.disconnect_viewer(&first);
+        assert!(outgoing.try_recv().unwrap().contains("CancelAuth"));
+        // Stop cancels only the live request, and a late submit cannot revive it.
+        while private.try_recv().is_ok() {}
+        browser.challenge(&cdp, &tab, &params, false);
+        let BrowserEvent::Challenge {
+            challenge: pending, ..
+        } = private.try_recv().unwrap()
+        else {
+            panic!("missing challenge")
+        };
+        let mut stop = pin!(browser.stop(&tab));
+        assert!(poll!(&mut stop).is_pending());
+        assert!(outgoing.try_recv().unwrap().contains("CancelAuth"));
+        let stopped: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
+        assert_eq!(stopped["method"], "Page.stopLoading");
+        cdp.receive(&json!({"id": stopped["id"], "result": {}}).to_string());
+        stop.await.unwrap();
+        assert!(
+            browser
+                .answer_challenge(&tab, &pending, &first, true, String::new(), String::new())
+                .is_err()
+        );
+        assert!(outgoing.try_recv().is_err());
+        browser.update(&tab, |t| t.owner = Some("agent".into()));
+        browser.challenge(&cdp, &tab, &params, false);
+        assert!(outgoing.try_recv().unwrap().contains("CancelAuth"));
     }
 
     #[tokio::test(start_paused = true)]

@@ -586,6 +586,12 @@
   border-radius: 5px;
   font-size: 12px;
 }
+.ws-shell-label {
+  max-width: 18ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .ws-term-body {
   flex: 1;
   min-height: 0;

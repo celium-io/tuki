@@ -25,6 +25,20 @@ On a streamed page, select an option, date or color and choose **Apply**. Use **
 
 If you started Tuki from the desktop app, quitting it closes the tabs for everyone connected to that server. If you started the web server first, the tabs stay open until you stop the server.
 
+## Read a PDF
+
+Open a link to an inline PDF up to 12 MiB. Use **Next page** and **Previous page** to read it. Your page number is private to this window. Documents that require a password or trigger a download need an external browser.
+
+<GuideShot src="/images/garden-document.png" width={536} height={470} alt="A garden club PDF open on page one of two with Next page enabled." caption="Read the next page without moving another viewer." />
+
+## Sign in to a website
+
+Click a sign-in button to open its popup in a new tab. The site can send the result back to the original page. Check both addresses before entering information.
+
+For an HTTP Basic sign-in, check the address in **Sign in to website**. Only the window that started the request can answer. Other viewers can see and use the signed-in page. Tuki accepts this prompt over HTTPS and on loopback addresses. Plain HTTP on loopback is unencrypted. Use a test account.
+
+For a local development server with an untrusted certificate, check the address before choosing **Allow connection**. The service could be an impostor. Only localhost and loopback IP addresses qualify. Other tabs can reuse the connection until it closes. A new connection requires a new decision. Choose **Cancel** if you are unsure. Agents cannot answer either prompt.
+
 ## Compare two screenshots
 
 1. Open the page in the desktop app or on the host’s web interface. Choose **Use phone width** first if you’re testing a small screen. Paired phones can’t control Browser.

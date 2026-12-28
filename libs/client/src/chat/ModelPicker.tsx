@@ -233,6 +233,7 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
   const [filter, setFilter] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const keyboardChoice = useRef(false);
   const returnToPrompt = useRef(false);
   const staging = useRef<{ model: string }[]>([]);
   const disconnected = useChats((s) => s.disconnected);
@@ -503,7 +504,18 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
                 </section>
               )}
               <section className="model-selection">
-                <Command loop label="Models" shouldFilter={false}>
+                <Command
+                  loop
+                  label="Models"
+                  shouldFilter={false}
+                  onKeyDownCapture={(event) => {
+                    keyboardChoice.current =
+                      event.key === "Enter" && !event.nativeEvent.isComposing;
+                  }}
+                  onPointerDownCapture={() => {
+                    keyboardChoice.current = false;
+                  }}
+                >
                   <div className="model-search">
                     <Search aria-hidden />
                     <Command.Input
@@ -557,7 +569,11 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
                             aria-busy={(active && chat.pendingModel === choice.id) || undefined}
                             aria-current={selected || undefined}
                             onSelect={() => {
-                              setQuery("");
+                              if (keyboardChoice.current) {
+                                keyboardChoice.current = false;
+                                returnToPrompt.current = true;
+                                changeOpen(false);
+                              } else setQuery("");
                               if (selected && !pendingModel() && !chat.modelError) return;
                               if (defer || (active && pendingModel())) stage(choice.id);
                               else void selectModel(thread, agent.id, choice.id, handoff);
