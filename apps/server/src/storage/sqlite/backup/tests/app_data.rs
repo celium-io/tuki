@@ -70,9 +70,22 @@ fn open_copy(path: &Path, dir: &Fixture) -> Result<Sqlite> {
 fn restored_links_protect_their_targets() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
     let (app, source, target) = pair(&mut db)?;
+    db.execute(SetAppSettings {
+        app: app.clone(),
+        expected: 0,
+        policy: crate::storage::app_writes::Policy::FullAuto {},
+    })?;
     let path = dir.0.join("library.tuki");
     export(&dir.0, &path)?;
     let mut copy = open_copy(&path, &dir)?;
+    assert_eq!(
+        copy.execute(AppSettings { app: app.clone() })?["policy"]["mode"],
+        "readOnly"
+    );
+    assert_eq!(
+        db.execute(AppSettings { app: app.clone() })?["policy"]["mode"],
+        "fullAuto"
+    );
     assert_eq!(
         copy.execute(get(&app, 1, &source))?,
         db.execute(get(&app, 1, &source))?

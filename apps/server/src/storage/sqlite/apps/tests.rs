@@ -298,3 +298,32 @@ fn invalid_edits_and_interrupted_publish_leave_the_last_draft_intact() -> Result
     assert_eq!(reopened.execute(get_version(id, 2))?, sample("Greenhouse"));
     Ok(())
 }
+
+#[test]
+fn app_settings_survive_restart_and_reject_stale_changes() -> Result<()> {
+    use crate::storage::app_writes::Policy;
+    let profile = Profile::new();
+    let mut db = profile.open()?;
+    let first = db.execute(create_app(&sample("First")))?;
+    let second = db.execute(create_app(&sample("Second")))?;
+    let id = field(&first, "id")?;
+    let configure = |expected, policy| SetAppSettings {
+        app: id.into(),
+        expected,
+        policy,
+    };
+    let read = |app: &str| AppSettings { app: app.into() };
+    let default = json!({"revision":0,"policy":{"mode":"readOnly"}});
+    assert_eq!(db.execute(read(id))?, default);
+    let mut other = profile.open()?;
+    let saved = db.execute(configure(0, Policy::AgentDecides {}))?;
+    assert!(other.execute(configure(0, Policy::FullAuto {})).is_err());
+    drop((db, other));
+    let mut db = profile.open()?;
+    assert_eq!(db.execute(read(id))?, saved);
+    assert_eq!(db.execute(read(field(&second, "id")?))?, default);
+    db.execute(configure(1, Policy::ReadOnly {}))?;
+    assert_eq!(db.execute(read(id))?["revision"], 2);
+    assert!(db.execute(read("missing")).is_err());
+    Ok(())
+}

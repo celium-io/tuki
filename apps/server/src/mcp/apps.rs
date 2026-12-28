@@ -12,6 +12,9 @@ use std::sync::{
 use std::time::Duration;
 
 mod query;
+mod writes;
+use crate::storage::app_writes::{Proposal, Settings};
+pub use writes::{Answer, Outcome, Review};
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +48,8 @@ pub(super) struct Grant {
     refused: Arc<AtomicBool>,
     reads: AtomicUsize,
     pages: tokio::sync::Mutex<query::Pages>,
+    settings: std::sync::OnceLock<Settings>,
+    pending: std::sync::Mutex<Option<Vec<Proposal>>>,
 }
 
 impl Grant {
@@ -59,20 +64,35 @@ impl Grant {
         }})];
         if matches!(self.role, Role::Assistant { .. }) {
             tools.extend(query::tools());
+            if self.writable() {
+                tools.push(writes::tool());
+            }
         }
         tools
     }
 
     async fn read(&self) -> Result<Value, &'static str> {
         match self.role {
-            Role::Assistant { published } => self
-                .store
-                .run(Operation::DescribeApp {
-                    id: self.id.clone(),
-                    published,
-                })
-                .await
-                .map_err(|_| DENIED),
+            Role::Assistant { published } => {
+                let mut app = self
+                    .store
+                    .run(Operation::DescribeApp {
+                        id: self.id.clone(),
+                        published,
+                    })
+                    .await
+                    .map_err(|_| DENIED)?;
+                if self.writable() {
+                    app["writePolicy"] = json!(self.settings.get().ok_or(DENIED)?.policy);
+                } else if let Some(views) = app["views"].as_array_mut() {
+                    for view in views {
+                        if let Some(object) = view.as_object_mut() {
+                            object.remove("actions");
+                        }
+                    }
+                }
+                Ok(app)
+            }
             Role::Builder { revision } => {
                 let mut app = self
                     .store
@@ -103,6 +123,9 @@ impl Grant {
                 if name == self.role.tool().0 && args.as_object().is_some_and(|a| a.is_empty()) =>
             {
                 self.read().await?
+            }
+            (Role::Assistant { .. }, "app_propose_changes") if self.writable() => {
+                self.stage(args)?
             }
             (Role::Assistant { published }, "app_query" | "app_get") => {
                 // Bound database work and the number of retained cursors per request.
@@ -159,6 +182,8 @@ impl Tools {
             refused: Default::default(),
             reads: AtomicUsize::new(0),
             pages: Default::default(),
+            settings: Default::default(),
+            pending: Default::default(),
         });
         Access {
             tools: self,
@@ -176,7 +201,7 @@ pub async fn ask(
     id: String,
     role: Role,
     prompt: String,
-) -> Result<String, &'static str> {
+) -> Result<Answer, &'static str> {
     if prompt.trim().is_empty()
         || prompt.len() > 32_000
         || !matches!(tuki_protocol::agent_of(provider), "claude" | "codex")
@@ -188,8 +213,10 @@ pub async fn ask(
         .tools
         .app(state.storage.clone().ok_or(DENIED)?, id, role);
     let mut shutdown = state.shutdown.clone();
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    let grant = access.grant.clone();
     let request = async {
-        let grant = access.grant.clone();
+        grant.load_settings().await?;
         grant.read().await?;
         let folder = Folder::new()?;
         let mut launch = crate::adapter_launch(state, provider, folder.0.clone())
@@ -214,11 +241,14 @@ pub async fn ask(
         grant.read().await?;
         Ok(answer)
     };
-    tokio::select! {
+    let text = tokio::select! {
         biased;
         _ = shutdown.wait_for(|stop| *stop) => Err(DENIED),
         result = tokio::time::timeout(Duration::from_secs(120), request) => result.unwrap_or(Err(DENIED)),
-    }
+    }?;
+    // Once submitted, the writer decides whether cancellation preceded commit.
+    let changes = grant.finish(shutdown, deadline).await?;
+    Ok(Answer { text, changes })
 }
 
 // Never point a provider at a project or at a preceding request's directory.

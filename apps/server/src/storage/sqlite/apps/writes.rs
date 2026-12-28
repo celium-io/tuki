@@ -1,0 +1,178 @@
+//! Evaluate one assistant batch under the same writer lock as the records.
+//! For review, run the actual changes and roll back before returning the preview.
+use super::*;
+use crate::storage::{
+    RecordChange, RecordOperation,
+    app_writes::{Change, Decision, Policy, Proposal, Rule, Settings, Submission},
+};
+use std::collections::HashSet;
+
+pub(in crate::storage::sqlite) fn settings(db: &Connection, app: &str) -> Result<Settings> {
+    let (revision,policy):(Option<i64>,Option<String>)=db.query_row(
+        "SELECT s.revision,s.policy FROM apps a LEFT JOIN app_write_settings s ON a.id=s.app WHERE a.id=?",
+        [app],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    Ok(match (revision, policy) {
+        (None, None) => Settings {
+            revision: 0,
+            policy: Policy::ReadOnly {},
+        },
+        (Some(revision), Some(policy)) if revision > 0 => Settings {
+            revision,
+            policy: serde_json::from_str(&policy)?,
+        },
+        _ => return Err("Invalid app settings".into()),
+    })
+}
+
+pub(in crate::storage::sqlite) fn configure(
+    db: &mut Connection,
+    app: &str,
+    expected: i64,
+    policy: Policy,
+) -> Result<Value> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if settings(&tx, app)?.revision != expected {
+        return Err("App settings changed".into());
+    }
+    let revision = expected
+        .checked_add(1)
+        .ok_or("App settings revision limit reached")?;
+    if tx.execute(
+        "INSERT INTO app_write_settings(app,revision,policy) VALUES(?,?,?)
+        ON CONFLICT(app) DO UPDATE SET revision=excluded.revision,policy=excluded.policy",
+        params![app, revision, serde_json::to_string(&policy)?],
+    )? != 1
+    {
+        return Err("App settings not saved".into());
+    }
+    tx.commit()?;
+    Ok(serde_json::to_value(Settings { revision, policy })?)
+}
+
+fn needs_review(rule: Rule, decision: Decision) -> Result<bool> {
+    match rule {
+        Rule::Deny => Err("App action disabled".into()),
+        Rule::Ask => Ok(true),
+        Rule::Automatic => Ok(false),
+        Rule::AgentDecides => Ok(matches!(decision, Decision::Review)),
+    }
+}
+
+pub(in crate::storage::sqlite) fn submit(
+    db: &mut Connection,
+    submission: Submission,
+) -> Result<Value> {
+    let Submission {
+        batch,
+        reviewed,
+        shutdown,
+        live,
+        deadline,
+    } = submission;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let app = &batch.app;
+    let current = settings(&tx, app)?;
+    if current != batch.settings || !(1..=50).contains(&batch.changes.len()) {
+        return Err("App settings or batch changed".into());
+    }
+    let definition = super::published(&tx, app, batch.published)?;
+    let mut review = false;
+    let mut seen = HashSet::new();
+    let mut preview = Vec::new();
+    let mut items = Vec::new();
+    for Proposal {
+        view,
+        action,
+        decision,
+    } in batch.changes
+    {
+        let collection = &definition.view(&view)?.collection;
+        review |= needs_review(current.policy.rule(&action), decision)?;
+        if let Policy::Custom { toggle, .. } = current.policy {
+            let is_flag = |key: &String| definition.is_toggle(collection, key);
+            let changes_flag = match &action {
+                Change::Create { fields } => fields.keys().any(is_flag),
+                Change::Edit { set, clear, .. } => set.keys().chain(clear).any(is_flag),
+                Change::Toggle { .. } | Change::Delete { .. } => false,
+            };
+            if changes_flag {
+                review |= needs_review(toggle, decision)?;
+            }
+        }
+        let run = |operation| records::run(&tx, app, &definition, &view, operation);
+        let (id, operation) = match action {
+            Change::Create { fields } => (None, RecordOperation::Create(Value::Object(fields))),
+            Change::Edit {
+                id,
+                revision,
+                set,
+                clear,
+            } => (
+                Some(id.clone()),
+                RecordOperation::Change {
+                    id,
+                    expected: revision,
+                    change: RecordChange::Edit { set, clear },
+                },
+            ),
+            Change::Toggle {
+                id,
+                revision,
+                field,
+                value,
+            } => (
+                Some(id.clone()),
+                RecordOperation::Change {
+                    id,
+                    expected: revision,
+                    change: RecordChange::SetFlag { field, value },
+                },
+            ),
+            Change::Delete { id, revision } => (
+                Some(id.clone()),
+                RecordOperation::Change {
+                    id,
+                    expected: revision,
+                    change: RecordChange::Delete,
+                },
+            ),
+        };
+        let before = if let Some(id) = id {
+            if !seen.insert((collection, id.clone())) {
+                return Err("Duplicate app record".into());
+            }
+            run(RecordOperation::Read { id })?
+        } else {
+            Value::Null
+        };
+        let result = run(operation)?;
+        // Creation assigns a fresh ID at commit. No temporary ID leaves the preview.
+        let after = if before.is_null() {
+            json!({"fields":result["fields"]})
+        } else {
+            result.clone()
+        };
+        preview.push(json!({"view":view,"before":before,"after":after}));
+        items.push(result);
+    }
+    let preview = json!({"app":app,"published":batch.published,"changes":preview});
+    if reviewed
+        .as_ref()
+        .is_some_and(|expected| expected != &preview)
+    {
+        return Err("App review changed".into());
+    }
+    if live.upgrade().is_none()
+        || *shutdown.borrow()
+        || shutdown.has_changed().is_err()
+        || std::time::Instant::now() >= deadline
+    {
+        return Err("App request expired".into());
+    }
+    if review && reviewed.is_none() {
+        tx.rollback()?;
+        return Ok(json!({"review":preview}));
+    }
+    tx.commit()?;
+    Ok(json!({"applied":items}))
+}

@@ -71,7 +71,9 @@ enum Query {
 
 // Serde also accepts positional arrays for structs. Require named objects
 // throughout, including filters and sort, and distinguish null from omission.
-fn parse<T: serde::de::DeserializeOwned + Serialize>(args: Value) -> Result<T, &'static str> {
+pub(super) fn parse<T: serde::de::DeserializeOwned + Serialize>(
+    args: Value,
+) -> Result<T, &'static str> {
     let input = T::deserialize(&args).map_err(|_| DENIED)?;
     if serde_json::to_value(&input).map_err(|_| DENIED)? != args {
         return Err(DENIED);
