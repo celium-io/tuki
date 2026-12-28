@@ -79,6 +79,26 @@ test("Playwright specs are independent entry points, never shared fixtures", () 
     if (/^(?:e2e|apps\/desktop\/tests|libs\/testing)\/.+\.ts$/.test(file)) check(file, read(file));
 });
 
+test("shortcut labels come from the shared helper, so a Mac never shows Ctrl", () => {
+  const fixed =
+    /navigator\.platform|>\s*Ctrl\b|["'`][^"'`\n]*(?:\(Ctrl\+|\bCtrl [A-Z`,])|["'`][^"'`\n]*⌘/;
+  for (const sample of [
+    "<kbd>Ctrl N</kbd>",
+    'title="Find in file (Ctrl+F)"',
+    'add("Usage", icon, run, "Ctrl U")',
+    '"Ctrl `"',
+    'navigator.platform.includes("Mac") ? "⌘" : "Ctrl"',
+  ])
+    assert.match(sample, fixed);
+  assert.doesNotMatch('menuKeys("Ctrl+Shift+N")', fixed);
+  for (const file of files.filter(
+    (path) =>
+      /^libs\/client\/src\/.*\.tsx?$/.test(path) &&
+      !/\.(?:test|stories)\.tsx?$/.test(path) &&
+      path !== "libs/client/src/platform/keys.ts",
+  ))
+    assert.doesNotMatch(read(file), fixed, file + " writes its own shortcut label");
+});
 test("Playwright uses the platform shortcut for Select All", () => {
   const fixedModifier = /\.press\(\s*["'`](?:Control|Meta)\+a["'`]/i;
   assert.match('await page.keyboard.press("Control+a")', fixedModifier);

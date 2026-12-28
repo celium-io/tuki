@@ -19,6 +19,7 @@ import type { ActionTab } from "../projects/ProjectActions";
 import type { TerminalEvent } from "../platform/workspace";
 import { browser } from "../browser/client";
 import { LinkMenu, openWebLink } from "../WebLink";
+import { keyLabel } from "../platform/keys";
 import { webLink } from "../platform/webLink";
 import { useHost } from "../host/host";
 
@@ -209,7 +210,7 @@ function TerminalSession({
         <button
           className="ws-action"
           aria-label="Find in terminal"
-          title="Find in terminal (Ctrl+Shift+F)"
+          title={"Find in terminal (" + keyLabel("Ctrl+Shift+F") + ")"}
           aria-pressed={finding}
           onClick={toggleFind}
         >

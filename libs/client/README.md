@@ -59,6 +59,7 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Write a shortcut once as `Ctrl+Shift+E` and show it through [the key labels](src/platform/keys.ts). Fixed labels once showed Ctrl on a Mac. The helper keeps Control where ⌘ belongs to macOS or the browser. Add a new exception there and to the [shortcuts guide](../../apps/docs/src/content/docs/reference/shortcuts.mdx). The [label journey](../../e2e/conversations/shortcut-labels.spec.ts) checks a Mac app and a Mac browser, and presses the keys shown.
 - In [pinned phrase stories](src/chat/PinnedPhrases.stories.tsx), check the displayed shortcut (⌥1 on Mac, Alt+1 elsewhere) separately from `aria-keyshortcuts="Alt+1"`. When checking an unavailable choice, verify the slot itself is missing. A Windows label alone could miss a visible Mac option.
 - A recent pull request can belong to a previous GitHub origin. Check the exact number even when it appears in the list and verify the origin again before changing the draft. Read title searches only from the separate search field so the prompt stays out of the query. The [GitHub journey](../../e2e/conversations/github-history.spec.ts) switches repositories before lookup and again before insertion.
 - Refreshing a pull request unmounts its editors. Keep the message, review type and replies in the panel, scoped to the repository, pull and commit. Clear only the draft GitHub accepted. The GitHub journey checks that the other editors survive a post and refresh and that a new commit opens with clean editors.
