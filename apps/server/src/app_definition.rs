@@ -44,7 +44,7 @@ struct Field {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-enum Kind {
+pub(crate) enum Kind {
     Text {},
     Integer {},
     Boolean {},
@@ -304,12 +304,32 @@ impl Definition {
             .ok_or_else(|| invalid("view", "unknown view"))
     }
 
+    /// Include field metadata only for fields shown in each published view.
+    pub(crate) fn describe(&self) -> Value {
+        let views: Vec<_> = self
+            .0
+            .views
+            .iter()
+            .map(|view| {
+                let collection = self.collection(&view.collection).expect("validated view");
+                let fields: Vec<_> = view
+                    .fields
+                    .iter()
+                    .map(|id| collection.field(id).expect("validated field"))
+                    .collect();
+                serde_json::json!({"id":view.id, "collection":view.collection,
+                "layout":view.layout,"fields":fields})
+            })
+            .collect();
+        Value::Array(views)
+    }
+
     pub(crate) fn visible_scalar(
         &self,
         view: &View,
         id: &str,
         value: Option<&Value>,
-    ) -> Result<(), Invalid> {
+    ) -> Result<&Kind, Invalid> {
         let field = self
             .collection(&view.collection)
             .and_then(|c| c.field(id))
@@ -318,7 +338,7 @@ impl Definition {
         if value.is_some_and(|v| !field.kind.accepts(v)) {
             return Err(invalid("query", "invalid filter value"));
         }
-        Ok(())
+        Ok(&field.kind)
     }
 
     /// Call after validating the full record, including fields hidden in this view.

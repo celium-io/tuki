@@ -1,44 +1,41 @@
 ---
 title: "Switch agents"
-description: "Switch in the same thread to share history, or start a new one to choose what the next agent sees."
+description: "Hand a conversation to another agent, or go back to an earlier point and try again."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
 ## Switch in place
 
-1. Finish active work and resolve approvals. Wait for [remote tasks](/agents/delegation#delegate-to-another-computer) from this thread to finish too. If the model shows **Next**, open the picker and choose **Reset**.
-2. Click the model or **Select model** beside the microphone. Use the provider buttons to filter the list, then choose a model. If its models aren’t listed yet, select the agent under **Load models**. Your draft and attachments stay put.
-3. Once the new agent connects, check the model and [**Effort**](/agents/setup#choose-a-model-or-mode). Review [**Approvals**](/agents/setup#change-speed-and-approvals) and choose **Done**. Browser control and workspace tools start off.
-
-If your draft came from a [suggested follow-up](/guides/messages#review-a-suggested-follow-up), edit it before sending. The new agent gets the text and files you review. Check any commands, skills and file references in the edited draft.
+1. Let the current turn finish and answer any approvals.
+2. Click the model beside the microphone and choose one from another agent. If it isn’t listed yet, select the agent under **Load models**.
+3. Check the model and [**Approvals**](/agents/models#change-speed-and-approvals), then choose **Done**.
 
 <GuideShot src="/images/agent-handoff.png" width={1360} height={894} alt="The model picker lists models above Load models and warns that switching providers resets access and shares history on your next message." />
 
-Messages that no agent has received stay in the paused [queue](/guides/queue). Check them, then choose **Resume queue** to send them to the new agent. **Resume queue** also shares history.
+**Your next message shares the conversation with the new agent**, and it can ask for older messages. So does **Resume queue**, if messages are waiting. To limit what it sees, edit a handoff instead.
 
-**Your next message shares conversation history.** The new agent can also request older messages. To limit what it sees, use an editable handoff.
+Your draft and files stay put. Browser control and workspace tools start off.
+
+If you can’t switch, check for [work on another computer](/agents/delegation#delegate-to-another-computer) that hasn’t finished. If the model shows **Next**, open the picker and choose **Reset**. If your draft is an untouched suggestion, edit it first.
 
 ## Edit a handoff before sending
 
-Open the main thread. If it is archived, restore it first. Choose **Thread menu → Continue with** and the agent’s name. For the same agent, choose **Continue in new thread**.
+Choose **Thread menu → Continue with** and the agent’s name. You get a new thread with a draft of up to 24,000 characters of recent messages. Remove anything private, fill in **Next task** and send.
 
-The new draft includes up to 24,000 characters of recent messages. Remove private details and fill in **Next task** before sending.
+To start fresh with the same agent, choose **Continue in new thread**.
 
 ## Fork or rewind
 
-If available, **Thread menu → Fork agent session** starts a linked conversation with the same agent. To start earlier, open **Conversation checkpoints** in that menu.
+Open **Thread menu → Conversation checkpoints** to go back to an earlier point.
 
-- **Fork here** keeps both conversations. The agent continues from that point. Earlier messages stay in the original thread. Choose **Forked from** above the new chat to open it.
-- A fork icon stays beside the thread name after a rename. The excerpt shows the last available message up to the fork point. If the original is archived, restore it to open the link.
-- **Rewind here → Confirm rewind** removes later messages. **Your files stay as they are.**
+- **Fork here** starts a second conversation from that point and keeps the first.
+- **Rewind here → Confirm rewind** removes the later messages. **Your files stay as they are.**
 
 <GuideShot src="/images/timeline.png" width={952} height={536} alt="A checkpoint after a reply with Fork here and Confirm rewind." />
 
-Agents using ACP v1 can offer a fork. **Rewind here** requires an ACP v2 agent that offers rewind at that checkpoint.
+**Before** and **After** show which side of the message the checkpoint is on. To fork from the latest message, choose **Thread menu → Fork agent session**. **Forked from** above the new chat takes you back to the original.
 
-Check **Before** or **After** beside the message excerpt to see where the checkpoint falls.
+The options depend on your agent. Rewind needs one that uses ACP v2.
 
-An agent can also rewind on its own. Tuki updates the conversation when the agent reports the change. The session plan, settings and usage stay in place. When you import an ACP v2 session, the agent can restore checkpoints along with its messages. After reconnecting, only checkpoints the agent offers again are available.
-
-If Tuki disconnects during a rewind, check the agent's history before you continue. The agent may have moved back even if Tuki still shows later messages. Tuki keeps your local history until it can save the change. A message queued during rewind waits for the change to be saved. If the queue pauses, check the conversation before choosing **Resume queue**.
+If Tuki disconnects during a rewind, compare the chat with the agent’s own history before you continue. The agent may have moved back even if you still see the later messages.

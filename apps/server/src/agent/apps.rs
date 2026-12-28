@@ -74,12 +74,13 @@ async fn send(
 
 // A configured server can share a fixed name. Require the exact, single server
 // created for this request, and refuse partial, failed and unknown reports.
-fn confirmed(report: &str, name: &str) -> bool {
+fn confirmed(report: &str, name: &str, tools: usize) -> bool {
     let mut lines = report.lines().filter(|line| !line.trim().is_empty());
     lines.next() == Some("**MCP servers:** 1 (1 connected)")
         && lines.next() == Some("**Connected**")
         && lines.next().is_some_and(|line| {
-            line == format!("- `{name}`: 1 tool") || line == format!("- `{name}`: 1 tools")
+            (tools == 1 && line == format!("- `{name}`: 1 tool"))
+                || line == format!("- `{name}`: {tools} tools")
         })
         && lines.next().is_none()
 }
@@ -89,6 +90,7 @@ pub(crate) async fn ask<T: Send>(
     prompt: String,
     ready: impl Future<Output = Result<T, &'static str>> + Send,
     refused: Arc<AtomicBool>,
+    tools: usize,
 ) -> Result<String, Error> {
     let config = isolated::config(&mut launch, &[])?;
     let (url, token) = launch.mcp.ok_or_else(Error::invalid_params)?;
@@ -158,7 +160,7 @@ pub(crate) async fn ask<T: Send>(
                     return Err(unsafe_mode());
                 }
                 if !launch.claude
-                    && !confirmed(&send(&cx, &reply, &id, "/mcp".into()).await?, &name)
+                    && !confirmed(&send(&cx, &reply, &id, "/mcp".into()).await?, &name, tools)
                 {
                     return Err(Error::invalid_params());
                 }

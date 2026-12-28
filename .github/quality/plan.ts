@@ -127,7 +127,7 @@ const mobile =
   /^apps\/mobile\/(?:[^/]+\.(?:ts|css|html)|tests\/(?:integration\/)?[^/]+\.test\.ts)$/;
 const native = /^apps\/mobile\/(?:android|ios)\/.+$/;
 const guide =
-  /^apps\/docs\/(?:(?:src|public)\/.+|astro\.config\.ts|sidebar\.ts|csp\.ts|wrangler\.jsonc)$/;
+  /^apps\/docs\/(?:(?:src|public)\/.+|astro\.config\.ts|moved\.ts|sidebar\.ts|csp\.ts|wrangler\.jsonc)$/;
 // The website draws its birds with these.
 const parrots = /^libs\/client\/src\/parrot\/(?:parrot|parrotPixels)\.ts$/;
 const site = /^apps\/website\/(?:(?:src|public)\/.+|astro\.config\.ts|wrangler\.jsonc)$/;
@@ -162,7 +162,7 @@ function covered(path: string, has: HasTask) {
   if (site.test(path))
     return has("website:check") && has("website:build") && has("website:performance");
   if (guide.test(path)) {
-    if (path === "apps/docs/sidebar.ts")
+    if (path === "apps/docs/moved.ts" || path === "apps/docs/sidebar.ts")
       return has("docs:validate") && has("docs:performance") && has("root:typecheck") && coverage;
     if (!has("docs:validate") || !has("docs:performance")) return false;
     if (path === "apps/docs/src/content/docs/agents/tools.mdx")

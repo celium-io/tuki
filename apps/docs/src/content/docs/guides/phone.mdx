@@ -20,7 +20,7 @@ Phone access is off by default. Use a private HTTPS proxy with WebSocket support
 
 Limit access to your devices and forward only the dedicated phone port. **Never publish Tuki on the internet or forward the port from the Private Tuki link.**
 
-The installed desktop app includes the phone website. If you [run from source](/quickstart#run-from-source) and want to use a phone browser, run `moon run web:build` before starting desktop or [start web first](/desktop-and-web). The native apps include their own screens and can connect without this step.
+The installed desktop app includes the phone website. If you [run from source](/nightly#run-from-source) and want to use a phone browser, run `moon run web:build` before starting desktop or [start web first](/desktop-and-web). The native apps include their own screens and can connect without this step.
 
 <details>
 <summary>Start a private connection with Tailscale Serve on Windows</summary>
@@ -42,7 +42,7 @@ $env:TUKI_REMOTE_PORT = "39141"
 $env:TUKI_REMOTE_ORIGIN = Read-Host "Private HTTPS address"
 ```
 
-In that same window, run `& (Read-Host "Full path to Tuki.exe")` and enter the installed app’s path without quotes. If you [run from source](/quickstart#run-from-source), use these commands in the Tuki folder instead.
+In that same window, run `& (Read-Host "Full path to Tuki.exe")` and enter the installed app’s path without quotes. If you [run from source](/nightly#run-from-source), use these commands in the Tuki folder instead.
 
 ```powershell
 Set-ExecutionPolicy -Scope Process RemoteSigned -Force
@@ -79,13 +79,13 @@ Use **Back** to close the open menu, panel or screen. From the chat, Back can le
 
 If you see **Reconnecting**, keep typing in the same tab. For chats on the computer you paired with, the tab keeps a copy of unsynced text across reloads until the computer saves it. For chats on a linked computer, keep the tab open without reloading until it reconnects. Disconnecting the device or receiving a revocation clears the local copy. If the conversation changed while you were offline, expand **Unsynced text** to check your copy before using it again. Keep the tab open for pending attachments. Check whether the file arrived before tapping **Retry attachment**. If a send was interrupted, check the conversation and queue. Tuki never sends the message again on its own.
 
-To switch back, tap **Thread options (⋯) → [Previous thread](/guides/threads#return-to-a-recent-thread)**. Your phone remembers its own visits for each computer.
+To switch back, tap **Thread options (⋯) → [Previous thread](/guides/threads#find-the-right-thread)**. Your phone remembers its own visits for each computer.
 
 <GuideShot src="/images/phone-chat.png" width={780} height={920} alt="The Trail map chat on a phone, with Threads on the left, Changes and Thread options on the right, and the message box below the reply." />
 
 - **Review a change.** In a Git project, open **Changes** and tap a file under **Changes** or **Staged** to read the diff. [Comment on changed lines](/guides/files-and-git#comment-on-changed-lines) to add feedback to your draft. Use your computer for untracked file contents, commits, terminals, browser tabs and agent settings.
 - **Answer a request.** Open a thread marked **Needs attention** and [check the file or command](/agents/permissions#review-an-action). You can choose **Allow once** or **Deny** immediately. If you see **Scroll for more**, scroll within the request to read the rest of the command. If the connection drops as you reload the page, the phone browser tries once more. Check that the request is still pending before you answer. Review uncertain delivery on your computer.
-- **Send a follow-up.** Type a message, [attach a copy](/guides/attachments#attach-a-copy), edit the [queue](/guides/queue) or tap **Stop**. If you [pinned phrases](/guides/messages#pin-phrases-you-use-often) on your computer, tap one above the message box. With an empty draft it can send immediately. If you already have text or an attachment, it goes into the draft for review.
+- **Send a follow-up.** Type a message, [attach a copy](/guides/attachments#attach-a-copy), edit the [queue](/guides/queue) or tap **Stop**. If you [pinned phrases](/guides/prompts#pin-phrases-you-use-often) on your computer, tap one above the message box. With an empty draft it can send immediately. If you already have text or an attachment, it goes into the draft for review.
 - **Start a chat.** Choose **New thread** for **No Project** or **New thread in project** for an existing project.
 - **Switch projects before sending.** Tap the project name or **What’s on your mind?** in the center and choose another project or **No Project**. Your draft and attachments stay in the original thread.
 - **Find a project.** In **Threads**, search for its display name or folder name. To [change the name or icon](/guides/settings#change-a-projects-display-name-and-icon), use **Settings → Projects** on desktop or in the local web app.

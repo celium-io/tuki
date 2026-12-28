@@ -9,6 +9,7 @@ fileGroups:
     - "src/**/*"
     - "public/**/*"
     - "astro.config.ts"
+    - "moved.ts"
     - "sidebar.ts"
     - "csp.ts"
     - "package.json"

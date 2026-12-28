@@ -1,211 +1,66 @@
 ---
 title: "Connect an agent"
-description: "Connect an agent on your computer, sign in to one or more accounts and choose a model and effort level."
+description: "Use the Claude Code or Codex you already have, or add another agent."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
 ## Choose an agent
 
-On a [headless host](/guides/headless#manage-projects-and-agents), run `tuki setup` and use the agent’s own terminal login under the same account.
+On desktop, open **Settings → Agent Providers**.
 
-On desktop, open **Settings → Agent Providers**. If the model picker says **No providers available**, choose **Manage providers** to get there.
-
-Tuki starts without installing Claude Code, Codex or their adapters. If you used an agent included with an older build, reconnect it to continue your saved chats. If you also installed that agent from the registry, choose the entry marked **Saved chats use this provider**. Your registry installation stays separate.
-
-1. Under **Add an agent**, look for Claude Code or Codex marked **Found on this computer**. Choose **Refresh** if you just installed one. Detection alone leaves the agent disconnected.
-2. Choose **Use Claude Code** or **Use Codex** if Tuki found an ACP adapter. If it found only the command-line tool, choose **Install adapter**. The adapter connects the tool to Tuki.
-3. In the Tuki review window, check the program paths, download source and any warnings. Agents and install scripts can access your files and network. Choose **Trust and enable** to continue. **Cancel** or **Esc** leaves the agent disconnected.
-4. Find the agent under **Your agents** and [sign in](#sign-in) if needed. If installation fails, review the error and choose **Try again**.
+1. Under **Add an agent**, look for one marked **Found on this computer**. If you just installed it, choose **Refresh**.
+2. Choose **Use Claude Code** or **Use Codex**. If you see **Install adapter** instead, choose that. The adapter connects the agent to Tuki.
+3. Check the program paths, download source and any warnings, then choose **Trust and enable**. Agents and install scripts can access your files and network.
+4. If the agent asks you to, [sign in](#sign-in).
 
 <GuideShot src="/images/providers.png" width={1188} height={552} alt="Add an agent offers Install adapter for Claude Code and Use Codex for an agent with an adapter." />
 
-You can also [install an agent from the ACP Registry](/agents/registry). To use the agent in a browser, [open web with the same profile](/desktop-and-web). For a web-only source build, you can [set an adapter path](/reference/configuration#launch-settings) before starting the server.
+For other agents, [use the registry](/agents/registry). On a [headless host](/guides/headless#manage-projects-and-agents), run `tuki setup`.
+
+## Sign in
+
+1. In **Settings → Agent Providers**, choose **Sign in** beside the account. In a thread, use **Thread menu → Agent account**.
+2. Pick a method and follow the agent’s instructions. If none appear, sign in through the agent’s own app on this computer.
+3. Check your status and choose **Close**.
+
+<GuideShot src="/images/account.png" width={952} height={732} alt="A signed-in Codex account with usage limits." />
+
+**Sign-in stays with the agent.** Tuki doesn’t keep what you type there, and only the window that started a sign-in terminal can see it. Signing out can also sign you out of other apps that use the same account.
+
+Everything an agent does in Tuki can count toward your plan, including scheduled runs and parallel tasks.
+
+### Sign in when a message is waiting
+
+If the agent is signed out, your message waits in the paused queue.
+
+1. On the computer running Tuki, choose **Sign in to** and the agent’s name.
+2. Finish signing in, then choose **Resume queue**. Nothing is sent before that.
+
+<GuideShot src="/images/sign-in-needed.png" width={1120} height={568} alt="This agent needs you to sign in before it can answer, with Sign in to Codex and Switch agent above the paused message." />
+
+## Set a project default
+
+In **Settings → New threads**, pick the folder under **Apply to** and set its **Default provider**.
+
+To choose a model, change approvals or add a second account, see [Models and accounts](/agents/models).
 
 <details>
 <summary>Which program will run?</summary>
 
-Tuki looks for the `claude` and `codex` commands and the `claude-agent-acp` and `codex-acp` adapters on your computer. A downloaded adapter may include its own copy of the agent. When you choose a detected command-line tool, Tuki tells the adapter to use your local installation. Claude Code needs version 2.1.327 or later.
+Tuki looks for the `claude` and `codex` commands and the `claude-agent-acp` and `codex-acp` adapters on your computer. A downloaded adapter may include its own copy of the agent. When you choose a detected command, the adapter uses your installation. Claude Code needs version 2.1.327 or later.
 
-To disconnect a local installation from Tuki, follow the [uninstall steps](/agents/registry#disable-or-remove-a-registry-agent) and choose **Remove**. Your local programs and conversation history stay on your computer.
+If you used an agent that came with an older Tuki build, reconnect the entry marked **Saved chats use this provider** to continue those chats.
 
-</details>
-
-## Sign in
-
-1. Open **Settings → Agent Providers** and choose **Sign in** beside the account. If you don’t see it, choose **Manage → Sign-in and usage**, or **Account** for agents with a single account. In a thread, use **Thread menu → Agent account**.
-2. Choose a sign-in method and follow the instructions. If none appear and the agent requires credentials, sign in through the agent's own app on this computer.
-3. Check your status, if available, and choose **Close**. Choose **New thread** or [resume your queue](/guides/queue).
-
-<GuideShot src="/images/account.png" width={952} height={732} alt="A signed-in Codex account with usage limits." />
-
-Signing out may disconnect other apps that use this account. Choose **Cancel sign out** to keep the account connected. If you start a terminal sign-in, complete it in the terminal, then close the terminal to check the result.
-
-### Sign in when a message is waiting
-
-If a signed-out agent can’t answer, your message stays in the paused queue. Every connected window shows the reason above the message box.
-
-1. On the computer running Tuki, choose **Sign in to** and the agent’s name.
-2. Finish signing in. The warning clears once the agent confirms your account.
-3. Choose **Resume queue** in the same window. Nothing is sent before you choose it.
-
-<GuideShot src="/images/sign-in-needed.png" width={1120} height={568} alt="This agent needs you to sign in before it can answer, with Sign in to Codex and Switch agent above the paused message." />
-
-Choose **Switch agent** to continue with another agent instead. On a paired phone, sign in on your computer first, then resume the queue from either device.
-
-**Sign-in stays with the agent.** The agent runs its own sign-in, such as a form, a terminal it opens in Tuki or a page in your browser. Only the window that started a sign-in terminal sees it, and Tuki doesn't keep what you type there.
-
-Turns you run with a provider's agent can count toward that provider's plan limits, including scheduled runs, workflows and parallel tasks. Check your plan before automating heavy work.
-
-**Agent Providers** shows the last sign-in and limits each account reported. Opening the page doesn’t start your agents. Open **Sign-in and usage** to check again.
-
-## Use more than one account
-
-Keep separate Claude Code or Codex accounts, such as personal and work, and choose one for each conversation. Use accounts that belong to you and check your provider’s terms.
-
-1. On desktop, open **Settings → Agent Providers**. Under the agent, choose **Add account** and enter a name, such as “Work”.
-2. Choose where to keep the account’s sign-in, settings, skills and history.
-   - **Create a new folder** starts fresh. Your existing settings and skills stay with the first account. [Context Unifier](/agents/context-unifier) can share them.
-   - **Use a folder I already have** keeps what’s in it. Choose this if you already run the agent with its own `CLAUDE_CONFIG_DIR` or `CODEX_HOME` folder. Each folder works for one account.
-3. Choose **Add and sign in**, then [complete the sign-in](#sign-in).
-4. Choose **New thread** beside the account, or pick it in the model picker. When the agent has more than one account, look for the account name beside the agent in the picker and at the top of the thread on desktop, web and phone.
-
-<GuideShot src="/images/accounts.png" width={1180} height={538} alt="Simulated Claude Code accounts with Personal signed in and Work waiting for sign-in." />
-
-<GuideShot src="/images/account-header.png" width={1716} height={96} alt="Simulated thread header showing the Work account beside Review changes." />
-
-All accounts use the same installed agent, so you update it once. A conversation stays with the account it started on. To continue with another, [hand off the thread](/guides/handoffs). Tuki never switches accounts for you, including at a usage limit.
-
-To change a name, choose **Manage → Rename**. The browser and paired phones can use every account. Add, rename and remove accounts on desktop.
-
-**Remove an account:** Disconnect its threads and choose **Manage → Remove account**. Saved conversations stay readable. Removing the account you chose for prompt suggestions turns suggestions off. Select **Also delete its folder** to permanently delete a folder Tuki created. Tuki never deletes a folder you chose yourself. To have the agent forget your sign-in, sign out first. On macOS, a Claude Code sign-in can stay in Keychain after you delete the folder. You can’t remove the first account.
-
-<details>
-<summary>Two accounts show the same sign-in</summary>
-
-**Same sign-in as** means both accounts reported the same user. Sign out of one and sign in with the other account.
-
-If that doesn’t help, check for an API key or access token set for your whole computer, such as `ANTHROPIC_API_KEY`. The agent uses it for every account. Remove it from your system settings and restart Tuki.
+To disconnect an agent, [remove it from Tuki](/agents/registry#disable-or-remove-a-registry-agent). The program and your conversations stay.
 
 </details>
-
-## Try multiple accounts in preview
-
-In desktop **Settings → Agent Providers**, choose **Add account (preview)** for Kiro CLI v3, Kimi Code, Grok Build, Pi, Gemini CLI, GitHub Copilot CLI, Qwen Code, Cline, OpenCode or Kilo Code. Use the current Kimi Code release. The legacy Kimi CLI uses a different folder. If an update stops supporting extra accounts, you can still rename or remove them. Reinstall a compatible version to use them again.
-
-Enter a name. Choose **Create a new folder** or **Use a folder I already have** for a separate profile. Select **Try multiple accounts** to enable **Add and sign in**, then follow the agent’s instructions.
-
-<GuideShot src="/images/account-preview.png" width={952} height={924} alt="Simulated Kiro CLI account named Work. Add and sign in stays disabled until you select Try multiple accounts." />
-
-If you choose your own folder, check where the agent keeps its settings.
-
-- **Gemini CLI** uses the parent of `.gemini`. The preview is unavailable when the agent forces encrypted storage that can share an identity. Keep your security settings in place.
-- **GitHub Copilot CLI** may use an existing GitHub sign-in. Check the identity in the agent before starting work.
-- **Cline** keeps its data in the `data` subfolder.
-- **OpenCode and Kilo Code** use separate `data`, `config`, `state` and `cache` subfolders. Commands the agent runs inherit these locations and may use different settings. Tuki’s project terminals keep their usual settings.
-
-**Check which account is signed in before sending a message.** These previews use simulated tests. A shared login or API key may still select the same account in both folders. If the identity is wrong or you can’t verify it, stop and check the agent’s own account settings. The name in Tuki is your label.
-
-## Choose a model or mode
-
-When you reopen a thread, the composer shows the last model the agent confirmed. Once reconnected, the agent reports the current model and available choices.
-
-1. On desktop or web, click **Select model** or the model name at the bottom of the message box. A colored dot identifies the provider. The current model appears first with a checkmark.
-2. Type a family, version or provider in **Search models**. Use the arrow keys to browse and press **Enter** to choose a model. You can also click a row.
-3. Choose **Effort** if available. The picker stays open so you can adjust both settings. Changes take effect as you make them. Choose **Done** or press **Esc** to return to your draft.
-
-<GuideShot src="/images/model-effort.png" width={1160} height={976} alt="The picker above the draft shows a checkmark beside Meadow 7.2 and High effort. The message box shows both choices." caption="Check the model and effort beside the microphone before sending." />
-
-To narrow the list without switching agents, select a provider below the search field. Choose **All** to clear the filter. With **All** selected, typing a provider’s full name shows only that provider’s results. If several providers offer the same model, check the provider name beside it before pressing **Enter**.
-
-<GuideShot src="/images/model-picker.png" width={792} height={550} alt="Provider filters below Search models, with Automatic selected and another provider under Load models." />
-
-**Default** marks the provider’s recommended model in the list. The message box shows the model name and effort. **Automatic** means the provider chooses the model without telling Tuki its name.
-
-**While the agent is working**, choose a model from the same provider for your [next message](/guides/queue#choose-a-model-for-the-next-message). Use **Reset** to keep the current settings. Finish the turn before switching providers.
-
-Tuki asks enabled providers for their model lists in the background. This can start their adapters. No prompt is sent. Providers that require a session appear under **Load models**. Choose **Start session** for the current agent.
-
-The list is a preview. A provider can reject a model it listed. If it does, choose another model. Check the name and effort beside the microphone before sending.
-
-Before your first message you can switch agents and keep your draft. In a conversation with history, switching agents [hands off the thread](/guides/handoffs).
-
-<details>
-<summary>How are models sorted?</summary>
-
-After your selection, Tuki estimates strength from familiar model families and versions. For example, Opus appears before Sonnet, then Haiku. This order is approximate. Unrecognized families follow the known ones. Release dates break ties, then Tuki keeps the provider’s order.
-
-When you open a list with multiple models, Tuki checks [Models.dev](https://models.dev/models) for release dates if the local copy is missing or more than a day old. It downloads the public catalog without sending your model list or conversation. The list can reorder as dates arrive. Offline, Tuki uses any saved dates.
-
-</details>
-
-## Sort models by coding score
-
-1. Open the model picker and choose **Coding score** above the list. Your current model stays first. The others follow from the highest score to the lowest.
-2. Check the score beside each model. **No score** means Tuki found no result for that exact model and version. You can still choose it.
-3. Choose **Coding score** again to return to the usual order. Tuki remembers your choice on this device.
-
-<GuideShot src="/images/model-scores.png" width={932} height={998} alt="Coding score is turned on above the model list. River 3.0 shows 88.5, Fern 2.1 shows 0 and Lake 5.0 shows No score. A note below names the source, edition and date." caption="The note below the list shows where the scores come from and how recent they are." />
-
-Sorting never changes your selected model. After a usage limit, similar models still come first.
-
-**A score is a starting point.** Each model ran as an agent, fixing bugs from real pull requests, usually at its highest effort. Expect different results at a lower effort or on your own project.
-
-<details>
-<summary>Where do the scores come from?</summary>
-
-The scores are the Coding results from [LiveBench 2.0](https://livebench.ai), used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Tuki leaves out the other categories, including Long Agentic. LiveBench changes the coding tasks between editions, so Tuki shows one edition at a time and names it below the list.
-
-Tuki comes with a copy of the scores. While the sort is on, opening the picker checks LiveBench for newer results once a day. It downloads one public file without sending your model list, account or conversation. If the check fails, Tuki keeps the scores it has, shows their date and tries again when you next open the picker, after at least five minutes.
-
-Previews, dated versions and models with a similar name from another company show **No score**. A model offered through another service can show it too, if Tuki can’t confirm from its ID who made it.
-
-</details>
-
-## Change speed and approvals
-
-Between turns, use the buttons at the bottom of the picker. Under **Speed**, choose **Standard** or **Fast** if offered.
-
-The current approval mode appears beside the model in the message box and under it on your phone. Check it before sending. On your computer, choose it to open the picker.
-
-<GuideShot src="/images/approval-mode.png" width={1240} height={840} alt="Default approvals beside Meadow 7.2 in the message box, below a notice that approvals changed when the agent reconnected." />
-
-An agent can return to a safer mode when it reconnects. A notice names the old and new modes. Tuki never turns the earlier mode back on, so choose it again if you still want it.
-
-Tuki asks for confirmation before switching to an unfamiliar mode. Choose **Cancel** to keep the current setting.
-
-**Full access** can let the agent run commands, edit files outside your project and use the network without asking. If the connected agent offers it, choose **Full access → Allow full access** only if you trust it. A warning triangle beside the model shows when it’s active.
-
-This affects everyone in the session until you change modes or disconnect. You can’t save full access in [Session setup](/agents/sessions). Tuki’s [workspace tools and browser control](/agents/permissions#allow-workspace-tools) have separate switches.
-
-**Using Codex?** Check **Approvals** after connecting. Tuki can switch to a review mode such as read-only at startup. If you choose a workspace mode, Codex uses your settings for network access, temporary folder exclusions and extra writable folders. These can allow writes outside the project.
-
-If the agent fails to confirm the switch within 20 seconds or returns conflicting settings, Tuki disconnects. Choose **Start session** in the picker and check **Approvals** before [resuming the queue](/guides/queue#stop-a-turn). If the agent can’t confirm a safe starting mode, check its own permission settings before trying again.
-
-## Set a project default
-
-In **Settings → New threads**, choose the main folder under **Apply to** and set **Default provider**. You can also [override the default for a linked folder](/guides/settings#choose-a-default-provider).
 
 <details>
 <summary>Why does the agent start while I type?</summary>
 
-Tuki can connect tools and run startup scripts in the background while you type. The agent gets your message only when you send it. If the agent is still connecting when you send, Tuki holds your message in the queue. If the connection takes a while, **Stop** leaves your message queued.
+Tuki connects the agent and its tools in the background. The agent gets your message only when you send it.
 
-Claude Code can connect Remote Control automatically. A successful connection leaves the chat empty. Tuki still shows connection failures. Use `/remote-control off` to disconnect it.
-
-</details>
-
-<details>
-<summary>Change a model provider</summary>
-
-Open **Agent account → Model providers** if available. Enter the **Provider ID** from the list. Changes apply to the agent.
-
-In **Provider configuration**, enter the provider's `apiType` and `baseUrl` as JSON. Use a trusted HTTPS endpoint or HTTP on `127.0.0.1`. Keep passwords out of the URL. Choose **Update provider**, check the endpoint, then select **Confirm update** or **Cancel**. After an update, check the URL in the refreshed list.
-
-Only an active, optional provider can be disabled. Choose **Disable provider**, then **Confirm disable** or **Cancel**.
-
-If another window switches agents, the account dialog closes. After a reconnect, a failed change or a refresh in another window, reopen **Model providers** and check the current settings before confirming a change.
+Claude Code can also connect Remote Control on its own. Use `/remote-control off` to disconnect it.
 
 </details>
-
-[Install another agent](/agents/registry)

@@ -9,7 +9,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Look for **Waiting for approval** above the message box. Check which agent is asking and read the file path or command before choosing **Allow once** or **Deny**, if available. **Cancel request** cancels one action. **Stop** interrupts the agent's reply.
 
-To change when the agent asks, open the model picker between turns and check [**Approvals**](/agents/setup#change-speed-and-approvals). **Full access** can allow commands and file changes outside your project without asking.
+To change when the agent asks, open the model picker between turns and check [**Approvals**](/agents/models#change-speed-and-approvals). **Full access** can allow commands and file changes outside your project without asking.
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
@@ -48,11 +48,11 @@ Clear **This session** beside **Workspace tools** to stop new requests and pendi
 <details>
 <summary>Why are workspace tools unavailable?</summary>
 
-From a side tab, choose **Open in main view**. [Connect the agent](/agents/setup#choose-a-model-or-mode). An agent must connect to Tuki’s MCP server to use these tools. If you change the setting before it connects, Tuki applies your choice when it connects.
+From a side tab, choose **Open in main view**. [Connect the agent](/agents/models#choose-a-model-or-mode). An agent must connect to Tuki’s MCP server to use these tools. If you change the setting before it connects, Tuki applies your choice when it connects.
 
 </details>
 
-Use **Browser control** to manage [browser access](/guides/browser) separately. The agent's own tools can reach outside your project, depending on its [mode](/agents/setup#change-speed-and-approvals).
+Use **Browser control** to manage [browser access](/guides/browser) separately. The agent's own tools can reach outside your project, depending on its [mode](/agents/models#change-speed-and-approvals).
 
 ## Control agent messages
 
@@ -78,7 +78,7 @@ In **Settings → Agent access**, choose **Review idle agents**. Check the threa
 
 After 15 minutes with nobody viewing a finished thread, Tuki can disconnect the agent automatically. It leaves agents with session access connected. Both options skip active work, requests, queues, delegated tasks and elevated approval modes. Only compatible ACP v2 sessions are eligible.
 
-Send another message to reconnect. While the server stays open, Tuki asks the agent to resume the same session and checks the model and approval mode before sending. If it cannot confirm them, it holds the message. Check the model and approval mode before resuming the queue. If the agent comes back in a [different approval mode](/agents/setup#change-speed-and-approvals), a notice in the conversation says so. If the old model is unavailable, copy the held message into a new thread and choose an available model.
+Send another message to reconnect. While the server stays open, Tuki asks the agent to resume the same session and checks the model and approval mode before sending. If it cannot confirm them, it holds the message. Check the model and approval mode before resuming the queue. If the agent comes back in a [different approval mode](/agents/models#change-speed-and-approvals), a notice in the conversation says so. If the old model is unavailable, copy the held message into a new thread and choose an available model.
 
 ## Handle a credential request
 

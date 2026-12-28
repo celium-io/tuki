@@ -7,7 +7,7 @@ description: "A profile stores your conversations, projects and settings on this
 
 For the [CLI](/guides/headless), pass `--data-dir` with the same absolute folder on each command. This takes precedence over `TUKI_DATA_DIR`. The profile’s `host.json` stores the network choice you made in `tuki setup`. A foreground `tuki serve` flag such as `--local` changes it for that run only.
 
-To start with a separate history, set `TUKI_DATA_DIR` to an absolute path before starting Tuki. For example, from a [source checkout](/quickstart#run-from-source), choose the commands for your shell.
+To start with a separate history, set `TUKI_DATA_DIR` to an absolute path before starting Tuki. For example, from a [source checkout](/nightly#run-from-source), choose the commands for your shell.
 
 **Windows (PowerShell)**
 
@@ -38,7 +38,7 @@ By default, desktop and web keep the folders below in `~/.tuki` in your home fol
 | `projects/<id>/files/` | Working files for a project created with **New project**. |
 | `projects/<id>/context/` | Instructions, memory and notes, including for projects you opened from another folder. |
 | `contexts/` | The optional [Context Unifier](/agents/context-unifier) library. Global notes live in `shared/`, project notes in `projects/<id>/` and linked skills in `skills/`. |
-| `suggestions/` | An empty folder where a picked model runs when it [suggests your next prompt](/guides/messages#choose-where-suggestions-come-from). |
+| `suggestions/` | An empty folder where a picked model runs when it [suggests your next prompt](/guides/prompts#choose-where-suggestions-come-from). |
 | `worktrees/<project-id>/<checkout>/` | New Git checkouts created by you or an agent in Tuki. |
 
 When you upgrade, Tuki keeps existing folders and worktrees in place. Each previously registered folder starts as a separate project. Opening or linking a folder leaves its files where they are.
@@ -72,7 +72,7 @@ Set these before starting Tuki. Later windows use the running server's settings.
 | `TUKI_REMOTE_PORT` | Dedicated local port on `127.0.0.1` for the private HTTPS proxy to forward to. Use this port for both the phone browser and the native apps. Keep the desktop and API ports private. |
 | `TUKI_PUSH_RELAY_FILE` | Absolute path to the private settings file for an optional local notification relay. Leave unset to keep notifications off. |
 | `TUKI_BACKGROUND_WINDOW` | Set `1` to open desktop off-screen, or `0` to watch desktop tests. |
-| `TUKI_WORKFLOW_KEYS_FILE` | Absolute path to the private JSON file of [workflow signing keys](/guides/workflows#sign-a-webhook). |
+| `TUKI_WORKFLOW_KEYS_FILE` | Absolute path to the private JSON file of [workflow signing keys](#sign-a-webhook). |
 | `TUKI_ACP_PROXY_CHAINS` | Path to a private proxy configuration file. |
 
 From source, desktop and web start a fresh profile in [No Project](/guides/projects) unless you set `TUKI_WORKSPACE`. With existing chats, setting it adds the folder and keeps your saved selection.
@@ -107,3 +107,44 @@ Save a JSON file outside your projects. Replace the path with your proxy executa
 Use the exact agent ID. List proxies in order from Tuki to the agent. Set `TUKI_ACP_PROXY_CHAINS` to the file's absolute path and restart Tuki. Unlisted agents connect directly. A failed proxy connection stops the session.
 
 </details>
+
+## Workflow templates
+
+These fields go in a [workflow’s JSON](/guides/workflows#build-your-own-steps).
+
+| `trigger` | Result |
+| --- | --- |
+| `{"type":"manual"}` | Run only when you choose **Run now**. |
+| `{"type":"schedule","timing":{"type":"interval","minutes":60}}` | Run hourly. Missed times become one run when the previous run finishes and the server is online. |
+| `{"type":"schedule","timing":{"type":"weekly","days":[1,3],"time":"09:00","zone":"Europe/London"}}` | Run Monday and Wednesday at 9 am London time. Sunday is 0. |
+| `{"type":"schedule","timing":{"type":"once","at":1893456000000}}` | Run once at a Unix timestamp in milliseconds. |
+| `{"type":"webhook"}` | Accept a signed JSON delivery with a unique ID. |
+| `{"type":"github","repo":"owner/repo","event":"issueOpened"}` | Start when an issue opens in the project’s GitHub origin. Use `pullRequestOpened` for new pull requests. |
+
+- **`when`** is `success` (the default) if no earlier step failed, `failure` if one did, or `always`. A rejection, cancellation or interruption stops every later step.
+- **`model`** is an optional model ID for an agent. Omit it for the agent’s default. The agent must confirm the requested model before Tuki sends the prompt.
+- **`inputs`** lists earlier steps whose successful replies go into the prompt, in agent order. If a listed step has no successful reply, the step fails before any agent starts. Treat replies as untrusted.
+- **A step succeeds** when each agent’s turn ends normally with a text reply and its background work finishes. The reply can still say that tests failed.
+
+A profile holds 64 templates. A template can have 16 steps and 32 KB. A step can have eight agents, with 16 KB per prompt and 32 KB including replies. Step IDs use up to 48 letters, digits, underscores or hyphens.
+
+## Sign a webhook
+
+Keep signing secrets in a private file outside your projects and profile. Forward only the webhook path through a relay you trust. **Never share the private workspace link.**
+
+1. Save the [workflow](/guides/workflows#start-automatically). Expand **Webhook setup** and copy the ID after `/hooks/workflows/`.
+2. In a private JSON file, map that ID to a random secret of at least 32 bytes. Set `TUKI_WORKFLOW_KEYS_FILE` to the file’s absolute path and restart Tuki.
+3. Choose **Enable trigger**.
+4. POST to the displayed path on the local server port. A generic webhook sends `{"id":"build-204"}` with a unique ID. Set `X-Hub-Signature-256` to `sha256=` followed by the hexadecimal HMAC-SHA256 of the exact body.
+5. For GitHub, use the same secret and choose JSON deliveries for **Issues** or **Pull requests**. Forward the original body, signature and `X-GitHub-Event` header. Update the relay if the local server port changes.
+
+GitHub runs start only for `opened` events from the repository in the trigger, which must match the project’s Git origin. Agents receive a label such as `GitHub PR #42`, never the description.
+
+| Response | Meaning |
+| --- | --- |
+| 202 | Accepted. |
+| 200 | Tuki already received this ID or item. |
+| 401 | Check the signature and key. |
+| 404 | Check that **Workflows** is on in **Lab** and the trigger is enabled. |
+| 409 | Check the repository. Redeliver after the active run ends. |
+| 422 | Check the event type and body. |

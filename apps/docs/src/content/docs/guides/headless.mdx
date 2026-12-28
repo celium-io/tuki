@@ -9,7 +9,7 @@ Use `tuki serve` on the computer that holds your projects and runs your agents. 
 
 ## Set up the host
 
-1. [Download and verify a nightly CLI ZIP](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build your own, follow [Run from source](/quickstart#run-from-source) through **Install dependencies**, then run `moon run cli:package` from the same terminal. On Linux, install `zip` first. The command prints where it saved the ZIP. Extract it into its own permanent folder. Keep all its files together, separate from your projects, profile and desktop installation.
+1. [Download and verify a nightly CLI ZIP](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build your own, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, then run `moon run cli:package` from the same terminal. On Linux, install `zip` first. The command prints where it saved the ZIP. Extract it into its own permanent folder. Keep all its files together, separate from your projects, profile and desktop installation.
 2. Add that folder to your shell’s `PATH`. Run `tuki --version` to check that you’re using the CLI. If the desktop app opens, use the full path to the extracted CLI in the commands below.
 3. Sign in using the agent’s own terminal login on the host, under the account that will run Tuki. Install Git there if you want to use **Changes**.
 4. Finish active work and quit any Tuki host using the same [profile](/reference/configuration). Run `tuki setup`. Choose a trusted project folder and agent. Skip either prompt with **Enter**. For a local executable, enter any arguments as a JSON list of strings or press **Enter** for none. Setup leaves interrupted conversations and due tasks for the next normal start.
@@ -120,7 +120,7 @@ Linux uses a systemd user service. To keep it running after logout, ask your adm
 
 If you built the CLI from source, replace its folder.
 
-1. In your checkout, run `git pull`. Repeat [Install dependencies](/quickstart#install-dependencies) without `git clone` and the line after it, then run `moon run cli:package`.
+1. In your checkout, run `git pull`. Repeat [Install dependencies](/nightly#run-from-source) without `git clone` and the line after it, then run `moon run cli:package`.
 2. Finish work and stop every host using this CLI copy. If you installed the service, run `tuki service stop`.
 3. Rename the CLI folder to keep it as a backup. Extract the new ZIP to the original location.
 4. Start the host again and run `tuki status`. To go back, stop the host and restore the renamed folder.

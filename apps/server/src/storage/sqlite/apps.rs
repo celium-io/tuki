@@ -73,6 +73,15 @@ pub(super) fn version(db: &Connection, id: &str, number: i64) -> Result<Definiti
     Ok(Definition::parse(data.as_bytes())?)
 }
 
+pub(super) fn published(db: &Connection, id: &str, expected: i64) -> Result<Definition> {
+    let current: Option<i64> =
+        db.query_row("SELECT published FROM apps WHERE id=?", [id], |r| r.get(0))?;
+    if current != Some(expected) {
+        return Err("Reload the published app".into());
+    }
+    version(db, id, expected)
+}
+
 struct App {
     created: i64,
     revision: i64,

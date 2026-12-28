@@ -30,6 +30,7 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 | --- | --- |
 | `src/content/docs/` | The guides. Each `.mdx` file's path is its URL. |
 | `sidebar.ts` | Navigation. Every guide appears here once. |
+| `moved.ts` | Sections that moved to another page or heading. The page title forwards old links. |
 | `src/components/` | The workspace preview, guide screenshots and diagrams, feature finder, banner and page title |
 | `src/styles/` | Brand colors, the home page and the feature finder |
 | `src/assets/` | Logos, which Starlight optimizes |
@@ -41,6 +42,8 @@ Quality runs this check on the PR. To tune a page or reproduce a failure, run `m
 ## Rules and pitfalls
 
 - Register every new page in `sidebar.ts` and link it from `reference/features.mdx`. The repository test fails otherwise.
+- Keep each guide under 600 words. The repository test counts what readers see and leaves out code and screenshots. Pages under **Look it up** are exempt.
+- When you move or rename a section, add its old ID to `moved.ts`. Use `public/_redirects` when a whole page moves.
 - Link pages by absolute path without a file extension, like `/guides/queue#change-waiting-messages`.
 - Put uncommon details in a `<details>` block with a `<summary>`, separated from the body by blank lines.
 - `public/_headers` allows inline scripts only because `csp.ts` narrows them to each page's own scripts. Keep both in place.

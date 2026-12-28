@@ -1,0 +1,50 @@
+---
+title: "Task board"
+description: "See which task is blocking the others and how long it has been running."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+Point to a project in the sidebar on the host computer and choose **Project activity**. Tasks are grouped under the thread doing the work. A task that holds up others appears at the top.
+
+<GuideShot src="/images/project-activity.png" width={1760} height={1360} alt="Project activity groups seven tasks under three threads. Check route permissions is blocking two tasks in Review changes." />
+
+Agents report their own tasks, and delegated work appears on its own. A turn that ends without finishing its task stays under **Needs review**.
+
+## Add a task
+
+Choose **Task**, pick a thread and enter a title. **Start** opens a subthread with the title as a draft, so you can add detail before you send it.
+
+Setting a task to **Running** only tracks progress. It doesn’t start an agent.
+
+## Link tasks that wait for each other
+
+1. Open the task that has to wait and choose **Edit blockers**.
+2. Pick the task it depends on. Repeat for each one.
+
+When they’ve all completed, the task shows **Blockers cleared**. You can also ask an agent with [workspace access](/agents/tools) to link its tasks.
+
+<GuideShot src="/images/task-graph.png" width={1080} height={864} alt="Publish the guide has two dependencies. The link check is complete and the permissions check is still running." />
+
+**Links help you plan.** They never pause an agent or start a task. A failed or cancelled task still counts as a blocker until you remove the link.
+
+## Compare time and resources
+
+**Timeline** shows how long each task has taken. Stripes mark time spent waiting.
+
+<GuideShot src="/images/project-timeline.png" width={1760} height={2038} alt="Timeline compares tasks under each thread and shows host CPU, RAM and GPU usage below." />
+
+Expand **CPU** and **RAM** under a thread for the commands Tuki runs for it. **Host resources** covers every application on the computer. Commands an agent starts by itself count only there.
+
+## Archive a thread with unfinished tasks
+
+Its unfinished tasks stay on the board. Choose **Restore thread** on one to edit it again.
+
+The board survives a restart. A [restored backup](/guides/backups) starts with an empty one.
+
+<details>
+<summary>Limits</summary>
+
+A thread can hold 256 tasks, not counting delegated ones. A task can have 64 blockers. Tuki refuses links that form a circle or lead outside the project.
+
+</details>
