@@ -96,6 +96,27 @@ const shows = (color: [number, number, number], timeout = 10_000) =>
     .toBe(true);
 
 test("fit keeps the far edge of a streamed page clickable", async () => {
+  // Reproduce Chromium missing the last repaint after two quick resizes.
+  // Keep the old frame until the viewer asks for a fresh one.
+  let stale = false;
+  let refreshed = false;
+  await page.routeWebSocket(/\/browser\?/, (viewer) => {
+    const server = viewer.connectToServer();
+    viewer.onMessage((message) => {
+      const { command } = JSON.parse(message.toString());
+      if (command.type === "viewport" && command.width >= 1200) stale = true;
+      if (stale && command.type === "watch" && command.id) {
+        stale = false;
+        refreshed = true;
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (!stale || typeof message === "string") viewer.send(message);
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   const fixture = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
     res.end(`<!doctype html><title>Schedule</title><style>
@@ -118,6 +139,7 @@ test("fit keeps the far edge of a streamed page clickable", async () => {
     await zoom.click();
     await page.getByRole("button", { name: "Fit to width" }).click();
     await expect.poll(async () => (await pixel(0.9, 0.5))[0]).toBeGreaterThan(220);
+    expect(refreshed).toBe(true);
     const box = await canvas.boundingBox();
     await canvas.click({ position: { x: box!.width * 0.9, y: box!.height * 0.5 } });
     await shows([0, 255, 0]);

@@ -109,6 +109,10 @@ async fn handle(
                     browser.watch(tab, 1);
                 }
                 *watching = tab;
+            } else if let Some(id) = tab {
+                // A repeated watch requests one fresh frame without releasing
+                // input ownership or interrupting other viewers.
+                tokio::spawn(browser.clone().first_frame(id));
             }
             done(Ok(None));
         }

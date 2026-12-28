@@ -38,10 +38,29 @@ type PageAction =
     const declared = Number(
       viewport?.content.match(/(?:^|[,;\s])width\s*=\s*(\d+)\b/i)?.[1] ?? 0,
     );
-    const width = Math.max(
+    let width = Math.max(
       root.scrollWidth,
       Number.isFinite(declared) ? declared : 0,
     );
+    // A nested RTL block can overflow to the left even with device-width.
+    // Look through visible layout boxes, skipping clipped carousels and
+    // independent scroll areas. Bound the work on very large pages.
+    const boxes = [root];
+    for (const box of boxes) {
+      if (box !== root) {
+        const style = getComputedStyle(box);
+        if (style.overflowX !== "visible" || style.display === "none") continue;
+        if (style.direction === "rtl" && box.scrollWidth > width) {
+          const rect = box.getBoundingClientRect();
+          if (rect.right > 0 && rect.left < root.clientWidth)
+            width = box.scrollWidth;
+        }
+      }
+      for (const child of box.children) {
+        if (boxes.length >= 2000) break;
+        boxes.push(child);
+      }
+    }
     return width > root.clientWidth ? width + innerWidth - root.clientWidth : 0;
   }
   if (action.type === "selection") {

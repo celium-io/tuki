@@ -142,6 +142,7 @@ function StreamPage({
     const element = canvas.current!;
     if (locked) return;
     let sized = "";
+    let refresh: number;
     function measure() {
       const { width, height } = element.getBoundingClientRect();
       if (width < 1 || height < 1) return;
@@ -149,21 +150,37 @@ function StreamPage({
       const key = [Math.round(width), Math.round(height), scale, phone].join();
       if (key === sized) return;
       sized = key;
+      window.clearTimeout(refresh);
+      const pageWidth = Math.round(width / zoom);
+      const pageHeight = Math.round(height / zoom);
       void browser
         .request({
           type: "viewport",
           id,
-          width: Math.round(width / zoom),
-          height: Math.round(height / zoom),
+          width: pageWidth,
+          height: pageHeight,
           scale: scale * zoom,
           mobile: phone,
+        })
+        .then(() => {
+          if (sized !== key || phone) return;
+          // Chromium can omit the final repaint after consecutive resizes.
+          // Ask once for the settled frame if the canvas still has the old size.
+          refresh = window.setTimeout(() => {
+            const last = viewport.current;
+            if (last.width !== pageWidth || last.height !== pageHeight) browser.refreshFrame(id);
+          }, 250);
         })
         .catch(onError);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      sized = "";
+      window.clearTimeout(refresh);
+      observer.disconnect();
+    };
   }, [id, phone, onError, locked, zoom]);
 
   // Restarting a watch requests a first frame under the screenshot lock.

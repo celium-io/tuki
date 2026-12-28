@@ -12,6 +12,12 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
       res.end("<!doctype html><title>Fluid</title><main>Fits the available width</main>");
       return;
     }
+    if (req.url === "/rtl") {
+      res.end(`<!doctype html><title>Right aligned</title>
+        <meta name="viewport" content="width=device-width">
+        <body style="margin:0"><div dir="rtl"><main style="width:1240px">News</main></div>`);
+      return;
+    }
     res.end(`<!doctype html><title>${req.url === "/" ? "Bulletin" : "Weather"}</title>
       <meta name="viewport" content="width=1240">
       <style>body{margin:0;height:150vh;font:24px system-ui;background:#f6f6f1}
@@ -29,6 +35,7 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
   async function open(path: string) {
     await page.keyboard.press("Control+t");
     const address = page.getByLabel("Browser address");
+    await expect(address).toHaveValue("");
     await address.fill(origin + path);
     await address.press("Enter");
     await expect(button("Reload")).toBeEnabled();
@@ -101,6 +108,10 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
     await expect(button("100% Reset zoom")).toHaveText("100%");
     await expect.poll(async () => (await metrics())?.width).toBe(width);
+    await address.fill(origin + "/rtl");
+    await address.press("Enter");
+    await expect(button("Right aligned")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
   } finally {
     fixture.close();
     fixture.closeAllConnections();
