@@ -42,11 +42,10 @@ A story can finish after signing out or revoking a device. Select a story that l
 
 Show Tuki in use on the opening page. Keep the workspace visible without scrolling or opening a disclosure. Give small screens a legible close-up. Link each supporting screenshot to its guide and keep setup steps on the install page.
 
-To refresh the workspace images, use a graphical session with Chromium and OpenSSL (from Git for Windows or on the Unix path). Run these commands from the worktree root. The [capture](scripts/capture-workspace.ts) pairs a touch browser with a temporary Electron project and a scripted agent. A narrow desktop window misses phone controls and permissions.
+The workspace capture reads the Inter font installed with the docs. Use the full workspace install and a graphical session with Chromium and OpenSSL (from Git for Windows or on the Unix path). Run these commands from the worktree root. The [capture](scripts/capture-workspace.ts) pairs a touch browser with a temporary Electron project and a scripted agent. A narrow desktop window misses phone controls and permissions.
 
 ```sh
-moon run desktop:build web:build server:build
-node .agents/skills/tuki-docs/scripts/capture-workspace.ts
+moon run root:capture-workspace
 ```
 
 Inspect the desktop diff, the same follow-up on the phone, the full approval and the fictional model and effort. The [composition](scripts/compose-workspace.ts) illustrates **Reply** on a separate finished thread, because the thread on the phone is waiting for approval. Match the buttons to the current watch app. Check that the microphone, **Reply** and **In development** are legible at 320 pixels and on both sides of the 640-pixel breakpoint. Copy only `workspace-review.png` and `workspace-chat.png` from the printed directory to `apps/docs/public/images`.
@@ -54,17 +53,16 @@ Inspect the desktop diff, the same follow-up on the phone, the full approval and
 Use fictional data, English text and a disposable profile. A settings capture once showed Hebrew selected and a chat capture mixed two languages, although the guides are in English. Check the selected values as well as the labels. Never capture personal projects, credentials, private links or accounts. From the worktree root, run
 
 ```sh
-moon run client:build-storybook
-node .agents/skills/tuki-docs/scripts/capture.ts queue schedule
+moon run root:capture-docs -- queue schedule
 ```
 
-A story can report success after an interaction throws. In the review discussion, two Reply buttons matched and the screenshot showed no draft. Scope the action to the expanded discussion. Keep the capture check for `playFunctionThrewException` and verify that `node .agents/skills/tuki-docs/scripts/capture.ts review-thread` shows the draft and **Review reply**.
+A story can report success after an interaction throws. In the review discussion, two Reply buttons matched and the screenshot showed no draft. Scope the action to the expanded discussion. Keep the capture check for `playFunctionThrewException` and verify that `moon run root:capture-docs -- review-thread` shows the draft and **Review reply**.
 
 A shared control appears in more guides than the one you edit. A button added to the model picker left the handoff guide and the docs home page with an old screenshot. When a story’s visual baseline changes, search the capture script for its story ID and recapture every fixture that uses it. Compare each new PNG with the published one.
 
 The [capture script](scripts/capture.ts) writes to a new folder in [the worktree’s temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree) and prints its path. Omit the names for all screenshots. Inspect each crop before copying it to `apps/docs/public/images`. Explain the important action in text and give each image useful alt text. Update each guide’s width and height from the new PNG. For responsive thumbnails compare the decoded file at `currentSrc` with the reserved aspect ratio. Density correction can round a displayed thumbnail by a pixel and falsely report a mismatch. Verify both preview widths.
 
-For the phone guide, run `node .agents/skills/tuki-docs/scripts/capture.ts phone-pairing phone-chat phone-watch-access phone-access`. The phone captures use touch controls. Check that the pairing link is masked, the example device names match and the desktop capture shows the refreshed device list without a QR code. A full desktop panel can shrink to unreadable text on a phone. Capture it at a narrow width and check that you can read the device name and **Revoke** at 320 pixels.
+For the phone guide, run `moon run root:capture-docs -- phone-pairing phone-chat phone-watch-access phone-access`. The phone captures use touch controls. Check that the pairing link is masked, the example device names match and the desktop capture shows the refreshed device list without a QR code. A full desktop panel can shrink to unreadable text on a phone. Capture it at a narrow width and check that you can read the device name and **Revoke** at 320 pixels.
 
 Take `phone-watch.png` from the real watch app with fictional projects. The watch app blocks screenshots, so remove `FLAG_SECURE` in a disposable build. Show a conversation that needs you, the whole command above **Allow once** and the answer above **Reply**.
 
@@ -73,15 +71,13 @@ Take `phone-watch.png` from the real watch app with fictional projects. The watc
 The landing page and the repository README lead with the activity board. Capture the panels first and copy them to `apps/website/src/assets` without the `website-` prefix. `plan-comments` and `turn-timeline` keep their names.
 
 ```sh
-moon run client:build-storybook
-node .agents/skills/tuki-docs/scripts/capture.ts website-board website-board-phone website-jobs website-computers plan-comments turn-timeline
+moon run root:capture-docs -- website-board website-board-phone website-jobs website-computers plan-comments turn-timeline
 ```
 
 `social.png` and `readme.png` are pictures of the finished page. Build the site with the new panels, then capture both.
 
 ```sh
-moon run website:build
-node .agents/skills/tuki-docs/scripts/capture.ts website-social website-readme
+moon run root:capture-website
 ```
 
 Read the alt text and the paragraph beside each image against the new capture. The board text names the blocking task and its elapsed time. Check that no crop cuts through a line of text.
@@ -90,7 +86,7 @@ Read the alt text and the paragraph beside each image against the new capture. T
 
 1. Run `moon run docs:validate` and `moon run root:test-repository`. Check any changed external links.
 2. Start `moon run docs:dev`. Follow the updated steps from the sidebar and feature finder. Restart the preview if a changed component looks stale.
-3. Run `node .agents/skills/tuki-docs/scripts/check-preview.ts` in another terminal. Append the local port if it differs from 4322. Then run `moon run docs:build` and the script with `--built`. It serves the build with the headers Cloudflare sends and fails on blocked scripts, broken search or `.html` links. Inspect desktop and phone views, including hidden images and keyboard navigation. Publish only on request.
+3. Run `node .agents/skills/tuki-docs/scripts/check-preview.ts` in another terminal. Append the local port if it differs from 4322. Then run `moon run docs:preview-check`. It serves the build with the headers Cloudflare sends and fails on blocked scripts, broken search or `.html` links. Inspect desktop and phone views, including hidden images and keyboard navigation. Publish only on request.
 4. Quality measures each affected site on the PR. To tune a page or reproduce a failure, run `moon run docs:performance --force` or `moon run website:performance --force` separately from other builds. Check the [mobile and desktop budgets](../../../DEVELOPMENT.md#site-performance), viewer fit after rotation, keyboard focus and reduced motion. Record the three-run Lighthouse CI medians in the PR.
 5. After fixes or integration, compare the final behavior with the guide again. Follow the recovery steps for errors and stale state. Correct gaps and repeat the affected checks before reporting completion.
 6. Complete the [project context review](../../../AGENTS.md#project-context-review). When a preview exposes a repeatable authoring mistake, update the relevant instruction here and extend the preview check where possible. Keep contributor procedures out of user guides.

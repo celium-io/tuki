@@ -43,6 +43,16 @@ tasks:
   validate:
     deps: ["~:check", "~:build"]
     inputs: ["@group(sources)"]
+  preview-check:
+    command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built docs
+    deps: ["~:build"]
+    inputs:
+      - "@group(sources)"
+      - "/.agents/skills/tuki-docs/scripts/check-preview.ts"
+      - "/.github/quality/site-performance.ts"
+    options:
+      runFromWorkspaceRoot: true
+      runInCI: false
   performance:
     command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built docs --lighthouse
     deps: ["~:validate", "root:install-site-browser"]

@@ -18,7 +18,7 @@ Run these from the repository root.
 | `moon run docs:build` | Writes the site to `apps/docs/dist`. Fails on a broken page link or heading anchor. |
 | `moon run docs:validate` | Runs the check and the build. The Quality workflow runs this. |
 
-Full-text search only works in a build. To try a build with the headers Cloudflare sends, run `node .agents/skills/tuki-docs/scripts/check-preview.ts --built` after `moon run docs:build`.
+Full-text search only works in a build. To try a build with the headers Cloudflare sends, run `moon run docs:preview-check`. It builds first and skips Lighthouse. Use the full workspace install for screenshots because the workspace capture reads the docs font. Refresh screenshots with `moon run root:capture-docs -- queue schedule` or `moon run root:capture-workspace`. Review the temporary images before copying them into the guides.
 
 ## Performance checks
 
