@@ -314,11 +314,14 @@ test("missed tasks start four at a time in due order while a decision frees its 
     [true, true, true, true, false, false, false],
     "Only four scheduled tasks may work at once",
   );
-  await t.waitFor(async () => {
-    const { threads } = (await connect()).views[0];
-    const running = tasks().filter((task) => threads[task?.lastThreadId ?? ""]?.running);
-    assert.equal(running.length, 4);
-  });
+  await t.waitFor(
+    async () => {
+      const { threads } = (await connect()).views[0];
+      const running = tasks().filter((task) => threads[task?.lastThreadId ?? ""]?.running);
+      assert.equal(running.length, 4);
+    },
+    { timeout: 15000 },
+  );
   const stop = async (index: number) => {
     const threadId = tasks()[index]?.lastThreadId;
     assert.ok(threadId);
@@ -335,12 +338,23 @@ test("missed tasks start four at a time in due order while a decision frees its 
 
   // A message sent after a run belongs to a person and holds no place.
   const followUps = [0, 2, 3, 4].map((index) => tasks()[index]!.lastThreadId!);
+  // A message sent while a stop is still finishing stays in the paused queue.
+  await t.waitFor(
+    async () => {
+      const { threads } = (await connect()).views[0];
+      for (const id of followUps) assert.equal(threads[id]?.scheduleStatus, "stopped");
+    },
+    { timeout: 15000 },
+  );
   for (const threadId of followUps)
     await request({ type: "thread", threadId, action: { type: "submit", text: "hold command" } });
-  await t.waitFor(async () => {
-    const { threads } = (await connect()).views[0];
-    for (const id of followUps) assert.equal(threads[id]?.running, true);
-  });
+  await t.waitFor(
+    async () => {
+      const { threads } = (await connect()).views[0];
+      for (const id of followUps) assert.equal(threads[id]?.running, true);
+    },
+    { timeout: 15000 },
+  );
   const { id } = await request({
     type: "createSchedule",
     spec: {

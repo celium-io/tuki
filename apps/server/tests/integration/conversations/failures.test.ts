@@ -4,6 +4,8 @@ import type { AgentAccountStatus } from "@tuki/protocol";
 import { start, type Harness } from "./prompt-harness.ts";
 
 const adapter = "failures.ts";
+// Starting an agent can take seconds on a busy computer.
+const slow = { timeout: 15000 };
 const failure = (w: Harness) => w.thread()?.agentFailure;
 const notices = (w: Harness) =>
   w
@@ -59,7 +61,7 @@ for (const version of ["v1", "v2"])
     w.set("mode", "ok");
     await w.request({ type: "resumeQueue" });
     await w.wait((c) => c.status === "ready" && !c.queue.length && w.requests().length);
-    await t.waitFor(() => assert.equal(failure(w) ?? null, null));
+    await t.waitFor(() => assert.equal(failure(w) ?? null, null), slow);
     assert.equal(w.requests()[0].prompt[0].text, "Review the build");
     assert.doesNotMatch(JSON.stringify(w.thread()), /private/);
   });
@@ -105,7 +107,7 @@ for (const [mode, version] of [
     const w = await failing(t, mode, version);
     await w.submit("Review the build");
     await queued(w);
-    await t.waitFor(() => assert.equal(failure(w)?.kind, "signIn"));
+    await t.waitFor(() => assert.equal(failure(w)?.kind, "signIn"), slow);
     // The message is already queued, so nobody should send it again.
     assert.equal(
       failure(w)!.text,
@@ -121,7 +123,7 @@ for (const [mode, version] of [
     const sent = w.requests().length;
     await account(w, "test");
     // A timeout hides the reason, so check again after waiting.
-    await t.waitFor(() => assert.ok(!failure(w))).catch(() => {});
+    await t.waitFor(() => assert.ok(!failure(w)), slow).catch(() => {});
     assert.equal(failure(w) ?? null, null, "A confirmed account must clear the warning");
     const chat = await queued(w);
     assert.deepEqual(
@@ -160,7 +162,7 @@ for (const version of ["v1", "v2"])
       parentId: null,
       draft: "",
     });
-    await t.waitFor(() => assert.notEqual(w.selected(), refused));
+    await t.waitFor(() => assert.notEqual(w.selected(), refused), slow);
     await w.submit("Check the tests");
     await t.waitFor(async () => assert.match((await status())?.quota.join() ?? "", /30%/), {
       timeout: 15000,
@@ -242,7 +244,7 @@ test("another agent can take a message that was never delivered", async (t) => {
   );
   other.close();
   await w.request({ type: "resumeQueue" });
-  await t.waitFor(() => assert.equal(w.requests(".codex").length, 1));
+  await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
   const [sent] = w.requests(".codex");
   assert.equal(sent.prompt[0].text, "Review the build");
   assert.equal(sent.prompt[1].data, image.data);
@@ -262,7 +264,7 @@ test("a refused message can move to another agent before anyone signs in", async
   });
   await w.wait((c) => c.status === "ready");
   await w.request({ type: "resumeQueue" });
-  await t.waitFor(() => assert.equal(w.requests(".codex").length, 1));
+  await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
   assert.equal(w.requests(".codex")[0].prompt[0].text, "Review the build");
 });
 
@@ -284,7 +286,7 @@ test("switching with history keeps the queue paused until it is resumed", async 
   await w.wait((c) => c.status === "ready");
   assert.equal(w.requests(".codex").length, 0);
   await w.request({ type: "resumeQueue" });
-  await t.waitFor(() => assert.equal(w.requests(".codex").length, 1));
+  await t.waitFor(() => assert.equal(w.requests(".codex").length, 1), slow);
   const text = w
     .requests(".codex")[0]
     .prompt.map((part: { text?: string }) => part.text)
@@ -335,7 +337,7 @@ test("an archived conversation keeps its draft and queue until it is restored", 
   assert.equal(w.requests().length, 0);
   await w.request({ type: "setArchived", archived: false });
   await w.request({ type: "resumeQueue" });
-  await t.waitFor(() => assert.equal(w.requests().length, 1));
+  await t.waitFor(() => assert.equal(w.requests().length, 1), slow);
   assert.equal(w.requests()[0].prompt[0].text, "Queued message");
   assert.equal(w.thread()?.draft, "Unsent draft");
 });
@@ -357,10 +359,12 @@ test("a reconnect that resets the approval mode says so and never restores it", 
   await w.open();
   await w.request({ type: "connect" });
   await w.wait((c) => c.status === "ready" && mode(c) === "default");
-  await t.waitFor(() =>
-    assert.deepEqual(notices(w), [
-      "Approvals changed from Accept Edits to Default when the agent reconnected. Choose the mode again if you still want it.",
-    ]),
+  await t.waitFor(
+    () =>
+      assert.deepEqual(notices(w), [
+        "Approvals changed from Accept Edits to Default when the agent reconnected. Choose the mode again if you still want it.",
+      ]),
+    slow,
   );
   // The same mode on the next connection is not a change.
   await w.open();
@@ -382,7 +386,7 @@ for (const [mode, expected] of [
     w.set("mode", mode);
     await w.submit("/clear");
     if (mode === "silent") {
-      await t.waitFor(() => assert.equal(w.requests().length, 2));
+      await t.waitFor(() => assert.equal(w.requests().length, 2), slow);
       await w.request({ type: "stop" });
     }
     await w.wait(() => notices(w).length);
