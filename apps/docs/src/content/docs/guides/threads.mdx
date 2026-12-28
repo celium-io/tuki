@@ -5,7 +5,7 @@ description: "Run several conversations at once and see which one needs you."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Choose **+** beside a project to start a thread. Each conversation keeps its own draft and history. A spinner means the agent is working. A shield with a question mark means it needs you.
+Start a thread with **+** beside a project. Each thread keeps its draft and history. A spinner means the agent is working. A shield with a question mark means the agent needs you.
 
 Hiding and showing the sidebar keeps folded projects closed.
 
@@ -19,7 +19,7 @@ With [linked computers](/desktop-and-web#switch-computers), Inbox names the comp
 
 ## See every project in Home
 
-Turn on **Settings → Lab → Home** for one page with what needs you, what’s running and your recent work. You can start a thread from there too.
+Turn on **Settings → Lab → Home** to review requests, running threads and recent work, or start a thread.
 
 <GuideShot src="/images/home.png" width={1512} height={1270} alt="Home shows a prompt box for the trails project, two conversations that need attention, one running in coast and two recent ones." />
 
@@ -27,9 +27,15 @@ Turn on **Settings → Lab → Home** for one page with what needs you, what’s
 
 ## Find the right thread
 
-- **Ctrl+K** finds projects, threads and commands. Choose **Messages** to search what you and your agents wrote in this folder.
-- **Ctrl+Tab** goes back to a recent thread. Hold **Ctrl** and tap **Tab** to go further. If your browser takes the shortcut, use **Thread menu → Previous thread**.
+- **Ctrl+K** finds projects, threads and commands, even in Settings. **Esc** restores focus.
+- Hold **Ctrl** and tap **Tab** to revisit recent threads. If your browser intercepts it, use **Thread menu → Previous thread**.
 - **Ctrl+F** [searches the open thread](/guides/messages#read-a-reply).
+
+On the host, press **Ctrl+K** and choose **Messages** to search this folder. If no commands or threads match, **Search messages** keeps your query.
+
+<GuideShot src="/images/search-messages.png" width={390} height={345} alt="Search offers Search messages for the phrase water the rosemary." />
+
+Press **Enter** to open the selected message.
 
 <GuideShot src="/images/project-messages.png" width={580} height={200} alt="The Messages filter finds north ridge in a conversation titled Check crossings." />
 

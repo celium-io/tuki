@@ -15,7 +15,7 @@ const node = [
 const shards = [
   [...node, "status", "providers", "agent-tools", "context-unifier", "queue", "project-context"],
   ["sessions", "app-storage", "accounts", "phones-workspace", "checkpoints"],
-  ["prompt", "session-options", "diff-comments", "steering", "phones"],
+  ["browser-security", "prompt", "session-options", "diff-comments", "steering", "phones"],
   ["delegation", "predictions", "projects", "worktrees"],
   ["hosts", "boards", "failures", "session-actions", "phrases"],
   ["workflows", "github", "home", "project-actions", "reply-suggestions"],
@@ -172,6 +172,8 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/conversations/profile.rs", ["prompt"]],
   ["apps/server/src/runtime/conversations/profile/page.rs", ["prompt"]],
   ["apps/server/src/storage/sqlite/profile.rs", ["prompt"]],
+  ["apps/server/src/browser/documents.rs", ["browser-security"]],
+  ["apps/server/src/browser/dialogs.rs", ["browser-security"]],
   ["apps/server/src/mcp/apps/writes.rs", ["app-storage"]],
   ["apps/server/src/mcp/apps/tests/writes.rs", ["app-storage"]],
   ["apps/server/src/storage/app_writes.rs", ["app-storage"]],

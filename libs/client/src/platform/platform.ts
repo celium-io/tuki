@@ -166,6 +166,7 @@ export interface Platform {
   };
   browser: {
     endpoint(): Promise<string>;
+    nativeKey?(): Promise<string>;
     layout?(id: string, bounds: BrowserBounds | null): Promise<void>;
     onShortcut?(callback: (action: BrowserShortcut) => void): () => void;
   };

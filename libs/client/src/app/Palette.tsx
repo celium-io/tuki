@@ -38,8 +38,10 @@ export function Palette({
   close,
   onNavigate,
   onAction,
+  onDismiss = close,
   onMessage,
 }: {
+  onDismiss?: () => void;
   onAction?: (title: string) => void;
   onMessage?: (match: MessageMatch) => void;
   actions: Action[];
@@ -65,7 +67,7 @@ export function Palette({
       }
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) onDismiss();
       }}
       label="Commands and threads"
       overlayClassName="shade"
@@ -76,7 +78,6 @@ export function Palette({
         <Command.Input
           ref={input}
           dir="auto"
-          autoFocus
           value={query}
           onValueChange={setQuery}
           placeholder={messages ? "Search project messages…" : "Search threads or run a command…"}
@@ -96,7 +97,7 @@ export function Palette({
             Messages
           </button>
         )}
-        <IconButton icon={X} title="Close" run={close} />
+        <IconButton icon={X} title="Close" run={onDismiss} />
       </div>
       {messages && canSearch ? (
         <MessageSearch
@@ -113,7 +114,23 @@ export function Palette({
       ) : (
         <>
           <Command.Empty>
-            <span role="status">No matches</span>
+            {canSearch ? (
+              <>
+                <span role="status">No matching commands or threads</span>{" "}
+                <button
+                  className="soft-btn"
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onClick={() => {
+                    setMessages(true);
+                    input.current?.focus();
+                  }}
+                >
+                  Search messages
+                </button>
+              </>
+            ) : (
+              <span role="status">No matches</span>
+            )}
           </Command.Empty>
           <Command.List>
             <Command.Group heading="Actions">

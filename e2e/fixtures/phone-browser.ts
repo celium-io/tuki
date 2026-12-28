@@ -11,7 +11,7 @@ import { peer } from "@tuki/testing/paths";
 
 // The test proxy terminates TLS just like a private HTTPS reverse proxy.
 // Generate and discard its certificate outside both the workspace and profile.
-async function proxyTo(port: number) {
+export async function proxyTo(port: number) {
   const tmp = await mkdtemp(join(tmpdir(), "tuki-https-"));
   const key = join(tmp, "key.pem"),
     cert = join(tmp, "cert.pem");

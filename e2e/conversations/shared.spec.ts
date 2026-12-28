@@ -758,7 +758,10 @@ async function checkOrganization(desktop: Page, web: Page, dir: string) {
     const dialog = page.getByRole("dialog");
     const search = dialog.getByRole("combobox");
     await search.fill("nonexistent-command-987");
-    await expect(dialog.getByRole("status")).toHaveText("No matches");
+    await expect(dialog.getByRole("status")).toHaveText("No matching commands or threads");
+    await expect(
+      dialog.getByRole("button", { name: "Search messages", exact: true }),
+    ).toBeVisible();
     await expect(dialog.getByRole("listbox")).toHaveCount(0);
     await search.press("Enter");
     await expect(search).toBeFocused();

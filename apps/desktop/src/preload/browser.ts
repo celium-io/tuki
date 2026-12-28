@@ -3,6 +3,7 @@ import type { BrowserBounds, BrowserShortcut } from "@tuki/client/shared/browser
 
 /** The desktop app's native extras. Every client controls tabs over the server's socket. */
 export const browserApi = {
+  nativeKey: (): Promise<string> => ipcRenderer.invoke("browser:native"),
   layout: (id: string, bounds: BrowserBounds | null): Promise<void> =>
     ipcRenderer.invoke("browser:layout", id, bounds),
   onShortcut(callback: (action: BrowserShortcut) => void) {
