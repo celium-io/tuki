@@ -1,64 +1,59 @@
 ---
-title: "Message queue"
-description: "Use Queue message while the agent works to send a follow-up when it finishes."
+title: "Queue"
+description: "Send your next message while the agent is still working."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-## Choose a model for the next message
-
-While the agent works, open the [model picker](/agents/setup#choose-a-model-or-mode) on desktop or web. Choose a model from the same provider and adjust **Effort** if available. **Next** beside the model marks the choice for the next message sent in this thread, even from another window. Choose **Reset** before sending to clear it.
-
-The current reply and earlier queued messages keep their settings. Once you send, the choice appears beside the queued message and follows it if you reorder the queue. Tuki asks the agent to switch when that message reaches the front.
-
-If the agent can’t confirm the model or effort, the queue pauses. Check the settings before choosing **Resume queue**. If the choice is no longer available, copy the message, remove it from the queue and send it again with an available model.
+Keep typing while the agent works. Choose **Queue message** and it goes out when the current turn ends.
 
 ## Change waiting messages
 
-Waiting messages appear above the message box. While the agent connects, your first message appears without a queue number. You can still edit or remove it. **Stop** keeps the message in the queue.
-
-With four or more messages waiting, the queue shows the next message. Choose **Show all** above it to edit or reorder the rest. **Show next only** collapses the list in this window. It leaves the order and delivery unchanged.
-
-<GuideShot src="/images/queue-summary.png" width={1012} height={228} alt="Show all 4 queued messages appears above the next message and its edit and reorder controls." />
-
-- **Edit queued prompt → Save edit** changes the text and keeps attachments. While editing, **Esc** leaves the edit open and the agent running. Choose **Cancel edit** to discard your changes.
-- **Move up** and **Move down** reorder messages. **Run next** moves one to the front, behind any [delegated task](/agents/delegation).
-- **Remove queued prompt** cancels a waiting message.
+Waiting messages sit above the message box. You can edit, reorder or remove them. **Run next** moves one to the front.
 
 <GuideShot src="/images/queue.png" width={1116} height={496} alt="A queued message open for editing." />
 
-Editing doesn’t pause the queue. If the message changes or goes out, copy your edits before closing.
-
-## Recover after a failed save
-
-If another program briefly locks the database during an answer, Tuki retries the save. If Tuki stops the turn, keep the window open. Copy any text you need, check free space and make sure you can write to the profile folder. Edit the draft to try saving again.
-
-Check the conversation and any changed files before choosing **Resume queue**. Tuki keeps waiting messages paused. If Tuki asks whether the previous message arrived, resolve that first to avoid sending it twice.
+Editing doesn’t pause the queue, so a message can go out while you change it.
 
 ## Steer the current turn
 
-While the agent works, choose **Steer** beside **Stop**. Type a short correction and choose **Send direction**. When the agent accepts it, the direction appears in the conversation. Your draft, attachments and queued messages stay in place.
+To correct the agent right away, choose **Steer** beside **Stop**, type a short direction and choose **Send direction**. The queue stays as it is.
 
 <GuideShot src="/images/steering.png" width={952} height={588} alt="The Steer dialog holds a short direction and keeps the existing draft separate." />
 
-**Steer** only appears for a running turn when the agent supports live directions and no approval or question is waiting. Tuki tries ACP v2 first. On v2, Codex ACP 2.18.0 or later can offer **Steer**. Claude Agent ACP 0.120.1 on v2 can start another turn if your direction arrives late, so Tuki keeps **Steer** hidden. Choose **Queue message** for a follow-up after the turn.
+**Steer** appears only when the agent supports it and isn’t waiting for an answer. If the turn ends first, Tuki doesn’t queue your direction. Copy it before you close the dialog.
 
-On ACP v1, Codex ACP 2.4.0 or later and Claude Agent ACP 0.117.0 or later can offer **Steer**.
+<details>
+<summary>Which agents can I steer?</summary>
 
-If the turn ends first, copy your direction before closing the dialog. Tuki never queues it automatically. If delivery is uncertain, check the conversation and changed files before sending again.
+| Adapter | ACP v1 | ACP v2 |
+| --- | --- | --- |
+| Codex ACP | 2.4.0 or later | 2.18.0 or later |
+| Claude Agent ACP | 0.117.0 or later | Not with 0.120.1, because a late direction can start another turn |
+
+Tuki tries ACP v2 first.
+
+</details>
+
+## Choose a model for the next message
+
+While the agent works, open the [model picker](/agents/models#choose-a-model-or-mode) and choose a model from the same provider. **Next** marks it. Messages already in the queue keep their own model.
+
+If the agent can’t confirm the model, the queue pauses. Check the settings, then choose **Resume queue**.
 
 ## Stop a turn
 
-Choose **Stop** or press **Esc** in chat. Pressing again while the agent stops disconnects it. Check **Background work** for tasks still running.
+Choose **Stop** or press **Esc**. Press it again while the agent is stopping to disconnect it. Tasks under **Background work** can keep running.
 
-After a stop, error or restart, check the remaining messages before choosing **Resume queue**. They stay paused even when Tuki [resumes interrupted work](/guides/threads#resume-interrupted-work).
+After a stop, an error or a restart, waiting messages stay paused until you choose **Resume queue**.
 
 ## Resolve uncertain delivery
 
-**Delivery is uncertain** means Tuki couldn't confirm delivery or save the receipt. The agent may have acted already. Check the reply, [changed files](/guides/files-and-git) and recent commits.
-
-Choose **Dismiss retry** to avoid repeating work. Use **Retry same prompt** only when it’s safe to run twice. Choose **Resume queue** separately to release waiting messages.
+**Delivery is uncertain** means the agent may already have acted on your message. Check the reply, [your files](/guides/files-and-git) and recent commits.
 
 <GuideShot src="/images/delivery.png" width={978} height={286} alt="The uncertain delivery warning offers Retry same prompt and Dismiss retry above the waiting message." />
 
-If Tuki couldn't save the request key before the first send, the agent never received the message. Fix the storage problem before sending again. If the agent rejected the message, correct it and send it yourself. Neither case offers **Retry same prompt**.
+- **Dismiss retry** avoids doing the work twice.
+- **Retry same prompt** sends it again. Use it only when that’s safe.
+
+Then choose **Resume queue** to release the rest. If Tuki couldn’t save, see [Troubleshooting](/troubleshooting#agents-and-messages).

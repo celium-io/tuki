@@ -1,135 +1,33 @@
 ---
-title: "Run Tuki"
-description: "Build Tuki on Windows, macOS or Linux, connect an agent and start your first chat."
+title: "Your first chat"
+description: "Open a project, ask an agent about it and review what it changes."
 ---
 
 import GuideShot from "../../components/GuideShot.astro";
-import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-To run Tuki on a computer without a desktop, [set up a headless host](/guides/headless).
+[Install Tuki](/nightly) first. It opens in **No Project**, a chat with its own empty folder. To work on your code:
 
-## Run from source
-
-Check [GitHub Releases](https://github.com/yuvalb/tuki/releases) for a nightly and [verify the download](/nightly). If there’s no package for your computer, build from source below.
-
-### Prepare your computer
-
-Set aside about 25 GB of disk space for the tools, downloads and first build. Install [Git](https://git-scm.com/downloads) and your system’s build tools.
-
-- **Windows** — Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio) and select **Desktop development with C++**.
-- **macOS** — Run `xcode-select --install` to get the Xcode Command Line Tools.
-- **Linux** — Install your distribution’s C/C++ toolchain, such as `build-essential` on Debian or Ubuntu.
-
-Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/install).
-
-### Install dependencies
-
-Open a new terminal. If you already have a checkout, open its folder and skip `git clone` and the line after it.
-
-<Tabs>
-  <TabItem label="Windows">
-    In PowerShell, run
-
-    ```powershell
-    Set-ExecutionPolicy -Scope Process RemoteSigned -Force
-    git clone https://github.com/yuvalb/tuki.git
-    Set-Location tuki
-    moon setup
-    rustup toolchain install
-    $env:Path = (Split-Path (moon bin node)) + ";" + $env:Path
-    & (moon bin pnpm) install --frozen-lockfile
-    ```
-
-    The first line allows local scripts in this terminal only. Without it, Windows can stop the build with **running scripts is disabled on this system**. Run it again in each new terminal before you start Tuki.
-  </TabItem>
-  <TabItem label="macOS and Linux">
-    In a Unix shell such as zsh or Bash, run
-
-    ```sh
-    git clone https://github.com/yuvalb/tuki.git
-    cd tuki
-    moon setup
-    rustup toolchain install
-    export PATH="$(dirname "$(moon bin node)"):$PATH"
-    "$(moon bin pnpm)" install --frozen-lockfile
-    ```
-  </TabItem>
-</Tabs>
-
-Moon sets up Node.js and pnpm, and rustup installs the Rust version Tuki uses. If rustup asks for a toolchain name, run `rustup self update` and try again. If a package manager installed rustup, update it there. If the install stops with `fetch failed`, run the last command again. The path change lasts only for this terminal. You’ll choose an agent separately.
-
-### Start Tuki
-
-Run one of these commands in the same terminal. The first launch takes longer while Tuki builds.
-
-<Tabs>
-  <TabItem label="Desktop">
-    ```sh
-    moon run desktop:start
-    ```
-
-    Wait for the Tuki window to open.
-  </TabItem>
-  <TabItem label="Web">
-    ```sh
-    moon run web:start
-    ```
-
-    Open the **Private Tuki link** on this computer. Keep it private. Anyone who can use it can access your files and terminal. Keep the terminal open while the command is running.
-  </TabItem>
-</Tabs>
-
-With a fresh profile, both source commands start in [No Project](/guides/projects) unless you [set a starting folder](/reference/configuration#launch-settings). You can also [use desktop and web together](/desktop-and-web).
-
-To continue on iPhone or Android, [pair your phone](/guides/phone). You can use a phone browser without installing another app.
-
-## Your first chat
-
-Tuki opens your first chat in [No Project](/guides/projects#start-without-a-project). Each chat gets its own folder under `~/.tuki/scratch` in the default profile.
-
-On macOS, drag an empty part of the header beside the window controls to move Tuki. Hover over a button or focus it with the keyboard to see what it does.
-
-To ask about existing code, follow these steps.
-
-1. [Connect an agent](/agents/setup). On desktop, open **Settings → Agent Providers** to choose one.
-2. Choose **Open project** and pick a folder you trust. On web, enter the full path on the computer running Tuki. Check the project name in the center of the empty chat. Select it to [switch projects](/guides/projects#switch-projects-before-sending) before you type. Agents can share code with their provider.
+1. [Connect an agent](/agents/setup).
+2. Choose **Open project** and pick a folder you trust. In a browser, paste the folder’s full path on the computer running Tuki.
+3. Choose **Select model** beside the microphone. Pick a model and [effort](/agents/models#choose-a-model-or-mode), then choose **Done**.
+4. Type “How do I run this project? Just explain the steps.” and press **Enter**.
 
 <GuideShot src="/images/thread.png" width={2000} height={1340} alt="An empty chat with the project selector in the center, a parrot below it on the left and grass along the top of the message box." />
 
-Choose **Select model** or the current model beside the microphone. [Pick a model and effort level](/agents/setup#choose-a-model-or-mode) if available, then choose **Done**.
-
-Type “How do I run this project? Just explain the steps.” and press **Enter**.
-
-Press **Ctrl+P** to open a file the agent mentions.
+**Ctrl+P** opens any file the agent mentions. Agents send what they read to their own providers.
 
 ## Review an edit
 
-Ask for a small change. Check the file and action before [granting permission](/agents/permissions).
+Ask for a small change. If the agent [asks for permission](/agents/permissions), check the file or command before you allow it.
 
-In a Git project, press **Ctrl+Shift+G** to open [Changes](/guides/files-and-git). Select a file to see what changed.
+In a Git project, press **Ctrl+Shift+G** to open [Changes](/guides/files-and-git). Select a file to see the diff.
 
-<GuideShot src="/images/changes.png" width={880} height={856} alt="Changes lists src/test.ts under Changes and src/app.ts under Staged." caption="Select a filename to inspect it. Only the files under Staged go into the next commit." />
+<GuideShot src="/images/changes.png" width={880} height={856} alt="Changes lists src/test.ts under Changes and src/app.ts under Staged." caption="Only the files under Staged go into the next commit." />
 
-## Install the desktop app
+## Add more work
 
-[Verify the nightly download](/nightly) before following these Windows steps. The same guide covers macOS and Linux.
+You don’t have to wait for the first agent to finish.
 
-Use `Tuki-Setup-<version>-x64.exe` only from a source you trust. **The installer is unsigned.** Windows may warn that it can't verify the publisher. If you can't verify where the file came from, stop.
-
-1. Run the installer for your Windows account. On a new install, check **Unify agent contexts** to review sharing on first launch. It’s off by default.
-2. Open **Tuki** from the Start menu. A fresh installation starts in **No Project**. You can [open a folder](/guides/projects) at any time.
-3. If [Context Unifier](/agents/context-unifier) opens, choose what to share or close the review. Nothing is imported until you choose **Enable and sync**. Only one window opens the review. If startup was interrupted, open **Settings → Context Unifier → Review contexts**.
-4. [Choose an agent and sign in](/agents/setup), then [start a chat](#your-first-chat).
-
-The app reuses your [desktop profile](/reference/configuration). If a saved working folder is available, Tuki can reopen a conversation there, including one in **No Project**, without asking you to choose a folder.
-
-Install [Git](https://git-scm.com/downloads/win) for source control and sign in to GitHub CLI for [issues and pull requests](/guides/github).
-
-<details>
-<summary>Update or uninstall Tuki</summary>
-
-Finish active work and close all Tuki windows. If Tuki is in the [system tray](/desktop-and-web#keep-the-server-running), choose **Quit**. Stop any Tuki server you started separately. Run the newer installer under the same Windows account to update. Tuki doesn't update itself.
-
-To remove shared links and instructions, [stop syncing](/agents/context-unifier#change-or-stop-sharing) before uninstalling. Find **Tuki** under **Apps** in Windows Settings and choose **Uninstall**. Your profile, conversations, context library and project files stay on this computer.
-
-</details>
+- [Start another thread](/guides/threads) in the same project.
+- [Give a task its own worktree](/guides/worktrees) so edits stay apart.
+- [Pair your phone](/guides/phone) and answer agents from there.

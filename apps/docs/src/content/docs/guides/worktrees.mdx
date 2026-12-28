@@ -1,50 +1,58 @@
 ---
-title: "Git worktrees"
-description: "Give another task its own branch and folder so edits stay separate."
+title: "Worktrees"
+description: "Give a task its own branch and folder so agents don’t edit the same files."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
 ## Create a worktree
 
-1. Open the repository root in a [named project](/guides/projects). Choose **Thread menu → Git worktrees**. You need at least one commit.
-2. If you [track other repositories](/guides/project-actions#track-another-repository), select the source folder. Enter a **New branch** name. Under **Start from**, choose the current commit, a local branch or a [fetched branch](/guides/remotes#start-a-branch-for-the-fix).
-3. Under **Conversation**, start a blank subthread, copy recent messages into a draft or move an unsent draft. Choose **Create worktree**.
+You need a [project](/guides/projects) opened at the root of a Git repository, with at least one commit.
 
-Only committed files come across. Tuki puts the new checkout in its [worktrees folder](/reference/configuration#where-tuki-stores-files). The new thread shares the original thread’s project context, even when you choose a tracked repository as the source.
-
-Review any [setup hooks](/guides/project-actions#set-up-or-clean-up-a-worktree) in the new folder or choose **Skip setup**. To move a draft, use a fresh thread, clear session setup and disconnect the agent.
+1. Choose **Thread menu → Git worktrees**.
+2. Enter a **New branch** name and choose where it starts.
+3. Under **Conversation**, start blank, copy recent messages or move your draft.
+4. Choose **Create worktree**.
 
 <GuideShot src="/images/worktree.png" width={1152} height={1212} alt="Check the new branch and starting commit before creating a worktree" />
 
-For an [agent proposal](/agents/delegation), review the branch and draft before sending. A separate folder doesn't limit [agent access](/agents/permissions).
+**Only committed files come across.** The branch name appears in the sidebar and above the chat.
 
-Look for the branch icon and name in the sidebar and above the chat. Open **Thread details** to check the full checkout path. If you switch branches outside Tuki, select the thread again or refresh **Git worktrees**.
+A separate folder keeps edits apart. It doesn’t limit what an agent can [reach on your computer](/agents/permissions).
+
+When the work is ready, [commit it](/guides/files-and-git#commit-a-reviewed-change) and [open a pull request](/guides/github), or merge the branch in Git.
 
 ## Use an existing checkout
 
-Under **Checkouts**, select **New thread** beside the folder. A checkout already open in Tuki stays in its original project. Other checkouts join the current project. Everyone in that folder shares the same files.
+Under **Checkouts** in **Git worktrees**, choose **New thread** beside the folder. Every thread in it shares the same files.
 
-[Commit your edits](/guides/files-and-git#commit-a-reviewed-change), then merge the branch in Git or [open a pull request](/guides/github).
+## Set up or clean up a worktree
+
+A new checkout has no installed dependencies or local settings. Save a command to handle that. In [Project actions](/guides/project-actions#save-a-command-as-a-button), choose **Setup** or **Cleanup** under **Worktree hook**.
+
+Tuki offers setup commands after it creates a worktree and cleanup commands before it removes one. It never runs either without asking.
 
 ## Remove a checkout
 
-Deleting a thread leaves its checkout and local files in place. Once no thread, schedule or workflow uses it, the checkout leaves the project lists in Home and Workflows. You can still open it under **Git worktrees**.
+Deleting a thread leaves its worktree on disk.
 
-If removal is unavailable, read the reason under the checkout path. Save or move any local files you need, including ignored files, then choose **Refresh worktrees**.
+1. Move any files you need, including ignored ones.
+2. From another checkout, open **Git worktrees** and select the trash icon.
+3. Review the cleanup command if there is one, then confirm **Remove checkout**.
 
-From another checkout, select the trash icon. Choose **Review cleanup hooks** if needed. After cleanup, return here and confirm **Remove checkout**. Git keeps the branch.
+Git keeps the branch. Tuki only removes clean checkouts it created.
 
-Git can refuse even a clean checkout that contains submodule metadata. Keep the checkout and inspect its submodules before trying again.
+<details>
+<summary>Why can’t I remove it?</summary>
 
-If Tuki started in the checkout, restart Tuki in a different folder before removing it. Switching threads leaves the startup folder in use.
+Read the reason under the checkout path, fix it and choose **Refresh worktrees**.
 
-On Windows, close any programs using the checkout before removing it. If Tuki reports a file in use, close it and try again. The checkout stays in place.
+- **Something still uses it.** Look for linked threads (including archived ones), running actions, schedules and workflows, even paused ones. Turn on **Scheduled tasks** or **Workflows** in [Settings → Lab](/guides/settings#try-experimental-features-in-lab) to see hidden ones.
+- **Another thread has it in [Session setup](/agents/sessions).** Remove the folder there and save.
+- **Tuki started in this folder.** Restart Tuki somewhere else.
+- **A file is in use.** Close the program using it.
+- **It contains submodules.** Git can refuse even when the checkout is clean. Inspect them first.
 
-If Git stops partway through removal, choose **Refresh worktrees**. Tuki drops the project folder when Git confirms the checkout is gone. Check the original folder for leftover files before cleaning up any stale Git records. Tuki leaves those files and records for you to review.
+If Git stops partway through, check the original folder for leftover files. Tuki leaves those for you to review.
 
-If another thread uses the folder in [Session setup](/agents/sessions), Tuki blocks both cleanup and removal, even if you already reviewed the hook. Remove the folder from that thread’s setup, save the change and try again.
-
-Tuki only removes clean, unlocked checkouts it created. Wait for running project actions to finish. Check for ignored files, nested projects, linked threads (including archived ones), schedules and [workflows](/guides/workflows), even paused ones. A checkout that serves as the main folder for other linked folders must stay in place.
-
-To review hidden schedules or workflows, turn on **Scheduled tasks** or **Workflows** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab). Paused tasks and triggers stay paused.
+</details>

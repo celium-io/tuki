@@ -8,7 +8,7 @@ description: "If you lose the connection, copy any unsent text before reloading.
 <details>
 <summary>Tuki won't start</summary>
 
-New profiles start in **No Project**. If Tuki asks for a folder, check whether a saved or requested folder is missing. Canceling the picker closes Tuki. If Tuki reports an incomplete installation, [reinstall the app](/quickstart#install-the-desktop-app).
+New profiles start in **No Project**. If Tuki asks for a folder, check whether a saved or requested folder is missing. Canceling the picker closes Tuki. If Tuki reports an incomplete installation, [reinstall the app](/nightly#check-and-install).
 
 If Tuki says no saved project folder is available, reconnect the drive or restore the folder. Reopen **Tuki** to use that folder or choose another project.
 
@@ -16,11 +16,11 @@ If you see **Timed out waiting for the Rust server**, a slow or disconnected net
 
 If the folder you picked is unavailable, reopen **Tuki** and choose an existing folder outside [Tuki's managed files](/reference/configuration#where-tuki-stores-files). Open an existing managed project or **No Project** chat from the sidebar.
 
-For a [Windows source build](/quickstart#run-from-source) with a missing linker or SDK, install **Desktop development with C++** and open a fresh PowerShell window.
+For a [Windows source build](/nightly#run-from-source) with a missing linker or SDK, install **Desktop development with C++** and open a fresh PowerShell window.
 
 If a Windows source build stops with **running scripts is disabled on this system**, run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` in that PowerShell window and try again. The setting ends when you close the window.
 
-For a [Linux source build](/quickstart#run-from-source), match the message in the terminal.
+For a [Linux source build](/nightly#run-from-source), match the message in the terminal.
 
 - **The SUID sandbox helper binary was found, but is not configured correctly** — Ubuntu 24.04 and later limit the sandbox that Electron uses. Run these commands from the Tuki folder, then start Tuki again. Repeat them if an update replaces Electron. Never start Tuki with `--no-sandbox`.
 
@@ -95,7 +95,7 @@ In the desktop app, open **Settings → Agent Providers** and choose **Refresh**
 Read the message above the message box or in the conversation.
 
 - **Needs you to sign in** – [Sign in, then resume the queue](/agents/setup#sign-in-when-a-message-is-waiting).
-- **This version of the agent does not work with this version of Tuki** – Choose **Agent Providers** and [update the agent](/agents/setup), or [update Tuki](/quickstart).
+- **This version of the agent does not work with this version of Tuki** – Choose **Agent Providers** and [update the agent](/agents/setup), or [update Tuki](/nightly#update-or-uninstall).
 - **Could not start** or **closed before it was ready** – Choose **Agent Providers** and check that the agent is installed, enabled and up to date. Try again.
 - **Could not answer this message** – Send it again. If the same message fails twice, start a new thread.
 - **It may have changed some files** – The agent stopped partway through. Review [Changes](/guides/files-and-git) before sending anything else.
@@ -108,6 +108,14 @@ You can also choose **Switch agent**. Messages that were never delivered stay in
 <summary>My message is stuck</summary>
 
 Check for a [sign-in request](/agents/setup#sign-in-when-a-message-is-waiting), a question or an approval. If the queue is paused, review it before choosing **Resume queue**. If delivery is uncertain, [check before retrying](/guides/queue).
+
+</details>
+<details>
+<summary>Tuki couldn’t save the conversation</summary>
+
+Keep the window open and copy any text you need. Check that the drive has free space and that you can write to the [profile folder](/reference/configuration#where-tuki-stores-files), then edit the draft to try saving again.
+
+Check the conversation and any changed files before choosing **Resume queue**. If Tuki asks whether the previous message arrived, [resolve that first](/guides/queue#resolve-uncertain-delivery) so it isn’t sent twice.
 
 </details>
 <details>
@@ -140,6 +148,36 @@ Choose **Open in main view** and connect the agent. Open **Settings → Agent ac
 Check the [formats and size limits](/guides/attachments#attach-a-copy). Your agent may accept fewer formats. For a project file, try `@`.
 
 </details>
+<details>
+<summary>A sketch or shared board won’t save</summary>
+
+Find the message on the board. Your unsaved edits stay there while you decide.
+
+**Private sketches**
+
+- **This sketch changed in another window** – Choose **Open that version** to drop your changes here, or **Keep this one** to replace the other version.
+- **Your browser’s storage is full** – Attach the sketch before you close it, or your last changes are lost.
+- **Could not confirm the attachment** – Check the draft before trying again. The picture may already be there.
+- **The message has no room for the picture** – Close the whiteboard, remove a file and attach the sketch again.
+
+**Shared boards**
+
+- **Someone else saved a newer version** – Choose **Keep in private sketch**, or **Copy my changes** to paste only your shapes. Open the latest version and add them again.
+- **A shape cannot be shared** – Choose **Show shape** to find it, then change or delete it. **Remove what can’t be shared** does it for you. A board holds up to 2,000 elements and 2 MiB of drawing data.
+- **The board owner is offline** – Tuki reconnects on its own. You can save when the owner is back.
+- **This thread no longer has access** – Keep or copy your unsaved changes first. Then choose **Access → Leave board** and request access again.
+- **Another window has unsaved changes on this board** – Save yours before you close the board. This device keeps edits from one window at a time.
+- **Your browser’s storage is full or blocked** – Save before you close the board or open another thread.
+
+</details>
+<details>
+<summary>My sketch is missing</summary>
+
+Open Tuki in the same browser profile on the same computer where you drew it. If Tuki’s usual port was busy, it opened at a temporary address with its own sketches. Restart Tuki when the port is free to see the earlier ones.
+
+Tuki discards a new thread and its sketch if you leave before you send, type or attach anything. Each [phone pairing](/guides/phone#disconnect-a-device) starts with its own sketches.
+
+</details>
 
 ## Project tools
 
@@ -169,7 +207,7 @@ On desktop or web, open [**Settings → Lab**](/guides/settings#try-experimental
 - **Home**, **Workflows**, **Scheduled tasks** and **Contexts** appear in the left sidebar and under **Ctrl+K**.
 - On a paired phone, open [Home](/guides/threads#see-every-project-in-home) from **Threads → Home**.
 - For **Thread profiler**, open [Thread details → Activity → Open timeline](/guides/activity).
-- For **Pinned phrases**, look for **+** beside the message box or above it in a narrow window. [Pin your first phrase](/guides/messages#pin-phrases-you-use-often) on the host before looking for it on a paired phone.
+- For **Pinned phrases**, look for **+** beside the message box or above it in a narrow window. [Pin your first phrase](/guides/prompts#pin-phrases-you-use-often) on the host before looking for it on a paired phone.
 
 </details>
 <details>

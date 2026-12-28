@@ -1,212 +1,57 @@
 ---
-title: "Messages"
-description: "Press Enter to send a message or Shift+Enter to add a line."
+title: "Write a message"
+description: "Add the exact file, pull request or lines your agent needs."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Type your message and choose **Send message**. Open **Attach** for a reminder of the shortcuts available on this device. For example, ask “Which parts of this project need tests? Suggest one test for each.”
+Type what you want and press **Enter**. **Shift+Enter** adds a line.
 
-<GuideShot src="/images/prompt-shortcuts.png" width={1100} height={622} alt="The Attach menu shows prompt shortcuts above the attachment options." />
+## Add files, pull requests and skills
 
-On desktop or web, type `@` to [add a file](/guides/attachments) or find another thread in this working folder. Choose a thread to insert its title and ID. Its messages stay out of your draft. Choosing a [side chat](/guides/side-chats) still appends its last answer.
+| Type | To add |
+| --- | --- |
+| `@` | A project file, or another thread in this folder |
+| `#` | An open pull request |
+| `/` | A command from your agent |
+| `$` | A skill |
 
-<GuideShot src="/images/prompt-tools.png" width={1160} height={480} alt="Typing @fil shows matching files in the Project files, threads and side chats menu above the draft." />
+Keep typing to narrow the list, then press **Enter** to insert. **Esc** closes it and leaves your text alone.
 
-In **Files**, open a text file, select a passage and choose **Quote selection**. Tuki adds the relative path, line numbers and selected text to the end of your draft. Review and edit the quote before sending.
+<GuideShot src="/images/prompt-tools.png" width={1160} height={480} alt="Typing @fil lists filters.ts and filters.test.ts above the draft." />
 
-When you send, Tuki closes **Find in thread** and returns to the latest message, even if you attached a file. Scroll up to read earlier messages without following new replies. Choose **Jump to latest** to follow again.
+`#` lists the 20 most recently updated pull requests. For an older one, type its full number or press **Shift+Tab** to search by title.
 
-If the agent is busy, your message [joins the queue](/guides/queue). When a turn ends, Tuki marks any unfinished commands from that turn as cancelled. Check the files before retrying an interrupted command.
+`@` works on desktop and web. Picking a thread adds its title and ID, but none of its messages.
 
-In very large drafts and replies, Tuki may skip highlighting commands or coloring code to keep the chat responsive. You can still edit your full draft and search or copy the entire reply.
+## Quote code or a reply
 
-## Comment on plan steps
+- **Code:** open the file in **Files**, select the lines and choose **Quote selection**. The path and line numbers come with it.
+- **A reply:** select the text and choose **Quote**.
 
-Choose the comment bubble beside a checklist step or a paragraph or list item in a proposed plan. Write your feedback and choose **Add comment**. Repeat for other changes. These comments stay in this window until you add them to the draft or close the window.
+The quote lands in your draft, so you can trim it before sending.
 
-Claude can ask you to review a plan even when it has no checklist tool. In a plan approval, the bubble quotes the original text and its line number. Choose **No, keep planning** to decline. The plan stays in the conversation under **Plan declined**. You can still comment on it. Expand **Agent details** to read the tool response. Plans from subagents show who proposed them and have no comment buttons.
+## Send while the agent is busy
 
-<GuideShot src="/images/plan-mode.png" width={371} height={303} alt="A phone shows a proposed trail plan, comment bubbles beside two steps and the No, keep planning option." />
+Go ahead. Your message waits in the [queue](/guides/queue) and goes out when the current turn ends. If it can't wait and your agent supports it, [steer the turn](/guides/queue#steer-the-current-turn) instead.
 
-Checklist buttons appear when the agent sends a structured checklist. A list in an ordinary chat reply has no comment buttons.
+## Follow the work
 
-<GuideShot src="/images/plan-steps.png" width={1160} height={316} alt="Each step in a three-step checklist has a comment button on the right." />
+Finished commands fold into one line. Failed and running ones stay in view. Click any of them to see the output.
 
-Choose **Review comments** above the message box. Check the step or line numbers and quotes, especially when steps have the same name. If the plan changed or came from a restored backup, remove outdated comments or confirm that you want to keep the original quotes. Progress updates alone leave comments in place.
+<GuideShot src="/images/commands.png" width={1008} height={260} alt="Ran 2 commands on one line, above Compile failed and Watch changes." />
 
-<GuideShot src="/images/plan-comments.png" width={880} height={792} alt="Review comments shows the original steps and notes with a remove button for each comment and Add to draft below." />
+Scroll up and the chat stops following new messages. **Jump to latest** takes you back down.
 
-Choose **Add to draft** to append the comments. Your text and attachments stay in place. If another device edited the draft or the connection dropped, check the latest draft and choose **Add to draft** again. Tuki skips comments it already saved, even if you added more notes or someone edited the draft.
+**If a turn ends with a command still running, Tuki marks it as cancelled.** Check your files before you run it again.
 
-Tuki keeps a record of the last 256 saved comments per thread. If an older review expires, check your draft and write new comments only for feedback that's missing.
+## Keep a prompt for later
 
-Review the message and choose **Send message** when ready. Adding feedback leaves the agent running and any approval request unanswered.
+**Attach → Stash → Stash text** saves your draft text in this thread. **Reuse prompt** on a sent message puts it back in the message box. It replaces your draft, and **Ctrl+Z** (**⌘Z** on Mac) brings that back.
 
-## Insert a pull request
+## More ways to write
 
-Type `#` to see up to 20 open pull requests for this folder’s [GitHub repository](/guides/github), with the most recently updated first. For an older open pull request, type its full number, such as `#42`. Choose the matching title or press **Enter** to insert the highlighted link. You can edit the draft before sending. If GitHub is unavailable, paste the link yourself.
-
-<GuideShot src="/images/exact-pull.png" width={1160} height={480} alt="An exact match for pull request 42 appears above the editable draft." />
-
-## Find a pull request by title
-
-Type `#` and click **Search GitHub by title** or press **Shift+Tab**. Enter a phrase from the title. Tuki sends that field to GitHub and shows up to 20 open matches from this repository, including older pull requests. Check the number when titles match.
-
-Choose a result to insert its link. Press **Escape** to keep the draft as you typed it.
-
-<GuideShot src="/images/pull-title.png" width={1160} height={556} alt="Searching GitHub for keyboard shows two matching pull requests with different numbers." />
-
-## Prepare a prompt
-
-To refer to an earlier reply, select the passage and choose **Quote**. The text stays editable. Use **Attach** for files and media.
-
-## Dictate a message
-
-On Windows, choose the microphone. The first time, choose how to dictate:
-
-| Choice | Languages | Good to know |
-| --- | --- | --- |
-| **System** | Your Windows speech language | Built into Windows. Starts right away with nothing to download |
-| **English only** | English | Parakeet, a 479 MiB download. Fast on any computer |
-| **Multilingual** | Hebrew, Spanish, Arabic and many more | Whisper, a 557 MiB download. Fast with a separate graphics card |
-
-<GuideShot src="/images/dictation-choice.png" width={664} height={816} alt="The first press of the microphone offers System, English only and Multilingual, with the download size of each model." />
-
-After a download, press the microphone again to start recording. To switch later, open **Settings → Dictation**.
-
-You can also press **Ctrl+Shift+D** (**⇧⌘D** on macOS) in a main or side chat. Tap it to start and again to stop, or hold it while you talk and let go to stop. **Esc** discards the recording and leaves a running agent alone. The shortcut works while Tuki is in front. It does nothing in the terminal, in Settings or on a page in Tuki’s browser.
-
-Speak while the bars move. With **English only**, your words appear under the bars as you talk. **Multilingual** shows them too when it runs on a separate graphics card. These early words can still change.
-
-Choose the red **Stop dictation** square to transcribe the whole recording. Review the text in your draft before sending. Recording stops after two minutes, or when you close the window to the system tray. The words you’ve spoken still go into your draft. Tuki processes the recording locally.
-
-<GuideShot src="/images/dictation.png" width={900} height={414} alt="Listening shows moving bars, a square to stop and transcribe, an × to discard the recording and the words spoken so far." />
-
-**English only** loads while you speak, so the first recording can take a few seconds longer. It then stays ready for the next one, using about 900 MB of memory, and unloads after five minutes without dictation.
-
-With a separate graphics card, **Multilingual** also stays ready and answers in about a second, using about 1 GB of graphics memory. The first use after an install or a driver update can take up to a minute to prepare. Without a separate graphics card, it loads for each recording and can take 10 seconds or more. Choose the **Spoken language** in **Settings → Dictation**. If you mix languages, such as Hebrew with English words, leave it on **Detect automatically**. Choosing one language can garble or repeat words from the other.
-
-On the web, words also appear while you talk if your browser supports it. Your browser may send audio to its speech service. If speech recognition is unavailable, use keyboard dictation.
-
-### Change or turn off dictation
-
-To hide the microphone and unload the model, turn off **Settings → Dictation → Dictation on this device**.
-
-To remove a downloaded model, first select another choice in **Settings → Dictation**. Smaller Whisper models from earlier versions keep working until you remove them.
-
-## Fix names and tidy up
-
-When you dictate, Tuki leaves out hesitations such as “um” and stumbles such as “the the”. It does this for English and Hebrew. In other languages it only leaves out sounds such as “uh”. To put your exact words back, choose **Use original** within 10 seconds or press **Ctrl+Z** (**⌘Z** on macOS) in the message. To always keep them, turn off **Settings → Dictation → Tidy up speech**.
-
-<GuideShot src="/images/dictation-tidied.png" width={900} height={380} alt="After dictating, Tidied up what you said appears above the draft with a Use original button." />
-
-Say a file name that appears in the chat, including the dot, and Tuki writes it the same way. For example, “pairing guide dot TSX” becomes `PairingGuide.tsx`.
-
-For other names and terms, open **Settings → Dictation** and add them under **Your words**, one per line. Tuki corrects their spelling after you speak. **English only** and **Multilingual** also listen for them, so they are recognized more often. **English only** can’t listen for words with digits or other alphabets. Without a separate graphics card, **Multilingual** only listens for words in plain English letters. Keep the list short. The words stay on this device.
-
-## Use commands and skills
-
-Start a message with `/` for commands or `$` for skills. An exact name comes first, followed by names that start with your text, other matching names and matches in descriptions. Choose a match with the arrow keys. Press **Enter** or **Tab** to insert it, or **Esc** to keep typing. Tuki highlights commands, skills and file references in your draft. The list depends on your agent.
-
-If nothing is highlighted, **Enter** follows your send setting, even while a lookup is loading. To insert a file or pull request, wait for its name to appear. To send a literal reference like `#7` when a suggestion is highlighted, press **Esc** first.
-
-To see where a skill lives, [open **Contexts**](/agents/sessions#explore-contexts) and search **Skills**.
-
-## Follow the reply
-
-**Thinking…** appears in chat while you wait. Progress messages stay in the conversation. Check for [approval requests](/agents/permissions) above the message box.
-
-Choose **Ran 2 commands** to see both completed commands. Running and failed commands stay visible. The icon beside each tool shows its status. A clock means the start is still pending, a spinner indicates work in progress and a check mark means it finished successfully. Expand the tool to inspect its output, including formatted JSON when available. Choose **Copy** to copy the output.
-
-<GuideShot src="/images/commands.png" width={1008} height={260} alt="Two completed commands are grouped together. Compile failed and Watch changes remain visible separately." />
-
-## Start threads from a numbered reply
-
-Below a numbered list in a main thread, select **Choose suggestions**. Check the items you want, such as 1, 2 and 5. Each prompt starts with the original number and text. Add any context the new agent needs.
-
-1. Pick a project, agent and model for each prompt. By default the threads share the selected folder. On the host, choose **Isolated checkout** to start from the current Git commit without uncommitted changes.
-2. Check **Reviewed** on each draft. Editing it clears that check. Choose **Start 3 threads** to send all three prompts, or **Cancel** to discard the review.
-
-<GuideShot src="/images/reply-suggestions.png" width={1120} height={1296} alt="A numbered reply with the first prompt open for editing and its project, agent, model and Reviewed controls." caption="The original suggestion stays above the editable prompt. Unchecked items stay in the reply." />
-
-Your original draft stays put. Find the new conversations in the sidebar. **Created** means Tuki saved the thread and queued its prompt. If an agent cannot connect, open that thread to continue. For a creation error, correct the failed draft and choose **Retry failed**. You can only start each item once from the same reply.
-
-If the reply changes or someone starts the same item in another window, you can still copy your prompt before closing the review.
-
-## Review a suggested follow-up
-
-When the draft is empty, a suggestion appears in place of the hint. Press **Tab** or click the **Tab** button to put it in your draft. Press **Esc** to dismiss it or start typing your own message. If there are several options, choose **More suggestions**. Review the text and files before sending.
-
-If someone edits or replaces that suggestion in another window before your message reaches Tuki, Tuki keeps the newer draft and stops your send. Review the current draft before trying again. If you [switch agents](/guides/handoffs#switch-in-place), edit the suggestion before sending it to the new agent.
-
-Sending the suggestion unchanged keeps the agent's original links, file references and order. Text that looks like a skill or file reference stays literal until you edit the suggestion. Even a suggestion starting with `/side` or `/btw` goes to the current chat. To open a [side chat](/guides/side-chats), type the command yourself or replace the suggestion with your own command.
-
-After an edit, Tuki sends the visible text and remaining attachments, even if you undo the edit. This also applies to [queued messages](/guides/queue). Files outside the [usual formats](/guides/attachments#attach-a-copy) become plain text or binary attachments.
-
-### Choose where suggestions come from
-
-Open **Settings → Composer → Suggest next prompt**. The choice applies to every thread on the server.
-
-<GuideShot src="/images/suggestions.png" width={1372} height={272} alt="Suggest next prompt is set to Haiku 5.5, marked as recommended." />
-
-- **Agent’s own** uses suggestions from the agent in the thread. Claude Code sends them. Codex doesn't.
-- **A Claude or Codex model** suggests a follow-up in any thread, including one with another agent. Small models are listed first. They cost less and answer sooner.
-- **Off** hides suggestions.
-
-**When you pick a model, Tuki sends it your last three messages and the end of the latest reply.** Long messages are shortened. The request runs in a separate session with tools and MCP servers turned off. Tuki discards a reply that still tries to use a tool. These requests don't appear in your threads or in [Usage](/guides/usage).
-
-Suggestions from either source use your plan or API key. A picked model runs only after you send a message, while the thread is open and the draft is empty. Opening Tuki on your watch counts as opening your latest thread. The suggestion appears on your computer and phone. Tuki turns off predictions for scheduled runs. When you send a follow-up, Tuki uses your usual setting. If a draft keeps an older agent connected, reconnect it to restore its own suggestions. Workflows and delegated work show no suggestions. If you keep ignoring suggestions, Tuki asks less often until you use one.
-
-After you change this setting, Claude Code restarts before your next message in a thread you’ve already started. This takes a few seconds and keeps the conversation, model, approval mode and access. If a background command or subagent is running, the restart waits until it ends. Until then, Claude Code may still generate its own suggestions, and Tuki hides them. An outdated Claude Code adapter may do so until the thread reconnects. If the restart fails, your message isn’t sent. Send it again.
-
-The first suggestion from Codex after Tuki starts can take around 10 seconds if you use MCP servers.
-
-<details>
-<summary>No suggestions?</summary>
-
-- Sometimes there is no clear next step, so nothing appears.
-- After switching to **Agent’s own**, send a message first. If the thread connected while suggestions were off or came from a picked model, disconnect and reconnect it.
-- If Settings says the last suggestion failed, sign in to that agent and [update it](/agents/setup), or pick another model.
-
-</details>
-
-## Keep a good prompt
-
-- **Attach → Stash → Stash text** saves the draft text. Files stay attached. Each thread holds 30 prompts of up to 32 KB each.
-- **Stash → Add to draft** appends a saved prompt. Use the trash icon to delete it.
-- **Reuse prompt** on a sent message replaces your draft text. Press **Ctrl+Z** (**⌘Z** on Mac) to undo a replacement, a quote or a file suggestion before sending.
-
-## Pin phrases you use often
-
-Turn on **Pinned phrases** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. This feature is experimental.
-
-1. Choose **+** to the left of the message box. In a narrow window it’s above the box. Tuki fills in your current draft, or you can type something like “What have we done so far?”
-2. Choose **Icon** and pick a color. Search by name or meaning, such as “money” or “history”. When the results appear, select an icon or press **Enter** to choose the highlighted match. Clear the search to see suggestions again.
-3. Pick a **Shortcut** from **Alt+1** to **Alt+9**.
-4. Choose **Pin phrase**. Your original draft stays in the message box.
-
-<GuideShot src="/images/pinned-phrases.png" width={1060} height={742} alt="Pinned phrases above the message box with shortcut numbers and edit and delete buttons." caption="Choose New phrase to add another. A gap in the shortcut numbers means you can reuse that number." />
-
-Click the icon or press its shortcut to use the phrase. Hover over an icon to see its phrase and shortcut. **If the message box is empty, Tuki sends it right away** or queues it while the agent is working. If you’ve typed or attached something, Tuki adds the phrase at the cursor so you can review it before sending.
-
-To undo a phrase inserted into a draft, press **Ctrl+Z** (**⌘Z** on Mac). Undo only applies to the draft. It can’t recall a sent message.
-
-Choose **+ → New phrase** to add another, or use the pencil or trash icon beside an existing phrase. You can pin nine. When you delete one, the others keep their shortcuts. Scroll the icons if some don’t fit. Everyone on the server shares the list. Paired phones and [paired workspaces](/guides/headless#pair-a-device) can use phrases but can’t change them.
-
-<details>
-<summary>When does a phrase stay in the message box?</summary>
-
-Tuki adds the phrase without sending it if you’re offline, no agent is ready or the phrase starts with `/side` or `/btw`. If someone starts typing in the same thread on another device, Tuki keeps their draft and asks you to review it.
-
-Shortcuts use the number row. They don’t work in the terminal, browser tabs or open dialogs. On a Mac, use **⌥** (Option) instead of **Alt**. Some Linux browsers use Alt and a number to switch tabs. Click the button there.
-
-</details>
-
-## Share a prompt link
-
-Anyone with the link can read the text. Remove private details, then choose **Attach → Prompt link → Copy prompt link**. The link excludes files and must fit in 8 KB.
-
-If desktop asks you to start the web host, finish any active work and reopen the installed app. If you [run from source](/quickstart#run-from-source), start `moon run web:start` with the [same profile](/desktop-and-web) and try copying again.
-
-Paste a link into the message box, review it and choose **Add to draft**. Never share your **Private Tuki link**. It opens your workspace.
+- [Dictate it](/guides/dictation)
+- [Comment on the agent's plan](/guides/plans)
+- [Attach a file or a sketch](/guides/attachments)
+- [Pin and share the prompts you use most](/guides/prompts)

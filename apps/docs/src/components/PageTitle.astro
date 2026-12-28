@@ -1,5 +1,6 @@
 ---
 import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+import { moved } from "../../moved.ts";
 
 type Entry = StarlightRouteData["sidebar"][number];
 const route = Astro.locals.starlightRoute;
@@ -20,6 +21,7 @@ function section(entries: Entry[], parent?: string): string | undefined {
 const home = route.id === "";
 const eyebrow = section(route.sidebar);
 const { title, description } = route.entry.data;
+const sections = moved[route.id];
 ---
 
 {
@@ -29,5 +31,14 @@ const { title, description } = route.entry.data;
       <h1 id="_top">{title}</h1>
       {description && <p class="tuki-description">{description}</p>}
     </div>
+  )
+}
+
+{
+  sections && (
+    <script is:inline define:vars={{ sections }}>
+      const target = sections[location.hash.slice(1)];
+      if (target) location.replace(target);
+    </script>
   )
 }

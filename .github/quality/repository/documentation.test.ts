@@ -39,6 +39,84 @@ test("readers can reach each user guide from navigation and the local feature fi
   }
 });
 
+// The words a reader sees. Code, screenshots, link targets and markup don't count.
+function wordsIn(guide: string) {
+  const prose = guide
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/^import .*$/gm, "")
+    .replace(/<\/?[A-Za-z][^>]*>/g, " ")
+    .replace(/\]\([^)]*\)/g, "]");
+  return prose.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+}
+
+test("word counts skip code, screenshots and link targets", () => {
+  const guide = [
+    "---\ntitle: Not counted\n---\n",
+    'import GuideShot from "./GuideShot.astro";\n',
+    '<GuideShot src="/images/a.png" width={1} height={1} alt="Four words not counted" />\n',
+    "```sh\nmoon run docs:dev\n```\n",
+    "<details>\n<summary>Two words</summary>\n\nAnd [three more](/guides/queue#stop) – here.\n",
+  ].join("\n");
+  assert.equal(wordsIn(guide), 6);
+});
+
+test("guides stay under 600 words", async () => {
+  const { sidebar } = await import(new URL("apps/docs/sidebar.ts", root).href);
+  type Item = import("../../../apps/docs/sidebar.ts").SidebarItem;
+  // People search these pages for one answer, so they can run long.
+  const lookup = (sidebar as Item[]).find(
+    (item) => typeof item !== "string" && item.label === "Look it up",
+  );
+  assert.ok(lookup && typeof lookup !== "string");
+  // Still to be cut. Remove a page from this list once it fits.
+  const long = new Set([
+    "agents/permissions",
+    "desktop-and-web",
+    "guides/browser",
+    "guides/files-and-git",
+    "guides/github",
+    "guides/headless",
+    "guides/phone",
+  ]);
+  const docs = new URL("apps/docs/src/content/docs/", root);
+  let checked = 0;
+  for (const path of await readdir(docs, { recursive: true })) {
+    if (!path.endsWith(".mdx")) continue;
+    const page = path.replaceAll("\\", "/").slice(0, -4);
+    if (lookup.items.includes(page)) continue;
+    const words = wordsIn(await readFile(new URL(page + ".mdx", docs), "utf8"));
+    if (long.delete(page))
+      assert.ok(words > 600, page + " fits now. Remove it from the list of long guides.");
+    else assert.ok(words <= 600, page + " has " + words + " words. Cut or split it.");
+    checked++;
+  }
+  assert.ok(checked >= 20, "Expected the guides");
+  assert.deepEqual([...long], [], "These long guides no longer exist");
+});
+
+test("links to a section that moved still reach it", async () => {
+  const { moved } = (await import(
+    new URL("apps/docs/moved.ts", root).href
+  )) as typeof import("../../../apps/docs/moved.ts");
+  const anchorsOn = async (page: string) => {
+    const guide = new URL("apps/docs/src/content/docs/" + page + ".mdx", root);
+    return headingAnchors(
+      await readFile(guide, "utf8").catch(() => assert.fail("No guide for /" + page)),
+    );
+  };
+  for (const [page, sections] of Object.entries(moved)) {
+    const current = await anchorsOn(page);
+    for (const [old, target] of Object.entries(sections)) {
+      const from = "/" + page + "#" + old;
+      assert.ok(!current.has(old), from + " exists again. Remove it from moved.ts.");
+      const [to = "", anchor] = target.slice(1).split("#");
+      assert.ok(target.startsWith("/") && (to !== page || anchor), from + " needs a new place");
+      if (anchor) assert.ok((await anchorsOn(to)).has(anchor), from + " leads to " + target);
+    }
+  }
+});
+
 test("package READMEs and shared skills have real commands and links", async () => {
   const rules = await readFile(new URL("AGENTS.md", root), "utf8");
   const review = rules.split(/^## Documentation review\s*$/m)[1]?.split(/^## /m)[0];
@@ -125,36 +203,37 @@ test("readers without a package are sent to a source build", async () => {
   const guide = (page: string) =>
     readFile(new URL("apps/docs/src/content/docs/" + page + ".mdx", root), "utf8");
   // The guides once sent everyone to releases that only repository members could open.
-  const [readme, packages, quickstart, headless] = await Promise.all([
+  const [readme, install, headless] = await Promise.all([
     readFile(new URL("README.md", root), "utf8"),
     guide("nightly"),
-    guide("quickstart"),
     guide("guides/headless"),
   ]);
-  const source = quickstart.split("## Run from source")[1]?.split("\n### ")[0] ?? "";
-  for (const text of [readme, packages, source]) {
+  const at = install.indexOf("## Run from source");
+  const [packages, source] = [install.slice(0, at), install.slice(at)];
+  assert.ok(at > 0, "Keep the source build on the install page");
+  for (const text of [readme, packages]) {
     assert.ok(linksToReleases(text), "Link GitHub Releases directly to the Tuki releases page");
     assert.doesNotMatch(text, /no public downloads yet/i);
   }
   assert.ok(
-    packages.includes("/quickstart#run-from-source") &&
-      packages.indexOf("/quickstart#run-from-source") < packages.indexOf("## Check and install"),
+    packages.includes("(#run-from-source)") &&
+      packages.indexOf("(#run-from-source)") < packages.indexOf("## Check and install"),
     "Offer the source build before the package steps",
   );
   assert.equal(
-    quickstart.match(/git clone https:\/\/github\.com\/yuvalb\/tuki\.git/g)?.length,
+    source.match(/git clone https:\/\/github\.com\/yuvalb\/tuki\.git/g)?.length,
     2,
     "Give both shells the public clone address",
   );
   // Two builds once raced to install the pinned Rust on a new computer and both failed.
-  for (const text of [readme, quickstart])
+  for (const text of [readme, source])
     assert.equal(
       text.match(/moon setup\n\s*rustup toolchain install\n/g)?.length,
       2,
       "Install the pinned Rust before the first build",
     );
   // A clean Windows computer blocks pnpm's launcher scripts, and the README once skipped the clone.
-  for (const text of [readme, quickstart]) {
+  for (const text of [readme, source]) {
     const windows = text.match(/```powershell\n[\s\S]+?```/)?.[0].replace(/^ +/gm, "");
     assert.match(
       windows ?? "",

@@ -1,153 +1,72 @@
 ---
 title: "Threads"
-description: "A thread is a conversation with its own draft and history."
+description: "Run several conversations at once and see which one needs you."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-In the sidebar, the highlighted row marks the open thread. Select another thread to switch conversations. Each thread keeps its own draft.
+A thread is one conversation. Start as many as you like. Each keeps its own draft and history, and its agent keeps working while you look at another.
 
-Choose **+** beside a project to start a thread in its main folder. Press **Ctrl+N** to open a blank composer in [No Project](/guides/projects). [Choose a model](/agents/setup#choose-a-model-or-mode) beside the microphone. The blank chat stays private to this window until you type, attach a file or save [Session setup](/agents/sessions). Press **Ctrl+Shift+N** for a side chat.
-
-Before your first message, select the project name or **What’s on your mind?** in the center to [start in another project](/guides/projects#switch-projects-before-sending). Any draft and attachments stay in the original thread.
-
-If you open a saved session from a blank No Project chat, the session keeps that folder. If you fork instead, both the original thread and the fork keep the folder.
-
-Write in Hebrew, Arabic or another right-to-left language without changing a setting. Each new paragraph follows its first strongly directional character. If an English word starts a paragraph, the paragraph reads left to right. Code blocks and the workspace controls stay left to right.
-
-<GuideShot src="/images/languages.png" width={1016} height={694} alt="A reply alternates between Hebrew, English and Arabic. The code block still reads left to right." />
-
-## Open tools in a narrow pane
-
-When the chat pane is narrow, open **Tools** beside the thread title. Choose a tool or side chat from the list. The available tools depend on your device and access. Widen the pane to bring back the individual buttons.
-
-<GuideShot src="/images/narrow-tools.png" width={796} height={542} alt="The Tools menu offers a new side chat, project actions, thread details, files, changes, browser and terminal." />
-
-## Thread details
-
-Choose **Open thread sidebar** at the top right. If the sidebar already shows another tool, choose **Add tab → Thread details**. Check the project, status and, when available, the agent and model for this conversation.
-
-- Turn on **Settings → Lab → Thread profiler** to see [where the thread's time went](/guides/activity) under **Activity**. Choose **Open timeline** to inspect a turn.
-- **Linked resources** lists [GitHub pull requests and issues](/guides/github#follow-checks-from-a-thread) linked to this thread. This section is available in a project on desktop and web.
-- **Side chats** lets you [ask a separate question](/guides/side-chats) or reopen a saved chat beside the main conversation.
-- **Related threads** takes you to the parent conversation or one of its subthreads.
-
-Choose **Close thread sidebar** or press **Esc** while focused in **Thread details**. On a narrow screen, choose **Close panel** to return to chat. Each thread keeps its own tabs in this window.
-
-## Resume interrupted work
-
-When the server restarts, Tuki asks the agent in the original session to check the workspace and continue unfinished work. This can use tokens and run tools. Queued prompts stay paused.
-
-To choose when to continue, turn off **Settings → Threads → Automatically resume interrupted threads**. To resume manually, open the thread and choose **Resume interrupted turn** (the play icon on the warning).
-
-If the working folder is missing, Tuki skips automatic recovery for that thread. Reconnect the drive or restore the folder at its original path before you resume manually.
-
-If the session is unavailable, check the workspace before starting again. Unconfirmed messages, delegated tasks and scheduled runs have separate recovery steps.
+Choose **+** beside a project to start one. In the sidebar, a spinner means the agent is working. A shield with a question mark means it needs you.
 
 ## Review requests across projects
 
-Choose **Inbox** beside **Projects**. The count includes conversations and, on the host’s desktop and web app, [workflow approvals](/guides/workflows). The host’s desktop app also lists [requests to join a whiteboard](/guides/attachments#share-a-board). Select a row to answer a question, review an approval or [resume after a usage limit](/guides/usage#resume-after-a-usage-limit). Unread messages alone stay out of the inbox.
-
-A dot appears beside a thread when a reply finishes or fails while nobody has the conversation visible. A hidden tab or sleeping phone does not count. Opening the thread on any connected device clears the dot everywhere.
+**Inbox** lists every thread waiting for an answer, an approval or a [usage limit](/guides/usage#resume-after-a-usage-limit). Unread replies get a dot in the sidebar instead.
 
 <GuideShot src="/images/attention-inbox.png" width={300} height={300} alt="The inbox lists a thread in trails and a side chat in coast." />
 
-With [linked computers](/desktop-and-web#switch-computers), **Inbox** names the computer for each request. Choose a thread on a computer you control to open it there. **View only** requests count toward the badge, but you need to answer them on the sharing computer. Hidden computers stay out of **Inbox**. Offline computers appear by name without adding to the count until they reconnect.
-
-<GuideShot src="/images/linked-inbox.png" width={300} height={300} alt="Inbox counts two requests, one on Desk and one marked View only on Studio. Cabin is offline." />
-
-Scheduling a retry or dismissing a usage limit clears that alert. When nothing else needs an answer, the row disappears on every connected device. Choose **Inbox** again to return to the project list. With focus in the sidebar, press **Esc** to leave Inbox without stopping a reply. In the message box, **Esc** still stops the reply.
+With [linked computers](/desktop-and-web#switch-computers), Inbox names the computer. Answer **View only** requests on that computer.
 
 ## See every project in Home
 
-Turn on **Settings → Lab → Home**, then choose **Home** in the left sidebar or from **Ctrl+K**. Tuki still opens your last conversation when it starts.
+Turn on **Settings → Lab → Home** for one page with what needs you, what’s running and your recent work. You can start a thread from there too.
 
 <GuideShot src="/images/home.png" width={1512} height={1270} alt="Home shows a prompt box for the trails project, two conversations that need attention, one running in coast and two recent ones." />
 
-- **New prompt** starts a conversation in the project you choose, or in **No Project**. If someone closes that project while you type, Home keeps your text and asks you to choose another destination. Choose **Open thread** to check the agent and model first. Nothing is sent until you press **Send**.
-- **Needs attention** shows requests on this computer. Select a row to open the conversation, the workflow step that needs approval or a workflow that Tuki paused.
-- **Running** shows threads with an agent at work.
-- **Recent work** shows up to eight recent conversations and drafts that aren’t running or waiting. Empty threads stay out of this list and **Ctrl+K**. Choose **Back to chat** to return to the empty thread you just opened. Archived threads stay out of Home. Side chats, settled threads and snoozed threads appear only when they need you.
-
-### Move or hide sections
-
-Choose **Customize Home** at the bottom. Use the arrows to move a section and the eye to hide or show it, then choose **Done**. **Cancel** or **Esc** leaves Home as it was. Everyone connected to this computer sees the same arrangement, and it survives a restart.
-
-If you have linked computers, check the computer name at the top of Home before opening a prompt. Home shows that computer’s projects and layout. To change the layout, open Tuki directly on that computer or use a phone paired with it.
-
-<GuideShot src="/images/home-customize.png" width={1120} height={576} alt="Customize Home lists Needs attention, Running, Recent work and New prompt with arrows and an eye button. Running is hidden." />
-
-## Search project messages
-
-On the host, select a thread in the working folder you want to search. Press **Ctrl+K**, choose **Messages** and type a phrase. Choose a result or press **Enter** to jump to the matching message.
-
-<GuideShot src="/images/project-messages.png" width={580} height={200} alt="The Messages filter finds north ridge in a conversation titled Check crossings." />
-
-Results include up to 40 messages from you and your agents in the current folder, starting with recently updated threads. Refine the phrase to narrow the list. Drafts, side chats, archived threads, tool output and other working folders are excluded. On a paired device, use Find in the open thread.
-
-## Return to a recent thread
-
-Choose **Thread menu (⋯) → Previous thread** at the top of the conversation or press **Ctrl+K** and search for **Previous thread**. Choose it again to switch back. On a phone, tap **Thread options (⋯) → Previous thread**.
-
-<GuideShot src="/images/previous-thread.png" width={454} height={908} alt="Previous thread at the top of the thread menu, above Rename thread." />
-
-Hold **Ctrl** and press **Tab** to preview the last thread you visited. Tap **Tab** again to go farther back or **Shift+Tab** to reverse. Release **Ctrl** to open the thread or press **Esc** to cancel. Previewing leaves unread messages and drafts alone.
-
-Each window remembers up to ten recent visits per computer until you reload. New replies don’t change the order. Archived threads, side chats and unsaved conversations stay out of the list. If your browser takes **Ctrl+Tab**, use the menu. In Tuki’s Browser panel, the shortcut switches browser tabs.
+**Customize Home** moves or hides sections for everyone connected to this computer.
 
 ## Find the right thread
 
-- **Ctrl+K** finds projects, threads and commands. Look for **Draft** beside the project name to resume an unsent message, even if it contains only a file. Recently used commands move to the top in this window. Type part of a name to highlight a match. Search for **Light theme**, **Dark theme** or **System theme** to switch appearance.
-- **Ctrl+F** searches the open thread. Each occurrence counts, including repeated words in a single reply or code block. Press **Enter** for the next match, **Shift+Enter** for the previous one or **Esc** to close.
+- **Ctrl+K** finds projects, threads and commands. Choose **Messages** to search what you and your agents wrote in this folder.
+- **Ctrl+Tab** goes back to a recent thread. Hold **Ctrl** and tap **Tab** to go further. If your browser takes the shortcut, use **Thread menu → Previous thread**.
+- **Ctrl+F** searches the open thread.
 
-<GuideShot src="/images/find-command.png" width={940} height={342} alt="Typing “find” highlights the match in Find in thread." />
+<GuideShot src="/images/project-messages.png" width={580} height={200} alt="The Messages filter finds north ridge in a conversation titled Check crossings." />
 
-In the sidebar, a spinner means the agent is working. A shield with a question mark means it needs your attention. Use **…** beside a thread to rename, pin or unpin it.
+## Start threads from a numbered reply
+
+When an agent answers with a numbered list, choose **Choose suggestions** below it.
+
+1. Check the items you want.
+2. Pick a project, agent and model for each, and edit the prompt. Choose **Isolated checkout** to give a thread its own worktree.
+3. Mark each one **Reviewed** and choose **Start 3 threads**.
+
+<GuideShot src="/images/reply-suggestions.png" width={1120} height={1296} alt="A numbered reply with the first prompt open for editing and its project, agent, model and Reviewed controls." />
+
+## Thread details
+
+Choose **Open thread sidebar** at the top right to see the agent, linked pull requests, side chats and subthreads. In a narrow pane, these are under **Tools**.
 
 ## Set a thread aside
 
-On desktop or web, open **…** beside a saved thread in the header or sidebar. You can also right-click a thread or focus its row and press **Shift+F10**. On touch screens, tap **…**. The menu shows which actions need the current turn to finish.
+Open **…** beside a thread. **Settle** it when the work is done, or **Snooze** it for 1 or 24 hours. Snoozed agents keep working. A new message or request brings either one back. Finished subthreads move with their parent.
 
-<GuideShot src="/images/thread-actions.png" width={1100} height={800} alt="The thread menu includes side chat, Git worktrees, fork, continue and the actions for organizing a thread." />
-
-Choose **Settle** when work is done. Choose **Snooze for 1 hour** or **Snooze for 24 hours** to set it aside temporarily. Snoozing lets work continue. Finish a running turn before settling, and answer pending requests before doing either.
-
-Before you confirm, check for unfinished tasks, open pull requests, uncommitted files and commits outside the target branch. Select a task to return to its conversation or follow a pull request link. **Keep active** leaves the thread where it is. **Settle anyway** moves it without completing tasks, merging code or changing files.
+Before settling, Tuki lists unfinished tasks, open pull requests and local changes. **Settle anyway** changes none of them.
 
 <GuideShot src="/images/settle-review.png" width={940} height={776} alt="Review before settling shows a task, an open pull request and local changes above Keep active and Settle anyway." />
 
-Tuki checks linked pull requests and looks for open requests from the current branch on its GitHub origin. It compares local Git history against the pull request base or the locally recorded default branch, falling back to main or master. Remote references can be out of date. Tuki doesn’t fetch changes.
-
-If Git is set to skip checking some tracked files, Tuki can show **Local changes unknown** even when Git reports a clean checkout. Review those files before deciding. Paired workspaces show a warning without exposing task, repository or pull request details. If the evidence changes while you decide, choose **Check again**.
-
-Finished subthreads follow their parent when you settle, snooze or archive it. Drafts, running work and threads waiting for you stay where they are. An interrupted subthread stays available so you can [resume it](#resume-interrupted-work). Reopen, wake or restore the parent to bring back the subthreads it moved. A subthread you moved separately keeps your choice. If you snoozed it separately, it wakes on time even if you archive its parent.
-
-A subthread with a queued or running managed job also stays available. Finish or cancel the job before settling, archiving or deleting that thread.
-
-Expand **Settled** or **Snoozed** in the sidebar to find the thread. Select **… → Reopen** or **Wake now** to bring it back. A new message or request for attention brings it back too. These choices are shared across windows and survive a restart.
-
-<GuideShot src="/images/thread-groups.png" width={636} height={1130} alt="Snoozed and Settled appear above Archived. Expanding Settled reveals Route guide in the trails project." />
-
-## Save a copy
-
-Choose **Thread menu → Export Markdown**. Check for private text, images and tool output before sharing. Some attachments appear only as labels.
+Tuki doesn’t fetch first, so its view of the remote can be out of date.
 
 ## Archive or delete
 
-Choose **… → Archive**. On desktop and web, review the tasks before confirming. The thread and its side chats move to **Archived**. Unfinished tasks stay on the project board. Choose **Restore** on the board or in **Archived** to edit tasks and see finished work again.
-
-Open an archived conversation to read it. Choose **Restore conversation** below the messages to continue. Your draft and waiting messages stay with it. On a paired phone, restore it from your computer.
+**Archive** moves a thread and its side chats out of the way. Open it and choose **Restore conversation** to continue.
 
 <GuideShot src="/images/archived.png" width={1120} height={200} alt="This conversation is archived, with an unsent message saved and Restore conversation." />
 
-<GuideShot src="/images/archive-tasks.png" width={440} height={208} alt="Archive confirmation for three tasks. One unfinished task stays on the board." />
+**Delete permanently removes the conversation**, its drafts, side chats, tasks and shared whiteboards. Project files and worktrees stay. To keep a copy, choose **Thread menu → Export Markdown** first. Check it for private text before you share it.
 
-**Delete** permanently removes the conversation, drafts, side chats, saved visuals, local usage and task entries. Subthreads remain available separately. Complete or cancel unfinished tasks first. For a plan that needs review, wait until the turn ends, then select the item in **Project activity** and choose **Completed** or **Cancelled**.
+## Resume interrupted work
 
-The dialog counts [remote work](/desktop-and-web#start-a-remote-thread) separately from local board tasks. Archiving leaves it running on the other computer. Wait for it to finish before deleting the original thread.
+After a restart, Tuki asks each interrupted agent to check the workspace and carry on. This can use tokens and run tools. Queued messages stay paused.
 
-If the thread shares a [whiteboard](/guides/attachments#share-a-board), the dialog counts the linked threads that lose access. The count includes boards in its side chats. It leaves out boards in subthreads that are archived with the thread.
-
-Project files, No Project folders and the agent’s own history stay intact. Deleting a worktree thread keeps its checkout, even when it has local changes. Review it separately in **Git worktrees**.
-
-After archiving or deleting the open thread, Tuki prefers another conversation in the same folder, then another folder in the same project, before switching projects.
+To decide yourself, turn off **Settings → Threads → Automatically resume interrupted threads**. Then choose **Resume interrupted turn** in the thread.

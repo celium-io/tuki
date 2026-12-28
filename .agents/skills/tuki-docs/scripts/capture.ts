@@ -48,18 +48,6 @@ async function refreshJobs(page: Page) {
 }
 
 const fixtures: Record<string, Fixture> = {
-  "previous-thread": {
-    story: "workspace-client--application",
-    crop: "[role=menu]",
-    margin: 6,
-    width: 1100,
-    height: 800,
-    keepFocus: true,
-    async prepare(page) {
-      await page.getByRole("button", { name: "Thread menu" }).click();
-      await page.getByRole("menuitem", { name: "Previous thread" }).waitFor();
-    },
-  },
   "plan-steps": {
     story: "chat-message--plan",
     crop: ".plan",
@@ -74,13 +62,6 @@ const fixtures: Record<string, Fixture> = {
     story: "chat-reply-suggestions--review",
     crop: ".reply-review",
     margin: 0,
-  },
-  "prompt-shortcuts": {
-    story: "workspace-client--first-prompt",
-    crop: ".composer, .popup",
-    width: 550,
-    keepFocus: true,
-    prepare: (page) => page.getByRole("button", { name: "Attach", exact: true }).click(),
   },
   "whiteboard-access": {
     story: "workspace-whiteboard--board-access",
@@ -108,13 +89,6 @@ const fixtures: Record<string, Fixture> = {
     crop: ".settings-search, .prefs-section:not([hidden])",
     margin: 8,
     width: 560,
-  },
-  "narrow-tools": {
-    story: "workspace-client--narrow-tools",
-    crop: ".center .topbar, .side-menu",
-    width: 1100,
-    height: 800,
-    keepFocus: true,
   },
   "project-activity": {
     story: "workspace-client--project-activity-board",
@@ -204,13 +178,6 @@ const fixtures: Record<string, Fixture> = {
     width: 760,
     height: 850,
   },
-  "queue-summary": {
-    story: "workspace-client--long-queue",
-    crop: ".prompt-queue",
-    width: 510,
-    padding: "20px",
-  },
-  "find-command": { story: "workspace-client--search-commands", crop: "[role=dialog]", width: 510 },
   "discard-file": {
     story: "workspace-files-and-changes--discard-review",
     crop: ".dialog",
@@ -240,12 +207,6 @@ const fixtures: Record<string, Fixture> = {
     },
     crop: "[role=dialog]",
     width: 510,
-  },
-  "thread-groups": {
-    story: "workspace-navigation--snoozed-and-settled",
-    crop: ".sidebar",
-    width: 400,
-    height: 565,
   },
   "phone-diff": {
     story: "workspace-files-and-changes--phone-diff",
@@ -305,11 +266,6 @@ const fixtures: Record<string, Fixture> = {
     margin: 16,
     hasTouch: true,
   },
-  "home-customize": {
-    story: "workspace-home--customize",
-    crop: ".home-arrange",
-    width: 560,
-  },
   lab: {
     story: "preferences-settings--lab",
     crop: ".prefs-section:has(.lab-warning)",
@@ -338,12 +294,6 @@ const fixtures: Record<string, Fixture> = {
     width: 610,
     margin: 8,
   },
-  "account-header": {
-    story: "workspace-client--account-header",
-    crop: ".center .topbar",
-    width: 1100,
-    margin: 8,
-  },
   suggestions: {
     story: "preferences-suggestions--model-choices",
     crop: ".prefs-section",
@@ -359,6 +309,8 @@ const fixtures: Record<string, Fixture> = {
     story: "preferences-dictation--local-models",
     crop: ".prefs-section",
     width: 590,
+    // The story ends on another language. Show the setting the guide recommends.
+    prepare: (page) => page.getByLabel("Spoken language").selectOption("auto"),
   },
   publish: { story: "workspace-repository--review-push", crop: ".dialog", width: 540 },
   terminal: {
@@ -422,16 +374,6 @@ const fixtures: Record<string, Fixture> = {
     width: 580,
     prepare: (page) => page.getByRole("combobox").press("Home"),
   },
-  "model-picker": {
-    story: "workspace-client--model-search",
-    crop: ".popup",
-    margin: 6,
-    width: 550,
-    async prepare(page) {
-      await page.getByPlaceholder("Search models").fill("");
-      await page.getByText("Fern 2.1").waitFor();
-    },
-  },
   "model-scores": {
     story: "workspace-client--coding-scores",
     crop: ".popup",
@@ -457,12 +399,6 @@ const fixtures: Record<string, Fixture> = {
     crop: ".queued",
     width: 515,
     margin: 3,
-  },
-  languages: {
-    story: "workspace-client--mixed-directions",
-    crop: ".transcript",
-    width: 810,
-    margin: 0,
   },
   commands: { story: "workspace-client--command-group", crop: ".transcript", width: 510 },
   "managed-jobs": {
@@ -683,20 +619,6 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-files-and-changes--restore-preview",
     crop: ".ws-checkpoints",
     width: 700,
-  },
-  "pull-title": {
-    story: "workspace-prompt-tools--pull-title-search",
-    crop: ".composer, .slash",
-    width: 580,
-    padding: "10px 0 0",
-    keepFocus: true,
-  },
-  "exact-pull": {
-    story: "workspace-prompt-tools--exact-pull-request",
-    crop: ".composer, .slash",
-    width: 580,
-    padding: "10px 0 0",
-    keepFocus: true,
   },
   "issue-draft": {
     story: "workspace-github--issue-draft",
