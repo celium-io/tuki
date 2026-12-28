@@ -22,7 +22,7 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
-- Build natively on Windows x64, macOS arm64 or Linux x64 with the pinned Node. When updating Node, change its version, the npm version and all three hashes in [index.ts](index.ts). Each hash is for the Node executable inside the official archive. Update the matching pins in the [Moon toolchain](../../.moon/toolchains.yml), [CI setup](../../.github/actions/setup-quality/action.yml), [Nightly workflow](../../.github/workflows/nightly.yml) and [desktop smoke test](../../apps/desktop/packaging/smoke.ts) in the same change.
+- Build natively on Windows x64, macOS arm64 or Linux x64 with the pinned Node. When updating Node, change its version, the npm version and all three hashes in [index.ts](index.ts). Each hash is for the Node executable inside the official archive. Update the matching pins in the [Moon toolchain](../../.moon/toolchains.yml), both attempts in [CI setup](../../.github/actions/setup-node/action.yml) and the [desktop smoke test](../../apps/desktop/packaging/smoke.ts) in the same change.
 - Call it from an app's own directory, as Moon does. It finds the repository two levels above the working directory.
 - `release()` fails if a binary contains the repository or home directory path. On Windows it also fails if the binary needs the Visual C++ Redistributable. Fix the build flags and keep both checks.
 - [Dependency notices](notices.ts) follow the production pnpm and Cargo graphs. Some archives omit upstream license files. Review their exact terms before adding an exception. Check `runtime/THIRD-PARTY-NOTICES.txt` in the extracted CLI and desktop resources, including the versioned MPL source link. Run both package tests after a dependency update.
