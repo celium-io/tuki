@@ -620,6 +620,14 @@ pub(in crate::runtime) async fn repository(
             operation,
         } => {
             let _guard = git_lock(root).await?;
+            // Take the document lock after the Git lock, as checkpoint restore does.
+            // Keep saves out of the gap between fingerprinting and replacing a file.
+            let _document = if let GitOperation::ResolveConflict { path, .. } = &operation {
+                let local = relative(path).map_err(|_| "Select a conflict in this checkout.")?;
+                Some(lock_path(root.join(local)).await)
+            } else {
+                None
+            };
             let info = inspect(hub, root).await?;
             if info.snapshot != snapshot {
                 return Err("The repository changed. Refresh and review the action again.".into());

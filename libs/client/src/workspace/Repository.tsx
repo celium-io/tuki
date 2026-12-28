@@ -79,7 +79,6 @@ export function Repository({
           <Dialog.Description>{root}</Dialog.Description>
           <RepositoryActions
             initial={initial}
-            changed={changed}
             from={from}
             threadId={threadId}
             target={target}
@@ -100,7 +99,6 @@ export function Repository({
 
 function RepositoryActions({
   initial,
-  changed,
   from,
   threadId,
   target,
@@ -109,7 +107,7 @@ function RepositoryActions({
   running,
   setRunning,
   done,
-}: Pick<Props, "initial" | "changed" | "root" | "cloneOnly" | "target" | "from" | "threadId"> & {
+}: Pick<Props, "initial" | "root" | "cloneOnly" | "target" | "from" | "threadId"> & {
   running: boolean;
   setRunning: (value: boolean) => void;
   done: (text: string) => void;
@@ -154,7 +152,7 @@ function RepositoryActions({
     setInfo(undefined);
     setError("");
     setStatus("");
-    changed("");
+    window.dispatchEvent(new Event("tuki:git-changed"));
     setRefresh((n) => n + 1);
   }
   async function confirm(reviewed = review) {
@@ -184,6 +182,7 @@ function RepositoryActions({
           setReview(undefined);
         } else if (review.action.type === "update") {
           if (review.action.operation.type === "resolveConflict") {
+            if (initial) return done(outcomes.resolveConflict);
             setReview(undefined);
             reload();
             setStatus(outcomes.resolveConflict);

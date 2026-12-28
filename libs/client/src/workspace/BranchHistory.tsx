@@ -112,7 +112,18 @@ export function BranchHistory({
         </>
       )}
       {error ? (
-        <p role="alert">{error}</p>
+        <>
+          <p role="alert">{error}</p>
+          {path ? (
+            <button className="soft-btn" onClick={() => setPath(null)}>
+              Back to files
+            </button>
+          ) : commit ? (
+            <button className="soft-btn" onClick={() => setCommit(undefined)}>
+              Back to commits
+            </button>
+          ) : null}
+        </>
       ) : !result ? (
         <p role="status">Reading commits…</p>
       ) : (

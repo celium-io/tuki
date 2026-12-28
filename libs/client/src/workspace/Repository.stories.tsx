@@ -1,3 +1,4 @@
+import { Conflicts } from "./Conflicts";
 import { expect, fn, within } from "storybook/test";
 import type { RepositoryInfo, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
@@ -323,5 +324,34 @@ export const CommitFiles = meta.story({
     await userEvent.click(await dialog.findByRole("button", { name: "routes.txt" }));
     await expect(await dialog.findByText(/Park and lake/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Back to commits" })).toBeEnabled();
+  },
+});
+
+export const DeletedOnOneSide = meta.story({
+  render: () => (
+    <div className="ws-repo" style={{ width: "min(520px,100%)" }}>
+      <Conflicts
+        root={root}
+        branch="main"
+        state={{
+          operation: "merge",
+          markers: [],
+          ready: false,
+          canAbort: true,
+          conflicts: [
+            { path: "map.bin", code: "UD", binary: true, missing: false, supported: true },
+          ],
+        }}
+        reload={fn()}
+        change={fn()}
+        done={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /map.bin/ }));
+    await expect(canvas.getByRole("button", { name: "Accept deletion" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Keep current version" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Keep incoming version" })).toBeNull();
   },
 });

@@ -1077,11 +1077,11 @@ function WorkspaceContents({
             key={root}
             root={root}
             busy={busy || (!page && !error)}
-            cloneOnly={!!error}
+            cloneOnly={query.type === "changes" && error === "This folder is not a Git repository."}
             changed={(text) => {
               reload();
-              setNotice(text ? { text } : undefined);
-              if (conflict && text) navigate({ type: "changes" });
+              setNotice({ text });
+              if (conflict) navigate({ type: "changes" });
             }}
           />
         )}
