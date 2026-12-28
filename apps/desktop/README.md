@@ -112,7 +112,7 @@ When a build is needed, all three platforms package and smoke-test the same comm
 
 - To check for a new nightly now, run Quality manually on main. The same comparison applies.
 - Set `PAUSE_NIGHTLY` to `true` to pause scheduled and manual publication while keeping Quality active.
-- Pull requests that change packaging and manual runs of Package previews build and smoke-test only. Download the results and the matching `nightly-source` from the run's artifacts.
+- Pull requests that change packaging, Cargo manifests or `Cargo.lock` and manual runs of Package previews build and smoke-test only. Download the results and the matching `nightly-source` from the run's artifacts.
 - GitHub CLI uploads all files to a draft before publishing. If an upload fails, re-run all jobs to get a new tag with the attempt number appended. A partial draft is never counted as published.
 - With repository-wide immutable releases enabled, published assets and tags are locked. Publish a new build to replace a download. A deleted immutable release's tag can never be reused.
 
