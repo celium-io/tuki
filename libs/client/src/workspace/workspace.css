@@ -602,3 +602,47 @@
 .ws-term-host .xterm {
   height: 100%;
 }
+
+.ws-bulk {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 8px 2px;
+  font-size: 12px;
+}
+.ws-path {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+}
+.ws-parent,
+.ws-path bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-parent {
+  color: var(--muted);
+  flex: 0 1 auto;
+}
+.ws-path bdi {
+  flex: none;
+  max-width: 100%;
+}
+.ws-feedback,
+.ws-repo [role="alert"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10em;
+  overflow: auto;
+}
+.ws-confirm > label input {
+  display: block;
+  width: 100%;
+  padding: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}

@@ -81,7 +81,7 @@ async fn run(args: &[&str], body: Option<Value>, truncate: bool) -> Result<Strin
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     let mut child = command.spawn().map_err(|_| UNAVAILABLE)?;
     tokio::time::timeout(Duration::from_secs(35), async {
@@ -96,13 +96,19 @@ async fn run(args: &[&str], body: Option<Value>, truncate: bool) -> Result<Strin
         }
         let mut bytes = Vec::new();
         let limit = if truncate { 128 * 1024 } else { LIMIT };
-        child
-            .stdout
-            .take()
-            .ok_or(FAILED)?
-            .take(limit + 1)
-            .read_to_end(&mut bytes)
-            .await?;
+        let mut stderr = child.stderr.take().ok_or(FAILED)?;
+        let error = async {
+            let mut diagnostic = Vec::new();
+            (&mut stderr)
+                .take(4096)
+                .read_to_end(&mut diagnostic)
+                .await?;
+            tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await?;
+            Ok::<_, std::io::Error>(String::from_utf8_lossy(&diagnostic).contains("HTTP 404"))
+        };
+        let stdout = child.stdout.take().ok_or(FAILED)?;
+        let output = async { stdout.take(limit + 1).read_to_end(&mut bytes).await };
+        let (_, missing) = tokio::try_join!(output, error)?;
         if bytes.len() as u64 > limit {
             if !truncate {
                 return Err("GitHub response is too large to display.".into());
@@ -110,6 +116,11 @@ async fn run(args: &[&str], body: Option<Value>, truncate: bool) -> Result<Strin
             bytes.truncate(limit as usize);
             bytes.extend_from_slice(b"\n[Output truncated]");
         } else if !child.wait().await?.success() {
+            if missing && args.iter().any(|arg| arg.contains("/git/ref/heads/")) {
+                return Err(
+                    "Publish the current branch and refresh before creating a pull request.".into(),
+                );
+            }
             return Err(FAILED.into());
         }
         Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -124,7 +135,11 @@ pub(super) async fn api(
     path: &str,
     body: Option<Value>,
 ) -> Result<Value> {
-    let route = format!("repos/{repo}/{path}");
+    let route = if path.is_empty() {
+        format!("repos/{repo}")
+    } else {
+        format!("repos/{repo}/{path}")
+    };
     let mut args = vec![
         "api",
         "--hostname",

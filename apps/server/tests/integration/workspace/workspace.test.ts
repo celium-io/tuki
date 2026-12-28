@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   unlinkSync,
+  rmdirSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -169,9 +170,14 @@ test("project paths report truncated Git listings without scanning arbitrary fil
   const git = createRepository(root);
   writeFileSync(join(root, "seed"), "content");
   const oid = git("hash-object", "-w", "seed").trim();
+  writeFileSync(join(root, "zz-last.txt"), "last");
+  git("add", "zz-last.txt");
+  mkdirSync(join(root, ".git", "info"), { recursive: true });
+  writeFileSync(join(root, ".git", "info", "exclude"), "zz-last-private.txt");
+  writeFileSync(join(root, "zz-last-private.txt"), "ignored");
   const records = Array.from(
     { length: 10_001 },
-    (_, index) => "100644 " + oid + "\tfile-" + index + "\n",
+    (_, index) => "100644 " + oid + "\t" + "x".repeat(215) + index + "\n",
   );
   execFileSync(
     "git",
@@ -186,6 +192,9 @@ test("project paths report truncated Git listings without scanning arbitrary fil
     paths: ["seed"],
     truncated: true,
   });
+  assert.deepEqual((await readWorkspace(root, { type: "paths", search: "zz-last" })).paths, [
+    "zz-last.txt",
+  ]);
 });
 
 test("file reads stay within the selected root including through directory junctions", async (t) => {
@@ -486,11 +495,73 @@ test("Git publishes and fetches a reviewed branch, clones into a new folder and 
   const copy = repository(checkout);
   git("commit", "--allow-empty", "-qm", "Advance remote");
   await repo.update({ type: "push", remote: "origin" });
-  await assert.rejects(copy.update({ type: "push", remote: "origin" }), /Push failed/);
+  await assert.rejects(copy.update({ type: "push", remote: "origin" }), /remote.*ahead/i);
   assert.equal(git("--git-dir=" + bare, "rev-parse", "main"), git("rev-parse", "HEAD"));
-  await repo.update({ type: "createBranch", name: "feature/start", from: "HEAD" });
+  await repo.update({
+    type: "createBranch",
+    name: "feature/start",
+    from: "HEAD",
+  });
   await repo.update({ type: "push", remote: "origin" });
   await copy.update({ type: "fetch", remote: "origin" });
+  const fetched = await copy.inspect();
+  assert.equal(fetched.behind, 1);
+  assert.equal(fetched.ahead, 0);
+  const draft = join(checkout, "draft");
+  writeFileSync(draft, "unfinished");
+  await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /Commit or stash/);
+  assert.equal(readFileSync(draft, "utf8"), "unfinished");
+  unlinkSync(draft);
+  for (const flag of ["assume-unchanged", "skip-worktree"]) {
+    const file = join(checkout, "a.txt");
+    git("-C", checkout, "update-index", "--" + flag, "a.txt");
+    writeFileSync(file, "hidden");
+    assert.equal(git("-C", checkout, "status", "--porcelain"), "");
+    const page = await readWorkspace(checkout, { type: "changes" });
+    await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /index/i);
+    assert.match(page.blocked ?? "", /index/i);
+    assert.equal(readFileSync(file, "utf8"), "hidden");
+    assert.equal((await copy.inspect()).behind, 1);
+    writeFileSync(file, "content");
+    git("-C", checkout, "update-index", "--no-" + flag, "a.txt");
+  }
+  // Change the index after the initial review, while the local remote serves the fetch.
+  git(
+    "-C",
+    checkout,
+    "config",
+    "remote.origin.uploadpack",
+    "git update-index --assume-unchanged a.txt && git upload-pack",
+  );
+  await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /index/i);
+  assert.equal(git("-C", checkout, "ls-files", "-v").trim(), "h a.txt");
+  assert.equal((await copy.inspect()).behind, 1);
+  git("-C", checkout, "config", "--unset", "remote.origin.uploadpack");
+  git("-C", checkout, "update-index", "--no-assume-unchanged", "a.txt");
+  await copy.update({ type: "pull", remote: "origin" });
+  assert.equal(git("-C", checkout, "rev-parse", "HEAD"), git("rev-parse", "HEAD"));
+  git(
+    "-C",
+    checkout,
+    "-c",
+    "user.name=Example",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgSign=false",
+    "-c",
+    "core.hooksPath=disabled",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "Local",
+  );
+  const local = git("-C", checkout, "rev-parse", "HEAD");
+  git("switch", "main");
+  git("commit", "--allow-empty", "-qm", "New upstream");
+  await repo.update({ type: "push", remote: "origin" });
+  await assert.rejects(copy.update({ type: "pull", remote: "origin" }), /fast-forward/);
+  assert.equal(git("-C", checkout, "rev-parse", "HEAD"), local);
   assert.ok((await copy.inspect()).tracking.includes("origin/feature/start"));
   await copy.update({ type: "createBranch", name: "example", from: "origin/feature/start" });
   assert.equal((await copy.inspect()).branch, "example");
@@ -562,4 +633,231 @@ test("branch operations reject stale checkouts, dirty files, unmerged deletions 
   git("commit", "-qm", "A filename resembling a status header");
   git("mv", "# branch.head other", "renamed");
   assert.equal((await repo.inspect()).branch, "main");
+});
+
+test("Git errors explain identity, locks and hooks without exposing credentials", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  writeFileSync(join(root, "a"), "draft");
+  git("add", "a");
+  const { snapshot } = await readWorkspace(root, { type: "changes" });
+  assert.ok(snapshot);
+  const commit = () => applyGitAction(root, { type: "commit", message: "test", snapshot });
+  writeFileSync(join(root, ".git", "index.lock"), "");
+  await assert.rejects(commit(), /index is locked/);
+  unlinkSync(join(root, ".git", "index.lock"));
+  git("config", "user.name", "");
+  await assert.rejects(commit(), /user.email/);
+  git("config", "user.name", "Demo");
+  const hooks = join(root, ".git", "disabled-test-hooks");
+  mkdirSync(hooks);
+  writeFileSync(
+    join(hooks, "pre-commit"),
+    "#!/bin/sh\necho 'Run checks first' >&2\necho 'https://private:secret@example.invalid' >&2\necho 'Authorization: Bearer fixture-only' >&2\nexit 1\n",
+    { mode: 0o755 },
+  );
+  await assert.rejects(
+    commit(),
+    (e: Error) =>
+      /Run checks first/.test(e.message) && !/private:|secret|fixture-only/.test(e.message),
+  );
+  assert.equal(git("ls-files").trim(), "a");
+});
+test("Git keeps uncommitted files on a new branch and commits Unicode messages and reviewed submodule pointers", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  git("commit", "--allow-empty", "-qm", "start");
+  const head = git("rev-parse", "HEAD").trim();
+  writeFileSync(join(root, "a"), "draft");
+  await primary.request({ type: "addRoot", root });
+  await repository(root).update({
+    type: "createBranch",
+    name: "topic",
+    from: "HEAD",
+  });
+  assert.equal(git("branch", "--show-current").trim(), "topic");
+  assert.equal(readFileSync(join(root, "a"), "utf8"), "draft");
+  git("update-index", "--add", "--cacheinfo", "160000," + head + ",library");
+  const page = await readWorkspace(root, { type: "changes" });
+  assert.ok(page.snapshot);
+  assert.ok(page.changes.some((x) => x.revision === "staged" && x.path === "library"));
+  assert.match(
+    (
+      await readWorkspace(root, {
+        type: "document",
+        path: "library",
+        revision: "staged",
+      })
+    ).text,
+    /Subproject commit/,
+  );
+  const message = "ב".repeat(4100);
+  await applyGitAction(root, {
+    type: "commit",
+    snapshot: page.snapshot,
+    message,
+  });
+  assert.equal(git("log", "-1", "--format=%s").trim(), message);
+  assert.equal(git("rev-parse", "HEAD:library").trim(), head);
+});
+test("non UTF-8 files and patches are clearly read-only", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  writeFileSync(join(root, "a"), "ok");
+  git("add", "a");
+  writeFileSync(join(root, "a"), Buffer.from([233, 10]));
+  for (const revision of [undefined, "working"] as const) {
+    const page = await readWorkspace(root, {
+      type: "document",
+      path: "a",
+      revision,
+    });
+    assert.match(page.warning ?? "", /UTF-8/);
+  }
+});
+test("a plain folder can initialize Git and retry a failed clone", async (t) => {
+  const root = fixture(t);
+  await assert.rejects(readWorkspace(root, { type: "changes" }), /not a Git repository/);
+  const repo = repository(root);
+  const clone = {
+    type: "clone",
+    url: join(root, "absent"),
+    folder: "copy",
+  } as const;
+  await assert.rejects(repo.send(clone), /Clone failed/);
+  assert.equal(existsSync(join(root, "copy")), false);
+  await repo.send({ type: "initialize" });
+  assert.ok(existsSync(join(root, ".git")));
+  await assert.rejects(repo.send({ type: "initialize" }), /already/);
+});
+test("bulk index actions refuse changed lists and keep working files", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  const paths = ["a", "b"];
+  for (const path of paths) writeFileSync(join(root, path), path);
+  await assert.rejects(applyGitAction(root, { type: "stageAll", paths: ["a"] }), /changed/);
+  assert.equal(git("ls-files"), "");
+  await applyGitAction(root, { type: "stageAll", paths });
+  assert.equal(git("ls-files"), "a\nb\n");
+  await applyGitAction(root, { type: "unstageAll", paths });
+  assert.equal(git("ls-files"), "");
+  assert.equal(readFileSync(join(root, "a"), "utf8"), "a");
+});
+test("cancel only the initiating socket's pending commit", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  writeFileSync(join(root, "a"), "draft");
+  git("add", "a");
+  const { snapshot } = await readWorkspace(root, { type: "changes" });
+  assert.ok(snapshot);
+  const hooks = join(root, ".git", "disabled-test-hooks");
+  mkdirSync(hooks);
+  writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\necho waiting > started\nsleep 8\nexit 1\n", {
+    mode: 0o755,
+  });
+  const job = crypto.randomUUID();
+  const pending = applyGitAction(root, {
+    type: "commit",
+    message: "slow",
+    snapshot,
+    job,
+  }).catch((e: Error) => e.message);
+  await t.waitFor(() => assert.ok(existsSync(join(root, "started"))), {
+    timeout: 5000,
+  });
+  const cancel = { type: "cancelGit", job } as const;
+  await assert.rejects((await connect()).request(cancel), /no longer running/);
+  await assert.rejects(applyGitAction(root, { type: "unstage", path: "a" }), /Wait for Git/);
+  await primary.request(cancel);
+  assert.match(String(await pending), /cancelled/i);
+  assert.equal(git("ls-files").trim(), "a");
+});
+
+test("file mutations require a current review and refuse overwrite and traversal", async (t) => {
+  const root = fixture(t);
+  await primary.request({ type: "addRoot", root });
+  const act = (action: object) => primary.requestRaw({ type: "file", root, action });
+  mkdirSync(join(root, "a", "b"), { recursive: true });
+  await act({ type: "create", path: "a/b/test.txt" });
+  assert.ok(existsSync(join(root, "a", "b", "test.txt")));
+  await act({ type: "create", path: "plan.txt" });
+  assert.equal(readFileSync(join(root, "plan.txt"), "utf8"), "");
+  await assert.rejects(act({ type: "create", path: "../escape" }), /inside/);
+  await assert.rejects(act({ type: "create", path: ".git/config" }), /inside/);
+  const path = "plan.txt",
+    version = await act({ type: "review", path });
+  writeFileSync(join(root, path), "work");
+  await assert.rejects(act({ type: "delete", path, version }), /changed/);
+  const fresh = await act({ type: "review", path });
+  writeFileSync(join(root, "existing"), "neighbor");
+  await assert.rejects(act({ type: "rename", path, version: fresh, to: "existing" }), /exists/);
+  await act({ type: "rename", path, version: fresh, to: "new.txt" });
+  assert.equal(readFileSync(join(root, "existing"), "utf8"), "neighbor");
+  assert.equal(readFileSync(join(root, "new.txt"), "utf8"), "work");
+  assert.equal(existsSync(join(root, path)), false);
+});
+
+test("discard checks working and staged copies again and can restore a deleted file", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const path = "manual/guide";
+  mkdirSync(join(root, "manual"));
+  const file = join(root, path);
+  const review = async () => {
+    const { version } = (await primary.request({
+      type: "git",
+      root,
+      action: { type: "reviewDiscard", path },
+    })) as { version: string };
+    return { type: "discard", path, version } as const;
+  };
+  await primary.request({ type: "addRoot", root });
+  writeFileSync(file, "first");
+  const untracked = await review();
+  writeFileSync(file, "staged");
+  await assert.rejects(applyGitAction(root, untracked), /changed/);
+  git("add", path);
+  writeFileSync(file, "working");
+  const working = await review();
+  writeFileSync(file, "replacement");
+  git("add", path);
+  writeFileSync(file, "working");
+  await assert.rejects(applyGitAction(root, working), /changed/);
+  assert.equal(readFileSync(file, "utf8"), "working");
+  unlinkSync(file);
+  rmdirSync(join(root, "manual"));
+  await applyGitAction(root, await review());
+  assert.equal(readFileSync(file, "utf8"), "replacement");
+  assert.equal(git("show", ":manual/guide"), "replacement");
+});
+
+test("push shows a redacted pre-push failure and can stop a running hook", async (t) => {
+  const root = fixture(t);
+  const git = createRepository(root);
+  const bare = join(root, "..", "remote");
+  git("init", "--bare", "-b", "main", bare);
+  git("commit", "--allow-empty", "-qm", "First");
+  git("remote", "add", "origin", bare);
+  await primary.request({ type: "addRoot", root });
+  const repo = repository(root);
+  const hooks = join(root, ".git", "disabled-test-hooks");
+  mkdirSync(hooks);
+  const hook = join(hooks, "pre-push");
+  writeFileSync(
+    hook,
+    "#!/bin/sh\necho 'Run local checks' >&2\necho 'https://secret@example.invalid' >&2\nexit 1\n",
+    { mode: 0o755 },
+  );
+  const push = (job: string) => repo.update({ type: "push", remote: "origin", job });
+  await assert.rejects(
+    push(crypto.randomUUID()),
+    (error: Error) => /Run local checks/.test(error.message) && !error.message.includes("secret"),
+  );
+  writeFileSync(hook, "#!/bin/sh\necho waiting > pushing\nsleep 12\nexit 1\n");
+  const job = crypto.randomUUID();
+  const pending = push(job).catch((e: Error) => e.message);
+  await t.waitFor(() => assert.ok(existsSync(join(root, "pushing"))), { timeout: 5000 });
+  await primary.request({ type: "cancelGit", job });
+  assert.match(String(await pending), /cancelled/);
+  assert.equal(git("--git-dir=" + bare, "branch", "--list"), "");
 });

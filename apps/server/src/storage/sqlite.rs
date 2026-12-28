@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use tuki_protocol::{ProjectFolder, ProjectFolderKind};
 
+mod apps;
 pub(crate) mod backup;
 mod profile;
 
@@ -84,6 +85,7 @@ impl Sqlite {
         // never evidence that two existing projects should share private instructions.
         let tx = db.transaction()?;
         profile::open(&tx)?;
+        apps::open(&tx)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS whiteboards(
             thread TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
@@ -225,6 +227,14 @@ impl Storage for Sqlite {
         use Operation::*;
         let db = &mut self.0;
         match op {
+            CreateApp { definition } => return apps::create(db, &definition),
+            Apps { after } => return apps::list(db, after),
+            ReadApp { id } => return apps::read(db, &id),
+            AppHistory { id, before } => return apps::history(db, &id, before),
+            ReadAppVersion { id, version } => {
+                return Ok(serde_json::to_value(apps::version(db, &id, version)?)?);
+            }
+            ChangeApp { id, expected, change } => return apps::change(db, &id, expected, change),
             ReadBoard { thread } => {
                 return one(db, "SELECT data FROM whiteboards WHERE thread=?", [thread]);
             }

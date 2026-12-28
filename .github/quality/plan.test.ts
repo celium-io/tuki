@@ -24,7 +24,7 @@ const clientShards = [
 ];
 const all = [
   "draft diff-progress scores whiteboard speech stories web-host watch status providers",
-  "sessions",
+  "sessions app-storage",
   ...clientShards,
 ];
 const full = {
@@ -153,6 +153,8 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/notifications/README.md",
     "apps/server/src/runtime/viewers/phones/tests.rs",
     "apps/server/src/runtime/viewers/phones/devices/tests.rs",
+    "apps/server/src/app_definition/tests.rs",
+    "apps/server/src/storage/sqlite/apps/tests.rs",
     "README.md",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/planComments.test.ts",
@@ -191,6 +193,8 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/web/start.ts",
     "libs/client/src/app/App.tsx",
     "apps/server/src/main.rs",
+    "apps/server/src/app_definition.rs",
+    "apps/server/src/storage/sqlite/apps.rs",
     "apps/server/src/runtime/viewers/phones/devices.rs",
     "apps/server/src/new-module/tests.rs",
     "libs/protocol/src/workspace.rs",
@@ -749,9 +753,12 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...ui,
     groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
     coverage: "server",
-    mutations: ["status providers", "sessions", ...clientShards],
+    mutations: ["status providers", "sessions app-storage", ...clientShards],
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
+  for (const file of ["apps.rs", "apps/tests.rs"]) {
+    assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
+  }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/removal.rs").mutations, [
     "delegation",

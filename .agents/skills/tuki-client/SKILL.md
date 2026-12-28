@@ -149,7 +149,9 @@ The Files preview stays mounted during streaming. Scanning line endings on every
 
 In the [pending lookup story](../../../libs/client/src/chat/PromptTools.stories.tsx), wait for the exact lookup request before pressing Enter. The loading label appears before the request starts. An early Enter once left Send waiting on the mock intended for the lookup. Check the submitted text and that Send becomes available again.
 
-The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
+The suggestion list once consumed Enter with no match and ranked descriptions before command names. Use the [composer journeys](../../../e2e/conversations/composer-edits.spec.ts) to check the inserted text and the actual reply. The [file reference test](../../../e2e/conversations/references.spec.ts) once read the old draft before Send finished. With no match, wait for the literal text in the agent reply and an empty composer before typing again. Check the single sent message from the other viewer after completing a matching reference.
+
+Keep the textarea native while typing. Rewriting its default value split undo into characters. Test undo after replacing a draft, including pasted files and the draft another viewer sees.
 
 Selection and visibility differ. A hidden window or an inactive host can keep its connection open. Report only the visible main and side conversations, clear the report on host switches and check the unread dot from a second viewer in [turn state](../../../e2e/conversations/turn-state.spec.ts).
 
@@ -172,3 +174,7 @@ Finish the [project context review](../../../AGENTS.md#project-context-review). 
 Shared browser state includes tabs from other viewers and agents. A new active tab alone cannot tell which window requested it. Reveal the panel on a successful local open or render reply. Check both the [socket cases](../../../libs/client/src/transport/transport.test.ts) and the [two-window journey](../../../e2e/browser/links.spec.ts) at phone width.
 
 Keep socket lifecycle, draft acknowledgements and incoming patches in [transport](../../../libs/client/src/transport). Agent installation belongs to the agent feature. Put controls and styles used by two lazy screens in their shared feature directory. Loading one screen first can hide missing styles on the other. Run the built stories with each screen opened directly and compare the existing visual and accessibility baselines. Preserve the reviewed values for a settings operation and invalidate the dialog when the thread or agent changes.
+
+### Refreshing the open workspace
+
+A tool once wrote a file while an open panel kept its navigation-time result. Refresh the current query in place after folder activity and on focus. Keep unsaved text and its original comparison value separate from the latest read. Run the workspace disk journey in web and Electron with a tool held open, an outside edit and a filtered list scrolled past the first screen. Check the file on disk, draft, focus, scroll position and mounted row count.

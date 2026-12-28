@@ -557,6 +557,19 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   );
   await assert.rejects(second.request({ ...save, text: "outdated" }), /changed/);
   assert.deepEqual(await primary.request(read), { ...read.query, text: "reviewed" });
+  for (const forbidden of [
+    { type: "git", root, action: { type: "stageAll", paths: [save.path] } },
+    { type: "git", root, action: { type: "reviewDiscard", path: save.path } },
+    { type: "file", root, action: { type: "delete", path: save.path, version: "stale" } },
+    { type: "repository", root, action: { type: "initialize" } },
+    {
+      type: "repository",
+      root,
+      action: { type: "update", snapshot: "stale", operation: { type: "pull", remote: "origin" } },
+    },
+  ] satisfies WorkspaceCommand[])
+    await assert.rejects(viewer.request(forbidden), /unavailable/, "Keep bulk staging local");
+  assert.equal(git("ls-files"), "");
   const stage = { type: "git", root, action: { type: "stage", path: save.path } } as const;
   await viewer.request(stage);
   assert.equal(git("show", ":notes.txt"), "reviewed");
@@ -589,6 +602,16 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
   assert.equal(git("ls-files"), "");
   await assert.rejects(second.request(commit), /changed/);
   await viewer.request(stage);
+  const hooks = join(root, ".git", "disabled-test-hooks");
+  await mkdir(hooks);
+  const hook = join(hooks, "pre-commit");
+  await writeFile(hook, "#!/bin/sh\necho 'Local checks only' >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(
+    viewer.request({ ...commit, action: { ...commit.action, job: crypto.randomUUID() } }),
+    (error: Error) =>
+      /Commit failed/.test(error.message) && !error.message.includes("Local checks only"),
+  );
+  await rename(hook, hook + ".disabled");
   await viewer.request(commit);
   assert.equal(git("show", "HEAD:notes.txt"), "reviewed");
   assert.equal(git("ls-tree", "--name-only", "HEAD").trim(), save.path);
@@ -649,6 +672,16 @@ test("workspace file access stays in the selected project and excludes private p
   await symlink(join(project, "docs"), join(project, "linked-docs"), directoryLink);
   await primary.request({ type: "addRoot", root: nested });
   const privateThread = (await connect()).views[0].selected;
+  const nestedGit = initRepository(nested);
+  await assert.rejects(
+    primary.request({ type: "git", root: nested, action: { type: "reviewDiscard", path: "note" } }),
+    /outside the Tuki profile/,
+  );
+  await assert.rejects(
+    primary.request({ type: "git", root: nested, action: { type: "stageAll", paths: ["note"] } }),
+    /outside the Tuki profile/,
+  );
+  assert.equal(nestedGit("ls-files"), "");
   await primary.request({ type: "addRoot", root: project });
   const selected = (await connect()).views[0].selected;
   const { viewer } = await browser(port, false, selected);

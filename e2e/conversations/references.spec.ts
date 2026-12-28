@@ -54,9 +54,13 @@ test("open project files by name and attach references with @", async ({
   ).toHaveCount(0);
   await prompt().fill("Compare @unknown-entry");
   await expect(page.getByText("No matching files or chats")).toBeVisible();
-  await prompt().press("Enter");
-  await expect(prompt()).toHaveValue("Compare @unknown-entry");
+  await expect(page.getByRole("option")).toHaveCount(0);
   await expect(page.locator(".message.user")).toHaveCount(0);
+  await prompt().press("Enter");
+  await expect(page.locator(".message.agent .prose")).toHaveText([
+    "Received: Compare @unknown-entry",
+  ]);
+  await expect(prompt()).toHaveValue("");
   await completeDuringRefresh(page, "tomorrow");
   const connection = JSON.parse(await readFile(join(root, ".profile", "running.json"), "utf8"));
   const browser = await chromium.launch();
@@ -73,6 +77,7 @@ test("open project files by name and attach references with @", async ({
     );
     await completeDuringRefresh(web, "today");
     await expect(prompt()).toHaveValue('Compare @"source/notes here.md" today');
+    await expect(web.locator(".message.user .bubble")).toHaveText(["Compare @unknown-entry"]);
   } finally {
     await browser.close();
   }

@@ -13,6 +13,15 @@ export function patchChat(
   const patch = entries && patchEntries(previous, entries);
   return {
     ...state,
+    toolRevision:
+      (previous?.toolRevision ?? 0) +
+      (entries?.changed.some(
+        ([, entry]) =>
+          (entry.type === "tool" || (entry.type === "work" && entry.kind === "tool")) &&
+          ["completed", "failed", "cancelled"].includes(entry.status),
+      )
+        ? 1
+        : 0),
     images: files.images,
     queue: files.queue,
     stash: files.stash,

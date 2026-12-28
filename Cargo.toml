@@ -10,6 +10,8 @@ publish = false
 license = "Apache-2.0"
 
 [workspace.dependencies]
+trash = "5.4.2"
+process-wrap = { version = "11.1.0", features = ["tokio1"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 jiff = "1.1.1"
 icu_casemap = { version = "2.4", default-features = false, features = ["compiled_data"] }

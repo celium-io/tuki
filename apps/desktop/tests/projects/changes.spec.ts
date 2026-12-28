@@ -1,6 +1,6 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 test("GitHub in Changes reviews the patch, watches checks and confirms a single write", async ({
@@ -81,4 +81,78 @@ test("review and commit only staged changes in a new repository", async ({
     page.getByLabel("Git changes").getByText("review/topic", { exact: true }),
   ).toBeVisible();
   expect(git("branch", "--show-current")).toBe("review/topic");
+});
+
+test("Changes warns when the index hides a local edit", async ({
+  desktop: { page, workspace, button, git },
+}) => {
+  git("add", "index.html");
+  git("commit", "-qm", "Welcome");
+  git("update-index", "--assume-unchanged", "index.html");
+  await writeFile(join(workspace, "index.html"), "hidden edit");
+  expect(git("status", "--porcelain")).toBe("");
+  await button("Changes").click();
+  const panel = page.getByRole("region", { name: "Git changes" });
+  await expect(panel.getByText(/Git index/)).toBeVisible();
+  await expect(panel.getByText("No local changes.")).toHaveCount(0);
+  git("update-index", "--no-assume-unchanged", "index.html");
+  await button("Refresh").click();
+  await expect(button("Stage index.html")).toBeVisible();
+});
+
+test("bulk staging covers filtered files and a commit stays cancellable across panels", async ({
+  desktop: { page, root, workspace, button, git },
+}) => {
+  await writeFile(join(workspace, "notes.txt"), "local");
+  const hooks = join(root, "disabled");
+  await mkdir(hooks, { recursive: true });
+  await writeFile(
+    join(hooks, "pre-commit"),
+    "#!/bin/sh\necho waiting > running\nsleep 15\nexit 1\n",
+    { mode: 0o755 },
+  );
+  await button("Changes").click();
+  const panel = page.getByRole("region", { name: "Git changes" });
+  const filter = panel.getByPlaceholder("Filter changes");
+  await filter.fill("index");
+  await button("Stage all (2)").click();
+  await button("Unstage all (2)").waitFor();
+  expect(git("ls-files")).toBe("index.html\nnotes.txt");
+  await expect(filter).toHaveValue("index");
+  await button("Unstage all (2)").click();
+  await button("Stage all (2)").waitFor();
+  expect(git("ls-files")).toBe("");
+  await button("Stage index.html").click();
+  const message = page.getByLabel("Commit message");
+  await message.fill("Add greeting");
+  await button("Commit staged").click();
+  await button("Confirm commit").click();
+  await expect
+    .poll(() => readFile(join(workspace, "running"), "utf8").catch(() => ""))
+    .toMatch(/waiting/);
+  await button("Files").click();
+  await button("Changes").click();
+  await button("Cancel Git operation").click();
+  await expect(button("Cancel Git operation")).toHaveCount(0);
+  await expect(panel.getByRole("alert")).toContainText("Git cancelled.");
+  await expect(message).toHaveValue("Add greeting");
+  expect(git("ls-files")).toBe("index.html");
+
+  await writeFile(
+    join(hooks, "pre-commit"),
+    '#!/bin/sh\necho ready > waiting\nn=0; while [ "$n" -lt 300 ]; do test -f release && exit 0; sleep .1; n=$((n+1)); done\nexit 1\n',
+    { mode: 0o755 },
+  );
+  await button("Commit staged").click();
+  await button("Confirm commit").click();
+  await expect
+    .poll(() => readFile(join(workspace, "waiting"), "utf8").catch(() => ""))
+    .toMatch(/ready/);
+  await button("Files").click();
+  await button("Changes").click();
+  await expect(button("Cancel Git operation")).toBeVisible();
+  await writeFile(join(workspace, "release"), "");
+  await expect(panel.getByText("Created local commit.")).toBeVisible();
+  await expect(button("Unstage index.html")).toHaveCount(0);
+  expect(git("log", "-1", "--format=%s")).toBe("Add greeting");
 });

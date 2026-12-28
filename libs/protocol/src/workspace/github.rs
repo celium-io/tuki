@@ -42,6 +42,7 @@ pub enum GithubLinkMode {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum GithubAction {
+    DefaultBranch,
     Project,
     List {
         kind: GithubKind,

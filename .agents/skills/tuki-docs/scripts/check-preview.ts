@@ -380,12 +380,15 @@ const illustratedSections: Record<string, string[]> = {
   ],
   "guides/attachments": ["draw-a-sketch", "share-a-board", "share-files-with-another-thread"],
   "guides/files-and-git": [
+    "create-rename-or-delete-a-file",
     "edit-a-file",
+    "discard-a-working-change",
     "resume-a-diff-review",
     "comment-on-changed-lines",
     "restore-one-agent-edit",
     "commit-a-reviewed-change",
   ],
+  "guides/remotes": ["pull-changes", "publish-or-push-a-branch"],
   "guides/github": [
     "draft-a-thread-from-an-issue",
     "follow-checks-from-a-thread",

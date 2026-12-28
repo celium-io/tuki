@@ -4,6 +4,7 @@ import { FileText, MessageSquare, Search, X } from "lucide-react";
 import type { WorkspacePage } from "./platform/workspace";
 import type { Thread } from "./chat/history";
 import { IconButton } from "./app/IconButton";
+import { usePathSearch } from "./workspace/usePathSearch";
 import { useHost } from "./host/host";
 
 interface Props {
@@ -36,7 +37,8 @@ export function FilePicker({ workspace, action, choose, close, sideChats, refere
   }, [workspace]);
 
   const needle = query.trim().replaceAll("\\", "/").toLowerCase();
-  const paths = result?.paths.filter((path) => path.toLowerCase().includes(needle)) ?? [];
+  const found = usePathSearch(workspace, result, needle);
+  const paths = found?.paths.filter((path) => path.toLowerCase().includes(needle)) ?? [];
   const chats = sideChats?.filter((t) => t.title.toLowerCase().includes(needle) && t.hasAnswer);
   const label = action === "open" ? "Open file" : "Reference a project file";
   return (
@@ -83,7 +85,7 @@ export function FilePicker({ workspace, action, choose, close, sideChats, refere
           </Command.Group>
         )}
         <Command.Group
-          heading={result?.truncated ? "Partial list · Use Files to browse all folders" : label}
+          heading={found?.truncated ? "Partial list · Use Files to browse all folders" : label}
         >
           {paths.slice(0, 80).map((path) => (
             <Command.Item key={path} value={path} onSelect={() => choose(path)}>
