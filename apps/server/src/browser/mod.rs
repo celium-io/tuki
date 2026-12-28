@@ -152,6 +152,9 @@ impl Tab {
 
 #[derive(Default)]
 struct Tabs {
+    // A replaced socket may still be waiting for desktop verification.
+    next_viewer: u64,
+    native_viewer: u64,
     native: Option<documents::Viewer>,
     order: Vec<String>,
     tabs: HashMap<String, Tab>,
@@ -159,6 +162,11 @@ struct Tabs {
 }
 
 impl Tabs {
+    fn allocate_viewer(&mut self) -> u64 {
+        self.next_viewer += 1;
+        self.next_viewer
+    }
+
     fn by_session(&mut self, session: &str) -> Option<&mut Tab> {
         self.tabs.values_mut().find(|tab| tab.session == session)
     }
@@ -411,7 +419,13 @@ impl Browser {
         let host = state.active.take()?;
         *self.0.live.lock().expect("lock poisoned") = None;
         let mut tabs = self.tabs();
-        *tabs = Tabs::default();
+        // Viewer sockets can outlive the relay that verified them. A fresh
+        // socket must register before the replacement can route native input.
+        *tabs = Tabs {
+            next_viewer: tabs.next_viewer,
+            native_viewer: tabs.next_viewer + 1,
+            ..Tabs::default()
+        };
         self.publish(&tabs);
         Some(host)
     }
