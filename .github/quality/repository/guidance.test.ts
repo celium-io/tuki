@@ -197,6 +197,7 @@ test("contributors leave the full checks to GitHub Actions and require every gat
       assert.ok(jobs[gate], "Quality must report the " + gate + " gate");
       assert.ok(section.includes("`" + gate + "`"), path + " must require " + gate);
     }
+    assert.ok(section.includes("`title`"), path + " must require the title check");
     // Requiring the full stages in every checkout exhausted one machine's memory.
     if (path !== "DEVELOPMENT.md")
       assert.doesNotMatch(

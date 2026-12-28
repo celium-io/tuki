@@ -144,7 +144,7 @@ After staging your changes, run `moon run root:test-privacy`. This checks tracke
 
 ### Run the checks
 
-While you work, run the [tests for the area you changed](e2e/README.md). When you open a pull request, the [Quality workflow](.github/workflows/quality.yml) runs verification, coverage, mutations and site performance on separate GitHub runners. A PR can merge when `plan`, `verify`, `coverage` and `mutations` pass or the plan explicitly skips either or both of the last two. See [the review rules](AGENTS.md#before-merging) for the evidence to include in a PR.
+While you work, run the [tests for the area you changed](e2e/README.md). When you open a pull request, the [Quality workflow](.github/workflows/quality.yml) runs verification, coverage, mutations and site performance on separate GitHub runners. A PR can merge when `title`, `plan`, `verify`, `coverage` and `mutations` pass or the plan explicitly skips either or both of the last two. See [the review rules](AGENTS.md#before-merging) for the evidence to include in a PR.
 
 Use the commands below to reproduce a hosted failure or to change the checks themselves. A full run takes a long time and most of a machine's memory, so avoid running it in several checkouts at once. Verification needs `cargo install cargo-deny --version 0.22.3 --locked`. For coverage, first run `rustup component add llvm-tools-preview` and `cargo install cargo-llvm-cov --version 0.9.4 --locked`. It uses the pinned toolchains and requires Chromium for the browser tests.
 

@@ -63,7 +63,7 @@ test("release notes group the changes since the previous nightly", () => {
       ],
       [
         "refactor(server)!: drop the old profile format (#5)",
-        "perf: open long threads faster (#6)",
+        "perf: open <long> threads with `<name>` and `@example/app` faster (#6)",
         "revert: search archived threads (#7)",
         "feat(whiteboard): keep diagrams connected (#8)",
       ],
@@ -80,7 +80,7 @@ test("release notes group the changes since the previous nightly", () => {
       "- **whiteboard:** keep diagrams connected (#8)",
       "",
       "## Improved",
-      "- open long threads faster (#6)",
+      "- open &lt;long> threads with `<name>` and `@example/app` faster (#6)",
       "",
       "## Fixed",
       "- **phone:** refuse a stale pairing (#1)",

@@ -22,7 +22,7 @@ export function parseTitle(title: string) {
 }
 
 if (import.meta.main && !parseTitle(process.env.PR_TITLE ?? "")) {
-  // Keep the title out of the log. Contributors choose it and runners act on some output lines.
+  // Never print the title. Contributors choose it and runners act on output lines that start with ::.
   console.error(
     "Start the pull request title with a type, such as `fix(phone): refuse a stale pairing`.\n" +
       "Accepted types: " +

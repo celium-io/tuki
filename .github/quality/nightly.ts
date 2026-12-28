@@ -154,7 +154,11 @@ export function changelog(previous: string, sha: string, gh: Gh) {
     const scope = title?.scope ? "**" + title.scope + ":** " : "";
     const text = title && title.type !== "revert" ? scope + title.description : subject;
     // Show placeholders such as <project> and never notify the owner of an @name.
-    sections[section].push("- " + text.replaceAll("<", "&lt;").replaceAll("@", "@&#8203;"));
+    // Code spans are already literal and would display the escapes.
+    const safe = text
+      .split(/(`[^`]*`)/)
+      .map((part, i) => (i % 2 ? part : part.replaceAll("<", "&lt;").replaceAll("@", "@&#8203;")));
+    sections[section].push("- " + safe.join(""));
   }
   const lists = Object.entries(sections)
     .filter(([, changes]) => changes.length)
