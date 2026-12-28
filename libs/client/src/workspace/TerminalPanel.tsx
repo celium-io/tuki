@@ -88,6 +88,7 @@ function TerminalSession({
   const element = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal>(null);
   const search = useRef<SearchAddon>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [generation, setGeneration] = useState(0);
   const [queued, setQueued] = useState(false);
   const [exited, setExited] = useState(false);
@@ -95,6 +96,15 @@ function TerminalSession({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState(true);
   const [link, setLink] = useState<string>();
+
+  const resize = useEffectEvent((terminal: Terminal, fit: FitAddon) => {
+    // xterm clears its selection when the row count changes, including when
+    // Find first opens. Restore only a match in the active search field.
+    const selected =
+      query && document.activeElement === searchInput.current && terminal.hasSelection();
+    fit.fit();
+    if (selected && !terminal.hasSelection()) find(query);
+  });
 
   useEffect(() => {
     const container = element.current!;
@@ -202,7 +212,7 @@ function TerminalSession({
         terminal.onData((data) => api.terminal({ type: "write", id, data }));
         opened = true;
       } else {
-        fit.fit();
+        resize(terminal, fit);
       }
       if (hidden) terminal.focus();
       hidden = false;
@@ -294,6 +304,7 @@ function TerminalSession({
         <div className="ws-toolbar ws-term-find">
           <input
             dir="auto"
+            ref={searchInput}
             type="search"
             autoFocus
             value={query}

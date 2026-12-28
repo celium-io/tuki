@@ -19,11 +19,26 @@ test("terminal title and selected text stay separate from sending", async ({ wor
   await expect(
     page.getByRole("button", { name: "Terminal 1, Garden check", exact: true }),
   ).toHaveText("Garden check");
-  await page.getByRole("button", { name: "Find in terminal", exact: true }).click();
-  await page.getByRole("searchbox", { name: "Search terminal" }).fill("orchidresult");
+  // Enter a match before ResizeObserver delivers the shorter terminal height.
+  await page
+    .getByRole("button", { name: "Find in terminal", exact: true })
+    .evaluate(async (open: HTMLButtonElement) => {
+      open.click();
+      await Promise.resolve();
+      const input = document.activeElement;
+      if (!(input instanceof HTMLInputElement) || input.type !== "search")
+        throw Error("Find lost focus");
+      input.setRangeText("orchidresult");
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+  await expect(page.getByRole("searchbox", { name: "Search terminal" })).toHaveValue(
+    "orchidresult",
+  );
   await expect(page.locator(".xterm-selection > div").first()).toBeVisible();
   await page.locator(".xterm-screen").first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Add selection to message" }).click();
+  const append = page.getByRole("menuitem", { name: "Add selection to message" });
+  await expect(append).toBeEnabled();
+  await append.click();
   await expect(draft).toHaveValue("Check this\norchidresult");
   await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
     "Check this\norchidresult",

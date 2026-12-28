@@ -15,6 +15,8 @@ A prompt can block the socket that must answer it. Test messages on initial navi
 
 In [website tests](../../../e2e/browser/documents.spec.ts), exercise both hosts with another viewer. A response-only Fetch pattern once missed HTTP authentication. Keep request interception enabled and cancel before testing success. Reading the frame tree while a PDF response was paused blocked the navigation that the read needed. Match the reported frame and check a rendered pixel on a real page. Hold a 401 until another viewer sends input and check who gets the prompt. A streamed popup once sent its request before Tuki could reject the tab. Keep new targets paused until the decision. Check zero denied requests, one allowed request, the opener reply, a challenge on the first response and both windows' selections. Test a link without an opener too. Waiting for its page commands before resuming the target can stall the opener. Run the browser-security mutations for certificate scope and private challenge replies.
 
+Opening Find makes the terminal shorter. A delayed resize once cleared the first match and disabled **Add selection to message**. In [terminal output](../../../e2e/conversations/terminal-output.spec.ts), enter a match in the same frame as opening Find. Check the enabled action, the exact selection in both drafts and that no message was sent.
+
 ## 1. Choose the evidence before writing code
 
 1. Name the observable effect and the state owner, as in [keep changes simple](../../../AGENTS.md#keep-changes-simple).
