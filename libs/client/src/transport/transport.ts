@@ -90,6 +90,7 @@ export function platform(
       );
       // The active host supplies the transcript. The device saves or shares it.
       api.exportThread = host.platform.exportThread;
+      api.saveAttachment = host.platform.saveAttachment;
       if (phone) linkedViewers.add(api.remote);
       return {
         host: child,
@@ -747,6 +748,7 @@ export function platform(
     releaseVisual:
       native?.releaseVisual ??
       ((url) => request<void>({ type: "releaseVisual", url }).catch(() => {})),
+    saveAttachment: native?.saveAttachment,
     exportThread:
       native?.exportThread ??
       (async (content) => {

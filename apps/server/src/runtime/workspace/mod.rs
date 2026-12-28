@@ -396,6 +396,14 @@ pub(super) async fn query(
     let root = checked_root(hub, viewer, project).await?;
     let workspace = viewer.role.phone().is_some_and(phones::Grant::workspace);
     let version_only = matches!(query, WorkspaceQuery::DiffVersion { .. });
+    let allow_folder = matches!(
+        query,
+        WorkspaceQuery::Document {
+            allow_folder: Some(true),
+            revision: None,
+            ..
+        }
+    );
     let (mut path, revision) = match query {
         WorkspaceQuery::Changes => return changes(&root).await.map(WorkspacePage::Changes),
         WorkspaceQuery::Files { path } => {
@@ -408,7 +416,7 @@ pub(super) async fn query(
             })
             .await?;
         }
-        WorkspaceQuery::Document { path, revision } => (path, revision),
+        WorkspaceQuery::Document { path, revision, .. } => (path, revision),
         WorkspaceQuery::DiffVersion { path, revision } => (path, Some(revision)),
         WorkspaceQuery::Paths { search } => {
             return paths(hub, project, root, search.unwrap_or_default()).await;
@@ -425,7 +433,7 @@ pub(super) async fn query(
             .replace('\\', "/");
     }
     relative(&path)?;
-    if path.is_empty() {
+    if path.is_empty() && !allow_folder {
         return Err("Unknown file request".into());
     }
     if let Some(side @ (FileRevision::Working | FileRevision::Staged)) = revision {
@@ -517,6 +525,16 @@ pub(super) async fn query(
     let mut version = None;
     let (text, warning) = {
         let file = checked(&root, &path)?;
+        if allow_folder && file.is_dir() {
+            let path = path.trim_end_matches('/').to_owned();
+            return tokio::task::spawn_blocking(move || {
+                Ok(WorkspacePage::Files {
+                    entries: files(&root, &path)?,
+                    path,
+                })
+            })
+            .await?;
+        }
         if !file.is_file() {
             return Err("Choose a regular file.".into());
         }

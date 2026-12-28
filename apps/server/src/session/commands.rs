@@ -303,21 +303,34 @@ fn prompt_blocks(
     }
     for (index, image) in images.into_iter().enumerate() {
         let kind = AttachmentKind::for_mime(&image.mime_type);
+        let named_uri = image.name.as_ref().map(|name| {
+            use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+            const NAME: &percent_encoding::AsciiSet =
+                &NON_ALPHANUMERIC.remove(b'.').remove(b'-').remove(b'_');
+            let encoded = utf8_percent_encode(name, NAME);
+            format!("tuki://attachment/{index}/{encoded}")
+        });
         if kind == Some(AttachmentKind::Audio) {
             BASE64_STANDARD
                 .decode(&image.data)
                 .map_err(|_| "Invalid audio data.")?;
-            blocks.push(acp::ContentBlock::Audio(acp::AudioContent::new(
-                image.data,
-                image.mime_type,
-            )));
+            blocks.push(acp::ContentBlock::Audio(
+                acp::AudioContent::new(image.data, image.mime_type).meta(image.name.map(|name| {
+                    [(
+                        "tuki.run/filename".to_owned(),
+                        serde_json::Value::String(name),
+                    )]
+                    .into_iter()
+                    .collect::<acp::Meta>()
+                })),
+            ));
             continue;
         }
         if matches!(kind, Some(AttachmentKind::Text | AttachmentKind::Blob)) {
             let bytes = BASE64_STANDARD
                 .decode(&image.data)
                 .map_err(|_| "Invalid document.")?;
-            let uri = format!("tuki://attachment/{index}");
+            let uri = named_uri.unwrap_or_else(|| format!("tuki://attachment/{index}"));
             let resource = if kind == Some(AttachmentKind::Blob) {
                 acp::EmbeddedResourceResource::BlobResourceContents(
                     acp::BlobResourceContents::new(image.data, uri).mime_type(image.mime_type),
@@ -339,10 +352,9 @@ fn prompt_blocks(
         {
             return Err("Expected a base64 PNG, JPEG, WebP or GIF image.");
         }
-        blocks.push(acp::ContentBlock::Image(acp::ImageContent::new(
-            image.data,
-            image.mime_type,
-        )));
+        blocks.push(acp::ContentBlock::Image(
+            acp::ImageContent::new(image.data, image.mime_type).uri(named_uri),
+        ));
     }
     let Some(offsets) = file_offsets else {
         return Ok(blocks);

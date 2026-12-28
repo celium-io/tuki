@@ -23,7 +23,10 @@ async function seed(desktop: Page, dir: string) {
         position,
         type: position % 2 ? "agent" : "user",
         time: thread.updated,
-        text: (position === 10 || position === 5001 ? "Sample: " : "") + "Field log " + position,
+        text:
+          (position === 10 || position === 5001 ? "Sample: " : "") +
+          (position % 2 && position !== 9999 ? "**Field** log " : "Field log ") +
+          position,
       }));
       await window.tuki.remote.request({
         type: "importThread",
@@ -117,6 +120,12 @@ test("10,000 messages stay navigable and searchable from desktop and touch", asy
       await page.getByRole("menuitem", { name: "Find in thread" }).tap();
     } else await page.keyboard.press("Control+f");
     const search = page.getByRole("searchbox", { name: "Find in thread" });
+    await search.fill("Sample: Field log 5001");
+    await expect(page.locator(".thread-find output")).toHaveText("1 of 1");
+    await expect(page.locator('[data-search-match="true"]')).toHaveAttribute(
+      "data-position",
+      "5001",
+    );
     await search.fill("Sample:");
     const match = page.locator('[data-search-match="true"]');
     await expect(match).toHaveAttribute("data-position", "10");

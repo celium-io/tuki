@@ -260,6 +260,8 @@ Tests use scripted adapters and temporary profiles. The GitHub integration tests
 
 The [mutation checks](.github/quality/run-mutations.ts) bypass the pull request head check for inline replies, accept an unrelated checkpoint preview and treat a refused steering request as delivered. Run the `github`, `checkpoints` and `steering` cases to verify that each change fails at its corresponding assertion.
 
+The `prompt` mutation drops the filename from the attachment URI. The [scripted prompt test](apps/server/tests/integration/conversations/prompt.test.ts) checks that the agent receives both the encoded filename and the original contents.
+
 The `workflows` cases let workflow agents start without a free place, leave them out of the shared limit and let later work pass them. They also let a working step join the line and repeat the warning about a missing agent. Each must fail at its own assertion in the [capacity tests](apps/server/tests/integration/workflows/capacity.test.ts).
 
 | Check | What fails the check |

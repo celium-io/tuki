@@ -42,7 +42,7 @@ test("native fork has a separate session, agent updates and parent link", async 
   await expect(page.getByRole("banner").getByText("Fork of parent question")).toBeVisible();
   await send("identify");
   await expect(page.getByText("Session fork-test-session")).toBeVisible();
-  await expect(page.getByText("Subagent / Reviewer")).toBeVisible();
+  await expect(page.getByText("Subagent · Reviewer")).toBeVisible();
   await page.getByText("Reasoning", { exact: true }).click();
   await expect(page.getByText("Checking session")).toBeVisible();
   await button(/^Open parent thread, .+/).click();
@@ -70,7 +70,7 @@ test("a native child can stream and stop independently", async ({
   desktop: { page, button, send },
 }) => {
   await send("watch child");
-  await page.getByText("Subagent / Worker").click();
+  await page.getByText("Subagent · Worker").click();
   await expect(page.getByText("Worker progress")).toBeVisible();
   await button("Stop subagent").click();
   await expect(page.getByText("Worker cancelled")).toBeVisible();
