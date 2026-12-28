@@ -945,6 +945,13 @@ pub enum WorkspaceCommand {
 pub enum RepositoryAction {
     Initialize,
     Inspect,
+    History {
+        snapshot: String,
+        source: Option<String>,
+        incoming: bool,
+        skip: u32,
+        path: Option<String>,
+    },
     Clone {
         url: String,
         folder: String,
@@ -959,6 +966,18 @@ pub enum RepositoryAction {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub enum GitOperation {
+    Merge {
+        source: String,
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
+    },
+    AbortMerge,
+    CompleteMerge {
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<String>,
+    },
     Fetch {
         remote: String,
     },
@@ -999,7 +1018,28 @@ pub enum GitOperation {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct RepositoryHistory {
+    pub commits: Vec<String>,
+    pub more: bool,
+    pub files: Vec<String>,
+    pub patch: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct MergeState {
+    pub conflicts: Vec<String>,
+    pub can_abort: bool,
+    pub ready: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct RepositoryInfo {
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge: Option<MergeState>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<String>,
@@ -1094,6 +1134,9 @@ pub struct Settlement {
     pub repositories: Vec<SettlementRepository>,
     pub pulls: Vec<SettlementPull>,
     pub unknown: bool,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]

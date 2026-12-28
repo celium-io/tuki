@@ -1,6 +1,7 @@
 // Runs in an isolated world of the inspected page. The page's own scripts can't see
 // these variables, and replacing a snapshot invalidates every earlier control ref.
 type PageAction =
+  | { type: "pageWidth" }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
   | { type: "choose"; picker: string; value: string }
@@ -27,6 +28,45 @@ type PageAction =
     tukiFind?: { text: string; ranges: Range[]; index: number };
   };
   const blocked = ':disabled, [aria-disabled="true"], input[type="password"]';
+  if (action.type === "pageWidth") {
+    const root = document.scrollingElement ?? document.documentElement;
+    // Content clipped to the left of a right-to-left layout can be absent
+    // from scrollWidth. A fixed viewport declaration still gives its width.
+    const viewport = document.querySelector<HTMLMetaElement>(
+      'meta[name="viewport" i]',
+    );
+    const declared = Number(
+      viewport?.content.match(/(?:^|[,;\s])width\s*=\s*(\d+)\b/i)?.[1] ?? 0,
+    );
+    let width = Math.max(
+      root.scrollWidth,
+      Number.isFinite(declared) ? declared : 0,
+    );
+    // A nested RTL block can overflow to the left even with device-width.
+    // Look through visible layout boxes, skipping clipped carousels and
+    // independent scroll areas. Bound the work on very large pages.
+    const boxes = [root];
+    for (const box of boxes) {
+      if (box !== root) {
+        const style = getComputedStyle(box);
+        if (style.overflowX !== "visible" || style.display === "none") continue;
+        if (style.direction === "rtl" && box.scrollWidth > box.clientWidth) {
+          const rect = box.getBoundingClientRect();
+          if (rect.right <= 0 || rect.left >= root.clientWidth) continue;
+          // The content ends at the container's inner right edge. A margin
+          // can clip its left edge even when the content alone would fit.
+          const right = rect.left + box.clientLeft + box.clientWidth;
+          const inset = Math.ceil(root.clientWidth - right);
+          width = Math.max(width, box.scrollWidth + inset);
+        }
+      }
+      for (const child of box.children) {
+        if (boxes.length >= 2000) break;
+        boxes.push(child);
+      }
+    }
+    return width > root.clientWidth ? width + innerWidth - root.clientWidth : 0;
+  }
   if (action.type === "selection") {
     const field = document.activeElement;
     if (

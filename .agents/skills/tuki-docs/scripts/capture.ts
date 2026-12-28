@@ -222,8 +222,14 @@ const fixtures: Record<string, Fixture> = {
     width: 540,
   },
   "new-file": { story: "workspace-files-and-changes--create-file", crop: ".dialog", width: 540 },
+  "branch-history": {
+    story: "workspace-repository--compare-branch",
+    crop: ".ws-history",
+    width: 500,
+  },
+  "merge-conflict": { story: "workspace-repository--conflict", crop: ".dialog", width: 540 },
   "pull-branch": { story: "workspace-repository--fast-forward", crop: ".dialog", width: 540 },
-  changes: { story: "workspace-client--changes", crop: ".ws-panel", width: 440, height: 428 },
+  changes: { story: "workspace-client--changes", crop: ".ws-panel", width: 440, height: 490 },
   "review-progress": {
     story: "workspace-files-and-changes--review-progress",
     crop: ".ws-panel",
@@ -231,7 +237,7 @@ const fixtures: Record<string, Fixture> = {
     height: 230,
     async prepare(page) {
       await page.getByRole("button", { name: "Go back" }).click();
-      await page.getByText("1/2 reviewed").waitFor();
+      await page.getByText("1/3 reviewed").waitFor();
       await page.getByRole("button", { name: /M routes.txt Viewed/ }).click();
       await page.getByRole("checkbox", { checked: true }).waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -390,6 +396,12 @@ const fixtures: Record<string, Fixture> = {
     crop: ".tuki-browser",
     width: 630,
     height: 470,
+  },
+  "browser-zoom": {
+    story: "workspace-browser--page-zoom",
+    crop: ".bp-strip, .bp-toolbar, .bp-zoom",
+    width: 630,
+    height: 370,
   },
   browser: {
     story: "workspace-browser--phone-width",

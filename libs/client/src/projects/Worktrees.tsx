@@ -1,3 +1,4 @@
+import { Repository } from "../workspace/Repository";
 import * as Dialog from "@radix-ui/react-dialog";
 import { GitBranch, RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -65,6 +66,7 @@ function CheckoutDialog({
   const [mode, setMode] = useState<WorktreeMode>(proposal ? "moveDraft" : "child");
   const [remove, setRemove] = useState<WorktreeInfo>();
   const [pending, setPending] = useState(false);
+  const [outcome, setOutcome] = useState("");
   const [error, setError] = useState("");
   const base = list?.bases.find((entry) => entry.name === ref);
   const proposed = !!proposal;
@@ -137,6 +139,7 @@ function CheckoutDialog({
           </div>
           <Dialog.Description>{root}</Dialog.Description>
           {picker}
+          {outcome && <p role="status">{outcome}</p>}
           {error && (
             <div className="error-strip" role="alert">
               {error}
@@ -246,6 +249,21 @@ function CheckoutDialog({
                     </div>
                     {!row.current && !row.missing && !proposal && (
                       <>
+                        {row.branch && host.platform.capabilities.manageHost && (
+                          <Repository
+                            threadId={threadId}
+                            target={trackedId ? { threadId, id: trackedId } : undefined}
+                            root={root}
+                            busy={pending}
+                            cloneOnly={false}
+                            from={row.branch}
+                            changed={(text) => {
+                              setOutcome(text);
+                              setRefresh((n) => n + 1);
+                              window.dispatchEvent(new Event("tuki:git-changed"));
+                            }}
+                          />
+                        )}
                         <button
                           className="soft-btn"
                           disabled={pending}

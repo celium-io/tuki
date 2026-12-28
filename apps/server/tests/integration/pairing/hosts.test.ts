@@ -1947,34 +1947,43 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
   const gate = join(desk, ".hold-follow-up");
   using db = new DatabaseSync(join(source.profile, "phones.sqlite3"), { readOnly: true });
   const tracking = db.prepare("SELECT 1 FROM remote_tasks WHERE task = ?");
-  const early = await p.call(t, "tuki_run_remote", {
-    ...automatic,
-    host: target.id,
-    branch: "read-early",
-  });
-  await t.waitFor(
-    async () =>
-      assert.equal(
-        (
-          await p.call(t, "tuki_remote_result", {
-            host: target.id,
-            taskId: early.taskId,
-          })
-        ).status,
-        "completed",
-      ),
-    wait,
-  );
+  // Keep the parent busy from launch through the read or revocation. Between
+  // separate prompts an idle parent can legitimately receive a completion wake.
+  const holdRemote = async (branch: string, readResult: boolean) => {
+    await writeFile(gate, "");
+    const before = source.owner.views.length;
+    const run = { ...automatic, host: target.id, branch };
+    await p.act({ type: "submit", text: "hold remote:" + JSON.stringify({ run, readResult }) });
+    let receipt!: { host: string; branch: string; taskId: string; threadId: string };
+    await t.waitFor(() => {
+      const entry = source.owner.views
+        .slice(before)
+        .filter((v) => v.selected === parent)
+        .flatMap((v) => v.entries?.changed ?? [])
+        .findLast(([, e]) => e.type === "agent")?.[1];
+      assert.ok(entry?.type === "agent");
+      receipt = JSON.parse(entry.text);
+      assert.equal(receipt.host, target.id);
+      assert.equal(receipt.branch, branch);
+      assert.equal(latestChat(source.owner, parent)?.status, "working");
+    }, wait);
+    return receipt;
+  };
+  const early = await holdRemote("read-early", true);
   await t.waitFor(
     () => assert.ok(linkedHosts(source.owner.views)[target.id]?.threads[early.threadId]),
     wait,
   );
-  await writeFile(gate, "");
-  await p.act({ type: "submit", text: "delayed follow-up" });
-  await t.waitFor(() => assert.equal(latestChat(source.owner, parent)?.status, "working"), wait);
   await t.waitFor(() => assert.equal(tracking.get(early.taskId), undefined), wait);
   await unlink(gate);
   await t.waitFor(() => assert.equal(latestChat(source.owner, parent)?.status, "ready"), wait);
+  assert.ok(
+    source.owner.views.some((v) =>
+      v.entries?.changed.some(
+        ([, e]) => e.type === "agent" && e.text.includes("Read completed result " + early.taskId),
+      ),
+    ),
+  );
   // Give an incorrectly queued wake a full retry interval after the parent becomes idle.
   await new Promise((resolve) => setTimeout(resolve, 2200));
   assert.ok(
@@ -1983,18 +1992,11 @@ test("remote execution pins a Git commit and runs once on an eligible controlled
         ([, e]) => "wakeId" in e && e.wakeId === "remote:" + target.id + ":" + early.taskId,
       ),
     ),
+    "Reading a completed result must suppress its deferred wake",
   );
   assert.ok(!linkedHosts(source.owner.views)[target.id]?.threads[early.threadId]?.unread);
-  await writeFile(gate, "");
-  const pending = await p.call(t, "tuki_run_remote", {
-    ...automatic,
-    host: target.id,
-    branch: "before-revocation",
-  });
-  assert.equal(pending.host, target.id);
+  const pending = await holdRemote("before-revocation", false);
   assert.ok(tracking.get(pending.taskId));
-  await p.act({ type: "submit", text: "delayed follow-up" });
-  await t.waitFor(() => assert.equal(latestChat(source.owner, parent)?.status, "working"), wait);
   const [grant] = (await worker.manage({ action: "list" })).grants;
   // A grant timestamp can change for unrelated requests. Wait for this exact result.
   await t.waitFor(() => assert.equal(tracking.get(pending.taskId), undefined), wait);

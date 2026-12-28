@@ -1,0 +1,151 @@
+import { expect } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { test } from "../../../../e2e/fixtures/desktop.ts";
+
+test("fit includes the clipped left edge and stays local to a tab", async ({
+  desktop: { page, app, button },
+}) => {
+  const fixture = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    if (req.url === "/fluid") {
+      res.end("<!doctype html><title>Fluid</title><main>Fits the available width</main>");
+      return;
+    }
+    if (req.url === "/relative") {
+      res.end(`<!doctype html><title>Relative margins</title>
+        <body style="margin:0 15%"><div dir="rtl"><main style="width:1200px">News</main></div>`);
+      return;
+    }
+    if (req.url === "/rtl") {
+      res.end(`<!doctype html><title>Right aligned</title>
+        <meta name="viewport" content="width=device-width">
+        <body style="margin:0 96px"><div dir="rtl"><main style="width:360px">News</main></div>`);
+      return;
+    }
+    res.end(`<!doctype html><title>${req.url === "/" ? "Bulletin" : "Weather"}</title>
+      <meta name="viewport" content="width=1240">
+      <style>body{margin:0;height:150vh;font:24px system-ui;background:#f6f6f1}
+      aside{width:980px}main{width:1240px}header,nav{display:flex;justify-content:space-between;padding:20px 32px}
+      header{font-size:40px;font-weight:bold;background:#15374b;color:white}
+      nav{background:#c3e5d5}button{font:inherit}section{padding:32px}</style>
+      <aside></aside><div dir="rtl"><main><header>Daily Bulletin <span>Weekend edition</span></header>
+      <nav>Local <span>Travel</span><span>Science</span><span>Culture</span><span>Sport</span>
+      <button onclick="document.title='Opened'">Weather</button></nav>
+      <section>New walking trails open along the river</section></main></div>`);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  const origin = "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port;
+  async function open(path: string) {
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await expect(address).toHaveValue("");
+    await address.fill(origin + path);
+    await address.press("Enter");
+    await expect(button("Reload")).toBeEnabled();
+  }
+  const metrics = () =>
+    app.evaluate(({ BrowserWindow, WebContentsView }) => {
+      const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
+        c.getVisible(),
+      );
+      if (!(child instanceof WebContentsView)) return;
+      return child.webContents.executeJavaScript(
+        "({title:document.title,width:innerWidth,left:document.querySelector('main')?.getBoundingClientRect().left})",
+      );
+    });
+  try {
+    await open("/");
+    await expect(button("Bulletin")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
+    const width = (await metrics()).width;
+    await button("Page zoom").click();
+    await button("Fit to width").click();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await button("Save before").click();
+    await button("Compare with current").click();
+    await expect(button("Attach both")).toBeVisible();
+    await button("Back to page").click();
+    await button("Close zoom controls").click();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await button("Page zoom").click();
+    await button("Use phone width").click();
+    await expect.poll(async () => (await metrics())?.width).toBeLessThanOrEqual(390);
+    await button("Use full width").click();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await open("/weather");
+    await expect(button("Weather")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.width).toBe(width);
+    await button("Bulletin").click();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+      const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((c) =>
+        c.getVisible(),
+      );
+      if (!(child instanceof WebContentsView)) throw new Error("No visible guest");
+      const { width } = child.getBounds();
+      const [x, y] = await child.webContents.executeJavaScript(
+        "(() => {const r = document.querySelector('button').getBoundingClientRect(); return [(r.x+r.width/2)/innerWidth,(r.y+r.height/2)/innerWidth]})()",
+      );
+      for (const type of ["mouseDown", "mouseUp"] as const)
+        child.webContents.sendInputEvent({
+          type,
+          x: Math.round(x * width),
+          y: Math.round(y * width),
+          button: "left",
+          clickCount: 1,
+        });
+    });
+    await expect.poll(async () => (await metrics())?.title).toBe("Opened");
+    await page.getByTitle("Reset zoom").click();
+    await expect.poll(async () => (await metrics())?.width).toBe(width);
+    await button("Zoom in").click();
+    await expect.poll(async () => (await metrics())?.width).toBeLessThan(width);
+    await button("Zoom out").click();
+    await expect.poll(async () => (await metrics())?.width).toBe(width);
+    await button("Fit to width").click();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    const address = page.getByLabel("Browser address");
+    await address.fill(origin + "/fluid");
+    await address.press("Enter");
+    await expect(button("Fluid")).toBeVisible();
+    await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
+    await expect(button("100% Reset zoom")).toHaveText("100%");
+    await expect.poll(async () => (await metrics())?.width).toBe(width);
+    // Reproduce a split on a half pixel at the right edge of the window.
+    // The content fits by itself, but its right inset clips the left edge.
+    await page.getByTitle("Reset zoom").click();
+    const split = await page.addStyleTag({
+      content: ".bp-stage { width: 400.5px; align-self: flex-end; }",
+    });
+    await address.fill(origin + "/rtl");
+    await address.press("Enter");
+    await expect(button("Right aligned")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
+    expect((await metrics()).width).toBe(401);
+    await button("Fit to width").click();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    await split.evaluate((style) => style.parentNode!.removeChild(style));
+    await address.fill(origin + "/relative");
+    await address.press("Enter");
+    await expect(button("Relative margins")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    // Fit should stop at the first width that reveals the whole page.
+    expect((await metrics()).width).toBeLessThanOrEqual(1413);
+
+    // Start a fresh fit at minimum panel width, then widen without toggling it.
+    await page.getByTitle("Reset zoom").click();
+    const divider = page.getByRole("separator").last();
+    await divider.press("End");
+    await button("Fit to width").click();
+    await expect(button("25% Reset zoom")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
+    for (let step = 0; step < 3; step++) await divider.press("ArrowLeft");
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    expect((await metrics()).width).toBeLessThanOrEqual(1413);
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+});

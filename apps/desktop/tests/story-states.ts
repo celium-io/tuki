@@ -933,6 +933,8 @@ const required = new Map<string, string[]>([
   ],
   ["workspace-files-and-changes--create-file", ["click", "toBeDisabled", "type", "toBeEnabled"]],
   ["workspace-files-and-changes--read-only-encoding", ["toBeVisible", "toBeNull"]],
+  ["workspace-repository--review-merge", ["click", "click", "toBeVisible", "toBeEnabled"]],
+  ["workspace-repository--conflict", ["click", "toBeVisible", "toBeEnabled", "toBeDisabled"]],
   ["workspace-repository--fast-forward", ["click", "toBeVisible", "toBeEnabled"]],
   ...Array.from(confirmations.keys(), (id): [string, string[]] => [id, ["click", "toBeEnabled"]]),
   [
@@ -984,6 +986,10 @@ const required = new Map<string, string[]>([
       "toBeEnabled",
       "toHaveBeenCalledTimes",
     ],
+  ],
+  [
+    "workspace-browser--page-zoom",
+    ["toHaveTextContent", "toHaveBeenCalledWith", "toHaveAttribute"],
   ],
   ["workspace-browser--loading", ["toBeDisabled"]],
   ["workspace-pinned-phrases--send", ["click", "toHaveBeenCalledExactlyOnceWith"]],
@@ -1696,6 +1702,11 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-files-and-changes--read-only-encoding":
       await expect(page.getByText(/not UTF-8/)).toBeVisible();
       return expect(button("Edit file")).toHaveCount(0);
+    case "workspace-repository--review-merge":
+      return expect(button("Confirm merge")).toBeEnabled();
+    case "workspace-repository--conflict":
+      await expect(button("Abort merge")).toBeEnabled();
+      return expect(button("Complete merge")).toBeDisabled();
     case "workspace-repository--fast-forward":
       await expect(page.getByText(/3 behind/)).toBeVisible();
       return expect(button("Pull")).toBeEnabled();
@@ -1732,6 +1743,9 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Capturing…")).toBeDisabled();
     case "workspace-browser--comparison-rejected":
       return expect(alert).toContainText("Check the draft");
+    case "workspace-browser--page-zoom":
+      await expect(button("50% Reset zoom")).toHaveText("50%");
+      return expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
     case "workspace-browser--loading":
       await expect(button("Stop loading")).toBeEnabled();
       return expect(button("Attach screenshot to draft")).toBeDisabled();
@@ -1791,9 +1805,9 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Back to chat")).toBeEnabled();
     case "workspace-files-and-changes--review-progress":
       await expect(page.getByText("Staged / routes.txt")).toBeVisible();
-      await expect(button("Next unread")).toBeDisabled();
+      await expect(button("Next unread")).toBeEnabled();
       await expect(page.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
-      return expect(page.getByText("1/2 reviewed")).toBeVisible();
+      return expect(page.getByText("1/3 reviewed")).toBeVisible();
     case "workspace-files-and-changes--stale-review":
       await expect(page.getByRole("checkbox", { name: "Viewed" })).not.toBeChecked();
       return expect(alert).toContainText("This diff changed");
