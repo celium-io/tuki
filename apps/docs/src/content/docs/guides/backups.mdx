@@ -19,35 +19,30 @@ On desktop, open **Settings → Backup and restore**.
 <details>
 <summary>What’s included?</summary>
 
-Tuki saves history, [activity timing](/guides/activity), usage, drafts, stashed and queued messages, attachments, project names, folder paths and grouping, settings, pinned phrases, your Home arrangement and schedules.
+**In the backup**
 
-If your profile contains saved apps, manual and daily backups include their drafts, published versions and records. Hidden fields and records in the recycle bin come back with the profile. Permanently deleting a record leaves earlier backup files unchanged.
+- Conversations, drafts, stashed and queued messages, attachments and usage. [Suggested follow-ups](/guides/prompts#use-a-suggested-follow-up) come back as ordinary messages.
+- Project names, folder paths and grouping, but not the files in those folders.
+- Settings, pinned phrases, your Home arrangement and schedules.
+- [Activity timing](/guides/activity), even if **Thread profiler** is off. Backups from before timing existed restore without it.
+- Saved apps with their drafts, published versions and records, including hidden fields and the recycle bin. **Permanently deleting a record doesn’t remove it from earlier backups.**
 
-Snoozed threads stay snoozed until their original wake time. If that time has passed, they wake when you restore the backup.
+**Not in the backup**
 
-Backups include recorded timing even when **Thread profiler** is off. After restoring a backup, turn on **Settings → Lab → Thread profiler** to see it. Earlier backups restore without timing. Use a version of Tuki with the timeline to open new backups.
+- [Working files and project context](/reference/configuration#where-tuki-stores-files), and the [Context Unifier](/agents/context-unifier) library and choices. Copy these yourself.
+- Private sketches and [shared boards](/guides/attachments#share-a-board). Pictures you attached and details quoted in messages do come along.
+- [Task board](/guides/board) items, [linked resources](/guides/projects#find-linked-resources), workflow templates and local [project actions](/guides/project-actions).
+- Agent installations, sign-ins, approvals, running sessions and browser data.
+- [Phone pairings](/guides/phone), linked computers, tracked repositories and the right to remove worktrees.
 
-A [suggested follow-up](/guides/prompts#use-a-suggested-follow-up) saved in a draft or queue comes back as an ordinary message with the visible text and attachments. Review its links before sending.
+**What changes after a restore**
 
-Back up [working files and project context](/reference/configuration#where-tuki-stores-files) separately. Text you added to a draft or sent in a message can still appear in the backup. Backups exclude private sketches, [shared boards](/guides/attachments#share-a-board) and board permissions. Attached pictures and any drawing details quoted in messages can still appear.
+- Threads from [accounts you added](/agents/models#use-more-than-one-account) return under the agent’s first account. If one of those accounts wrote your prompt suggestions, choose a model again.
+- [Agent messages](/agents/permissions#control-agent-messages) starts as **On request**, or **Off** if you had turned it off.
+- Snoozed threads wake at their original time, or right away if it has passed.
+- HTML previews become text, and notices from another computer lose their link.
 
-[Project activity](/guides/board) tasks and blocker links stay in the original profile. Plans and messages in the conversation history can still mention them.
-
-[Delegation notices](/agents/delegation#follow-the-result) keep links to local threads in the backup. A notice from another computer has no link after restore. Restoring a question or completion notice never restarts the task.
-
-New backups keep the **Direction accepted** label on [directions you sent during a turn](/guides/queue#steer-the-current-turn). Older backups may show only the text.
-
-[Linked resources](/guides/projects#find-linked-resources) and dismissals stay in the original profile. The backup excludes the [Context Unifier](/agents/context-unifier) library and sync choices. Save shared notes and original skill folders separately. Restoring a profile leaves existing agent links and instructions on this computer in place.
-
-Running sessions, pending delivery receipts, agent installations, sign-ins, approvals and browser data stay behind. Saved HTML previews become text. Conversations from [accounts you added](/agents/models#use-more-than-one-account) return under the agent’s first account. If you chose an extra account for prompt suggestions, suggestions stay off in the restored profile until you choose a model again.
-
-[Agent messages](/agents/permissions#control-agent-messages) stays **Off** if you disabled it. All other backups open with **On request**. Choose **Automatic** again only if you want unattended sends on this host.
-
-Backups exclude phone pairings and notification registrations. **Open restored profile** starts with phone access off. [Set up and pair your phone](/guides/phone) separately for the restored profile.
-
-Local [project actions](/guides/project-actions), tracked groups and worktree removal rights stay behind. Review shared commands again after restoring.
-
-Large backups and backups containing apps use newer formats. Update Tuki before opening one on another computer. Older backups still open. Each thread and the separate workspace record, including settings and usage, can hold up to 512 MiB. Use a drive that supports hard links, such as NTFS.
+Update Tuki before you open a newer backup on another computer. Older backups still open. A thread can hold up to 512 MiB. Save to a drive that supports hard links, such as NTFS.
 
 </details>
 

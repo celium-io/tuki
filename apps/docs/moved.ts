@@ -9,12 +9,42 @@ export const moved: Record<string, Record<string, string>> = {
     "review-a-proposal": "/agents/delegation#_top",
     "track-task-dependencies": "/guides/board",
   },
+  "agents/permissions": {
+    "disconnect-idle-agents": "/agents/sessions#disconnect-idle-agents",
+  },
   "agents/setup": {
     "change-speed-and-approvals": "/agents/models#change-speed-and-approvals",
     "choose-a-model-or-mode": "/agents/models#choose-a-model-or-mode",
     "sort-models-by-coding-score": "/agents/models#sort-models-by-coding-score",
     "try-multiple-accounts-in-preview": "/agents/models#try-multiple-accounts-in-preview",
     "use-more-than-one-account": "/agents/models#use-more-than-one-account",
+  },
+  "desktop-and-web": {
+    "list-projects-from-another-computer": "/guides/computers#link-two-computers",
+    "remove-a-link": "/guides/computers#remove-a-link",
+    "reopen-a-conversation": "/desktop-and-web#after-a-restart",
+    "start-a-remote-thread": "/guides/computers#start-a-remote-thread",
+    "switch-computers": "/guides/computers#switch-computers",
+  },
+  "guides/files-and-git": {
+    "create-rename-or-delete-a-file": "/guides/files#create-rename-or-delete-a-file",
+    "edit-a-file": "/guides/files#edit-a-file",
+    "inspect-a-file": "/guides/files#find-a-file",
+    "resume-a-diff-review": "/guides/files-and-git#read-each-change",
+  },
+  "guides/github": {
+    "reply-to-a-review-thread": "/guides/reviews#reply-to-a-review-thread",
+    "resolve-a-discussion": "/guides/reviews#resolve-a-discussion",
+    "review-and-merge": "/guides/reviews#review-and-merge",
+    "start-a-line-discussion": "/guides/reviews#start-a-line-discussion",
+  },
+  "guides/headless": {
+    "link-two-hosts": "/reference/cli#link-two-hosts",
+    "manage-projects-and-agents": "/reference/cli#manage-projects-and-agents",
+    "private-lan": "/guides/headless#choose-how-to-connect",
+    "recover-an-interrupted-update": "/reference/cli#recover-an-interrupted-update",
+    tailscale: "/guides/headless#choose-how-to-connect",
+    "update-the-cli": "/reference/cli#update-the-cli",
   },
   "guides/messages": {
     "change-or-turn-off-dictation": "/guides/dictation#turn-it-off",
@@ -32,6 +62,9 @@ export const moved: Record<string, Record<string, string>> = {
     "share-a-prompt-link": "/guides/prompts#share-a-prompt-link",
     "start-threads-from-a-numbered-reply": "/guides/threads#start-threads-from-a-numbered-reply",
     "use-commands-and-skills": "/guides/messages#add-files-pull-requests-and-skills",
+  },
+  "guides/phone": {
+    "apple-watch-and-wear-os": "/guides/watch",
   },
   "guides/project-actions": {
     "set-up-or-clean-up-a-worktree": "/guides/worktrees#set-up-or-clean-up-a-worktree",

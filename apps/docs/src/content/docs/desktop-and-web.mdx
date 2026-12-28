@@ -1,112 +1,21 @@
 ---
 title: "Desktop and web"
-description: "Use desktop and web together, link computers and switch between their conversations."
+description: "Open the same threads in the desktop app and a browser, and keep agents working after you close a window."
 ---
 
 import GuideFlow from "../../components/GuideFlow.astro";
-import GuideShot from "../../components/GuideShot.astro";
 
 ## Use both clients
 
-Opening Tuki again brings the existing window forward. To open two independent workspaces, use [separate profiles](/reference/configuration#use-a-separate-profile).
+**Start web first if you want agents to keep working after you quit desktop.** You need a source build. Follow the [setup steps for Windows, macOS and Linux](/nightly#run-from-source).
 
-With the [CLI](/guides/headless), run `tuki` on the host to open a local browser. To keep agents running when you quit desktop, start the CLI first.
+1. With Tuki closed, run `moon run web:start` in the Tuki folder. On Windows, run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` first in each new terminal.
+2. Open the **Private Tuki link**. **Never share it.** It gives access to Tuki on this computer.
+3. Open the desktop app, or run `moon run desktop:start` in another terminal. Leave the first one open.
 
-To use Tuki in a browser, follow the [setup steps for Windows, macOS and Linux](/nightly#run-from-source).
+If desktop is already open, `moon run web:start` prints a link to the same threads. With the [CLI](/guides/headless), run `tuki` instead.
 
-Start web first to keep agents working after you quit desktop. On Windows, run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` in each new terminal before `moon run`.
-
-1. With Tuki closed, run `moon run web:start` in the Tuki folder.
-2. Open the **Private Tuki link**. Keep the terminal open and the link private.
-3. Run `moon run desktop:start` in another terminal from the same folder. On Windows, you can also open a matching installed version of **Tuki** from the Start menu.
-
-If desktop is already open, run `moon run web:start` with the same [profile](/reference/configuration). Keep desktop running. If the command stays open, leave that terminal open too. If it prints the link and exits, your browser can use the page Tuki is already serving.
-
-Keep the **Private Tuki link** on this computer. To connect from another device, [pair your phone](/guides/phone) or [pair a workspace browser](/guides/headless#pair-a-device).
-
-Use the current private link each time you start Tuki. The local web address normally stays the same for a profile. If another program is using its port, Tuki opens at a temporary address. Your [private sketches](/guides/attachments#draw-a-sketch) remain at the usual address.
-
-If the server restarts, your old link expires. **Copy unsent text before closing the tab.** Open a fresh link and check the conversation before sending anything again. If desktop was using a server you stopped in a terminal, choose **Retry** to reopen your conversations.
-
-## List projects from another computer
-
-**In development.** This preview is off by default. Find projects and threads from several computers in one sidebar or under **Threads** on a paired phone. With a control link, you can open a thread here while the agent keeps running on its original computer.
-
-Start both Tuki servers with [`TUKI_LINKED_HOSTS=1`](/reference/configuration#launch-settings). On the computer you want to share, [set up a private HTTPS address](/guides/phone#set-up-the-connection) that the other computer trusts. Manage links in the desktop app or [from a private terminal](/guides/headless#link-two-hosts).
-
-**Only link computers you trust.** Everyone connected to the receiving computer, including paired devices, can see all shared projects, folder paths, thread titles and activity. Titles can include the first words of a prompt.
-
-<GuideFlow label="Share a list from Studio with Desk" steps={[
-  ["Studio", "Create a private link. Your agents keep running here."],
-  ["Desk", "Use the link once to add Studio to the sidebar."],
-  ["Devices paired with Desk", "See Studio’s projects and activity alongside Desk’s."],
-]} />
-
-1. On the computer you want to share, open **Settings → Linked hosts**. Choose **Create private link** to share a view-only list. To allow prompts and approvals, check **Allow control on the other computer and its paired devices** and choose **Create control link**. Choose **Copy host link**. Keep the link private. It works once for five minutes.
-2. On the receiving computer, open **Settings → Linked hosts**. If needed, name this computer and choose **Save name**. Paste the link into **Private host link** and choose **Link host**.
-3. Return to the sidebar. Look for the other computer's name and **View only** or **Control**. If you see **Offline**, the list shows the last update received while this server was running.
-
-Saved side chats appear under their project. Search for a side chat by title under **Threads** on a phone.
-
-Tuki retries automatically if the other computer goes offline. If its project and thread list grows past 16 MiB, updates pause until the list fits again. Other computers stay connected.
-
-If Tuki says a different host answered, check that the address still reaches the profile you want to share. Create a fresh link there. If you have a link from an earlier preview, update both computers and create a new link. Saved connections still work.
-
-If the receiving computer cannot save the link, Tuki tries to revoke the new grant. If Tuki cannot confirm the link or asks you to revoke access, choose **Refresh hosts** on the sharing computer. Revoke any new grant for the receiving computer before trying again.
-
-<GuideShot src="/images/linked-hosts.png" width={559} height={663} alt="Linked hosts settings with Allow control checked and the Create control link button visible." caption="Leave Allow control unchecked to share only project and thread lists." />
-
-## Switch computers
-
-Choose a thread under a host marked **Control**, or use **Active host** above the conversation to return to that computer's last thread. Check the computer name and address before you approve a request. Switching leaves the agent, project files and conversation on the original computer. Keep the computer you signed in to running too. It connects you to the others.
-
-Computers stay in the same order when you switch. Choose **Return to** beside the original computer’s name to use its settings, workflows and scheduled tasks. Home appears if the selected computer has it enabled. If access ends, Tuki returns to your original computer. The sidebar keeps the **Access ended** label until you remove the link.
-
-A control link lets **everyone with access to the receiving computer's Tuki server**, including paired phones, read conversations, send prompts and approve agent actions. Workspace viewers can also edit files, stage changes and commit. Terminal access and host administration stay off. Existing view-only links keep their permissions. To change access, remove the link and create a new one.
-
-<GuideShot src="/images/switch-host.png" width={320} height={800} alt="Phone thread list with Desk selected, Studio marked View only and Cabin offline." caption="Inbox counts the request on Studio. A view-only link shows thread names, times and status. Answer the request on Studio." />
-
-Use **Show hosts** to hide a computer on this device. Hiding a computer keeps the link and suppresses its alerts. Remove the link to stop access.
-
-Local terminal sessions stay open while you switch computers. Return to the computer you signed in to and open **Terminal** to continue. On devices that support opening links, web links from a linked conversation open in your external browser. On paired phones, copy the address into your browser. A watch handoff returns to the computer you signed in to.
-
-### Remove a link
-
-Links work in one direction and last until removed. To share in both directions, repeat the steps with the computers reversed. To stop sharing, choose **Refresh hosts**, **Revoke** and **Confirm revoke** on the sharing computer. If the grant is already gone, Tuki tells you and refreshes the list. On the receiving computer, choose **Unlink** and **Confirm unlink**. If the other computer was offline when you unlinked, revoke access there when it returns.
-
-## Start a remote thread
-
-Use the desktop or local web app to send a task from one project's current commit to another computer. Both computers need Git, a [control link](#list-projects-from-another-computer) and one checkout each of the same repository open at its root, with matching `origin` addresses. Use the same address format on both, including the protocol. Start both servers with `TUKI_LINKED_HOSTS=1` and `TUKI_REMOTE_EXECUTION=1`. Only enable this on computers you trust with your code and prompts.
-
-<GuideFlow label="Send work to Studio" steps={[
-  ["Desk", "Commit and push the changes you want Studio to see."],
-  ["Studio", "Fetch the commit if needed and start the agent in a new Git worktree."],
-  ["Desk", "Open the remote thread to follow the work and review approvals."],
-]} />
-
-1. In a project thread on your own computer, open **Thread menu** and choose **New remote thread**. If the thread is archived, restore it first.
-2. Under **Run on**, choose a computer. Choose an **Agent** and **Model** or keep **Agent default**. Tuki lists enabled agents and model IDs already known for that project. It doesn’t start a session to look them up. If a choice is missing, choose **Enter IDs manually**. Older hosts may show ID fields immediately. The other computer uses its own sign-in.
-3. Enter an unused branch name, a title of up to 120 characters and a task of up to 32,000 characters. Choose **Start thread**, then **Open thread**. You can also reopen it from the link in the original thread. The link needs a visible, connected computer with control access. Check the computer name before approving anything.
-
-<GuideShot src="/images/remote-thread.png" width={480} height={564} alt="New remote thread set to run a trail guide review on Studio in the review/trails branch." caption="Only committed files travel through Git. Local edits and the original conversation stay on Desk." />
-
-Choose **Automatic** to let Tuki pick a connected control link. Hidden computers still qualify. You can require an operating system, free memory in MiB and tools. Check the tools you need or enter their names separated by commas in manual mode. Automatic combines model choices from several computers. Tuki picks a computer based on your requirements and its workload. Its agent can reject a model that another computer offers. Choose a specific computer if you need one of its models. Tuki checks for `git`, `node`, `pnpm`, `cargo`, `rustc`, `xcodebuild`, `python`, `python3`, `docker`, `go`, `java` and `swift` on the server's search path. Tuki skips computers where the branch name conflicts with an existing branch. For example, `review` and `review/trails` cannot coexist. On a Mac, Tuki treats a letter with a separate accent and the same accented character as a match, even when Git keeps the original spelling. Use the branch name shown after launch when you fetch the work. Tuki prefers fewer busy threads, then lower CPU use, then more free memory. A scheduled thread stays busy while its background work runs. An installed tool can still require setup. If no computer qualifies, check the repository, agent and requirements.
-
-Agents with write access to workspace tools can also list eligible links and delegate a task with `tuki_run_remote`. The live parent gets a completion notice unless it already read the final result with `tuki_remote_result`. If you close the parent session, check the worker thread directly. A paired phone can follow the work and answer approvals.
-
-If the connection drops during launch, **check the other computer before trying again**. Tuki never sends the task to a second computer automatically. Removing access leaves an accepted task running. To bring changes back, review and commit them on the worker, [push its branch](/guides/remotes#publish-or-push-a-branch), then fetch and review it on the original computer. Tuki never pushes or merges those changes automatically.
-
-## Keep the server running
-
-If the CLI started the server, keep the terminal open or [run it as a service](/guides/headless#run-at-login). Check `tuki status` on the host.
-
-If desktop started the server with phone access enabled, closing the window keeps Tuki running in the system tray or macOS menu bar. Choose **Open** to return or **Quit** to stop the server and disconnect phones.
-
-If phone access is off or there’s no tray icon, closing the last window stops a desktop server on Windows and Linux. On macOS, choose **Quit** from Tuki’s Dock menu to stop it.
-
-If `moon run web:start` started the server, quitting desktop leaves it running. Finish active work before pressing **Ctrl+C** in that terminal. Tuki may take a few seconds to clean up browser tabs.
-
-If you started the server separately with `moon run server:start`, keep that terminal open. Closing desktop or stopping web leaves the agents running. Use `moon run web:start` to get the private browser link.
+Tuki gives you a new private link each time the server starts. To connect from another device, [pair a phone](/guides/phone) or [a browser](/guides/headless#pair-a-device).
 
 ## What stays in sync?
 
@@ -116,16 +25,27 @@ If you started the server separately with `moon run server:start`, keep that ter
   ["Browser", "Open the same thread to continue typing."],
 ]} />
 
-Both windows share messages, drafts, attachments, approvals, queues and most [settings](/guides/settings). If you edit the same draft twice, the last edit wins.
+Both windows share messages, drafts, attachments, approvals, queues and most [settings](/guides/settings). If you edit the same draft in both, the last edit wins.
 
-To get alerts in both, [turn on notifications](/guides/settings#get-notified-about-other-threads) separately in the desktop app and in your browser.
+Each window keeps its own selected thread, panels, terminals and [notification settings](/guides/settings#get-notified-about-other-threads). Reloading a window ends its terminals.
 
-Each window has its own selected thread, panels and terminals. Web remembers your selection within that window. Reloading a window ends its shells.
+## Keep the server running
 
-After saving [project context](/agents/context-unifier#save-project-context) in one window, choose **Refresh project context** in the other. Copy any unsaved edits before discarding them.
+What stops your agents depends on what started the server.
 
-## Reopen a conversation
+| Started by | Your agents stop when |
+| --- | --- |
+| Desktop | You close the last window on Windows or Linux, or choose **Quit** on macOS |
+| Desktop with [phone access](/guides/phone) on | You choose **Quit** from the tray or menu bar icon |
+| `moon run web:start` or `moon run server:start` | You press **Ctrl+C** in that terminal |
+| `tuki serve` | You press **Ctrl+C**, unless you [run it as a service](/guides/headless#run-at-login) |
 
-Desktop reopens the last saved conversation you selected. If you choose **New thread** and only pick a provider, Tuki remembers the previous conversation. To save the new chat in the sidebar, type a draft, attach a file or save changes in [Session setup](/agents/sessions).
+With phone access on, closing the window leaves Tuki in the tray. If you don't see an icon there, closing the last window stops the server.
 
-If the web page says **Still reconnecting** after you restart Tuki, run `moon run web:start` to get a fresh private link and open it in a new tab. The previous link expires when the server stops. When the server restarts, Tuki tries to [resume interrupted work](/guides/threads#resume-interrupted-work) by default. [Queued messages](/guides/queue) stay paused. Check [Changes](/guides/files-and-git) before retrying anything.
+## After a restart
+
+**Copy unsent text before you close the tab.** The old link stops working when the server does. Run `moon run web:start` for a new one, or choose **Retry** on desktop.
+
+Tuki tries to [resume interrupted work](/guides/threads#resume-interrupted-work), but [queued messages](/guides/queue) stay paused. Check the conversation and [Changes](/guides/files-and-git) before you send anything again.
+
+To keep two sets of conversations apart, use [separate profiles](/reference/configuration#use-a-separate-profile).

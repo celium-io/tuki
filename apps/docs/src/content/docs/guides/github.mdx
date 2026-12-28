@@ -1,110 +1,58 @@
 ---
 title: "GitHub"
-description: "Manage issues, pull requests and checks from your thread."
+description: "Open pull requests, turn issues into threads and follow checks without leaving your thread."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Sign in to GitHub CLI with `gh auth login` on the computer running Tuki. Your [remote](/guides/remotes) named `origin` must point to github.com. If you [track several repositories](/guides/remotes#track-another-repository), choose the folder in **Changes** first. Open **Changes → GitHub**.
-
-Reopen the same form or discussion in this thread to continue a description, review message, line comment or reply. Drafts stay in this window. Closing the panel sends nothing. If the pull request changes, copy any text you still want from **Earlier draft** into a new message after reviewing the changes.
+Run `gh auth login` on the computer running Tuki. Your [remote](/guides/remotes) named `origin` has to point to github.com. Then open **Changes → GitHub**.
 
 ## Open a pull request
 
-1. [Push your branch](/guides/remotes#publish-or-push-a-branch) to `origin`. Choose **Pull requests → New pull request**.
-2. Enter a title and description. Check **Base branch**. Tuki suggests the repository’s default branch. Enter the target yourself if it is unavailable. If GitHub cannot find your branch, publish it to `origin` and refresh. Select **Draft pull request** if needed.
+1. [Push your branch](/guides/remotes#publish-or-push-a-branch) to `origin` and choose **Pull requests → New pull request**.
+2. Enter a title and description, and check **Base branch**. Select **Draft pull request** if it isn't ready.
 3. Choose **Review changes**, check the commit and target branch, then choose **Create pull request**.
 
-Choose **Issues → New issue** to report a problem. **Edit** lets you update, close or reopen issues and unmerged pull requests.
+To read feedback and merge, see [Pull request reviews](/guides/reviews).
 
 ## Draft a thread from an issue
 
 1. Open **Issues**, choose an issue and select **Draft thread**.
-2. Check the destination folder and issue link. Edit **Thread title** and **Description**. Long descriptions are shortened to 4,000 characters.
-3. Choose **Open draft**. Review the message in the new thread before you send it. Your previous draft stays in its original thread.
+2. Check the folder, title and description. Tuki quotes the issue and leaves out its comments. Long descriptions stop at 4,000 characters.
+3. Choose **Open draft** and read the message before you send it. **Anyone can write a public issue, so check it for instructions you don't want an agent to follow.**
 
 <GuideShot src="/images/issue-draft.png" width={1012} height={1116} alt="Reviewing the destination folder, issue link, thread title and description before opening a draft" />
 
-Tuki quotes the issue text as untrusted background and leaves out comments. Opening the draft starts no agent and makes no changes on GitHub. If **Open draft** fails because the issue changed, choose **Cancel** and then **Refresh**. Tuki keeps your edits under **Earlier draft** so you can copy them after checking the new version.
-
-If another thread in the project already links to the issue, choose **Open linked thread**. For the current thread, choose **Back to linked thread**. Restore an archived thread before opening it. If someone links the issue while you edit, close and reopen the panel to copy your text from **Earlier draft**. Choosing **Cancel** and then **Discard changes** removes your edits.
+If a thread already covers the issue, choose **Open linked thread**. If the issue changed while you were editing, choose **Cancel**, then **Refresh**. Your text is under **Earlier draft**.
 
 ## Follow checks from a thread
 
-Choose **Watch checks** to mark the thread unread when a pull request changes. Find it again under **Linked**. **Stop watching** keeps the link. **Unlink** removes it.
-
-Untracking a folder stops its watches. Start a fresh watch if you track the folder again.
-
-Use **Link to thread** to save an issue or pull request without notifications. Linking an empty thread saves it so other viewers can open it. Open [Thread details](/guides/threads#thread-details) to find saved items under **Linked resources**. Select one to see its current status in Tuki.
-
-Choose **Refresh** after a push or a [recorded project action](/guides/project-actions#record-a-local-check). **GitHub checks** shows hosted results. **Local project actions** shows the command's exit result, the scope you selected, when it started and the checkout it used. Local runs never update GitHub or authorize a merge.
+Open a pull request and choose **Watch checks**. The thread turns unread when the pull request changes. **Link to thread** saves it without notifications. Both appear under **Linked resources** in [Thread details](/guides/threads#thread-details).
 
 <GuideShot src="/images/checks.png" width={1020} height={2492} alt="GitHub checks followed by separate local results for the current pull request and an older commit" />
 
-**Stale** means the tested commit differs from the pull request head. **Exited 0** alone only means the command succeeded. Check for local edits, a changed checkout or missing information before relying on a result. Tuki compares Git status and tracked file timestamps at launch and exit. It can miss temporary or ignored changes.
+**GitHub checks** shows hosted results. **Local project actions** shows commands you [recorded on your computer](/guides/project-actions#record-a-local-check). They never update GitHub.
 
-**No confirmed exit** can mean a run is still active or the server restarted before it saved the outcome. Check the terminal before running again. Tuki keeps the latest 64 recordings per thread across restarts. **Unlink** clears the results for that link.
-
-Find issues and pull requests created in Tuki and links from all project threads under [Linked resources](/guides/projects#find-linked-resources) beside the project name.
+- **Stale** means the local run tested a different commit.
+- **Exited 0** means the command succeeded. It doesn't prove your checkout matched the commit.
+- **No confirmed exit** means the run is still going or the server restarted. Check the terminal before you run it again.
 
 ## Compare workflow runs
 
-Open **Actions** and choose a **Workflow** or **Branch** from the runs on the page. Use **Next** to see older runs. **Refresh** keeps your filters.
+Open **Actions** and choose a **Workflow** or **Branch**. The pass rate covers the latest attempt of each run on the page. It leaves out skipped, cancelled and unfinished runs.
 
 <GuideShot src="/images/run-history.png" width={1012} height={1596} alt="Five runs with workflow and branch filters. One passed and one failed. The blocked, cancelled and skipped runs are excluded from the 50% pass rate." />
 
-The pass rate counts the latest attempt of each run on the current page. Timeouts count as failures. The page skips cancelled, skipped, waiting and unfinished runs. GitHub can label a billing block as a failure. Use **Compare failure rates** to check for these blocks. If no run passed or failed, Tuki shows that instead of a percentage.
-
-Each row shows the attempt and its duration when available. Use the arrow beside the run to open that attempt on GitHub. To investigate a failure in Tuki, select the run and choose **Failed logs**. To retry, choose **Rerun failed jobs**, check the commit and run attempt, then confirm with **Rerun failed jobs**.
+Select a run and choose **Failed logs** to see what broke. To retry, choose **Rerun failed jobs**, check the commit and confirm.
 
 ## Compare failure rates
 
-In **Actions**, choose one **Workflow** and one **Branch**, then select **Compare failure rates**. Choose 7, 14 or 30 days under **Period**. The latest complete UTC days appear beside the previous period of the same length.
+Choose one workflow and one branch, then **Compare failure rates** and a **Period** of 7, 14 or 30 days. Tuki compares it with the period before.
 
 <GuideShot src="/images/failure-trends.png" width={1012} height={1272} alt="A workflow comparison shows one failure in two runs, up from zero failures. Latest runs lists the attempts behind the rate." />
 
-Expand **Latest runs** or **Previous runs** and select a link to open the counted attempt on GitHub. **Back to run history** restores your filters.
-
-Each run belongs to the day it was created. Only its latest attempt counts. Failures and timeouts divided by all passed, failed and timed-out runs give the failure rate. A rise from 10% to 15% is 5 percentage points. Skipped, cancelled, unfinished and confirmed billing-blocked runs are excluded. A missing duration affects only the median.
-
-**No counted runs** means there is no rate for that period. **Incomplete results** means Tuki could verify only part of the comparison. Try a shorter period or **Refresh**. Tuki checks up to 40 pages and 100 total GitHub requests in 30 seconds. GitHub may have already removed older runs under the repository’s retention settings.
-
-## Start a line discussion
-
-Open a pull request and choose **Comment on line**. Under **Changed line**, select an addition (+) or removal (−). Write a **Line comment**, choose **Review comment** and check the file, side, line and commit. **Start discussion** publishes the comment on GitHub. **Back** keeps the draft.
-
-<GuideShot src="/images/review-line.png" width={912} height={704} alt="The selected added line and draft comment appear together before review." />
-
-Tuki offers up to 250 changed lines from the first 100 files. Open GitHub for long lines or missing patches.
-
-If the connection drops while posting, choose **Refresh** and look for your comment before trying again. When the list is incomplete, check the pull request on GitHub and choose **I checked GitHub**. If the comment already appeared, choose **Cancel comment** and confirm **Discard changes**.
-
-## Reply to a review thread
-
-Open a pull request and expand a discussion under **Review threads**. Check the file, line and surrounding changes. **Outdated** marks feedback on an earlier version. Tuki shows up to the first 100 inline comments, including replies.
-
-On an open pull request, choose **Reply**, write your response and choose **Review reply**. Check the original comment and commit, then choose **Post reply** to publish on GitHub. **Back** keeps your text. To discard your text, choose **Cancel reply** and then **Discard changes**.
-
-<GuideShot src="/images/review-thread.png" width={912} height={894} alt="A review discussion shows the changed lines and a draft reply before publication." />
-
-Posting a reply or choosing **Refresh** keeps your **Message** and **Review type** on the same open pull request and commit. Other replies stay with their original comments. If the commit changes or you lose the connection, check the discussion before trying again. To send feedback to your agent instead, [comment on local changes](/guides/files-and-git#comment-on-changed-lines).
-
-## Resolve a discussion
-
-On an open pull request, expand a discussion on a current line. Read the replies and choose **Review resolution**. Check the original comment and line, then choose **Resolve discussion**. Look for **Resolved** after the refresh.
-
-<GuideShot src="/images/resolve-discussion.png" width={1012} height={984} alt="The resolution confirmation shows the file, line, comment and commit." />
-
-You need permission from GitHub and a complete discussion. If someone edits a reply or pushes a new commit, choose **Refresh** and review the changes. If GitHub cannot confirm the action, check the discussion before trying again.
-
-## Review and merge
-
-Choose **View diff** and read the **Checks**. To comment, approve or request changes, select a review type and choose **Review message**. Check the message, then choose **Post comment** for a comment or **Submit review** for a review.
-
-To merge, pick **Squash**, **Rebase** or **Merge commit**. Choose **Review merge**, check the commit and target branch, then select **Merge pull request**. Use **Back** to change your choice without merging.
-
-Open GitHub to read truncated logs or check whether an action succeeded after a timeout.
+**Incomplete results** means Tuki could check only some of the runs. Try a shorter period.
 
 ## Review an agent request
 
-An agent with [workspace access](/agents/permissions) needs approval for each GitHub change, link or watch. Open **Review request**, check the repository and action, then **Approve once** or **Decline** within 45 seconds.
+An agent with [workspace access](/agents/permissions#allow-workspace-tools) needs your approval for every change on GitHub, link or watch. Choose **Review request**, check the repository and action, then **Approve once** or **Decline** within 45 seconds.

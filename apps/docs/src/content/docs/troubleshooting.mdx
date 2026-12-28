@@ -67,6 +67,17 @@ For a phone browser, open the HTTPS address shown in desktop **Settings → Phon
 
 Choose **Try reconnecting**. If access expired or was revoked, [pair again](/guides/phone#pair-your-phone) with a fresh code. If Tuki asks for an update, use matching versions on both devices.
 
+If you see **Unsynced text** after reconnecting, the conversation changed while you were offline. Expand it and check your copy before you use it. Your phone keeps this text across reloads only for the computer you paired with. On a linked computer, don’t reload until it reconnects.
+
+</details>
+<details>
+<summary>I can’t link another computer</summary>
+
+- **Tuki can’t confirm the link** or asks you to revoke access – On the computer you’re sharing, choose **Refresh hosts** and revoke any new grant before you [try again](/guides/computers#link-two-computers).
+- **A different host answered** – Check that the address reaches the right profile, then create a new link there.
+- **Offline** – The list shows the last update. Tuki reconnects on its own.
+- **No computer qualifies** for a remote thread – Check the repository address, agent and [requirements](/reference/configuration#automatic-computer-choice).
+
 </details>
 <details>
 <summary>My conversations are missing</summary>
@@ -184,7 +195,7 @@ Tuki discards a new thread and its sketch if you leave before you send, type or 
 <details>
 <summary>A page won't load</summary>
 
-Check the server and port. [Offline HTML previews](/guides/previews) block network requests. Open the running site in **Browser** instead.
+Check the server and port. [Offline HTML previews](/guides/browser#preview-html) block network requests. Open the running site in **Browser** instead.
 
 </details>
 <details>

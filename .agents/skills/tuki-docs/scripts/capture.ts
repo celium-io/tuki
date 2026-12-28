@@ -264,14 +264,6 @@ const fixtures: Record<string, Fixture> = {
     width: 1010,
     height: 800,
   },
-  "phone-home": {
-    story: "workspace-home--phone-home",
-    crop: ".phone-title, .home > *",
-    width: 320,
-    height: 760,
-    margin: 16,
-    hasTouch: true,
-  },
   lab: {
     story: "preferences-settings--lab",
     crop: ".prefs-section:has(.lab-warning)",

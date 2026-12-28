@@ -69,16 +69,6 @@ test("guides stay under 600 words", async () => {
     (item) => typeof item !== "string" && item.label === "Look it up",
   );
   assert.ok(lookup && typeof lookup !== "string");
-  // Still to be cut. Remove a page from this list once it fits.
-  const long = new Set([
-    "agents/permissions",
-    "desktop-and-web",
-    "guides/browser",
-    "guides/files-and-git",
-    "guides/github",
-    "guides/headless",
-    "guides/phone",
-  ]);
   const docs = new URL("apps/docs/src/content/docs/", root);
   let checked = 0;
   for (const path of await readdir(docs, { recursive: true })) {
@@ -86,13 +76,10 @@ test("guides stay under 600 words", async () => {
     const page = path.replaceAll("\\", "/").slice(0, -4);
     if (lookup.items.includes(page)) continue;
     const words = wordsIn(await readFile(new URL(page + ".mdx", docs), "utf8"));
-    if (long.delete(page))
-      assert.ok(words > 600, page + " fits now. Remove it from the list of long guides.");
-    else assert.ok(words <= 600, page + " has " + words + " words. Cut or split it.");
+    assert.ok(words <= 600, page + " has " + words + " words. Cut or split it.");
     checked++;
   }
   assert.ok(checked >= 20, "Expected the guides");
-  assert.deepEqual([...long], [], "These long guides no longer exist");
 });
 
 test("links to a section that moved still reach it", async () => {
@@ -116,6 +103,22 @@ test("links to a section that moved still reach it", async () => {
       // Every page title has this ID.
       if (anchor && anchor !== "_top") assert.ok(there.has(anchor), from + " leads to " + target);
     }
+  }
+});
+
+test("a guide that moved forwards readers to a real page and section", async () => {
+  const published = new URL("apps/docs/src/content/docs/", root);
+  const list = await readFile(new URL("apps/docs/public/_redirects", root), "utf8");
+  const rules = list.split("\n").filter(Boolean);
+  assert.ok(rules.length, "Expected redirects");
+  for (const rule of rules) {
+    const [from = "", target = "", status] = rule.split(/\s+/);
+    assert.equal(status, "301", rule);
+    await assert.rejects(access(new URL("." + from + ".mdx", published)), from + " still exists");
+    const [page = "", anchor] = target.slice(1).split("#");
+    const guide = new URL((page || "index") + ".mdx", published);
+    const text = await readFile(guide, "utf8").catch(() => assert.fail("No guide for " + target));
+    if (anchor) assert.ok(headingAnchors(text).has(anchor), "Missing " + target);
   }
 });
 
@@ -205,10 +208,11 @@ test("readers without a package are sent to a source build", async () => {
   const guide = (page: string) =>
     readFile(new URL("apps/docs/src/content/docs/" + page + ".mdx", root), "utf8");
   // The guides once sent everyone to releases that only repository members could open.
-  const [readme, install, headless] = await Promise.all([
+  const [readme, install, headless, cli] = await Promise.all([
     readFile(new URL("README.md", root), "utf8"),
     guide("nightly"),
     guide("guides/headless"),
+    guide("reference/cli"),
   ]);
   const at = install.indexOf("## Run from source");
   const [packages, source] = [install.slice(0, at), install.slice(at)];
@@ -257,7 +261,7 @@ test("readers without a package are sent to a source build", async () => {
   }
   assert.match(headless.split("## Set up the host")[1]!.split("\n2. ")[0]!, /cli:package/);
   // Source builds keep one version, and `tuki update` refuses the version it already has.
-  const update = headless.split("## Update the CLI")[1]!.split("tuki update")[0]!;
+  const update = cli.split("## Update the CLI")[1]!.split("tuki update")[0]!;
   for (const step of [/git pull/, /cli:package/, /stop every host/i, /Rename the CLI folder/])
     assert.match(update, step);
 });

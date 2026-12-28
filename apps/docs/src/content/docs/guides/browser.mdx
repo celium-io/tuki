@@ -1,59 +1,54 @@
 ---
-title: "Browser"
-description: "Test a site at phone width or send a screenshot to your agent."
+title: "Browser and previews"
+description: "Open your running app beside the chat, test it at phone width or show the agent what's wrong."
 ---
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-1. Click a web link in a chat or [terminal](/guides/terminal). Links open in the sidebar by default. You can [change the default](/guides/settings#choose-where-links-open) or right-click and choose **Open in external browser**. To enter an address yourself, press **Ctrl+T**. For a local site, enter just the port. For example, `3000` opens `http://localhost:3000/`. Short addresses on private networks and names ending in `.localhost` use HTTP. Include `https://` for a secure site. Enter a web address instead of search terms.
-2. Switch between **Use phone width** and **Use full width**. Press **Ctrl+F** to find text, **Ctrl+L** to select the address or **Ctrl+R** to reload.
-3. Choose **Attach screenshot to draft**. Check the visible area for private details before sending.
+1. Click a web link in a chat or [terminal](/guides/terminal), or press **Ctrl+T** and enter an address. For a local site, the port is enough. `3000` opens `http://localhost:3000/`.
+2. Choose **Use phone width** to test a small screen and **Use full width** to go back.
+3. Choose **Attach screenshot to draft** to show the agent what you see. Check the page for private details before you send it.
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page inside a wider Browser panel. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-Opening a tab shows the panel only in the window you used. Each window keeps its own selected tab. Agent tabs open in the background with a colored dot. Select one to see the **Agent** label. Everyone viewing the same tab sees the same page and edits. **Hide browser** leaves tabs open across connected windows. Close unused tabs if you reach 24.
+**Everyone connected to this server shares your tabs.** They see the same page and edits. Paired phones can't open the browser.
 
-Desktop uses its built-in browser by default. If you start the web server first or enable streaming, the first tab may [download a browser](/reference/configuration#streamed-tabs).
-
-If the desktop app is showing the same tab, it controls the page size. Hide the desktop panel or switch to another tab there before choosing **Use phone width** on the web. Switch back to **Use full width** to reset a size set by an agent.
-
-Website messages show the site's address inside the tab. For unsaved changes, choose **Stay** to keep editing or **Leave** to continue. After a minute without a reply, Tuki dismisses the message and keeps unsaved changes.
-
-<GuideShot src="/images/browser-leave.png" width={390} height={166} alt="Website message with the site address and Stay and Leave buttons" caption="Check the website address before answering." />
-
-On a streamed page, select an option, date or color and choose **Apply**. Use **Ctrl+C** to copy selected text. For downloads and streamed file uploads, choose **Open in external browser** and repeat the action there. You may need to sign in again. To upload on desktop, first close the Browser panel in other windows streaming the same tab.
-
-If you started Tuki from the desktop app, quitting it closes the tabs for everyone connected to that server. If you started the web server first, the tabs stay open until you stop the server.
+For downloads, choose **Open in external browser**. You may have to sign in again. You can also [open every link there](/guides/settings#choose-where-links-open).
 
 ## Fit a wide page
 
-Choose **Page zoom** beside the address bar, then **Fit to width**. Tuki shrinks a wide page as you resize the panel. Pages that already fit stay at 100%. Very wide pages may still scroll at the 25% minimum.
+Choose **Page zoom → Fit to width**. Tuki shrinks the page as you resize the panel, down to 25%.
 
 <GuideShot src="/images/browser-zoom.png" width={1236} height={248} alt="Page zoom controls with Fit to width selected and the page at 50%." caption="Select the percentage to return to 100%." />
 
-Use **Zoom in** or **Zoom out** for a fixed size. With the page focused, press **Ctrl** and **+** or **−** to zoom, or **Ctrl+0** to reset. On Mac, use **Command** instead of **Ctrl**.
-
-Each tab keeps its zoom while the panel is open. **Use phone width** pauses zoom so you can test the narrow layout. Choose **Use full width** to restore it.
-
 ## Compare two screenshots
 
-1. Open the page in the desktop app or on the host’s web interface. Choose **Use phone width** first if you’re testing a small screen. Paired phones can’t control Browser.
-2. Choose **Save before** beside the tabs. Make your change and reload the same page in the same tab.
-3. Choose **Compare with current**. Check that both images show the same theme, data and page state. In a narrow panel, switch between **Before** and **After**.
-4. Check both images for private details. **Attach both** adds **Before.png** and **After.png** to the shared draft without sending it. For example, ask “Keep the width fix and restore the original button color.”
+1. Choose **Save before** beside the tabs.
+2. Make your change and reload the page in the same tab.
+3. Choose **Compare with current**, then **Attach both** to add the two images to your draft.
 
 <GuideShot src="/images/browser-comparison.png" width={1236} height={916} alt="Before and After show a checkout button that now fits the panel but has changed from green to blue." caption="The button fits after the change. Compare the color too." />
 
-Choose **Back to page** to leave the comparison without attaching anything. If the views don’t match, return to the original address, panel size, zoom and scroll position. Choose **Discard before** to start over. The draft can hold eight files totaling 9 MiB, including existing attachments.
-
-Only your window keeps the latest Before image. Saving another replaces it. Closing the tab, leaving Browser or switching conversations clears it. Other viewers can still see the shared page.
+If the views don't line up, go back to the same address, width, zoom and scroll position. Closing the tab or switching threads clears the **Before** image.
 
 ## Let an agent use a site
 
-Open **Settings → Agent access**. On the **Browser control** row, check **This session**. Tabs marked **Agent** have separate cookies from yours. Browser control starts on for new main chats you create. Change that default with **New threads** on the same row.
+In **Settings → Agent access**, check **This session** beside **Browser control**. It starts on for new main chats you create.
 
-Use test data. The agent can visit local services, click, type, scroll, drag, handle dialogs, run JavaScript and upload project files up to 2 MiB each.
+**Use test data.** The agent can reach local services, fill in forms, run JavaScript and upload project files. Its tabs are marked **Agent** and don't share your sign-ins. You can also ask it to take screenshots or record a clip of up to 30 seconds.
 
-Ask it to change screen size or theme, take screenshots or record a silent WebP clip. Recordings stop at 30 seconds or 12 MiB and go to your computer's temporary folder.
+Clear **This session** to take the browser away. **Stop** only interrupts the current action.
 
-**Stop** interrupts a browser wait and leaves browser access enabled. Clear **This session** beside **Browser control** to stop web control and cancel pending reads. The agent can still use its [offline previews](/guides/previews). [Other permissions](/agents/permissions) stay the same.
+## Preview HTML
+
+You don't need a server to try a page or a snippet:
+
+- Open an HTML file in [Files](/guides/files) and choose **Preview HTML**.
+- In a reply, choose **Run HTML** on a code block you trust.
+- Press **Ctrl+T**, choose **Paste HTML** and select **Render in new tab**.
+
+You can also ask an agent to show an interactive visual in the chat. It's still there when you reopen the thread.
+
+<GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
+
+Edit **HTML source** to try a change. The original file stays as it was. Previews run offline and hold up to 2 MiB, so open the running app if the page loads other files or submits a form.
