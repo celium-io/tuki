@@ -601,8 +601,19 @@ exerciseNodeMutation({
   file: "tests/story-states.ts",
   spec: "tests/story-states.test.ts",
   name: "the diagram story must show source before switching back",
-  from: '["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"]',
-  to: '["toBeVisible", "keyboard", "toHaveFocus", "keyboard", "toBeVisible"]',
+  from: '"keyboard",\n      "toBeVisible",\n      "toHaveFocus",',
+  to: '"keyboard",\n      "toHaveFocus",',
+  message: "Missing expected exception",
+});
+
+exerciseNodeMutation({
+  group: "stories",
+  root: "apps/desktop",
+  file: "tests/story-states.ts",
+  spec: "tests/story-states.test.ts",
+  name: "the diagram story must show source before switching back",
+  from: '"toHaveTextContent",\n      "toHaveAttribute",\n      "keyboard",',
+  to: '"toHaveTextContent",\n      "keyboard",',
   message: "Missing expected exception",
 });
 
