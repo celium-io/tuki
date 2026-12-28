@@ -211,7 +211,12 @@ fn start(
 ) -> Result<Run> {
     // Windows PowerShell cannot resolve relative file operations from a
     // verbatim drive path. Keep the canonical target while using shell syntax.
-    program.cwd(dunce::simplified(&root));
+    let cwd = dunce::simplified(&root);
+    #[cfg(windows)]
+    let plain = cwd.to_str().and_then(crate::project::plain_unc);
+    #[cfg(windows)]
+    let cwd = plain.as_deref().map(Path::new).unwrap_or(cwd);
+    program.cwd(cwd);
     program.env_clear();
     for (k, v) in std::env::vars_os() {
         let key = k.to_string_lossy().to_ascii_uppercase();
@@ -228,7 +233,6 @@ fn start(
     let writer = pair.master.take_writer()?;
     // portable-pty silently substitutes the home folder when cwd disappears.
     // Hold a Windows directory handle without delete sharing through CreateProcess.
-    let cwd = dunce::simplified(&root);
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Err(crate::project::UNAVAILABLE.into());
     }

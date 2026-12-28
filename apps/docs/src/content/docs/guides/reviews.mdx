@@ -9,15 +9,17 @@ Open **Changes → GitHub → Pull requests** and choose a pull request. If the 
 
 **What you post here goes to GitHub.** To send feedback to your agent instead, [comment on local changes](/guides/files-and-git#comment-on-changed-lines).
 
+Under **Conversation**, read comments and reviews in time order. Choose **Load earlier** for older feedback. If the timeline is unavailable, check GitHub for recent replies.
+
 ## Start a line discussion
 
-1. Choose **Comment on line** and pick an added or removed line under **Changed line**.
+1. Choose **View diff** and select an added (+) or removed (−) line.
 2. Write your comment and choose **Review comment**. Check the file, line and commit.
 3. Choose **Start discussion** to publish it.
 
-<GuideShot src="/images/review-line.png" width={912} height={704} alt="The selected added line and draft comment appear together before review." />
+<GuideShot src="/images/review-line.png" width={912} height={886} alt="The selected added line and draft comment appear together before review." />
 
-Tuki lists up to 250 changed lines from the first 100 files. Use GitHub for the rest.
+Tuki lets you comment on up to 250 changed lines from the first 100 files. Choose **View raw diff** to read more. Use GitHub for missing lines.
 
 ## Reply to a review thread
 
@@ -39,7 +41,11 @@ If someone edits a reply or pushes a commit first, choose **Refresh** and read i
 
 1. Choose **View diff** and read the **Checks**.
 2. To leave a review, pick a type and choose **Review message**. Then choose **Post comment** or **Submit review**.
-3. To merge, pick **Squash**, **Rebase** or **Merge commit** and choose **Review merge**. Check the commit and target branch, then choose **Merge pull request**.
+3. To merge, pick **Squash**, **Rebase** or **Merge commit** and choose **Review merge**. Check the title, commit, target branch, outstanding checks and unresolved discussions. Choose **Merge pull request** when you're ready.
+
+<GuideShot src="/images/review-merge.png" width={1012} height={1100} alt="Merge review shows an unresolved discussion, a failed build and a pending commit status." />
+
+Drafts and conflicts prevent merging. If GitHub is still checking for conflicts, choose **Refresh status** after a moment. GitHub enforces the repository's rules for checks and discussions.
 
 ## If the connection drops
 

@@ -33,6 +33,8 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
             "-c",
             "core.fsmonitor=false",
         ]);
+    #[cfg(windows)]
+    cmd.args(["-c", "core.longpaths=true"]);
     let network = matches!(args[0], "clone" | "fetch" | "push");
     if network {
         cmd.env("GIT_ALLOW_PROTOCOL", "https:ssh:file")
@@ -51,6 +53,7 @@ fn command(root: &Path, args: &[&str], input: bool) -> Command {
     cmd
 }
 
+const DIAGNOSTIC_LIMIT: usize = 16 * 1024;
 const PLAIN: &str = "This folder is not a Git repository.";
 
 // Filter NUL records as they arrive. A long list must never cause a switch to a
@@ -233,7 +236,7 @@ pub(super) async fn bytes(
                 let mut count = 0;
                 loop {
                     let n = err.read(&mut buf).await?;
-                    summary.extend_from_slice(&buf[..n.min(16384 - summary.len())]);
+                    summary.extend_from_slice(&buf[..n.min(DIAGNOSTIC_LIMIT - summary.len())]);
                     if !details {
                         if n == 0 {
                             break;
@@ -281,6 +284,18 @@ pub(super) async fn bytes(
         if !child.0.wait().await?.success() {
             return Err(failure(args[0], &summary, &diagnostic).into());
         }
+        // Porcelain status can succeed after skipping an entire directory. Never
+        // let partial stdout authorize a removal, even if the warning was clipped.
+        if matches!(args, ["status", ..] | ["--no-lazy-fetch", "status", ..])
+            && incomplete_status(&summary)
+        {
+            let reason = if String::from_utf8_lossy(&summary).contains("Filename too long") {
+                "A path is too long. Shorten it or move the project closer to the drive root."
+            } else {
+                "Run git status in the project terminal and resolve the warnings."
+            };
+            return Err(format!("Git could not check all files. {reason}").into());
+        }
         if long {
             return Ok(Vec::new());
         }
@@ -290,8 +305,79 @@ pub(super) async fn bytes(
     .map_err(|_| "Git timed out. Check the repository before retrying.")?
 }
 
+// Ignore configuration notices that do not affect traversal. Treat a truncated
+// diagnosis or any unrecognized warning as an incomplete result.
+fn incomplete_status(summary: &[u8]) -> bool {
+    summary.len() == DIAGNOSTIC_LIMIT
+        || String::from_utf8_lossy(summary).lines().any(|line| {
+            !line.starts_with("warning: ignoring unknown core.fsync component ")
+                && !line.starts_with("warning: safe.directory ")
+                && !line.starts_with("hint: ")
+        })
+}
+
+#[test]
+fn status_keeps_scan_failures_after_configuration_notices() {
+    let notice = b"warning: ignoring unknown core.fsync component 'extra'\n";
+    assert!(!incomplete_status(notice));
+    assert!(incomplete_status(
+        &[
+            notice.as_slice(),
+            b"warning: could not open directory 'dir/': Permission denied\n"
+        ]
+        .concat()
+    ));
+    assert!(incomplete_status(&vec![b'x'; DIAGNOSTIC_LIMIT]));
+}
+
 fn failure(action: &str, bytes: &[u8], diagnostic: &[u8]) -> String {
     let output = String::from_utf8_lossy(bytes);
+    if let Some(line) = output.strip_prefix("fatal: detected dubious ownership in repository at '")
+    {
+        let message = "Git blocked this repository because it belongs to another user.";
+        // Only reproduce Git's one-folder advice. Never forward arbitrary stderr
+        // (including hook output) as a command to run.
+        if matches!(
+            action,
+            "rev-parse" | "status" | "ls-files" | "for-each-ref" | "remote"
+        ) && let Some(path) = line.lines().next().and_then(|s| s.strip_suffix('\''))
+            && (path.starts_with('/') || Path::new(path).is_absolute())
+            && !path.contains([
+                '*', '\'', '\u{fffd}', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}',
+            ])
+            && !path.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+        {
+            let prefix = if path.starts_with("//") {
+                "%(prefix)/"
+            } else {
+                ""
+            };
+            const ADVICE: &str = "git config --global --add safe.directory ";
+            let value = format!("{prefix}{path}");
+            let quoted = format!("'{value}'");
+            if let Some(argument) = output
+                .lines()
+                .filter_map(|s| s.trim().strip_prefix(ADVICE))
+                .find(|arg| {
+                    *arg == quoted
+                        || (*arg == value
+                            && arg
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"/.:_-".contains(&b)))
+                })
+            {
+                let command = format!("{ADVICE}{argument}");
+                return format!(
+                    "{message} Only if you trust this folder and its owner, run this in the terminal, then refresh Changes:\n{command}"
+                );
+            }
+        }
+        return format!(
+            "{message} Run git status in the terminal to review the ownership warning before deciding whether to trust this folder."
+        );
+    }
     let lower = output.to_lowercase();
     let message = if lower.contains("not a git repository") {
         PLAIN
@@ -322,6 +408,33 @@ fn failure(action: &str, bytes: &[u8], diagnostic: &[u8]) -> String {
         return message.into();
     }
     format!("{message}\n{}", output.trim_end())
+}
+
+#[test]
+fn ownership_advice_is_limited_to_the_reported_folder() {
+    let bare = "git config --global --add safe.directory /srv/garden";
+    let local =
+        format!("fatal: detected dubious ownership in repository at '/srv/garden'\n\t{bare}\n");
+    assert!(failure("rev-parse", local.as_bytes(), &[]).ends_with(bare));
+    let path = "//wsl.localhost/Example/home/demo/garden plan";
+    let command = format!("git config --global --add safe.directory '%(prefix)/{path}'");
+    let error = |advice: &str| {
+        format!(
+            "fatal: detected dubious ownership in repository at '{path}'\nTo add an exception for this directory, call:\n\n\t{advice}\nprivate details\n"
+        )
+    };
+    let message = failure("rev-parse", error(&command).as_bytes(), &[]);
+    assert!(message.contains("trust this folder"));
+    assert!(message.ends_with(&command));
+    assert_eq!(failure("remote", error(&command).as_bytes(), &[]), message);
+    for advice in [
+        command.replace(path, "*"),
+        command.replace(path, "/other"),
+        format!("{command} && echo unrelated"),
+    ] {
+        assert!(!failure("status", error(&advice).as_bytes(), &[]).contains("git config"));
+    }
+    assert!(!failure("push", error(&command).as_bytes(), &[]).contains("git config"));
 }
 
 fn masked(bytes: &[u8], private: &mut bool) -> String {

@@ -1,6 +1,7 @@
 import type {
   GithubAction,
   GithubDetail,
+  GithubConversation,
   GithubHistory,
   GithubTrends,
   GithubItem,
@@ -49,6 +50,7 @@ interface GithubReplies {
   searchPulls: GithubPullMatch[];
   reviewLines: GithubReviewLines;
   read: GithubDetail;
+  conversation: GithubConversation;
   diff: string;
   logs: string;
   link: GithubLink[];
@@ -127,7 +129,10 @@ test("issues, PRs and workflows use the reviewed data and reject stale operation
         },
       ]);
     if (kind === "pull")
-      assert.deepEqual(result.comments, ["bob · Tested locally", "alice · APPROVED · LGTM"]);
+      assert.deepEqual(
+        result.conversation?.entries.map((e) => e.body),
+        ["Tested locally", "LGTM"],
+      );
   }
   assert.match(await op({ type: "diff", id: "12", head }), /\+new/);
   assert.match(await op({ type: "logs", id: "100", attempt: 2 }), /missing results/);
@@ -1241,4 +1246,139 @@ test("linking an empty composer makes it available for issue drafts", async () =
   const restored = (await connect(blank)).views[0].threads[blank];
   assert.deepEqual(restored?.githubLinks, linked?.githubLinks);
   assert.equal(restored?.draft, "");
+});
+
+test("pull conversation pages preserve interleaved reviews and comments", async () => {
+  const id = primary.views[0].selected;
+  writeFileSync(file("long-timeline"), "");
+  try {
+    const detail = await github(id, { type: "read", kind: "pull", id: "12" });
+    const entries = detail.conversation?.entries;
+    assert.ok(entries);
+    assert.equal(entries[0]?.body, "Entry 42");
+    assert.equal(entries.at(-1)?.state, "APPROVED");
+    let before = detail.conversation?.before;
+    assert.ok(before);
+    await assert.rejects(
+      github(id, {
+        type: "conversation",
+        id: "12",
+        head: "b".repeat(40),
+        before,
+      }),
+      /changed/,
+    );
+    while (before) {
+      const page: GithubConversation = await github(id, {
+        type: "conversation",
+        id: "12",
+        head,
+        before,
+      });
+      entries.unshift(...page.entries);
+      before = page.before;
+      assert.ok(entries.length <= 72);
+    }
+    assert.deepEqual(
+      entries.map((e) => e.body),
+      Array.from({ length: 72 }, (_, i) => "Entry " + i),
+    );
+    writeFileSync(file("offline-timeline"), "");
+    const fallback = await github(id, { type: "read", kind: "pull", id: "12" });
+    assert.equal(fallback.conversation, undefined);
+    assert.deepEqual(fallback.comments, ["bob · Tested locally", "alice · APPROVED · LGTM"]);
+  } finally {
+    for (const name of ["long-timeline", "offline-timeline"])
+      if (existsSync(file(name))) unlinkSync(file(name));
+  }
+});
+test("merge refuses a draft, conflict or computing state even after review", async () => {
+  const id = primary.views[0].selected;
+  const count = writes().length;
+  for (const flag of ["draft", "conflict", "computing"]) {
+    writeFileSync(file(flag), "");
+    try {
+      const result = await github(id, { type: "read", kind: "pull", id: "12" });
+      assert.equal(result.draft, flag === "draft");
+      assert.equal(result.mergeable, flag === "computing" ? undefined : flag === "draft");
+      await assert.rejects(
+        github(id, {
+          type: "write",
+          change: {
+            type: "merge",
+            id: "12",
+            head,
+            base: "main",
+            method: "squash",
+          },
+        }),
+        /draft|conflict|computing/i,
+      );
+      assert.equal(writes().length, count);
+    } finally {
+      unlinkSync(file(flag));
+    }
+  }
+});
+test("passing runs cannot hide failed commit statuses in details or watches", async (t) => {
+  await restartAfter(Date.now(), { githubChecksPass: true });
+  const id = primary.views[0].selected;
+  const read = () => github(id, { type: "read", kind: "pull", id: "12" });
+  const status = (value: unknown) => writeFileSync(file("statuses"), JSON.stringify(value));
+  status({
+    total_count: 2,
+    state: "failure",
+    statuses: [
+      { context: "desktop", state: "error" },
+      { context: "legacy", state: "pending" },
+    ],
+  });
+  try {
+    const link = {
+      type: "link",
+      kind: "pull",
+      id: "12",
+      mode: "watching",
+      revision: null,
+    } as const;
+    const watch = (await github(id, link)).find((l) => l.kind === "pull" && l.id === "12");
+    assert.ok(watch?.watching);
+    await restartAfter(Date.now(), { githubChecksPass: true });
+    const detail = await read();
+    assert.deepEqual(
+      detail.checks.map((c) => c.status),
+      ["success", "error", "pending"],
+    );
+    await t.waitFor(
+      async () =>
+        assert.equal(
+          (await github(id, { type: "project" })).links.find((l) => l.revision === watch.revision)
+            ?.status,
+          "1 failed",
+        ),
+      { timeout: 16000, interval: 500 },
+    );
+    await github(id, { ...link, mode: "remove", revision: watch.revision });
+    for (const state of ["pending", "failure"]) {
+      status({
+        state,
+        total_count: 101,
+        statuses: Array.from({ length: 100 }, (_, i) => ({
+          context: "task-" + i,
+          state: "success",
+        })),
+      });
+      assert.deepEqual(
+        (await read()).checks.slice(-2).map((c) => c.status),
+        [state, "not displayed"],
+      );
+    }
+    status(null);
+    assert.deepEqual(
+      (await read()).checks.map((c) => c.status),
+      ["success", "unknown"],
+    );
+  } finally {
+    unlinkSync(file("statuses"));
+  }
 });

@@ -1,6 +1,8 @@
 use super::{CHANGED, GithubKind, Issue, Pull, Result, Run, Value, cli, json, reviews, string};
 use cli::get;
-use tuki_protocol::{GithubDetail, GithubHistory, GithubItem, GithubRun};
+use tuki_protocol::{
+    GithubConversation, GithubDetail, GithubEntry, GithubHistory, GithubItem, GithubRun,
+};
 
 pub(super) fn number(id: &str) -> Result<u64> {
     id.parse::<u64>()
@@ -270,16 +272,40 @@ fn reports(data: &Value) -> Result<Vec<Check>> {
         .collect()
 }
 
-pub(super) async fn checks(repo: &str, sha: &str) -> Result<Vec<Check>> {
-    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(CHANGED.into());
-    }
-    let v = get(repo, &format!("commits/{sha}/check-runs?per_page=100")).await?;
-    let mut checks = reports(&v["check_runs"])?;
-    if v["total_count"]
-        .as_u64()
-        .is_some_and(|n| n > checks.len() as u64)
-    {
+fn check_page(v: &Value, statuses: bool) -> Result<Vec<Check>> {
+    let mut checks = if statuses {
+        rows(&v["statuses"])?
+            .iter()
+            .map(|row| {
+                let state = string(&row["state"])?;
+                if !matches!(state.as_str(), "success" | "pending" | "failure" | "error") {
+                    return Err(CHANGED.into());
+                }
+                Ok(Check {
+                    name: format!("{} (commit status)", string(&row["context"])?),
+                    status: state,
+                    url: None,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        reports(&v["check_runs"])?
+    };
+    let total = v["total_count"].as_u64();
+    if total.is_some_and(|n| n > checks.len() as u64) || (total.is_none() && checks.len() >= 100) {
+        // The aggregate can reveal a failed or pending context beyond this page.
+        if statuses
+            && let Some(state @ ("failure" | "pending")) = v["state"].as_str()
+            && !checks
+                .iter()
+                .any(|c| c.status == state || (state == "failure" && c.status == "error"))
+        {
+            checks.push(Check {
+                name: "Other commit statuses".into(),
+                status: state.to_owned(),
+                url: None,
+            });
+        }
         checks.push(Check {
             name: "More checks on GitHub".into(),
             url: None,
@@ -287,6 +313,104 @@ pub(super) async fn checks(repo: &str, sha: &str) -> Result<Vec<Check>> {
         });
     }
     Ok(checks)
+}
+
+pub(super) async fn checks(repo: &str, sha: &str) -> Result<Vec<Check>> {
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CHANGED.into());
+    }
+    let runs = format!("commits/{sha}/check-runs?per_page=100");
+    let statuses = format!("commits/{sha}/status?per_page=100");
+    let (runs, statuses) = tokio::join!(get(repo, &runs), get(repo, &statuses));
+    let mut checks = Vec::new();
+    for (response, legacy, label) in [
+        (runs, false, "Check runs"),
+        (statuses, true, "Commit statuses"),
+    ] {
+        match response.and_then(|v| check_page(&v, legacy)) {
+            Ok(page) => checks.extend(page),
+            Err(_) => checks.push(Check {
+                name: format!("{label} unavailable. Verify access on GitHub."),
+                status: "unknown".into(),
+                url: None,
+            }),
+        }
+    }
+    Ok(checks)
+}
+
+pub(super) async fn conversation(
+    repo: &str,
+    id: &str,
+    head: &str,
+    before: Option<&str>,
+) -> Result<GithubConversation> {
+    if before.is_some_and(|s| s.is_empty() || s.len() > 1024) {
+        return Err(CHANGED.into());
+    }
+    let (owner, name) = repo.split_once('/').ok_or(CHANGED)?;
+    let number = number(id)?;
+    let response = cli::graphql(json!({
+        "query": "query PullConversation($owner:String!, $name:String!, $number:Int!, $before:String) {
+            repository(owner:$owner,name:$name) {
+                nameWithOwner
+                pullRequest(number:$number) {
+                    number headRefOid
+                    timelineItems(last:30, before:$before, itemTypes:[ISSUE_COMMENT, PULL_REQUEST_REVIEW]) {
+                        pageInfo { hasPreviousPage startCursor }
+                        nodes {
+                            ... on IssueComment { id author { login } createdAt body }
+                            ... on PullRequestReview { id author { login } submittedAt state body }
+                        }
+                    }
+                }
+            }
+        }",
+        "variables": {"owner":owner, "name":name, "number":number, "before":before}
+    }))
+    .await?;
+    let source = &response["data"]["repository"];
+    let pull = &source["pullRequest"];
+    if !response["errors"].is_null()
+        || !string(&source["nameWithOwner"])?.eq_ignore_ascii_case(repo)
+        || pull["number"] != number
+        || pull["headRefOid"] != head
+    {
+        return Err(CHANGED.into());
+    }
+    let timeline = &pull["timelineItems"];
+    let info = &timeline["pageInfo"];
+    let previous = if info["hasPreviousPage"].as_bool().ok_or(CHANGED)? {
+        let cursor = string(&info["startCursor"])?;
+        if cursor.is_empty() || Some(cursor.as_str()) == before {
+            return Err(CHANGED.into());
+        }
+        Some(cursor)
+    } else {
+        None
+    };
+    let entries = rows(&timeline["nodes"])?
+        .iter()
+        .map(|v| {
+            Ok(GithubEntry {
+                id: string(&v["id"])?,
+                author: v["author"]["login"]
+                    .as_str()
+                    .unwrap_or("Deleted user")
+                    .to_owned(),
+                time: v["submittedAt"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| text(&v["createdAt"])),
+                state: text(&v["state"]),
+                body: text(&v["body"]),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(GithubConversation {
+        entries,
+        before: previous,
+    })
 }
 
 fn comments(data: &Value) -> Result<Vec<String>> {
@@ -315,6 +439,9 @@ pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<Git
         return Err(CHANGED.into());
     }
     let mut result = GithubDetail {
+        draft: v["draft"].as_bool(),
+        mergeable: v["mergeable"].as_bool(),
+        conversation: None,
         local_checks: None,
         issue_revision: if kind == Issue {
             super::draft::revision(repo, &item, &v)?
@@ -332,27 +459,26 @@ pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<Git
         let jobs = get(repo, &format!("actions/runs/{id}/jobs?per_page=100")).await?;
         result.checks = reports(&jobs["jobs"])?;
     } else {
-        let notes = get(repo, &format!("issues/{id}/comments?per_page=30")).await?;
-        result.comments = comments(&notes)?;
         if kind == Pull {
-            let endpoint = format!("pulls/{id}/reviews?per_page=30");
-            let (summaries, status, threads) = tokio::join!(
-                get(repo, &endpoint),
+            let (timeline, status, threads) = tokio::join!(
+                conversation(repo, id, &result.item.head, None),
                 checks(repo, &result.item.head),
                 reviews::threads(repo, id, &result.item.head)
             );
-            result.comments.extend(comments(&summaries?)?);
+            result.conversation = timeline.ok();
             if let Ok((threads, more)) = threads {
                 result.review_threads = Some(threads);
                 result.more_review_threads = Some(more);
             }
-            result.checks = status.unwrap_or_else(|_| {
-                vec![Check {
-                    name: "Checks unavailable. Verify access on GitHub.".into(),
-                    status: "unknown".into(),
-                    url: None,
-                }]
-            });
+            result.checks = status?;
+        }
+        if result.conversation.is_none() {
+            let notes = get(repo, &format!("issues/{id}/comments?per_page=30")).await?;
+            result.comments = comments(&notes)?;
+            if kind == Pull {
+                let summaries = get(repo, &format!("pulls/{id}/reviews?per_page=30")).await?;
+                result.comments.extend(comments(&summaries)?);
+            }
         }
     }
     Ok(result)

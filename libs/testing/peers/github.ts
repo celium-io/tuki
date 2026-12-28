@@ -23,6 +23,8 @@ const item = {
 };
 const pull = {
   ...item,
+  draft: existsSync(join(dir, "draft")),
+  mergeable: existsSync(join(dir, "computing")) ? null : !existsSync(join(dir, "conflict")),
   number: 12,
   state: existsSync(join(dir, "pull-closed")) ? "closed" : "open",
   title: "Fix search",
@@ -152,7 +154,44 @@ if (args[3] === "graphql") {
   assert.deepEqual(args, ["api", "--hostname", "github.com", "graphql", "--input", "-"]);
   const request = JSON.parse(readFileSync(0, "utf8"));
   if (request.query.includes("query SearchPulls(")) await searchPulls(request, dir);
-  else if (request.query.includes("query DiscussionStates(")) {
+  else if (request.query.includes("query PullConversation(")) {
+    assert.match(
+      request.query,
+      /timelineItems\(last:30, before:\$before, itemTypes:\[ISSUE_COMMENT, PULL_REQUEST_REVIEW\]/,
+    );
+    assert.equal(request.variables.number, 12);
+    if (existsSync(join(dir, "offline-timeline"))) process.exit(1);
+    const long = existsSync(join(dir, "long-timeline"));
+    const all = Array.from({ length: long ? 72 : 2 }, (_, i) => {
+      const time = new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString();
+      return {
+        id: String(i),
+        author: { login: i % 2 ? "alice" : "bob" },
+        body: long ? "Entry " + i : i % 2 ? "LGTM" : "Tested locally",
+        ...(i % 2 ? { state: "APPROVED", submittedAt: time } : { createdAt: time }),
+      };
+    });
+    const end = Number(request.variables.before ?? all.length);
+    const start = Math.max(0, end - 30);
+    send({
+      data: {
+        repository: {
+          nameWithOwner: repo,
+          pullRequest: {
+            number: 12,
+            headRefOid: current,
+            timelineItems: {
+              nodes: all.slice(start, end),
+              pageInfo: {
+                hasPreviousPage: start > 0,
+                startCursor: String(start),
+              },
+            },
+          },
+        },
+      },
+    });
+  } else if (request.query.includes("query DiscussionStates(")) {
     assert.deepEqual(request.variables, {
       owner: "example",
       name: "project",
@@ -466,6 +505,9 @@ if (args[3] === "graphql") {
         "pulls/12/reviews?per_page=30": [
           { user: { login: "alice" }, body: "LGTM", state: "APPROVED" },
         ],
+        ["commits/" + sha + "/status?per_page=100"]: existsSync(join(dir, "statuses"))
+          ? JSON.parse(readFileSync(join(dir, "statuses"), "utf8"))
+          : { total_count: 0, state: "pending", statuses: [] },
         ["commits/" + sha + "/check-runs?per_page=100"]: {
           check_runs: [check],
         },

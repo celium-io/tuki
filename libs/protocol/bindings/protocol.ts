@@ -246,13 +246,17 @@ export type GitOperation = { "type": "merge", source: string, job?: string, } | 
 
 export type GitRemote = { name: string, fetch: string | null, push: string | null, };
 
-export type GithubAction = { "type": "defaultBranch" } | { "type": "project" } | { "type": "list", kind: GithubKind, page: number, state: string, } | { "type": "read", kind: GithubKind, id: string, } | { "type": "lookupPull", id: string, } | { "type": "searchPulls", title: string, } | { "type": "reviewLines", id: string, head: string, } | { "type": "history", workflowId: string, branch: string, page: number, } | { "type": "trends", workflowId: string, branch: string, days: number, } | { "type": "diff", id: string, head: string, } | { "type": "logs", id: string, attempt: number, } | { "type": "link", kind: GithubKind, id: string, mode: GithubLinkMode, revision: string | null, } | { "type": "write", change: GithubWrite, };
+export type GithubAction = { "type": "defaultBranch" } | { "type": "project" } | { "type": "list", kind: GithubKind, page: number, state: string, } | { "type": "read", kind: GithubKind, id: string, } | { "type": "conversation", id: string, head: string, before: string, } | { "type": "lookupPull", id: string, } | { "type": "searchPulls", title: string, } | { "type": "reviewLines", id: string, head: string, } | { "type": "history", workflowId: string, branch: string, page: number, } | { "type": "trends", workflowId: string, branch: string, days: number, } | { "type": "diff", id: string, head: string, } | { "type": "logs", id: string, attempt: number, } | { "type": "link", kind: GithubKind, id: string, mode: GithubLinkMode, revision: string | null, } | { "type": "write", change: GithubWrite, };
 
 export type GithubCheck = { name: string, status: string, url?: string, };
 
+export type GithubConversation = { entries: Array<GithubEntry>, before?: string, };
+
 export type GithubCountedRun = { id: string, attempt: number, state: string, durationSeconds: number | null, url: string, };
 
-export type GithubDetail = { localChecks?: Array<LocalCheck>, issueRevision?: string, item: GithubItem, body: string, comments: Array<string>, checks: Array<GithubCheck>, reviewThreads?: Array<GithubReviewThread>, moreReviewThreads?: boolean, };
+export type GithubDetail = { conversation?: GithubConversation, draft?: boolean, mergeable?: boolean, localChecks?: Array<LocalCheck>, issueRevision?: string, item: GithubItem, body: string, comments: Array<string>, checks: Array<GithubCheck>, reviewThreads?: Array<GithubReviewThread>, moreReviewThreads?: boolean, };
+
+export type GithubEntry = { id: string, author: string, time: string, state: string, body: string, };
 
 export type GithubHistory = { items: Array<GithubRun>, more: boolean, };
 
@@ -266,6 +270,8 @@ export type GithubLink = { trackedId?: string, repo: string, kind: GithubKind, i
 
 export type GithubLinkMode = "linked" | "watching" | "remove";
 
+export type GithubPatchRow = string | number;
+
 export type GithubPeriod = { start: string, runs: Array<GithubCountedRun>, failureRate: number | null, medianSeconds: number | null, };
 
 export type GithubPullMatch = { id: string, title: string, };
@@ -278,7 +284,7 @@ export type GithubReviewComment = { id: string, author: string, body: string, cr
 
 export type GithubReviewLine = { path: string, line: number, side: string, text: string, };
 
-export type GithubReviewLines = { lines: Array<GithubReviewLine>, partial: boolean, };
+export type GithubReviewLines = { rows: Array<GithubPatchRow>, lines: Array<GithubReviewLine>, partial: boolean, };
 
 export type GithubReviewThread = { resolution?: GithubResolution, id: string, path: string, updatedAt: string, line: number | null, originalLine: number | null, outdated: boolean, diffHunk: string, comments: Array<GithubReviewComment>, };
 

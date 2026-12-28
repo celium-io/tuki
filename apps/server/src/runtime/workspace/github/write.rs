@@ -86,12 +86,16 @@ fn title_body(title: &str, body: &str) -> Result<()> {
     Ok(())
 }
 
-async fn reviewed_pull(repo: &str, id: &str, head: &str, base: &str) -> Result<()> {
-    let pull = verify_head(repo, Pull, id, head).await?;
+async fn reviewed_pull(repo: &str, id: &str, head: &str, base: &str) -> Result<Value> {
+    let data = cli::get(repo, &path(Pull, id)?).await?;
+    let pull = read::item(Pull, &data)?;
+    if pull.id != id || head.is_empty() || pull.head != head {
+        return Err(CHANGED.into());
+    }
     if pull.state != "open" || base.is_empty() || pull.base != base {
         return Err(CHANGED.into());
     }
-    Ok(())
+    Ok(data)
 }
 
 pub(super) async fn prepare(repo: &str, change: GithubWrite) -> Result<Mutation> {
@@ -272,7 +276,19 @@ pub(super) async fn prepare(repo: &str, change: GithubWrite) -> Result<Mutation>
             if !matches!(method.as_str(), "merge" | "squash" | "rebase") {
                 return Err(CHANGED.into());
             }
-            reviewed_pull(repo, &id, &head, &base).await?;
+            let pull = reviewed_pull(repo, &id, &head, &base).await?;
+            if pull["draft"] != false {
+                return Err("Check the draft status before merging.".into());
+            }
+            match pull["mergeable"].as_bool() {
+                Some(true) => {}
+                Some(false) => return Err("Resolve merge conflicts before merging.".into()),
+                None => {
+                    return Err(
+                        "GitHub is computing mergeability. Refresh and review again.".into(),
+                    );
+                }
+            }
             (
                 "PUT",
                 format!("pulls/{id}/merge"),

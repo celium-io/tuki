@@ -634,9 +634,21 @@ export const CommitFailed = meta.story({
 
 export const Clean = meta.story({
   beforeEach() {
+    query.mockRejectedValueOnce(
+      new Error(
+        "Git blocked this repository because it belongs to another user. Only if you trust this folder and its owner, run this in the terminal, then refresh Changes:\ngit config --global --add safe.directory '%(prefix)///wsl.localhost/Example/home/demo/garden'",
+      ),
+    );
     page = { ...changes, changes: [{ ...working, revision: "staged" }] };
   },
   play: async ({ canvas, userEvent }) => {
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent(
+      "git config --global --add safe.directory '%(prefix)///wsl.localhost/Example/home/demo/garden'",
+    );
+    await expect(alert.scrollWidth).toBeLessThanOrEqual(alert.clientWidth);
+    await expect(canvas.queryByText("No local changes.")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Refresh" }));
     await userEvent.type(await canvas.findByLabelText("Commit message"), "Update paths");
     await userEvent.click(canvas.getByRole("button", { name: "Commit staged" }));
     await userEvent.click(
