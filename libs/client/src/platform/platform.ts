@@ -75,7 +75,30 @@ export const localCapabilities = {
   editPhrases: true,
 } as const;
 
+export interface DesktopUpdate {
+  current: string;
+  version?: string;
+  status:
+    | "checking"
+    | "current"
+    | "available"
+    | "downloading"
+    | "ready"
+    | "manual"
+    | "failed"
+    | "installing";
+  automatic: boolean;
+  supported: boolean;
+  percent?: number;
+  dismissed?: boolean;
+}
+export type UpdateAction =
+  "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
 export interface Platform {
+  updates?: {
+    watch(listener: (value: DesktopUpdate) => void): () => void;
+    run(action: UpdateAction, version?: string): Promise<void>;
+  };
   phone?: boolean;
   capabilities: Partial<typeof localCapabilities>;
   pairedHost?: { origin: string; forget: () => Promise<void> };

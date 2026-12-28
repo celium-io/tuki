@@ -10,11 +10,15 @@ function warn(event: BeforeUnloadEvent) {
 
 // A browser only needs a listener while a change could be lost. Electron owns its window lifecycle.
 let pending = 0;
+export function hasUnsavedEdits() {
+  return pending > 0;
+}
 function track(add: boolean) {
+  pending += add ? 1 : -1;
   if (!document.documentElement.hasAttribute("data-warn-before-unload")) return;
   if (add) {
-    if (++pending === 1) window.addEventListener("beforeunload", warn);
-  } else if (--pending === 0) window.removeEventListener("beforeunload", warn);
+    if (pending === 1) window.addEventListener("beforeunload", warn);
+  } else if (pending === 0) window.removeEventListener("beforeunload", warn);
 }
 
 // One store per kind of draft. The caller supplies the identity of the edited item.

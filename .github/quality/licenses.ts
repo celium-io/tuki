@@ -47,6 +47,15 @@ export function violations(report: LicenseReport) {
         continue;
       }
       if (allowedLicense) continue;
+      // Ship the complete notices for these electron-updater dependencies.
+      if (
+        versions.length === 1 &&
+        ((license === "Python-2.0" && name === "argparse" && versions[0] === "2.0.1") ||
+          (license === "BlueOak-1.0.0" &&
+            ((name === "graceful-fs" && versions[0] === "4.2.12") ||
+              (name === "sax" && versions[0] === "1.8.1"))))
+      )
+        continue;
       // Local phone builds use this plugin for protected pairing. See apps/mobile/README.md
       // for the MPL source and notice requirements before distributing binaries.
       if (

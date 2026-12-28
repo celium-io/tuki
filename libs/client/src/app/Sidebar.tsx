@@ -50,6 +50,7 @@ import { usePreferences, useProjectLabel } from "../preferences/store";
 import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import { useChats, useChatActions } from "../chat/store";
 import logo from "../marks/tuki.svg";
+import { UpdateButton } from "./DesktopUpdates";
 import { IconButton } from "./IconButton";
 import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { ProjectResources } from "../projects/ProjectResources";
@@ -911,6 +912,7 @@ export const Sidebar = memo(function Sidebar({
             run={() => onPage("usage")}
           />
         )}
+        {host.platform.updates && <UpdateButton updates={host.platform.updates} />}
       </div>
     </aside>
   );

@@ -18,6 +18,7 @@ import { z } from "zod";
 import { webLink } from "@tuki/client/shared/webLink";
 import icon from "./tuki.png?asset";
 
+import { desktopUpdates } from "./updates";
 import { agents } from "./agents";
 import { agentReviewer } from "./agent-review";
 import { installed, setAutomatic } from "./registry";
@@ -149,6 +150,12 @@ async function main() {
   });
   if (!first) return app.quit();
   let server = first;
+  let reconnecting = false;
+  const updates = desktopUpdates(
+    dataDir,
+    () => currentWindow,
+    () => !reconnecting && !!server.stop,
+  );
   const providers = agents(dataDir, runtime.packaged ? runtime : undefined);
   const backups = startBackups(dataDir);
   // On Windows, exiting Electron can terminate its child before profile cleanup.
@@ -190,6 +197,7 @@ async function main() {
       show: false,
       webPreferences: {
         preload: join(__dirname, "../preload/index.js"),
+        additionalArguments: updates ? ["--tuki-nightly"] : [],
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -240,6 +248,21 @@ async function main() {
       });
     }
     installBackups(win, trusted, backups);
+    if (updates) {
+      host.ipc.handle("update:watch", (event) => {
+        trusted(event);
+        updates.send();
+      });
+      host.ipc.handle("update:run", (event, action, version) => {
+        trusted(event);
+        return updates.run(
+          z
+            .enum(["check", "download", "dismiss", "notes", "restart", "enable", "disable"])
+            .parse(action),
+          z.string().optional().parse(version),
+        );
+      });
+    }
     host.ipc.handle("links:external", (event, value: unknown) => {
       trusted(event);
       const url = webLink(value);
@@ -386,6 +409,7 @@ async function main() {
   let restartIssue: string | undefined;
   while (true) {
     await server.exited;
+    reconnecting = true;
     if (quitting) return;
     let retry = !server.stop || Date.now() - lastRestart < 10_000;
     while (!quitting) {
@@ -411,6 +435,7 @@ async function main() {
         if (next) {
           restartIssue = undefined;
           server = next;
+          reconnecting = false;
           warn(server.warning());
           break;
         }

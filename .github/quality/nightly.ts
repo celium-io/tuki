@@ -1,3 +1,4 @@
+import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -54,7 +55,11 @@ export function installers(dir: string, version: string, platform?: NodeJS.Platf
   const prefix = "Tuki-" + version;
   const cli = "Tuki-CLI-" + version + "-";
   const targets = {
-    win32: ["Tuki-Setup-" + version + "-x64.exe", cli + "win32-x64.zip"],
+    win32: [
+      "Tuki-Setup-" + version + "-x64.exe",
+      "Tuki-Setup-" + version + "-x64.exe.blockmap",
+      cli + "win32-x64.zip",
+    ],
     darwin: [prefix + "-mac-arm64.dmg", prefix + "-mac-arm64.zip", cli + "darwin-arm64.zip"],
     linux: [prefix + "-linux-amd64.deb", prefix + "-linux-x86_64.AppImage", cli + "linux-x64.zip"],
   };
@@ -86,12 +91,35 @@ export function assets(dir: string, cliDir: string, version: string, platform: N
   });
 }
 
+function signUpdate(dir: string, version: string, files: string[], key: KeyObject) {
+  const downloads = files
+    .filter((name) => name.endsWith(".exe") || name.endsWith(".AppImage"))
+    .map((name) => {
+      const bytes = readFileSync(join(dir, name));
+      const size = bytes.length;
+      const blockMapSize = name.endsWith(".AppImage") ? bytes.readUInt32BE(size - 4) : undefined;
+      if (blockMapSize !== undefined)
+        assert.ok(blockMapSize > 0 && blockMapSize < size - 4, "Invalid AppImage block map");
+      return {
+        url: name,
+        size,
+        sha512: createHash("sha512").update(bytes).digest("base64"),
+        blockMapSize,
+      };
+    });
+  assert.equal(downloads.length, 2);
+  const payload = JSON.stringify({ version, downloads });
+  const signature = sign(null, Buffer.from(payload), key).toString("base64");
+  writeFileSync(join(dir, "nightly.json"), JSON.stringify({ payload, signature }), { flag: "wx" });
+}
+
 export function publish(
   dir: string,
   version: string,
   sha: string,
   gh: Gh,
   checksum: (files: string[]) => string | Buffer,
+  key: KeyObject,
 ) {
   assert.match(sha, /^[a-f0-9]{40}$/);
   const files = installers(dir, version);
@@ -100,6 +128,8 @@ export function publish(
     gh("api", "repos/{owner}/{repo}/git/matching-refs/tags/v" + version),
   );
   assert.ok(!tags.some(({ ref }) => ref === "refs/tags/v" + version), "Nightly tag already exists");
+  signUpdate(dir, version, files, key);
+  files.push("nightly.json");
   writeFileSync(join(dir, "SHA256SUMS"), checksum(files), { flag: "wx" });
   // With assets, gh creates a draft, uploads all files, then publishes it.
   console.log(
@@ -129,6 +159,8 @@ export function publish(
 if (import.meta.main) {
   const { SHA, VERSION, GITHUB_OUTPUT, PUBLISH, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } =
     process.env;
+  const signingKey = process.env.TUKI_UPDATE_SIGNING_KEY;
+  delete process.env.TUKI_UPDATE_SIGNING_KEY;
   const action = process.argv[2];
   const dir = action === "publish" ? "dist" : ".";
   const gh: Gh = (...args) =>
@@ -155,6 +187,17 @@ if (import.meta.main) {
   } else {
     assert.equal(action, "publish");
     assert.ok(VERSION && SHA, "Missing nightly version or revision");
-    publish(dir, VERSION, SHA, gh, (files) => execFileSync("sha256sum", files, { cwd: dir }));
+    assert.ok(signingKey, "Nightly signing key missing");
+    const key = createPrivateKey({
+      key: Buffer.from(signingKey, "base64"),
+      format: "der",
+      type: "pkcs8",
+    });
+    const { updateKey } = await import("../../apps/desktop/src/main/update-key.ts");
+    assert.ok(
+      createPublicKey(key).export({ type: "spki", format: "der" }).toString("base64") === updateKey,
+      "Nightly signing key mismatch",
+    );
+    publish(dir, VERSION, SHA, gh, (files) => execFileSync("sha256sum", files, { cwd: dir }), key);
   }
 }

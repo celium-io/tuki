@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-test("Playwright clears inherited phone settings and runs both projects", async (t) => {
+test("Playwright clears inherited phone settings and PowerShell module paths", async (t) => {
   const host = {
+    PSModulePath: "host-modules",
+    PSMODULEPATH: "other-host-modules",
     TUKI_REMOTE_ORIGIN: "https://host.example",
     TUKI_REMOTE_PORT: "39141",
     TUKI_PUSH_RELAY_FILE: "host-relay.json",

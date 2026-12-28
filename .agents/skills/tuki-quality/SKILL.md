@@ -86,6 +86,8 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 
 ## 3. Read a failure
 
+Use [runShellCommand](../../../e2e/fixtures/desktop.ts) for interactive shell commands in Playwright. The paired paste test timed out with a blank xterm before any input. A slow PSReadLine module on an inherited path reproduced the stall. Keep the [test environment](../../../e2e/playwright.config.ts) free of inherited PowerShell module paths and check mixed-case names in [launch settings](../../../e2e/fixtures/launch-settings.test.ts). Wait for visible shell output, then assert the program's own response before testing paste or reconnect. Keep login and project commands on their own readiness checks. A shell can append its title as soon as a tab opens. Match the tab number and check its selected state unless the test sets the title itself.
+
 | Signal | Where to look | Usual cause |
 | --- | --- | --- |
 | `plan` job ran the full suite | `Full suite:` line in its log | Deletion, move, shared config, protocol change or an input Moon cannot place |
@@ -162,6 +164,12 @@ Fill the **Verification** and **Coverage and failure cases** sections of the [PR
 - If `main` moved, the commit you compared with, the combined tree and the focused tests you ran on it. Say why the hosted run still applies or link the run on the integrated head. Routine merges of `main` once cancelled 15 runs and discarded 1,351 runner minutes of finished jobs. See [before merging](../../../AGENTS.md#before-merging).
 
 Then complete the [project context review](../../../AGENTS.md#project-context-review).
+
+## Nightly upgrades
+
+The Windows installer refuses to replace a running app. Starting it while Electron is releasing the server can race that guard. Keep the bounded wait for updates, never terminate another profile, and check the [two-build upgrade](../../../apps/desktop/README.md#nightly-updates) on a disposable machine. Run the [publication tests](../../../.github/quality/nightly.test.ts) and [verification tests](../../../apps/desktop/src/main/nightly.test.ts) with temporary keys. No PR or package test needs the release key.
+
+An agent can report ready while a command or child keeps running. Check the background flag on unselected threads and its removal in [thread actions](../../../apps/server/tests/integration/conversations/thread-actions.test.ts). A separate server can take over during reconnect. Check ownership again before replacing the application and test the [desktop restart](../../../apps/desktop/src/main/updates.test.ts) after a takeover. Use the packager's cache directory so the installer and downloader agree where to find the previous version. The hosted installer test checks the cached executable.
 
 ## 7. Keep the guardrails current
 

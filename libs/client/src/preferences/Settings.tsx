@@ -6,6 +6,7 @@ import { ProjectSettings } from "./ProjectSettings";
 import { useAgents, useProviderName } from "../agents/agents";
 import { useChats, primaryRoot } from "../chat/state";
 import { keyLabel } from "../platform/keys";
+import { UpdateSettings } from "../app/DesktopUpdates";
 import { Backups } from "./Backups";
 import { Phones } from "./Phones";
 import { LinkedHosts } from "./LinkedHosts";
@@ -134,6 +135,10 @@ export function Settings({ projects }: { projects: string[] }) {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="settings-results">
+        {host.platform?.updates &&
+          matches("updates nightly version download automatically release notes") && (
+            <UpdateSettings updates={host.platform.updates} />
+          )}
         <section
           className="prefs-section"
           hidden={

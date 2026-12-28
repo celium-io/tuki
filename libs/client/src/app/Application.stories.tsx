@@ -1,6 +1,7 @@
 import { expect, fn, spyOn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
+import { UpdateButton, UpdateSettings } from "./DesktopUpdates";
 import { App } from "./App";
 import { fileSessions } from "../workspace/fileTabs";
 import { useChats, type Conversation } from "../chat/store";
@@ -21,10 +22,62 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+const updateRun = fn(async (_action: string, _version?: string) => {});
 export const Application = meta.story({
+  beforeEach: () => {
+    updateRun.mockClear();
+    window.tuki.updates = {
+      watch(listener) {
+        listener({
+          current: "0.1.0-nightly.20261001.1",
+          version: "0.1.0-nightly.20261002.2",
+          automatic: true,
+          supported: true,
+          status: "ready",
+        });
+        return () => {};
+      },
+      run: updateRun,
+    };
+  },
   render: () => <App />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const manual: NonNullable<typeof window.tuki.updates> = {
+      watch(listener) {
+        listener({
+          current: "0.1.0-nightly.20261001.1",
+          version: "0.1.0-nightly.20261002.2",
+          automatic: false,
+          supported: false,
+          status: "manual",
+        });
+        return () => {};
+      },
+      run: updateRun,
+    };
+    const preview = await mount(
+      <>
+        <UpdateButton updates={manual} />
+        <UpdateSettings updates={manual} />
+      </>,
+    );
+    await expect(await preview.findByRole("button", { name: "Update available" })).toBeVisible();
+    await expect(preview.queryByRole("checkbox")).toBeNull();
+    await userEvent.click(preview.getByRole("button", { name: "Download from GitHub" }));
+    await expect(updateRun).toHaveBeenCalledWith("notes", "0.1.0-nightly.20261002.2");
+    const canvas = await mount(<App />);
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
+    const update = await canvas.findByRole("button", { name: "Restart to update" });
+    await expect(update.nextElementSibling).toBeNull();
+    await userEvent.click(update);
+    const details = within(
+      await within(document.body).findByRole("dialog", { name: "Tuki updates" }),
+    );
+    await userEvent.click(details.getByRole("button", { name: "Restart to update" }));
+    await expect(updateRun).toHaveBeenCalledWith("restart", "0.1.0-nightly.20261002.2");
+    await userEvent.click(details.getByRole("button", { name: "Dismiss" }));
+    await expect(updateRun).toHaveBeenCalledWith("dismiss", "0.1.0-nightly.20261002.2");
+    delete window.tuki.updates;
     const title = fn(() => "Project notes");
     const other = {
       ...thread,
