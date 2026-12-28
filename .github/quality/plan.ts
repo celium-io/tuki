@@ -341,6 +341,7 @@ const rustTests = new Set([
   "apps/server/src/runtime/conversations/task/tests.rs",
   "apps/server/src/runtime/unifier/skills/tests.rs",
   "apps/server/src/storage/sqlite/apps/tests.rs",
+  "apps/server/src/storage/sqlite/apps/tests/records.rs",
   "apps/server/src/storage/sqlite/backup/tests.rs",
   "apps/server/src/storage/sqlite/profile/tests.rs",
 ]);

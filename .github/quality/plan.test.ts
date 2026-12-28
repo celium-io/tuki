@@ -155,6 +155,7 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/runtime/viewers/phones/devices/tests.rs",
     "apps/server/src/app_definition/tests.rs",
     "apps/server/src/storage/sqlite/apps/tests.rs",
+    "apps/server/src/storage/sqlite/apps/tests/records.rs",
     "README.md",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/planComments.test.ts",
@@ -195,6 +196,7 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/main.rs",
     "apps/server/src/app_definition.rs",
     "apps/server/src/storage/sqlite/apps.rs",
+    "apps/server/src/storage/sqlite/apps/records.rs",
     "apps/server/src/runtime/viewers/phones/devices.rs",
     "apps/server/src/new-module/tests.rs",
     "libs/protocol/src/workspace.rs",
@@ -756,7 +758,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: ["status providers", "sessions app-storage", ...clientShards],
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
-  for (const file of ["apps.rs", "apps/tests.rs"]) {
+  for (const file of ["apps.rs", "apps/tests.rs", "apps/records.rs", "apps/tests/records.rs"]) {
     assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
