@@ -213,6 +213,8 @@ Signed events once vanished during approval because starting a second run failed
 
 Expiry and revocation once shared the same message. Check the original browser deadline against the device list and after reconnect. Shorten only a disposable browser grant and reconnect before timing out, since a live socket retains the deadline it authenticated with.
 
+The server tests covered the new expiry field while the [CLI pairing journey](../../../apps/cli/tests/journey.ts) still expected the old WebSocket grant. Run `moon run cli:test-startup` when changing browser grants. The extracted CLI runs the same journey. Compare the exact grant with both forms of `devices list`, including the printed deadline.
+
 ### Editing workflows
 
 A run advances from the current workflow definition. Editing it while a gate waits would change what approval starts. In the [workflow tests](../../../apps/server/tests/integration/workflows/workflows.test.ts), hold a gate, try a second viewer’s stale revision, then edit an idle workflow and restart. Check the paused trigger and the actual model at the child agent. The workflow mutations remove each of those effects. Retain earlier step labels when an edit reuses a step ID.

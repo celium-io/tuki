@@ -23,7 +23,7 @@ const BrowserSocket = WebSocket as typeof WebSocket &
 
 async function pairedPrompt(
   socket: WebSocket,
-  id: string,
+  { id, expires }: { id: string; expires: number },
   root: string,
   receipt: string,
   revoke: () => void,
@@ -58,6 +58,7 @@ async function pairedPrompt(
     await waitFor(() => views.length > 0);
     assert.deepEqual(views[0]!.remoteAccess, {
       id,
+      expires,
       workspace: true,
       terminal: false,
     });
@@ -338,14 +339,21 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
           version: 1,
         }),
       });
+    const lifetime = 30 * 86400000;
+    const earliestExpiry = Date.now() + lifetime;
     const paired = await redeem();
+    const latestExpiry = Date.now() + lifetime;
     assert.equal(paired.status, 204);
     const cookie = paired.headers.get("set-cookie")?.split(";")[0];
     assert.ok(cookie);
     assert.equal((await redeem()).status, 401);
     const [device] = run("devices", "list").devices;
     assert.equal(device.name, "Laptop");
+    assert.ok(device.expires >= earliestExpiry && device.expires <= latestExpiry);
     const listing = human("devices", "list");
+    const expiry = listing.match(/Browser access expires (\S+)/);
+    assert.ok(expiry);
+    assert.equal(Date.parse(expiry[1]!), device.expires);
     assert.ok(
       listing.includes(device.id) && listing.includes("Laptop") && listing.includes("Workspace"),
     );
@@ -356,7 +364,7 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
     const socket = new BrowserSocket("ws://127.0.0.1:" + port + "/client", {
       headers: { origin, cookie },
     });
-    await pairedPrompt(socket, device.id, realpathSync.native(project), receipt, () => {
+    await pairedPrompt(socket, device, realpathSync.native(project), receipt, () => {
       assert.deepEqual(run("devices", "revoke", device.id).devices, []);
     });
     link = run("pair").url;
