@@ -255,10 +255,18 @@ const meta = preview.meta({
 });
 const modal = async () => within(await within(document.body).findByRole("dialog"));
 
+async function expectDescription(
+  dialog: Awaited<ReturnType<typeof modal>>,
+  text = "Use a literal query.",
+) {
+  // The loading fallback shows the same words without the Markdown layout.
+  await expect(
+    await dialog.findByText(text, { selector: ".gh-description .prose p" }),
+  ).toBeVisible();
+}
+
 async function openReply(click: (button: HTMLElement) => Promise<void>) {
-  await click(within(document.body).getByRole("button", { name: "GitHub" }));
-  const dialog = await modal();
-  await click(await dialog.findByRole("button", { name: /Fix search/ }));
+  const dialog = await openPull(click);
   await click(
     await dialog.findByText("How should an empty query behave?", { selector: "summary span" }),
   );
@@ -306,6 +314,7 @@ async function openPull(click: (button: HTMLElement) => Promise<void>) {
   const dialog = await modal();
   await click(await dialog.findByRole("button", { name: /Fix search/ }));
   await dialog.findByRole("button", { name: "Comment on line" });
+  await expectDescription(dialog);
   return dialog;
 }
 
@@ -575,6 +584,7 @@ export const IssueLinkedDuringReview = meta.story({
 export const LinkedIssue = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await openIssue(userEvent.click, "Handle spaces", true);
+    await expectDescription(dialog, "Handle spaces");
     await expect(dialog.queryByRole("button", { name: "Draft thread" })).toBeNull();
     await expect(dialog.getByRole("button", { name: "Back to linked thread" })).toBeEnabled();
   },
@@ -938,6 +948,7 @@ export const ReviewMerge = meta.story({
     await userEvent.click(dialog.getByRole("button", { name: "Merge pull request" }));
     await expect(request).toHaveBeenCalledWith({ type: "github", threadId, repo, action });
     await expect(await dialog.findByText(/^merged ·/)).toBeVisible();
+    await expectDescription(dialog);
     await expect(dialog.getByRole("status")).toHaveTextContent("GitHub accepted the action.");
     await expect(dialog.queryByRole("button", { name: "Review merge" })).toBeNull();
   },
@@ -953,6 +964,7 @@ export const DraftPull = meta.story({
     await userEvent.click(dialog.getByRole("button", { name: "Review changes" }));
     await expect(dialog.getByText("Yes")).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Create pull request" }));
+    await expectDescription(dialog);
     await expect(request).toHaveBeenCalledWith({
       type: "github",
       threadId,
