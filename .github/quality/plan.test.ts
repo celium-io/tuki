@@ -1042,6 +1042,8 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("libs/client/.storybook/preview.ts"), full);
 
   for (const path of [
+    ".github/actions/setup-node/action.yml",
+    ".github/actions/setup-quality/action.yml",
     ".github/workflows/quality.yml",
     ".github/quality/site-performance.ts",
     "pnpm-lock.yaml",
