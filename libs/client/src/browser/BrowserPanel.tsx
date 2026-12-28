@@ -81,6 +81,11 @@ function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
   );
 }
 
+function TabMessage({ tab }: { tab: BrowserTab }) {
+  const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(tab.id));
+  return tab.dialog || challenge ? <MessageSquare size={14} aria-label="Website message" /> : null;
+}
+
 function NativePage({
   id,
   zoom,
@@ -999,9 +1004,7 @@ export function BrowserPanel({
                     <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
                   )}
                   <span dir="auto">{t.title || t.url}</span>
-                  {(t.dialog || browser.challenge(t.id)) && t.id !== activeId && (
-                    <MessageSquare size={14} aria-label="Website message" />
-                  )}
+                  {t.id !== activeId && <TabMessage tab={t} />}
                 </button>
                 <Tool label={`Close ${t.title}`} icon={X} onClick={() => closeTab(t.id)} />
               </div>

@@ -153,7 +153,17 @@ for (const mode of ["desktop", "headless"]) {
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
             }
             await other.locator(".bp-stream canvas").press("ArrowDown");
+            if (!popup) {
+              await page.getByRole("button", { name: /^New browser tab/ }).click();
+              await expect(address).toHaveValue("");
+            }
             release!();
+            if (!popup) {
+              await expect(page.getByLabel("Website message")).toBeVisible();
+              await expect(page.getByLabel("Website password")).toHaveCount(0);
+              await expect(other.getByLabel("Website message")).toHaveCount(0);
+              await page.locator(".bp-select").first().click();
+            }
             await expect(page.getByLabel("Website password")).toBeVisible();
             await expect(other.getByLabel("Website password")).toHaveCount(0);
             if (popup) {
