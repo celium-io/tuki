@@ -27,6 +27,8 @@ Opening Find makes the terminal shorter. A delayed resize once cleared the first
 
 ## 1. Choose the evidence before writing code
 
+On Windows, a Git process with the checkout as its working directory can temporarily prevent deletion while Tuki refreshes branches after restart. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), refresh the list on the file access warning, require both a free checkout and no blocker, then remove it once. To verify the timing, hold `git cat-file --batch` open there through the first list, close its input and check that the next list clears the warning.
+
 Git can exit successfully after skipping a directory. An empty status once let Windows unregister a checkout while leaving files behind. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), force a warning, check Changes and the delete preview, then retry a previously clean removal and verify both the tracked file and Git registration survive. Exercise a deep untracked file separately on Windows. For WSL, open a disposable repository under both UNC spellings and check the same project, saved preferences, terminal directory and folder-specific ownership advice before and after restart.
 
 In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), an approval from one scripted agent once started a short deadline for a sibling that was still starting. Observe the pending permission and the other task's completion by ID in parallel, using the agent startup budget. Delay the first reply until the second agent requests approval and verify that only the unread child wakes the parent.
