@@ -449,11 +449,7 @@ async function checkMoved(browser: Browser, origin: string) {
       throw new Error(from + " opened " + page.url() + " instead of " + target);
     });
     const id = target.split("#")[1];
-    if (id)
-      await page
-        .locator("[id='" + id + "']")
-        .first()
-        .waitFor();
+    if (id) await page.locator("main [id='" + id + "']").waitFor();
   }
   const [first] = links;
   assert.ok(first, "Expected moved sections");
