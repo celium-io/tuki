@@ -149,6 +149,16 @@ const required = new Map<string, string[]>([
     ["toHaveTextContent", "click", "toEqual", "toHaveBeenCalled", "toBeVisible"],
   ],
   ["workspace-scheduled-tasks--waiting-for-slot", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
+  ["workspace-scheduled-tasks--waiting-for-agent", ["toBeVisible", "toBeNull"]],
+  [
+    "workspace-workflows--waiting-for-place",
+    ["toBeVisible", "toHaveStyle", "toBeEnabled", "toBeVisible", "toBeNull", "toBeVisible"],
+  ],
+  ["workspace-workflows--waiting-for-agent", ["toBeVisible", "toBeVisible", "toBeNull"]],
+  [
+    "workspace-client--queued-workflow",
+    ["toHaveTextContent", "click", "toBeVisible", "toHaveTextContent"],
+  ],
   [
     "workspace-workflows--paused-trigger",
     [

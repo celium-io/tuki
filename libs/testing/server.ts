@@ -25,6 +25,7 @@ interface StartOptions {
   codexFlag?: string;
   codexScript?: string;
   noAdapters?: boolean;
+  noCodex?: boolean;
   githubChecksPass?: boolean;
   scratch?: boolean;
   contextHome?: string;
@@ -32,7 +33,8 @@ interface StartOptions {
   remotePort?: number;
   pushRelayFile?: string;
 }
-let server: ChildProcessByStdio<Writable, Readable, null>;
+let server: ChildProcessByStdio<Writable, Readable, Readable>;
+let log = "";
 let profile: ReturnType<typeof createRpcProfile>, token: string, url: string;
 const webToken = crypto.randomUUID();
 const connections = new Set<ViewerSocket>();
@@ -69,6 +71,7 @@ async function start({
   codexFlag = "--login-form",
   codexScript = "capabilities.ts",
   noAdapters = false,
+  noCodex = false,
   githubChecksPass = false,
   scratch = false,
   contextHome,
@@ -100,9 +103,10 @@ async function start({
           profile.path,
           ...(githubChecksPass ? ["--checks-pass"] : []),
         ]),
-        TUKI_CODEX_COMMAND: noAdapters
-          ? undefined
-          : JSON.stringify([process.execPath, join(serverTests, codexScript), codexFlag]),
+        TUKI_CODEX_COMMAND:
+          noAdapters || noCodex
+            ? undefined
+            : JSON.stringify([process.execPath, join(serverTests, codexScript), codexFlag]),
         TUKI_WORKFLOW_KEYS_FILE: join(profile.path, "workflow-keys.json"),
         TUKI_WORKSPACE: scratch ? undefined : workspace,
         TUKI_MANAGED_HOME: undefined,
@@ -112,10 +116,15 @@ async function start({
         TUKI_PORT: "0",
         TUKI_HOST: "127.0.0.1",
       }),
-      stdio: ["pipe", "pipe", "inherit"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     },
   );
+  log = "";
+  server.stderr.setEncoding("utf8").on("data", (text: string) => {
+    log += text;
+    process.stderr.write(text);
+  });
   // Without this, a server that stops early leaves the whole suite waiting.
   const stopped = once(server, "exit").then(([code]) => {
     throw new Error("The server stopped before it was ready: " + code);
@@ -165,6 +174,8 @@ export async function upgradeFromBeforeLab() {
   await start();
 }
 export const profileDir = () => profile.path;
+/** What the server has logged since it last started. */
+export const serverLog = () => log;
 export function workflowEndpoint(id: string) {
   return new URL("/hooks/workflows/" + id, url.replace("ws:", "http:"));
 }

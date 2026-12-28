@@ -95,6 +95,8 @@ To have an agent look into a failure, add a step after it and set **Run when** t
 2. Save, then choose **Enable trigger**. Keep [Tuki running](/desktop-and-web).
 3. If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
 
+If scheduled tasks or other workflows are busy, a run can show **Waiting for a free place**. See [what starts first](/guides/scheduled-tasks#wait-for-a-free-place).
+
 ## Resume a paused trigger
 
 Tuki pauses a trigger when it can’t continue safely, for example when a command changed. Look for **Review and resume** in **Inbox**.
@@ -110,7 +112,7 @@ The next run starts at the next scheduled time or event. The interrupted step ne
 
 **Cancel run** stops active agents and commands and skips the remaining steps. Changes they already made stay, so check your files. **Earlier runs** keeps the latest 20.
 
-If Tuki restarts while a step is running, the run ends as **interrupted**. Check the project before you start it again. A waiting approval keeps waiting.
+If Tuki restarts while a step is running, the run ends as **interrupted**. Check the project before you start it again. A run that waits for an approval or a free place keeps waiting.
 
 <details>
 <summary>Turn workflows off or restore a backup</summary>

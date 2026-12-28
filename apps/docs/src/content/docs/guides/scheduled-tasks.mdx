@@ -24,9 +24,17 @@ For several steps or a checkpoint you approve, use a [workflow](/guides/workflow
 
 Expand the task in the sidebar to see its runs. **Needs approval** opens the one waiting for you, and can hold up the next run. **Run now** adds an extra run.
 
-Four scheduled tasks can work at once. Others show **Waiting to start**. A task that waits for your approval doesn’t count.
-
 If a run fails because its model isn’t available, the prompt was never sent. Edit the task and pick another model.
+
+## Wait for a free place
+
+Scheduled tasks and the agents of automatic [workflows](/guides/workflows) share four places. A task without room shows **Waiting to start**. A workflow shows **Waiting for a free place**.
+
+- Work starts in the order it was due. A later workflow step joins the line when the one before it finishes.
+- A workflow step starts when all its agents fit. With more than four, it waits until no other automatic work runs.
+- **Run now** starts right away but still uses places. An agent that waits for your approval doesn’t.
+
+If nothing moves, stop the task or agent that hangs. **Waiting for** and an agent’s name means that agent is off or missing. [Set it up](/agents/setup) and the work starts by itself.
 
 ## Change or stop a task
 

@@ -51,6 +51,9 @@
 .workflows .schedule-state strong {
   text-transform: capitalize;
 }
+.workflows .schedule-state .workflow-queued {
+  text-transform: none;
+}
 .workflow-history {
   grid-column: 1 / -1;
   min-width: 0;
