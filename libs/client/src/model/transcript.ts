@@ -34,11 +34,34 @@ function workKey(entry: Entry) {
   if (entry.type === "tool" && entry.status === "completed") return entry.kind;
   if (entry.type === "handoff") return "handoff";
   if (entry.type !== "work") return;
-  return JSON.stringify([entry.owner, entry.kind, entry.id, entry.terminalId]);
+  return JSON.stringify([
+    entry.owner,
+    entry.kind,
+    entry.id,
+    entry.terminalId,
+    entry.toolKind,
+    entry.hasDiff,
+  ]);
 }
 
 export function completedPosition(entry: Entry) {
-  return entry.type === "tool" && entry.status === "completed" ? entry.position : undefined;
+  if (entry.type === "tool" && entry.status === "completed") return entry.position;
+  // A linked terminal owns its own visible row and may still be running.
+  if (
+    entry.type === "work" &&
+    entry.kind === "tool" &&
+    entry.status === "completed" &&
+    !entry.terminalId &&
+    !entry.declinedPlan
+  )
+    return entry.position;
+}
+
+function isEdit(entry: Entry) {
+  if (entry.type === "work" && entry.hasDiff) return true;
+  const kind =
+    entry.type === "tool" ? entry.kind : entry.type === "work" ? entry.toolKind : undefined;
+  return kind === "edit" || kind === "delete" || kind === "move";
 }
 
 // Runs start at a window index. Expansion follows the original position across prepends.
@@ -95,16 +118,18 @@ export function groupCommands(entries: readonly Entry[]): CommandGroups {
         });
       continue;
     }
-    const position = completedPosition(entries[i++]!);
+    const first = entries[i++]!;
+    const position = completedPosition(first);
     if (position === undefined) continue;
-    while (i < entries.length && completedPosition(entries[i]!) !== undefined) i++;
+    while (i < entries.length) {
+      const next = entries[i]!;
+      if (completedPosition(next) === undefined || next.type !== first.type) break;
+      if (first.type === "work" && next.type === "work" && first.owner !== next.owner) break;
+      i++;
+    }
     if (i - start > 1) {
       const count = i - start;
-      const edits = entries
-        .slice(start, i)
-        .filter(
-          (row) => row.type === "tool" && ["edit", "delete", "move"].includes(row.kind ?? ""),
-        ).length;
+      const edits = entries.slice(start, i).filter(isEdit).length;
       const runs = count - edits;
       groups.set(
         start,

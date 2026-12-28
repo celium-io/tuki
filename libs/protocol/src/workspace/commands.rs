@@ -54,6 +54,14 @@ pub enum WorkspaceQuery {
     },
     Document {
         path: String,
+        // A link can point to a directory. File-only reads still reject one.
+        #[ts(optional)]
+        #[serde(
+            default,
+            rename = "allowFolder",
+            skip_serializing_if = "Option::is_none"
+        )]
+        allow_folder: Option<bool>,
         #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         revision: Option<FileRevision>,

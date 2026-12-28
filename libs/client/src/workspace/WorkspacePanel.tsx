@@ -346,9 +346,10 @@ function WorkspaceContents({
   const target = initialPath ? fileLocation(initialPath) : undefined;
   const [tabs, setTabs] = useState(saved?.tabs ?? []);
   const [folder, setFolder] = useState(saved?.folder);
-  const [query, setQuery] = useState<WorkspaceQuery>(() => {
+  const [requested, setQuery] = useState<WorkspaceQuery>(() => {
     if (tab === "changes") return { type: "changes" };
-    const path = target?.path ?? saved?.active;
+    if (target) return { type: "document", path: target.path, allowFolder: true };
+    const path = saved?.active;
     return path ? { type: "document", path } : { type: "files", path: folder ?? "" };
   });
   const [page, setPage] = useState<WorkspacePage>();
@@ -381,7 +382,7 @@ function WorkspaceContents({
   useEffect(() => {
     let current = true;
     void host.platform.workspace
-      .query(root, query, repository)
+      .query(root, requested, repository)
       .then((result) => {
         if (!current) return;
         setError("");
@@ -390,13 +391,10 @@ function WorkspaceContents({
         if (tab !== "files") return;
         if (result.type === "files") {
           setFolder(result.path);
-          if (query.type === "document") {
-            setFilter("");
-            setQuery({ type: "files", path: result.path });
-          }
+          if (requested.type === "document") setFilter("");
         }
-        if (result.type === "document" && query.type === "document") {
-          const line = query.path === target?.path ? target.line : undefined;
+        if (result.type === "document" && requested.type === "document") {
+          const line = requested.path === target?.path ? target.line : undefined;
           setTabs((previous) => openFile(previous, result.path, line));
           setFolder((previous) => previous ?? result.path.split("/").slice(0, -1).join("/"));
         }
@@ -407,8 +405,13 @@ function WorkspaceContents({
     return () => {
       current = false;
     };
-  }, [root, query, tab, target?.path, target?.line, repository, refresh]);
+  }, [root, requested, tab, target?.path, target?.line, repository, refresh]);
 
+  // A project link already returned the folder listing. Use it without a second read.
+  const query: WorkspaceQuery =
+    requested.type === "document" && page?.type === "files"
+      ? { type: "files", path: page.path }
+      : requested;
   const active =
     query.type === "document" ? (page?.type === "document" ? page.path : query.path) : undefined;
   const selected = useRef<HTMLDivElement>(null);

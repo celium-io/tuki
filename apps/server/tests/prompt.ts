@@ -286,6 +286,29 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({ stopReason: "end_turn" });
       continue;
     }
+    if (text === "Update survey" && version === 2) {
+      reply({ messageId: "survey-turn" });
+      for (const kind of ["execute", "edit"]) {
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: kind,
+          kind,
+          title: "Survey " + kind,
+          status: "in_progress",
+        });
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: kind,
+          status: "completed",
+        });
+      }
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+      });
+      continue;
+    }
     if(text==="Compare survey"){
       update({sessionUpdate:"session_info_update",title:"Review `map.txt`"})
       update({sessionUpdate:"tool_call",toolCallId:"survey",kind:"edit",status:"completed",title:"Edit survey",content:[{type:"diff",path:join(process.cwd(),"map.txt"),oldText:"River\nPond\n",newText:"River\nLake\n"}]})

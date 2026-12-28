@@ -234,6 +234,17 @@ test("file reads stay within the selected root including through directory junct
   await assert.rejects(read("large"), /2 MiB/);
   await assert.rejects(read("bin"), /Binary/);
   await assert.rejects(read("src"), /regular file/);
+  const follow = (path: string) =>
+    readWorkspace(root, { type: "document", path, allowFolder: true });
+  writeFileSync(join(root, "src", "map.txt"), "Survey");
+  for (const path of ["src", "src/", join(root, "src")])
+    assert.deepEqual(await follow(path), {
+      type: "files",
+      path: "src",
+      entries: [{ name: "map.txt", directory: false }],
+    });
+  for (const path of [".git", "link", "../outside", join(outside, "hidden.txt")])
+    await assert.rejects(follow(path), /inside the project/);
 });
 
 test("Git handles unborn HEAD, staged and unstaged edits, deletions, and nested project roots", async (t) => {

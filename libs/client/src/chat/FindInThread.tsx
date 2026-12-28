@@ -18,23 +18,32 @@ function useRenderedText(entries: readonly Entry[], open: boolean) {
     );
     setPending(!!missing.length);
     if (!missing.length) return;
-    let index = 0;
     let timer: number | undefined;
     let cancelled = false;
     void import("./visibleText").then(
-      ({ visibleText }) => {
+      ({ visibleChunks }) => {
         if (cancelled) return;
+        function* indexReplies() {
+          for (const entry of missing) {
+            let text = "";
+            for (const chunk of visibleChunks(entry.text)) {
+              text += chunk;
+              yield;
+            }
+            rendered.set(entry, text);
+          }
+        }
+        const index = indexReplies();
         function batch() {
           const end = performance.now() + 5;
-          do {
-            const entry = missing[index++]!;
-            rendered.set(entry, visibleText(entry.text));
-          } while (index < missing.length && performance.now() < end);
-          if (index < missing.length) timer = window.setTimeout(batch);
-          else {
-            setPending(false);
-            refresh((n) => n + 1);
+          while (performance.now() < end) {
+            if (index.next().done) {
+              setPending(false);
+              refresh((n) => n + 1);
+              return;
+            }
           }
+          timer = window.setTimeout(batch);
         }
         timer = window.setTimeout(batch);
       },

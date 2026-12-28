@@ -178,7 +178,12 @@ function rehypeDirection(prefix: string) {
 function limitedMarkup() {
   return function visit(parent: MarkdownParent) {
     for (const child of parent.children) {
-      if (child.type === "element") visit(child);
+      if (child.type === "element") {
+        // Normalize project references before the sanitizer checks URL protocols.
+        if (child.tagName === "a" && typeof child.properties.href === "string")
+          child.properties.href = linkUrl(child.properties.href);
+        visit(child);
+      }
       if (child.type === "raw")
         child.value = child.value.replace(/<(?!\/?(?:details|summary|kbd|sub)>)/gi, "&lt;");
     }

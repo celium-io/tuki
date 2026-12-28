@@ -698,7 +698,7 @@ export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: 
 
 export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
-export type WorkspaceQuery = { "type": "paths", search?: string, } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, revision?: FileRevision, };
+export type WorkspaceQuery = { "type": "paths", search?: string, } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, allowFolder?: boolean, revision?: FileRevision, };
 
 export type WorkspaceTools = { revision: string, enabled: boolean, };
 

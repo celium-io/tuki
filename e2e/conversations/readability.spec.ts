@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peer } from "@tuki/testing/paths";
+import type { Native } from "@tuki/client/shared/view";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 async function seed(page: Page, dir: string, rows: object[]) {
@@ -147,6 +148,30 @@ test("read formatted replies and preview a diagram on request", async ({
     await view.keyboard.press("Escape");
   }
 });
+test("Find visits the same phrase in formatted text and a closed note", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  await seed(page, workspace.dir, [
+    {
+      type: "agent",
+      text: "Read the **blue** map\n\n<details><summary>Survey</summary>Read the blue map</details>",
+    },
+  ]);
+  const note = page.locator(".prose details");
+  await expect(note).toHaveJSProperty("open", false);
+  await page.keyboard.press("Control+f");
+  const find = page.getByRole("searchbox");
+  await find.fill("Read the blue map");
+  await expect(page.locator(".thread-find output")).toHaveText("1 of 2");
+  const highlight = () =>
+    page.evaluate(() => [...CSS.highlights.get("thread-match")!][0]?.toString());
+  await expect.poll(highlight).toBe("Read the blue map");
+  await expect(note).toHaveJSProperty("open", false);
+  await find.press("Enter");
+  await expect(page.locator(".thread-find output")).toHaveText("2 of 2");
+  await expect(note).toHaveJSProperty("open", true);
+  await expect.poll(highlight).toBe("Read the blue map");
+});
+
 test("reply links stay in their message or open a project file or folder", async ({
   workspace,
 }) => {
@@ -155,8 +180,9 @@ test("reply links stay in their message or open a project file or folder", async
   await mkdir(dir);
   const file = join(dir, "units.js");
   await writeFile(file, Array.from({ length: 120 }, (_, i) => "// unit " + (i + 1)).join("\n"));
+  await writeFile(join(workspace.dir, "main.js"), await readFile(file));
   const text =
-    "## Map\n\n[heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
+    "## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
     pathToFileURL(file).href +
     ") [blocked](../outside.txt)\n\nSurvey (" +
     pathToFileURL(file).href +
@@ -167,6 +193,10 @@ test("reply links stay in their message or open a project file or folder", async
   ]);
   const prose = page.locator(".prose").last();
   const link = (name: string) => prose.getByRole("link", { name, exact: true });
+  await expect(link("drive")).toBeVisible();
+  await expect(link("unsafe")).toHaveCount(0);
+  await link("single").click();
+  await expect(page.locator(".cm-content")).toContainText("// unit 73");
   await link("heading").click();
   await expect(prose.getByText("Map", { exact: true })).toBeFocused();
   await link("1").click();
@@ -268,12 +298,20 @@ test("save a returned document through the local viewer", async ({ workspace, pa
     { type: "media", mimeType: "text/csv", data: "YSxiCg==" },
   ]);
   const path = join(workspace.dir, "survey.csv");
+  await writeFile(path, "Keep this survey");
   await workspace.application.evaluate(({ dialog }, filePath) => {
+    let first = true;
     dialog.showSaveDialog = async (_win, options?: Electron.SaveDialogOptions) => {
       if (options?.defaultPath !== "attachment.csv") throw Error("Unexpected filename");
-      return { canceled: false, filePath };
+      const canceled = first;
+      first = false;
+      return { canceled, filePath };
     };
   }, path);
+  await page.evaluate(() =>
+    (window as typeof window & { desktop: Native }).desktop.saveAttachment!("csv", "YSxiCg=="),
+  );
+  expect(await readFile(path, "utf8")).toBe("Keep this survey");
   await page.getByText("Download text/csv").click();
   await expect.poll(() => readFile(path, "utf8").catch(() => "")).toBe("a,b\n");
   await web.evaluate(

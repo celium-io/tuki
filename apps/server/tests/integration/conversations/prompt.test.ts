@@ -400,6 +400,20 @@ test("identical prompts get distinct server keys and durable IDs with metadata-o
   assert.deepEqual(w.metadata(), [{ sent: true }, { sent: true }]);
 });
 
+test("ACP v2 delivers the edit kind after a status-only update", async (t) => {
+  const w = await start(t);
+  await w.submit("Update survey");
+  await w.wait((c) => c.status === "ready" && w.entries().some((e) => e.type === "work"));
+  const work = w.entries().filter((entry) => entry.type === "work");
+  assert.deepEqual(
+    work.map((entry) => [entry.status, entry.toolKind]),
+    [
+      ["completed", "execute"],
+      ["completed", "edit"],
+    ],
+  );
+});
+
 test("named resources keep their encoded filename and the agent reports a patch", async (t) => {
   const w = await start(t);
   w.hold("v1");
