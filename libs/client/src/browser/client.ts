@@ -16,6 +16,7 @@ export interface Frame {
 
 export type Challenge = Extract<BrowserEvent, { type: "challenge" }>;
 export type Picker = Extract<BrowserEvent, { type: "picker" }>;
+export type BrowserView = BrowserState & { awaitingNative?: boolean };
 
 type Pending = {
   resolve: (event: Exclude<BrowserEvent, { type: "state" | "picker" }>) => void;
@@ -30,8 +31,9 @@ type Request = Exclude<BrowserCommand, Input | { type: "watch" | "captureCompari
  * The browser of the server this client signed in to, shared by all its clients. One
  * socket carries tab state, commands and the frames of the tab this window streams.
  */
-class BrowserClient {
-  state: BrowserState | undefined;
+export class BrowserClient {
+  state: BrowserView | undefined;
+  private nativeReady = false;
   private socket: WebSocket | undefined;
   private connecting = false;
   private next = 1;
@@ -39,7 +41,7 @@ class BrowserClient {
   private queued: string[] = [];
   private watching: string | null = null;
   private retry = 0;
-  private states = new Set<(state: BrowserState) => void>();
+  private states = new Set<(state: BrowserView) => void>();
   private challenges = new Map<string, Challenge>();
   private challengeListeners = new Set<() => void>();
   challenge = (tab: string | null | undefined) => (tab ? this.challenges.get(tab) : undefined);
@@ -72,20 +74,23 @@ class BrowserClient {
     const socket = new WebSocket(url);
     socket.binaryType = "blob";
     this.socket = socket;
+    let firstState = true;
     socket.onopen = () => {
-      this.retry = 0;
-      void localHost.platform.browser
-        .nativeKey?.()
-        .then((key) => {
-          if (this.socket === socket) this.write({ type: "nativeViewer", key });
-        })
-        .catch(localHost.report);
       if (this.watching) this.write({ type: "watch", id: this.watching });
       for (const message of this.queued.splice(0)) socket.send(message);
     };
     socket.onmessage = (event) => {
-      if (typeof event.data === "string") this.receive(JSON.parse(event.data) as BrowserEvent);
-      else void this.frame(event.data as Blob);
+      if (this.socket !== socket) return;
+      if (typeof event.data !== "string") return void this.frame(event.data as Blob);
+      const message = JSON.parse(event.data) as BrowserEvent;
+      if (firstState && message.type === "state") {
+        firstState = false;
+        const { nativeKey } = localHost.platform.browser;
+        if (message.state.host === "desktop" && nativeKey)
+          void this.registerNative(socket, nativeKey);
+        else this.retry = 0;
+      }
+      this.receive(message);
     };
     socket.onclose = () => {
       if (this.socket !== socket) return;
@@ -93,9 +98,27 @@ class BrowserClient {
     };
   }
 
+  // A native click can open a popup on a page another viewer navigated.
+  // Keep the guest hidden until the server can route that click to this socket.
+  private async registerNative(socket: WebSocket, nativeKey: () => Promise<string>) {
+    try {
+      const key = await nativeKey();
+      if (this.socket !== socket) return;
+      await this.request({ type: "nativeViewer", key });
+      if (this.socket !== socket) return;
+      this.retry = 0;
+      this.nativeReady = true;
+      if (this.state) this.publish(this.state);
+    } catch {
+      if (this.socket === socket) socket.close();
+    }
+  }
+
   private reconnect(error: Error) {
     this.socket = undefined;
+    this.nativeReady = false;
     this.challenges.clear();
+    if (this.state?.host === "desktop") this.publish(this.state);
     for (const notify of this.challengeListeners) notify();
     for (const { reject } of this.pending.values()) reject(error);
     this.pending.clear();
@@ -141,7 +164,9 @@ class BrowserClient {
     const activeId =
       state.tabs.find((t) => t.id === this.selected)?.id ?? (editingBlank ? null : state.activeId);
     this.selected = activeId ?? undefined;
-    this.state = { ...state, activeId };
+    const awaitingNative =
+      state.host === "desktop" && !!localHost.platform.browser.nativeKey && !this.nativeReady;
+    this.state = { ...state, activeId, awaitingNative };
     for (const listener of this.states) listener(this.state);
   }
 
@@ -223,7 +248,7 @@ class BrowserClient {
   async list() {
     this.connect();
     if (this.state) return this.state;
-    return new Promise<BrowserState>((resolve) => {
+    return new Promise<BrowserView>((resolve) => {
       const done = this.onChange((state) => {
         done();
         resolve(state);
@@ -231,7 +256,7 @@ class BrowserClient {
     });
   }
 
-  onChange(callback: (state: BrowserState) => void) {
+  onChange(callback: (state: BrowserView) => void) {
     this.connect();
     this.states.add(callback);
     return () => void this.states.delete(callback);
