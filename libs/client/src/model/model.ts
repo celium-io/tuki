@@ -36,6 +36,7 @@ export interface Thread extends SavedMetadata {
   restoredThrough?: number;
   sessionId?: string;
   lastModel?: string | null;
+  lastModelId?: string | null;
   agentUpdatedAt?: string;
   setup?: SessionSetup;
   setupRevision?: string;

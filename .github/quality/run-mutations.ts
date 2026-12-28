@@ -1925,6 +1925,23 @@ exerciseClientMutation({
   messages: ["Allowing more must not cancel a waiting run"],
 });
 
+exerciseClientMutation({
+  file: "runtime/automation/workflows.rs",
+  from: "flow.definition = definition;\n            flow.enabled = false;",
+  to: "flow.definition = definition;",
+  suite: "workflows",
+  pattern: "^editing a workflow rejects stale viewers",
+  messages: ["Editing must pause automatic triggers"],
+});
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: "model: agent.model.clone(),",
+  to: "model: None,",
+  suite: "workflows",
+  pattern: "^editing a workflow rejects stale viewers",
+  messages: ["The workflow agent must use the chosen model"],
+});
+
 if (clientMutations.length) {
   await buildServer();
   cpSync(binary, pristine);

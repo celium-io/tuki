@@ -544,7 +544,12 @@ impl Hub {
                     .await?;
             }
             Cmd::CreateWorkflow { root, definition } => {
-                return self.create_workflow(root, definition).await;
+                return self.save_workflow(root, definition, None).await;
+            }
+            Cmd::EditWorkflow { target, definition } => {
+                return self
+                    .save_workflow(target.root.clone(), definition, Some(target))
+                    .await;
             }
             Cmd::RunWorkflow { target } => {
                 return self.workflow(target, workflows::Change::Run).await;

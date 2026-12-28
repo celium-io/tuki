@@ -456,6 +456,7 @@ impl Thread {
             next.fields["setupRevision"] = json!(uuid());
             next.fields["agentFailure"] = Value::Null;
             next.fields["lastModel"] = Value::Null;
+            next.fields["lastModelId"] = Value::Null;
             next.fields["lastMode"] = Value::Null;
         }
         next.provider = provider;
@@ -996,11 +997,13 @@ mod tests {
         ] {
             t.receive_json(&store,json!({"type":"config","options":[{"id":"model","name":"Model","value":"default","boolean":false,"choices":[{"id":"default","name":"Default (recommended)","resolvedModel":resolved}]}]})).await.unwrap();
             assert_eq!(t.meta.fields["lastModel"], expected);
+            assert_eq!(t.meta.fields["lastModelId"], "default");
         }
         t.handoff(&store, "agent".into(), "other".into())
             .await
             .unwrap();
         assert!(t.meta.fields["lastModel"].is_null());
+        assert!(t.meta.fields["lastModelId"].is_null());
     }
 
     #[test]

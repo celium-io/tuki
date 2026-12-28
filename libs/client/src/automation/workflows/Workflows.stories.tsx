@@ -269,6 +269,20 @@ export const PausedOneTimeRun = meta.story({
   },
 });
 
+export const EditSaved = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("button", { name: "Edit" })).toBeDisabled();
+    useChats.setState({ workflows: [{ ...workflow, runs: [] }] });
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit" }));
+    await expect(canvas.getByLabelText("Project")).toBeDisabled();
+    const save = canvas.getByRole("button", { name: "Save changes" });
+    await userEvent.click(canvas.getByRole("checkbox", { name: /reviewed the steps/ }));
+    await expect(save).toBeEnabled();
+    await userEvent.type(canvas.getByLabelText("Model 1"), "fern");
+    await expect(save).toBeDisabled();
+  },
+});
+
 export const WaitingForPlace = meta.story({
   play: async ({ canvas }) => {
     await canvas.findByRole("region", { name: "Saved workflows" });
@@ -290,6 +304,7 @@ export const WaitingForPlace = meta.story({
       textTransform: "none",
     });
     await expect(canvas.getByRole("button", { name: "Cancel run" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Edit" })).toBeDisabled();
     useChats.setState({
       workflows: [
         { ...workflow, enabled: true, definition, runs: [{ ...runs[0]!, queuedAt: undefined }] },
@@ -329,6 +344,7 @@ export const WaitingForAgent = meta.story({
       all: state.all.map((a) => (a.id === "claude" ? { ...a, enabled: false } : a)),
     }));
     await expect(await canvas.findByText(/^Waiting for Claude Code · due /)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Edit" })).toBeEnabled();
     await expect(canvas.queryByText(/^Next run/)).toBeNull();
   },
 });

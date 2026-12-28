@@ -169,6 +169,16 @@ export const PairedWorkspace = meta.story({
   render: () => <App />,
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("workshop.example")).toBeVisible();
+    const picker = await canvas.findByLabelText("Model for next message");
+    await expect(picker).toHaveDisplayValue("GPT-7.2 Meadow");
+    const model = chat.options.find((option) => option.id === "model")!;
+    const choices = model.choices.filter((choice) => choice.id !== model.value);
+    useChats.setState({ chats: { paired: { ...chat, options: [{ ...model, choices }] } } });
+    await waitFor(() => expect(picker).toHaveDisplayValue("meadow"));
+    await expect(within(picker).getByRole("option", { name: "meadow" })).toBeDisabled();
+    await expect(within(picker).getByRole("option", { name: "Fern 2.1" })).toBeEnabled();
+    useChats.setState({ chats: { paired: chat } });
+    await waitFor(() => expect(picker).toHaveDisplayValue("GPT-7.2 Meadow"));
     for (const name of ["Settings", "Terminal", "Browser", "Open project", "Project actions"])
       await expect(canvas.queryByRole("button", { name })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Disconnect this device" }));

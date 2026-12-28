@@ -55,6 +55,7 @@ export type SpeechAction =
   | { type: "unload" };
 // UI availability only. The host independently authorizes every command.
 export const workspaceCapabilities = {
+  chooseNextModel: true,
   editDocument: true,
   editRepository: true,
   browseProject: true,

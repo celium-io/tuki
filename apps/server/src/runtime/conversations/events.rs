@@ -338,9 +338,16 @@ impl Thread {
                 {
                     self.invalidate_quota_choice();
                 }
-                // Keep only the confirmed display label. Restoring options would
-                // imply that old session controls still work after a restart.
-                let label = options.iter().find(|o| o.id == "model").map(|model| {
+                // A label is for display only. A reopened thread can suggest the last
+                // confirmed ID without restoring controls from the previous session.
+                let model = options.iter().find(|o| o.id == "model");
+                self.meta.fields["lastModelId"] =
+                    json!(model.map(|option| option.value.as_str()).filter(|id| {
+                        !id.trim().is_empty()
+                            && id.len() <= 512
+                            && !id.contains("[credential hidden]")
+                    }));
+                let label = model.map(|model| {
                     let choice = model.choices.iter().find(|c| c.id == model.value);
                     let resolved = choice
                         .and_then(|c| c.resolved_model.as_deref())

@@ -1284,10 +1284,18 @@ test("a partial group wait or timeout leaves one wake for unread results", async
       ],
     });
     const [first, last] = batch.tasks;
-    const worker = await pending(t, last.threadId);
-    await t.waitFor(() =>
-      assert.equal(requiredChat(p.client, p.threadId).delegatedTasks?.[0]?.status, "completed"),
-    );
+    // The two agents start independently. A permission request from one
+    // doesn't mean the other has finished starting, let alone answered.
+    const [worker] = await Promise.all([
+      pending(t, last.threadId),
+      t.waitFor(
+        () => {
+          const tasks = requiredChat(p.client, p.threadId).delegatedTasks;
+          assert.equal(tasks?.find((task) => task.taskId === first.taskId)?.status, "completed");
+        },
+        { timeout: 15000 },
+      ),
+    ]);
     if (read === "task_status") {
       assert.equal((await p.call(t, read, { taskId: first.taskId })).result, "Received: read");
     } else if (read === "tuki_thread_read") {

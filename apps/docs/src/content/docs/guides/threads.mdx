@@ -5,9 +5,9 @@ description: "Run several conversations at once and see which one needs you."
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-A thread is one conversation. Start as many as you like. Each keeps its own draft and history, and its agent keeps working while you look at another.
+Choose **+** beside a project to start a thread. Each conversation keeps its own draft and history. A spinner means the agent is working. A shield with a question mark means it needs you.
 
-Choose **+** beside a project to start one. In the sidebar, a spinner means the agent is working. A shield with a question mark means it needs you.
+Hiding and showing the sidebar keeps folded projects closed.
 
 ## Review requests across projects
 
@@ -35,13 +35,16 @@ Turn on **Settings → Lab → Home** for one page with what needs you, what’s
 
 ## Start threads from a numbered reply
 
-When an agent answers with a numbered list, choose **Choose suggestions** below it.
+For a numbered list at the end of a reply, select **Choose suggestions**. For earlier items, open **Reply actions → Start threads from earlier items**.
 
-1. Check the items you want.
-2. Pick a project, agent and model for each, and edit the prompt. Choose **Isolated checkout** to give a thread its own worktree.
-3. Mark each one **Reviewed** and choose **Start**. The button shows how many threads you’ll get.
+1. Select items and edit each prompt. It includes the conversation title. Add any context the new agent needs.
+2. Keep the thread’s model or choose another for all selected items. Without a confirmed model, Tuki uses **Agent default**. You can change the project, agent and model for each item.
+3. On the host, **Isolate selected checkouts** gives each thread a worktree at the current commit, without uncommitted changes. Leave **Branch name** blank for a name like `follow-up-2-a4b712`.
+4. Check **I reviewed the selected prompts and destinations** and choose **Start**. Editing clears the check.
 
-<GuideShot src="/images/reply-suggestions.png" width={1120} height={1296} alt="A numbered reply with the first prompt open for editing and its project, agent, model and Reviewed controls." />
+<GuideShot src="/images/reply-suggestions.png" width={1120} height={1436} alt="A selected suggestion with an editable prompt, project, agent and model, using an isolated checkout on the bike-lanes branch." />
+
+Open the new threads under **Started here**. For a creation error, correct the draft and choose **Retry failed**. If the reply changes or someone starts the same item elsewhere, copy unsent edits before closing.
 
 ## Thread details
 
@@ -49,9 +52,13 @@ Choose **Open thread sidebar** at the top right to see the agent, linked pull re
 
 ## Set a thread aside
 
-Open **…** beside a thread. **Settle** it when the work is done, or **Snooze** it for 1 or 24 hours. Snoozed agents keep working. A new message or request brings either one back. Finished subthreads move with their parent.
+Open **…** beside a thread. Snooze for 1 or 24 hours, until tomorrow or next Monday at 9 AM, or choose **Snooze until…** for a local date and time. **Snoozed** shows when it returns. Agents keep working.
 
-Before settling, Tuki lists unfinished tasks, open pull requests and local changes. **Settle anyway** changes none of them.
+<GuideShot src="/images/thread-actions.png" width={1100} height={800} alt="The thread menu offers Settle, four snooze shortcuts and Snooze until." />
+
+Choose **Settle** when work is done. Finished subthreads move with their parent. A new message or request brings back settled or snoozed work.
+
+Review unfinished tasks, open pull requests and local changes. **Settle anyway** changes none of them.
 
 <GuideShot src="/images/settle-review.png" width={940} height={776} alt="Review before settling shows a task, an open pull request and local changes above Keep active and Settle anyway." />
 

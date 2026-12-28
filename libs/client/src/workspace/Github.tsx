@@ -1,6 +1,18 @@
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
-import { CircleDot, ExternalLink, GitPullRequest, Workflow, X } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { PatchExcerpt } from "./PatchExcerpt";
+import { RelativeTime } from "../app/RelativeTime";
+import {
+  CircleCheck,
+  CircleX,
+  Clock,
+  CircleDot,
+  ExternalLink,
+  GitPullRequest,
+  Workflow,
+  X,
+} from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import type {
   GithubAction,
@@ -25,6 +37,17 @@ import { primaryRoot } from "../model/projects";
 import { useChatActions, useChats } from "../chat/store";
 import { useHost } from "../host/host";
 
+const Description = lazy(() => import("../chat/Answer"));
+function Updated({ value }: { value: string }) {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? (
+    <span title={new Date(timestamp).toLocaleString()}>
+      <RelativeTime timestamp={timestamp} />
+    </span>
+  ) : (
+    <>Unknown date</>
+  );
+}
 const tabs = { pull: "Pull requests", issue: "Issues", run: "Actions", linked: "Linked" };
 const kinds = { pull: "Pull request", issue: "Issue", run: "Run" };
 type Tab = keyof typeof tabs;
@@ -566,6 +589,7 @@ function GithubPanel({
               </button>
               {detail && (
                 <Details
+                  close={close}
                   detail={detail}
                   kind={target.kind}
                   edit={() => setEdit(true)}
@@ -709,7 +733,7 @@ function GithubPanel({
                       #{item.id} <bdi>{item.title}</bdi>
                     </strong>
                     <span>
-                      {item.author} · {item.state} · {item.updatedAt}
+                      {item.author} · {item.state} · <Updated value={item.updatedAt} />
                     </span>
                   </button>
                 ))
@@ -1204,6 +1228,7 @@ function LocalResult({ check, head }: { check: LocalCheck; head: string }) {
 }
 
 function Details({
+  close,
   issueAction,
   lineEditor,
   refreshRequired,
@@ -1219,6 +1244,7 @@ function Details({
   message,
   setMessage,
 }: {
+  close: () => void;
   issueAction: React.ReactNode;
   lineEditor: React.ReactNode;
   refreshRequired: boolean;
@@ -1245,7 +1271,7 @@ function Details({
         #{id} <bdi>{item.title}</bdi>
       </h3>
       <p>
-        {state} · {item.author} · {item.updatedAt}
+        {state} · {item.author} · <Updated value={item.updatedAt} />
       </p>
       {head && (
         <p title={head}>
@@ -1300,23 +1326,48 @@ function Details({
           </>
         )}
       </div>
-      {extra !== undefined && (
-        <pre aria-label={kind === "pull" ? "Pull request diff" : "Failed logs"}>
-          {extra || "No output available."}
-        </pre>
-      )}
+      {extra !== undefined &&
+        (kind === "pull" && extra ? (
+          <PatchExcerpt label="Pull request diff" text={extra} />
+        ) : (
+          <pre aria-label={kind === "pull" ? "Pull request diff" : "Failed logs"}>
+            {extra || "No output available."}
+          </pre>
+        ))}
       {pull && lineEditor}
       {detail.body && (
-        <p dir="auto" className="gh-body">
-          {detail.body}
-        </p>
+        <div className="gh-description">
+          <Suspense fallback={<p>{detail.body}</p>}>
+            <Description text={detail.body} readOnly onSidebar={close} />
+          </Suspense>
+        </div>
       )}
       {checks.length > 0 && (
         <section>
           <h4>{link && detail.localChecks ? "GitHub checks" : "Checks"}</h4>
-          {checks.map((c, i) => (
-            <div key={i}>{c}</div>
-          ))}
+          {checks.map((c, i) => {
+            const Icon =
+              c.status === "success"
+                ? CircleCheck
+                : ["failure", "timed_out", "action_required", "startup_failure"].includes(c.status)
+                  ? CircleX
+                  : ["queued", "in_progress", "pending", "waiting"].includes(c.status)
+                    ? Clock
+                    : CircleDot;
+            const label = c.name + " · " + c.status.replaceAll("_", " ");
+            return (
+              <div key={i} className="gh-check" data-state={c.status}>
+                <Icon aria-hidden size={15} />
+                {c.url ? (
+                  <WebLink href={c.url} onSidebar={close}>
+                    {label}
+                  </WebLink>
+                ) : (
+                  <span>{label}</span>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
       {kind === "pull" && link && detail.localChecks && (

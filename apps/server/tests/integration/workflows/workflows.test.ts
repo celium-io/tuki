@@ -895,3 +895,68 @@ test("a backup carries workflow conversations without triggers, decisions or rep
   assert.equal(latestRun(current(hook.id)).status, "waiting");
   assert.equal(latestRun(current(scheduled.id)).status, "interrupted");
 });
+
+test("editing a workflow rejects stale viewers, protects active gates and pauses triggers", async (t) => {
+  const { root } = await request({ type: "projects" });
+  const web = await connect(undefined, true);
+  const flow = await create(root, [gate("review")], { type: "webhook" });
+  writeFileSync(join(root, "workflow-keys.json"), JSON.stringify({ [flow.id]: randomUUID() }));
+  const enabled = await enable(flow);
+  const edit = (target: WorkflowTarget) =>
+    ({
+      type: "editWorkflow",
+      target: key(target),
+      definition: {
+        name: "Revised",
+        trigger: { type: "webhook" },
+        steps: [
+          {
+            id: "check",
+            run: {
+              type: "agents",
+              agents: [
+                {
+                  provider: "claude",
+                  model: "other",
+                  prompt: "show checkout and model",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    }) satisfies WorkspaceCommand;
+  const starting = await run(enabled);
+  await assert.rejects(web.request(edit(starting)), /active run|changed/);
+  const waiting = await wait(t, flow.id, "waiting", web);
+  await assert.rejects(web.request(edit(waiting)), /active run/);
+  const stopped = await cancel(waiting);
+  const updated: Workflow = await request(edit(stopped));
+  assert.equal(updated.enabled, false, "Editing must pause automatic triggers");
+  assert.equal(updated.nextRunAt, null);
+  assert.equal(updated.id, flow.id);
+  assert.equal(latestRun(updated).id, latestRun(waiting).id);
+  await assert.rejects(web.request(edit(stopped)), /changed/);
+  await t.waitFor(() => assert.equal(current(flow.id, web).revision, updated.revision));
+  await restartAfter(Date.now());
+  const reopened = current(flow.id);
+  assert.deepEqual(reopened.definition, edit(stopped).definition);
+  const resumed = await enable(reopened);
+  await run(resumed);
+  const done = await wait(t, flow.id, "succeeded");
+  const child = await connect(firstTask(done).threadId);
+  assert.ok(
+    child.views[0].entries.changed.some(
+      ([, e]) => e.type === "agent" && e.text.includes('"other"'),
+    ),
+    "The workflow agent must use the chosen model",
+  );
+  const change = edit(done);
+  change.definition.steps[0]!.run.agents[0]!.provider = "codex";
+  const renamed: Workflow = await request(change);
+  await request(edit(renamed));
+  await restartAfter(Date.now());
+  const previous = latestRun(current(flow.id));
+  assert.equal(previous.id, latestRun(done).id);
+  assert.deepEqual(previous.steps[0]?.labels?.providers, ["claude"]);
+});

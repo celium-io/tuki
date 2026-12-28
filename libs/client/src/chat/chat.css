@@ -1836,3 +1836,20 @@ small + .model-score,
     min-height: 44px;
   }
 }
+
+.reply-choice .prose {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+}
+.reply-choice .prose p {
+  color: var(--fg);
+}
+.reply-created {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}

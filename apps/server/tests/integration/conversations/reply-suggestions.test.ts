@@ -142,7 +142,9 @@ test("separate suggestion launches keep their source and receipt across viewers 
   const checkouts = () => [git("worktree", "list", "--porcelain"), git("branch", "--list")];
   const original = checkouts();
   {
-    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"), { timeout: 5000 });
+    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"), {
+      timeout: 5000,
+    });
     db.exec(
       "CREATE TRIGGER reject_thread BEFORE INSERT ON threads BEGIN SELECT RAISE(FAIL, 'unavailable'); END",
     );
@@ -153,11 +155,33 @@ test("separate suggestion launches keep their source and receipt across viewers 
       db.exec("DROP TRIGGER reject_thread");
     }
   }
+  await assert.rejects(
+    owner.request(command({ ...launch.suggestion, branch: "bad..name" })),
+    /valid, unused branch/,
+  );
+  assert.deepEqual(checkouts(), original);
+  const named = await owner.request(command({ ...launch.suggestion, line: 4, branch: "park-map" }));
+  assert.match(checkouts()[0]!, /refs\/heads\/park-map\b/);
+  const namedViewer = await connect(named);
+  await t.waitFor(
+    () =>
+      assert.ok(
+        namedViewer.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) =>
+              e.type === "agent" &&
+              e.text === JSON.stringify([namedViewer.views[0].threads[named]!.workspace, "other"]),
+          ),
+        ),
+      ),
+    { timeout: 10000 },
+  );
   const isolated = await owner.request(launch);
   const checkout = await connect(isolated);
   const path = checkout.views[0].threads[isolated]!.workspace;
   assert.notEqual(path, repository);
-  assert.ok(git("worktree", "list", "--porcelain").includes("refs/heads/suggestion-"));
+  assert.match(checkouts()[0]!, /refs\/heads\/follow-up-5-[a-f0-9]{6}\b/);
+  assert.doesNotMatch(checkouts().join("\n"), /show-checkout-and-model/);
   await t.waitFor(
     () =>
       assert.ok(
@@ -172,7 +196,12 @@ test("separate suggestion launches keep their source and receipt across viewers 
   await restartAfter(0);
   const restored = await connect(id);
   assert.equal(restored.views[0].threads[id]?.draft, "Keep my draft");
-  assert.deepEqual(Object.keys(restored.views[0].threads).sort(), [...before, isolated].sort());
+  assert.equal(restored.views[0].threads[isolated]?.lastModelId, "other");
+  assert.deepEqual(
+    Object.keys(restored.views[0].threads).sort(),
+    [...before, named, isolated].sort(),
+  );
+
   await assert.rejects(
     restored.request(command()),
     /already created/i,
@@ -193,7 +222,10 @@ test("a paired viewer starts a thread without host access or checkout privileges
     /unavailable|not allowed/i,
   );
   const created = await phone.request(
-    command({ line: 5, prompt: 'tuki:{"name":"tuki_settings_read","arguments":{}}' }),
+    command({
+      line: 5,
+      prompt: 'tuki:{"name":"tuki_settings_read","arguments":{}}',
+    }),
   );
   const owner = await connect(created);
   await t.waitFor(
