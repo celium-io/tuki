@@ -2,6 +2,7 @@ import { CalendarClock, House, Library, Workflow } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferences } from "./store";
 import { useHost } from "../host/host";
+import { keyLabel } from "../platform/keys";
 
 const workspaceFeatures = [
   {
@@ -49,7 +50,11 @@ export const labFeatures = [
     setting: "labPinnedPhrases",
     title: "Pinned phrases",
     description:
-      "Keep reusable prompts beside the message box and send them with Alt+1 to Alt+9. Saved phrases return when you turn this back on.",
+      "Keep reusable prompts beside the message box and send them with " +
+      keyLabel("Alt+1") +
+      " to " +
+      keyLabel("Alt+9") +
+      ". Saved phrases return when you turn this back on.",
   },
 ] as const;
 

@@ -6,7 +6,7 @@ import type { PhraseContent, PinnedPhrase, WorkspaceCommand } from "@tuki/protoc
 import { AppIcon } from "../iconPicker/AppIcon";
 import { IconPicker } from "../iconPicker/IconPicker";
 import { usePreferences } from "../preferences/store";
-import { keyLabel } from "../platform/keys";
+import { ariaKeys, keyLabel } from "../platform/keys";
 import "./pinned-phrases.css";
 import { useHost } from "../host/host";
 
@@ -256,7 +256,7 @@ export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: s
               data-tooltip={
                 title(content) + (browseProject ? " (" + keyLabel("Alt+" + content.slot) + ")" : "")
               }
-              aria-keyshortcuts={browseProject && "Alt+" + content.slot}
+              aria-keyshortcuts={browseProject && ariaKeys("Alt+" + content.slot)}
               // Keep the caret in the message. Enter must not send the phrase again.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onUse(content.text)}
