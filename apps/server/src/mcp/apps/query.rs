@@ -88,9 +88,12 @@ impl Grant {
         view: String,
         operation: RecordOperation,
     ) -> Result<Value, &'static str> {
+        let super::Role::Assistant { id, .. } = &self.role else {
+            return Err(DENIED);
+        };
         self.store
             .run(Operation::Records {
-                app: self.id.clone(),
+                app: id.clone(),
                 published,
                 view,
                 operation,
