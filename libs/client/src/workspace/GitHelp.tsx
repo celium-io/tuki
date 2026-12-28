@@ -5,11 +5,13 @@ export function GitHelp({
   threadId,
   root,
   failure,
+  operation,
   done,
 }: {
   threadId: string;
   root: string;
   failure?: string;
+  operation?: string;
   done: () => void;
 }) {
   const host = useHost();
@@ -32,9 +34,11 @@ export function GitHelp({
           .split("\n")
           .map((line) => "> " + line)
           .join("\n")
-      : "Review the current Git merge in " +
+      : "Review the Git conflicts (" +
+        (operation ?? "merge") +
+        ") in " +
         folder +
-        ". Resolve the conflicts, preserve unrelated edits, stage only the resolutions and explain what changed. Leave the merge for me to complete.";
+        ". Resolve the conflicts, preserve unrelated edits, stage only the resolutions and explain what changed. Leave the final Git operation to me.";
     setPending(true);
     try {
       await host.platform.remote.request({

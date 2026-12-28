@@ -7,7 +7,7 @@ use tuki_protocol::{FileAction, RepositoryTarget};
 
 const CHANGED: &str = "The file changed. Refresh and review it again.";
 
-fn location(root: &Path, path: &str) -> Result<PathBuf> {
+pub(super) fn location(root: &Path, path: &str) -> Result<PathBuf> {
     let file = root.join(relative(path)?.components().collect::<PathBuf>());
     if path.split('/').any(|name| {
         name.is_empty()
@@ -35,7 +35,15 @@ pub(super) fn hex(hash: Sha256) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 fn version(path: &Path) -> Result<String> {
-    let mut file = project_context::regular(path)?.ok_or(CHANGED)?;
+    fingerprint(path)?
+        .map(|(stamp, _)| stamp)
+        .ok_or_else(|| CHANGED.into())
+}
+
+pub(super) fn fingerprint(path: &Path) -> Result<Option<(String, bool)>> {
+    let Some(mut file) = project_context::regular(path)? else {
+        return Ok(None);
+    };
     let metadata = file.metadata()?;
     if metadata.len() > 128 * 1024 * 1024 {
         return Err("Review files larger than 128 MiB in your file manager.".into());
@@ -46,14 +54,18 @@ fn version(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(path.as_os_str().as_encoded_bytes());
     let mut buf = [0; 16384];
+    let mut prefix = 8000;
+    let mut binary = false;
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {
             break;
         }
+        binary |= buf[..n.min(prefix)].contains(&0);
+        prefix = prefix.saturating_sub(n);
         hash.update(&buf[..n]);
     }
-    Ok(hex(hash))
+    Ok(Some((hex(hash), binary)))
 }
 
 // A case-sensitive volume can contain distinct files with the same folded name.

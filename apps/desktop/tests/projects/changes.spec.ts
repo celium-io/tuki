@@ -124,7 +124,7 @@ test("review and merge a linked checkout, then fetch without closing Sync", asyn
   await button("Review merge").click();
   const dialog = page.getByRole("dialog", { name: "Git repository" });
   await expect(dialog.getByText(/Add notes/)).toBeVisible();
-  await dialog.getByLabel(/Changed files/).selectOption("notes.txt");
+  await dialog.getByRole("button", { name: "notes.txt" }).click();
   await expect(dialog.locator("pre")).toContainText("+See the lake");
   await button("Merge into " + branch).click();
   await expect(button("Confirm merge")).toBeEnabled();
@@ -323,4 +323,33 @@ test("bulk staging covers filtered files and a commit stays cancellable across p
   await expect(panel.getByText("Created local commit.")).toBeVisible();
   await expect(button("Unstage index.html")).toHaveCount(0);
   expect(git("log", "-1", "--format=%s")).toBe("Add greeting");
+});
+
+test("review from a linked checkout keeps the merge dialog through conflict and refresh", async ({
+  desktop: { page, button, workspace, root, git, threadAction },
+}) => {
+  git("add", ".");
+  git("config", "core.autocrlf", "false");
+  git("commit", "-qm", "Original");
+  const branch = git("branch", "--show-current");
+  const linked = join(root, "topic");
+  git("worktree", "add", "-qb", "topic", linked);
+  await writeFile(join(linked, "index.html"), "Lake\n");
+  git("-C", linked, "commit", "-qam", "Add lake");
+  await writeFile(join(workspace, "index.html"), "Park\n");
+  git("commit", "-qam", "Add park");
+  await threadAction("Git worktrees");
+  await button("Review merge").click();
+  const dialog = page.getByRole("dialog", { name: "Git repository" });
+  await button("Merge into " + branch).click();
+  await button("Confirm merge").click();
+  await expect(dialog.getByText("Both modified")).toBeVisible();
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
+  await dialog.getByRole("button", { name: /index.html.*Both modified/ }).click();
+  await expect(button("Keep incoming version")).toBeEnabled();
+  await button("Abort merge").click();
+  await button("Confirm abort merge").click();
+  await expect(dialog).toBeHidden();
+  expect(git("status", "--porcelain")).toBe("");
+  expect(await readFile(join(workspace, "index.html"), "utf8")).toBe("Park\n");
 });

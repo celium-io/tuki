@@ -1269,6 +1269,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/workspace/repository.rs",
+  from: "if !state.markers.is_empty()",
+  to: "if false",
+  suite: "merge",
+  pattern: "^complete merge checks the reviewed index",
+  messages: ["Reject staged conflict markers without explicit review"],
+});
+
+exerciseClientMutation({
   file: "runtime/workspace/checkpoints.rs",
   from: "if preview != edit.preview {",
   to: "if preview.is_empty() {",
