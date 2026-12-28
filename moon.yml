@@ -112,9 +112,15 @@ tasks:
     options:
       runInCI: false
   capture-docs:
-    command: node .agents/skills/tuki-docs/scripts/capture.ts
+    command: node .agents/skills/tuki-docs/scripts/capture.ts --stories
     deps: [client:build-storybook]
-    inputs: [".agents/skills/tuki-docs/scripts/capture.ts", ".github/quality/clean.ts", "package.json", "pnpm-lock.yaml"]
+    inputs: &capture-inputs [".agents/skills/tuki-docs/scripts/capture.ts", ".github/quality/clean.ts", "package.json", "pnpm-lock.yaml"]
+    options:
+      runInCI: false
+  capture-website:
+    command: node .agents/skills/tuki-docs/scripts/capture.ts --website
+    deps: [website:build]
+    inputs: *capture-inputs
     options:
       runInCI: false
   capture-workspace:

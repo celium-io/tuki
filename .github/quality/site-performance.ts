@@ -11,6 +11,12 @@ const budgets = {
   website: { mobile: 55, desktop: 125 },
 };
 
+// The main screenshot each home page must load at that size.
+const images = {
+  docs: { mobile: "workspace-chat.", desktop: "workspace-review." },
+  website: { mobile: "board-phone.", desktop: "board." },
+};
+
 type Site = keyof typeof budgets;
 type Mode = keyof typeof budgets.docs;
 interface Report {
@@ -33,7 +39,7 @@ export function checkReports(site: Site, mode: Mode, url: string, reports: Repor
     assert.ok(!report.runtimeError, report.runtimeError?.message);
     assert.equal(report.finalDisplayedUrl, url);
     assert.equal(report.configSettings.formFactor, mode);
-    const image = mode === "mobile" ? "workspace-chat." : "workspace-review.";
+    const image = images[site][mode];
     assert.ok(
       report.audits["network-requests"]?.details?.items.some(
         (r) =>

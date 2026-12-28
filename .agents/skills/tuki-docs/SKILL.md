@@ -44,7 +44,7 @@ The workspace capture reads the Inter font installed with the docs. Use the full
 moon run root:capture-workspace
 ```
 
-Inspect the desktop diff, the same follow-up on the phone, the full approval and the fictional model and effort. The [composition](scripts/compose-workspace.ts) illustrates **Reply** on a separate finished thread, because the thread on the phone is waiting for approval. Match the buttons to the current watch app. Check that the microphone, **Reply** and **In development** are legible at 320 pixels and on both sides of the 640-pixel breakpoint. Copy only `workspace-review.png` and `workspace-chat.png` from the printed directory to both `apps/docs/public/images` and `apps/website/src/assets`. The README uses the website copies.
+Inspect the desktop diff, the same follow-up on the phone, the full approval and the fictional model and effort. The [composition](scripts/compose-workspace.ts) illustrates **Reply** on a separate finished thread, because the thread on the phone is waiting for approval. Match the buttons to the current watch app. Check that the microphone, **Reply** and **In development** are legible at 320 pixels and on both sides of the 640-pixel breakpoint. Copy only `workspace-review.png` and `workspace-chat.png` from the printed directory to `apps/docs/public/images`.
 
 Use fictional data and a disposable profile. Never capture personal projects, credentials, private links or accounts. From the worktree root, run
 
@@ -61,6 +61,22 @@ The [capture script](scripts/capture.ts) writes to a new folder in [the worktree
 For the phone guide, run `moon run root:capture-docs -- phone-pairing phone-chat phone-watch-access phone-access`. The phone captures use touch controls. Check that the pairing link is masked, the example device names match and the desktop capture shows the refreshed device list without a QR code. A full desktop panel can shrink to unreadable text on a phone. Capture it at a narrow width and check that you can read the device name and **Revoke** at 320 pixels.
 
 Take `phone-watch.png` from the real watch app with fictional projects. The watch app blocks screenshots, so remove `FLAG_SECURE` in a disposable build. Show a conversation that needs you, the whole command above **Allow once** and the answer above **Reply**.
+
+## Refresh the website images
+
+The landing page and the repository README lead with the activity board. Capture the panels first and copy them to `apps/website/src/assets` without the `website-` prefix. `plan-comments` and `turn-timeline` keep their names.
+
+```sh
+moon run root:capture-docs -- website-board website-board-phone website-jobs website-computers plan-comments turn-timeline
+```
+
+`social.png` and `readme.png` are pictures of the finished page. Build the site with the new panels, then capture both.
+
+```sh
+moon run root:capture-website
+```
+
+Read the alt text and the paragraph beside each image against the new capture. The board text names the blocking task and its elapsed time. Check that no crop cuts through a line of text.
 
 ## Check the result
 
