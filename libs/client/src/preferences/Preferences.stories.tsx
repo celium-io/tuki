@@ -297,11 +297,27 @@ function projectDisplay(state: "new" | "custom" | "pending" | "rejected" | "offl
 }
 
 export const ProjectDisplaySaved = meta.story({
-  beforeEach: projectDisplay("new"),
+  beforeEach() {
+    const restore = projectDisplay("new")();
+    const root = "\\\\?\\UNC\\wsl.localhost\\Example\\home\\demo\\garden";
+    useChats.setState({
+      projectFolders: useChats
+        .getState()
+        .projectFolders?.map((p) => (p.id === "paths" ? { ...p, root } : p)),
+    });
+    usePreferences.setState({ projectTitles: { [root]: "Garden plan" } });
+    return restore;
+  },
   play: async ({ canvas, userEvent }) => {
     const region = canvas.getByRole("region", { name: "Projects" });
     const form = within(region);
     await expect(form.getAllByRole("option")).toHaveLength(2);
+    const label = "\\\\wsl.localhost\\Example\\home\\demo\\garden";
+    await expect(form.getByRole("combobox", { name: "Project" })).toHaveAttribute("title", label);
+    await expect(form.getByRole("option", { name: /Garden plan/ })).toHaveTextContent(
+      "Garden plan — " + label,
+    );
+    await expect(form.getByRole("textbox", { name: "Display name" })).toHaveValue("Garden plan");
     await userEvent.selectOptions(form.getByRole("combobox", { name: "Project" }), "maps");
     const name = form.getByRole("textbox", { name: "Display name" });
     const save = form.getByRole("button", { name: "Save changes" });

@@ -249,9 +249,22 @@ async fn run(args: &[String], desktop: bool) -> Result<(), Box<dyn Error + Send 
         };
         project
     } else {
-        let dir = match requested {
-            Some(dir) => dir,
-            None => std::env::current_dir()?,
+        let dir = match (requested, storage.as_ref()) {
+            // Standalone and source launches also register their explicit
+            // workspace. Reuse a saved UNC key before creating any rows.
+            (Some(dir), Some(db))
+                if !maintenance
+                    && matches!(dir.components().next(),
+                        Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::UNC(..) | std::path::Prefix::VerbatimUNC(..))
+                    ) =>
+            {
+                runtime::startup_project(db, Some(dir))
+                    .await?
+                    .ok_or("This network project folder is unavailable.")?
+                    .0
+            }
+            (Some(dir), _) => dir,
+            (None, _) => std::env::current_dir()?,
         };
         (dir, runtime::Startup::Source)
     };

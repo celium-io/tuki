@@ -38,10 +38,11 @@ pub async fn startup_project(
             return Ok(None);
         };
         let saved = projects::removal::matching_root(projects, real).await?;
-        return Ok(Some((
-            saved.map_or(dir, PathBuf::from),
-            Startup::OpenProject,
-        )));
+        let folder = match saved {
+            Some(saved) => saved,
+            None => crate::project::project_spelling(root.to_owned()).await?,
+        };
+        return Ok(Some((folder.into(), Startup::OpenProject)));
     }
     if projects.is_empty() {
         // Give the server the same safe working directory as the first chat.

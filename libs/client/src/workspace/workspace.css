@@ -358,6 +358,8 @@
   color: var(--accent);
 }
 .ws-message {
+  white-space: pre-wrap;
+  user-select: text;
   color: var(--muted);
   font-size: 13px;
   margin: 14px;

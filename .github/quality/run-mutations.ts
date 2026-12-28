@@ -997,6 +997,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/workspace/git.rs",
+  from: "&& incomplete_status(&summary)",
+  to: "&& false",
+  suite: "worktrees",
+  pattern: "^an incomplete Git scan cannot authorize checkout removal$",
+  messages: ["Never report an incomplete scan as clean"],
+});
+
+exerciseClientMutation({
   file: "runtime/projects/worktrees.rs",
   from: 'Some("A thread still uses this checkout. Check archived threads too.")',
   to: 'Some("Checkout in use.")',

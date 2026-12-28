@@ -16,6 +16,14 @@ A project is a folder on your computer. Its threads are grouped together in the 
 
 **Open only folders you trust.** Agents and terminal commands may reach other files on your computer, depending on their [permissions](/agents/permissions).
 
+### Open a WSL folder from Windows
+
+Choose **Open project** and enter a path such as `\\wsl.localhost\Ubuntu\home\demo\garden`. You can open and edit files, use PowerShell and ask an agent to run commands. Tuki still runs Windows tools.
+
+- If **Changes** reports a different owner, check who controls the repository. Only if you trust them, run the folder-specific command shown in **Changes** and refresh. This adds a [Git ownership exception](https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory) for your Windows account. Tuki never adds one for you.
+- Windows `cmd.exe` can switch to the Windows directory when started in a network folder. That includes [npm scripts](https://docs.npmjs.com/cli/v11/commands/npm-run) using the default Windows shell. Run those scripts inside your WSL distribution instead.
+- Claude Code may ask before editing network files even with **Accept edits** enabled. Some versions [refuse network working directories](https://code.claude.com/docs/en/errors#working-directory-is-a-network-path).
+
 ## Start without a project
 
 **Ctrl+N** starts a chat in **No Project** with its own empty folder. Deleting the chat leaves that folder on disk.
