@@ -440,6 +440,44 @@ export const InvalidAddress = meta.story({
   },
 });
 
+export const PageZoom = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    const page = await canvas.findByLabelText<HTMLCanvasElement>("Page");
+    await checkFrame(page);
+    const button = (name: string) => canvas.getByRole("button", { name });
+    await userEvent.click(button("Page zoom"));
+    await userEvent.click(button("Zoom in"));
+    await expect(button("110% Reset zoom")).toHaveTextContent("110%");
+    await userEvent.click(button("Zoom out"));
+    await expect(button("100% Reset zoom")).toHaveTextContent("100%");
+    let failed = false;
+    request.mockImplementation(async (command) => {
+      if (command.type !== "pageWidth") return;
+      if (!failed) {
+        failed = true;
+        throw new Error("Page closed during measurement.");
+      }
+      return "1200";
+    });
+    await userEvent.click(button("Fit to width"));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Page closed during measurement.",
+    );
+    await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(button("Dismiss"));
+    await userEvent.click(button("Fit to width"));
+    await waitFor(() => expect(button("50% Reset zoom")).toHaveTextContent("50%"));
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "viewport", id: tab.id, width: 1200, mobile: false }),
+    );
+    await userEvent.click(button("50% Reset zoom"));
+    await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(button("Fit to width"));
+    await waitFor(() => expect(button("50% Reset zoom")).toHaveTextContent("50%"));
+    await expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
+  },
+});
+
 export const PhoneWidth = meta.story({
   play: async ({ canvas, userEvent }) => {
     const page = await canvas.findByLabelText<HTMLCanvasElement>("Page");
@@ -462,6 +500,7 @@ export const PhoneWidth = meta.story({
       ),
     );
     await expect(page.clientWidth).toBe(390);
+    await expect(canvas.getByRole("button", { name: "Page zoom" })).toBeDisabled();
   },
 });
 
@@ -634,6 +673,7 @@ export const DesktopSize = meta.story({
   play: async ({ canvas }) => {
     await checkFrame(await canvas.findByLabelText("Page"));
     await expect(canvas.getByRole("button", { name: "Use phone width" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Page zoom" })).toBeDisabled();
     await expect(canvas.getByRole("status")).toHaveTextContent("Desktop controls");
   },
 });

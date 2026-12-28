@@ -238,6 +238,12 @@ async fn run(browser: &Browser, command: BrowserCommand) -> Result<Option<String
         ),
         Close { id } => none(browser.request_close(&id).await),
         Find { id, text, forward } => none(browser.find(&id, &text, forward).await),
+        PageWidth { id } => browser
+            .run(&id, serde_json::json!({"type":"pageWidth"}))
+            .await?
+            .as_u64()
+            .map(|width| Some(width.to_string()))
+            .ok_or_else(|| "Could not measure the page.".into()),
         Selection { id } => browser
             .run_current(&id, &serde_json::json!({"type":"selection"}))
             .await

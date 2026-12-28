@@ -358,7 +358,7 @@ const illustratedSections: Record<string, string[]> = {
     "track-task-dependencies",
     "continue-after-a-restart",
   ],
-  "guides/browser": ["compare-two-screenshots"],
+  "guides/browser": ["fit-a-wide-page", "compare-two-screenshots"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",

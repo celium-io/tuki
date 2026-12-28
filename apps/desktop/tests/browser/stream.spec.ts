@@ -95,6 +95,41 @@ const shows = (color: [number, number, number], timeout = 10_000) =>
     })
     .toBe(true);
 
+test("fit keeps the far edge of a streamed page clickable", async () => {
+  const fixture = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<!doctype html><title>Schedule</title><style>
+    body{margin:0;width:1200px;height:100vh;background:blue}
+    button{margin-left:900px;width:300px;height:100vh;background:red;border:0}
+    </style><button onclick="document.body.style.background='lime'">Confirm</button>`);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  try {
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill(
+      "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port,
+    );
+    await address.press("Enter");
+    await shows([0, 0, 255], 20_000);
+    const canvas = page.locator(".bp-stream canvas");
+    const zoom = page.getByRole("button", { name: "Page zoom" });
+    await zoom.click();
+    await page.getByRole("button", { name: "Fit to width" }).click();
+    await expect.poll(async () => (await pixel(0.9, 0.5))[0]).toBeGreaterThan(220);
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box!.width * 0.9, y: box!.height * 0.5 } });
+    await shows([0, 255, 0]);
+    await page.keyboard.press("Control+0");
+    await expect(page.getByRole("button", { name: "Reset zoom" })).toHaveText("100%");
+    await expect.poll(async () => (await pixel(0.9, 0.5))[0]).toBeLessThan(40);
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+});
+
 test("streamed tabs draw frames and take pointer and keyboard input", async () => {
   // Click anywhere turns the page red; typing "ok" in the field turns it green.
   const fixture = createServer((_req, res) => {

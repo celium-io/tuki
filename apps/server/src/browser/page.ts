@@ -1,6 +1,7 @@
 // Runs in an isolated world of the inspected page. The page's own scripts can't see
 // these variables, and replacing a snapshot invalidates every earlier control ref.
 type PageAction =
+  | { type: "pageWidth" }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
   | { type: "choose"; picker: string; value: string }
@@ -27,6 +28,22 @@ type PageAction =
     tukiFind?: { text: string; ranges: Range[]; index: number };
   };
   const blocked = ':disabled, [aria-disabled="true"], input[type="password"]';
+  if (action.type === "pageWidth") {
+    const root = document.scrollingElement ?? document.documentElement;
+    // Content clipped to the left of a right-to-left layout can be absent
+    // from scrollWidth. A fixed viewport declaration still gives its width.
+    const viewport = document.querySelector<HTMLMetaElement>(
+      'meta[name="viewport" i]',
+    );
+    const declared = Number(
+      viewport?.content.match(/(?:^|[,;\s])width\s*=\s*(\d+)\b/i)?.[1] ?? 0,
+    );
+    const width = Math.max(
+      root.scrollWidth,
+      Number.isFinite(declared) ? declared : 0,
+    );
+    return width > root.clientWidth ? width + innerWidth - root.clientWidth : 0;
+  }
   if (action.type === "selection") {
     const field = document.activeElement;
     if (
