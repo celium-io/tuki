@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type {
-  AppCommand,
-  AppRecords,
-  AppRows,
-  AppSummary,
-} from "@tuki/protocol";
+import type { AppCommand, AppRecords, AppRows, AppSummary } from "@tuki/protocol";
 import {
   useServer,
   connect,
@@ -19,10 +14,8 @@ import { startPhoneHost } from "@tuki/testing/phone-host";
 useServer();
 
 const list = { type: "list", after: null } as const;
-const app = (action: AppCommand, viewer = primary) =>
-  viewer.request({ type: "apps", action });
-const enable = (labApps: boolean) =>
-  request({ type: "preferences", changes: { labApps } });
+const app = (action: AppCommand, viewer = primary) => viewer.request({ type: "apps", action });
+const enable = (labApps: boolean) => request({ type: "preferences", changes: { labApps } });
 test("personal apps separate draft publication from row revisions and survive restart", async (t) => {
   await assert.rejects(app(list), /Turn on Apps/);
   await enable(true);
@@ -51,9 +44,7 @@ test("personal apps separate draft publication from row revisions and survive re
   assert.deepEqual(await app(list), []);
   await app(create);
   await t.waitFor(() =>
-    assert.ok(
-      other.views.some((v) => v.appsRevision && v.appsRevision !== start),
-    ),
+    assert.ok(other.views.some((v) => v.appsRevision && v.appsRevision !== start)),
   );
   const [draft] = (await app(list, other)) as AppSummary[];
   assert.ok(draft);
@@ -78,13 +69,8 @@ test("personal apps separate draft publication from row revisions and survive re
   await assert.rejects(app(publish, other), /changed/);
   await assert.rejects(app(open), /changed/);
   const add = { type: "create", fields: { title: "Observations" } } as const;
-  await assert.rejects(
-    rows({ ...add, fields: { hidden: "Forbidden" } }),
-    /hidden/,
-  );
-  await assert.rejects(
-    app({ type: "records", target: { ...target, published: 2 }, change: add }),
-  );
+  await assert.rejects(rows({ ...add, fields: { hidden: "Forbidden" } }), /hidden/);
+  await assert.rejects(app({ type: "records", target: { ...target, published: 2 }, change: add }));
   await rows(add);
   const page = await read();
   assert.equal(page.items.length, 1);
@@ -129,9 +115,6 @@ test("a paired viewer cannot list or enable personal apps", async (t) => {
     /unavailable/,
   );
   assert.ok(
-    phone.views.every(
-      (v) =>
-        v.appsRevision === undefined && v.preferences?.labApps === undefined,
-    ),
+    phone.views.every((v) => v.appsRevision === undefined && v.preferences?.labApps === undefined),
   );
 });
