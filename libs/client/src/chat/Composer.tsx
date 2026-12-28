@@ -81,6 +81,11 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
             disabled={!!chat.applyingModel}
             onChange={(e) => void setNextModel(thread, e.target.value).catch(host.report)}
           >
+            {!model.choices.some((choice) => choice.id === selectedId) && (
+              <option value={selectedId} disabled>
+                {current || "Select model"}
+              </option>
+            )}
             {model.choices.map((choice) => (
               <option key={choice.id} value={choice.id}>
                 {choice.name}
