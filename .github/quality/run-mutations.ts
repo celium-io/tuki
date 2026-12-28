@@ -748,6 +748,16 @@ if (selected("app-storage")) {
   exercise(batch, review, "unapproved batch changed records", ["--lib"]);
   writeFileSync(writes, rules);
 
+  const draftReview = "let review = before.needs_review(&definition);";
+  const builderTest =
+    "mcp::apps::tests::builder::consequential_changes_hold_the_draft_and_its_history";
+  const builderLabel = "builder draft review";
+  assert.equal(rules.split(draftReview).length, 2, "Update mutation target for " + builderLabel);
+  exercise(builderTest, builderLabel, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(draftReview, "let review = false;"));
+  exercise(builderTest, builderLabel, "unapproved draft replaced prior work", ["--lib"]);
+  writeFileSync(writes, rules);
+
   const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");
   const importer = readFileSync(backup, "utf8");
   const links = "if seen.insert((kind, target)) {";

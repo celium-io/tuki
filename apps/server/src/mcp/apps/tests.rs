@@ -1,4 +1,5 @@
 use super::*;
+mod builder;
 mod writes;
 use crate::storage::{AppChange, RecordOperation, sqlite::Sqlite};
 use tokio::sync::watch;
@@ -60,8 +61,20 @@ async fn profile() -> (Store, String) {
 async fn requests_are_bound_to_one_role_version_and_turn() {
     let (store, id) = profile().await;
     let tools = Tools::default();
-    let assistant = tools.app(store.clone(), id.clone(), Role::Assistant { published: 1 });
-    let builder = tools.app(store.clone(), id.clone(), Role::Builder { revision: 3 });
+    let assistant = tools.app(
+        store.clone(),
+        Role::Assistant {
+            id: id.clone(),
+            published: 1,
+        },
+    );
+    let builder = tools.app(
+        store.clone(),
+        Role::Builder {
+            id: id.clone(),
+            revision: 3,
+        },
+    );
     let a = &assistant.grant;
     let b = &builder.grant;
     assert!(a.call("app_describe", json!({})).await.is_err());
@@ -149,7 +162,13 @@ async fn revoking_access_discards_an_in_flight_result() {
     let reads = Arc::new(AtomicUsize::new(0));
     let store = Store::new((Some(HeldRead { started, resume }), reads.clone()));
     let tools = Tools::default();
-    let access = tools.app(store, "orchard".into(), Role::Assistant { published: 1 });
+    let access = tools.app(
+        store,
+        Role::Assistant {
+            id: "orchard".into(),
+            published: 1,
+        },
+    );
     let held = access.grant.clone();
     held.active.store(true, Ordering::Release);
     let mut headers = axum::http::HeaderMap::new();
@@ -185,6 +204,37 @@ async fn revoking_access_discards_an_in_flight_result() {
     );
 }
 
+async fn revoke_during_upload(state: &Arc<AppState>) {
+    use axum::{
+        body::Body,
+        extract::{Request, State},
+        http::StatusCode,
+    };
+    let (access, mut events) = state.tools.grant(std::path::PathBuf::new(), false);
+    let mut request = Request::builder()
+        .header("authorization", format!("Bearer {}", access.token()))
+        .header("content-type", "application/json");
+    let headers = request.headers_mut().unwrap().clone();
+    let upload = futures_util::stream::once(async move {
+        drop(access);
+        Ok::<_, std::convert::Infallible>(json!({
+            "jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"delegate_task","arguments":{"title":"Delayed","task":"Read a file"}}
+        }).to_string())
+    });
+    let response = super::super::endpoint(
+        State(state.clone()),
+        headers,
+        request.body(Body::from_stream(upload)).unwrap(),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        events.try_recv().is_err(),
+        "revoked upload delivered a workspace event"
+    );
+}
+
 // A real ACP subprocess. Check the inputs before sending the reply and call
 // the actual HTTP endpoint with the credential received from session/new.
 const ADAPTER: &str = r#"
@@ -196,12 +246,13 @@ const fixture=process.argv[2]+'.scenario';
 const scenario=fs.existsSync(fixture)?fs.readFileSync(fixture,'utf8'):process.argv[1];
 const stage=name=>fs.appendFileSync(process.argv[2],name+'\n');
 const writing=scenario.startsWith('write-');
-const claude=scenario==='claude';
-const rpc=async(method,params={})=>{
+const building=scenario.startsWith('build-');
+const claude=scenario==='claude'||building;
+const rpc=async(method,params={},encode=JSON.stringify)=>{
     stage(method);
     const res=await fetch(server.url,{method:'POST',headers:{
         'Content-Type':'application/json',Authorization:server.headers[0].value
-    },body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+    },body:encode({jsonrpc:'2.0',id:1,method,params})});
     assert.equal(res.status,200);
     return (await res.json()).result;
 };
@@ -235,7 +286,7 @@ for await(const line of require('node:readline').createInterface({input:process.
         const init=await rpc('initialize');
         assert(!init.instructions);
         const tools=(await rpc('tools/list')).tools;
-        assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft']:['app_describe','app_query','app_get',...(writing?['app_propose_changes']:[])]);
+        assert.deepEqual(tools.map(t=>t.name),claude?['app_read_draft','app_preview_draft','app_propose_draft']:['app_describe','app_query','app_get',...(writing?['app_propose_changes']:[])]);
         assert((await rpc('tools/call',{name:tools[0].name})).isError);
         assert((await rpc('tools/call',{name:'app_query',arguments:{view:'catalog'}})).isError);
         reply({sessionId:'fresh'});
@@ -256,7 +307,7 @@ for await(const line of require('node:readline').createInterface({input:process.
             const count=scenario==='extra'?2:1;
             say('**MCP servers:** '+count+' ('+count+' connected)\n\n**Connected**\n- '+'`'+server.name+'`'+(scenario==='wrong-tools'?': 1 tool':writing?': 4 tools':': 3 tools'));
         }else{
-            assert.deepEqual(params.prompt,[{type:'text',text:'Describe the views'}]);
+            assert.deepEqual(params.prompt,[{type:'text',text:building?'Build a reading list':'Describe the views'}]);
             for(const name of ['preview_status','delegate_task','tuki_tasks',claude?'app_describe':'app_read_draft'])
                 assert((await rpc('tools/call',{name})).isError);
             const result=await rpc('tools/call',{name:claude?'app_read_draft':'app_describe'});
@@ -294,7 +345,31 @@ for await(const line of require('node:readline').createInterface({input:process.
                 assert.equal(JSON.parse(count.content[0].text).count,1);
                 if(scenario==='write-failure'){reply({stopReason:'cancelled'});continue;}
             }else assert(proposal.isError);
-            say(claude?app.definition.name:app.name);
+            if(building){
+                const definition=app.definition??{format:1,name:'Library',
+                    collections:[{id:'books',fields:[{id:'title',label:'Title',required:true,kind:{type:'text'}}]}],
+                    views:[{id:'shelf',collection:'books',layout:'list',fields:['title'],actions:[]}]};
+                definition.views[0].layout='table';
+                if(scenario==='build-review') definition.views[0].actions=[{type:'edit'}];
+                assert((await call('app_propose_draft',{definition,approved:true})).isError);
+                for (const name of ['app_preview_draft','app_propose_draft']) {
+                    const duplicate=await rpc('tools/call',{name,arguments:{definition}},
+                        value=>JSON.stringify(value).replace('"definition":{','"definition":{"name":"duplicate",'));
+                    assert(duplicate.isError);
+                }
+                const reflected={...definition,name:server.headers[0].value.slice(7)};
+                const rejected=await call('app_propose_draft',{definition:reflected});
+                assert(rejected.isError && !JSON.stringify(rejected).includes(reflected.name));
+                const preview=JSON.parse((await call('app_preview_draft',{definition})).content[0].text);
+                assert(preview.sample.simulated && !preview.staged);
+                assert(!JSON.stringify(preview).includes('Lemon'));
+                const saved=JSON.parse((await call('app_propose_draft',{definition})).content[0].text);
+                assert(saved.staged && saved.requiresReview===(scenario==='build-review'));
+                assert((await call('app_propose_draft',{definition})).isError);
+                assert((await call('app_publish',{})).isError);
+                if(scenario==='build-cancel'){reply({stopReason:'cancelled'});continue;}
+                say('Draft proposed');
+            }else say(claude?app.definition.name:app.name);
         }
         reply({stopReason:'end_turn'});
     }else throw Error('Unexpected ACP method');
@@ -334,22 +409,26 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         renderer_origin: None,
         shutdown,
     });
+    revoke_during_upload(&state).await;
     let routes = crate::routes(state.clone());
     let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
-    let assistant = Role::Assistant { published: 1 };
+    let assistant = Role::Assistant {
+        id: id.clone(),
+        published: 1,
+    };
     for (provider, role, expected) in [
-        ("codex", assistant, "Orchard"),
-        ("claude", Role::Builder { revision: 3 }, "Next orchard"),
-        ("codex", assistant, "Orchard"),
+        ("codex", assistant.clone(), "Orchard"),
+        (
+            "claude",
+            Role::Builder {
+                id: id.clone(),
+                revision: 3,
+            },
+            "Next orchard",
+        ),
+        ("codex", assistant.clone(), "Orchard"),
     ] {
-        let answer = ask(
-            &state,
-            provider,
-            id.clone(),
-            role,
-            "Describe the views".into(),
-        )
-        .await;
+        let answer = ask(&state, provider, role, "Describe the views".into()).await;
         assert_eq!(
             answer.as_ref().map(|a| a.text.as_str()),
             Ok(expected),
@@ -368,8 +447,7 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         let result = ask(
             &state,
             "codex",
-            id.clone(),
-            assistant,
+            assistant.clone(),
             "Describe the views".into(),
         )
         .await;
@@ -389,8 +467,7 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         let refused = ask(
             &state,
             "codex",
-            id.clone(),
-            assistant,
+            assistant.clone(),
             "Describe the views".into(),
         )
         .await;
@@ -404,11 +481,12 @@ async fn only_the_app_endpoint_is_available_during_a_fresh_request() {
         assert!(state.tools.grants.lock().unwrap().is_empty());
     }
     writes::scripted(&state, &id, &scenario).await;
+    builder::scripted(&state, &id, &scenario).await;
     std::fs::remove_file(scenario).unwrap();
     std::fs::write(&trace, "").unwrap();
     stop.send_replace(true);
     assert!(
-        ask(&state, "codex", id, assistant, "Describe the views".into())
+        ask(&state, "codex", assistant, "Describe the views".into())
             .await
             .is_err()
     );
@@ -435,7 +513,13 @@ async fn record(store: &Store, id: &str, operation: RecordOperation) -> Value {
 }
 
 fn assistant<'a>(tools: &'a Tools, store: &Store, id: &str) -> Access<'a> {
-    let access = tools.app(store.clone(), id.into(), Role::Assistant { published: 1 });
+    let access = tools.app(
+        store.clone(),
+        Role::Assistant {
+            id: id.into(),
+            published: 1,
+        },
+    );
     access.grant.active.store(true, Ordering::Release);
     access
 }
@@ -588,7 +672,13 @@ async fn queries_reject_out_of_scope_and_malformed_arguments() {
     );
     let page = result(a, "app_query", json!({"view":"catalog"})).await;
     let args = json!({"view":"catalog","id":page["items"][0]["id"]});
-    let b = tools.app(store.clone(), id.clone(), Role::Builder { revision: 3 });
+    let b = tools.app(
+        store.clone(),
+        Role::Builder {
+            id: id.clone(),
+            revision: 3,
+        },
+    );
     b.grant.active.store(true, Ordering::Release);
     assert!(b.grant.call("app_get", args.clone()).await.is_err());
     assert!(

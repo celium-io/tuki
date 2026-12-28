@@ -215,6 +215,11 @@ fn review_and_restore_reject_forged_app_data_even_with_a_new_checksum() -> Resul
         2,
         AppChange::SaveDraft(definition("Pending").to_string().into_bytes()),
     ))?;
+    db.execute(change(
+        &app,
+        3,
+        AppChange::SaveDraft(definition("Revised").to_string().into_bytes()),
+    ))?;
     let path = dir.0.join("invalid.tuki");
     let report = export(&dir.0, &path)?;
     let mut lines: Vec<Value> = fs::read_to_string(&path)?
@@ -223,6 +228,7 @@ fn review_and_restore_reject_forged_app_data_even_with_a_new_checksum() -> Resul
         .map(serde_json::from_str)
         .collect::<std::result::Result<_, _>>()?;
     let find = |key: &str, val: &str| lines.iter().position(|line| line[key] == val).unwrap();
+    let checkpoint = find("type", "checkpoint");
     let header = find("type", "app");
     let version = find("type", "version");
     let first = find("id", &source);
@@ -243,6 +249,11 @@ fn review_and_restore_reject_forged_app_data_even_with_a_new_checksum() -> Resul
         Ok(())
     };
     for (index, key, value) in [
+        (header, "checkpoints", json!(0)),
+        (header, "checkpoints", json!(21)),
+        (checkpoint, "app", json!(Uuid::new_v4().to_string())),
+        (checkpoint, "revision", json!(4)),
+        (checkpoint, "definition", json!({"script":"invalid"})),
         (header, "published", json!(2)),
         (header, "revision", json!(1)),
         (header, "revision", json!(i64::MAX)),
@@ -274,6 +285,10 @@ fn review_and_restore_reject_forged_app_data_even_with_a_new_checksum() -> Resul
         changed[index][key] = value;
         reject(&changed)?;
     }
+    let mut impossible = lines.clone();
+    impossible[header]["revision"] = json!(3);
+    impossible[checkpoint]["revision"] = json!(1);
+    reject(&impossible)?;
     let mut incompatible = lines.clone();
     incompatible[header]["draft"]["collections"][0]["fields"][0]["required"] = json!(false);
     reject(&incompatible)?;
@@ -296,7 +311,9 @@ fn review_and_restore_reject_forged_app_data_even_with_a_new_checksum() -> Resul
 #[test]
 fn old_profiles_export_without_migrating_the_source() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
-    db.0.execute_batch("DROP TABLE app_record_links; DROP TABLE app_records;")?;
+    db.0.execute_batch(
+        "DROP TABLE app_checkpoints; DROP TABLE app_record_links; DROP TABLE app_records;",
+    )?;
     let id = draft(&mut db, "Draft")?;
     let path = dir.0.join("draft.tuki");
     export(&dir.0, &path)?;
@@ -357,7 +374,21 @@ fn app_text_uses_the_same_credential_and_private_link_checks_as_conversations() 
 #[test]
 fn a_late_write_failure_rolls_back_apps_and_conversations_together() -> Result<()> {
     let (dir, mut db, _) = legacy()?;
-    pair(&mut db)?;
+    let (app, _, _) = pair(&mut db)?;
+    for (revision, title) in [(2, "Earlier"), (3, "Later")] {
+        db.execute(change(
+            &app,
+            revision,
+            AppChange::SaveDraft(definition(title).to_string().into_bytes()),
+        ))?;
+    }
+    assert_eq!(
+        db.execute(DraftHistory { id: app })?
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let path = dir.0.join("rollback.tuki");
     export(&dir.0, &path)?;
     let mut target = Sqlite::open(Path::new(":memory:"))?;
@@ -372,6 +403,7 @@ fn a_late_write_failure_rolls_back_apps_and_conversations_together() -> Result<(
     for table in [
         "apps",
         "app_versions",
+        "app_checkpoints",
         "app_records",
         "app_record_links",
         "threads",
@@ -443,5 +475,29 @@ fn large_app_streams_all_records_and_versions() -> Result<()> {
         };
         assert_eq!(copy.execute(read())?, db.execute(read())?);
     }
+    Ok(())
+}
+
+#[test]
+fn restored_profile_can_recover_an_unpublished_draft() -> Result<()> {
+    let (dir, mut db, _) = legacy()?;
+    let app = draft(&mut db, "Earlier")?;
+    db.execute(change(
+        &app,
+        1,
+        AppChange::SaveDraft(definition("Later").to_string().into_bytes()),
+    ))?;
+    let path = dir.0.join("draft-history.tuki");
+    export(&dir.0, &path)?;
+    let mut copy = open_copy(&path, &dir)?;
+    assert_eq!(
+        copy.execute(DraftHistory { id: app.clone() })?,
+        json!([{"revision":1,"name":"Earlier"}])
+    );
+    copy.execute(change(&app, 2, AppChange::RecoverDraft { revision: 1 }))?;
+    assert_eq!(
+        copy.execute(ReadApp { id: app })?["draft"],
+        definition("Earlier")
+    );
     Ok(())
 }

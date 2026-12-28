@@ -239,6 +239,7 @@ impl Storage for Sqlite {
                 return Ok(json!({"name":definition.name(),"version":published,"views":definition.describe()}));
             }
             ReadApp { id } => return apps::read(db, &id),
+            DraftHistory { id } => return apps::draft_history(db, &id),
             AppHistory { id, before } => return apps::history(db, &id, before),
             ReadAppVersion { id, version } => {
                 return Ok(serde_json::to_value(apps::version(db, &id, version)?)?);

@@ -102,8 +102,19 @@ pub struct Batch {
     pub(crate) changes: Vec<Proposal>,
 }
 
+#[derive(Clone)]
+pub(crate) enum Plan {
+    Records(Batch),
+    NewDraft(crate::app_definition::Definition),
+    EditDraft {
+        app: String,
+        revision: i64,
+        definition: crate::app_definition::Definition,
+    },
+}
+
 pub struct Submission {
-    pub(crate) batch: Batch,
+    pub(crate) plan: Plan,
     pub(crate) reviewed: Option<Value>,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) live: std::sync::Weak<()>,
