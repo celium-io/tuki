@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { runShellCommand } from "../fixtures/desktop.ts";
 import { peer } from "@tuki/testing/paths";
 import type { Native } from "@tuki/client/shared/view";
 
@@ -143,10 +144,8 @@ test("links use the saved browser and right-click overrides it once", async ({
     await desktop.getByRole("link", { name: url }).click();
     await expect.poll(() => opened.jsonValue()).toEqual([url, url]);
     await desktop.keyboard.press("Control+Backquote");
-    await desktop.locator(".xterm-helper-textarea").first().focus();
     const address = "https://example.org/trails";
-    await desktop.keyboard.type("echo " + address);
-    await desktop.keyboard.press("Enter");
+    await runShellCommand(desktop, "echo " + address);
     const output = desktop
       .locator(".xterm-rows > div")
       .filter({ hasText: /^https:\/\/example\.org\/trails\s*$/ })

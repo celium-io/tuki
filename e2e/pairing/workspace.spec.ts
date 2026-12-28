@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { runShellCommand } from "../fixtures/desktop.ts";
 import { button, openPairingHost } from "../fixtures/phone-browser.ts";
 import { peer } from "@tuki/testing/paths";
 
@@ -312,9 +313,7 @@ test("Ctrl+V pastes on the viewer and a short drop keeps the program running", a
     await button(page, "Terminal").click();
     const input = page.locator(".xterm-helper-textarea").first();
     const output = page.locator(".xterm-rows").first();
-    await input.focus();
-    await page.keyboard.type("node echo.cjs");
-    await page.keyboard.press("Enter");
+    await runShellCommand(page, "node echo.cjs");
     await expect(output).toContainText("Ready for keys");
     // Synthetic events exercise xterm without consulting the operating system clipboard.
     const paste = () =>
@@ -380,9 +379,7 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
       "background-color",
       await terminal.evaluate((node) => getComputedStyle(node).backgroundColor),
     );
-    await page.locator(".xterm-helper-textarea").first().focus();
-    await page.keyboard.type("node -e \"require('fs').writeFileSync('proof.txt','ready')\"");
-    await page.keyboard.press("Enter");
+    await runShellCommand(page, "node -e \"require('fs').writeFileSync('proof.txt','ready')\"");
     await expect
       .poll(async () => (await readFile(join(project, "proof.txt"), "utf8").catch(() => "")).trim())
       .toBe("ready");

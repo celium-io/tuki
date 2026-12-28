@@ -27,6 +27,14 @@ interface Desktop {
   relaunch(): Promise<Page>;
 }
 
+export async function runShellCommand(page: Page, command: string) {
+  // xterm creates its input before the host shell has printed its first prompt.
+  await expect(page.locator(".xterm-rows").first()).toContainText(/\S/);
+  const input = page.locator(".xterm-helper-textarea").first();
+  await input.pressSequentially(command);
+  await input.press("Enter");
+}
+
 // A saved draft can add a row and move this one from under the pointer. Hover again when it does.
 export async function openThreadActions(page: Page, title: string, group = "Projects") {
   const row = page.getByRole("navigation", { name: group }).getByText(title, { exact: true });

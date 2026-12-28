@@ -80,6 +80,8 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 
 ## 3. Read a failure
 
+Use [runShellCommand](../../../e2e/fixtures/desktop.ts) for interactive shell commands in Playwright. The paired paste test sometimes sent its first command while xterm was still blank. Its input exists before the shell prints a prompt. Wait for visible shell output, then assert the program's own response before testing paste or reconnect. Keep login and project commands on their own readiness checks.
+
 | Signal | Where to look | Usual cause |
 | --- | --- | --- |
 | `plan` job ran the full suite | `Full suite:` line in its log | Deletion, move, shared config, protocol change or an input Moon cannot place |
