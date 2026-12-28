@@ -920,7 +920,15 @@ export const Sidebar = memo(function Sidebar({
   );
 });
 
-function DisconnectWorkspace({ origin, forget }: { origin: string; forget: () => Promise<void> }) {
+function DisconnectWorkspace({
+  origin,
+  forget,
+  expires,
+}: {
+  expires?: number;
+  origin: string;
+  forget: () => Promise<void>;
+}) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState(false);
   return (
@@ -941,6 +949,7 @@ function DisconnectWorkspace({ origin, forget }: { origin: string; forget: () =>
           <Dialog.Title>Disconnect this device?</Dialog.Title>
           <Dialog.Description>
             You’ll need a new pairing link to reconnect to {origin}.
+            {expires && " Browser access expires " + new Date(expires).toLocaleString() + "."}
           </Dialog.Description>
           {error && <p role="alert">Unable to disconnect. Revoke this device on the host.</p>}
           <div className="row">

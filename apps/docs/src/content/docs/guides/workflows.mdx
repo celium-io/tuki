@@ -103,6 +103,14 @@ To investigate failures, add an agent step with **Run when → On failure**. Inc
 2. Save, then choose **Enable trigger**. Keep [Tuki running](/desktop-and-web).
 3. If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
 
+For signed webhooks and GitHub events, expand **Webhook setup** on desktop. Choose **Generate signing key** and save the key in your sender before choosing **Done**. Use **Copy endpoint** to configure the relay.
+
+<GuideShot src="/images/workflow-webhook.png" width={866} height={461} alt="Webhook setup with the local endpoint and controls to copy it and generate a signing key." />
+
+While a run is active or needs approval, the next 100 deliveries wait in order. Each starts a separate run. Pausing the trigger keeps the queue through restarts. Resume it and finish queued runs before editing. To abandon queued work, pause the trigger, finish or cancel the current run, then choose **Delete** and check the number of deliveries before confirming. Check the refusal count and [redeliver failed events](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries) when space opens.
+
+Parallel agents share a step name. Look for the agent name and position in Home and search to open the right thread.
+
 **Waiting for a free place** means [other work starts first](/guides/scheduled-tasks#wait-for-a-free-place).
 
 ## Resume a paused trigger
@@ -114,7 +122,7 @@ If a command changes, look for **Review and resume** in **Inbox**.
 
 <GuideShot src="/images/workflow-paused.png" width={1240} height={1092} alt="Tuki paused the Nightly check trigger because the Check action changed, with Resume trigger and Keep paused." />
 
-The next event or scheduled time starts a new run.
+Queued events run first. Otherwise the next event or scheduled time starts a new run.
 
 ## Stop a run
 

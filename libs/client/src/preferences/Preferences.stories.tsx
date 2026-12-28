@@ -6,7 +6,7 @@ import { Backups } from "./Backups";
 import { usePreferences } from "./store";
 import { useChats } from "../chat/state";
 import { setInstalled, useAgents } from "../agents/agents";
-import { alertKey } from "../transport/notifications";
+import { alertKey, previewKey } from "../transport/notifications";
 import { useAppearance } from "./appearance";
 import { schema } from "../platform/preferences";
 import { localCapabilities, type Platform } from "../platform/platform";
@@ -20,12 +20,16 @@ const meta = preview.meta({
   args: { projects: ["D:/projects/trails", "D:/projects/atlas"] },
   beforeEach() {
     const previous = localStorage.getItem(alertKey);
+    const preview = localStorage.getItem(previewKey);
+    localStorage.removeItem(previewKey);
     const preferences = usePreferences.getState();
     localStorage.removeItem(alertKey);
     usePreferences.setState(schema.parse({}));
     return () => {
       if (previous === null) localStorage.removeItem(alertKey);
       else localStorage.setItem(alertKey, previous);
+      if (preview === null) localStorage.removeItem(previewKey);
+      else localStorage.setItem(previewKey, preview);
       usePreferences.setState(preferences);
     };
   },
@@ -106,6 +110,16 @@ export const NotificationsEnabled = meta.story({
     await expect(Notification.requestPermission).toHaveBeenCalledOnce();
     await expect(all).toHaveAttribute("aria-pressed", "true");
     await expect(localStorage.getItem(alertKey)).toBe("all");
+    await expect(canvas.getByRole("button", { name: "Private", pressed: true })).toBeVisible();
+    await expect(canvas.getByText(/Names may appear on the lock screen/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Project name" }));
+    await expect(localStorage.getItem(previewKey)).toBe("project");
+    await userEvent.click(canvas.getByRole("button", { name: "Project and title" }));
+    await expect(localStorage.getItem(previewKey)).toBe("thread");
+    await userEvent.click(canvas.getByRole("button", { name: "Private" }));
+    await expect(localStorage.getItem(previewKey)).toBe("private");
+    await userEvent.tab({ shift: true });
+    await expect(all).toHaveFocus();
     await expect(canvas.queryByRole("alert")).toBeNull();
   },
 });

@@ -36,6 +36,7 @@ import { useThreadVisits } from "../app/useThreadVisits";
 import { browserName } from "./browserName";
 import { pairingLink } from "./phoneLink";
 import mark from "../marks/tuki.svg";
+import { ExpiryWarning } from "./Expiry";
 import { useHost } from "../host/host";
 import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
@@ -285,6 +286,7 @@ type Screen = "home" | "threads" | "changes" | "menu" | "forget" | "chat" | "tim
 type PhoneProps = {
   browser?: boolean;
   origin: string;
+  expires?: number;
   forget: () => Promise<void>;
   companion?: PhoneCompanion;
 };
@@ -323,7 +325,7 @@ function NavigationButton({ selected, onClick }: { selected?: string; onClick: (
   );
 }
 
-function PhoneWorkspace({ origin, forget, companion, browser = false }: PhoneProps) {
+function PhoneWorkspace({ origin, expires, forget, companion, browser = false }: PhoneProps) {
   const host = useHost();
   const { dismissError, newScratch, newThread, onNavigate, revealThread, withHistory } =
     useChatActions();
@@ -494,6 +496,7 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
           </>
         )}
       </header>
+      <ExpiryWarning expires={expires} />
       {(error || disconnected) && (
         <div className="error-strip" role="alert">
           {error ?? "Reconnecting…"}
@@ -622,6 +625,7 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
           </button>
           {!host.id && companion && <PhoneTools companion={companion} />}
           <small>{origin}</small>
+          {expires && <small>Browser access expires {new Date(expires).toLocaleString()}</small>}
           <button onClick={action("forget")}>Disconnect this device</button>
         </div>
       )}

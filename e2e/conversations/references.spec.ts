@@ -170,6 +170,7 @@ test("thread references stay editable and alerts open the originating conversati
     Notification.isSupported = () => true;
     Notification.prototype.show = function () {
       Reflect.set(globalThis, "testAlertBody", this.body);
+      Reflect.set(globalThis, "testAlertTitle", this.title);
     };
   });
   await page.keyboard.press("Control+,");
@@ -194,7 +195,8 @@ test("thread references stay editable and alerts open the originating conversati
         static async requestPermission() {
           return Alert.permission;
         }
-        constructor(_title: string, options: NotificationOptions) {
+        constructor(title: string, options: NotificationOptions) {
+          document.body.dataset.preview = title;
           document.body.dataset.alert = options.body;
           Object.assign(window, { lastAlert: this });
         }
@@ -224,6 +226,7 @@ test("thread references stay editable and alerts open the originating conversati
     });
     await all.click();
     await expect(all).toHaveAttribute("aria-pressed", "true");
+    await web.getByRole("button", { name: "Project name", exact: true }).click();
     await web.keyboard.press("Escape");
     await web.getByRole("button", { name: "New thread in workspace", exact: true }).click();
     await expect(web.locator(".center .crumb strong")).toHaveText("New thread");
@@ -238,6 +241,8 @@ test("thread references stay editable and alerts open the originating conversati
     await expect
       .poll(() => app.evaluate(() => Reflect.get(globalThis, "testAlertBody")))
       .toBe("A thread needs your attention.");
+    expect(await app.evaluate(() => Reflect.get(globalThis, "testAlertTitle"))).toBe("Tuki");
+    await expect(web.locator("body")).toHaveAttribute("data-preview", "workspace");
     await expect(web.locator("body")).toHaveAttribute(
       "data-alert",
       "A thread needs your attention.",
@@ -249,8 +254,10 @@ test("thread references stay editable and alerts open the originating conversati
     await expect(web.getByRole("button", { name: "Allow once" })).toBeVisible();
     await web.keyboard.press("Control+,");
     await expect(alerts).toBeVisible();
+    await web.getByRole("button", { name: "Project and title", exact: true }).click();
     await button("Allow once").click();
     await expect(web.locator("body")).toHaveAttribute("data-alert", "A turn finished.");
+    await expect(web.locator("body")).toHaveAttribute("data-preview", "workspace · Orchard review");
     await expect
       .poll(() => app.evaluate(() => Reflect.get(globalThis, "testAlertBody")))
       .toBe("A turn finished.");

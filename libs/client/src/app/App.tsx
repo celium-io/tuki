@@ -1,3 +1,4 @@
+import { ExpiryWarning } from "../phone/Expiry";
 import {
   lazy,
   Suspense,
@@ -509,6 +510,7 @@ function ConnectedWorkspace({
   const errorStrip = (
     <>
       {manageHost && <AgentChanges />}
+      <ExpiryWarning expires={host.platform.pairedHost?.expires} />
       {warning && (
         <div className="error-strip" role="alert">
           {warning}

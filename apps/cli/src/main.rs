@@ -337,6 +337,11 @@ fn show_devices(devices: &[Value]) {
             label(&device["name"]),
             label(&device["id"])
         );
+        if let Some(expires) = device["expires"].as_i64()
+            && let Ok(date) = jiff::Timestamp::from_millisecond(expires)
+        {
+            println!("    Browser access expires {date}");
+        }
     }
 }
 
