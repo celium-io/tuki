@@ -24,7 +24,7 @@ fn token() -> String {
 
 // Providers may echo a live bearer in tool output, shell commands, approval
 // details or messages. Redact before projection, including historical replay.
-pub(in crate::runtime) fn redact(value: &mut Value) {
+pub(crate) fn redact(value: &mut Value) {
     match value {
         Value::String(text) => redact_text(text, 0, &mut 0),
         Value::Array(items) => items.iter_mut().for_each(redact),

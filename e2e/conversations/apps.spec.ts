@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { peer } from "@tuki/testing/paths";
+import { appPeer, peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -48,6 +48,10 @@ test("a template stays a draft until published, and the two viewers see the same
   await button(desktop, "Cancel").click();
   await button(desktop, "Discard changes").click();
   await expect(desktop.getByRole("dialog")).toHaveCount(0);
+  await button(page, "App chat").click();
+  await expect(page.getByText(/No verified agent/)).toBeVisible();
+  await expect(page.getByLabel("Message app agent")).toHaveCount(0);
+  await button(page, "Close app chat").click();
   await button(page, "Gallery").click();
   await expect(page.getByRole("img", { name: "Coffee" })).toBeVisible();
   await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
@@ -115,4 +119,93 @@ test("a blank app supports custom fields and a narrow pane", async ({ workspace,
   await expect(
     page.locator(".personal-apps").evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).resolves.toBe(true);
+});
+
+test("app chat reviews a selection without losing a draft across narrow layouts", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await enable(page);
+  await button(page, "New app").click();
+  await page.getByRole("button", { name: /^Shopping/ }).click();
+  await page.getByLabel("App name").fill("Weekend kit");
+  await button(page, "Save draft").click();
+  await button(page, "Publish app").click();
+  await button(page, "Gallery").click();
+  for (const title of ["Enamel mug", "Trail map", "Sun hat"]) {
+    await button(page, "Add record").click();
+    await page.getByLabel("Product", { exact: true }).fill(title);
+    await button(page, "Save record").click();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+  }
+  await button(page, "Select Trail map for app chat").click();
+  await button(page, "App chat").click();
+  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await page.getByRole("button", { name: /Agent permissions/ }).click();
+  await expect(page.getByRole("group", { name: "Agent permissions" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Access", exact: true }).selectOption("askFirst");
+  await button(page, "Save permissions").click();
+  await expect(button(page, "Agent permissions, Ask First")).toBeVisible();
+  const message = page.getByLabel("Message app agent");
+  await page.getByLabel("App model").selectOption("Detailed");
+  await message.fill("How many items are in the kit?");
+  await button(page, "Send app message").click();
+  await expect(page.getByText(/There are 3 items in the kit/)).toBeVisible();
+  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await message.fill("Both");
+  await button(page, "Send app message").click();
+  await expect(message).toHaveValue("");
+  await message.fill("Newer question");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await expect(page.getByText("Both", { exact: true })).toBeVisible();
+  await expect(message).toHaveValue("Newer question");
+  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await message.fill("Mark this as a favorite");
+  const expand = page.getByLabel("Allow changes across the app for this message");
+  await expand.check();
+  await message.fill("Mark only this as a favorite");
+  await expect(expand).not.toBeChecked();
+  await message.fill("Mark this as a favorite");
+  await expand.check();
+  await button(page, "Close app chat").click();
+  await button(page, "App chat").click();
+  await expect(message).toHaveValue("Mark this as a favorite");
+  await expect(expand).not.toBeChecked();
+  await page.getByLabel("App model").selectOption("Detailed");
+  await button(page, "Send app message").click();
+  await expect(button(page, "Approve changes")).toBeVisible();
+  await expect(page.getByText(/I found the trail map/)).toBeVisible();
+  await expect(button(page, "Remove Trail map")).toBeVisible();
+  await page.locator(".personal-apps").evaluate((el) => {
+    el.style.maxWidth = "570px";
+  });
+  await expect(button(page, "Add record")).toBeHidden();
+  await expect(button(page, "Approve changes")).toBeInViewport();
+  await page.locator(".personal-apps").evaluate((el) => {
+    el.style.maxWidth = "";
+  });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(button(page, "Add record")).toBeHidden();
+  await expect(
+    page.locator(".personal-apps").evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).resolves.toBe(true);
+  await expect(button(page, "Approve changes")).toBeInViewport();
+  await button(page, "Approve changes").click();
+  await expect(page.getByText("1 change saved")).toBeVisible();
+  await button(page, "Close app chat").click();
+  const selected = page.getByRole("article").filter({ hasText: "Trail map" });
+  await expect(selected.getByRole("button", { name: "Favorite" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(
+    page
+      .getByRole("article")
+      .filter({ hasText: "Sun hat" })
+      .getByRole("button", { name: "Favorite" }),
+  ).toHaveAttribute("aria-pressed", "false");
 });

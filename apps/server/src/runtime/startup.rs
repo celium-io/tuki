@@ -81,6 +81,7 @@ pub async fn routes(
     let mut data = Data {
         jobs: app.jobs.clone(),
         apps_revision: crate::runtime::uuid(),
+        app_chats: Default::default(),
         resource_revision: crate::runtime::uuid(),
         startup_thread: None,
         action_reviews: HashMap::new(),

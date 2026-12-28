@@ -1,11 +1,15 @@
-import { useState } from "react";
-import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, Plus } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } from "lucide-react";
 import type { AppSummary, AppPage, AppCommand, AppReceipt } from "@tuki/protocol";
+import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { NewApp, useAppSetup } from "./NewApp";
+import { AppChatPanel, type Picked } from "./AppChatPanel";
 import { Records } from "./Records";
 import { usePage, useWrite } from "./requests";
 import "./apps.css";
+
+const useAppDraft = editorDrafts<{ text: string; picked: Picked[] }>();
 
 type Selection = AppReceipt & { draft: boolean };
 
@@ -132,75 +136,120 @@ function Workspace({
   const { id, revision, draft, published } = selection;
   const { data, notice } = usePage<AppPage>({ type: "open", app: id, revision, draft });
   const [selected, select] = useState(0);
+  const [chat, showChat] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const [draftValue, saveDraft] = useAppDraft(id);
+  const [rows, setRows] = useState<Picked[]>(() => draftValue?.picked ?? []);
+  const picked = draftValue?.picked ?? rows;
+  function pick(next: Picked[]) {
+    setRows(next);
+    if (draftValue) saveDraft({ ...draftValue, picked: next });
+  }
   const view = data?.views[selected];
   if (!data || !view) return notice;
+  const live = !draft && published !== null;
   return (
-    <>
-      <div className="apps-bar">
-        <h2 dir="auto">{data.name}</h2>
-        {draft && <span className="apps-label">Draft</span>}
-      </div>
-      {draft && notice}
-      {draft && (
-        <div className="apps-review">
-          <p>
-            Review the fields and actions below. Publishing makes this version active in your
-            profile. {published !== null && "Existing records stay in place."}
-          </p>
-          <button className="primary-btn" disabled={busy || !!notice} onClick={publish}>
-            Publish app
-          </button>
-        </div>
-      )}
-      <div className="apps-bar apps-views" role="group" aria-label="Views">
-        {data.views.map((v, i) => (
-          <button
-            className="text-action"
-            key={v.id}
-            aria-pressed={selected === i}
-            onClick={() => select(i)}
-          >
-            {v.id}
-          </button>
-        ))}
-      </div>
-      {draft
-        ? data.views.map((v, i) => (
-            <section key={v.id} hidden={i !== selected} className="apps-schema">
-              <h3>
-                {v.layout} · {v.collection}
-              </h3>
-              {v.fields.map((f) => (
-                <div key={f.id}>
-                  <strong dir="auto">{f.label}</strong>
-                  <span>
-                    {f.kind.type === "money" ? f.kind.currency : f.kind.type}
-                    {f.required ? " · Required" : ""}
-                  </span>
-                </div>
-              ))}
-              <p>
-                {v.actions.length
-                  ? v.actions
-                      .map((a) =>
-                        a.type === "toggle"
-                          ? "toggle " + v.fields.find((f) => f.id === a.field)?.label
-                          : a.type,
-                      )
-                      .join(" · ")
-                  : "Read only"}
-              </p>
-            </section>
-          ))
-        : published !== null && (
-            <Records
-              key={view.id}
-              app={id}
-              published={published}
-              view={view}
-              unavailable={notice}
-            />
+    <div className="apps-workspace" data-chat={chat}>
+      <div className="apps-main">
+        <div className="apps-bar">
+          <h2 dir="auto">{data.name}</h2>
+          {draft && <span className="apps-label">Draft</span>}
+          {live && (
+            <button
+              ref={button}
+              className="soft-btn"
+              aria-label="App chat"
+              aria-expanded={chat}
+              onClick={() => showChat(!chat)}
+            >
+              <MessageCircle /> App chat{picked.length > 0 && " (" + picked.length + ")"}
+            </button>
           )}
-    </>
+        </div>
+        {draft && notice}
+        {draft && (
+          <div className="apps-review">
+            <p>
+              Review the fields and actions below. Publishing makes this version active in your
+              profile. {published !== null && "Existing records stay in place."}
+            </p>
+            <button className="primary-btn" disabled={busy || !!notice} onClick={publish}>
+              Publish app
+            </button>
+          </div>
+        )}
+        <div className="apps-bar apps-views" role="group" aria-label="Views">
+          {data.views.map((v, i) => (
+            <button
+              className="text-action"
+              key={v.id}
+              aria-pressed={selected === i}
+              onClick={() => select(i)}
+            >
+              {v.id}
+            </button>
+          ))}
+        </div>
+        {draft
+          ? data.views.map((v, i) => (
+              <section key={v.id} hidden={i !== selected} className="apps-schema">
+                <h3>
+                  {v.layout} · {v.collection}
+                </h3>
+                {v.fields.map((f) => (
+                  <div key={f.id}>
+                    <strong dir="auto">{f.label}</strong>
+                    <span>
+                      {f.kind.type === "money" ? f.kind.currency : f.kind.type}
+                      {f.required ? " · Required" : ""}
+                    </span>
+                  </div>
+                ))}
+                <p>
+                  {v.actions.length
+                    ? v.actions
+                        .map((a) =>
+                          a.type === "toggle"
+                            ? "toggle " + v.fields.find((f) => f.id === a.field)?.label
+                            : a.type,
+                        )
+                        .join(" · ")
+                    : "Read only"}
+                </p>
+              </section>
+            ))
+          : published !== null && (
+              <Records
+                key={view.id}
+                app={id}
+                published={published}
+                view={view}
+                unavailable={notice}
+                selection={{ picked, pick }}
+              />
+            )}
+      </div>
+      {live && chat && (
+        <AppChatPanel
+          text={draftValue?.text ?? ""}
+          draft={(text, expected) => {
+            if (expected !== undefined) {
+              saveDraft(undefined, draftValue);
+              // Retain the selection for follow-up questions. A stale row must be reselected.
+            } else saveDraft(text ? { text, picked } : undefined);
+          }}
+          app={id}
+          published={published}
+          views={data.views}
+          view={view.id}
+          picked={picked}
+          pick={pick}
+          close={() => {
+            showChat(false);
+            requestAnimationFrame(() => button.current?.focus());
+          }}
+        />
+      )}
+    </div>
   );
 }
