@@ -13,7 +13,7 @@ test("settings persist and project defaults apply to new threads", async ({
   await page.getByText("Light", { exact: true }).click();
   await page
     .getByRole("group", { name: "Send message" })
-    .getByRole("button", { name: /\+ Enter$/ })
+    .getByRole("button", { name: /(\+ |⌘)Enter$/ })
     .click();
   await page.locator("#project-scope").selectOption(workspace);
   await page.locator("#default-provider").selectOption("codex");

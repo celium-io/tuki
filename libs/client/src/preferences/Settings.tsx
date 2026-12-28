@@ -5,6 +5,7 @@ import { usePreferences, useProjectIcon, useProjectLabel } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
 import { useAgents, useProviderName } from "../agents/agents";
 import { useChats, primaryRoot } from "../chat/state";
+import { keyLabel } from "../platform/keys";
 import { Backups } from "./Backups";
 import { Phones } from "./Phones";
 import { LinkedHosts } from "./LinkedHosts";
@@ -21,7 +22,7 @@ const themes = [
   { value: "system", label: "System", Icon: Monitor },
 ] as const;
 
-const modifier = navigator.platform.includes("Mac") ? "⌘" : "Ctrl";
+const modifiedEnter = keyLabel("Ctrl+Enter").replace("+", " + ");
 
 function Alerts() {
   const host = useHost();
@@ -245,9 +246,9 @@ export function Settings({ projects }: { projects: string[] }) {
           className="prefs-section"
           hidden={
             !matches(
-              "composer send message keyboard shortcut shift ctrl cmd",
+              "composer send message keyboard shortcut shift ctrl + enter cmd command",
               "suggest next prompt suggestions model tab",
-              modifier + " + Enter",
+              modifiedEnter,
             )
           }
         >
@@ -262,7 +263,7 @@ export function Settings({ projects }: { projects: string[] }) {
               onChange={(value) => update({ sendKey: value === "enter" ? "enter" : "mod-enter" })}
               choices={[
                 { id: "enter", name: "Enter" },
-                { id: "mod-enter", name: modifier + " + Enter" },
+                { id: "mod-enter", name: modifiedEnter },
               ]}
             />
           </div>

@@ -278,7 +278,7 @@ export const ActiveHost = meta.story({
       const fits = banner.scrollWidth <= banner.clientWidth;
       await userEvent.click(open);
       select.mockResolvedValueOnce(undefined);
-      await userEvent.click(canvas.getByRole("button", { name: /New thread.*Ctrl/ }));
+      await userEvent.click(canvas.getByRole("button", { name: /New thread.*(Ctrl |⌘)N/ }));
       studio.chats.setState({ selected: "new" });
       await waitFor(() => expect(canvas.queryByText("Opening\u2026")).toBeNull());
       await expect(select.mock.calls.map(([command]) => command.threadId)).toEqual([
@@ -305,7 +305,7 @@ export const ActiveHost = meta.story({
     studio.chats.setState({ projects: [thread.workspace] });
     select.mockClear();
     select.mockResolvedValueOnce(undefined);
-    await userEvent.click(await canvas.findByRole("button", { name: /New thread.*Ctrl/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: /New thread.*(Ctrl |⌘)N/ }));
     await expect(select).toHaveBeenCalledWith(expect.objectContaining({ type: "newScratch" }));
     await userEvent.selectOptions(canvas.getByRole("combobox"), "");
     await waitFor(() => expect(canvas.getByRole("combobox")).toHaveValue(""));
