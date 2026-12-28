@@ -203,6 +203,8 @@ impl Thread {
                     self.meta.fields["title"] = json!(
                         m["title"]
                             .as_str()
+                            .map(|s| s.replace('`', ""))
+                            .as_deref()
                             .map(str::trim)
                             .filter(|s| !s.is_empty())
                             .unwrap_or("New thread")
@@ -366,14 +368,11 @@ impl Thread {
                 self.profile.observe(&m, position);
             }
         }
-        // Timing hints belong to the recorder, never to durable transcript cards.
-        if let Some(fields) = m.as_object_mut() {
-            match kind.as_str() {
-                "tool" => fields.remove("kind"),
-                "activity" => fields.remove("compactionStatus"),
-                "work" => fields.remove("toolKind"),
-                _ => None,
-            };
+        // Compaction timing is transient. Both tool kinds also drive edit summaries.
+        if kind == "activity"
+            && let Some(fields) = m.as_object_mut()
+        {
+            fields.remove("compactionStatus");
         }
         if let Some(i) = index {
             let Entry {
@@ -409,8 +408,10 @@ impl Thread {
                     }
                 }
                 "work" => {
-                    if m.get("terminalId").is_none() {
-                        e.as_object_mut().unwrap().remove("terminalId");
+                    for field in ["terminalId", "toolKind"] {
+                        if m.get(field).is_none() {
+                            e.as_object_mut().unwrap().remove(field);
+                        }
                     }
                     merge(e, &m)
                 }

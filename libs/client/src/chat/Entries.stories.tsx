@@ -109,6 +109,8 @@ export const NestedAgent = meta.story({
   ),
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByText(/Subagent/));
+    await expect(canvas.getByText("Tests")).toBeVisible();
+    await expect(canvas.queryByText(/reviewer/)).toBeNull();
     await expect(canvas.getByText("Background work / Terminal build")).toBeVisible();
     await expect(canvas.getByText("Mode / Manual")).toBeVisible();
     await expect(canvas.getByText("Commands include /review (branch name)")).toBeVisible();

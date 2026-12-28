@@ -173,6 +173,20 @@ async function checkRejectedFiles(canvas: ReturnType<typeof within>, message: st
     expect.objectContaining({ action: expect.objectContaining({ type: "attachImages" }) }),
   );
 }
+export const SpreadsheetPaste = meta.story({
+  render: () => <App />,
+  play: async ({ canvas, userEvent }) => {
+    const box = await canvas.findByRole("textbox", { name: "Message" });
+    await userEvent.click(box);
+    const clip = new DataTransfer();
+    clip.setData("text/plain", "Area\tDepth\nNorth\t2");
+    clip.items.add(new File(["preview"], "cells.png", { type: "image/png" }));
+    await userEvent.paste(clip);
+    await expect(box).toHaveValue("Area\tDepth\nNorth\t2");
+    await expect(canvas.queryByRole("button", { name: /Remove attachment/ })).toBeNull();
+  },
+});
+
 export const UnsupportedAttachment = meta.story({
   tags: ["phone"],
   beforeEach() {

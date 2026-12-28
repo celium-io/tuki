@@ -54,6 +54,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- The default session cancels browser downloads. A download link appeared to work for returned documents but saved nothing in Electron. Keep the session restriction and use the trusted attachment save handler with a user-selected destination. The [conversation journey](../../e2e/conversations/readability.spec.ts) reads back the saved bytes from Electron and the browser.
+
 - The native title bar captures pointer events in draggable areas. Give header controls and labels with hover text `app-region: no-drag` in [titlebar.css](src/renderer/titlebar.css). Check the computed style in Electron, as the [account test](../../e2e/agents/accounts.spec.ts) does. A browser story can show a title even when the desktop window captures the pointer.
 
 - On Unix, `writeFile` only applies its mode when creating a file. Use `chmod` when turning a fixture into an executable. In `agent-detection.test.ts`, verify the rescan finds the CLI and the stale choice still fails before review.

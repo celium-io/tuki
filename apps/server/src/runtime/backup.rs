@@ -128,6 +128,8 @@ enum Content {
     Media(PromptImage),
     Tool {
         id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
         title: String,
         status: String,
         detail: String,
@@ -146,6 +148,8 @@ enum Content {
     Work {
         #[serde(skip_serializing_if = "Option::is_none")]
         terminal_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tool_kind: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         has_input: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -805,6 +809,10 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
                     "kind":"tool","status":"failed","title":"Plan","text":"Details","declinedPlan":"# Read this","childPlan":true}),
                 json!({"threadId":id,"position":5,"type":"notice","steered":true,
                     "text":"Task from a linked computer"}),
+                json!({"threadId":id,"position":6,"type":"tool","id":"map","kind":"edit",
+                    "status":"completed","title":"Update map","detail":"Label routes"}),
+                json!({"threadId":id,"position":7,"type":"work","id":"label","owner":"provider-only",
+                    "kind":"tool","toolKind":"edit","status":"completed","title":"Label map","text":"Done"}),
             ],
             outbox: json!({
                 "suggestion":{"provider":"claude","layout":layout},
@@ -917,6 +925,8 @@ fn portable_prompts_exclude_provider_layouts_but_keep_reviewed_content() -> Resu
     let c = &restored.conversations[0];
     assert_eq!(c.entries[0]["text"], "Review");
     assert_eq!(c.entries[0]["images"][0]["name"], "notes.txt");
+    assert_eq!(c.entries[5]["kind"], "edit");
+    assert_eq!(c.entries[6]["toolKind"], "edit");
     assert_eq!(c.entries[4]["steered"], true);
     assert_eq!(c.entries[4]["text"], "Task from a linked computer");
     assert_eq!(c.outbox["queue"][0]["text"], "Review");

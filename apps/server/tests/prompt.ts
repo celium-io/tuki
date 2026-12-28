@@ -1,4 +1,5 @@
 // Record actual ACP requests across process restarts, including lost replies.
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -43,6 +44,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         protocolVersion: 1,
         agentCapabilities: {
           loadSession: true,
+          promptCapabilities: { embeddedContext: true },
           sessionCapabilities: { fork: {}, list: {} },
         },
       });
@@ -281,6 +283,52 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     if (version === 1 && text.includes("Original request for reference:")) {
+      reply({ stopReason: "end_turn" });
+      continue;
+    }
+    if (text === "Update survey" && version === 2) {
+      reply({ messageId: "survey-turn" });
+      for (const kind of ["execute", "edit"]) {
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: kind,
+          kind,
+          title: "Survey " + kind,
+          status: "in_progress",
+        });
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: kind,
+          status: "completed",
+        });
+      }
+      update({
+        sessionUpdate: "state_update",
+        state: "idle",
+        stopReason: "end_turn",
+      });
+      continue;
+    }
+    if (text === "Compare survey") {
+      update({ sessionUpdate: "session_info_update", title: "Review `map.txt`" });
+      const unchanged = "Unchanged survey line\n".repeat(1800);
+      const newText = "River\nLake\n" + unchanged;
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "survey",
+        kind: "edit",
+        status: "completed",
+        title: "Edit survey",
+        rawInput: { content: newText },
+        content: [
+          {
+            type: "diff",
+            path: join(process.cwd(), "map.txt"),
+            oldText: "River\nPond\n" + unchanged,
+            newText,
+          },
+        ],
+      });
       reply({ stopReason: "end_turn" });
       continue;
     }

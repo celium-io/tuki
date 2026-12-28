@@ -355,6 +355,20 @@ async function main() {
         },
       );
     });
+    host.ipc.handle("attachment:save", async (event, extension, data) => {
+      trusted(event);
+      const ext = z.enum(["csv", "pdf", "txt"]).parse(extension);
+      const encoded = z
+        .string()
+        .max(32 * 1024 * 1024)
+        .pipe(z.base64())
+        .parse(data);
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        defaultPath: "attachment." + ext,
+        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+      });
+      if (!canceled && filePath) await writeFile(filePath, Buffer.from(encoded, "base64"));
+    });
     host.ipc.handle("thread:export", async (event, content) => {
       trusted(event);
       const markdown = z.string().parse(content);

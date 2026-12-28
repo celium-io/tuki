@@ -1,5 +1,9 @@
-import { useState, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useId, useState, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
+import { toString } from "hast-util-to-string";
+import GithubSlugger from "github-slugger";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { ReplyList } from "./ReplySuggestions";
@@ -7,10 +11,71 @@ import { MessageSquarePlus, Play, ListChecks } from "lucide-react";
 import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
-import { revealMatch, type SearchHit } from "./revealMatch";
+import { openDisclosures, revealMatch, type SearchHit } from "./revealMatch";
+import { formatCallout, inlineMarkup, windowsDestinations } from "./replyMarkup";
 import { useHost, type Host } from "../host/host";
 
-function CodeBlock({ children, language }: { children: ReactNode; language: string }) {
+function Diagram({ source }: { source: string }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState<string | null>();
+  useEffect(() => {
+    if (!open || source.length > 16384) return;
+    let worker: Worker;
+    let timeout: number;
+    function finish(svg?: string) {
+      worker?.terminate();
+      window.clearTimeout(timeout);
+      setUrl(svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg) : null);
+    }
+    try {
+      worker = new Worker(new URL("./diagram.worker.ts", import.meta.url), { type: "module" });
+      timeout = window.setTimeout(() => finish(), 5000);
+      worker.onmessage = ({ data }) => finish(data);
+      worker.onerror = () => finish();
+      worker.postMessage(source);
+    } catch {
+      finish();
+    }
+    return () => {
+      worker?.terminate();
+      window.clearTimeout(timeout);
+    };
+  }, [open, source]);
+  return (
+    <div className="diagram" data-search-boundary>
+      <button
+        className="soft-btn"
+        aria-expanded={open}
+        onClick={() => {
+          setUrl(undefined);
+          setOpen(!open);
+        }}
+      >
+        {open ? "Close preview" : "Preview diagram"}
+      </button>
+      {open &&
+        (url ? (
+          <img alt="Mermaid diagram" src={url} />
+        ) : (
+          <span role="status">
+            {url === null || source.length > 16384
+              ? "Couldn’t preview this diagram. The source is below."
+              : "Preparing diagram…"}
+          </span>
+        ))}
+    </div>
+  );
+}
+
+function CodeBlock({
+  children,
+  language,
+  diagram,
+}: {
+  children: ReactNode;
+  language: string;
+  diagram?: string;
+}) {
   const host = useHost();
   const block = useRef<HTMLPreElement>(null);
   const code = () => block.current?.textContent ?? "";
@@ -26,6 +91,7 @@ function CodeBlock({ children, language }: { children: ReactNode; language: stri
         )}
         <CopyButton getText={code} />
       </div>
+      {diagram && <Diagram key={diagram} source={diagram} />}
       <pre ref={block} tabIndex={0}>
         {children}
       </pre>
@@ -35,8 +101,9 @@ function CodeBlock({ children, language }: { children: ReactNode; language: stri
 
 function linkUrl(url: string) {
   // Make drive letters and single-file line references paths, never URL schemes.
-  if (/^[a-z]:[\\/]/i.test(url)) return "/" + url;
+  if (/^[a-z]:(?:[\\/]|%5c|%2f)/i.test(url)) return "/" + url;
   if (/^[^:/]+:\d+(?::\d+)?$/.test(url)) return "./" + url;
+  if (/^file:\/\/\/(?!\/)/i.test(url)) return url;
   return defaultUrlTransform(url);
 }
 
@@ -45,13 +112,52 @@ type MarkdownParent = NonNullable<Parameters<AllowElement>[2]>;
 // Set direction on the generated elements so IDs, classes and accessibility attributes survive.
 // A quote or loose list item needs its first paragraph to inherit its direction. Otherwise
 // dir=auto skips that paragraph when choosing which side to place the border or marker on.
-function rehypeDirection() {
+function rehypeDirection(prefix: string) {
+  const slugs = new GithubSlugger();
   return function visit(parent: MarkdownParent) {
+    if (parent.type === "element" && parent.tagName !== "a") {
+      for (let i = parent.children.length - 1; i >= 0; i--) {
+        const node = parent.children[i]!;
+        if (node.type !== "text" || !node.value.includes("file:///")) continue;
+        const parts: typeof parent.children = [];
+        let end = 0;
+        for (const hit of node.value.matchAll(/\bfile:\/\/\/(?!\/)[^\s<>"')\]]+/g)) {
+          const href = hit[0].replace(/[.,;:]+$/, "");
+          parts.push(
+            { type: "text", value: node.value.slice(end, hit.index) },
+            {
+              type: "element",
+              tagName: "a",
+              properties: { href },
+              children: [{ type: "text", value: href }],
+            },
+          );
+          end = hit.index + href.length;
+        }
+        if (end)
+          parent.children.splice(i, 1, ...parts, { type: "text", value: node.value.slice(end) });
+      }
+    }
     let inherit =
       parent.type === "element" && (parent.tagName === "li" || parent.tagName === "blockquote");
     for (const child of parent.children) {
       if (child.type !== "element") continue;
       const tag = child.tagName;
+      if (/^h[1-6]$/.test(tag) && !child.properties.id)
+        child.properties.id = slugs.slug(toString(child));
+      if (typeof child.properties.id === "string")
+        child.properties.id = prefix + child.properties.id;
+      if (tag === "blockquote") {
+        const p = child.children.find((node) => node.type === "element");
+        const lead = p?.type === "element" && p.tagName === "p" ? p.children[0] : null;
+        if (lead?.type === "text") {
+          const formatted = formatCallout(lead.value);
+          if (formatted) {
+            child.properties.className = ["callout"];
+            lead.value = formatted;
+          }
+        }
+      }
       if (tag === "code" || tag === "pre") {
         child.properties.dir = "ltr";
       } else {
@@ -62,6 +168,34 @@ function rehypeDirection() {
       inherit = false;
     }
   };
+}
+
+// Only the four formatting tags can cross from raw Markdown into HTML.
+function limitedMarkup() {
+  return function visit(parent: MarkdownParent) {
+    for (const child of parent.children) {
+      if (child.type === "element") {
+        // Normalize project references before the sanitizer checks URL protocols.
+        if (child.tagName === "a" && typeof child.properties.href === "string")
+          child.properties.href = linkUrl(child.properties.href);
+        if (child.tagName === "img" && typeof child.properties.src === "string")
+          child.properties.src = linkUrl(child.properties.src);
+        visit(child);
+      }
+      if (child.type === "raw")
+        child.value = child.value.replace(/<(?!\/?(?:details|summary|kbd|sub)>)/gi, "&lt;");
+    }
+  };
+}
+
+function mailAddress(url: string) {
+  const encoded = url.slice(7).split("?")[0]!;
+  try {
+    const address = decodeURIComponent(encoded);
+    return /\p{Cc}/u.test(address) ? encoded : address;
+  } catch {
+    return encoded;
+  }
 }
 
 // Use the parsed top-level lists so examples in fences, nested lists and quotes stay inert.
@@ -98,11 +232,55 @@ function replyActions() {
 
 function renderers(
   host: Host,
+  prefix: string,
   onFile?: (path: string) => void,
   onSidebar?: () => void,
 ): Components {
-  function link(url: string | undefined, children: ReactNode) {
+  function link(url: string | undefined, children: ReactNode, description?: string) {
     if (!url) return children;
+    if (url.startsWith("#"))
+      return (
+        <a
+          href={"#" + prefix + url.slice(1)}
+          aria-describedby={description && prefix + description}
+          onClick={(event) => {
+            event.preventDefault();
+            try {
+              const root = event.currentTarget.closest(".prose");
+              // Footnote IDs retain percent escapes. Heading slugs use Unicode.
+              const fragment = url.slice(1);
+              const target =
+                document.getElementById(prefix + fragment) ??
+                document.getElementById(prefix + decodeURIComponent(fragment));
+              if (target && root?.contains(target)) {
+                openDisclosures(target, root);
+                target.scrollIntoView({ block: "nearest" });
+                target.tabIndex = -1;
+                target.focus({ preventScroll: true });
+              }
+            } catch {
+              host.report("Invalid section link.");
+            }
+          }}
+        >
+          {children}
+        </a>
+      );
+    if (/^mailto:/i.test(url)) {
+      const address = mailAddress(url);
+      return (
+        <span>
+          {children}
+          {children !== address && (
+            <span data-link-destination>
+              {" "}
+              <bdi>{address}</bdi>
+            </span>
+          )}
+          <CopyButton getText={() => address} />
+        </span>
+      );
+    }
     const web = /^https?:\/\//i.test(url);
     if (web && canOpenWebLinks())
       return (
@@ -114,27 +292,41 @@ function renderers(
       return (
         <span>
           {children}
-          {children !== url && <code dir="ltr"> ({url})</code>}
+          {children !== url && (
+            <code dir="ltr" data-link-destination>
+              {" "}
+              ({url})
+            </code>
+          )}
         </span>
       );
     const follow = (event: React.MouseEvent) => {
       event.preventDefault();
       try {
-        onFile(decodeURIComponent(url).replace(/^\/([A-Za-z]:[\\/])/, "$1"));
+        const path = decodeURIComponent(url.replace(/^file:\/\//i, ""));
+        if (/^[\\/]{2}/.test(path) || /\p{Cc}/u.test(path)) throw Error();
+        onFile(path.replace(/^\/([A-Za-z]:[\\/])/, "$1"));
       } catch {
         host.report("This file link has an invalid path.");
       }
     };
     return (
-      <a dir="auto" href={url} onClick={follow}>
+      <a dir="auto" href="#" onClick={follow}>
         {children}
       </a>
     );
   }
   return {
-    a: ({ href, children }) => link(href, children),
+    a: ({ href, children, id, "aria-describedby": description }) => {
+      const anchor = link(href, children, description);
+      return id ? <span id={id}>{anchor}</span> : anchor;
+    },
     // External images load only through an explicit user action.
-    img: ({ alt, src }) => link(typeof src === "string" ? src : undefined, alt || "Image"),
+    img: ({ alt, src }) =>
+      link(
+        typeof src === "string" ? src : undefined,
+        alt || <span data-search-boundary>Image</span>,
+      ),
     table: ({ children }) => (
       <div className="table-scroll">
         <table>{children}</table>
@@ -143,8 +335,14 @@ function renderers(
     pre({ node, children }) {
       const code = node?.children[0];
       const classes = code?.type === "element" ? String(code.properties.className) : "";
+      const language = classes.match(/language-([\w+#-]+)/)?.[1] ?? "";
       return (
-        <CodeBlock language={classes.match(/language-([\w+#-]+)/)?.[1] ?? ""}>{children}</CodeBlock>
+        <CodeBlock
+          language={language}
+          diagram={language.toLowerCase() === "mermaid" && code ? toString(code) : undefined}
+        >
+          {children}
+        </CodeBlock>
       );
     },
   };
@@ -173,9 +371,10 @@ export default function Answer({
   streaming?: boolean;
 }) {
   const host = useHost();
-  const [source, setSource] = useState<{ text: string; query: string }>();
+  const prefix = useId() + "-";
+  const [source, setSource] = useState<SearchHit>();
   const components = useMemo(() => {
-    const base = renderers(host, onFile, onSidebar);
+    const base = renderers(host, prefix, onFile, onSidebar);
     if (readOnly) base.pre = ({ children }) => <pre dir="ltr">{children}</pre>;
     if (onSuggestions && !streaming) {
       base.aside = ({ node }) => {
@@ -262,41 +461,70 @@ export default function Answer({
       </p>
     );
     return base;
-  }, [host, onFile, onComment, planSource, text, onSuggestions, streaming, readOnly, onSidebar]);
+  }, [
+    host,
+    prefix,
+    onFile,
+    onComment,
+    planSource,
+    text,
+    onSuggestions,
+    streaming,
+    readOnly,
+    onSidebar,
+  ]);
   const content = useMemo(
     () => (
       <Markdown
         urlTransform={linkUrl}
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={
-          // Bound the number of syntax spans mounted with a single reply.
-          streaming || text.length > 32 * 1024
-            ? [rehypeDirection, ...(onSuggestions && !streaming ? [replyActions] : [])]
-            : [
-                rehypeDirection,
-                ...(onSuggestions ? [replyActions] : []),
-                [rehypeHighlight, { ignoreMissing: true }],
+        remarkPlugins={/[a-z]:\\/i.test(text) ? [remarkGfm, windowsDestinations] : [remarkGfm]}
+        rehypePlugins={[
+          ...(inlineMarkup.test(text)
+            ? [
+                limitedMarkup,
+                rehypeRaw,
+                [
+                  rehypeSanitize,
+                  {
+                    ...defaultSchema,
+                    clobberPrefix: "",
+                    protocols: {
+                      ...defaultSchema.protocols,
+                      href: ["http", "https", "mailto", "file"],
+                      src: ["http", "https", "file"],
+                    },
+                  },
+                ] as [typeof rehypeSanitize, typeof defaultSchema],
               ]
-        }
+            : []),
+          [rehypeDirection, prefix],
+          ...(onSuggestions && !streaming ? [replyActions] : []),
+          // Bound the number of syntax spans mounted with a single reply.
+          ...(streaming || text.length > 32 * 1024
+            ? []
+            : [
+                [rehypeHighlight, { ignoreMissing: true }] as [
+                  typeof rehypeHighlight,
+                  { ignoreMissing: boolean },
+                ],
+              ]),
+        ]}
         components={components}
       >
         {text}
       </Markdown>
     ),
-    [components, streaming, text, onSuggestions],
+    [components, streaming, text, prefix, onSuggestions],
   );
   // A URL or fence language can match in Markdown but disappear when rendered.
-  if (match && source?.text === text && source.query === match.text)
+  if (match && (match.source || source === match))
     return (
       <div className="prose plain-text" ref={revealMatch(match)}>
         {text}
       </div>
     );
   return (
-    <div
-      className="prose"
-      ref={match ? revealMatch(match, () => setSource({ text, query: match.text })) : undefined}
-    >
+    <div className="prose" ref={match ? revealMatch(match, () => setSource(match)) : undefined}>
       {content}
     </div>
   );

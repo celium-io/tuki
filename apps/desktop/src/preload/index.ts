@@ -105,6 +105,7 @@ const api: Native = {
     ipcRenderer.invoke("agents:automatic", installId, enabled, enabled ? colorScheme() : undefined),
   browser: browserApi,
   exportThread: (content) => ipcRenderer.invoke("thread:export", content),
+  saveAttachment: (extension, data) => ipcRenderer.invoke("attachment:save", extension, data),
   visual: (html) => ipcRenderer.invoke("visual:create", html),
   releaseVisual: (url) => ipcRenderer.invoke("visual:release", url),
 };
