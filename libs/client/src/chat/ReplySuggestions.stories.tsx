@@ -72,10 +72,38 @@ export const Review = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeEnabled();
+    const original = host.chats.getState().chats;
+    const second = ui().getByRole("checkbox", { name: "2. Show nearby parks" });
+    await userEvent.click(second);
+    const bulk = ui().getByLabelText("Model for selected");
+    host.chats.setState({
+      chats: {
+        [thread.id]: {
+          ...original[thread.id]!,
+          options: [
+            { ...chat.options[0]!, value: "mixed", choices: [{ id: "mixed", name: "Forest" }] },
+          ],
+        },
+      },
+    });
+    await ui().findAllByRole("option", { name: "Forest" });
+    await expect(bulk).toHaveDisplayValue("meadow");
+    const models = ui().getAllByLabelText("Model");
+    for (const model of models) await expect(model).toHaveValue("meadow");
+    await userEvent.selectOptions(models[0]!, "mixed");
+    await expect(bulk).toHaveDisplayValue("Mixed models");
+    await userEvent.selectOptions(bulk, "Forest");
+    await expect(bulk).toHaveDisplayValue("Forest");
+    for (const model of models) await expect(model).toHaveValue("mixed");
+    host.chats.setState({ chats: original });
+    await userEvent.selectOptions(
+      bulk,
+      await within(bulk).findByRole("option", { name: "GPT-7.2 Meadow" }),
+    );
+    await userEvent.click(second);
     await userEvent.click(ui().getByLabelText(/Isolated checkout/));
     await userEvent.type(ui().getByLabelText("Branch name"), "river-paths");
     await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
-    const original = host.chats.getState().chats;
     host.chats.setState({ chats: { [thread.id]: { ...chat, entries: [] } } });
     await expect(await ui().findByRole("alert")).toHaveTextContent("The reply changed");
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();

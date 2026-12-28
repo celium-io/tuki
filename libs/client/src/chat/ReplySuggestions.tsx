@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { SuggestionLaunch } from "@tuki/protocol";
+import type { ConfigChoice, SuggestionLaunch } from "@tuki/protocol";
 import { useAgents } from "../agents/agents";
 import { useDiscard } from "../host/editorDrafts";
 import { entryAt } from "../model/transcript";
@@ -25,6 +25,12 @@ type Draft = SuggestionLaunch & {
 
 function plainLabel(original: string) {
   return original.replace(/\*\*([^*]+)\*\*|`([^`]+)`/g, "$1$2");
+}
+
+function withCurrentModel(choices: ConfigChoice[], model?: string | null) {
+  return model && !choices.some((choice) => choice.id === model)
+    ? [{ id: model, name: model }, ...choices]
+    : choices;
 }
 
 export function ReplySuggestions({
@@ -92,6 +98,9 @@ export function ReplySuggestions({
     drafts.some((d) => !d.started && (d.prompt !== d.initialPrompt || !!d.branch || !!d.error)),
   );
   const pending = drafts.filter((d) => d.selected && !launched(d));
+  const sharedModel = pending.every((d) => d.model === pending[0]?.model)
+    ? (pending[0]?.model ?? "")
+    : undefined;
   const projectFor = (d: Draft) => projects.find((p) => p.root === d.root && p.id === d.projectId);
   const agentFor = (d: Draft) =>
     agents.find((a) => a.id === d.provider && (a.revision ?? null) === d.revision);
@@ -194,19 +203,16 @@ export function ReplySuggestions({
                     <label>
                       Model for selected
                       <select
-                        value={
-                          pending.every((d) => d.model === pending[0]?.model)
-                            ? (pending[0]?.model ?? "")
-                            : "mixed"
-                        }
-                        onChange={(e) => apply({ model: e.target.value || null })}
+                        value={sharedModel === undefined ? "" : ":" + sharedModel}
+                        onChange={(e) => apply({ model: e.target.value.slice(1) || null })}
                       >
-                        <option value="mixed" disabled>
+                        {/* Reserve the empty value for a mixed selection, regardless of model IDs. */}
+                        <option value="" disabled>
                           Mixed models
                         </option>
-                        <option value="">Agent default</option>
-                        {activeModel.choices.map((m) => (
-                          <option key={m.id} value={m.id}>
+                        <option value=":">Agent default</option>
+                        {withCurrentModel(activeModel.choices, sharedModel).map((m) => (
+                          <option key={m.id} value={":" + m.id}>
                             {m.name}
                           </option>
                         ))}
@@ -217,12 +223,8 @@ export function ReplySuggestions({
                       Model ID for selected
                       <input
                         type="text"
-                        value={
-                          pending.every((d) => d.model === pending[0]?.model)
-                            ? (pending[0]?.model ?? "")
-                            : ""
-                        }
-                        placeholder="Set model ID"
+                        value={sharedModel ?? ""}
+                        placeholder={sharedModel === undefined ? "Mixed models" : "Set model ID"}
                         onChange={(e) => apply({ model: e.target.value || null })}
                       />
                     </label>
@@ -355,10 +357,7 @@ export function ReplySuggestions({
                               onChange={(e) => edit({ model: e.target.value || null })}
                             >
                               <option value="">Agent default</option>
-                              {d.model && !models.some((m) => m.id === d.model) && (
-                                <option value={d.model}>{d.model}</option>
-                              )}
-                              {models.map((m) => (
+                              {withCurrentModel(models, d.model).map((m) => (
                                 <option key={m.id} value={m.id}>
                                   {m.name}
                                 </option>

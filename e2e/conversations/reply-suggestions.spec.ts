@@ -45,9 +45,9 @@ test("review individual suggestions without changing the source draft", async ({
     /^Add bike routes\n\nSuggested in the conversation/,
   );
   await expect(first.getByLabel("Model")).toHaveValue("demo");
-  await page.getByLabel("Model for selected").selectOption("other");
+  await page.getByLabel("Model for selected").selectOption({ label: "Other" });
   await expect(last.getByLabel("Model")).toHaveValue("other");
-  await page.getByLabel("Model for selected").selectOption("demo");
+  await page.getByLabel("Model for selected").selectOption({ label: "Demo" });
   await page.getByLabel("Isolate selected checkouts").check();
   await expect(second.getByLabel("Isolated checkout")).toBeChecked();
   await page.getByLabel("Isolate selected checkouts").uncheck();
