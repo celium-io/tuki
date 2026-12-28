@@ -39,6 +39,13 @@ class BrowserClient {
   private queued: string[] = [];
   private watching: string | null = null;
   private retry = 0;
+  // Status observers do not watch a tab. Only an open panel handles popups.
+  private startupListeners = new Set<() => void>();
+  onStartup = (notify: () => void) => {
+    this.startupListeners.add(notify);
+    return () => void this.startupListeners.delete(notify);
+  };
+  startup = () => this.state?.startup;
   private states = new Set<(state: BrowserState) => void>();
   private challenges = new Map<string, Challenge>();
   private challengeListeners = new Set<() => void>();
@@ -95,6 +102,7 @@ class BrowserClient {
 
   private reconnect(error: Error) {
     this.socket = undefined;
+    if (this.state?.startup) this.publish({ ...this.state, startup: undefined });
     this.challenges.clear();
     for (const notify of this.challengeListeners) notify();
     for (const { reject } of this.pending.values()) reject(error);
@@ -141,7 +149,9 @@ class BrowserClient {
     const activeId =
       state.tabs.find((t) => t.id === this.selected)?.id ?? (editingBlank ? null : state.activeId);
     this.selected = activeId ?? undefined;
+    const changed = this.state?.startup !== state.startup;
     this.state = { ...state, activeId };
+    if (changed) for (const notify of this.startupListeners) notify();
     for (const listener of this.states) listener(this.state);
   }
 

@@ -552,6 +552,17 @@ export const ProjectActivityBoard = meta.story({
     const owner = within(await canvas.findByRole("region", { name: "Release checks" }));
     await expect(await owner.findByText("Check route permissions")).toBeVisible();
     await expect(await owner.findByText("14%")).toBeVisible();
+    const previous = useChats.getState().threads;
+    useChats.setState({
+      threads: {
+        ...previous,
+        finished: { ...thread, id: "finished", title: "Finished survey", hasLocalTurn: true },
+      },
+    });
+    await expect(
+      await canvas.findByRole("heading", { level: 2, name: "Recently finished" }),
+    ).toBeVisible();
+    useChats.setState({ threads: previous });
     await userEvent.click(canvas.getByRole("button", { name: /Check redirects/ }));
     const detail = within(
       await within(document.body).findByRole("dialog", { name: "Check redirects" }),

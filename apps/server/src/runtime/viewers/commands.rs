@@ -893,7 +893,14 @@ impl Hub {
                         .get(&v.selected)
                         .map(|t| t.meta.workspace.as_str())
                 };
-                return Ok(json!({"root":root,"projects":d.visible_projects(&v.selected).0}));
+                let (mut projects, folders) = d.visible_projects(&v.selected);
+                let scratch: std::collections::HashSet<_> = folders
+                    .into_iter()
+                    .filter(|f| f.kind == tuki_protocol::ProjectFolderKind::Scratch)
+                    .map(|f| &f.root)
+                    .collect();
+                projects.retain(|path| !scratch.contains(path));
+                return Ok(json!({"root":root,"projects":projects}));
             }
             Cmd::Agents => return Ok(self.data.lock().await.installed()),
             Cmd::Preferences { changes } => {

@@ -1,4 +1,5 @@
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
+import { scheduleRows } from "./automationHistory.ts";
 import { activityStatus, isListed } from "./activity.ts";
 import { hasWork, threadUpdated, type Thread } from "./model.ts";
 
@@ -30,13 +31,16 @@ export function moveSection(layout: readonly HomePlacement[], from: number, to: 
 const recentLimit = 8;
 
 /** Sorts the summaries this viewer already has. Waiting threads belong to the inbox instead. */
-export function homeThreads(threads: Record<string, Thread>) {
+export function homeThreads(threads: Record<string, Thread>, project?: (root: string) => string) {
   const listed = Object.values(threads)
     .filter((thread) => isListed(thread) && !thread.waiting && hasWork(thread))
     .sort((a, b) => threadUpdated(b) - threadUpdated(a) || a.id.localeCompare(b.id));
   const isRunning = (thread: Thread) => activityStatus(thread) === "running";
   return {
-    running: listed.filter(isRunning),
-    recent: listed.filter((thread) => !isRunning(thread)).slice(0, recentLimit),
+    running: scheduleRows(listed.filter(isRunning), project),
+    recent: scheduleRows(
+      listed.filter((thread) => !isRunning(thread)),
+      project,
+    ).slice(0, recentLimit),
   };
 }

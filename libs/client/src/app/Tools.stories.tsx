@@ -1,5 +1,6 @@
 import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
+import { useChats } from "../chat/store";
 import { Terminals } from "./WorkArea";
 import { AgentIcon } from "../agents/AgentIcon";
 import { providerColor } from "../agents/agents";
@@ -63,6 +64,12 @@ export const Files = meta.story({
   render: () => <WorkspacePanel root={root} tab="files" onAttach={noop} onPreview={noop} />,
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("README.md")).toBeVisible();
+    useChats.setState({
+      projectFolders: [{ id: null, kind: "scratch", primary: true, name: "No Project", root }],
+    });
+    await expect(await canvas.findByText("No Project")).toHaveAttribute("title", "No Project");
+    useChats.setState({ projectFolders: undefined });
+    await expect(await canvas.findByText("trails")).toBeVisible();
   },
 });
 export const Code = meta.story({

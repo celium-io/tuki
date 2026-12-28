@@ -1016,8 +1016,18 @@ test("a rejected browser request cannot execute on reconnect", async () => {
   });
   const result = browser.open("https://example.invalid");
   await tick();
+  const progress: (string | undefined)[] = [];
+  const stopProgress = browser.onStartup(() => progress.push(browser.startup()));
+  const downloading = {
+    type: "state",
+    state: { tabs: [], startup: "Downloading browser… 5 of 126 MiB" },
+  };
+  currentSocket().receive(downloading);
+  currentSocket().receive(downloading);
   currentSocket().close();
   await assert.rejects(result, /disconnected/);
+  assert.deepEqual(progress, [downloading.state.startup, undefined]);
+  stopProgress();
   const unwatch = browser.watch("old", () => {});
   unwatch();
   const stop = browser.watch("current", () => {});

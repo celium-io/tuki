@@ -8,6 +8,7 @@ mod automation;
 pub(crate) use automation::{Action, action_schema};
 pub mod cdp;
 mod chromium;
+pub use chromium::dependency_check;
 mod dialogs;
 mod documents;
 mod events;
@@ -237,6 +238,7 @@ impl Browser {
     /// Creates a browser whose tabs live in the desktop app or in headless Chromium.
     pub fn new(kind: BrowserHost) -> Self {
         let state = BrowserState {
+            startup: None,
             host: kind,
             active_id: None,
             tabs: Vec::new(),
@@ -273,6 +275,7 @@ impl Browser {
 
     fn publish(&self, tabs: &Tabs) {
         let state = BrowserState {
+            startup: None,
             host: self.0.kind,
             active_id: tabs
                 .order
@@ -331,7 +334,7 @@ impl Browser {
         if self.0.kind == BrowserHost::Desktop {
             return Err("The desktop app's browser is not connected.".into());
         }
-        let (cdp, process) = chromium::launch().await?;
+        let (cdp, process) = chromium::launch(&self.0.changes).await?;
         state.generation += 1;
         let generation = state.generation;
         self.spawn_events(&cdp, generation);

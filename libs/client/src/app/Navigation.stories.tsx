@@ -78,7 +78,20 @@ export const Navigation = meta.story({
     await expect(inbox).toHaveAttribute("aria-pressed", "true");
     await userEvent.keyboard("{Escape}");
     await expect(inbox).toHaveAttribute("aria-pressed", "false");
-    const project = canvas.getByRole("button", { name: "trails" });
+    const folders = useChats.getState().projectFolders;
+    useChats.setState({
+      projectFolders: [
+        { id: "survey", root, name: "Observatory Toolkit", primary: true, kind: "external" },
+      ],
+    });
+    const label = await canvas.findByText("Observatory Toolkit", { selector: ".project span" });
+    const rail = label.closest<HTMLElement>(".sidebar")!;
+    const width = rail.style.width;
+    rail.style.width = "250px";
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    rail.style.width = width;
+    useChats.setState({ projectFolders: folders });
+    const project = await canvas.findByRole("button", { name: "trails" });
     await userEvent.click(project);
     await expect(project).toHaveAttribute("aria-expanded", "false");
     await waitFor(() => expect(canvas.queryByText(thread.title)).toBeNull());

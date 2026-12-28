@@ -672,6 +672,9 @@ kbd {
     position: absolute;
     pointer-events: none;
   }
+  .project:not(:hover, :focus-within) > .icon:not(.project-more) {
+    margin-inline-start: -29px;
+  }
   .project:not(:hover, :focus-within) > .icon {
     opacity: 0;
   }
@@ -925,6 +928,21 @@ kbd {
   padding: 0;
   margin-left: auto;
   white-space: nowrap;
+}
+.palette-thread {
+  min-width: 0;
+}
+.palette-thread > span {
+  display: block;
+}
+.palette .palette-thread small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.palette [cmdk-item] > small {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .prompt-hints {
   max-width: min(260px, 70vw);

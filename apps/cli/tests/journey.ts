@@ -168,6 +168,15 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   }
   assert.notEqual(invoke("status").status, 0);
   assert.equal(run("doctor").web, true);
+  assert.match(human("service", "status"), /^Service .*not installed/);
+  assert.equal(run("service", "status").installed, false);
+  if (process.platform === "linux") {
+    assert.match(
+      human("doctor"),
+      /Browser +(?:Missing lib|Required browser libraries found|Could not check browser libraries)/,
+    );
+    assert.equal(typeof run("doctor").browserLibraries, "string");
+  }
   assert.notEqual(invoke("serve", "--lan", "--origin", "http://host.example").status, 0);
   assert.notEqual(invoke("pair", "--terminal").status, 0);
   const receipt = join(dir.path, "receipt");
@@ -418,7 +427,10 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
   const empty = join(dir.path, "without-project");
   setup(empty, "", true);
   env.TUKI_DATA_DIR = empty;
+  delete env.TUKI_WORKSPACE;
   await start(["serve", "--local", "--exit-on-stdin-eof"], async () => {
+    assert.deepEqual(run("projects", "list").projects, []);
+    assert.equal(human("projects", "list").trim(), "Projects (0)");
     using db = new DatabaseSync(join(empty, "tuki.sqlite3"), { readOnly: true });
     assert.deepEqual(
       db
@@ -427,7 +439,13 @@ export async function exercise(program: string, temporaryRoot = tmpdir()) {
         .map((r) => JSON.parse(String(r.data)).provider),
       ["registry-sample"],
     );
+    assert.equal(
+      human("projects", "add", project).trim(),
+      "Added project " + realpathSync.native(project),
+    );
+    assert.deepEqual(run("projects", "list").projects, [realpathSync.native(project)]);
   });
+  env.TUKI_WORKSPACE = workspace;
   env.TUKI_LINKED_HOSTS = "1";
   await start(["serve", "--local", "--exit-on-stdin-eof"], async () => {
     assert.match(invoke("hosts", "list").stderr, /Linked hosts are not available/);

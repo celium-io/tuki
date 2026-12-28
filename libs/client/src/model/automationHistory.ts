@@ -31,6 +31,44 @@ export function automationIndex(schedules: ScheduledTask[], workflows: Workflow[
   return { names, workflowNames, runs, tasks };
 }
 
+const scheduleKey = (id: string) => "schedule:" + id;
+const runTime = (t: Thread) => t.scheduleStartedAt ?? t.workflowStartedAt ?? t.updated;
+export const runLabel = (t: Thread) =>
+  new Date(runTime(t)).toLocaleString() + (t.scheduleStatus ? " · " + t.scheduleStatus : "");
+
+export type ScheduleRow = Thread & { scheduleRuns?: Thread[] };
+
+// Keep the first position in the caller's order, then show the history by start time.
+// Requests always need their own actionable row.
+export function scheduleRows(
+  threads: Thread[],
+  project: (root: string) => string = (root) => root,
+) {
+  const rows: ScheduleRow[] = [];
+  const groups = new Map<string, Thread[]>();
+  for (const t of threads) {
+    if (!t.scheduleId || t.waiting) {
+      rows.push(t);
+      continue;
+    }
+    const key = JSON.stringify([
+      project(t.workspace),
+      !!t.archived,
+      t.organization?.type ?? "active",
+      scheduleKey(t.scheduleId),
+    ]);
+    const found = groups.get(key);
+    if (found) found.push(t);
+    else {
+      const scheduleRuns = [t];
+      groups.set(key, scheduleRuns);
+      rows.push({ ...t, scheduleRuns });
+    }
+  }
+  for (const runs of groups.values()) runs.sort((a, b) => runTime(b) - runTime(a));
+  return rows;
+}
+
 // Keep grouping local to each project and organization section. A run keeps
 // its own thread and ordinary subthreads, including after a template is removed.
 export function automationHistory(
@@ -69,7 +107,7 @@ export function automationHistory(
     }
     const known = workflowRun ? index.runs.get(workflowRun) : undefined;
     const key = schedule
-      ? "schedule:" + schedule
+      ? scheduleKey(schedule)
       : "workflow:" + (t.workflowId ?? known?.workflow.id ?? workflowRun);
     const group = history(
       key,

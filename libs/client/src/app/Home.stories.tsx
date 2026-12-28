@@ -119,9 +119,29 @@ export const Projects = meta.story({
     await expect(running).toHaveTextContent("Update trail markers");
     const recent = canvas.getByRole("region", { name: "Recent work" });
     await expect(recent).toHaveTextContent(/Review changes.*4m.*Redraw the map legend/);
+    const run = {
+      ...thread,
+      title: "Weather",
+      scheduleId: "forecast",
+      scheduleStatus: "completed" as const,
+    };
+    useChats.setState({
+      threads: {
+        ...threads,
+        early: { ...run, id: "early", scheduleStartedAt: 10 },
+        late: { ...run, id: "late", scheduleStartedAt: 20 },
+      },
+    });
+    const group = await within(recent).findByRole("button", { name: /Weather.*2 runs/ });
+    await userEvent.click(group);
+    const runs = within(recent).getAllByRole("button", { name: /Weather.*completed/ });
+    await expect(runs).toHaveLength(2);
+    await userEvent.click(runs[1]!);
+    await expect(request).toHaveBeenLastCalledWith(openThread("early"));
     await expect(canvas.queryByText("Archived survey")).toBeNull();
     await userEvent.click(attention.getAllByRole("button")[0]!);
     await expect(request).toHaveBeenLastCalledWith(openThread("tides"));
+    useChats.setState({ threads });
   },
 });
 

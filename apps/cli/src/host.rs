@@ -250,6 +250,22 @@ impl Runtime {
 
 pub async fn doctor(dir: &Path) -> Result<Value> {
     let runtime = Runtime::find()?;
+    let browser_libraries = if cfg!(target_os = "linux") {
+        let check = Command::new(&runtime.binary)
+            .arg("--check-browser-libraries")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        match timeout(Duration::from_secs(5), check).await {
+            Ok(Ok(out)) if out.status.success() => {
+                Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+            }
+            _ => Some("Could not check browser libraries.".to_owned()),
+        }
+    } else {
+        None
+    };
     let remote = Options::default().configured(dir)?.resolve().await?;
     let server = match Server::connect(dir).await {
         Ok(server) => server.status().await?,
@@ -257,7 +273,7 @@ pub async fn doctor(dir: &Path) -> Result<Value> {
     };
     Ok(
         json!({"version":VERSION,"runtime":true,"web":runtime.web.is_file() && runtime.web.with_file_name("dist").join("index.html").is_file(),
-        "configuredOrigin":remote.map(|r|r.origin),"profile":dir,"server":server}),
+        "browserLibraries":browser_libraries,"configuredOrigin":remote.map(|r|r.origin),"profile":dir,"server":server}),
     )
 }
 

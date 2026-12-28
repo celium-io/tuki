@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
+import { direction } from "direction";
 import { toString } from "hast-util-to-string";
 import GithubSlugger from "github-slugger";
 import rehypeRaw from "rehype-raw";
@@ -157,6 +158,9 @@ function rehypeDirection(prefix: string) {
             lead.value = formatted;
           }
         }
+      }
+      if (tag === "input" && child.properties.type === "checkbox") {
+        child.properties.ariaLabel = toString(parent).trim() || "Task";
       }
       if (tag === "code" || tag === "pre") {
         child.properties.dir = "ltr";
@@ -327,8 +331,11 @@ function renderers(
         typeof src === "string" ? src : undefined,
         alt || <span data-search-boundary>Image</span>,
       ),
-    table: ({ children }) => (
-      <div className="table-scroll">
+    table: ({ children, node }) => (
+      <div
+        className="table-scroll"
+        dir={node && direction(toString(node)) === "rtl" ? "rtl" : "ltr"}
+      >
         <table>{children}</table>
       </div>
     ),

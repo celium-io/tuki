@@ -24,7 +24,7 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 | `moon run server:typecheck` | Checks the browser helper, relay and scripted TypeScript peers |
 | `moon run server:test` | Runs Rust unit and WebSocket integration tests |
 | `moon run server:integration` | Runs the six Node integration areas against the server binary |
-| `moon run server:test-browser` | Drives a real headless Chromium through the MCP tools. The first run downloads Chrome for Testing. |
+| `moon run server:test-browser` | Drives a real headless Chromium through the MCP tools. The first run downloads Chrome for Testing. On Linux, [check its libraries first](../docs/src/content/docs/guides/headless.mdx#prepare-browser-tabs-on-linux). |
 | `moon run server:test-relay` | Tests the local phone relay with fake APNs and FCM senders |
 | `moon run server:lint` | Runs Clippy with warnings denied |
 | `moon run server:format` | Checks `rustfmt` |
