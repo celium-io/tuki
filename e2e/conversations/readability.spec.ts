@@ -1,0 +1,285 @@
+import { expect, type Page } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { peer } from "@tuki/testing/paths";
+import { test } from "../fixtures/scripted-workspace.ts";
+
+async function seed(page: Page, dir: string, rows: object[]) {
+  const id = crypto.randomUUID();
+  await page.evaluate(
+    async ({ dir, rows, id }) => {
+      const thread = {
+        id,
+        workspace: dir,
+        provider: "claude",
+        title: "Wetland survey",
+        updated: Date.now(),
+      };
+      const entries = rows.map((row, position) => ({
+        threadId: id,
+        position,
+        time: Date.now() - 86400000,
+        ...row,
+      }));
+      await window.tuki.remote.request({
+        type: "importThread",
+        data: { thread, entries, usage: [] },
+      });
+      await window.tuki.remote.request({
+        type: "thread",
+        threadId: id,
+        action: { type: "selectThread" },
+      });
+    },
+    { dir, rows, id },
+  );
+  await expect(page.locator(".transcript-row").first()).toBeAttached();
+  return id;
+}
+test("Home and Workflows preserve the visible row and the end", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  await page.evaluate(() =>
+    window.tuki.remote.request({
+      type: "preferences",
+      changes: { labHome: true, labWorkflows: true },
+    }),
+  );
+  await seed(
+    page,
+    workspace.dir,
+    Array.from({ length: 45 }, (_, i) => ({
+      type: i % 2 ? "agent" : "user",
+      text:
+        "Record " +
+        i +
+        " " +
+        (i % 2
+          ? "A **longer** report from the northern lake. ".repeat((i % 5) + 3) +
+            "\n\nThe reading was stable.\n\n- Northern brook\n- Garden pond\n- Valley river"
+          : "Summarize the readings."),
+    })),
+  );
+  const scroll = page.locator(".transcript-scroll");
+  const position = () =>
+    scroll.evaluate((e) => {
+      const top = e.getBoundingClientRect().top;
+      const row = Array.from(e.querySelectorAll<HTMLElement>(".transcript-row")).find(
+        (x) => x.getBoundingClientRect().bottom > top,
+      )!;
+      return [row.dataset.index, Math.round(row.getBoundingClientRect().top - top)];
+    });
+  const gap = () => scroll.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop);
+  await expect(page.getByText(/Record 44/)).toBeInViewport();
+  for (const middle of [true, false]) {
+    await scroll.evaluate((e, middle) => (e.scrollTop = middle ? 1800 : e.scrollHeight), middle);
+    if (middle) await expect.poll(gap).toBeGreaterThan(500);
+    else await expect.poll(gap).toBeLessThan(2);
+    for (const name of ["Home", "Workflows"]) {
+      await page.evaluate(() => document.fonts.ready.then(() => {}));
+      await scroll.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      const before = await position();
+      await page.locator(".shortcuts").getByRole("button", { name, exact: true }).click();
+      await expect(scroll).toBeHidden();
+      await page.getByRole("button", { name: "Back to chat" }).click();
+      await expect(scroll).toBeVisible();
+      if (middle) await expect.poll(position).toEqual(before);
+      else await expect.poll(gap).toBeLessThan(2);
+    }
+  }
+});
+const reply =
+  "## Results\n\nThe **quick brown** fox crossed a `blue` bridge by the [east](src/units.js) bank.\n\n> [!NOTE]\n> *Sample only.* Press <kbd>F</kbd> for H<sub>2</sub>O.\n\n<details><summary>Survey notes</summary>Shallow water</details>\n\n```diff\n-Depth: 2 m\n+Depth: 3 m\n```\n\n```mermaid\nflowchart LR\n  A[Survey] --> B[Review] --> C[Publish]\n```";
+test("read formatted replies and preview a diagram on request", async ({
+  workspace,
+  page: web,
+}) => {
+  const page = await workspace.open(peer);
+  const id = await seed(page, workspace.dir, [{ type: "agent", text: reply }]);
+  await web.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  await web.setViewportSize({ width: 390, height: 780 });
+  for (const view of [page, web]) {
+    const prose = view.locator(".prose");
+    await expect(prose.locator("h2")).toHaveText("Results");
+    await view.evaluate(() => document.fonts.ready.then(() => {}));
+
+    await expect(prose.locator("kbd")).toHaveText("F");
+    await expect(prose.locator("sub")).toHaveText("2");
+    await prose.locator("summary").click();
+    await expect(prose.getByText("Shallow water")).toBeVisible();
+    await expect(prose.locator("blockquote")).not.toContainText("[!NOTE]");
+    await expect(prose.locator("img")).toHaveCount(0);
+    await prose.getByRole("button", { name: "Preview diagram" }).click();
+    await expect
+      .poll(() =>
+        prose
+          .getByRole("img", { name: "Mermaid diagram" })
+          .evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+    await expect(prose.locator(".hljs-deletion")).toHaveText("-Depth: 2 m");
+    await expect(prose.locator("em")).toHaveCSS("font-style", "italic");
+
+    await view.keyboard.press("Control+f");
+    for (const q of ["The quick brown fox", "a blue bridge", "the east bank"]) {
+      await view.getByRole("searchbox").fill(q);
+      await expect(view.locator(".thread-find output")).toHaveText("1 of 1");
+      await expect
+        .poll(() => view.evaluate(() => [...CSS.highlights.get("thread-match")!][0]?.toString()))
+        .toBe(q);
+    }
+    await view.keyboard.press("Escape");
+  }
+});
+test("reply links stay in their message or open a project file or folder", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const dir = join(workspace.dir, "src");
+  await mkdir(dir);
+  const file = join(dir, "units.js");
+  await writeFile(file, Array.from({ length: 120 }, (_, i) => "// unit " + (i + 1)).join("\n"));
+  const text =
+    "## Map\n\n[heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
+    pathToFileURL(file).href +
+    ") [blocked](../outside.txt)\n\n[^1]: Map notes";
+  await seed(page, workspace.dir, [
+    { type: "agent", text },
+    { type: "agent", text },
+  ]);
+  const prose = page.locator(".prose").last();
+  const link = (name: string) => prose.getByRole("link", { name, exact: true });
+  await link("heading").click();
+  await expect(prose.getByText("Map", { exact: true })).toBeFocused();
+  await link("1").click();
+  await expect(prose.locator("li")).toBeFocused();
+  await prose.locator("li a").click();
+  await expect(prose.locator("sup span")).toBeFocused();
+  await expect(link("mail")).toHaveCount(0);
+  await expect(prose).toContainText("field@example.invalid");
+  for (const label of ["dot", "win", "local", "range"]) {
+    await link("folder").click();
+    await expect(page.locator(".cm-content")).toHaveCount(0);
+    await expect(page.getByText("units.js", { exact: true }).last()).toBeVisible();
+    await link(label).click();
+    await expect(page.locator(".cm-content")).toContainText(
+      label === "range" ? "// unit 73" : "// unit 1",
+    );
+  }
+  await link("blocked").click();
+  await expect(page.locator(".ws-message[role=alert]")).toBeVisible();
+});
+test("agent output groups messages and edits and keeps unsafe markup inert", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  const calls: string[] = [];
+  await page.route("https://survey.invalid/**", (r) => {
+    calls.push(r.request().url());
+    return r.abort();
+  });
+  const tool = (id: string, kind: string, detail: string) => ({
+    type: "tool",
+    title: id,
+    id,
+    kind,
+    detail,
+    status: "completed",
+  });
+  const message = (i: number) => ({
+    type: "activity",
+    id: "message:" + i,
+    title: "root → assistant / toolu_1",
+    append: false,
+    text: "**Summary** of work",
+  });
+  await seed(page, workspace.dir, [
+    message(1),
+    message(2),
+    {
+      type: "subagent",
+      parentId: "root",
+      sessionId: "assistant",
+      title: "Check units",
+      state: "Idle",
+      description: null,
+      cancellable: false,
+      transcript: "**Two units**\nagentId: sample (use SendMessage)",
+    },
+    tool("Check", "execute", "\u001b[32mDone\u001b[0m"),
+    tool("Edit", "edit", "--- a/map\n+++ b/map\n@@ -1 +1 @@\n-red\n+blue"),
+    { type: "media", mimeType: "text/csv", data: "YSxiCg==" },
+    {
+      type: "agent",
+      text: "<kbd>F</kbd><img src='https://survey.invalid/image' onerror='alert(1)'><script>alert(1)</script> [bad](javascript:alert(1))\n\n```mermaid\nunknown diagram\n```",
+    },
+  ]);
+  const transcript = page.locator(".transcript-scroll");
+  await page.getByRole("button", { name: "2 agent messages" }).click();
+  await page.getByText("To Check units", { exact: true }).first().click();
+  await expect(transcript.locator("strong").filter({ hasText: "Summary" }).first()).toBeVisible();
+  await page
+    .getByText(/Subagent.*Check units/)
+    .first()
+    .click();
+  await expect(page.getByText("Two units", { exact: true })).toBeVisible();
+  await expect(page.getByText(/agentId:/)).not.toBeVisible();
+  await page.getByRole("button", { name: "1 command · 1 file edit" }).click();
+  await page.locator(".tool-title").filter({ hasText: "Check" }).click();
+  await expect(page.locator(".tool pre code")).toHaveText("Done");
+  await page.locator(".tool-title").filter({ hasText: "Edit" }).click();
+  await expect(page.locator('.ws-patch [data-sign="-"]').last()).toHaveText("-red");
+  await expect(page.getByText("Download text/csv")).toHaveAttribute("download", "attachment.csv");
+  await expect(transcript.locator("script,img,a[href^=javascript]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Preview diagram" }).click();
+  await expect(transcript.getByRole("status")).toContainText("Couldn’t preview");
+  expect(calls).toEqual([]);
+});
+
+test("a narrow table scrolls and a running tool shows elapsed time", async ({
+  page,
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  const id = await seed(desktop, workspace.dir, [
+    {
+      type: "agent",
+      text: "|Area|Section|Description|Materials|Units|Total|Completed|Remaining|\n|---|---|---|---|---|---|---|---|\n|Area|Northern|Marshland|Paper|Second|Average|Monday|Several|",
+    },
+    { type: "tool", title: "Measure", id: "measuring", status: "in_progress", detail: "" },
+  ]);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.evaluate(
+    (threadId) =>
+      window.tuki.remote.request({ type: "thread", threadId, action: { type: "selectThread" } }),
+    id,
+  );
+  const table = page.locator(".table-scroll");
+  await expect(table).toBeVisible();
+  expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(
+    await table
+      .locator("th")
+      .first()
+      .evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      }),
+  ).toBe(1);
+  const timer = page.getByLabel("Elapsed time");
+  const initial = await timer.innerText();
+  await expect(timer).not.toHaveText(initial);
+  await expect(page.locator(".message-meta time")).toContainText(
+    String(new Date(Date.now() - 86400000).getFullYear()),
+  );
+});

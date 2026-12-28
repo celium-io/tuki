@@ -28,6 +28,27 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
+export const SurveyDiagram = meta.story({
+  tags: ["phone"],
+  decorators: [transcript],
+  render: () => (
+    <Answer
+      text={
+        "<details><summary>Survey notes</summary>Shallow water</details>\n\n~~~mermaid\nflowchart LR\nA[Survey] --> B[Review]\n~~~"
+      }
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText("Survey notes"));
+    await expect(canvas.getByText("Shallow water")).toBeVisible();
+    await expect(canvas.queryByRole("img")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Preview diagram" }));
+    await expect(
+      await canvas.findByRole("img", { name: "Mermaid diagram" }, { timeout: 6000 }),
+    ).toBeVisible();
+  },
+});
+
 export const Find = meta.story({
   render: function Find() {
     const { controls, match } = useThreadSearch(chat.entries, noop);

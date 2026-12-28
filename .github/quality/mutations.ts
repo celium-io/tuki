@@ -155,6 +155,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/tests/websocket.rs", protocol],
   ["apps/server/tests/websocket/providers.rs", ["providers"]],
   ["apps/server/tests/websocket/sessions.rs", ["sessions"]],
+  ["apps/server/src/session/commands.rs", rust],
   ["apps/server/tests/prompt.ts", ["prompt"]],
   ["apps/server/tests/steering.ts", ["steering"]],
   ["apps/server/src/agent/steering.rs", ["steering"]],

@@ -203,6 +203,8 @@ impl Thread {
                     self.meta.fields["title"] = json!(
                         m["title"]
                             .as_str()
+                            .map(|s| s.replace('`', ""))
+                            .as_deref()
                             .map(str::trim)
                             .filter(|s| !s.is_empty())
                             .unwrap_or("New thread")

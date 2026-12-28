@@ -1,3 +1,4 @@
+import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
 import {
   useCallback,
@@ -232,7 +233,7 @@ function toolOutput(text: string) {
 }
 
 function ToolOutput({ text, label }: { text: string; label?: string }) {
-  const output = useMemo(() => toolOutput(text), [text]);
+  const output = useMemo(() => toolOutput(stripAnsi(text)), [text]);
   return (
     <section className="code-block">
       <div className="code-header">
@@ -286,6 +287,38 @@ function toolTitle(title: string, workspace?: string) {
   return title;
 }
 
+function Elapsed({ start }: { start: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  return (
+    <small aria-label="Elapsed time">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </small>
+  );
+}
+
+function AgentReport({ text, onFile }: { text: string; onFile?: (path: string) => void }) {
+  const footer = text.match(/(?:^|\n)agentId:\s*\S+\s*\(use SendMessage[^\n]*\)\s*$/i);
+  const body = footer ? text.slice(0, footer.index) : text;
+  return (
+    <>
+      <Suspense fallback={<div className="plain-text">{body}</div>}>
+        <Answer text={body} onFile={onFile} />
+      </Suspense>
+      {footer && (
+        <details>
+          <summary>Agent details</summary>
+          <code>{footer[0]}</code>
+        </details>
+      )}
+    </>
+  );
+}
+
 export function ToolCall({
   entry,
   linked,
@@ -306,6 +339,9 @@ export function ToolCall({
   const output = tool?.hasInput ? (split < 0 ? "" : text.slice(split + 1)) : text;
   const detail = linked && output === "Terminal " + entry.id ? "" : output;
   const title = toolTitle(entry.title, workspace);
+  const patch = tool?.hasDiff || /^@@ -\d+/m.test(detail);
+  const report = /^agentId:.*SendMessage/im.test(detail);
+  const running = ["in_progress", "running"].includes(entry.status);
   return (
     <details className="tool" onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary>
@@ -317,6 +353,7 @@ export function ToolCall({
         <span dir="auto" className="tool-title" title={entry.title}>
           {title}
         </span>
+        {running && <Elapsed start={entry.time} />}
         <ChevronRight />
       </summary>
       {expanded && (
@@ -327,8 +364,10 @@ export function ToolCall({
           )}
           {linked && entry.type === "work" && <ToolOutput text={entry.text} label="Output" />}
           {detail &&
-            (tool?.hasDiff ? (
-              <PatchExcerpt label="Changes" text={detail} />
+            (patch ? (
+              <PatchExcerpt label="Changes" text={toolTitle(detail, workspace)} />
+            ) : report ? (
+              <AgentReport text={detail} />
             ) : (
               <ToolOutput text={detail} />
             ))}
@@ -443,11 +482,19 @@ function Attachment({ file }: { file: import("@tuki/protocol").PromptImage }) {
   if (/^audio\/(wav|mpeg|ogg|webm|mp4)$/.test(file.mimeType))
     return <audio controls src={imageUrl(file)} />;
   if (
-    ["text/plain", "text/markdown", "application/json", "application/pdf"].includes(file.mimeType)
+    ["text/plain", "text/csv", "text/markdown", "application/json", "application/pdf"].includes(
+      file.mimeType,
+    )
   )
     return (
       <a
-        download={file.mimeType === "application/pdf" ? "attachment.pdf" : "attachment.txt"}
+        download={
+          file.mimeType === "application/pdf"
+            ? "attachment.pdf"
+            : file.mimeType === "text/csv"
+              ? "attachment.csv"
+              : "attachment.txt"
+        }
         href={imageUrl(file)}
       >
         Download {file.mimeType}
@@ -489,11 +536,10 @@ function ChildActivity({ entry }: { entry: Extract<Entry, { type: "subagent" }> 
   return (
     <details className="agent-detail">
       <summary>
-        {entry.parentId && entry.parentId + " → "}Subagent /{" "}
-        <bdi>{entry.title ?? entry.sessionId}</bdi>
-        {entry.state && " / " + entry.state}
+        Subagent · <bdi>{entry.title || entry.description || "Untitled task"}</bdi>
+        {entry.state && " · " + entry.state}
       </summary>
-      {entry.description && <p dir="auto">{entry.description}</p>}
+      {entry.title && entry.description && <p dir="auto">{entry.description}</p>}
       {!!entry.background?.length && <p>Background work / {entry.background.join(", ")}</p>}
       {entry.options?.map((option) => (
         <div key={option.id}>
@@ -509,18 +555,14 @@ function ChildActivity({ entry }: { entry: Extract<Entry, { type: "subagent" }> 
             .join(", ")}
         </p>
       )}
-      {entry.transcript && <bdi className="plain-text">{entry.transcript}</bdi>}
+      {entry.transcript && <AgentReport text={entry.transcript} />}
       {entry.attachments?.map((file, i) => (
         <Attachment key={i} file={file} />
       ))}
       {childMessages(entry).map(({ key, label, text, attachments }) => (
         <div key={key}>
           {label && <strong>{label}</strong>}
-          {text && (
-            <div className="plain-text" dir="auto">
-              {text}
-            </div>
-          )}
+          {text && <AgentReport text={text} />}
           {attachments.map((file, i) => (
             <Attachment key={i} file={file} />
           ))}
@@ -570,6 +612,7 @@ function NewThreadButton({ threadId }: { threadId: string }) {
 }
 
 export const Message = memo(function Message({
+  route,
   entry,
   onSuggestions,
   onComment,
@@ -580,6 +623,7 @@ export const Message = memo(function Message({
   streaming,
 }: {
   entry: Entry;
+  route?: string;
   onSuggestions?: (list: ReplyList) => void;
   onComment?: (step: Step) => void;
   linked?: Work;
@@ -681,11 +725,21 @@ export const Message = memo(function Message({
           <summary>
             {entry.type === "thought"
               ? "Reasoning"
-              : [entry.owner, entry.title].filter(Boolean).join(" / ")}
+              : (route ?? [entry.owner, entry.title].filter(Boolean).join(" / "))}
           </summary>
           {entry.type === "activity" &&
             entry.attachments?.map((file, i) => <Attachment key={i} file={file} />)}
-          <bdi className="plain-text">{entry.text}</bdi>
+          {route && entry.type === "activity" ? (
+            <>
+              <AgentReport text={entry.text} onFile={onFile} />
+              <details>
+                <summary>Message details</summary>
+                <code>{entry.title}</code>
+              </details>
+            </>
+          ) : (
+            <bdi className="plain-text">{entry.text}</bdi>
+          )}
           {entry.type === "thought" &&
             entry.images?.map((file, i) => <Attachment key={i} file={file} />)}
         </details>
@@ -799,20 +853,29 @@ export const Message = memo(function Message({
               dir="auto"
               ref={match ? revealMatch(match) : undefined}
             >
-              {promptParts(entry, 0).map((part, i) =>
+              {promptParts(entry, 0).map((part, i, parts) =>
                 typeof part === "string" ? (
                   <Fragment key={i}>{linkedText(part)}</Fragment>
                 ) : part.mimeType.startsWith("image/") ? (
                   <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
                 ) : (
-                  <bdi key={i}>[{part.name || part.mimeType}]</bdi>
+                  <Fragment key={i}>
+                    <bdi>[{part.name || part.mimeType}]</bdi>
+                    {parts[i + 1] && !/^\s/.test(String(parts[i + 1])) ? " " : ""}
+                  </Fragment>
                 ),
               )}
             </div>
           )}
           <div className="message-meta">
             <time>
-              {new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {new Date(entry.time).toLocaleString([], {
+                ...(new Date(entry.time).toDateString() === new Date().toDateString()
+                  ? {}
+                  : { month: "short", day: "numeric", year: "numeric" }),
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </time>
             <CopyButton getText={() => entry.text} />
             {reuse && entry.type === "user" && (

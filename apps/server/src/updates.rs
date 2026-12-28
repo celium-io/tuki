@@ -337,7 +337,7 @@ impl Updates {
                 }
             })
             .collect();
-        let mut detail = bounded_detail(detail(call)).0;
+        let mut detail = bounded_detail(tool_detail(call, true)).0;
         for item in &call.content {
             if let acp::ToolCallContent::Terminal(t) = item
                 && let Some(text) = self.terminals.get(&t.terminal_id.to_string())
@@ -803,6 +803,11 @@ pub(super) fn plain(block: acp::ContentBlock) -> String {
 }
 
 fn detail(call: &acp::ToolCall) -> String {
+    // Permission prompts must still gate approval on the complete input.
+    tool_detail(call, false)
+}
+
+fn tool_detail(call: &acp::ToolCall, display: bool) -> String {
     let mut parts = Vec::new();
     if let Some(input) = &call.raw_input {
         parts.push(input.to_string());
@@ -814,6 +819,25 @@ fn detail(call: &acp::ToolCall) -> String {
             }
             acp::ToolCallContent::Session(s) => parts.push(format!("Session {}", s.session_id)),
             acp::ToolCallContent::Terminal(t) => parts.push(format!("Terminal {}", t.terminal_id)),
+            acp::ToolCallContent::Diff(diff) if display => {
+                let path = diff.path.to_string_lossy();
+                let before = diff.old_text.as_deref().unwrap_or_default();
+                if before.len() + diff.new_text.len() > 2 * 1024 * 1024 {
+                    parts.push(format!("{path}\nChange too large to preview."));
+                    continue;
+                }
+                let patch = similar::TextDiff::configure()
+                    .timeout(std::time::Duration::from_millis(50))
+                    .diff_lines(before, diff.new_text.as_str())
+                    .unified_diff()
+                    .header(&path, &path)
+                    .to_string();
+                parts.push(if patch.is_empty() {
+                    format!("{path}\nNo changes.")
+                } else {
+                    patch
+                });
+            }
             acp::ToolCallContent::Diff(diff) => {
                 parts.push(format!(
                     "{}\nBefore\n{}\nAfter\n{}",

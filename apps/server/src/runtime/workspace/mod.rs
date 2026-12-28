@@ -486,6 +486,16 @@ pub(super) async fn query(
     }
     let (text, warning) = {
         let file = checked(&root, &path)?;
+        if file.is_dir() && revision.is_none() {
+            let path = path.trim_end_matches('/').to_owned();
+            return tokio::task::spawn_blocking(move || {
+                Ok(WorkspacePage::Files {
+                    entries: files(&root, &path)?,
+                    path,
+                })
+            })
+            .await?;
+        }
         if !file.is_file() {
             return Err("Choose a regular file.".into());
         }

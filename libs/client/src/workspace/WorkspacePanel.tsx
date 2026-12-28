@@ -387,7 +387,13 @@ function WorkspaceContents({
         setPage(result);
         if (result.type === "changes") setReviewFiles(reviewOrder(result.changes));
         if (tab !== "files") return;
-        if (result.type === "files") setFolder(result.path);
+        if (result.type === "files") {
+          setFolder(result.path);
+          if (query.type === "document") {
+            setFilter("");
+            setQuery({ type: "files", path: result.path });
+          }
+        }
         if (result.type === "document" && query.type === "document") {
           const line = query.path === target?.path ? target.line : undefined;
           setTabs((previous) => openFile(previous, result.path, line));

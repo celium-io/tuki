@@ -123,6 +123,7 @@ function SideOrigin({ parentId }: { parentId: string }) {
 }
 
 const Transcript = memo(function Transcript({
+  visible,
   sent,
   onSuggestions,
   id,
@@ -135,6 +136,7 @@ const Transcript = memo(function Transcript({
   onJumped,
   reuse,
 }: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
+  visible: boolean;
   sent: number;
   onSuggestions?: (list: ReplyList) => void;
   id: string;
@@ -177,6 +179,8 @@ const Transcript = memo(function Transcript({
     getItemKey: rowKey,
     getScrollElement: () => scroll.current,
     estimateSize: () => 96,
+    // Hidden workspace views report zero-sized rows to ResizeObserver.
+    useCachedMeasurements: !visible,
     anchorTo: "end",
     followOnAppend: !searching && !highlight,
     paddingStart: 16,
@@ -348,7 +352,7 @@ const Transcript = memo(function Transcript({
                     }}
                   >
                     <CheckCircle2 aria-hidden="true" />
-                    Ran {count} commands
+                    {groups.get(index)?.label ?? `Ran ${count} commands`}
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
@@ -359,6 +363,7 @@ const Transcript = memo(function Transcript({
                       onSuggestions={onSuggestions}
                       onComment={onComment}
                       entry={entry}
+                      route={groups.routes.get(index)}
                       linked={linked?.type === "work" ? linked : undefined}
                       onFile={onFile}
                       reuse={reuse}
@@ -557,6 +562,7 @@ export function Chat({
         </div>
       ) : (
         <Transcript
+          visible={visible}
           sent={sent}
           onSuggestions={canChoose ? chooseSuggestions : undefined}
           id={id}

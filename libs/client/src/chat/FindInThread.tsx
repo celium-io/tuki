@@ -1,7 +1,32 @@
 import { useMemo, useState } from "react";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import { toString } from "mdast-util-to-string";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { delegationNotice, type Entry } from "./history";
 import "./find-in-thread.css";
+
+const markdown = unified().use(remarkParse).use(remarkGfm);
+const rendered = new WeakMap<Entry, string>();
+function searchText(entry: Extract<Entry, { type: "agent" | "user" }>, needle: string) {
+  const raw = entry.text.toLocaleLowerCase();
+  if (entry.type === "user" || !/[*_~`[]/.test(raw)) return raw;
+  let visible = rendered.get(entry);
+  if (visible === undefined) {
+    visible = markdown
+      .parse(entry.text)
+      .children.map((node) => toString(node, { includeHtml: false }))
+      .join("\n")
+      .toLocaleLowerCase();
+    rendered.set(entry, visible);
+  }
+  // Keep source-only hits such as link destinations searchable.
+  return visible.includes(needle) &&
+    (!raw.includes(needle) || visible.split(needle).length > raw.split(needle).length)
+    ? visible
+    : raw;
+}
 
 export function useThreadSearch(entries: readonly Entry[], onClose?: () => void) {
   const [query, setQuery] = useState("");
@@ -14,7 +39,7 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
       entries.forEach((entry, index) => {
         if (entry.type !== "user" && entry.type !== "agent") return;
         if (delegationNotice(entry)) return;
-        const text = entry.text.toLocaleLowerCase();
+        const text = searchText(entry, needle);
         const first = count;
         for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))
           count++;

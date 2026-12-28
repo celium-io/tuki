@@ -676,7 +676,40 @@ details.queued pre {
 .table-scroll {
   overflow-x: auto;
 }
+.diagram {
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.diagram img {
+  width: 100%;
+  max-height: 440px;
+  background: white;
+  border-radius: 6px;
+  padding: 8px;
+}
+.prose kbd {
+  font: 0.9em var(--mono);
+  padding: 0.05em 0.35em;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.prose .callout {
+  border-inline-start: 3px solid var(--accent);
+  background: var(--soft-pink);
+  padding: 0.5em 1em;
+  color: var(--fg);
+}
+.prose summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 .prose table {
+  overflow-wrap: normal;
+  word-break: normal;
   border-collapse: collapse;
   font-size: 0.93em;
   width: 100%;
@@ -774,6 +807,9 @@ details.queued pre {
 .hljs-string,
 .hljs-addition {
   color: var(--lime);
+}
+.hljs-deletion {
+  color: light-dark(#ae3945, #ff959e);
 }
 .hljs-comment {
   color: var(--muted);
@@ -992,6 +1028,12 @@ details.queued pre {
   color: var(--muted);
 }
 
+.agent-detail a[download] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  margin-inline-end: 8px;
+}
 .agent-detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -894,6 +894,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "session/commands.rs",
+  from: 'let uri = named_uri.unwrap_or_else(|| format!("tuki://attachment/{index}"));',
+  to: 'let uri = format!("tuki://attachment/{index}");',
+  suite: "prompt",
+  pattern: "^named resources keep their encoded filename and the agent reports a patch$",
+  messages: ["Keep the encoded attachment filename"],
+});
+
+exerciseClientMutation({
   file: "runtime/conversations/transcript.rs",
   from: "&& !side_prompt",
   to: "&& { let _ = side_prompt; true }",

@@ -1,4 +1,5 @@
 // Record actual ACP requests across process restarts, including lost replies.
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -43,6 +44,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         protocolVersion: 1,
         agentCapabilities: {
           loadSession: true,
+          promptCapabilities: {embeddedContext:true,image:true,audio:true},
           sessionCapabilities: { fork: {}, list: {} },
         },
       });
@@ -283,6 +285,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (version === 1 && text.includes("Original request for reference:")) {
       reply({ stopReason: "end_turn" });
       continue;
+    }
+    if(text==="Compare survey"){
+      update({sessionUpdate:"session_info_update",title:"Review `map.txt`"})
+      update({sessionUpdate:"tool_call",toolCallId:"survey",kind:"edit",status:"completed",title:"Edit survey",content:[{type:"diff",path:join(process.cwd(),"map.txt"),oldText:"River\nPond\n",newText:"River\nLake\n"}]})
+      reply({stopReason:"end_turn"})
+      continue
     }
     if (text === "profile tool") {
       if (version === 2) reply({ messageId: "user-1" });

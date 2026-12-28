@@ -400,6 +400,33 @@ test("identical prompts get distinct server keys and durable IDs with metadata-o
   assert.deepEqual(w.metadata(), [{ sent: true }, { sent: true }]);
 });
 
+test("named resources keep their encoded filename and the agent reports a patch", async (t) => {
+  const w = await start(t);
+  w.hold("v1");
+  const file = { name: "river #1.txt", mimeType: "text/plain", data: "Uml2ZXI=" };
+  await assert.rejects(
+    w.request({ type: "attachImages", images: [{ ...file, name: "../river.txt" }] }),
+    /Invalid attachment name/,
+  );
+  await w.request({ type: "attachImages", images: [file] });
+  const { images } = await w.wait((c) => c.images.length === 1);
+  await w.submit("Compare survey", { attachmentIds: [images[0]!.id] });
+  await w.wait((c) => c.status === "ready" && w.entries().some((e) => e.type === "tool"));
+  const resource = w
+    .requests()[0]
+    .prompt.find((p: { type: string }) => p.type === "resource").resource;
+  assert.equal(
+    resource.uri,
+    "tuki://attachment/0/river%20%231.txt",
+    "Keep the encoded attachment filename",
+  );
+  assert.equal(resource.text, "River");
+  const row = w.entries().find((e) => e.type === "tool");
+  assert.ok(row?.type === "tool");
+  assert.match(row.detail, /@@ .*@@\n River\n-Pond\n\+Lake/);
+  assert.equal(w.thread()?.title, "Review map.txt");
+});
+
 for (const version of [1, 2]) {
   test("ACP v" + version + " profiles one partially updated tool across an approval", async (t) => {
     const w = await start(t);

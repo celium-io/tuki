@@ -416,6 +416,7 @@ const illustratedSections: Record<string, string[]> = {
     "see-every-project-in-home",
     "search-project-messages",
     "return-to-a-recent-thread",
+    "read-a-reply",
     "find-the-right-thread",
     "set-a-thread-aside",
     "archive-or-delete",
