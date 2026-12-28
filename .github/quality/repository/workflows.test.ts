@@ -658,7 +658,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.equal(build.steps.at(-1)?.with.path, "${{ steps.assets.outputs.paths }}");
   const checkout = build.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
   assert.ok(checkout);
-  assert.equal(checkout.with.ref, "${{ needs.plan.outputs.sha }}");
+  assert.equal(checkout.with.ref, planning.env.SHA);
   assert.equal(checkout.with["fetch-depth"], 0, "Moon must resolve main from a detached checkout");
   assert.equal(checkout.with["persist-credentials"], false);
 
@@ -673,7 +673,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   const release = publish.steps.at(-1);
   assert.ok(release);
   assert.equal(release.run, "node .github/quality/nightly.ts publish");
-  assert.equal(release.env.SHA, "${{ needs.plan.outputs.sha }}");
+  assert.equal(release.env.SHA, planning.env.SHA);
   assert.equal(release.env.VERSION, smoke.env.TUKI_VERSION);
   assert.equal(publish.steps[0]!.with["persist-credentials"], false);
   assert.deepEqual(publish.steps[0]!.with["sparse-checkout"]?.trim().split("\n"), [
