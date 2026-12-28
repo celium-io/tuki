@@ -179,6 +179,8 @@ Finish the [project context review](../../../AGENTS.md#project-context-review). 
 
 Shared browser state includes tabs from other viewers and agents. A new active tab alone cannot tell which window requested it. Reveal the panel on a successful local open or render reply. Check both the [socket cases](../../../libs/client/src/transport/transport.test.ts) and the [two-window journey](../../../e2e/browser/links.spec.ts) at phone width.
 
+Native browser resizes and page measurements travel over different connections. Measuring the previous zoom once left a page clipped after the panel widened. Wait for pending layouts on the active tab before measuring again. In the [zoom journey](../../../apps/desktop/tests/browser/zoom.spec.ts), delay the viewport correction and check the left edge and width in one sample. A visible edge alone can belong to an oversized intermediate viewport.
+
 Keep socket lifecycle, draft acknowledgements and incoming patches in [transport](../../../libs/client/src/transport). Agent installation belongs to the agent feature. Put controls and styles used by two lazy screens in their shared feature directory. Loading one screen first can hide missing styles on the other. Run the built stories with each screen opened directly and compare the existing visual and accessibility baselines. Preserve the reviewed values for a settings operation and invalidate the dialog when the thread or agent changes.
 
 ### Refreshing the open workspace
