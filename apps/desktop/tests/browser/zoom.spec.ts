@@ -125,6 +125,17 @@ test("fit includes the clipped left edge and stays local to a tab", async ({
     await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
     // Fit should stop at the first width that reveals the whole page.
     expect((await metrics()).width).toBeLessThanOrEqual(1413);
+
+    // Start a fresh fit at minimum panel width, then widen without toggling it.
+    await page.getByTitle("Reset zoom").click();
+    const divider = page.getByRole("separator").last();
+    await divider.press("End");
+    await button("Fit to width").click();
+    await expect(button("25% Reset zoom")).toBeVisible();
+    await expect.poll(async () => (await metrics())?.left).toBeLessThan(0);
+    for (let step = 0; step < 3; step++) await divider.press("ArrowLeft");
+    await expect.poll(async () => (await metrics())?.left).toBeGreaterThanOrEqual(0);
+    expect((await metrics()).width).toBeLessThanOrEqual(1413);
   } finally {
     fixture.close();
     fixture.closeAllConnections();

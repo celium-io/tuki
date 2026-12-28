@@ -707,6 +707,7 @@ export function BrowserPanel({
     const stage = panel.current?.querySelector<HTMLElement>(".bp-stage");
     if (!stage || !activeId || !canZoom || zoomMode !== "fit" || tab.loading) return;
     let target = 0;
+    let settled = false;
     let width = 0;
     let timer: number;
     let revision = 0;
@@ -718,7 +719,10 @@ export function BrowserPanel({
           .then((value) => {
             if (current !== revision) return;
             const required = Number(value);
-            if (required <= target) return;
+            if (required <= target) {
+              settled = target > 0;
+              return;
+            }
             target = required;
             apply();
             // Percentage margins grow with the fitted viewport. Check the
@@ -736,7 +740,12 @@ export function BrowserPanel({
     const observer = new ResizeObserver(() => {
       if (!stage.clientWidth || width === stage.clientWidth) return;
       width = stage.clientWidth;
-      if (target) return apply();
+      if (target) {
+        apply();
+        // A fit stopped at minimum zoom can still have hidden content.
+        // Resume measuring once the wider panel gives it room.
+        if (settled || width / target <= 0.25) return;
+      }
       window.clearTimeout(timer);
       measure(++revision, 6);
     });
