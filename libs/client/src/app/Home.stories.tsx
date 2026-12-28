@@ -11,6 +11,7 @@ import { usePreferences } from "../preferences/store";
 import { App } from "./App";
 import { ThreadList } from "./AttentionList";
 import { Home } from "./Home";
+import { ScheduleRuns } from "./ScheduleRuns";
 
 const coast = "D:/projects/coast";
 const minutes = (count: number) => Date.now() - count * 60_000;
@@ -119,9 +120,29 @@ export const Projects = meta.story({
     await expect(running).toHaveTextContent("Update trail markers");
     const recent = canvas.getByRole("region", { name: "Recent work" });
     await expect(recent).toHaveTextContent(/Review changes.*4m.*Redraw the map legend/);
+    const run = {
+      ...thread,
+      title: "Weather",
+      scheduleId: "forecast",
+      scheduleStatus: "completed" as const,
+    };
+    useChats.setState({
+      threads: {
+        ...threads,
+        early: { ...run, id: "early", scheduleStartedAt: 10 },
+        late: { ...run, id: "late", scheduleStartedAt: 20 },
+      },
+    });
+    const group = await within(recent).findByRole("button", { name: /Weather.*2 runs/ });
+    await userEvent.click(group);
+    const runs = within(recent).getAllByRole("button", { name: /Weather.*completed/ });
+    await expect(runs).toHaveLength(2);
+    await userEvent.click(runs[1]!);
+    await expect(request).toHaveBeenLastCalledWith(openThread("early"));
     await expect(canvas.queryByText("Archived survey")).toBeNull();
     await userEvent.click(attention.getAllByRole("button")[0]!);
     await expect(request).toHaveBeenLastCalledWith(openThread("tides"));
+    useChats.setState({ threads });
   },
 });
 
@@ -489,16 +510,40 @@ export const AnotherHost = meta.story({
   },
 });
 
+const runningList = (
+  <ThreadList
+    label="Running"
+    empty="No threads are running."
+    items={[threads.markers!]}
+    onOpen={back}
+  />
+);
+
 export const RunningThreads = meta.story({
-  render: () => (
-    <ThreadList
-      label="Running"
-      empty="No threads are running."
-      items={[threads.markers!]}
-      onOpen={back}
-    />
-  ),
-  play: async ({ canvas, userEvent }) => {
+  render: () => runningList,
+  play: async ({ mount, userEvent }) => {
+    const history = await mount(
+      <ScheduleRuns
+        title="Weather"
+        project="coast"
+        runs={[
+          { ...thread, id: "late", title: "Evening forecast", busy: true },
+          { ...thread, id: "early", title: "Morning forecast", unread: true },
+        ]}
+        renderRun={(run) => <span key={run.id}>{run.title}</span>}
+      />,
+    );
+    const group = history.getByRole("button", { name: /Weather.*coast.*2 runs.*Working.*Unread/ });
+    await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect(history.queryByText("Evening forecast")).toBeNull();
+    await userEvent.click(group);
+    await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(history.getByText("Evening forecast")).toBeVisible();
+    await expect(history.getByText("Morning forecast")).toBeVisible();
+    await userEvent.click(group);
+    await expect(history.queryByText("Morning forecast")).toBeNull();
+
+    const canvas = await mount(runningList);
     const row = canvas.getByRole("button", { name: /Update trail markers/ });
     await expect(row).toHaveTextContent("coast");
     await expect(row).toHaveTextContent("12m");

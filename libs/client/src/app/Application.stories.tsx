@@ -14,6 +14,8 @@ import {
   chat,
   request,
 } from "../../.storybook/workspace";
+import { setInstalled } from "../agents/agents";
+import { browser } from "../browser/client";
 import { localHost } from "../host/host";
 
 const meta = preview.meta({
@@ -78,6 +80,30 @@ export const Application = meta.story({
     await userEvent.click(details.getByRole("button", { name: "Dismiss" }));
     await expect(updateRun).toHaveBeenCalledWith("dismiss", "0.1.0-nightly.20261002.2");
     delete window.tuki.updates;
+    const status = spyOn(browser, "startup").mockReturnValue("Downloading browser… 5 of 126 MiB");
+    useChats.setState({ hostWarning: "Preparing workspace" });
+    await expect(await canvas.findByText("Downloading browser… 5 of 126 MiB")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    status.mockRestore();
+    useChats.setState({ hostWarning: undefined });
+    await waitFor(() => expect(canvas.queryByText(/Downloading browser/)).toBeNull());
+    setInstalled(localHost, [], []);
+    window.tuki.agents.detect = async () => [
+      { id: "codex", name: "Codex", cli: true, adapter: true },
+    ];
+    const enable = fn(async () => []);
+    window.tuki.agents.useDetected = enable;
+    useChats.setState({ threads: { demo: { ...thread, draft: "Keep this draft" } } });
+    const input = canvas.getByRole("textbox", { name: "Message" });
+    await userEvent.click(input);
+    await userEvent.keyboard("{Enter}");
+    await expect(await canvas.findByText(/Message not sent/)).toBeVisible();
+    await userEvent.click(await canvas.findByRole("button", { name: "Use Codex" }));
+    await expect(enable).toHaveBeenCalledOnce();
+    await expect(input).toHaveValue("Keep this draft");
+    setInstalled(localHost, [], ["claude", "codex"]);
     const title = fn(() => "Project notes");
     const other = {
       ...thread,

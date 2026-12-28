@@ -1,5 +1,8 @@
+import { useColorScheme } from "../preferences/colorScheme";
+import { observeDiagram } from "./diagram";
 import { useEffect, useId, useState, useMemo, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type AllowElement, type Components } from "react-markdown";
+import { direction } from "direction";
 import { toString } from "hast-util-to-string";
 import GithubSlugger from "github-slugger";
 import rehypeRaw from "rehype-raw";
@@ -7,7 +10,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { ReplyList } from "./ReplySuggestions";
-import { MessageSquarePlus, Play, ListChecks } from "lucide-react";
+import { CodeXml, Workflow, MessageSquarePlus, Play, ListChecks } from "lucide-react";
 import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
@@ -15,87 +18,117 @@ import { openDisclosures, revealMatch, type SearchHit } from "./revealMatch";
 import { formatCallout, inlineMarkup, windowsDestinations } from "./replyMarkup";
 import { useHost, type Host } from "../host/host";
 
-function Diagram({ source }: { source: string }) {
-  const [open, setOpen] = useState(false);
-  const [url, setUrl] = useState<string | null>();
-  useEffect(() => {
-    if (!open || source.length > 16384) return;
-    let worker: Worker;
-    let timeout: number;
-    function finish(svg?: string) {
-      worker?.terminate();
-      window.clearTimeout(timeout);
-      setUrl(svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg) : null);
-    }
-    try {
-      worker = new Worker(new URL("./diagram.worker.ts", import.meta.url), { type: "module" });
-      timeout = window.setTimeout(() => finish(), 5000);
-      worker.onmessage = ({ data }) => finish(data);
-      worker.onerror = () => finish();
-      worker.postMessage(source);
-    } catch {
-      finish();
-    }
-    return () => {
-      worker?.terminate();
-      window.clearTimeout(timeout);
-    };
-  }, [open, source]);
-  return (
-    <div className="diagram" data-search-boundary>
-      <button
-        className="soft-btn"
-        aria-expanded={open}
-        onClick={() => {
-          setUrl(undefined);
-          setOpen(!open);
-        }}
-      >
-        {open ? "Close preview" : "Preview diagram"}
-      </button>
-      {open &&
-        (url ? (
-          <img alt="Mermaid diagram" src={url} />
-        ) : (
-          <span role="status">
-            {url === null || source.length > 16384
-              ? "Couldn’t preview this diagram. The source is below."
-              : "Preparing diagram…"}
-          </span>
-        ))}
-    </div>
-  );
-}
-
 function CodeBlock({
   children,
-  language,
+  html,
   diagram,
 }: {
   children: ReactNode;
-  language: string;
-  diagram?: string;
+  html?: boolean;
+  diagram?: {
+    url?: string | null;
+    showSource: boolean;
+    toggle: () => void;
+    ref: React.RefObject<HTMLElement | null>;
+    fail: () => void;
+  };
 }) {
   const host = useHost();
   const block = useRef<HTMLPreElement>(null);
   const code = () => block.current?.textContent ?? "";
+  const [tapped, setTapped] = useState(false);
+  const label = diagram?.showSource ? "Show diagram" : "Show source";
+  const previewing = diagram && diagram.url !== null && !diagram.showSource;
   return (
-    <section className="code-block" dir="ltr">
-      <div className="code-header">
-        <span>{language || "text"}</span>
-        {host.platform.capabilities.previewHtml && /^html?$/i.test(language) && (
-          <button className="text-action" onClick={() => preview(host, code(), "HTML preview")}>
+    <section
+      ref={diagram?.ref}
+      className="code-block fenced"
+      dir="ltr"
+      data-tapped={tapped || undefined}
+      onClick={(event) => {
+        // Revealing on pointerup can redirect the tap's synthetic click to Run HTML.
+        if ((event.target as Element).closest("button")) return;
+        const input = event.nativeEvent;
+        if (
+          input instanceof PointerEvent
+            ? input.pointerType === "mouse"
+            : matchMedia("(hover: hover)").matches
+        )
+          return;
+        if (!window.getSelection()?.isCollapsed) return;
+        event.currentTarget.focus({ preventScroll: true });
+        setTapped(!tapped);
+      }}
+      tabIndex={-1}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setTapped(false);
+      }}
+    >
+      {diagram?.url === null && (
+        <span className="diagram-error" role="status" data-search-boundary>
+          Couldn’t preview this diagram. The source is below.
+        </span>
+      )}
+      {previewing &&
+        (diagram.url ? (
+          <img className="diagram" alt="Mermaid diagram" src={diagram.url} onError={diagram.fail} />
+        ) : (
+          <span className="diagram-pending" data-search-boundary>
+            Preparing diagram…
+          </span>
+        ))}
+      <pre ref={block} tabIndex={0} hidden={previewing}>
+        {children}
+      </pre>
+      <div className="code-actions">
+        {diagram?.url && (
+          <button className="icon" aria-label={label} title={label} onClick={diagram.toggle}>
+            {diagram.showSource ? <Workflow /> : <CodeXml />}
+          </button>
+        )}
+        {host.platform.capabilities.previewHtml && html && (
+          <button
+            className="icon"
+            title="Run HTML"
+            aria-label="Run HTML"
+            onClick={() => preview(host, code(), "HTML preview")}
+          >
             <Play />
-            Run HTML
           </button>
         )}
         <CopyButton getText={code} />
       </div>
-      {diagram && <Diagram key={diagram} source={diagram} />}
-      <pre ref={block} tabIndex={0}>
-        {children}
-      </pre>
     </section>
+  );
+}
+
+function Diagram({
+  source,
+  found,
+  children,
+}: {
+  source: string;
+  found: boolean;
+  children: ReactNode;
+}) {
+  const theme = useColorScheme();
+  const ref = useRef<HTMLElement>(null);
+  const [url, setUrl] = useState<string | null>();
+  const [showSource, setShowSource] = useState(found);
+  const host = useHost();
+  useEffect(() => observeDiagram(ref.current!, host, source, theme, setUrl), [source, theme, host]);
+  return (
+    <CodeBlock
+      diagram={{
+        ref,
+        url,
+        showSource,
+        toggle: () => setShowSource(!showSource),
+        fail: () => setUrl(null),
+      }}
+    >
+      {children}
+    </CodeBlock>
   );
 }
 
@@ -157,6 +190,9 @@ function rehypeDirection(prefix: string) {
             lead.value = formatted;
           }
         }
+      }
+      if (tag === "input" && child.properties.type === "checkbox") {
+        child.properties.ariaLabel = toString(parent).trim() || "Task";
       }
       if (tag === "code" || tag === "pre") {
         child.properties.dir = "ltr";
@@ -233,6 +269,8 @@ function replyActions() {
 function renderers(
   host: Host,
   prefix: string,
+  streaming: boolean | undefined,
+  find: SearchHit | undefined,
   onFile?: (path: string) => void,
   onSidebar?: () => void,
 ): Components {
@@ -327,8 +365,11 @@ function renderers(
         typeof src === "string" ? src : undefined,
         alt || <span data-search-boundary>Image</span>,
       ),
-    table: ({ children }) => (
-      <div className="table-scroll">
+    table: ({ children, node }) => (
+      <div
+        className="table-scroll"
+        dir={node && direction(toString(node)) === "rtl" ? "rtl" : "ltr"}
+      >
         <table>{children}</table>
       </div>
     ),
@@ -336,14 +377,15 @@ function renderers(
       const code = node?.children[0];
       const classes = code?.type === "element" ? String(code.properties.className) : "";
       const language = classes.match(/language-([\w+#-]+)/)?.[1] ?? "";
-      return (
-        <CodeBlock
-          language={language}
-          diagram={language.toLowerCase() === "mermaid" && code ? toString(code) : undefined}
-        >
-          {children}
-        </CodeBlock>
-      );
+      if (!streaming && language.toLowerCase() === "mermaid" && code) {
+        const source = toString(code);
+        return (
+          <Diagram source={source} found={!!find && source.toLocaleLowerCase().includes(find.text)}>
+            {children}
+          </Diagram>
+        );
+      }
+      return <CodeBlock html={/^html?$/i.test(language)}>{children}</CodeBlock>;
     },
   };
 }
@@ -373,8 +415,10 @@ export default function Answer({
   const host = useHost();
   const prefix = useId() + "-";
   const [source, setSource] = useState<SearchHit>();
+  // A new occurrence must reveal the source again after Show diagram.
+  const find = match && /mermaid/i.test(text) ? match : undefined;
   const components = useMemo(() => {
-    const base = renderers(host, prefix, onFile, onSidebar);
+    const base = renderers(host, prefix, streaming, find, onFile, onSidebar);
     if (readOnly) base.pre = ({ children }) => <pre dir="ltr">{children}</pre>;
     if (onSuggestions && !streaming) {
       base.aside = ({ node }) => {
@@ -464,6 +508,7 @@ export default function Answer({
   }, [
     host,
     prefix,
+    find,
     onFile,
     onComment,
     planSource,

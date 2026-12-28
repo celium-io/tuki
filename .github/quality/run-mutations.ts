@@ -139,6 +139,17 @@ function exerciseNodeMutation({
 }
 
 exerciseNodeMutation({
+  group: "diagrams",
+  root: "libs/client",
+  file: "src/chat/diagram.ts",
+  spec: "src/chat/diagram.test.ts",
+  name: "only visible diagrams reach a worker and cancelled rows cannot publish",
+  from: "!entries.at(-1)?.isIntersecting",
+  to: "false",
+  message: "hidden rows must not start the renderer",
+});
+
+exerciseNodeMutation({
   group: "draft",
   root: "libs/client",
   file: "src/automation/workflows/workflowDraft.ts",
@@ -154,6 +165,8 @@ const sketchImports = [
   "src/host/host.ts",
   "src/host/preferences.ts",
   "src/model/activity.ts",
+  "src/model/attention.ts",
+  "src/model/automationHistory.ts",
   "src/model/home.ts",
   "src/model/model.ts",
   "src/platform/preferences.ts",
@@ -587,6 +600,17 @@ exerciseNodeMutation({
   root: "apps/desktop",
   file: "tests/story-states.ts",
   spec: "tests/story-states.test.ts",
+  name: "the diagram story must show source before switching back",
+  from: '["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"]',
+  to: '["toBeVisible", "keyboard", "toHaveFocus", "keyboard", "toBeVisible"]',
+  message: "Missing expected exception",
+});
+
+exerciseNodeMutation({
+  group: "stories",
+  root: "apps/desktop",
+  file: "tests/story-states.ts",
+  spec: "tests/story-states.test.ts",
   name: "approval status must belong to the request even when cancellation succeeds",
   from: '["toContainElement", "toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"]',
   to: '["toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"]',
@@ -652,10 +676,9 @@ function exercise(
 }
 
 if (selected("browser-security")) {
-  const path = join(copy.path, "apps/server/src/browser/documents.rs");
-  const original = readFileSync(path, "utf8");
-  for (const [test, label, guard, replacement, message] of [
+  for (const [file, test, label, guard, replacement, message] of [
     [
+      "documents.rs",
       "browser::documents::tests::limits_website_challenges",
       "loopback certificate check",
       "!local || parsed.scheme()",
@@ -663,13 +686,40 @@ if (selected("browser-security")) {
       "non-local certificate exception",
     ],
     [
+      "documents.rs",
       "browser::dialogs::tests::website_challenge_belongs_to_one_viewer_and_cannot_be_replayed",
       "private challenge check",
       "c.id == challenge && c.viewer.same_channel(viewer)",
       "c.id == challenge",
       "second viewer answered a website challenge",
     ],
+    [
+      "socket.rs",
+      "browser::socket::tests::late_native_verification_cannot_replace_the_connected_viewer",
+      "desktop viewer ordering check",
+      "viewer.is_closed() || viewer_id < tabs.native_viewer",
+      "viewer.is_closed()",
+      "late verification replaced the current desktop viewer",
+    ],
+    [
+      "socket.rs",
+      "browser::socket::tests::late_native_verification_cannot_replace_the_connected_viewer",
+      "desktop viewer disconnect check",
+      "viewer.is_closed() || viewer_id < tabs.native_viewer",
+      "viewer_id < tabs.native_viewer",
+      "registered a disconnected desktop viewer",
+    ],
+    [
+      "mod.rs",
+      "browser::socket::tests::late_native_verification_cannot_replace_the_connected_viewer",
+      "desktop relay replacement check",
+      "native_viewer: tabs.next_viewer + 1,",
+      "native_viewer: 0,",
+      "retired relay registered a desktop viewer",
+    ],
   ] as const) {
+    const path = join(copy.path, "apps/server/src/browser", file);
+    const original = readFileSync(path, "utf8");
     assert.equal(original.split(guard).length, 2, "Update mutation target for " + label);
     exercise(test, label, undefined, ["--lib"]);
     writeFileSync(path, original.replace(guard, replacement));
@@ -720,6 +770,16 @@ if (selected("app-storage")) {
   exercise(batch, review, undefined, ["--lib"]);
   writeFileSync(writes, rules.replace(ask, "Rule::Ask => Ok(false),"));
   exercise(batch, review, "unapproved batch changed records", ["--lib"]);
+  writeFileSync(writes, rules);
+
+  const draftReview = "let review = before.needs_review(&definition);";
+  const builderTest =
+    "mcp::apps::tests::builder::consequential_changes_hold_the_draft_and_its_history";
+  const builderLabel = "builder draft review";
+  assert.equal(rules.split(draftReview).length, 2, "Update mutation target for " + builderLabel);
+  exercise(builderTest, builderLabel, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(draftReview, "let review = false;"));
+  exercise(builderTest, builderLabel, "unapproved draft replaced prior work", ["--lib"]);
   writeFileSync(writes, rules);
 
   const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");

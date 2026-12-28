@@ -31,7 +31,7 @@ const rustShards = [
   ...clientShards.slice(3),
 ];
 const all = [
-  "draft diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
+  "draft diagrams diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
   ...rustShards.slice(1),
 ];
 const full = {
@@ -167,6 +167,7 @@ test("nightlies compare the entire package against the last published preview", 
     "README.md",
     "libs/client/src/automation/workflows/workflowDraft.test.ts",
     "libs/client/src/chat/planComments.test.ts",
+    "libs/client/src/chat/diagram.test.ts",
     "libs/client/src/contexts/Contexts.stories.tsx",
     "libs/client/.storybook/preview.ts",
     "libs/client/.storybook/workspace.tsx",
@@ -204,6 +205,8 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/main.rs",
     "apps/server/src/browser/documents.rs",
     "apps/server/src/browser/dialogs.rs",
+    "apps/server/src/browser/socket.rs",
+    "apps/server/src/browser/mod.rs",
     "apps/server/src/app_definition.rs",
     "apps/server/src/storage/sqlite/apps.rs",
     "apps/server/src/storage/sqlite/apps/records.rs",
@@ -617,7 +620,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
   assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
   assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
-  for (const name of ["activity", "home", "model"])
+  for (const name of ["activity", "attention", "automationHistory", "home", "model"])
     assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
       ...ui,
       mutations: ["whiteboard"],
@@ -684,6 +687,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
       ...node,
       mutations: ["whiteboard"],
     });
+  assert.deepEqual(change("libs/client/src/chat/diagram.test.ts"), {
+    ...node,
+    mutations: ["diagrams"],
+  });
   assert.deepEqual(change("libs/client/src/chat/planComments.test.ts"), {
     ...node,
     mutations: ["draft"],
@@ -768,6 +775,10 @@ test("Moon selects the required checks from the actual PR diff", () => {
       mutations: ["whiteboard"],
     });
   assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/chat/diagram.ts"), {
+    ...ui,
+    mutations: ["diagrams"],
+  });
   assert.deepEqual(change("libs/client/src/chat/planComments.ts"), {
     ...ui,
     mutations: ["draft"],
@@ -780,7 +791,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
-  for (const file of ["documents.rs", "dialogs.rs"]) {
+  for (const file of ["documents.rs", "dialogs.rs", "socket.rs", "mod.rs"]) {
     assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
   }
   for (const file of [
@@ -795,7 +806,14 @@ test("Moon selects the required checks from the actual PR diff", () => {
     assert.deepEqual(change("apps/server/src/storage/sqlite/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/storage/app_writes.rs").mutations, ["app-storage"]);
-  for (const file of ["query.rs", "tests.rs", "writes.rs", "tests/writes.rs"]) {
+  for (const file of [
+    "builder.rs",
+    "query.rs",
+    "tests.rs",
+    "tests/builder.rs",
+    "writes.rs",
+    "tests/writes.rs",
+  ]) {
     assert.deepEqual(change("apps/server/src/mcp/apps/" + file).mutations, ["app-storage"]);
   }
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
@@ -977,6 +995,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     "libs/client/src/workspace/diffProgress.test.ts",
     "apps/desktop/tests/story-states.ts",
     "libs/client/src/chat/planComments.test.ts",
+    "libs/client/src/chat/diagram.test.ts",
     "apps/desktop/tests/story-states.test.ts",
     "apps/desktop/src/main/speech-models.ts",
     "apps/desktop/src/main/speech-models.test.ts",

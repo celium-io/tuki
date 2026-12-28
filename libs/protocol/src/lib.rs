@@ -940,6 +940,10 @@ pub struct BrowserTab {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub struct BrowserState {
+    // Temporary setup status shared by viewers of this host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub startup: Option<String>,
     pub host: BrowserHost,
     pub active_id: Option<String>,
     pub tabs: Vec<BrowserTab>,

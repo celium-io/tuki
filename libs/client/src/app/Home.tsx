@@ -13,6 +13,7 @@ import { flushSync } from "react-dom";
 import { createStore } from "zustand";
 import { ArrowDown, ArrowUp, Eye, EyeOff, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { HomePlacement, HomeSection } from "@tuki/protocol";
+import { primaryRoot } from "../model/projects";
 import { homeSections, homeThreads, moveSection } from "../model/home";
 import { useChats, useChatActions } from "../chat/store";
 import {
@@ -273,12 +274,13 @@ export function Home({ onChat }: { onChat: () => void }) {
   const layout = usePreferences((s) => s.homeLayout);
   const workflows = useChats((s) => s.workflows);
   const boards = useChats((s) => s.pendingBoards);
+  const folders = useChats((s) => s.projectFolders);
   const lists = useMemo(
     () => ({
       attention: attentionItems(threads, workflows, boards).items,
-      ...homeThreads(threads),
+      ...homeThreads(threads, (root) => primaryRoot(folders, root)),
     }),
-    [threads, workflows, boards],
+    [threads, workflows, boards, folders],
   );
   const customize = useRef<HTMLButtonElement>(null);
   const [arranging, setArranging] = useState(false);

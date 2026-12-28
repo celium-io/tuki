@@ -11,9 +11,10 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod builder;
 mod query;
 mod writes;
-use crate::storage::app_writes::{Proposal, Settings};
+use crate::storage::app_writes::{Plan, Settings};
 pub use writes::{Answer, Outcome, Review};
 #[cfg(test)]
 mod tests;
@@ -22,17 +23,18 @@ const DENIED: &str = "App access unavailable.";
 
 /// An assistant follows the whole published app. A builder must be explicitly
 /// started against the current editor revision, including any unpublished draft.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum Role {
-    Assistant { published: i64 },
-    Builder { revision: i64 },
+    Assistant { id: String, published: i64 },
+    Builder { id: String, revision: i64 },
+    NewApp,
 }
 
 impl Role {
-    fn tool(self) -> (&'static str, &'static str) {
+    fn tool(&self) -> (&'static str, &'static str) {
         match self {
             Self::Assistant { .. } => ("app_describe", "Describe all views in the published app."),
-            Self::Builder { .. } => (
+            Self::NewApp | Self::Builder { .. } => (
                 "app_read_draft",
                 "Read the editable definition without records.",
             ),
@@ -42,14 +44,13 @@ impl Role {
 
 pub(super) struct Grant {
     store: Store,
-    id: String,
     role: Role,
     active: AtomicBool,
     refused: Arc<AtomicBool>,
     reads: AtomicUsize,
     pages: tokio::sync::Mutex<query::Pages>,
     settings: std::sync::OnceLock<Settings>,
-    pending: std::sync::Mutex<Option<Vec<Proposal>>>,
+    pending: std::sync::Mutex<Option<Plan>>,
 }
 
 impl Grant {
@@ -62,7 +63,9 @@ impl Grant {
         let mut tools = vec![json!({"name":name,"description":description,"inputSchema":{
             "type":"object","properties":{},"additionalProperties":false
         }})];
-        if matches!(self.role, Role::Assistant { .. }) {
+        if self.is_builder() {
+            tools.extend(builder::tools());
+        } else {
             tools.extend(query::tools());
             if self.writable() {
                 tools.push(writes::tool());
@@ -72,13 +75,14 @@ impl Grant {
     }
 
     async fn read(&self) -> Result<Value, &'static str> {
-        match self.role {
-            Role::Assistant { published } => {
+        match &self.role {
+            Role::NewApp => Ok(json!({"definition":null})),
+            Role::Assistant { id, published } => {
                 let mut app = self
                     .store
                     .run(Operation::DescribeApp {
-                        id: self.id.clone(),
-                        published,
+                        id: id.clone(),
+                        published: *published,
                     })
                     .await
                     .map_err(|_| DENIED)?;
@@ -93,15 +97,13 @@ impl Grant {
                 }
                 Ok(app)
             }
-            Role::Builder { revision } => {
+            Role::Builder { id, revision } => {
                 let mut app = self
                     .store
-                    .run(Operation::ReadApp {
-                        id: self.id.clone(),
-                    })
+                    .run(Operation::ReadApp { id: id.clone() })
                     .await
                     .map_err(|_| DENIED)?;
-                if app["revision"] != revision {
+                if app["revision"] != *revision {
                     return Err(DENIED);
                 }
                 let key = if app["draft"].is_null() {
@@ -114,11 +116,39 @@ impl Grant {
         }
     }
 
-    pub(super) async fn call(&self, name: &str, args: Value) -> Result<Vec<Value>, String> {
-        if !self.allowed() || !args.is_object() || args.to_string().len() > 32 * 1024 {
+    pub(super) fn is_builder(&self) -> bool {
+        !matches!(self.role, Role::Assistant { .. })
+    }
+
+    #[cfg(test)]
+    async fn call(&self, name: &str, args: Value) -> Result<Vec<Value>, String> {
+        let raw = serde_json::value::to_raw_value(&json!({"params":{"arguments":args}})).unwrap();
+        self.call_wire(name, args, Some(&raw), "test-request-token")
+            .await
+    }
+
+    pub(super) async fn call_wire(
+        &self,
+        name: &str,
+        args: Value,
+        raw: Option<&serde_json::value::RawValue>,
+        token: &str,
+    ) -> Result<Vec<Value>, String> {
+        let limit = match (&self.role, name) {
+            (Role::NewApp | Role::Builder { .. }, "app_preview_draft" | "app_propose_draft") => {
+                crate::app_definition::MAX_BYTES + 32
+            }
+            _ => 32 * 1024,
+        };
+        if !self.allowed() || !args.is_object() {
             return Err(DENIED.into());
         }
-        let data = match (self.role, name) {
+        // Never persist a request's own bearer token in a draft or record.
+        let encoded = args.to_string();
+        if encoded.len() > limit || encoded.contains(token) {
+            return Err(DENIED.into());
+        }
+        let data = match (&self.role, name) {
             (_, name)
                 if name == self.role.tool().0 && args.as_object().is_some_and(|a| a.is_empty()) =>
             {
@@ -127,7 +157,11 @@ impl Grant {
             (Role::Assistant { .. }, "app_propose_changes") if self.writable() => {
                 self.stage(args)?
             }
-            (Role::Assistant { published }, "app_query" | "app_get") => {
+            (Role::NewApp | Role::Builder { .. }, "app_preview_draft" | "app_propose_draft") => {
+                self.build(raw.ok_or(DENIED)?.get(), name == "app_propose_draft")
+                    .await?
+            }
+            (Role::Assistant { published, .. }, "app_query" | "app_get") => {
                 // Bound database work and the number of retained cursors per request.
                 if self.reads.fetch_add(1, Ordering::Relaxed) >= 64 {
                     return Err(DENIED.into());
@@ -139,9 +173,9 @@ impl Grant {
                     return Err(DENIED.into());
                 }
                 if name == "app_query" {
-                    self.query(published, args, &mut pages).await?
+                    self.query(*published, args, &mut pages).await?
                 } else {
-                    self.get(published, args).await?
+                    self.get(*published, args).await?
                 }
             }
             _ => return Err(DENIED.into()),
@@ -173,10 +207,9 @@ impl Drop for Access<'_> {
 }
 
 impl Tools {
-    fn app(&self, store: Store, id: String, role: Role) -> Access<'_> {
+    fn app(&self, store: Store, role: Role) -> Access<'_> {
         let grant = Arc::new(Grant {
             store,
-            id,
             role,
             active: AtomicBool::new(false),
             refused: Default::default(),
@@ -198,7 +231,6 @@ impl Tools {
 pub async fn ask(
     state: &AppState,
     provider: &str,
-    id: String,
     role: Role,
     prompt: String,
 ) -> Result<Answer, &'static str> {
@@ -209,9 +241,7 @@ pub async fn ask(
         return Err(DENIED);
     }
     let url = state.mcp_url.clone().ok_or(DENIED)?;
-    let access = state
-        .tools
-        .app(state.storage.clone().ok_or(DENIED)?, id, role);
+    let access = state.tools.app(state.storage.clone().ok_or(DENIED)?, role);
     let mut shutdown = state.shutdown.clone();
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     let grant = access.grant.clone();

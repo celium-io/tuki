@@ -508,7 +508,10 @@ function WorkspaceContents({
   }
 
   const path = page && "path" in page ? page.path : "path" in query ? query.path : "";
-  const title = path || root.split(/[/\\]/).at(-1) || root;
+  const scratch = useChats((s) =>
+    s.projectFolders?.some((f) => f.root === root && f.kind === "scratch"),
+  );
+  const title = path || (scratch && "No Project") || root.split(/[/\\]/).at(-1) || root;
   const revision = query.type === "document" ? query.revision : undefined;
   const [showHeaders, setShowHeaders] = useState(false);
   const patch = revision === "staged" || revision === "working";
@@ -895,7 +898,7 @@ function WorkspaceContents({
           </button>
         )}
         {query.type === "changes" && <GitBranch size={14} />}
-        <span className="ws-ellipsis ws-title" title={path || root}>
+        <span className="ws-ellipsis ws-title" title={path || (scratch ? "No Project" : root)}>
           {revision && labels[revision] + " / "}
           {page?.type === "changes" ? page.branch : title}
         </span>

@@ -27,7 +27,7 @@ const { connect, setDraft, submit, withHistory, selectMessage } = chatActions(lo
 const { useAgents, setInstalled } = await import("../agents/agents.ts");
 const { clearSelection, platform } = await import("./transport.ts");
 const { usePreferences } = await import("../preferences/store.ts");
-const { browser } = await import("../browser/client.ts");
+const { browser, BrowserClient } = await import("../browser/client.ts");
 // Only these fields of outgoing greetings and RPCs are inspected by the socket harness.
 type Packet = {
   id?: number;
@@ -1008,6 +1008,65 @@ test("local web suggests a fresh link only after repeated failures and recovers"
   assert.equal(useChats.getState().disconnected, false);
 });
 
+test("desktop pages wait for this socket's registration and keep the latest selection", async () => {
+  let retry: (() => void) | undefined;
+  setWindow({
+    tuki: { browser: { endpoint: async () => "mock", nativeKey: async () => "fixture" } },
+    setTimeout: (fn) => (retry = fn),
+  });
+  const client = new BrowserClient();
+  const stop = client.onChange(() => {});
+  const progress: (string | undefined)[] = [];
+  const stopProgress = client.onStartup(() => progress.push(client.startup()));
+  const state = { host: "desktop", activeId: "parent", tabs: [{ id: "parent" }, { id: "other" }] };
+  async function connectViewer() {
+    await tick();
+    const socket = currentSocket();
+    socket.open();
+    socket.receive({ type: "state", state });
+    await tick();
+    assert.equal(socket.last.command?.type, "nativeViewer");
+    assert.ok(socket.last.id);
+    assert.equal(client.state?.awaitingNative, true);
+    return socket;
+  }
+  const denied = await connectViewer();
+  denied.receive({ type: "reply", id: denied.last.id, error: "Invalid native viewer" });
+  await tick();
+  assert.equal(denied.readyState, 3);
+  assert.ok(retry);
+  retry();
+  const live = await connectViewer();
+  client.select("other");
+  live.receive({ type: "state", state });
+  assert.equal(live.sent.length, 1);
+  assert.equal(client.state?.awaitingNative, true);
+  live.receive({ type: "reply", id: live.last.id });
+  await tick();
+  assert.equal(client.state?.awaitingNative, false);
+  assert.equal(client.state?.activeId, "other");
+  live.receive({ type: "popup", opener: "parent", tab: "child" });
+  live.receive({ type: "state", state: { ...state, tabs: [...state.tabs, { id: "child" }] } });
+  assert.equal(client.state?.activeId, "other");
+  live.close();
+  assert.equal(client.state?.awaitingNative, true);
+  retry();
+  await tick();
+  const streamed = currentSocket();
+  streamed.open();
+  assert.deepEqual(progress, [], "native registration must not publish download progress");
+  const startup = "Downloading browser… 5 of 126 MiB";
+  streamed.receive({ type: "state", state: { ...state, host: "headless", startup } });
+  await tick();
+  assert.equal(streamed.sent.length, 0);
+  assert.equal(client.state?.awaitingNative, false);
+  assert.deepEqual(progress, [startup]);
+  streamed.close();
+  assert.deepEqual(progress, [startup, undefined]);
+  stopProgress();
+  stop();
+});
+
 test("a rejected browser request cannot execute on reconnect", async () => {
   let retry: (() => void) | undefined;
   setWindow({
@@ -1016,8 +1075,18 @@ test("a rejected browser request cannot execute on reconnect", async () => {
   });
   const result = browser.open("https://example.invalid");
   await tick();
+  const progress: (string | undefined)[] = [];
+  const stopProgress = browser.onStartup(() => progress.push(browser.startup()));
+  const downloading = {
+    type: "state",
+    state: { tabs: [], startup: "Downloading browser… 5 of 126 MiB" },
+  };
+  currentSocket().receive(downloading);
+  currentSocket().receive(downloading);
   currentSocket().close();
   await assert.rejects(result, /disconnected/);
+  assert.deepEqual(progress, [downloading.state.startup, undefined]);
+  stopProgress();
   const unwatch = browser.watch("old", () => {});
   unwatch();
   const stop = browser.watch("current", () => {});

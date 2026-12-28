@@ -338,6 +338,31 @@ export const NoCommands = meta.story({
     await expect(await ui.findByText(thread.title)).toBeVisible();
     await expect(ui.getByRole("option")).toHaveTextContent("Draft");
     await expect(ui.queryByText("New thread")).toBeNull();
+    const previous = useChats.getState().threads;
+    const palette = ui.getByRole("dialog", { name: "Commands and threads" });
+    palette.style.width = "320px";
+    const scheduled = {
+      ...thread,
+      title: "Weather forecast for every national park and coastal trail",
+      scheduleId: "forecast",
+    };
+    useChats.setState({
+      threads: {
+        ...previous,
+        morning: { ...scheduled, id: "morning", scheduleStartedAt: 1000 },
+        evening: { ...scheduled, id: "evening", scheduleStartedAt: 20000 },
+      },
+    });
+    await userEvent.click(await ui.findByRole("option", { name: /Weather.*2 runs/ }));
+    for (const start of [20000, 1000]) {
+      const label = await ui.findByText(new Date(start).toLocaleString());
+      await expect(label).toBeVisible();
+      await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+        palette.getBoundingClientRect().right,
+      );
+    }
+    palette.style.removeProperty("width");
+    useChats.setState({ threads: previous });
     const search = ui.getByRole("combobox");
     await userEvent.type(search, "release");
     await expect(await ui.findByRole("status")).toHaveTextContent("No matches");

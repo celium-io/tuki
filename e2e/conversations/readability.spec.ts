@@ -99,7 +99,7 @@ test("Home and Workflows preserve the visible row and the end", async ({ workspa
 });
 const reply =
   "## Results\n\nThe **quick brown** fox crossed a `blue` bridge by the [east](src/units.js) bank.\n\n> [!NOTE]\n> *Sample only.* Press <kbd>F</kbd> for H<sub>2</sub>O.\n\n<details><summary>Survey notes</summary>Shallow water</details>\n\n```diff\n-Depth: 2 m\n+Depth: 3 m\n```\n\n```mermaid\nflowchart LR\n  A[Survey] --> B[Review] --> C[Publish]\n```";
-test("read formatted replies and preview a diagram on request", async ({
+test("read formatted replies with automatic diagrams and unobtrusive actions", async ({
   workspace,
   page: web,
 }) => {
@@ -121,8 +121,6 @@ test("read formatted replies and preview a diagram on request", async ({
     await prose.locator("summary").click();
     await expect(prose.getByText("Shallow water")).toBeVisible();
     await expect(prose.locator("blockquote")).not.toContainText("[!NOTE]");
-    await expect(prose.locator("img")).toHaveCount(0);
-    await prose.getByRole("button", { name: "Preview diagram" }).click();
     await expect
       .poll(() =>
         prose
@@ -130,13 +128,54 @@ test("read formatted replies and preview a diagram on request", async ({
           .evaluate((img: HTMLImageElement) => img.naturalWidth),
       )
       .toBeGreaterThan(0);
+    const diff = prose.locator(".code-block").first();
+    const actions = diff.locator(".code-actions");
+    await view.mouse.move(0, 0);
+    await expect(prose.locator(".code-header")).toHaveCount(0);
+    await expect(actions).toHaveCSS("opacity", "0");
+    const size = await diff.locator("pre").boundingBox();
+    await diff.hover();
+    await expect(actions).toHaveCSS("opacity", "1");
+    expect(await diff.locator("pre").boundingBox()).toEqual(size);
+    await view.mouse.move(0, 0);
+    await diff.locator("pre").focus();
+    await view.keyboard.press("Tab");
+    await expect(actions.getByRole("button", { name: "Copy" })).toBeFocused();
+    await expect(actions).toHaveCSS("opacity", "1");
+    const diagram = prose.locator(".code-block").last();
+    await expect(diagram.locator("pre")).toBeHidden();
+    await diagram.hover();
+    await mockClipboard(view);
+    await diagram.getByRole("button", { name: "Copy" }).click();
+    await expect(view.locator("body")).toHaveAttribute(
+      "data-copied",
+      "flowchart LR\n  A[Survey] --> B[Review] --> C[Publish]\n",
+    );
+    await diagram.getByRole("button", { name: "Show source" }).click();
+    await expect(diagram.locator("pre")).toContainText("A[Survey]");
+    await expect(diagram.locator("img")).toBeHidden();
+    await diagram.hover();
+    await diagram.getByRole("button", { name: "Show diagram" }).click();
+    await expect(diagram.locator("img")).toBeVisible();
     await expect(prose.locator(".hljs-deletion")).toHaveText("-Depth: 2 m");
     await expect(prose.locator("em")).toHaveCSS("font-style", "italic");
 
     await prose.locator("summary").click();
     await expect(prose.locator("details")).toHaveJSProperty("open", false);
     await view.keyboard.press("Control+f");
+    await view.getByRole("searchbox").fill("flowchart LR");
+    await expect(diagram.locator("pre")).toBeVisible();
+    await expect(diagram.locator("img")).toBeHidden();
+    await view.getByRole("searchbox").fill("-->");
+    await expect(view.locator(".thread-find output")).toHaveText("1 of 2");
+    await diagram.hover();
+    await diagram.getByRole("button", { name: "Show diagram" }).click();
+    await expect(diagram.locator("pre")).toBeHidden();
+    await view.getByRole("button", { name: "Next match" }).click();
+    await expect(view.locator(".thread-find output")).toHaveText("2 of 2");
+    await expect(diagram.locator("pre")).toBeVisible();
     await view.getByRole("searchbox").fill("Shallow water");
+    await expect(diagram.locator("img")).toBeVisible();
     await expect(prose.locator("details")).toHaveJSProperty("open", true);
     await expect(prose.getByText("Shallow water")).toBeInViewport();
     for (const q of ["The quick brown fox", "a blue bridge", "the east bank"]) {
@@ -148,6 +187,47 @@ test("read formatted replies and preview a diagram on request", async ({
     }
     await view.keyboard.press("Escape");
   }
+});
+
+test("a folded diagram stays idle and opens as an isolated image", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  const requests: string[] = [];
+  await page.route("https://survey.invalid/**", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  const source =
+    'flowchart LR\n  A[Survey] --> B[Review]\n  click A "https://survey.invalid/destination"';
+  await seed(page, workspace.dir, [
+    {
+      type: "agent",
+      text:
+        "<details><summary>Process</summary>\n\n~~~mermaid\n" +
+        source +
+        "\n~~~\n\n</details>\n\n~~~text\n" +
+        "Reading ".repeat(60) +
+        "last line\n~~~",
+    },
+  ]);
+  const details = page.locator(".prose details");
+  const pre = page.locator(".prose > .code-block pre");
+  await pre.hover();
+  await pre.evaluate((box) => {
+    box.scrollLeft = box.scrollWidth;
+  });
+  await expect.poll(() => pre.evaluate((box) => box.scrollLeft)).toBeGreaterThan(0);
+  const copy = page.locator(".prose > .code-block").getByRole("button", { name: "Copy" });
+  await mockClipboard(page);
+  await copy.click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", /last line\n$/);
+  await expect(details.locator(".diagram-pending")).toBeAttached();
+  await expect(details.locator("img")).toHaveCount(0);
+  await details.locator("summary").click();
+  const image = details.getByRole("img", { name: "Mermaid diagram" });
+  await expect(image).toHaveAttribute("src", /^data:image\/svg\+xml/);
+  await expect(details.locator("svg:not(button svg),a,iframe,script")).toHaveCount(0);
+  await image.click();
+  expect(requests).toEqual([]);
 });
 test("formatted replies keep the final list separate from earlier items", async ({ workspace }) => {
   const page = await workspace.open(peer);
@@ -192,6 +272,33 @@ test("Find visits the same phrase in formatted text and a closed note", async ({
 
 test.describe("reading on a paired phone", () => {
   test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 390, height: 780 } });
+  test("tap to reveal code actions without reserving a column", async ({ workspace, context }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await seed(desktop, workspace.dir, [{ type: "agent", text: reply }]);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Wetland survey/ }).tap();
+      const diagram = phone.getByRole("img", { name: "Mermaid diagram" });
+      await expect(diagram).toBeVisible();
+      const actions = phone.locator(".code-actions").last();
+      await expect(actions).toHaveCSS("opacity", "0");
+      const toggle = actions.getByRole("button", { name: "Show source" });
+      const target = (await toggle.boundingBox())!;
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      // The revealing tap must not also activate the newly visible button.
+      await phone.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
+      await expect(actions).toHaveCSS("opacity", "1");
+      await expect(diagram).toBeVisible();
+      await toggle.tap();
+      await expect(phone.locator(".code-block pre").last()).toBeVisible();
+      await expect(phone.locator(".code-block pre").last()).toContainText("flowchart LR");
+      await phone.getByText("Results", { exact: true }).tap();
+      await expect(actions).toHaveCSS("opacity", "0");
+    } finally {
+      await close();
+    }
+  });
   test("Find highlights inline phrases around a read-only file link and ignores separate bullets", async ({
     workspace,
     context,
@@ -245,7 +352,6 @@ test("Find skips generated labels and keeps word boundaries", async ({ workspace
   await expect(prose.getByRole("link", { name: "Image", exact: true })).toBeVisible();
   await expect(prose.locator("br")).toHaveCount(2);
   await expect(prose.locator("sup")).toHaveCount(1);
-  await prose.getByRole("button", { name: "Preview diagram" }).click();
   await expect(prose.getByRole("status")).toContainText("The source is below");
   await page.keyboard.press("Control+f");
   const find = page.getByRole("searchbox");
@@ -387,10 +493,7 @@ test("Find opens a folded note for decoded text before the same phrase in prose"
     .toEqual(["R&D", "STRONG"]);
 });
 
-test("email copy decodes the address without URI headers or control characters", async ({
-  workspace,
-}) => {
-  const page = await workspace.open(peer);
+async function mockClipboard(page: Page) {
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", {
       value: {
@@ -400,6 +503,13 @@ test("email copy decodes the address without URI headers or control characters",
       },
     });
   });
+}
+
+test("email copy decodes the address without URI headers or control characters", async ({
+  workspace,
+}) => {
+  const page = await workspace.open(peer);
+  await mockClipboard(page);
   const text =
     "<kbd>F</kbd> [team](mailto:field%2Bteam@example.invalid?subject=Survey) [broken](mailto:field%FF@example.invalid) [line](mailto:field%0Aname@example.invalid)";
   await seed(page, workspace.dir, [{ type: "agent", text }]);
@@ -600,7 +710,6 @@ test("agent output groups messages and edits and keeps unsafe markup inert", asy
   await expect(page.locator(".ws-patch")).toContainText(`+++ ${workspace.dir}/literal`);
   await expect(page.getByText("Download text/csv")).toHaveAttribute("download", "attachment.csv");
   await expect(transcript.locator("script,img,a[href^=javascript]")).toHaveCount(0);
-  await page.getByRole("button", { name: "Preview diagram" }).click();
   await expect(transcript.getByRole("status")).toContainText("Couldn’t preview");
   expect(calls).toEqual([]);
 });

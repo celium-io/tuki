@@ -1,3 +1,6 @@
+import { primaryRoot } from "../model/projects";
+import { ScheduleRuns } from "../app/ScheduleRuns";
+import { runLabel, scheduleRows } from "../model/automationHistory";
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
 import { hasWork, hasDraft, threadUpdated } from "../model/model";
@@ -423,6 +426,34 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
               threadUpdated(b) - threadUpdated(a),
           )
       : [];
+  const threadButton = (t: import("../model/model").Thread, run = false) => (
+    <button
+      key={t.id}
+      aria-current={t.id === selected}
+      onClick={() => {
+        if (t.id === selected) setScreen("chat");
+        revealThread(t.id);
+      }}
+    >
+      <span>
+        <strong dir="auto">{phoneTitle(t)}</strong>
+        {run && <small className="thread-info">{runLabel(t)}</small>}
+        <small className="thread-info">
+          <bdi>{project(t.workspace)}</bdi> · <bdi>{providerName(t.provider)}</bdi>
+          {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
+        </small>
+      </span>
+      {t.organization?.type === "snoozed" ? (
+        <WakeTime until={t.organization.until} />
+      ) : (
+        !run && <RelativeTime timestamp={threadUpdated(t)} />
+      )}
+      {t.unread && <i aria-label="Unread" />}
+      {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
+      {t.pinned && <Pin aria-label="Pinned" />}
+      {t.id === selected && <Check />}
+    </button>
+  );
   const labels = {
     chat: thread.title,
     home: "Home",
@@ -534,34 +565,19 @@ function PhoneWorkspace({ origin, forget, companion, browser = false }: PhonePro
                 return (
                   <div className="phone-threads" key={group}>
                     {group !== "active" && <h2>{group === "settled" ? "Settled" : "Snoozed"}</h2>}
-                    {rows.map((t) => (
-                      <button
-                        key={t.id}
-                        aria-current={t.id === selected}
-                        onClick={() => {
-                          if (t.id === selected) setScreen("chat");
-                          revealThread(t.id);
-                        }}
-                      >
-                        <span>
-                          <strong dir="auto">{phoneTitle(t)}</strong>
-                          <small className="thread-info">
-                            <bdi>{project(t.workspace)}</bdi> ·{" "}
-                            <bdi>{providerName(t.provider)}</bdi>
-                            {t.waiting ? " · Needs attention" : t.busy ? " · Working" : ""}
-                          </small>
-                        </span>
-                        {t.organization?.type === "snoozed" ? (
-                          <WakeTime until={t.organization.until} />
-                        ) : (
-                          <RelativeTime timestamp={threadUpdated(t)} />
-                        )}
-                        {t.unread && <i aria-label="Unread" />}
-                        {t.forkOrigin && <GitFork aria-label="Fork" role="img" />}
-                        {t.pinned && <Pin aria-label="Pinned" />}
-                        {t.id === selected && <Check />}
-                      </button>
-                    ))}
+                    {scheduleRows(rows, (root) => primaryRoot(projectFolders, root)).map((t) =>
+                      t.scheduleRuns && t.scheduleRuns.length > 1 ? (
+                        <ScheduleRuns
+                          key={t.id}
+                          title={t.title}
+                          runs={t.scheduleRuns}
+                          project={project(t.workspace)}
+                          renderRun={(thread) => threadButton(thread, true)}
+                        />
+                      ) : (
+                        threadButton(t)
+                      ),
+                    )}
                   </div>
                 );
               })}

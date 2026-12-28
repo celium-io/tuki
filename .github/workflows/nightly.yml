@@ -6,6 +6,9 @@ on:
       publish:
         type: boolean
         required: true
+    secrets:
+      TUKI_UPDATE_SIGNING_KEY:
+        required: true
   pull_request:
     branches: [main]
     paths:
@@ -16,6 +19,7 @@ on:
       - "apps/desktop/packaging/**"
       - "apps/desktop/package.json"
       - "apps/desktop/src/main/launcher.ts"
+      - "apps/desktop/src/main/updates.ts"
       - "apps/web/host.ts"
       - ".github/quality/nightly.ts"
       - ".github/quality/plan.ts"
