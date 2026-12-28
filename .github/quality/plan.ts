@@ -90,10 +90,10 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
       : paths?.every((path) => path.endsWith(".spec.ts") && path.startsWith("apps/desktop/tests/"))
         ? " --project=desktop"
         : "";
-    for (const shard of [1, 2])
+    for (const shard of [1, 2, 3])
       groups.push({
         name: "verify-e2e-" + shard,
-        targets: "e2e:run -- --shard=" + shard + "/2" + project,
+        targets: "e2e:run -- --shard=" + shard + "/3" + project,
       });
   }
   const server = has("root:coverage-server");

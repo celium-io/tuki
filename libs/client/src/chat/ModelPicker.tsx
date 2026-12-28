@@ -7,6 +7,7 @@ import type { InstalledAgent } from "../platform/session";
 import { preparing } from "../model/state";
 import { useAgents } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
+import { preserveNewFocus } from "../app/focusPrompt";
 import { useChats, useFolder } from "./state";
 import type { Thread } from "./history";
 import { busy, type Conversation, useChatActions } from "./store";
@@ -459,6 +460,8 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
           onCloseAutoFocus={(event) => {
             // Leave focus on the outside target when clicking away.
             if (!returnToPrompt.current || !promptId) return;
+            preserveNewFocus(event);
+            if (event.defaultPrevented) return;
             const prompt = document.getElementById(promptId);
             if (!prompt) return;
             event.preventDefault();

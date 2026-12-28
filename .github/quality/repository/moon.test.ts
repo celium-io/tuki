@@ -297,7 +297,13 @@ test("only deterministic builds, static checks and audited units can resume", as
   assert.ok(groups.steps.indexOf(checks) < groups.steps.indexOf(save));
   assert.ok(restored.run?.includes("digest=${{ " + digest + " }}"));
   assert.ok(save.if?.includes(digest + " != steps.restored.outputs.digest"));
-  assert.match(save.if!, /matrix.name != 'verify-e2e-2'/);
+  // One shard saves the archives they all share.
+  for (const step of [save, restored])
+    assert.ok(
+      step.if?.includes(
+        "(matrix.name == 'verify-e2e-1' || !startsWith(matrix.name, 'verify-e2e-'))",
+      ),
+    );
   assert.match(save.if!, /github.event_name == 'push' && success\(\)/);
   assert.match(save.if!, /!cancelled\(\)/);
   assert.match(save.if!, /github.event.pull_request.head.repo.full_name == github.repository/);

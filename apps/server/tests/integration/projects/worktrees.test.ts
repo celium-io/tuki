@@ -847,6 +847,11 @@ test("opening a checkout cannot take ownership from a removed project", async (t
 });
 
 test("the main checkout opened from a linked folder keeps its branch after restart", async (t) => {
+  // The restarted server reads the branch of every saved checkout in turn.
+  // The other tests in this file leave dozens behind, so keep only this one's.
+  const options = { dataDir: join(profileDir(), "branch-refresh") };
+  await restartAfter(0, options);
+  t.after(() => restartAfter(0));
   const { root, git } = repository(t);
   const linked = join(root, "..", "linked");
   git("worktree", "add", "-q", "-b", "linked", linked);
@@ -862,7 +867,7 @@ test("the main checkout opened from a linked folder keeps its branch after resta
     return opened;
   });
   assert.equal((await connect(id)).views[0].threads[id]?.worktreeBranch, "main");
-  await restartAfter(0);
+  await restartAfter(0, options);
   const reopened = await connect(source.threadId, true);
   await t.waitFor(() =>
     assert.equal(
