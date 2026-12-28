@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { peer } from "@tuki/testing/paths";
 import type { Native } from "@tuki/client/shared/view";
 import { test } from "../fixtures/scripted-workspace.ts";
+import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 async function seed(page: Page, dir: string, rows: object[]) {
   const id = crypto.randomUUID();
@@ -174,6 +175,61 @@ test("Find visits the same phrase in formatted text and a closed note", async ({
   await expect.poll(highlight).toBe("Read the blue map");
 });
 
+test.describe("reading on a paired phone", () => {
+  test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 390, height: 780 } });
+  test("Find highlights inline phrases around a read-only file link and ignores separate bullets", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await seed(desktop, workspace.dir, [
+        { type: "agent", text: "**rain**bow on the [east](src/units.js) bank\n\n- rain\n- bow" },
+      ]);
+      await button(phone, "Threads").tap();
+      await phone.getByRole("button", { name: /Wetland survey/ }).tap();
+      const prose = phone.locator(".prose");
+      await expect(prose).toContainText("(src/units.js)");
+      await button(phone, "Thread options").tap();
+      await button(phone, "Find in thread").tap();
+      const find = phone.getByRole("searchbox", { name: "Find in thread" });
+      for (const phrase of ["rainbow", "the east bank"]) {
+        await find.fill(phrase);
+        await expect(phone.locator(".thread-find output")).toHaveText("1 of 1");
+        await expect
+          .poll(() =>
+            phone.evaluate(() =>
+              Array.from(CSS.highlights.get("thread-match") ?? [], (r) => r.toString()).join(""),
+            ),
+          )
+          .toBe(phrase);
+        await expect(prose.locator("strong")).toHaveText("rain");
+        await expect(prose).toContainText("(src/units.js)");
+      }
+    } finally {
+      await phone.close();
+      await close();
+    }
+  });
+});
+
+test("a section link opens all enclosing notes", async ({ workspace }) => {
+  const page = await workspace.open(peer);
+  await seed(page, workspace.dir, [
+    {
+      type: "agent",
+      text: "[Read](#survey)\n\n<details><summary>North</summary>\n\n<details><summary>Notes</summary>\n\n## Survey\n\n</details>\n\n</details>",
+    },
+  ]);
+  const heading = page.locator(".prose details details h2");
+  await expect(heading).toBeAttached();
+  await expect(heading).toBeHidden();
+  await page.getByRole("link", { name: "Read", exact: true }).click();
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
+
 test("reply links stay in their message or open a project file or folder", async ({
   workspace,
 }) => {
@@ -188,7 +244,7 @@ test("reply links stay in their message or open a project file or folder", async
     drive +
     " [absolute](" +
     file.replaceAll(" ", "%20") +
-    ":73)\n\n## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
+    ":73)\n\n## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [project](./) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
     pathToFileURL(file).href +
     ") [blocked](../outside.txt)\n\nSurvey (" +
     pathToFileURL(file).href +
@@ -212,6 +268,9 @@ test("reply links stay in their message or open a project file or folder", async
   await expect(prose.locator("sup span")).toBeFocused();
   await expect(link("mail")).toHaveCount(0);
   await expect(prose).toContainText("field@example.invalid");
+  await link("project").click();
+  await expect(page.getByText("main.js", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("src", { exact: true }).last()).toBeVisible();
   await link("folder").click();
   const filter = page.getByLabel("Filter files");
   await filter.fill("extra");

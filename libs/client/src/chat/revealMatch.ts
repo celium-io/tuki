@@ -25,9 +25,13 @@ export type SearchHit = { text: string; occurrence: number; total: number };
 function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
+  const gaps = new Set<number>();
   let text = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest("button,.code-header")) continue;
+    if (node.parentElement?.closest("button,.code-header,[data-link-destination]")) {
+      gaps.add(nodes.length);
+      continue;
+    }
     nodes.push(node as Text);
     text += node.textContent;
   }
@@ -40,7 +44,7 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
       offset += nodes[index++]!.length;
     return [nodes[index]!, position - offset] as const;
   }
-  let active: Range | undefined;
+  const active: Range[] = [];
   const others: Range[] = [];
   let ordinal = 0;
   for (
@@ -52,30 +56,47 @@ function findRanges(root: HTMLElement, { text: needle, occurrence }: SearchHit) 
     if (ordinal !== occurrence && others.length >= limit) continue;
     const match = offsets(text, lower, at, needle);
     if (!match) continue;
-    const range = new Range();
+    const ranges = ordinal === occurrence ? active : others;
+    let range = new Range();
     range.setStart(...point(match.start));
-    range.setEnd(...point(match.end));
-    if (ordinal === occurrence) active = range;
-    else others.push(range);
+    const first = index;
+    const [end, last] = point(match.end - 1);
+    // A companion can show a destination after the link label. Keep it
+    // copyable but highlight only the words that form the matching phrase.
+    for (let i = first + 1; i <= index; i++) {
+      if (!gaps.has(i)) continue;
+      const previous = nodes[i - 1]!;
+      range.setEnd(previous, previous.length);
+      ranges.push(range);
+      range = new Range();
+      range.setStart(nodes[i]!, 0);
+    }
+    range.setEnd(end, last + 1);
+    ranges.push(range);
   }
   return { active, others, total: ordinal };
+}
+
+export function openDisclosures(target: Element | null, root: Element) {
+  let disclosure = target?.closest("details");
+  while (disclosure && root.contains(disclosure)) {
+    disclosure.open = true;
+    disclosure = disclosure.parentElement?.closest("details");
+  }
 }
 
 export function revealMatch(hit: SearchHit, showSource?: () => void) {
   return (root: HTMLElement | null) => {
     if (!root) return;
-    const { active: range, others, total } = findRanges(root, hit);
+    const { active, others, total } = findRanges(root, hit);
+    const range = active[0];
     if (showSource && total !== hit.total) return showSource();
     if (!range) return;
-    let disclosure = range.startContainer.parentElement?.closest("details");
-    while (disclosure && root.contains(disclosure)) {
-      disclosure.open = true;
-      disclosure = disclosure.parentElement?.closest("details");
-    }
+    openDisclosures(range.startContainer.parentElement, root);
     const highlights = CSS.highlights;
     if (highlights) {
       highlights.set("thread-others", new Highlight(...others));
-      highlights.set("thread-match", new Highlight(range));
+      highlights.set("thread-match", new Highlight(...active));
     }
     const frame = requestAnimationFrame(() => {
       const container = root.closest(".transcript-scroll");

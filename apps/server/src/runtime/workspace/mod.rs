@@ -425,7 +425,7 @@ pub(super) async fn query(
             .replace('\\', "/");
     }
     relative(&path)?;
-    if path.is_empty() {
+    if path.is_empty() && !allow_folder {
         return Err("Unknown file request".into());
     }
     if let Some(side @ (FileRevision::Working | FileRevision::Staged)) = revision {

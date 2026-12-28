@@ -11,7 +11,7 @@ import { MessageSquarePlus, Play, ListChecks } from "lucide-react";
 import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
-import { revealMatch, type SearchHit } from "./revealMatch";
+import { openDisclosures, revealMatch, type SearchHit } from "./revealMatch";
 import { useHost, type Host } from "../host/host";
 
 function Diagram({ source }: { source: string }) {
@@ -204,7 +204,7 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
               const root = event.currentTarget.closest(".prose");
               const target = document.getElementById(prefix + decodeURIComponent(url.slice(1)));
               if (target && root?.contains(target)) {
-                target.closest("details")?.setAttribute("open", "");
+                openDisclosures(target, root);
                 target.scrollIntoView({ block: "nearest" });
                 target.tabIndex = -1;
                 target.focus({ preventScroll: true });
@@ -221,7 +221,13 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
       const address = url.slice(7).split("?")[0]!;
       return (
         <span>
-          {children} {children !== address && <bdi>{address}</bdi>}
+          {children}
+          {children !== address && (
+            <span data-link-destination>
+              {" "}
+              <bdi>{address}</bdi>
+            </span>
+          )}
           <CopyButton getText={() => address} />
         </span>
       );
@@ -232,7 +238,12 @@ function renderers(host: Host, prefix: string, onFile?: (path: string) => void):
       return (
         <span>
           {children}
-          {children !== url && <code dir="ltr"> ({url})</code>}
+          {children !== url && (
+            <code dir="ltr" data-link-destination>
+              {" "}
+              ({url})
+            </code>
+          )}
         </span>
       );
     const follow = (event: React.MouseEvent) => {
