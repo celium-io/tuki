@@ -704,3 +704,67 @@
   border: 1px solid var(--line);
   border-radius: 5px;
 }
+
+.dialog.ws-repo:has(.ws-history) {
+  width: min(850px, 94vw);
+}
+.ws-revisions {
+  max-height: 20vh;
+  overflow: auto;
+  margin-bottom: 10px;
+}
+.ws-revision {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  justify-content: space-between;
+  align-items: center;
+  border-radius: 6px;
+  gap: 6px 14px;
+  overflow-wrap: anywhere;
+}
+.ws-revision small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ws-revision:hover,
+.ws-revision[aria-expanded="true"],
+.ws-revision[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--accent);
+}
+.ws-conflicts .primary-btn:disabled {
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--line);
+  cursor: not-allowed;
+}
+.ws-resolution {
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.ws-conflicts .row {
+  margin-top: 12px;
+}
+.ws-history pre.ws-patch {
+  max-height: 40vh;
+}
+@media (pointer: coarse), (max-width: 560px) {
+  .ws-history button {
+    min-height: 44px;
+  }
+}
+
+.ws-review-files {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 760px) {
+  .dialog .ws-review-files:has(pre) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}

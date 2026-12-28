@@ -39,7 +39,7 @@ import {
 import { EditorState, StateEffect, Text } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
-import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
+import type { Change, GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
 import { keyLabel } from "../platform/keys";
 import { Commit, StageButton } from "./SourceControl";
 import { CodeCheckpoints } from "./CodeCheckpoints";
@@ -51,7 +51,7 @@ import { usePreferences } from "../preferences/store";
 import type { RepositoryTarget } from "@tuki/protocol";
 import { closeFile, fileLocation, fileSessions, openFile } from "./fileTabs";
 import { patchView, useDiffReview } from "./DiffReview";
-import { groupChanges, reviewOrder, type Diff } from "./diffProgress";
+import { groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { compactPatch } from "./diffComments";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
@@ -356,7 +356,7 @@ function WorkspaceContents({
     return path ? { type: "document", path } : { type: "files", path: folder ?? "" };
   });
   const [page, setPage] = useState<WorkspacePage>();
-  const [reviewFiles, setReviewFiles] = useState<Diff[]>([]);
+  const [reviewFiles, setReviewFiles] = useState<Change[]>([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(saved?.filter ?? "");
   const linkedFolder = useRef<string | undefined>(undefined);
@@ -514,6 +514,8 @@ function WorkspaceContents({
   const title = path || (scratch && "No Project") || root.split(/[/\\]/).at(-1) || root;
   const revision = query.type === "document" ? query.revision : undefined;
   const [showHeaders, setShowHeaders] = useState(false);
+  const conflict =
+    revision === "working" && reviewFiles.some((f) => f.path === path && f.status === "U");
   const patch = revision === "staged" || revision === "working";
   const folded = useMemo(
     () => (patch && page?.type === "document" ? compactPatch(page.text) : undefined),
@@ -903,6 +905,7 @@ function WorkspaceContents({
           {page?.type === "changes" ? page.branch : title}
         </span>
         {editRepository &&
+          !conflict &&
           revision &&
           page?.type === "document" &&
           (!patch || page.text || page.comparison) && (
@@ -1066,8 +1069,9 @@ function WorkspaceContents({
             disabled={busy || !!error}
           />
         )}
-        {manageHost && query.type === "changes" && (
+        {manageHost && (query.type === "changes" || conflict) && (
           <Repository
+            initial={conflict ? path : undefined}
             threadId={threadId}
             target={repository}
             key={root}
@@ -1076,7 +1080,8 @@ function WorkspaceContents({
             cloneOnly={!!error}
             changed={(text) => {
               reload();
-              setNotice({ text });
+              setNotice(text ? { text } : undefined);
+              if (conflict && text) navigate({ type: "changes" });
             }}
           />
         )}

@@ -8,7 +8,8 @@ use sha2::{Digest, Sha256};
 use std::path::{Component, Path};
 use tokio::{io::AsyncReadExt, process::Command};
 use tuki_protocol::{
-    FileChange, FileEntry, FileRevision, GitAction, WorkspaceChanges, WorkspacePage, WorkspaceQuery,
+    FileChange, FileEntry, FileRevision, GitAction, GitProgress, WorkspaceChanges, WorkspacePage,
+    WorkspaceQuery,
 };
 
 pub(crate) mod checkpoints;
@@ -74,7 +75,7 @@ pub(super) async fn tracked_index(path: &Path) -> Option<(PathBuf, String)> {
 
 async fn changes(root: &Path) -> Result<WorkspaceChanges> {
     let (pending, prefix, status, diff) = tokio::join!(
-        merging(root),
+        repository::conflicts::operation(root),
         git(root, &["rev-parse", "--show-prefix"]),
         git(
             root,
@@ -159,14 +160,29 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
         blocked: None,
         snapshot: None,
     };
-    if conflict {
-        page.blocked =
-            Some("Open Repository to review merge conflicts, ask the agent or abort.".into())
-    } else if pending? {
-        page.blocked = Some(
-            "Review the staged resolutions, then choose Repository and Complete merge on the host."
-                .into(),
-        )
+    if let Some(operation) = pending?.or(conflict.then_some(GitProgress::Conflicts)) {
+        let message = match operation {
+            GitProgress::Merge if conflict => {
+                "Open Repository on the host to review merge conflicts."
+            }
+            GitProgress::Merge => {
+                "Review staged resolutions and complete the merge in Repository on the host."
+            }
+            GitProgress::Rebase => {
+                "Rebase in progress. Review conflicts in Repository on the host, then check git status before git rebase --continue."
+            }
+            GitProgress::CherryPick => {
+                "Cherry-pick in progress. Review conflicts in Repository on the host, then check git status before git cherry-pick --continue."
+            }
+            GitProgress::Revert => {
+                "Revert in progress. Review conflicts in Repository on the host, then check git status before git revert --continue."
+            }
+            GitProgress::Apply => "Applying patches. Check git status before git am --continue.",
+            GitProgress::Conflicts => {
+                "Review conflicts in Repository on the host. After a stash conflict, stage the resolutions and check git status."
+            }
+        };
+        page.blocked = Some(message.into());
     } else if !diff.is_empty() {
         let paths: std::collections::HashSet<_> = diff.split('\0').skip(1).step_by(2).collect();
         if paths != staged {
@@ -224,7 +240,9 @@ async fn reviewed_change<'a>(root: &Path, action: &'a GitAction) -> Result<Vec<&
             let unstage = matches!(action, GitAction::Unstage { .. });
             let items = page.changes;
             if items.iter().any(|c| c.path == path && c.status == "U") {
-                return Err("Resolve this merge conflict in the terminal.".into());
+                return Err(
+                    "Review this conflict in Repository on the host before staging.".into(),
+                );
             }
             if items
                 .iter()

@@ -124,7 +124,7 @@ test("review and merge a linked checkout, then fetch without closing Sync", asyn
   await button("Review merge").click();
   const dialog = page.getByRole("dialog", { name: "Git repository" });
   await expect(dialog.getByText(/Add notes/)).toBeVisible();
-  await dialog.getByLabel(/Changed files/).selectOption("notes.txt");
+  await dialog.getByRole("button", { name: "notes.txt" }).click();
   await expect(dialog.locator("pre")).toContainText("+See the lake");
   await button("Merge into " + branch).click();
   await expect(button("Confirm merge")).toBeEnabled();
