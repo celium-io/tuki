@@ -3,6 +3,7 @@ use super::{ClientMessage, PromptImage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
+mod apps;
 mod boards;
 mod commands;
 mod github;
@@ -11,6 +12,7 @@ mod profile;
 mod project;
 mod viewer;
 mod workflows;
+pub use apps::*;
 pub use boards::*;
 pub use commands::*;
 pub use github::*;
@@ -288,6 +290,9 @@ pub struct PreferencePatch {
     pub lab_contexts: Option<bool>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub lab_apps: Option<bool>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub lab_thread_profiler: Option<bool>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -451,6 +456,9 @@ pub enum WorkspaceCommand {
     ReviewIdleAgents,
     DisconnectIdleAgents {
         revision: String,
+    },
+    Apps {
+        action: AppCommand,
     },
     Board {
         thread_id: String,

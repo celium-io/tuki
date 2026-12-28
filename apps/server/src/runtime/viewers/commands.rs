@@ -71,6 +71,10 @@ impl Hub {
                 }
                 return phones::manage_saved(action).await;
             }
+            Cmd::Apps { action } => {
+                v.check_connected()?;
+                return self.personal_apps(action).await;
+            }
             Cmd::Board { thread_id, action } => {
                 if v.selected != thread_id && v.watching.as_deref() != Some(&thread_id) {
                     return Err("Selected conversation changed.".into());

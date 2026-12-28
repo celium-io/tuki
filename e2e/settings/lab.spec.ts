@@ -17,14 +17,35 @@ test("Lab updates open commands and workspace views across desktop and web", asy
   await prompt.fill("Keep this draft");
   await desktop.keyboard.press("Control+k");
   await expect(desktop.getByRole("option", { name: /^Settings/ })).toBeAttached();
-  for (const name of ["Workflows", "Scheduled tasks", "Toggle contexts", "Thread profiler"]) {
+  for (const name of [
+    "Apps",
+    "Workflows",
+    "Scheduled tasks",
+    "Toggle contexts",
+    "Thread profiler",
+  ]) {
     await expect(command(name)).toHaveCount(0);
   }
 
   await web.keyboard.press("Control+Comma");
   const lab = web.getByRole("region", { name: "Lab" });
+  const expectLabOff = async () => {
+    const names = [
+      "Home",
+      "Apps",
+      "Workflows",
+      "Scheduled tasks",
+      "Contexts",
+      "Thread profiler",
+      "Pinned phrases",
+    ];
+    await expect(lab.getByRole("switch")).toHaveCount(names.length);
+    for (const name of names) {
+      await expect(lab.getByRole("switch", { name, exact: true, checked: false })).toHaveCount(1);
+    }
+  };
   await expect(lab).toHaveAccessibleDescription(/experimental.*edit files.*agent credits/);
-  await expect(lab.getByRole("switch", { checked: false })).toHaveCount(6);
+  await expectLabOff();
   expect(await lab.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await feature("Thread profiler").tap();
   await expect(feature("Thread profiler")).toBeChecked();
@@ -65,7 +86,23 @@ test("Lab updates open commands and workspace views across desktop and web", asy
 
   await web.getByRole("button", { name: "Restore defaults" }).tap();
   await web.getByRole("button", { name: "Reset settings" }).tap();
-  await expect(lab.getByRole("switch", { checked: false })).toHaveCount(6);
+  await expectLabOff();
+  await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
+  await expect(prompt).toHaveValue("Keep this draft");
+
+  await desktop.keyboard.press("Control+k");
+  await expect(desktop.getByRole("option", { name: /^Settings/ })).toBeAttached();
+  await expect(command("Apps")).toHaveCount(0);
+  await feature("Apps").tap();
+  await expect(feature("Apps")).toBeChecked();
+  await expect(shortcuts).toHaveText([/^New thread/, "Apps", /^Search/]);
+  await command("Apps").click();
+  const library = desktop.getByRole("heading", { name: "My apps" });
+  await expect(library).toBeVisible();
+  await web.getByRole("button", { name: "Restore defaults" }).tap();
+  await web.getByRole("button", { name: "Reset settings" }).tap();
+  await expectLabOff();
+  await expect(library).toHaveCount(0);
   await expect(shortcuts).toHaveText([/^New thread/, /^Search/]);
   await expect(prompt).toHaveValue("Keep this draft");
 });

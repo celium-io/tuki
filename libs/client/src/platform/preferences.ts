@@ -70,6 +70,7 @@ const shared = z.object({
   autoResume: z.boolean().catch(true),
   labWorkflows: z.boolean().catch(false),
   labScheduledTasks: z.boolean().catch(false),
+  labApps: z.boolean().catch(false),
   labContexts: z.boolean().catch(false),
   labThreadProfiler: z.boolean().catch(false),
   labPinnedPhrases: z.boolean().catch(false),

@@ -432,6 +432,7 @@ fn arranges_home(changes: &PreferencePatch) -> bool {
             lab_workflows: None,
             lab_scheduled_tasks: None,
             lab_contexts: None,
+            lab_apps: None,
             lab_thread_profiler: None,
             lab_pinned_phrases: None,
             auto_resume: None,

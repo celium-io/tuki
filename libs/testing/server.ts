@@ -169,7 +169,7 @@ export async function upgradeFromBeforeLab() {
   await stop();
   using db = new DatabaseSync(join(profile.path, "tuki.sqlite3"));
   db.exec(
-    "UPDATE preferences SET data=json_remove(data,'$.labContexts','$.labWorkflows','$.labScheduledTasks','$.labThreadProfiler','$.labPinnedPhrases','$.labHome')",
+    "UPDATE preferences SET data=json_remove(data,'$.labApps','$.labContexts','$.labWorkflows','$.labScheduledTasks','$.labThreadProfiler','$.labPinnedPhrases','$.labHome')",
   );
   await start();
 }
