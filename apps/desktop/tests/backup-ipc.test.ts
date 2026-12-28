@@ -1,9 +1,11 @@
 import type { Platform } from "@tuki/client/shared/platform";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { before, describe, test } from "node:test";
 import { useServer, request } from "@tuki/testing/workspace-rpc";
 
@@ -66,14 +68,45 @@ describe("native backup commands", () => {
     );
   });
 
-  test("daily checks keep the first copy and report damage without overwriting it", async () => {
+  test("daily checks keep the first copy and report damage without overwriting it", async (t) => {
     assert.equal((await invoke("daily")).enabled, false);
+    const id = randomUUID();
+    const draft = {
+      format: 1,
+      name: "Library",
+      collections: [
+        {
+          id: "books",
+          fields: [{ id: "title", label: "Title", required: true, kind: { type: "text" } }],
+        },
+      ],
+      views: [{ id: "shelf", collection: "books", layout: "list", fields: ["title"], actions: [] }],
+    };
+    using source = new DatabaseSync(join(dataDir, "tuki.sqlite3"));
+    source
+      .prepare("INSERT INTO apps(id,name,revision,draft) VALUES(?,?,1,?)")
+      .run(id, draft.name, JSON.stringify(draft));
     const { saved } = await invoke("daily", true);
     assert.ok(saved);
+    source.prepare("DELETE FROM apps WHERE id=?").run(id);
     const bytes = readFileSync(saved);
     await request({ type: "preferences", changes: { fontSize: 19 } });
     assert.equal((await invoke("daily")).saved, saved);
     assert.deepEqual(readFileSync(saved), bytes);
+    t.mock.method(
+      dialog,
+      "showOpenDialog",
+      async (_: unknown, { properties }: { properties: string[] }) => ({
+        filePaths: [properties.includes("openFile") ? saved : dataDir],
+      }),
+    );
+    const review = await invoke("review");
+    assert.ok(review);
+    const restored = await invoke("restore", review.id);
+    assert.ok(restored);
+    using copy = new DatabaseSync(join(restored, "tuki.sqlite3"), { readOnly: true });
+    const row = copy.prepare("SELECT draft FROM apps WHERE id=?").get(id);
+    assert.deepEqual(JSON.parse(String(row?.draft)), draft);
     writeFileSync(saved, "damaged");
     assert.match((await invoke("daily")).error ?? "", /Daily backup failed.*not a Tuki backup/i);
     assert.equal((await invoke("daily", false)).enabled, false);

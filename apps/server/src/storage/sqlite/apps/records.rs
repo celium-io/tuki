@@ -344,7 +344,10 @@ impl Collection<'_> {
     // such reference disappears. Restoring a record rechecks all its targets.
     fn link(&self, record: &Record) -> Result<()> {
         let mut seen = HashSet::new();
-        for (collection, id) in self.definition.references(self.view, &record.data) {
+        for (collection, id) in self
+            .definition
+            .references(&self.view.collection, &record.data)
+        {
             if seen.insert((collection,id)) && self.db.execute(
                 "INSERT INTO app_record_links(app,source_collection,source,target_collection,target)
                  SELECT app,?,?,collection,id FROM app_records

@@ -652,6 +652,17 @@ if (selected("app-storage")) {
   writeFileSync(records, source.replace(revision, "if false {"));
   exercise(purge, check, "stale purge removed a newer record", ["--lib"]);
   writeFileSync(records, source);
+
+  const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");
+  const importer = readFileSync(backup, "utf8");
+  const links = "if seen.insert((kind, target)) {";
+  const restore = "storage::sqlite::backup::tests::app_data::restored_links_protect_their_targets";
+  const rebuild = "restored app references";
+  assert.equal(importer.split(links).length, 2, "Update mutation target for " + rebuild);
+  exercise(restore, rebuild, undefined, ["--lib"]);
+  writeFileSync(backup, importer.replace(links, "if !seen.insert((kind, target)) {"));
+  exercise(restore, rebuild, "lost the restored reference", ["--lib"]);
+  writeFileSync(backup, importer);
 }
 if (selected("agent-tools")) {
   const path = join(copy.path, "apps/server/src/runtime/agents/agent_tools.rs");
