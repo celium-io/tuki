@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useFormDiscard } from "../host/editorDrafts";
 import {
@@ -42,8 +42,8 @@ function key(row: AppRow): AppRowKey {
   return { id: row.id, revision: row.revision };
 }
 
-type Props = { app: string; published: number; view: AppView };
-export function Records({ app, published, view }: Props) {
+type Props = { app: string; published: number; view: AppView; unavailable?: ReactNode };
+export function Records({ app, published, view, unavailable }: Props) {
   const [trash, showBin] = useState(false);
   const [pages, setPages] = useState<AppRowKey[]>([]);
   const [editing, setEditing] = useState<AppRow | "new">();
@@ -69,7 +69,8 @@ export function Records({ app, published, view }: Props) {
         setPages([]);
     });
   }
-  const busy = write.busy || !!notice;
+  const blocked = unavailable || notice;
+  const busy = write.busy || !!blocked;
   function toggle(field: AppField) {
     return !trash && view.actions.some((a) => a.type === "toggle" && a.field === field.id);
   }
@@ -168,7 +169,7 @@ export function Records({ app, published, view }: Props) {
           )}
         </div>
       </div>
-      {notice}
+      {!editing && blocked}
       {write.error && !editing && <p role="alert">{write.error}</p>}
       {data?.items.length === 0 && (
         <div className="apps-empty">
@@ -254,6 +255,7 @@ export function Records({ app, published, view }: Props) {
           row={editing === "new" ? undefined : editing}
           busy={write.busy}
           error={write.error}
+          blocked={blocked}
           close={() => {
             setEditing(undefined);
             write.clear();
@@ -270,6 +272,7 @@ function Editor({
   row,
   busy,
   error,
+  blocked,
   close,
   save,
 }: {
@@ -277,6 +280,7 @@ function Editor({
   row: AppRow | undefined;
   busy: boolean;
   error: string;
+  blocked: ReactNode;
   close: () => void;
   save: (change: () => AppRecords) => void;
 }) {
@@ -298,6 +302,7 @@ function Editor({
             className="apps-form"
             onSubmit={(e) => {
               e.preventDefault();
+              if (blocked) return;
               const data = new FormData(e.currentTarget);
               save(() => edit(view.fields, data, row));
             }}
@@ -311,12 +316,15 @@ function Editor({
                   value={row && Object.hasOwn(row.fields, f.id) ? row.fields[f.id] : undefined}
                 />
               ))}
+              {blocked}
               {error && <p role="alert">{error}</p>}
               <div className="apps-end">
                 <button className="soft-btn" type="button" onClick={dismiss}>
                   Cancel
                 </button>
-                <button className="primary-btn">Save record</button>
+                <button className="primary-btn" disabled={!!blocked}>
+                  Save record
+                </button>
               </div>
             </fieldset>
           </form>
@@ -358,6 +366,13 @@ function Field({ field, value }: { field: AppField; value: AppValue | undefined 
         {label}
         <small>Record IDs, separated by commas</small>
         <input {...input} defaultValue={Array.isArray(value) ? value.join(", ") : ""} />
+      </label>
+    );
+  if (kind.type === "text" && (!required || /[\r\n]/.test(String(value ?? ""))))
+    return (
+      <label>
+        {label}
+        <textarea {...input} rows={2} dir="auto" defaultValue={String(value ?? "")} />
       </label>
     );
   const price = kind.type === "money";

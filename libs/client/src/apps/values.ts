@@ -39,6 +39,13 @@ export function edit(fields: AppField[], form: FormData, row?: AppRow): AppRecor
       continue;
     }
     const text = String(form.get(id) ?? "");
+    // Browsers normalize line endings in textareas. Preserve untouched stored text verbatim.
+    if (
+      kind.type === "text" &&
+      typeof before === "string" &&
+      text === before.replace(/\r\n?/g, "\n")
+    )
+      continue;
     if (!text.trim()) {
       if (field.required) throw Error("Enter " + field.label + ".");
       if (before !== undefined) clear.push(id);

@@ -1,5 +1,5 @@
 import { expect, fn, within } from "storybook/test";
-import type { AppView } from "@tuki/protocol";
+import type { AppCommand, AppView } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
 import { request, setupWorkspace } from "../../.storybook/workspace";
 import { useChats } from "../chat/store";
@@ -162,17 +162,35 @@ export const ReadOnly = meta.story({
 });
 export const RejectedEdit = meta.story({
   beforeEach() {
-    request
-      .mockResolvedValueOnce(page)
-      .mockRejectedValue(Error("Record changed. Reload before editing."));
+    let opens = 0;
+    request.mockImplementation(async (command) => {
+      const { action } = command as { action: AppCommand };
+      if (action.type === "list")
+        return [{ id: "kit", name: "Weekend kit", published: 1, revision: 2, hasDraft: false }];
+      if (action.type === "open") {
+        if (++opens === 2) throw Error("Could not refresh app.");
+        return { name: "Weekend kit", views: [{ ...view, layout: "list" }] };
+      }
+      if (action.type === "records" && action.change.type === "list") return page;
+      throw Error("Record changed. Reload before editing.");
+    });
   },
-  render: () => collection({ ...view, layout: "list" }),
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: /Weekend kit/ }));
     await userEvent.click(await canvas.findByRole("button", { name: "Edit" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     const title = dialog.getByLabelText("Name");
     await userEvent.type(title, " set");
-    await userEvent.click(dialog.getByRole("button", { name: "Save record" }));
+    useChats.setState({ disconnected: true });
+    await expect(await dialog.findByRole("status")).toHaveTextContent("Reconnecting");
+    useChats.setState({ disconnected: false });
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Could not refresh app.");
+    const save = dialog.getByRole("button", { name: "Save record" });
+    await expect(save).toBeDisabled();
+    await expect(title).toHaveValue("Enamel mug set");
+    await userEvent.click(dialog.getByRole("button", { name: "Retry" }));
+    await expect(save).toBeEnabled();
+    await userEvent.click(save);
     await expect(await dialog.findByRole("alert")).toHaveTextContent("Record changed");
     await expect(title).toHaveValue("Enamel mug set");
   },

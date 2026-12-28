@@ -15,7 +15,8 @@ export function usePage<T>(action: AppCommand) {
   const [attempt, retry] = useState(0);
   const key = JSON.stringify(action);
   // The definition is immutable at this revision. A record change only needs its page.
-  const invalidate = action.type === "open" ? undefined : revision;
+  const definition = action.type === "open";
+  const invalidate = definition ? undefined : revision;
   const [page, setPage] = useState<{ key: string; data?: T; error?: string }>();
   useEffect(() => {
     if (offline) return;
@@ -25,20 +26,26 @@ export function usePage<T>(action: AppCommand) {
         if (active) setPage({ key, data });
       },
       (reason) => {
-        if (active) setPage({ key, error: message(reason) });
+        if (!active) return;
+        // An open editor belongs to this immutable definition. Keep it mounted during recovery.
+        setPage((old) => ({
+          key,
+          ...(definition && old?.key === key ? { data: old.data } : {}),
+          error: message(reason),
+        }));
       },
     );
     return () => {
       active = false;
     };
-  }, [host, invalidate, attempt, key, offline]);
+  }, [host, definition, invalidate, attempt, key, offline]);
   const current = page?.key === key ? page : undefined;
   const notice = offline ? (
     <p role="status">Reconnecting…</p>
   ) : current?.error ? (
     <p role="alert">
       {current.error}{" "}
-      <button className="soft-btn" onClick={() => retry(attempt + 1)}>
+      <button type="button" className="soft-btn" onClick={() => retry(attempt + 1)}>
         Retry
       </button>
     </p>

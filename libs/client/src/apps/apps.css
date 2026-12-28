@@ -222,7 +222,7 @@
   align-items: center;
   gap: 8px;
 }
-.apps-form :is(input:not([type="checkbox"]), select) {
+.apps-form :is(input:not([type="checkbox"]), select, textarea) {
   background: var(--bg);
   border: 1px solid var(--panel-line);
   border-radius: var(--control-radius);
@@ -332,7 +332,7 @@
   .apps-content :is(button, input, select) {
     min-height: 44px;
   }
-  .apps-form :is(input, select) {
+  .apps-form :is(input, select, textarea) {
     font-size: 16px;
   }
 }
@@ -340,7 +340,7 @@
   .personal-apps :is(button, input, select) {
     min-height: 44px;
   }
-  .apps-form :is(input, select) {
+  .apps-form :is(input, select, textarea) {
     font-size: 16px;
   }
 }

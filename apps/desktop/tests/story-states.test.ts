@@ -35,9 +35,21 @@ test("recording requires the selected scope, launch payload and stale result aft
     ],
     [
       "workspace-personal-apps--rejected-edit",
-      ["click", "type", "click", "toHaveTextContent", "toHaveValue"],
+      [
+        "click",
+        "click",
+        "type",
+        "toHaveTextContent",
+        "toHaveTextContent",
+        "toBeDisabled",
+        "toHaveValue",
+        "click",
+        "toBeEnabled",
+        "click",
+        "toHaveTextContent",
+        "toHaveValue",
+      ],
     ],
-    ["workspace-personal-apps--read-only", ["toBeVisible", "toBeNull", "toBeNull", "toBeNull"]],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {
@@ -52,6 +64,20 @@ test("recording requires the selected scope, launch payload and stale result aft
         /missing successful interaction/,
       );
   }
+});
+
+test("a read-only app must show the record and check all three missing controls", () => {
+  const id = "workspace-personal-apps--read-only";
+  const absent = ["toBeNull", "toBeNull", "toBeNull"];
+  checkStoryAssertions(id, ["toBeVisible", ...absent]);
+  assert.throws(
+    () => checkStoryAssertions(id, absent),
+    /needs a successful DOM or action assertion/,
+  );
+  assert.throws(
+    () => checkStoryAssertions(id, ["toBeVisible", ...absent.slice(1)]),
+    /missing successful interaction: toBeNull/,
+  );
 });
 
 test("stale revocation checks both the notice and the updated list", () => {

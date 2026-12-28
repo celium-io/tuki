@@ -140,7 +140,7 @@ function Workspace({
         <h2 dir="auto">{data.name}</h2>
         {draft && <span className="apps-label">Draft</span>}
       </div>
-      {notice}
+      {draft && notice}
       {draft && (
         <div className="apps-review">
           <p>
@@ -193,7 +193,13 @@ function Workspace({
             </section>
           ))
         : published !== null && (
-            <Records key={view.id} app={id} published={published} view={view} />
+            <Records
+              key={view.id}
+              app={id}
+              published={published}
+              view={view}
+              unavailable={notice}
+            />
           )}
     </>
   );

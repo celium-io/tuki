@@ -34,7 +34,7 @@ test("a template stays a draft until published, and the two viewers see the same
   await page.keyboard.press("Escape");
   await button(page, "Keep editing").click();
   await expect(page.getByLabel("Product", { exact: true })).toHaveValue("Trail mug");
-  await page.getByLabel("Store", { exact: true }).fill("Summit");
+  await page.getByRole("textbox", { name: "Store", exact: true }).fill("Summit\nNorth");
   await page.getByLabel("Price (USD)").fill("12.95");
   await page.getByLabel("Artwork").selectOption("Coffee");
   await button(page, "Save record").click();
@@ -52,6 +52,9 @@ test("a template stays a draft until published, and the two viewers see the same
   await expect(page.getByRole("img", { name: "Coffee" })).toBeVisible();
   await expect(button(page, "Favorite")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Edit").click();
+  await expect(page.getByRole("textbox", { name: "Store", exact: true })).toHaveValue(
+    "Summit\nNorth",
+  );
   await page.getByLabel("Product", { exact: true }).fill("Camp mug");
   await button(page, "Save record").click();
   await expect(desktop.getByText("Camp mug")).toBeVisible();
@@ -65,6 +68,11 @@ test("a template stays a draft until published, and the two viewers see the same
   await apps(reopened).click();
   await reopened.getByRole("button", { name: /Travel kit.*Version 1/ }).click();
   await expect(reopened.getByText("Camp mug")).toBeVisible();
+  await button(reopened, "Edit").click();
+  await expect(reopened.getByRole("textbox", { name: "Store", exact: true })).toHaveValue(
+    "Summit\nNorth",
+  );
+  await button(reopened, "Cancel").click();
   await expect(button(reopened, "Favorite")).toHaveAttribute("aria-pressed", "true");
 });
 

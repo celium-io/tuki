@@ -30,6 +30,23 @@ test("editing a price preserves every cent including negative amounts and large 
   }
 });
 
+test("a price edit leaves existing blank and multiline text untouched", () => {
+  const notes: AppField = { id: "notes", label: "Notes", required: false, kind: { type: "text" } };
+  for (const before of ["", "   ", "A\r\nB", "A\rB"]) {
+    const form = new FormData();
+    form.set("cost", "5.25");
+    form.set("notes", before.replace(/\r\n?/g, "\n"));
+    const action = edit([price, notes], form, {
+      id: "sample",
+      revision: 2,
+      fields: { notes: before },
+    });
+    assert.ok(action.type === "edit");
+    assert.deepEqual(action.clear, []);
+    assert.deepEqual({ ...action.set }, { cost: 525 });
+  }
+});
+
 test("clear exactly the removed value without filling in missing flags", () => {
   const form = new FormData();
   const flag: AppField = {
