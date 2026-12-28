@@ -401,12 +401,16 @@ test("reply links stay in their message or open a project file or folder", async
   const file = join(dir, "units.js");
   await writeFile(file, Array.from({ length: 120 }, (_, i) => "// unit " + (i + 1)).join("\n"));
   await writeFile(join(workspace.dir, "main.js"), await readFile(file));
+  const hidden = join(dir, "_survey.js");
+  await writeFile(hidden, await readFile(file));
   const drive =
     "[drive backslash](C:\\survey\\map.js:73) ![chart](C:/survey/map.svg) ![unsafe image](javascript:alert)";
   const text =
     drive +
     " [absolute](" +
     file.replaceAll(" ", "%20") +
+    ":73) [underscore](" +
+    hidden.replaceAll(" ", "%20") +
     ":73)\n\n## Map\n\n<kbd>F</kbd> [single](main.js:73) [drive](C:/survey/map.js) [unsafe](javascript:alert) [heading](#map) [mail](mailto:field@example.invalid) note[^1]\n\n[dot](./src/units.js) [folder](src/) [project](./) [win](src\\units.js) [range](src/units.js#L73-L75) [local](" +
     pathToFileURL(file).href +
     ") ![local image](" +
@@ -454,13 +458,14 @@ test("reply links stay in their message or open a project file or folder", async
     pathToFileURL(file).href,
     "range",
     "absolute",
+    "underscore",
   ]) {
     await link("folder").click();
     await expect(page.locator(".cm-content")).toHaveCount(0);
     await expect(page.getByText("units.js", { exact: true }).last()).toBeVisible();
     await link(label).click();
     await expect(page.locator(".cm-content")).toContainText(
-      label === "range" || label === "absolute" ? "// unit 73" : "// unit 1",
+      ["range", "absolute", "underscore"].includes(label) ? "// unit 73" : "// unit 1",
     );
   }
   await link("blocked").click();

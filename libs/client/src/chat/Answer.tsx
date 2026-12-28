@@ -12,7 +12,7 @@ import type { Step, PlanSource } from "./planComments";
 import { CopyButton, preview } from "./MessageActions";
 import { canOpenWebLinks, WebLink } from "../WebLink";
 import { openDisclosures, revealMatch, type SearchHit } from "./revealMatch";
-import { formatCallout, inlineMarkup } from "./replyMarkup";
+import { formatCallout, inlineMarkup, windowsDestinations } from "./replyMarkup";
 import { useHost, type Host } from "../host/host";
 
 function Diagram({ source }: { source: string }) {
@@ -402,7 +402,7 @@ export default function Answer({
     () => (
       <Markdown
         urlTransform={linkUrl}
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={/[a-z]:\\/i.test(text) ? [remarkGfm, windowsDestinations] : [remarkGfm]}
         rehypePlugins={[
           ...(inlineMarkup.test(text)
             ? [

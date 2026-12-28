@@ -685,6 +685,9 @@ importers:
       fast-check:
         specifier: 4.11.0
         version: 4.11.0
+      mdast-util-from-markdown:
+        specifier: 2.1.0
+        version: 2.1.0(supports-color@7.2.0)
       oxlint:
         specifier: 1.98.0
         version: 1.98.0
