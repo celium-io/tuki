@@ -116,6 +116,9 @@ function comparison(days: number): GithubTrends {
     },
   };
 }
+let readiness: { draft: boolean; mergeable?: boolean } = { draft: false, mergeable: true };
+let historyVisible = false;
+let warnings = false;
 const request = fn(async (cmd: WorkspaceCommand) => {
   if (cmd.type !== "github") return;
   if (cmd.threadId === "offline") throw new Error("Configure one GitHub origin.");
@@ -131,8 +134,21 @@ const request = fn(async (cmd: WorkspaceCommand) => {
       };
     case "trends":
       return comparison(cmd.action.days);
+    case "conversation":
+      return {
+        entries: [
+          {
+            id: "first",
+            author: "Mia",
+            time: "2026-12-02",
+            body: "Please test **spaces**.",
+            state: "",
+          },
+        ],
+      };
     case "reviewLines":
       return {
+        rows: [discussion.path, "@@ -9,2 +9,2 @@", " const term = input.trim();", 0, 1],
         lines: [
           { path: discussion.path, line: 10, side: "LEFT", text: "return all;" },
           { path: discussion.path, line: 10, side: "RIGHT", text: "return search(term);" },
@@ -161,6 +177,21 @@ const request = fn(async (cmd: WorkspaceCommand) => {
       if (cmd.action.kind === "run") return { item: run, checks: [], comments: [], body: "" };
       return {
         item: pull,
+        ...readiness,
+        conversation: historyVisible
+          ? {
+              entries: [
+                {
+                  id: "last",
+                  author: "Chris",
+                  time: "2026-12-03",
+                  body: "Looks good.",
+                  state: "APPROVED",
+                },
+              ],
+              before: "last",
+            }
+          : { entries: [] },
         localChecks: [
           {
             repo,
@@ -186,6 +217,12 @@ const request = fn(async (cmd: WorkspaceCommand) => {
           },
         ],
         checks: [
+          ...(warnings
+            ? [
+                { name: "Build", status: "failure" },
+                { name: "Preview (commit status)", status: "pending" },
+              ]
+            : []),
           {
             name: "Tests",
             status: "success",
@@ -240,6 +277,9 @@ const meta = preview.meta({
   beforeEach() {
     const previous = window.tuki;
     const state = useChats.getState();
+    readiness = { draft: false, mergeable: true };
+    historyVisible = false;
+    warnings = false;
     pull = item;
     linkRevision = "initial";
     issueBody = undefined;
@@ -313,7 +353,7 @@ async function openPull(click: (button: HTMLElement) => Promise<void>) {
   await click(within(document.body).getByRole("button", { name: "GitHub" }));
   const dialog = await modal();
   await click(await dialog.findByRole("button", { name: /Fix search/ }));
-  await dialog.findByRole("button", { name: "Comment on line" });
+  await dialog.findByRole("button", { name: "View diff" });
   await expectDescription(dialog);
   return dialog;
 }
@@ -321,10 +361,9 @@ async function openPull(click: (button: HTMLElement) => Promise<void>) {
 export const DiscussionLines = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await openPull(userEvent.click);
-    await userEvent.click(dialog.getByRole("button", { name: "Comment on line" }));
-    await userEvent.selectOptions(
-      await dialog.findByRole("combobox", { name: "Changed line" }),
-      "1",
+    await userEvent.click(dialog.getByRole("button", { name: "View diff" }));
+    await userEvent.click(
+      await dialog.findByRole("button", { name: /Comment on .*added line 10/ }),
     );
     const input = dialog.getByRole("textbox", { name: "Line comment" });
     await expect(dialog.getByRole("button", { name: "Review comment" })).toBeDisabled();
@@ -339,7 +378,7 @@ export const EmptyDiscussionLines = meta.story({
     <div className="gh-panel">
       <LineComment
         item={item}
-        changes={{ lines: [], partial: true }}
+        changes={{ rows: [], lines: [], partial: true }}
         review={fn()}
         setDraft={fn()}
         refreshRequired={false}
@@ -356,10 +395,9 @@ export const EmptyDiscussionLines = meta.story({
 export const ConfirmDiscussion = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await openPull(userEvent.click);
-    await userEvent.click(dialog.getByRole("button", { name: "Comment on line" }));
-    await userEvent.selectOptions(
-      await dialog.findByRole("combobox", { name: "Changed line" }),
-      "0",
+    await userEvent.click(dialog.getByRole("button", { name: "View diff" }));
+    await userEvent.click(
+      await dialog.findByRole("button", { name: /Comment on .*removed line 10/ }),
     );
     await userEvent.type(
       dialog.getByRole("textbox", { name: "Line comment" }),
@@ -374,10 +412,9 @@ export const ConfirmDiscussion = meta.story({
 export const UnconfirmedDiscussion = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await openPull(userEvent.click);
-    await userEvent.click(dialog.getByRole("button", { name: "Comment on line" }));
-    await userEvent.selectOptions(
-      await dialog.findByRole("combobox", { name: "Changed line" }),
-      "1",
+    await userEvent.click(dialog.getByRole("button", { name: "View diff" }));
+    await userEvent.click(
+      await dialog.findByRole("button", { name: /Comment on .*added line 10/ }),
     );
     await userEvent.type(
       dialog.getByRole("textbox", { name: "Line comment" }),
@@ -919,12 +956,22 @@ async function openMergeReview(click: (button: HTMLElement) => Promise<void>) {
   await click(await dialog.findByRole("button", { name: "Review merge" }));
   await expect(dialog.getByRole("heading", { name: "Merge pull request #12" })).toBeVisible();
   await expect(dialog.getByText(head)).toBeVisible();
+  await expect(await dialog.findByRole("button", { name: "Refresh status" })).toBeEnabled();
   return dialog;
 }
 
 export const MergeConfirmation = meta.story({
   play: async ({ userEvent }) => {
+    warnings = true;
     const dialog = await openMergeReview(userEvent.click);
+    await expect(dialog.getByText("Fix search", { selector: ".gh-merge strong" })).toBeVisible();
+    await expect(dialog.getByText(/At least 1 unresolved discussion/)).toBeVisible();
+    await expect(
+      dialog.getByText("Build", { selector: ".gh-merge bdi" }).parentElement,
+    ).toHaveTextContent("failure");
+    await expect(
+      dialog.getByText("Preview (commit status)", { selector: ".gh-merge bdi" }).parentElement,
+    ).toHaveTextContent("pending");
     await expect(dialog.getByText("squash")).toBeVisible();
     await expect(dialog.getByText("main")).toBeVisible();
     await expect(dialog.getByText("Target branch")).toBeVisible();
@@ -945,6 +992,7 @@ export const ReviewMerge = meta.story({
       request.mock.calls.some(([cmd]) => cmd.type === "github" && cmd.action.type === "write"),
     ).toBe(false);
     await userEvent.click(dialog.getByRole("button", { name: "Review merge" }));
+    await dialog.findByRole("button", { name: "Refresh status" });
     await userEvent.click(dialog.getByRole("button", { name: "Merge pull request" }));
     await expect(request).toHaveBeenCalledWith({ type: "github", threadId, repo, action });
     await expect(await dialog.findByText(/^merged ·/)).toBeVisible();
@@ -990,6 +1038,7 @@ export const AgentApproval = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Review request" }));
     const dialog = await modal();
     await expect(dialog.getByText(head)).toBeVisible();
+    await dialog.findByRole("button", { name: "Refresh status" });
     await userEvent.click(dialog.getByRole("button", { name: "Approve once" }));
     await expect(request).toHaveBeenCalledWith({
       type: "answerGithub",
@@ -1006,9 +1055,10 @@ export const ExpiredApproval = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Review request" }));
     const dialog = await modal();
+    await dialog.findByRole("button", { name: "Refresh status" });
     request.mockRejectedValueOnce(new Error("This request expired."));
     await userEvent.click(dialog.getByRole("button", { name: "Decline" }));
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
+    await expect(request).toHaveBeenLastCalledWith({
       type: "answerGithub",
       threadId,
       requestId: "expired",
@@ -1032,5 +1082,36 @@ export const DeclineLink = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("heading", { name: /Watch pull request #12/ })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Decline" })).toBeEnabled();
+  },
+});
+
+export const BlockedMerge = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
+    readiness = { draft: false };
+    const dialog = await openMergeReview(userEvent.click);
+    const merge = dialog.getByRole("button", { name: "Merge pull request" });
+    await expect(dialog.getByText(/GitHub is checking for conflicts/)).toBeVisible();
+    await expect(merge).toBeDisabled();
+    readiness = { draft: true, mergeable: true };
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh status" }));
+    await expect(await dialog.findByText(/Draft pull request/)).toBeVisible();
+    await expect(merge).toBeDisabled();
+    readiness = { draft: false, mergeable: false };
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh status" }));
+    await expect(await dialog.findByText(/· Merge conflicts/)).toBeVisible();
+    await expect(merge).toBeDisabled();
+  },
+});
+export const EarlierFeedback = meta.story({
+  play: async ({ userEvent }) => {
+    historyVisible = true;
+    const dialog = await openPull(userEvent.click);
+    await userEvent.click(dialog.getByRole("button", { name: "Load earlier" }));
+    const conversation = dialog.getByRole("region", { name: "Conversation" });
+    await expect(await dialog.findByText("spaces", { selector: "strong" })).toBeVisible();
+    await expect(conversation).toHaveTextContent(/Mia.*spaces.*Chris.*approved.*Looks good/);
+    await expect(dialog.queryByRole("button", { name: "Load earlier" })).toBeNull();
+    conversation.scrollIntoView({ block: "center" });
   },
 });

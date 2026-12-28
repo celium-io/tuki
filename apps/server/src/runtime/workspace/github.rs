@@ -238,6 +238,7 @@ impl Hub {
             action,
             GithubAction::DefaultBranch
                 | GithubAction::LookupPull { .. }
+                | GithubAction::Conversation { .. }
                 | GithubAction::History { .. }
                 | GithubAction::Trends { .. }
                 | GithubAction::SearchPulls { .. }
@@ -284,6 +285,9 @@ impl Hub {
                     }
                 }
                 json!(detail)
+            }
+            GithubAction::Conversation { id, head, before } => {
+                json!(read::conversation(repo, &id, &head, Some(&before)).await?)
             }
             GithubAction::LookupPull { id } => json!(read::lookup_pull(repo, &id).await?),
             GithubAction::Trends {

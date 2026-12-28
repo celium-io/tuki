@@ -207,8 +207,10 @@ for (const name of ["Description", "Message", "Line comment"])
       else {
         await panel.getByRole("button", { name: /Fix search/ }).click();
         if (name === "Line comment") {
-          await button(p, "Comment on line").click();
-          await panel.getByRole("combobox", { name: "Changed line" }).selectOption({ index: 1 });
+          await button(p, "View diff").click();
+          await panel
+            .getByRole("button", { name: "Comment on src/search.ts, removed line 10" })
+            .click();
         }
       }
     }
