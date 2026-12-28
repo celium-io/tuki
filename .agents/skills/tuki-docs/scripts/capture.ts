@@ -338,6 +338,12 @@ const fixtures: Record<string, Fixture> = {
     width: 630,
     height: 470,
   },
+  "browser-zoom": {
+    story: "workspace-browser--page-zoom",
+    crop: ".bp-strip, .bp-toolbar, .bp-zoom",
+    width: 630,
+    height: 370,
+  },
   browser: {
     story: "workspace-browser--phone-width",
     crop: ".bp-strip, .bp-toolbar, .bp-stage",

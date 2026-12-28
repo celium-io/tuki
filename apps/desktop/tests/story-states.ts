@@ -985,6 +985,10 @@ const required = new Map<string, string[]>([
       "toHaveBeenCalledTimes",
     ],
   ],
+  [
+    "workspace-browser--page-zoom",
+    ["toHaveTextContent", "toHaveBeenCalledWith", "toHaveAttribute"],
+  ],
   ["workspace-browser--loading", ["toBeDisabled"]],
   ["workspace-pinned-phrases--send", ["click", "toHaveBeenCalledExactlyOnceWith"]],
   ["workspace-pinned-phrases--add-to-draft", ["click", "toHaveValue", "toHaveBeenCalled"]],
@@ -1732,6 +1736,9 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Capturing…")).toBeDisabled();
     case "workspace-browser--comparison-rejected":
       return expect(alert).toContainText("Check the draft");
+    case "workspace-browser--page-zoom":
+      await expect(button("50% Reset zoom")).toHaveText("50%");
+      return expect(button("Fit to width")).toHaveAttribute("aria-pressed", "true");
     case "workspace-browser--loading":
       await expect(button("Stop loading")).toBeEnabled();
       return expect(button("Attach screenshot to draft")).toBeDisabled();
