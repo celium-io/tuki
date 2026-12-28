@@ -1015,6 +1015,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/viewers/hosts/dispatch.rs",
+  from: '|| !parent.awaits_result(&format!("{}:{id}", link.saved.id))',
+  to: "",
+  suite: "hosts",
+  pattern: "^remote execution pins a Git commit and runs once on an eligible controlled host$",
+  messages: ["Reading a completed result must suppress its deferred wake"],
+});
+
+exerciseClientMutation({
   file: "runtime/viewers/hosts/incoming.rs",
   from: "if headers.contains_key(header::ORIGIN) {",
   to: "if false {",
