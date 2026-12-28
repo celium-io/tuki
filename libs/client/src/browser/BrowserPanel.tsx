@@ -43,7 +43,6 @@ import {
   browserShortcut,
   workspaceShortcut,
   type BrowserShortcut,
-  type BrowserState,
   type BrowserTab,
 } from "../platform/browser";
 import { keyLabel } from "../platform/keys";
@@ -51,7 +50,7 @@ import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
 import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
-import { browser, type Picker, type Frame } from "./client";
+import { browser, type BrowserView, type Picker, type Frame } from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
@@ -659,7 +658,7 @@ export function BrowserPanel({
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
 }) {
-  const [state, setState] = useState<BrowserState>();
+  const [state, setState] = useState<BrowserView>();
   const [source, setSource] = useState<{ id: string | null; html: string }>();
   const [sources = new Map<string | null, string>(), writeSources, readSources] =
     useSources("tabs");
@@ -692,7 +691,8 @@ export function BrowserPanel({
   const preview = tab?.kind === "html";
   const blank = !tab?.url && !preview;
   const editing = source?.id === activeId && (preview || blank);
-  const pageTools = !blank && !editing && !tab?.error && !tab?.pdf && !challenge;
+  const pageTools =
+    !blank && !editing && !tab?.error && !tab?.pdf && !challenge && !state?.awaitingNative;
 
   const report = useCallback((reason: unknown) => {
     setError(reason instanceof Error ? reason.message : String(reason));
@@ -1285,6 +1285,10 @@ export function BrowserPanel({
               <CodeXml size={15} /> Paste HTML
             </button>
           </div>
+        ) : state.awaitingNative ? (
+          <p className="bp-empty" role="status">
+            Connecting to browser…
+          </p>
         ) : native ? (
           <NativePage id={tab!.id} zoom={zoom} layouts={layouts} onError={report} />
         ) : (

@@ -205,6 +205,8 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/server/src/main.rs",
     "apps/server/src/browser/documents.rs",
     "apps/server/src/browser/dialogs.rs",
+    "apps/server/src/browser/socket.rs",
+    "apps/server/src/browser/mod.rs",
     "apps/server/src/app_definition.rs",
     "apps/server/src/storage/sqlite/apps.rs",
     "apps/server/src/storage/sqlite/apps/records.rs",
@@ -789,7 +791,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
-  for (const file of ["documents.rs", "dialogs.rs"]) {
+  for (const file of ["documents.rs", "dialogs.rs", "socket.rs", "mod.rs"]) {
     assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
   }
   for (const file of [
