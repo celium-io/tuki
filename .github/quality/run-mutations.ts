@@ -674,6 +674,17 @@ if (selected("app-storage")) {
   exercise(purge, check, "stale purge removed a newer record", ["--lib"]);
   writeFileSync(records, source);
 
+  const query = join(copy.path, "apps/server/src/mcp/apps/query.rs");
+  const lookup = readFileSync(query, "utf8");
+  const active = 'if record["trashed"] != false {';
+  const deleted = "mcp::apps::tests::deleted_records_are_unavailable_even_to_views_with_delete";
+  const visibility = "active app record check";
+  assert.equal(lookup.split(active).length, 2, "Update mutation target for " + visibility);
+  exercise(deleted, visibility, undefined, ["--lib"]);
+  writeFileSync(query, lookup.replace(active, "if false {"));
+  exercise(deleted, visibility, "app lookup exposed a deleted record", ["--lib"]);
+  writeFileSync(query, lookup);
+
   const backup = join(copy.path, "apps/server/src/storage/sqlite/backup/apps.rs");
   const importer = readFileSync(backup, "utf8");
   const links = "if seen.insert((kind, target)) {";
