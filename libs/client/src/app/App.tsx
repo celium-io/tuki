@@ -299,7 +299,12 @@ function ConnectedWorkspace({
   }, [host, canOpenTerminal, terminal, thread?.workspace, actionTab, setSide, showTerminal]);
   const [recent, setRecent] = useState<string[]>([]);
   const [palette, setPalette] = useState<"commands" | "open" | "attach">();
-  const showCommands = useCallback(() => setPalette("commands"), []);
+  const searchCaller = useRef<HTMLElement | null>(null);
+  const showCommands = useCallback(() => {
+    searchCaller.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPalette("commands");
+  }, []);
   const [selection, setSelection] = useState<Selection>();
   const [remoteThread, setRemoteThread] = useState<string>();
   const execution = useChats(
@@ -417,9 +422,15 @@ function ConnectedWorkspace({
         return;
       if (manageHost && mod && event.code === "Comma") navigate("settings");
       else if (manageHost && mod && event.code === "KeyU") navigate("usage");
+      else if (
+        mod &&
+        event.code === "KeyK" &&
+        page !== "usage" &&
+        !document.querySelector("dialog[open]")
+      )
+        showCommands();
       else if (page) return;
       else if (event.key === "Escape" && compact && showProjects) setShowProjects(false);
-      else if (mod && event.code === "KeyK") showCommands();
       else if (mod && !event.shiftKey && event.code === "KeyB") toggleSidebar();
       else if (mod && !event.shiftKey && event.code === "KeyN") newScratch();
       else if (view && event.key === "Escape") returnToChat();
@@ -943,6 +954,16 @@ function ConnectedWorkspace({
       )}
       {palette === "commands" && (
         <Palette
+          onDismiss={() => {
+            const caller = searchCaller.current;
+            setPalette(undefined);
+            requestAnimationFrame(() => {
+              if (document.activeElement !== document.body) return;
+              if (caller?.isConnected && caller !== document.body)
+                caller.focus({ preventScroll: true });
+              else focusPrompt();
+            });
+          }}
           key={selected}
           onMessage={(match) => void selectMessage(match, jumpToEntry)}
           actions={workspaceCommands(
@@ -970,7 +991,10 @@ function ConnectedWorkspace({
             },
             recent,
           )}
-          onNavigate={showChat}
+          onNavigate={() => {
+            setPage(undefined);
+            showChat();
+          }}
           onAction={(title) =>
             setRecent((previous) => [...previous.filter((item) => item !== title).slice(-4), title])
           }

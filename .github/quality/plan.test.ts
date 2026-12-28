@@ -27,7 +27,8 @@ const clientShards = [
 const rustShards = [
   "status providers " + clientShards[0],
   "sessions app-storage " + clientShards[1],
-  ...clientShards.slice(2),
+  "browser-security " + clientShards[2],
+  ...clientShards.slice(3),
 ];
 const all = [
   "draft diff-progress scores whiteboard speech stories web-host watch " + rustShards[0],
@@ -201,6 +202,8 @@ test("nightlies compare the entire package against the last published preview", 
     "apps/web/start.ts",
     "libs/client/src/app/App.tsx",
     "apps/server/src/main.rs",
+    "apps/server/src/browser/documents.rs",
+    "apps/server/src/browser/dialogs.rs",
     "apps/server/src/app_definition.rs",
     "apps/server/src/storage/sqlite/apps.rs",
     "apps/server/src/storage/sqlite/apps/records.rs",
@@ -777,6 +780,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
+  for (const file of ["documents.rs", "dialogs.rs"]) {
+    assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
+  }
   for (const file of [
     "apps.rs",
     "apps/tests.rs",

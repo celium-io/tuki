@@ -909,6 +909,9 @@ pub enum BlockedTransfer {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
 pub struct BrowserTab {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pdf: Option<String>,
     pub id: String,
     pub kind: TabKind,
     pub title: String,
@@ -998,6 +1001,20 @@ pub enum KeyAction {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum BrowserCommand {
+    NativeViewer {
+        key: String,
+    },
+    ReadPdf {
+        id: String,
+        document: String,
+    },
+    AnswerChallenge {
+        id: String,
+        challenge: String,
+        accept: bool,
+        username: String,
+        password: String,
+    },
     /// Open a tab, optionally at an HTTP(S) address. Replies with the tab ID.
     Open {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1144,6 +1161,19 @@ pub struct BrowserShot {
 )]
 #[ts(export, export_to = "protocol.ts")]
 pub enum BrowserEvent {
+    Popup {
+        opener: String,
+        tab: String,
+    },
+    Challenge {
+        tab: String,
+        challenge: String,
+        origin: String,
+        certificate: bool,
+    },
+    ChallengeClosed {
+        challenge: String,
+    },
     Picker {
         tab: String,
         picker: String,

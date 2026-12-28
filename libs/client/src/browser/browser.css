@@ -483,3 +483,19 @@ body:has(
 .bp-error {
   flex-wrap: wrap;
 }
+
+.bp-pdf {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+.bp-pdf canvas {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+}
+.bp-pdf .bp-dialog-actions {
+  justify-content: center;
+  align-items: center;
+  padding: 6px;
+}
