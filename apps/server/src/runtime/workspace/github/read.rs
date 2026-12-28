@@ -239,17 +239,7 @@ pub(super) async fn history(
     Ok(GithubHistory { items, more })
 }
 
-pub(super) struct Check {
-    name: String,
-    pub status: String,
-}
-
-fn display(checks: Vec<Check>) -> Vec<String> {
-    checks
-        .into_iter()
-        .map(|c| format!("{} · {}", c.name, c.status))
-        .collect()
-}
+pub(super) use tuki_protocol::GithubCheck as Check;
 
 fn reports(data: &Value) -> Result<Vec<Check>> {
     rows(data)?
@@ -260,7 +250,19 @@ fn reports(data: &Value) -> Result<Vec<Check>> {
                 .as_str()
                 .or_else(|| v["status"].as_str())
                 .unwrap_or("unknown");
+            let url = ["html_url", "details_url"]
+                .into_iter()
+                .filter_map(|key| v[key].as_str())
+                .filter_map(|raw| reqwest::Url::parse(raw).ok())
+                .find(|url| {
+                    url.scheme() == "https"
+                        && url.host_str() == Some("github.com")
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                })
+                .map(String::from);
             Ok(Check {
+                url,
                 name: name.to_owned(),
                 status: status.to_owned(),
             })
@@ -280,6 +282,7 @@ pub(super) async fn checks(repo: &str, sha: &str) -> Result<Vec<Check>> {
     {
         checks.push(Check {
             name: "More checks on GitHub".into(),
+            url: None,
             status: "not displayed".into(),
         });
     }
@@ -327,7 +330,7 @@ pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<Git
     };
     if kind == Run {
         let jobs = get(repo, &format!("actions/runs/{id}/jobs?per_page=100")).await?;
-        result.checks = display(reports(&jobs["jobs"])?);
+        result.checks = reports(&jobs["jobs"])?;
     } else {
         let notes = get(repo, &format!("issues/{id}/comments?per_page=30")).await?;
         result.comments = comments(&notes)?;
@@ -343,9 +346,13 @@ pub(super) async fn detail(repo: &str, kind: GithubKind, id: &str) -> Result<Git
                 result.review_threads = Some(threads);
                 result.more_review_threads = Some(more);
             }
-            result.checks = status
-                .map(display)
-                .unwrap_or_else(|_| vec!["Checks unavailable. Verify access on GitHub.".into()]);
+            result.checks = status.unwrap_or_else(|_| {
+                vec![Check {
+                    name: "Checks unavailable. Verify access on GitHub.".into(),
+                    status: "unknown".into(),
+                    url: None,
+                }]
+            });
         }
     }
     Ok(result)

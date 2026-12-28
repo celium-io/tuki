@@ -152,3 +152,7 @@ Do this whenever a fix, review or failure exposes an anti-pattern: an assertion 
    - a planner case in `plan.test.ts` for a selection gap
 3. Record the rule where future contributors will look. Put a quality procedure here, a repository-wide rule in AGENTS.md or a local constraint in the package README. Name the failure, the rule and the guard that enforces it. Correct outdated advice in place.
 4. Mention the new guard in the PR's project context review.
+
+### Editing workflows
+
+A run advances from the current workflow definition. Editing it while a gate waits would change what approval starts. In the [workflow tests](../../../apps/server/tests/integration/workflows/workflows.test.ts), hold a gate, try a second viewer’s stale revision, then edit an idle workflow and restart. Check the paused trigger and the actual model at the child agent. The workflow mutations remove each of those effects. Retain earlier step labels when an edit reuses a step ID.

@@ -48,14 +48,16 @@ function RunSteps({
   return (
     <ol className="workflow-steps">
       {run.steps.map((step) => {
-        const action = steps.find((s) => s.id === step.id)?.run;
+        const action = step.labels ? undefined : steps.find((s) => s.id === step.id)?.run;
+        const actionId =
+          step.labels?.actionId ?? (action?.type === "projectAction" ? action.actionId : undefined);
         return (
           <li key={step.id}>
             <div>
               <strong>{step.id}</strong> <small>{step.status}</small>
-              {action?.type === "projectAction" && (
+              {actionId && (
                 <small>
-                  Project action · <code>{action.actionId}</code>
+                  Project action · <code>{actionId}</code>
                 </small>
               )}
               {step.exitCode != null && <small>Exit code {step.exitCode}</small>}
@@ -64,7 +66,8 @@ function RunSteps({
             {step.tasks.map((task, index) => {
               const child = threads[task.threadId];
               const provider =
-                action?.type === "agents" ? action.agents[index]?.provider : undefined;
+                step.labels?.providers[index] ??
+                (action?.type === "agents" ? action.agents[index]?.provider : undefined);
               return (
                 <button
                   key={task.taskId}
@@ -117,19 +120,20 @@ export function Workflows({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [editorError, setEditorError] = useState("");
-  function edit(definition: WorkflowDefinition, root: string) {
+  function edit(definition: WorkflowDefinition, root: string, target?: WorkflowTarget) {
     setEditorError("");
     setDeleting(undefined);
-    setEditor({ root, definition });
+    setEditor({ root, definition, target });
   }
   async function submit(command: WorkspaceCommand) {
     if (pending) return;
-    const report = command.type === "createWorkflow" ? setEditorError : setError;
+    const saving = command.type === "createWorkflow" || command.type === "editWorkflow";
+    const report = saving ? setEditorError : setError;
     report("");
     setPending(true);
     try {
       await (request ?? host.platform.remote.request)(command);
-      if (command.type === "createWorkflow") {
+      if (saving) {
         write(undefined, saved);
         setEditor(undefined);
       }
@@ -168,7 +172,13 @@ export function Workflows({
             setEditor(undefined);
             setEditorError("");
           }}
-          save={(root, definition) => void submit({ type: "createWorkflow", root, definition })}
+          save={(root, definition) =>
+            void submit(
+              editor.target
+                ? { type: "editWorkflow", target: editor.target, definition }
+                : { type: "createWorkflow", root, definition },
+            )
+          }
         />
       )}
       {(!editor || focus) && (
@@ -388,6 +398,13 @@ export function Workflows({
                             {enabled ? "Pause trigger" : "Enable trigger"}
                           </button>
                         )}
+                        <button
+                          disabled={pending || active}
+                          title={active ? "Finish or cancel this run before editing" : undefined}
+                          onClick={() => edit(definition, root, target)}
+                        >
+                          Edit
+                        </button>
                         <button disabled={pending} onClick={() => edit(definition, root)}>
                           <Copy />
                           Use as template

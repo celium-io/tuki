@@ -11,8 +11,21 @@ test("GitHub in Changes reviews the patch, watches checks and confirms a single 
   await button("GitHub").click();
   const dialog = page.getByRole("dialog", { name: "GitHub" });
   await dialog.getByRole("button", { name: /Fix search/ }).click();
+  await expect(dialog.locator(".gh-description strong")).toHaveText("spaces");
+  await expect(dialog.locator(".gh-description code")).toHaveText("query()");
+  await expect(dialog.locator("time").first()).toHaveAttribute(
+    "datetime",
+    "2026-12-10T01:02:03.000Z",
+  );
   await expect(dialog.getByText("desktop · failure")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "desktop · failure" })).toHaveAttribute(
+    "href",
+    "https://github.com/example/project/actions/runs/100/job/1",
+  );
   await button("View diff").click();
+  await expect(dialog.getByLabel("Pull request diff").locator('[data-sign="+"]')).toHaveText(
+    "+new",
+  );
   await expect(dialog.getByLabel("Pull request diff")).toContainText("+new");
   await button("Watch checks").click();
   await expect(button("Stop watching")).toBeVisible();

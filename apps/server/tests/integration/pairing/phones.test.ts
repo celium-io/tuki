@@ -115,7 +115,40 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
     { type: "dismissResource", projectId: project.id, revision: "old" },
     { type: "setProjectDisplay", projectId: project.id, title: "Denied" },
     { type: "addRoot", root: "." },
-    { type: "thread", threadId: phone.views[0].selected, action: { type: "deleteThread" } },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: { type: "renameThread", title: "Denied" },
+    },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: { type: "setArchived", archived: true },
+    },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: {
+        type: "setOrganization",
+        revision: "old",
+        state: { type: "settled" },
+      },
+    },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: {
+        type: "setNextModel",
+        provider: "claude",
+        sessionId: "old",
+        selection: { model: "other" },
+      },
+    },
+    {
+      type: "thread",
+      threadId: phone.views[0].selected,
+      action: { type: "deleteThread" },
+    },
   ] satisfies WorkspaceCommand[]) {
     await assert.rejects(phone.request(command), /unavailable on a paired phone/);
   }

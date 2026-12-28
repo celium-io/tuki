@@ -185,7 +185,13 @@ const request = fn(async (cmd: WorkspaceCommand) => {
             startedAt: Date.UTC(2026, 11, 4, 9),
           },
         ],
-        checks: ["Tests · success"],
+        checks: [
+          {
+            name: "Tests",
+            status: "success",
+            url: "https://github.com/example/project/actions/runs/42",
+          },
+        ],
         comments: [],
         body: "Use a literal query.",
         moreReviewThreads: incomplete,

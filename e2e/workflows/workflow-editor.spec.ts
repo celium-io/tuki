@@ -337,3 +337,44 @@ test("schedule model follows the selected agent and survives reopening", async (
   await button("Run now").click();
   await expect(page.locator(".schedule-state > button")).toContainText("completed");
 });
+
+test("editing a saved workflow keeps the other viewer's stale draft for comparison", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open(peer);
+  const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("Review the trail");
+  await message.press("Enter");
+  await expect(desktop.getByText("Received: Review the trail")).toBeVisible();
+  await buttonFor(desktop, "Settings").click();
+  await desktop.getByRole("switch", { name: "Workflows" }).click();
+  await desktop.keyboard.press("Escape");
+  await buttonFor(desktop, "Workflows").click();
+  await buttonFor(desktop, "New workflow").click();
+  await desktop.getByLabel("Workflow name").fill("Trail checks");
+  await expect(
+    desktop.locator('.workflow-agent datalist option[value="other"]').first(),
+  ).toBeAttached();
+  await desktop.getByRole("checkbox", { name: /reviewed the steps/ }).check();
+  await buttonFor(desktop, "Save template").click();
+  await buttonFor(page, "Workflows").click();
+  for (const viewer of [page, desktop]) {
+    await buttonFor(viewer, "Edit").click();
+    await expect(
+      viewer.locator(".workflows").getByRole("combobox", { name: "Project", exact: true }),
+    ).toBeDisabled();
+    await viewer.getByLabel("Model 1").fill(viewer === page ? "other" : "demo");
+    await viewer.getByRole("checkbox", { name: /reviewed the steps/ }).check();
+  }
+  await buttonFor(page, "Save changes").click();
+  await expect(buttonFor(page, "Edit")).toBeVisible();
+  await buttonFor(desktop, "Save changes").click();
+  await expect(desktop.getByText(/This workflow changed/)).toBeVisible();
+  await expect(desktop.getByLabel("Model 1")).toHaveValue("demo");
+  await buttonFor(page, "Edit").click();
+  await expect(page.getByLabel("Model 1")).toHaveValue("other");
+  function buttonFor(viewer: Page, name: string) {
+    return viewer.getByRole("button", { name, exact: true });
+  }
+});

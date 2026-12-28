@@ -145,7 +145,7 @@ fn prepare_group(
                 title: format!("{prefix} / {}", step.id),
                 message: prompt(data, root, run, agent)?,
                 provider: Some(agent.provider.clone()),
-                model: None,
+                model: agent.model.clone(),
                 isolation: None,
                 branch: None,
                 base: None,
@@ -182,6 +182,7 @@ fn next_group(hub: &Hub, data: &Data, flow: &mut Workflow) -> Vec<Thread> {
     let failed = run.steps.iter().any(|s| s.status == Failed);
     for spec in flow.definition.steps.iter().skip(run.steps.len()) {
         let mut step = WorkflowCheckpoint {
+            labels: None,
             id: spec.id.clone(),
             status: Running,
             tasks: vec![],

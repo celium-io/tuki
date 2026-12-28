@@ -75,7 +75,25 @@ impl Hub {
         self.require_folder(&request.root).await?;
         let root = request.root.clone();
         let checkout = if request.isolated {
-            let branch = format!("suggestion-{}", &uuid()[..12]);
+            let slug = request
+                .prompt
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(48)
+                .collect::<String>()
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .take(6)
+                .collect::<Vec<_>>()
+                .join("-")
+                .to_ascii_lowercase();
+            let branch = format!(
+                "{}-{}",
+                if slug.is_empty() { "suggestion" } else { &slug },
+                &uuid()[..8]
+            );
             let tree =
                 NewWorktree::from_current(&root, request.project_id.clone(), &branch).await?;
             self.data.lock().await.check_suggestion(source, &request)?;
@@ -107,7 +125,7 @@ impl Hub {
             request.root,
             Some(request.provider),
             json!({
-                "title":request.prompt.trim().chars().take(80).collect::<String>(), "unread": true
+                "title":request.prompt.trim().lines().next().unwrap_or_default().chars().take(80).collect::<String>(), "unread": true
             }),
         )?;
         if let Some(tree) = checkout {

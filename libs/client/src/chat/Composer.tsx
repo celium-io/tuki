@@ -58,13 +58,40 @@ function WhiteboardItem({ id, open }: { id: string; open: () => void }) {
 
 function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
   const providerName = useProviderName();
-  const { current, next, level, summary, warning, mode } = modelSummary(chat, thread);
+  const host = useHost();
+  const { setNextModel } = useChatActions();
+  const selected = useChats((s) => s.selected === thread.id);
+  const { model, selectedId, current, next, level, summary, warning, mode } = modelSummary(
+    chat,
+    thread,
+  );
   const approvals = mode && approvalName(mode);
   const name = providerName(thread.provider);
   return (
     <small className="phone-model" title={[name, summary, approvals].filter(Boolean).join(" / ")}>
       <span className="phone-model-name">
-        <span className="model-label">{current ? (next ? "Next " + current : current) : name}</span>
+        {host.platform.capabilities.chooseNextModel &&
+        selected &&
+        thread.sessionId &&
+        model?.choices.length &&
+        (chat.status === "ready" || chat.status === "working") ? (
+          <select
+            aria-label="Model for next message"
+            value={selectedId}
+            disabled={!!chat.applyingModel}
+            onChange={(e) => void setNextModel(thread, e.target.value).catch(host.report)}
+          >
+            {model.choices.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="model-label">
+            {current ? (next ? "Next " + current : current) : name}
+          </span>
+        )}
         {current && level && <ModelEffort level={level} />}
       </span>
       {approvals && (

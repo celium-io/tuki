@@ -732,6 +732,19 @@ const fixtures: Record<string, Fixture> = {
       await page.getByText("Tests · success").waitFor();
     },
   },
+  "workflow-edit": {
+    story: "workspace-workflows--edit-saved",
+    crop: ".workflow-editor",
+    width: 680,
+    height: 1700,
+  },
+  "phone-threads": {
+    story: "workspace-phone--organized-threads",
+    crop: ".phone",
+    width: 375,
+    height: 700,
+    margin: 0,
+  },
   "workflow-editor": {
     story: "workspace-workflow-editor--linked-steps",
     crop: ".workflow-path .is-open, .workflow-add",

@@ -646,6 +646,10 @@ pub enum WorkspaceCommand {
         root: String,
         definition: WorkflowDefinition,
     },
+    EditWorkflow {
+        target: WorkflowTarget,
+        definition: WorkflowDefinition,
+    },
     SetWorkflowEnabled {
         target: WorkflowTarget,
         enabled: bool,

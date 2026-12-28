@@ -1,4 +1,4 @@
-//! A saved template is immutable. A new copy has its own project, revision, triggers and history.
+//! A saved workflow keeps its project, delivery receipts and history across edits.
 use crate::runtime::{
     Arc, Data, DeleteWorkflow, Duration, HashMap, HeaderMap, Hub, LabFeature, Path, PathBuf,
     Result, SaveWorkflow, State, StatusCode, Store, Thread, Value, WorkflowDelivery, agent_tools,
@@ -110,6 +110,13 @@ fn validate(data: &Data, root: &str, definition: &WorkflowDefinition) -> Result<
                 }
                 for agent in agents {
                     agent_tools::validate_provider(data, &agent.provider)?;
+                    if agent
+                        .model
+                        .as_ref()
+                        .is_some_and(|model| model.trim().is_empty() || model.len() > 512)
+                    {
+                        return Err("Choose a model ID up to 512 bytes.".into());
+                    }
                     if agent.prompt.trim().is_empty() || agent.prompt.len() > 16_000 {
                         return Err("Supply a prompt up to 16 KB.".into());
                     }
@@ -204,10 +211,11 @@ impl Hub {
         Ok(value)
     }
 
-    pub(in crate::runtime) async fn create_workflow(
+    pub(in crate::runtime) async fn save_workflow(
         &self,
         root: String,
         definition: WorkflowDefinition,
+        target: Option<WorkflowTarget>,
     ) -> Result<Value> {
         {
             let data = self.data.lock().await;
@@ -224,6 +232,38 @@ impl Hub {
         }
         let mut data = self.data.lock().await;
         validate(&data, &root, &definition)?;
+        if let Some(target) = target {
+            let mut flow = data.workflow(&target)?;
+            if active(&flow) {
+                return Err("Finish or cancel the active run before editing this workflow.".into());
+            }
+            // Freeze display labels once, without duplicating prompts in every run.
+            for step in flow.runs.iter_mut().flat_map(|run| &mut run.steps) {
+                let Some(spec) = flow.definition.steps.iter().find(|s| s.id == step.id) else {
+                    continue;
+                };
+                step.labels.get_or_insert_with(|| {
+                    let (action_id, providers) = match &spec.run {
+                        WorkflowAction::ProjectAction { action_id } => {
+                            (Some(action_id.clone()), vec![])
+                        }
+                        WorkflowAction::Agents { agents } => {
+                            (None, agents.iter().map(|a| a.provider.clone()).collect())
+                        }
+                        WorkflowAction::Approval { .. } => (None, vec![]),
+                    };
+                    tuki_protocol::WorkflowLabels {
+                        action_id,
+                        providers,
+                    }
+                });
+            }
+            flow.definition = definition;
+            flow.enabled = false;
+            flow.next_run_at = None;
+            flow.paused = None;
+            return self.checkpoint(&mut data, flow, None, &[]).await;
+        }
         if data.saved_workflows().count() >= 64 {
             return Err("Remove an old workflow before adding another.".into());
         }

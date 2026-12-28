@@ -37,6 +37,7 @@ Switch pages and return to **Workflows** in the same window to resume editing, e
 Open a step to edit it. Use the arrows to change the order. Each step waits for the previous one to finish. Agents inside the same step run together.
 
 - Choose **Add agents** to start a new step. Use **Add parallel agent** inside a step to give another agent its own prompt. New agents start with the selected folder’s default when it’s enabled. Changing folders keeps the agents already in the template.
+- For each agent, leave **Model** blank to use **Agent default**, or select or enter a model ID. Changing the agent resets its model. Tuki asks the agent to confirm the model before sending the prompt.
 - Choose **Add approval** and enter the question you want to answer before the run continues.
 - In **Run when**, choose **On success** if no earlier step failed, **On failure** if any did, or **Always** for either outcome. A rejection, cancellation or interruption stops all later steps.
 
@@ -44,13 +45,19 @@ Open **summary** in the starter. Under **Include replies from**, select `review`
 
 The starter uses the first reviewer for the summary. This example uses Codex and a shorter prompt.
 
-<GuideShot src="/images/workflow-editor.png" width={1102} height={1078} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
+<GuideShot src="/images/workflow-editor.png" width={1102} height={1086} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
 
 When you select several steps, **Reply order** shows the order the agent will receive them. Deselect a step and select it again to move its replies to the end. If an imported template lists a step twice, each click removes one occurrence.
 
 Changing a **Step ID** updates its links. If you can't move or remove a step, open the step that uses its replies and deselect the link first. After any edit, review the steps and project again before saving.
 
 ## Reuse a workflow
+
+Choose **Edit** on a saved workflow to change it in the same project. Finish or cancel any active run first, including one waiting for approval. Review the steps again and choose **Save changes**. If another window changed the workflow, copy your edits before reopening the latest version.
+
+Saving keeps the run history, webhook address and signing key. Earlier approval decisions stay with their original run. Automatic triggers pause. Choose **Enable trigger** to accept new events or schedule the next run. Events missed while paused don’t run later.
+
+<GuideShot src="/images/workflow-edit.png" width={1352} height={2432} alt="Edit workflow with the project fixed and the first agent’s model selected." />
 
 Choose **Use as template** and select the destination **Project**. Saving creates a separate copy with its own history and paused triggers. **Cancel** leaves the original unchanged. For a single recurring prompt, try [Scheduled tasks](/guides/scheduled-tasks).
 

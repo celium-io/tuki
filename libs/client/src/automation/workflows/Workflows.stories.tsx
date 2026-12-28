@@ -268,6 +268,19 @@ export const PausedOneTimeRun = meta.story({
     await expect(canvas.getByRole("button", { name: "Run now" })).toBeEnabled();
   },
 });
+export const EditSaved = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("button", { name: "Edit" })).toBeDisabled();
+    useChats.setState({ workflows: [{ ...workflow, runs: [] }] });
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit" }));
+    await expect(canvas.getByLabelText("Project")).toBeDisabled();
+    const save = canvas.getByRole("button", { name: "Save changes" });
+    await userEvent.click(canvas.getByRole("checkbox", { name: /reviewed the steps/ }));
+    await expect(save).toBeEnabled();
+    await userEvent.type(canvas.getByLabelText("Model 1"), "fern");
+    await expect(save).toBeDisabled();
+  },
+});
 export const ReviewedCopy = meta.story({
   play: async ({ canvas, userEvent, args }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Use as template" }));

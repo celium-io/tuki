@@ -403,3 +403,27 @@ test("workspace terminal requires an explicit grant and disconnecting removes th
     await close();
   }
 });
+
+test("a narrow paired workspace chooses a live model for the next message", async ({
+  workspace,
+  context,
+}) => {
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await pair(desktop, page, false);
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Check the trail");
+    await message.press("Enter");
+    await expect(page.getByText("Received: Check the trail")).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.getByLabel("Model for next message").selectOption("other");
+    await expect(page.getByLabel("Model for next message")).toHaveValue("other");
+    await message.fill("show checkout and model");
+    await message.press("Enter");
+    await expect(desktop.locator(".message.agent").last()).toContainText('"other"');
+  } finally {
+    await page.close();
+    await close();
+  }
+});

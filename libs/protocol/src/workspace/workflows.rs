@@ -74,6 +74,9 @@ pub struct WorkflowAgent {
     pub prompt: String,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<String>>,
 }
 
@@ -132,7 +135,19 @@ pub enum WorkflowStatus {
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct WorkflowLabels {
+    #[serde(rename = "actionId", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub action_id: Option<String>,
+    pub providers: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct WorkflowCheckpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<WorkflowLabels>,
     pub id: String,
     pub status: WorkflowStatus,
     pub tasks: Vec<WorkflowTask>,

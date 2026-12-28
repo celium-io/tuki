@@ -970,3 +970,11 @@ svg.agent-icon {
   flex: 1;
   min-height: 0;
 }
+
+.phone-model-name select {
+  max-width: min(34vw, 12rem);
+  color: inherit;
+  background: var(--surface);
+  border: 0;
+  font: inherit;
+}

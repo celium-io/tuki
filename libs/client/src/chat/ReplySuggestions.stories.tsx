@@ -56,15 +56,17 @@ const meta = preview.meta({
 const ui = () => within(document.body);
 async function review(user: Pick<typeof userEvent, "click">) {
   await user.click(await ui().findByRole("checkbox", { name: "1. Add bike routes" }));
-  await expect(ui().getByLabelText("Prompt")).toHaveValue("1. Add bike routes");
+  await expect(ui().getByLabelText("Prompt")).toHaveValue(
+    `Add bike routes\n\nSuggested in the conversation “${thread.title}”.`,
+  );
   await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
   const dialog = ui().getByRole("dialog");
-  const label = ui().getByText("1. Add bike routes", { selector: "span" });
+  const label = ui().getByText("Add bike routes", { selector: "p" });
   await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
     dialog.getBoundingClientRect().right,
   );
   await expect(label.getBoundingClientRect().width).toBeGreaterThan(100);
-  await user.click(ui().getByLabelText("Reviewed"));
+  await user.click(ui().getByLabelText(/I reviewed the selected/));
 }
 export const Review = meta.story({
   play: async ({ userEvent }) => {
@@ -74,7 +76,7 @@ export const Review = meta.story({
     host.chats.setState({ chats: { [thread.id]: { ...chat, entries: [] } } });
     await expect(await ui().findByRole("alert")).toHaveTextContent("The reply changed");
     await expect(ui().getByRole("button", { name: "Start 1 thread" })).toBeDisabled();
-    await userEvent.tab();
+    await userEvent.click(ui().getByLabelText("Prompt"));
     await expect(ui().getByLabelText("Prompt")).toHaveFocus();
     await expect(ui().getByLabelText("Prompt")).toHaveAttribute("readonly");
     host.chats.setState({ chats: original });
@@ -82,9 +84,9 @@ export const Review = meta.story({
     await userEvent.selectOptions(ui().getByLabelText("Model"), "fern");
     await userEvent.selectOptions(ui().getByLabelText("Project"), "/projects/maps");
     await expect(ui().getByLabelText("Model")).toHaveValue("");
-    await expect(ui().getByLabelText("Reviewed")).not.toBeChecked();
+    await expect(ui().getByLabelText(/I reviewed the selected/)).not.toBeChecked();
     await userEvent.selectOptions(ui().getByLabelText("Project"), root);
-    await userEvent.click(ui().getByLabelText("Reviewed"));
+    await userEvent.click(ui().getByLabelText(/I reviewed the selected/));
     await expect(request).not.toHaveBeenCalled();
   },
 });
@@ -105,6 +107,8 @@ export const Retry = meta.story({
     await userEvent.click(ui().getByRole("button", { name: "Start 1 thread" }));
     await expect(await ui().findByRole("alert")).toHaveTextContent("The project changed");
     await expect(ui().getByRole("button", { name: "Retry failed" })).toBeEnabled();
-    await expect(ui().getByLabelText("Prompt")).toHaveValue("1. Add bike routes");
+    await expect(ui().getByLabelText("Prompt")).toHaveValue(
+      `Add bike routes\n\nSuggested in the conversation “${thread.title}”.`,
+    );
   },
 });

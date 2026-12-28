@@ -142,7 +142,9 @@ test("separate suggestion launches keep their source and receipt across viewers 
   const checkouts = () => [git("worktree", "list", "--porcelain"), git("branch", "--list")];
   const original = checkouts();
   {
-    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"), { timeout: 5000 });
+    using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"), {
+      timeout: 5000,
+    });
     db.exec(
       "CREATE TRIGGER reject_thread BEFORE INSERT ON threads BEGIN SELECT RAISE(FAIL, 'unavailable'); END",
     );
@@ -157,7 +159,7 @@ test("separate suggestion launches keep their source and receipt across viewers 
   const checkout = await connect(isolated);
   const path = checkout.views[0].threads[isolated]!.workspace;
   assert.notEqual(path, repository);
-  assert.ok(git("worktree", "list", "--porcelain").includes("refs/heads/suggestion-"));
+  assert.ok(git("worktree", "list", "--porcelain").includes("refs/heads/show-checkout-and-model-"));
   await t.waitFor(
     () =>
       assert.ok(
@@ -193,7 +195,10 @@ test("a paired viewer starts a thread without host access or checkout privileges
     /unavailable|not allowed/i,
   );
   const created = await phone.request(
-    command({ line: 5, prompt: 'tuki:{"name":"tuki_settings_read","arguments":{}}' }),
+    command({
+      line: 5,
+      prompt: 'tuki:{"name":"tuki_settings_read","arguments":{}}',
+    }),
   );
   const owner = await connect(created);
   await t.waitFor(
