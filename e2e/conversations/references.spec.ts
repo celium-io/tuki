@@ -29,6 +29,33 @@ test("file prefixes outrank side answers and palette searches visible labels", a
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("closing the model list leaves focus in a file search that is already open", async ({
+  desktop: { page, workspace, prompt },
+}) => {
+  await writeFile(join(workspace, "notes.md"), "Read me");
+  await page.getByRole("button", { name: /^Select model,/ }).click();
+  await expect(page.getByRole("dialog", { name: "Select model" })).toBeVisible();
+  // Open the search as the list closes. The list returns focus later, on a timer.
+  await page.evaluate(async () => {
+    const press = (init: KeyboardEventInit) =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }),
+      );
+    press({ key: "Escape", code: "Escape" });
+    await Promise.resolve();
+    press({ key: "p", code: "KeyP", ctrlKey: true });
+  });
+  await expect(page.getByRole("dialog", { name: "Open file" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Select model" })).toHaveCount(0);
+  await page.evaluate(() => new Promise((done) => setTimeout(done)));
+  await page.keyboard.type("notes");
+  await expect(page.getByRole("combobox", { name: "Open file" })).toHaveValue("notes");
+  await expect(page.getByRole("option", { name: "notes.md", selected: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".cm-content")).toContainText("Read me");
+  await expect(prompt()).toHaveValue("");
+});
+
 test("open project files by name and attach references with @", async ({
   desktop: { page, root, workspace, prompt },
 }) => {

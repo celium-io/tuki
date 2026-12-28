@@ -6,6 +6,8 @@ import { availableParallelism } from "node:os";
 // Playwright applies a shard after filtering, so both groups together still run
 // every selected test once. Other selections stay on the original path.
 export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
+  // The saved list already names one shard's failures. Sharding it again would drop some.
+  if (args.includes("--last-failed")) return [args.filter((arg) => !arg.startsWith("--shard="))];
   const wide = args.every((arg) => /^--(?:shard=\d+\/\d+|project=\w+)$/.test(arg));
   if (!wide || cpus < (ci ? 4 : 6)) return [args];
   const timed = String.raw`(?:${[
@@ -17,11 +19,18 @@ export function playwrightRuns(args: string[], cpus: number, ci: boolean) {
     "phone-reliability",
     "workflow-editor",
   ].join("|")})\.spec\.ts`;
+  // The first shard holds the slowest files of both groups. Pair each shard with
+  // the next one's timed files so the shards finish closer together.
+  const next = args.map((arg) =>
+    arg.replace(/^--shard=(\d+)\/(\d+)$/, (_, shard, count) => {
+      return "--shard=" + ((Number(shard) % Number(count)) + 1) + "/" + count;
+    }),
+  );
   return [
     [...args, "--workers=2", "--grep-invert", timed],
     // One project or shard can hold no timed file.
     [
-      ...args,
+      ...next,
       "--workers=1",
       "--grep",
       timed,

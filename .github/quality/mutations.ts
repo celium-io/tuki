@@ -1,39 +1,27 @@
-// Keep related assertions together. Each entry maps to a mutation in the
-// driver or to all cases exercised by a single Node test suite.
-const clients = [
-  [
-    "prompt",
-    "session-options",
-    "queue",
-    "diff-comments",
-    "reply-suggestions",
-    "phrases",
-    "predictions",
-    "steering",
-    "phones",
-  ],
-  ["phones-workspace", "home", "hosts", "boards", "failures"],
-  ["agent-tools", "context-unifier", "workflows", "session-actions", "delegation", "accounts"],
-  ["project-context", "projects", "project-actions", "worktrees", "github", "checkpoints"],
+// Each entry maps to a mutation in the driver or to all cases exercised by a
+// single Node test suite. These suites change TypeScript and need no Rust build.
+const node = [
+  "draft",
+  "diff-progress",
+  "scores",
+  "whiteboard",
+  "speech",
+  "stories",
+  "web-host",
+  "watch",
+];
+// Each shard takes about the same time on a hosted runner, including its builds.
+// Compare the "Baseline passed" and "Detected" times before moving a suite.
+const shards = [
+  [...node, "status", "providers", "agent-tools", "context-unifier", "queue", "project-context"],
+  ["sessions", "app-storage", "accounts", "phones-workspace", "checkpoints"],
+  ["prompt", "session-options", "diff-comments", "steering", "phones"],
+  ["delegation", "predictions", "projects", "worktrees"],
+  ["hosts", "boards", "failures", "session-actions", "phrases"],
+  ["workflows", "github", "home", "project-actions", "reply-suggestions"],
 ];
 const protocol = ["status", "providers", "sessions"];
-const rust = [...protocol, "app-storage", ...clients.flat()];
-const shards = [
-  [
-    "draft",
-    "diff-progress",
-    "scores",
-    "whiteboard",
-    "speech",
-    "stories",
-    "web-host",
-    "watch",
-    "status",
-    "providers",
-  ],
-  ["sessions", "app-storage"],
-  ...clients,
-];
+const rust = shards.flat().filter((name) => !node.includes(name));
 
 export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
@@ -69,6 +57,7 @@ export const integrationSuites: Record<string, string> = {
   phrases: "apps/server/tests/integration/conversations/phrases.test.ts",
   failures: "apps/server/tests/integration/conversations/failures.test.ts",
 };
+const clients = Object.keys(integrationSuites);
 
 const inputs = new Map<string, string[]>([
   ["libs/client/src/workspace/diffProgress.ts", ["diff-progress"]],
@@ -140,7 +129,7 @@ const inputs = new Map<string, string[]>([
   [threadActions, ["delegation"]],
   [promptRecovery, ["prompt"]],
   [promptRewind, ["prompt"]],
-  ...clients.flat().map((name): [string, string[]] => [integrationSuites[name]!, [name]]),
+  ...clients.map((name): [string, string[]] => [integrationSuites[name]!, [name]]),
   ...[
     "paths",
     "workspace-rpc",
@@ -151,7 +140,7 @@ const inputs = new Map<string, string[]>([
     "server-environment",
     "peers/agent",
     "peers/github",
-  ].map((name): [string, string[]] => ["libs/testing/" + name + ".ts", clients.flat()]),
+  ].map((name): [string, string[]] => ["libs/testing/" + name + ".ts", clients]),
   ["apps/server/tests/websocket.rs", protocol],
   ["apps/server/tests/websocket/providers.rs", ["providers"]],
   ["apps/server/tests/websocket/sessions.rs", ["sessions"]],
@@ -242,13 +231,13 @@ export function mutationShards(paths?: string[]) {
     .filter(Boolean);
 }
 
-// Half of the client shards can build independently while the other worker
-// runs the Rust controls and the remaining client cases. Leave CI shards alone.
+// Half of the shards hold only client cases and can build independently while the
+// other worker runs the Rust controls and the remaining cases. Leave CI shards alone.
 export function mutationWorkers(selected: string[], jobs: number, cpus: number, gib: number) {
   const serial = { primary: selected, secondary: [], jobs, otherJobs: 0 };
   if (!Number.isSafeInteger(jobs) || jobs < 2 || cpus < 8 || gib < 16) return serial;
-  if (!clients.every((group) => group.every((name) => selected.includes(name)))) return serial;
-  const separate = new Set(clients.slice(0, clients.length / 2).flat());
+  if (!clients.every((name) => selected.includes(name))) return serial;
+  const separate = new Set(shards.slice(shards.length / 2).flat());
   const otherJobs = Math.floor(jobs / 2);
   return {
     primary: selected.filter((name) => !separate.has(name)),
