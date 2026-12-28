@@ -172,7 +172,8 @@ export const DeviceDefaults = meta.story({
     await expect(canvas.getByRole("radio", { name: "Tuki" })).toBeChecked();
     await expect(document.documentElement).toHaveAttribute("data-theme", "tuki");
     await expect(canvas.getByRole("slider")).toHaveValue("18");
-    await expect(canvas.getAllByRole("switch", { checked: false })).toHaveLength(6);
+    await expect(canvas.getAllByRole("switch", { checked: false })).toHaveLength(7);
+    await expect(canvas.getByRole("switch", { name: "Apps" })).not.toBeChecked();
     await expect(canvas.getByText(/Open Settings in the Tuki desktop app/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Export backup" })).toBeNull();
     await expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");

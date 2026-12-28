@@ -49,10 +49,11 @@ export function Approval({
     };
   }, [phone, request.detail, request.presentation]);
   const tool = useMemo(() => toolDetail(request), [request]);
-  const patch = useMemo(
-    () => (request.presentation === "patch" ? patchSummary(request.detail, workspace) : undefined),
-    [request.presentation, request.detail, workspace],
-  );
+  const hostWrite = request.requestId.startsWith("host-") && request.presentation === "patch";
+  const patch = useMemo(() => {
+    if (hostWrite) return request.detail;
+    if (request.presentation === "patch") return patchSummary(request.detail, workspace);
+  }, [hostWrite, request.presentation, request.detail, workspace]);
   return (
     <section className="approval" role="group" aria-label="Approval required">
       <div className="request-body" ref={body} tabIndex={more ? 0 : undefined}>
@@ -133,7 +134,7 @@ export function Approval({
           className="soft-btn"
           onClick={() => void send(() => onAnswer(null))}
         >
-          Cancel request
+          {hostWrite ? "Deny" : "Cancel request"}
         </button>
         {request.options.map((option) => (
           <button

@@ -33,25 +33,8 @@ struct Collection {
     fields: Vec<Field>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Field {
-    id: String,
-    label: String,
-    required: bool,
-    kind: Kind,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum Kind {
-    Text {},
-    Integer {},
-    Boolean {},
-    Money { currency: String },
-    Image {},
-    References { collection: String },
-}
+pub(crate) use tuki_protocol::{AppAction as Action, AppFieldKind as Kind};
+use tuki_protocol::{AppField as Field, AppLayout as Layout, AppView};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,24 +44,6 @@ pub(crate) struct View {
     layout: Layout,
     fields: Vec<String>,
     actions: Vec<Action>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Layout {
-    Table,
-    List,
-    Gallery,
-}
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum Action {
-    Create {},
-    Edit {},
-    Toggle { field: String },
-    Delete {},
-    Purge {},
 }
 
 /// Locations use indices so that errors never repeat submitted values.
@@ -377,24 +342,90 @@ impl Definition {
     }
 
     /// Include field metadata only for fields shown in each published view.
-    pub(crate) fn describe(&self) -> Value {
-        let views: Vec<_> = self
-            .0
+    pub(crate) fn visible_views(&self) -> Vec<AppView> {
+        self.0
             .views
             .iter()
             .map(|view| {
                 let collection = self.collection(&view.collection).expect("validated view");
-                let fields: Vec<_> = view
-                    .fields
-                    .iter()
-                    .map(|id| collection.field(id).expect("validated field"))
-                    .collect();
-                serde_json::json!({"id":view.id, "collection":view.collection,
-                "layout":view.layout,"fields":fields,
-                "actions":view.actions.iter().filter(|a| !matches!(a,Action::Purge{})).collect::<Vec<_>>()})
+                AppView {
+                    id: view.id.clone(),
+                    collection: view.collection.clone(),
+                    layout: view.layout,
+                    fields: view
+                        .fields
+                        .iter()
+                        .map(|id| collection.field(id).expect("validated field").clone())
+                        .collect(),
+                    actions: view
+                        .actions
+                        .iter()
+                        .filter(|a| !matches!(a, Action::Purge {}))
+                        .cloned()
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn describe(&self) -> Value {
+        serde_json::to_value(self.visible_views()).expect("serializable views")
+    }
+
+    /// One collection, with the chosen view first. Every layout shares stable field IDs.
+    pub(crate) fn starter(
+        name: String,
+        fields: Vec<Field>,
+        layout: Layout,
+    ) -> Result<Vec<u8>, Invalid> {
+        let mut actions = vec![Action::Create {}, Action::Edit {}, Action::Delete {}];
+        for field in &fields {
+            if matches!(field.kind, Kind::References { .. }) {
+                return Err(invalid(
+                    "fields",
+                    "a starter has one independent collection",
+                ));
+            }
+            if matches!(field.kind, Kind::Boolean {}) {
+                actions.push(Action::Toggle {
+                    field: field.id.clone(),
+                });
+            }
+        }
+        let image = fields.iter().any(|f| matches!(f.kind, Kind::Image {}));
+        let mut layouts = vec![Layout::List, Layout::Table];
+        if image {
+            layouts.push(Layout::Gallery);
+        }
+        if !layouts.contains(&layout) {
+            return Err(invalid("layout", "gallery requires an image"));
+        }
+        layouts.sort_by_key(|l| *l != layout);
+        let views = layouts
+            .into_iter()
+            .map(|layout| View {
+                id: match layout {
+                    Layout::List => "List",
+                    Layout::Table => "Table",
+                    Layout::Gallery => "Gallery",
+                }
+                .into(),
+                collection: "items".into(),
+                layout,
+                fields: fields.iter().map(|f| f.id.clone()).collect(),
+                actions: actions.clone(),
             })
             .collect();
-        Value::Array(views)
+        serde_json::to_vec(&Document {
+            format: 1,
+            name,
+            collections: vec![Collection {
+                id: "items".into(),
+                fields,
+            }],
+            views,
+        })
+        .map_err(|_| invalid("definition", "invalid starter"))
     }
 
     // A second editable view of the same collection must not bypass the
@@ -419,7 +450,7 @@ impl Definition {
             .and_then(|c| c.field(id))
             .filter(|f| view.visible(id) && !matches!(f.kind, Kind::References { .. }))
             .ok_or_else(|| invalid("query", "expected visible scalar field"))?;
-        if value.is_some_and(|v| !field.kind.accepts(v)) {
+        if value.is_some_and(|v| !accepts(&field.kind, v)) {
             return Err(invalid("query", "invalid filter value"));
         }
         Ok(&field.kind)
@@ -477,7 +508,7 @@ impl Definition {
         for (i, f) in c.fields.iter().enumerate() {
             if !object
                 .get(&f.id)
-                .map_or(!f.required, |value| f.kind.accepts(value))
+                .map_or(!f.required, |value| accepts(&f.kind, value))
             {
                 return Err(invalid(format!("fields[{i}]"), "missing or invalid value"));
             }
@@ -496,26 +527,23 @@ pub struct Cell<'a> {
     pub value: Option<&'a Value>,
 }
 
-impl Kind {
-    fn accepts(&self, value: &Value) -> bool {
-        match self {
-            Self::Text {} => value.as_str().is_some_and(|s| s.len() <= MAX_RECORD_BYTES),
-            Self::Integer {} | Self::Money { .. } => value.is_i64(),
-            Self::Boolean {} => value.is_boolean(),
-            Self::Image {} => value.as_str().is_some_and(identifier),
-            Self::References { .. } => {
-                let mut seen = HashSet::new();
-                value.as_array().is_some_and(|ids| {
-                    ids.len() <= MAX_RECORD_BYTES / 4
-                        && ids
-                            .iter()
-                            .all(|v| v.as_str().is_some_and(|s| identifier(s) && seen.insert(s)))
-                })
-            }
+fn accepts(kind: &Kind, value: &Value) -> bool {
+    match kind {
+        Kind::Text {} => value.as_str().is_some_and(|s| s.len() <= MAX_RECORD_BYTES),
+        Kind::Integer {} | Kind::Money { .. } => value.is_i64(),
+        Kind::Boolean {} => value.is_boolean(),
+        Kind::Image {} => value.as_str().is_some_and(identifier),
+        Kind::References { .. } => {
+            let mut seen = HashSet::new();
+            value.as_array().is_some_and(|ids| {
+                ids.len() <= MAX_RECORD_BYTES / 4
+                    && ids
+                        .iter()
+                        .all(|v| v.as_str().is_some_and(|s| identifier(s) && seen.insert(s)))
+            })
         }
     }
 }
-
 impl View {
     pub(crate) fn visible(&self, id: &str) -> bool {
         self.fields.iter().any(|field| field == id)

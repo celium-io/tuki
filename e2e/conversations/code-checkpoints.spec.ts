@@ -33,7 +33,25 @@ for (const client of ["Electron", "web"]) {
       git("add", "routes.txt", "guide.txt");
       git("-c", "user.name=Example", "-c", "user.email=dev@example.com", "commit", "-qm", "Paths");
       await startAgent(page);
+      // A direct edit is visible in Git but has no verified source for restore.
+      await writeFile(other, "Edited outside Tuki.\n");
+      await button(page, "Changes").click();
+      await button(page, "Code checkpoints").click();
+      await expect(page.getByRole("dialog")).toContainText("Direct agent edits");
+      await button(page, "Close checkpoints").click();
+      await button(page, "Changes").click();
       const message = page.getByRole("textbox", { name: "Message", exact: true });
+      await message.fill("edit tracked file");
+      await message.press("Enter");
+      const approval = page.getByRole("group", { name: "Approval required" });
+      const patch = approval.getByLabel("Proposed changes");
+      await expect(patch).toContainText("routes.txt");
+      await expect(patch).toContainText("-Lake");
+      await expect(patch).toContainText("+Garden");
+      await expect(patch).not.toContainText(root);
+      await button(page, "Deny").click();
+      await expect(page.getByText("Edit refused.", { exact: true })).toBeVisible();
+      expect(await readFile(file, "utf8")).toBe(before);
       await message.fill("edit tracked file");
       await message.press("Enter");
       await button(page, "Allow once").click();
@@ -56,6 +74,15 @@ for (const client of ["Electron", "web"]) {
       await expect(page.getByText("Updated routes.", { exact: true })).toBeVisible();
       await button(page, "Code checkpoints").click();
       await expect(dialog.getByText(/No eligible edits/)).toBeVisible();
+      await button(page, "Close checkpoints").click();
+      await writeFile(file, "First\n" + "Line\n".repeat(5000) + "Last\n");
+      await message.fill("edit tracked file");
+      await message.press("Enter");
+      await expect(patch).toContainText("-First");
+      await expect(patch).toContainText("-Last");
+      await expect(patch).toContainText("+Garden");
+      expect(await patch.locator("span").count()).toBeLessThan(100);
+      await button(page, "Deny").click();
     },
   );
 }

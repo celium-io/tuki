@@ -11,7 +11,13 @@ Look for **Waiting for approval** above the message box. Read the whole command 
 
 <GuideShot src="/images/approval.png" width={1130} height={354} alt="The main agent is waiting for approval to write a file. Cancel request, Deny and Allow once appear below the path." />
 
-- **File changes.** Read the added and removed lines. A file outside the project shows its full path.
+For **Replace project file**, check the added and removed lines. **Deny** preserves the file. If it changes before approval, Tuki refuses the write. Ask the agent to retry.
+
+<GuideShot src="/images/replace-file.png" width={1240} height={534} alt="Replace project file shows Lake removed and Garden added in routes.txt, with Deny and Allow once below." />
+
+Chat-only devices show additions. Review the full change on the host.
+
+- **File changes.** Check the full path for files outside the project.
 - **Commands.** Read the command in the approval. The conversation can show a shorter title.
 - **Tools.** Check the server, destination and inputs. **Full input** shows the original request.
 - **Links.** Check the address, choose **Copy URL** and open it in a browser you trust.

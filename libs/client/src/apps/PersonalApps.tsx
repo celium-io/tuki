@@ -1,0 +1,206 @@
+import { useState } from "react";
+import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, Plus } from "lucide-react";
+import type { AppSummary, AppPage, AppCommand, AppReceipt } from "@tuki/protocol";
+import { useHost } from "../host/host";
+import { NewApp, useAppSetup } from "./NewApp";
+import { Records } from "./Records";
+import { usePage, useWrite } from "./requests";
+import "./apps.css";
+
+type Selection = AppReceipt & { draft: boolean };
+
+export default function PersonalApps() {
+  const host = useHost();
+  const [screen, setScreen] = useState<"library" | "new" | Selection>("library");
+  const write = useWrite();
+  const [setup, setSetup] = useAppSetup("new");
+  function save(action: Extract<AppCommand, { type: "createDraft" | "publish" }>) {
+    void write.run(async () => {
+      const result = await host.platform.remote.request<AppReceipt>({
+        type: "apps",
+        action,
+      });
+      if (action.type === "createDraft") setSetup(undefined, setup);
+      setScreen({ ...result, draft: result.published === null });
+    });
+  }
+  return (
+    <div className="personal-apps">
+      <div className="apps-content">
+        {screen !== "library" && (
+          <button
+            className="text-action apps-back"
+            disabled={write.busy}
+            onClick={() => {
+              write.clear();
+              setScreen("library");
+            }}
+          >
+            <ArrowLeft /> All apps
+          </button>
+        )}
+        {write.error && <p role="alert">{write.error}</p>}
+        {screen === "library" ? (
+          <Library open={setScreen} />
+        ) : screen === "new" ? (
+          <NewApp save={save} busy={write.busy} />
+        ) : (
+          <Workspace
+            key={screen.id + ":" + screen.revision}
+            selection={screen}
+            busy={write.busy}
+            publish={() => save({ type: "publish", app: screen.id, revision: screen.revision })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Library({ open }: { open: (choice: Selection | "new") => void }) {
+  const [setup] = useAppSetup("new");
+  const [pages, setPages] = useState<string[]>([]);
+  const { data, notice } = usePage<AppSummary[]>({ type: "list", after: pages.at(-1) ?? null });
+  return (
+    <>
+      <div className="apps-bar">
+        <h2>My apps</h2>
+        <button className="primary-btn" onClick={() => open("new")}>
+          <Plus /> {setup ? "Resume setup" : "New app"}
+        </button>
+      </div>
+      {notice}
+      {data?.length === 0 && !pages.length && (
+        <div className="apps-empty">
+          <LayoutGrid />
+          <h3>Create your first app</h3>
+          <p>
+            Start with a blank collection or customize a template. Your apps stay in this profile.
+          </p>
+          <button className="soft-btn" onClick={() => open("new")}>
+            {setup ? "Continue editing" : "Choose a starting point"} <ArrowRight />
+          </button>
+        </div>
+      )}
+      {data?.map((app) => (
+        <div className="apps-library-row" key={app.id}>
+          <button
+            className="apps-open"
+            onClick={() => open({ ...app, draft: app.published === null })}
+          >
+            {app.published === null ? <FilePenLine /> : <LayoutGrid />}
+            <span>
+              <strong dir="auto">{app.name}</strong>
+              <small>
+                {app.published === null ? "Unpublished draft" : "Version " + app.published}
+              </small>
+            </span>
+          </button>
+          {app.hasDraft && app.published !== null && (
+            <button className="soft-btn" onClick={() => open({ ...app, draft: true })}>
+              Review draft
+            </button>
+          )}
+        </div>
+      ))}
+      <div className="apps-bar">
+        {!!pages.length && (
+          <button className="soft-btn" onClick={() => setPages(pages.slice(0, -1))}>
+            Previous apps
+          </button>
+        )}
+        {data?.length === 50 && (
+          <button className="soft-btn" onClick={() => setPages([...pages, data[49]!.id])}>
+            Next apps
+          </button>
+        )}
+        {!!pages.length && data?.length === 0 && <span>No more apps</span>}
+      </div>
+    </>
+  );
+}
+
+function Workspace({
+  selection,
+  publish,
+  busy,
+}: {
+  selection: Selection;
+  publish: () => void;
+  busy: boolean;
+}) {
+  const { id, revision, draft, published } = selection;
+  const { data, notice } = usePage<AppPage>({ type: "open", app: id, revision, draft });
+  const [selected, select] = useState(0);
+  const view = data?.views[selected];
+  if (!data || !view) return notice;
+  return (
+    <>
+      <div className="apps-bar">
+        <h2 dir="auto">{data.name}</h2>
+        {draft && <span className="apps-label">Draft</span>}
+      </div>
+      {draft && notice}
+      {draft && (
+        <div className="apps-review">
+          <p>
+            Review the fields and actions below. Publishing makes this version active in your
+            profile. {published !== null && "Existing records stay in place."}
+          </p>
+          <button className="primary-btn" disabled={busy || !!notice} onClick={publish}>
+            Publish app
+          </button>
+        </div>
+      )}
+      <div className="apps-bar apps-views" role="group" aria-label="Views">
+        {data.views.map((v, i) => (
+          <button
+            className="text-action"
+            key={v.id}
+            aria-pressed={selected === i}
+            onClick={() => select(i)}
+          >
+            {v.id}
+          </button>
+        ))}
+      </div>
+      {draft
+        ? data.views.map((v, i) => (
+            <section key={v.id} hidden={i !== selected} className="apps-schema">
+              <h3>
+                {v.layout} · {v.collection}
+              </h3>
+              {v.fields.map((f) => (
+                <div key={f.id}>
+                  <strong dir="auto">{f.label}</strong>
+                  <span>
+                    {f.kind.type === "money" ? f.kind.currency : f.kind.type}
+                    {f.required ? " · Required" : ""}
+                  </span>
+                </div>
+              ))}
+              <p>
+                {v.actions.length
+                  ? v.actions
+                      .map((a) =>
+                        a.type === "toggle"
+                          ? "toggle " + v.fields.find((f) => f.id === a.field)?.label
+                          : a.type,
+                      )
+                      .join(" · ")
+                  : "Read only"}
+              </p>
+            </section>
+          ))
+        : published !== null && (
+            <Records
+              key={view.id}
+              app={id}
+              published={published}
+              view={view}
+              unavailable={notice}
+            />
+          )}
+    </>
+  );
+}

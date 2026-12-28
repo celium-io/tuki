@@ -882,6 +882,33 @@ test("a plain folder can initialize Git and retry a failed clone", async (t) => 
   assert.ok(existsSync(join(root, ".git")));
   await assert.rejects(repo.send({ type: "initialize" }), /already/);
 });
+test("Git and document paths use host filename rules", async (t) => {
+  const root = fixture(t),
+    git = createRepository(root);
+  const read = (path: string) => readWorkspace(root, { type: "document", path });
+  if (process.platform === "win32") {
+    await assert.rejects(read("a:stream"), /a:stream/);
+    for (const path of ["C:drive", "a:stream", "a\\b", "\\\\server\\file"]) {
+      await assert.rejects(applyGitAction(root, { type: "stage", path }), /inside the project/);
+    }
+    return;
+  }
+  const paths = [":(glob)*", "a", "file:part", "file\\part"];
+  for (const path of paths) {
+    writeFileSync(join(root, path), path);
+    for (const name of [path, join(root, path)]) {
+      const doc = await read(name);
+      assert.equal(doc.path, path);
+      assert.equal(doc.text, path);
+    }
+  }
+  await applyGitAction(root, { type: "stage", path: paths[0]! });
+  assert.equal(git("ls-files", "-z"), paths[0] + "\0");
+  await applyGitAction(root, { type: "stageAll", paths: paths.slice(1) });
+  assert.equal(git("ls-files", "-z"), paths.join("\0") + "\0");
+  await applyGitAction(root, { type: "unstageAll", paths });
+  assert.equal(git("ls-files"), "");
+});
 test("bulk index actions refuse changed lists and keep working files", async (t) => {
   const root = fixture(t),
     git = createRepository(root);

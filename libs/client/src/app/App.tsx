@@ -77,6 +77,7 @@ import { RemoteThread } from "../host/RemoteThread";
 import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
 
+const PersonalApps = lazy(() => import("../apps/PersonalApps"));
 const Home = lazy(async () => ({ default: (await import("./Home")).Home }));
 const ProjectActivity = lazy(async () => ({
   default: (await import("./ProjectActivity")).ProjectActivity,
@@ -594,6 +595,10 @@ function ConnectedWorkspace({
                       <Home onChat={returnToChat} />
                     </Suspense>
                   </>
+                ) : view.id === "apps" ? (
+                  <Suspense fallback={<p className="empty-hint">Opening Apps…</p>}>
+                    <PersonalApps />
+                  </Suspense>
                 ) : view.id === "activity" ? (
                   <Suspense fallback={<p>Opening project activity…</p>}>
                     <ProjectActivity

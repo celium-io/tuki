@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
-import { patchRows, changedLines, diffFeedback, sameChange } from "./diffComments.ts";
+import { compactPatch, patchRows, changedLines, diffFeedback, sameChange } from "./diffComments.ts";
 
 const patch = [
   "diff --git a/routes b/routes",
@@ -88,4 +88,19 @@ test("insertions and deletions preserve source numbering for generated zero-cont
       },
     ),
   );
+});
+
+test("fold only redundant Git headers and retain comment anchors", () => {
+  const full = patch.replace("--- a/routes", "index abcd..bcde 100644\n--- a/routes");
+  const folded = compactPatch(full);
+  assert.equal(folded, patch.slice(patch.indexOf("@@")));
+  const lines = changedLines(full);
+  assert.ok(changedLines(folded).every((line, i) => sameChange(line, lines[i]!)));
+  for (const raw of [
+    full + full,
+    full.replace("index", "old mode 100644\nnew mode 100755\nindex"),
+    "diff --git a/r b/r\nBinary files differ",
+    full.replace("@@", "@@@"),
+  ])
+    assert.equal(compactPatch(raw), raw);
 });

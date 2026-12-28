@@ -79,6 +79,7 @@ pub async fn routes(
     let explicit_workspace = crate::paths::get().workspace.is_some();
     let mut data = Data {
         jobs: app.jobs.clone(),
+        apps_revision: crate::runtime::uuid(),
         resource_revision: crate::runtime::uuid(),
         startup_thread: None,
         action_reviews: HashMap::new(),

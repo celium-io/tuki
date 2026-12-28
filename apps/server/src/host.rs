@@ -1,4 +1,5 @@
 //! ACP client services. A user decision is required for each file access or process launch.
+use crate::runtime::WriteReview;
 use crate::runtime::jobs::{self, Jobs, Ticket};
 use agent_client_protocol::v1::{Responder, schema as acp};
 use std::{
@@ -100,11 +101,18 @@ impl Drop for Running {
     }
 }
 
+struct Preview {
+    request: Request,
+    root: PathBuf,
+    result: oneshot::Receiver<Option<(WriteReview, String)>>,
+}
+
 pub(super) struct Host {
     pub processes: Processes,
     pub checkpoints: crate::runtime::Checkpoints,
     pub owner: Option<String>,
-    pending: HashMap<String, (Request, PathBuf)>,
+    pending: HashMap<String, (Request, PathBuf, Option<WriteReview>)>,
+    previews: Vec<Preview>,
     terminals: HashMap<acp::TerminalId, Terminal>,
     approved: Vec<(String, Request, PathBuf, Ticket)>,
 }
@@ -116,6 +124,7 @@ impl Host {
             processes,
             owner: None,
             pending: HashMap::new(),
+            previews: Vec::new(),
             terminals: HashMap::new(),
             approved: Vec::new(),
         }
@@ -133,7 +142,7 @@ impl Host {
         self.pending.keys()
     }
     pub fn waiting(&self) -> bool {
-        !self.approved.is_empty()
+        !self.approved.is_empty() || !self.previews.is_empty()
     }
     pub fn withdrawn(&mut self) -> Option<String> {
         // Session::next already wakes to observe cancelled ACP requests. Keep
@@ -153,7 +162,7 @@ impl Host {
         let id = self
             .pending
             .iter()
-            .find(|(_, (r, _))| r.cancelled())
+            .find(|(_, (r, _, _))| r.cancelled())
             .map(|(k, _)| k.clone())?;
         self.pending.remove(&id);
         Some(id)
@@ -166,7 +175,10 @@ impl Host {
         for (_, request, _, _) in self.approved.drain(..) {
             deny(request);
         }
-        for (_, (request, _)) in self.pending.drain() {
+        for Preview { request, .. } in self.previews.drain(..) {
+            deny(request);
+        }
+        for (_, (request, _, _)) in self.pending.drain() {
             deny(request);
         }
     }
@@ -174,6 +186,7 @@ impl Host {
         &mut self,
         request: Request,
         roots: &[PathBuf],
+        workspace: &Path,
         running: bool,
     ) -> Option<ServerMessage> {
         use Request::*;
@@ -193,12 +206,29 @@ impl Host {
             deny(request);
             return None;
         };
+        if !running || self.pending.len() + self.previews.len() >= 8 {
+            deny(request);
+            return None;
+        }
         let (title, detail) = match &request {
             Read(r, _) => ("Read project file", format!("{:?}", r.path)),
-            Write(r, _) => (
-                "Replace project file",
-                format!("{:?}\n\n{}", r.path, r.content),
-            ),
+            Write(r, _) => {
+                // Session::next can be interrupted by another command. Keep the
+                // responder with the host while the blocking read runs.
+                let project = root.clone();
+                let workspace = workspace.to_owned();
+                let write = r.clone();
+                let (tx, rx) = oneshot::channel();
+                tokio::task::spawn_blocking(move || {
+                    let _ = tx.send(WriteReview::prepare(&project, &workspace, &write).ok());
+                });
+                self.previews.push(Preview {
+                    request,
+                    root: root.clone(),
+                    result: rx,
+                });
+                return None;
+            }
             Create(r, _) => (
                 "Run command on this computer",
                 format!(
@@ -214,15 +244,48 @@ impl Host {
                 return None;
             }
         };
-        if !running || self.pending.len() >= 8 || detail.len() > LIMIT {
+        self.ask(request, root.clone(), title, detail, None)
+    }
+    pub fn preview(&mut self) -> Option<ServerMessage> {
+        let mut i = 0;
+        while i < self.previews.len() {
+            let result = self.previews[i].result.try_recv();
+            if matches!(result, Err(oneshot::error::TryRecvError::Empty)) {
+                i += 1;
+                continue;
+            }
+            let Preview { request, root, .. } = self.previews.swap_remove(i);
+            if request.cancelled() {
+                continue;
+            }
+            let Ok(Some((review, detail))) = result else {
+                deny(request);
+                continue;
+            };
+            return self.ask(request, root, "Replace project file", detail, Some(review));
+        }
+        None
+    }
+    fn ask(
+        &mut self,
+        request: Request,
+        root: PathBuf,
+        title: &str,
+        detail: String,
+        review: Option<WriteReview>,
+    ) -> Option<ServerMessage> {
+        if detail.len() > LIMIT {
             deny(request);
             return None;
         }
         let request_id = format!("host-{}", uuid::Uuid::new_v4());
+        let presentation = review
+            .as_ref()
+            .map(|_| tuki_protocol::PermissionPresentation::Patch);
         self.pending
-            .insert(request_id.clone(), (request, root.clone()));
+            .insert(request_id.clone(), (request, root, review));
         Some(ServerMessage::Permission {
-            presentation: None,
+            presentation,
             tool_id: None,
             owner: self.owner.clone(),
             request_id,
@@ -237,7 +300,7 @@ impl Host {
         })
     }
     pub fn respond(&mut self, id: &str, allow: bool) {
-        let Some((request, root)) = self.pending.remove(id) else {
+        let Some((request, root, review)) = self.pending.remove(id) else {
             return;
         };
         if request.cancelled() {
@@ -260,7 +323,7 @@ impl Host {
                 let checkpoints = self.checkpoints.clone();
                 tokio::spawn(async move {
                     let result = checkpoints
-                        .write(root, r)
+                        .write(root, r, review.expect("write preview"))
                         .await
                         .map(|_| acp::WriteTextFileResponse::new())
                         .map_err(failure);
@@ -388,7 +451,7 @@ fn checked(root: &Path, path: &Path) -> io::Result<PathBuf> {
             return Err(denied());
         };
         let name = name.to_string_lossy();
-        if name.eq_ignore_ascii_case(".git") || name.contains(':') {
+        if name.eq_ignore_ascii_case(".git") || cfg!(windows) && name.contains(':') {
             return Err(denied());
         }
     }
@@ -422,35 +485,6 @@ fn read(root: &Path, r: &acp::ReadTextFileRequest) -> io::Result<String> {
         .skip(r.line.unwrap_or(1).saturating_sub(1) as usize)
         .take(r.limit.unwrap_or(u32::MAX) as usize)
         .collect())
-}
-
-pub(crate) fn write(root: &Path, r: &acp::WriteTextFileRequest) -> io::Result<()> {
-    use std::io::Write;
-    let parent = r
-        .path
-        .parent()
-        .ok_or_else(|| io::Error::other("Expected a file path."))?;
-    let directory = checked(root, parent)?;
-    let name = r
-        .path
-        .file_name()
-        .ok_or_else(|| io::Error::other("Expected a file name."))?
-        .to_string_lossy();
-    if name.contains(':') || name.eq_ignore_ascii_case(".git") {
-        return Err(io::Error::other("Invalid file name."));
-    }
-    let target = directory.join(name.as_ref());
-    match std::fs::File::create_new(target) {
-        Ok(mut file) => file.write_all(r.content.as_bytes()),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let file = checked(root, &r.path)?;
-            if !file.is_file() {
-                return Err(io::Error::other("Expected a regular file."));
-            }
-            std::fs::write(file, &r.content)
-        }
-        Err(e) => Err(e),
-    }
 }
 
 struct Terminal {
@@ -578,7 +612,27 @@ mod tests {
             .unwrap()
             .join("nonexistent-tuki-denied-write.txt");
         let request = acp::WriteTextFileRequest::new("test", outside, "blocked");
-        assert!(write(&root, &request).is_err());
+        assert!(WriteReview::prepare(&root, &root, &request).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_file_requests_keep_literal_colons_and_backslashes() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        for name in [":file", r"one\two"] {
+            let file = root.join(name);
+            std::fs::write(&file, "old").unwrap();
+            assert_eq!(checked(&root, &file).unwrap(), file.canonicalize().unwrap());
+            let request = acp::WriteTextFileRequest::new("test", file, "new");
+            assert!(
+                WriteReview::prepare(&root, &root, &request)
+                    .unwrap()
+                    .1
+                    .contains(name)
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

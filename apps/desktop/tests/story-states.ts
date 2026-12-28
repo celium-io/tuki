@@ -68,6 +68,7 @@ const phoneControls = new Set([
   "workspace-client--edit-approval",
   "workspace-client--incomplete-approval",
   "workspace-client--optional-choices",
+  "workspace-personal-apps--phone-gallery",
   "workspace-home--phone-home",
   "workspace-home--phone-customize",
   "workspace-client--phone-approval",
@@ -648,6 +649,14 @@ const required = new Map<string, string[]>([
   ],
   ["workspace-client--unavailable-tasks", ["toBeDisabled", "toHaveTextContent", "toBeNull"]],
   [
+    "workspace-files-and-changes--edit-diff-comment",
+    ["toHaveValue", "toHaveAttribute", "toBeVisible", "toBeNull"],
+  ],
+  [
+    "workspace-client--replace-file",
+    ["toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"],
+  ],
+  [
     "workspace-files-and-changes--stale-diff-comment",
     ["click", "toHaveTextContent", "toHaveBeenCalled"],
   ],
@@ -758,6 +767,28 @@ const required = new Map<string, string[]>([
       "toBeEnabled",
     ],
   ],
+  [
+    "workspace-personal-apps--publish-pending",
+    ["click", "click", "toHaveBeenLastCalledWith", "toBeDisabled"],
+  ],
+  [
+    "workspace-personal-apps--rejected-edit",
+    [
+      "click",
+      "click",
+      "type",
+      "toHaveTextContent",
+      "toHaveTextContent",
+      "toBeDisabled",
+      "toHaveValue",
+      "click",
+      "toBeEnabled",
+      "click",
+      "toHaveTextContent",
+      "toHaveValue",
+    ],
+  ],
+  ["workspace-personal-apps--read-only", ["toBeVisible", "toBeNull", "toBeNull", "toBeNull"]],
   ["workspace-home--turned-off", ["toBeNull", "click", "toHaveLength", "toBeVisible"]],
   [
     "workspace-home--another-host",

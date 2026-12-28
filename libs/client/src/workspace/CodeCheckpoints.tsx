@@ -111,7 +111,7 @@ export function CodeCheckpoints({
           <Dialog.Description>
             {selected
               ? "Review the changes below. Restoring replaces only this file and keeps the conversation."
-              : "The latest edit per file made through Tuki in this thread. Up to eight tracked text files are kept until the server stops."}
+              : "When an agent asks Tuki to replace a Git-tracked text file up to 64 KiB, Tuki keeps the last edit for up to eight files in this thread until the server stops."}
           </Dialog.Description>
           {error && <p role="alert">{error}</p>}
           {busy && <p role="status">{selected ? "Restoring file…" : "Checking files…"}</p>}
@@ -137,7 +137,10 @@ export function CodeCheckpoints({
           ) : (
             <>
               {!items.length && !busy && !error && (
-                <p>No eligible edits yet. Shell commands and untracked files are excluded.</p>
+                <p>
+                  No eligible edits yet. Direct agent edits, shell commands and new files do not
+                  create checkpoints. Review those edits in Changes.
+                </p>
               )}
               {items.map((item) => (
                 <button

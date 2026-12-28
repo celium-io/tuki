@@ -57,7 +57,7 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
     ({ type: "codeCheckpoints", threadId: id, root, action }) as const;
   const list = (): Promise<CodeCheckpoint[]> => request(command({ type: "list" }));
   assert.deepEqual(await list(), []);
-  async function edit() {
+  async function edit(changeWhilePending = false) {
     await act({ type: "submit", text: "edit tracked file" });
     // The first prompt also starts the agent, which can take seconds on a busy computer.
     await t.waitFor(
@@ -68,6 +68,7 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
       },
       { timeout: 15000 },
     );
+    if (changeWhilePending) writeFileSync(file, "Concurrent work\n");
     await act({
       type: "respond",
       requestId: requiredChat(primary, id).permissions[0]!.requestId,
@@ -77,6 +78,10 @@ test("a checkpoint restores only the selected tracked edit once, with a matching
       timeout: 15000,
     });
   }
+  await edit(true);
+  assert.equal(readFileSync(file, "utf8"), "Concurrent work\n");
+  assert.deepEqual(await list(), []);
+  writeFileSync(file, original);
   await edit();
   const edited = "Home\nGarden\n";
   assert.equal(readFileSync(file, "utf8"), edited);
