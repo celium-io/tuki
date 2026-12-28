@@ -1593,7 +1593,28 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
     },
   });
   await assert.rejects(restart(), /Finish running/);
-  ws.receive({ view: { threads: { other: { id: "other", busy: false } } } });
+  for (const running of [true, false]) {
+    ws.receive({
+      view: { threads: { other: { id: "other", busy: false } }, jobs: [{ id: "job", running }] },
+    });
+    await assert.rejects(restart(), /project jobs/);
+  }
+  ws.receive({ view: { jobs: [] } });
+  const runAction = () =>
+    client.remote.request({
+      type: "projectActions",
+      root: "sample",
+      threadId: "id",
+      operation: { type: "run", id: "build", revision: "one", terminalId: "task" },
+    });
+  const task = runAction();
+  ws.receive({ id: ws.last.id, value: null });
+  await task;
+  await assert.rejects(restart(), /project jobs/);
+  ws.receive({ terminal: "task", event: { exitCode: 0 } });
+  const refused = runAction();
+  ws.receive({ id: ws.last.id, error: "Busy" });
+  await assert.rejects(refused, /Busy/);
   client.remote.setDraft("id", "first");
   const attempt = restart();
   const first = ws.last;
