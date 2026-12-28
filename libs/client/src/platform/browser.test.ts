@@ -59,6 +59,10 @@ test("only user input expands shorthand addresses", () => {
 });
 
 test("tab shortcuts use the same key mapping in the native view and UI", () => {
+  assert.equal(browserShortcut("Equal", true, false, true), "zoomIn");
+  assert.equal(browserShortcut("Minus", true, false, false), "zoomOut");
+  assert.equal(browserShortcut("Digit0", true, false, false), "zoomReset");
+  assert.equal(browserShortcut("Equal", false, false, true), undefined);
   assert.equal(browserShortcut("KeyW", true, false, false), "close");
   assert.equal(browserShortcut("KeyW", false, false, false), undefined);
   assert.equal(browserShortcut("Tab", true, false, true), "previous");

@@ -95,6 +95,126 @@ const shows = (color: [number, number, number], timeout = 10_000) =>
     })
     .toBe(true);
 
+test("fit keeps the far edge of a streamed page clickable", async () => checkFit(false));
+
+test("fit recovers a stale frame and reveals an inset RTL button", async () => {
+  // Reproduce Chromium missing the last repaint after two quick resizes.
+  // Keep the old frame until the viewer asks for a fresh one.
+  let stale = false;
+  let refreshed = false;
+  await page.routeWebSocket(/\/browser\?/, (viewer) => {
+    const server = viewer.connectToServer();
+    viewer.onMessage((message) => {
+      const { command } = JSON.parse(message.toString());
+      if (command.type === "viewport" && command.width >= 1200) stale = true;
+      if (stale && command.type === "watch" && command.id) {
+        stale = false;
+        refreshed = true;
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (!stale || typeof message === "string") viewer.send(message);
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+  await checkFit(true);
+  expect(refreshed).toBe(true);
+});
+
+async function checkFit(rtl: boolean) {
+  const target = rtl ? 0.03 : 0.9;
+  const fixture = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    if (rtl) {
+      res.end(`<!doctype html><title>Schedule</title><style>
+        body{margin:0 96px;background:blue}main{width:1200px}
+        button{display:block;width:80px;height:100vh;background:red;border:0}
+        </style><div dir="rtl"><main dir="ltr">
+        <button onclick="document.body.style.background='lime'">Confirm</button></main></div>`);
+      return;
+    }
+    res.end(`<!doctype html><title>Schedule</title><style>
+    body{margin:0;width:1200px;background:blue}
+    button{margin-left:900px;width:300px;height:75vh;background:blue;border:0}
+    @media (min-width:1200px){button{background:red}}
+    </style><button onclick="document.body.style.background='lime'">Confirm</button>`);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  try {
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill(
+      "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port,
+    );
+    await address.press("Enter");
+    await shows([0, 0, 255], 20_000);
+    const canvas = page.locator(".bp-stream canvas");
+    // Red appears only when the full 1200 CSS pixels fit, even at a fractional split.
+    if (!rtl) await page.addStyleTag({ content: ".bp-stage { width: 400.5px; }" });
+    const zoom = page.getByRole("button", { name: "Page zoom" });
+    await zoom.click();
+    await page.getByRole("button", { name: "Fit to width" }).click();
+    // Sample the solid background above the button label.
+    const red = async () => (await pixel(target, 0.25))[0];
+    await expect.poll(red).toBeGreaterThan(220);
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box!.width * target, y: box!.height * 0.5 } });
+    await shows([0, 255, 0]);
+    await page.keyboard.press("Control+0");
+    await expect(page.getByRole("button", { name: "Reset zoom" })).toHaveText("100%");
+    await expect.poll(red).toBeLessThan(40);
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+}
+
+test("manual zoom enlarges a streamed page at minimum panel width", async () => {
+  const fixture = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<!doctype html><title>Stripe</title><style>
+      body{margin:0;background:blue}main{width:40px;height:100vh;background:red}
+    </style><main></main>`);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  try {
+    await page.keyboard.press("Control+t");
+    const address = page.getByLabel("Browser address");
+    await address.fill(
+      "http://127.0.0.1:" + (fixture.address() as import("node:net").AddressInfo).port,
+    );
+    await address.press("Enter");
+    await shows([0, 0, 255], 20_000);
+    await page.getByRole("separator").last().press("End");
+    await page.getByRole("button", { name: "Page zoom" }).click();
+    const canvas = page.locator(".bp-stream canvas");
+    const stripe = () =>
+      canvas.evaluate((element: HTMLCanvasElement) => {
+        const bounds = element.getBoundingClientRect();
+        const scale = Math.min(bounds.width / element.width, bounds.height / element.height);
+        const row = element.getContext("2d")!.getImageData(0, 10, element.width, 1).data;
+        let pixels = 0;
+        while (row[pixels * 4]! > 128) pixels++;
+        return Math.round(pixels * scale);
+      });
+    await expect.poll(stripe).toBe(40);
+    const plus = page.getByRole("button", { name: "Zoom in", exact: true });
+    for (let step = 0; step < 4; step++) await plus.click();
+    await expect(page.getByTitle("Reset zoom")).toHaveText("175%");
+    await expect.poll(stripe).toBe(70);
+    await plus.click();
+    await expect(page.getByTitle("Reset zoom")).toHaveText("200%");
+    await expect.poll(stripe).toBe(80);
+  } finally {
+    fixture.close();
+    fixture.closeAllConnections();
+  }
+});
+
 test("streamed tabs draw frames and take pointer and keyboard input", async () => {
   // Click anywhere turns the page red; typing "ok" in the field turns it green.
   const fixture = createServer((_req, res) => {

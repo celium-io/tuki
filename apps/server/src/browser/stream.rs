@@ -219,6 +219,9 @@ impl Browser {
     ) -> Result<(), String> {
         let _viewport = self.lock_viewport(id).await?;
         let (cdp, session) = self.session(id).await?;
+        // At 200% zoom a narrow panel needs fewer than 200 CSS pixels.
+        // The automation tool keeps its documented minimum.
+        let minimum = if from_viewer { 1 } else { 200 };
         cdp.call(
             Some(&session),
             if from_viewer && self.0.kind == BrowserHost::Desktop {
@@ -227,8 +230,8 @@ impl Browser {
                 "Emulation.setDeviceMetricsOverride"
             },
             json!({
-                "width": width.clamp(200, 3840),
-                "height": height.clamp(200, 2160),
+                "width": width.clamp(minimum, 3840),
+                "height": height.clamp(minimum, 2160),
                 "deviceScaleFactor": scale.clamp(1.0, 3.0),
                 "mobile": mobile,
             }),
