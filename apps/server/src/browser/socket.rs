@@ -10,6 +10,7 @@ use super::{Browser, KeyInput, MouseInput};
 pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
     let mut changes = browser.changes();
     let mut frames = browser.frames();
+    let viewer_id = browser.tabs().allocate_viewer();
     let (replies, mut finished) = mpsc::unbounded_channel::<BrowserEvent>();
     let mut watching: Option<String> = None;
     let state = BrowserEvent::State {
@@ -38,7 +39,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
                 Some(Ok(Message::Text(text))) => {
                     match serde_json::from_str::<BrowserRequest>(&text) {
                         Ok(request) => {
-                            handle(&browser, request, &mut watching, &replies).await;
+                            handle(&browser, request, &mut watching, &replies, viewer_id).await;
                         }
                         Err(_) => tracing::debug!("invalid browser request"),
                     }
@@ -54,6 +55,7 @@ pub async fn serve_viewer(mut socket: WebSocket, browser: Browser) {
             break;
         }
     }
+    finished.close();
     browser.disconnect_viewer(&replies);
     if let Some(id) = watching {
         browser.watch(&id, -1);
@@ -65,6 +67,7 @@ async fn handle(
     BrowserRequest { id, command }: BrowserRequest,
     watching: &mut Option<String>,
     replies: &mpsc::UnboundedSender<BrowserEvent>,
+    viewer_id: u64,
 ) {
     use BrowserCommand::*;
     // Input and streaming changes run in order on this task. Anything that waits
@@ -238,7 +241,7 @@ async fn handle(
             let browser = browser.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let result = run(&browser, command, &replies).await;
+                let result = run(&browser, command, &replies, viewer_id).await;
                 let (value, error) = match result {
                     Ok(value) => (value, None),
                     Err(error) => (None, Some(error)),
@@ -253,6 +256,7 @@ async fn run(
     browser: &Browser,
     command: BrowserCommand,
     viewer: &super::documents::Viewer,
+    viewer_id: u64,
 ) -> Result<Option<String>, String> {
     use BrowserCommand::*;
     let none = |result: Result<(), String>| result.map(|()| None);
@@ -269,7 +273,12 @@ async fn run(
             {
                 return Err("Invalid native viewer.".into());
             }
-            browser.tabs().native = Some(viewer.clone());
+            let mut tabs = browser.tabs();
+            if viewer.is_closed() || viewer_id < tabs.native_viewer {
+                return Err("The browser viewer disconnected.".into());
+            }
+            tabs.native_viewer = viewer_id;
+            tabs.native = Some(viewer.clone());
             Ok(None)
         }
         Open { url } => browser
@@ -362,4 +371,72 @@ fn event_text(event: &BrowserEvent) -> String {
 
 async fn send(socket: &mut WebSocket, event: &BrowserEvent) -> Result<(), axum::Error> {
     socket.send(Message::Text(event_text(event).into())).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::poll;
+    use serde_json::{Value, json};
+    use std::pin::pin;
+
+    #[tokio::test]
+    async fn late_native_verification_cannot_replace_the_connected_viewer() {
+        let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
+        let (cdp, _, mut commands) = browser.attach_desktop().await.unwrap();
+        let (old, _still_open) = mpsc::unbounded_channel();
+        let (current, _connected) = mpsc::unbounded_channel();
+        let register = || BrowserCommand::NativeViewer {
+            key: uuid::Uuid::new_v4().to_string(),
+        };
+        let allocate = || browser.tabs().allocate_viewer();
+        let mut pending = pin!(run(&browser, register(), &old, allocate()));
+        assert!(poll!(&mut pending).is_pending());
+        let first: Value = serde_json::from_str(&commands.try_recv().unwrap()).unwrap();
+
+        // The old socket is still open while its replacement is registering.
+        let mut next = pin!(run(&browser, register(), &current, allocate()));
+        assert!(poll!(&mut next).is_pending());
+        let second: Value = serde_json::from_str(&commands.try_recv().unwrap()).unwrap();
+        let accept = |request: &Value| {
+            assert_eq!(request["method"], "Tuki.verifyNative");
+            cdp.receive(&json!({"id": request["id"], "result": {"valid": true}}).to_string());
+        };
+        accept(&second);
+        next.await.unwrap();
+        accept(&first);
+        let result = pending.await;
+        let owner = || {
+            let tabs = browser.tabs();
+            tabs.native
+                .as_ref()
+                .filter(|viewer| viewer.same_channel(&current))
+                .map(|_| tabs.native_viewer)
+        };
+        assert_eq!(
+            owner(),
+            Some(2),
+            "late verification replaced the current desktop viewer"
+        );
+        assert!(result.is_err());
+
+        let (closing, disconnected) = mpsc::unbounded_channel();
+        let mut closed = pin!(run(&browser, register(), &closing, allocate()));
+        assert!(poll!(&mut closed).is_pending());
+        let third: Value = serde_json::from_str(&commands.try_recv().unwrap()).unwrap();
+        drop(disconnected);
+        accept(&third);
+        let result = closed.await;
+        assert_eq!(owner(), Some(2), "registered a disconnected desktop viewer");
+        assert!(result.is_err());
+
+        // An accepted response can still be waiting for its task when the relay changes.
+        let mut retired = pin!(run(&browser, register(), &current, allocate()));
+        assert!(poll!(&mut retired).is_pending());
+        accept(&serde_json::from_str(&commands.try_recv().unwrap()).unwrap());
+        let (_replacement, _, _commands) = browser.attach_desktop().await.unwrap();
+        let result = retired.await;
+        assert_eq!(owner(), None, "retired relay registered a desktop viewer");
+        assert!(result.is_err());
+    }
 }

@@ -33,6 +33,7 @@ Run these from the repository root with the [isolated environment](../../DEVELOP
 
 - Release a Unix test lock explicitly before checking that another operation can proceed. Closing one descriptor can leave the lock held through a duplicate. The [service test](src/service/tests.rs) retains a copy and requires immediate installation eligibility after unlocking.
 - Resolve the temporary parent with `realpathSync.native` before creating a test profile. A symlink in the path prevented SQLite from reopening the device list. The [startup test](tests/host.test.ts) supplies an alias and checks that the second host sees the same device.
+- On Linux, `tuki doctor` asks the bundled server for `--check-browser-libraries`. Keep this check offline. The server owns the [library names and package hints](../server/src/browser/chromium.rs).
 - Keep the CLI in its own directory. The desktop executable can have the same name. Use an absolute CLI path when testing both.
 - An interrupted swap leaves `.tuki-update` in the installation directory. Keep the journal, `.stage-ID` and `previous-ID` together. Run `tuki update --recover` from the installation or use the executable in `previous-ID` if the original is missing or Windows requests it. The ID is in the journal. The [update tests](src/update/tests.rs) stop a child after every rename and check the restored bundle before allowing startup.
 - Pass an absolute `TUKI_DATA_DIR` or `--data-dir` for a disposable profile. `host.json` stores the saved access mode. A service uses the same profile after login.

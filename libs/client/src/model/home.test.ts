@@ -97,3 +97,29 @@ test("threads that need nothing are listed once, newest first by the time shown"
   assert.equal(lists.recent.length, 8);
   assert.deepEqual(homeThreads({}), { running: [], recent: [] });
 });
+
+test("recent work counts a schedule once per project before limiting rows", () => {
+  const runs = Array.from({ length: 5 }, (_, i) =>
+    thread("run" + i, { updated: 100 + i, scheduleId: "forecast", scheduleStartedAt: 200 - i }),
+  );
+  const other = thread("other", {
+    updated: 99,
+    scheduleId: "forecast",
+    workspace: "D:/projects/lake",
+  });
+  const notes = Array.from({ length: 8 }, (_, i) => thread("note" + i, { updated: i }));
+  const { recent } = homeThreads(
+    Object.fromEntries([...runs, other, ...notes].map((t) => [t.id, t])),
+  );
+  assert.deepEqual(ids(recent), [
+    "run4",
+    "other",
+    "note7",
+    "note6",
+    "note5",
+    "note4",
+    "note3",
+    "note2",
+  ]);
+  assert.deepEqual(ids(recent[0]?.scheduleRuns ?? []), ["run0", "run1", "run2", "run3", "run4"]);
+});

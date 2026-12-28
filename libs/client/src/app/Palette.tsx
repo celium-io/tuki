@@ -1,3 +1,4 @@
+import { runLabel, scheduleRows, type ScheduleRow } from "../model/automationHistory";
 import { useRef, useState } from "react";
 import type { MessageMatch } from "@tuki/protocol";
 import { menuKeys } from "../platform/keys";
@@ -55,6 +56,7 @@ export function Palette({
   const titles = usePreferences((s) => s.projectTitles);
   const selected = useChats((s) => s.selected);
   const current = threads[selected];
+  const [expanded, setExpanded] = useState<string>();
   const [messages, setMessages] = useState(false);
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -154,10 +156,19 @@ export function Palette({
               ))}
             </Command.Group>
             <Command.Group heading="Threads">
-              {Object.values(threads)
-                .filter((t) => !t.transient && hasWork(t))
-                .sort((a, b) => threadUpdated(b) - threadUpdated(a))
+              {scheduleRows(
+                Object.values(threads)
+                  .filter((t) => !t.transient && hasWork(t))
+                  .sort((a, b) => threadUpdated(b) - threadUpdated(a)),
+                (root) => primaryRoot(folders, root),
+              )
+                .flatMap<ScheduleRow>((row) =>
+                  row.id === expanded && row.scheduleRuns ? row.scheduleRuns : [row],
+                )
                 .map((t) => {
+                  const runs =
+                    t.scheduleRuns && t.scheduleRuns.length > 1 ? t.scheduleRuns.length : 0;
+                  const when = t.scheduleId && !runs ? runLabel(t) : "";
                   const project =
                     titles[primaryRoot(folders, t.workspace)] ??
                     folders?.find((f) => f.root === t.workspace)?.name ??
@@ -166,17 +177,30 @@ export function Palette({
                     <Command.Item
                       key={t.id}
                       value={t.id}
-                      keywords={[t.title, project]}
+                      keywords={[
+                        t.title,
+                        project,
+                        when,
+                        ...(t.scheduleRuns?.map((r) => r.title) ?? []),
+                      ]}
                       onSelect={() => {
+                        if (runs) {
+                          setExpanded(t.id);
+                          input.current?.focus();
+                          return;
+                        }
                         close();
                         onNavigate?.();
                         void selectThread(t.id);
                       }}
                     >
                       {t.archived ? <Archive /> : <AgentIcon provider={t.provider} />}
-                      <span dir="auto">
-                        <MatchedText text={t.title} />
-                      </span>
+                      <div className="palette-thread">
+                        <span dir="auto">
+                          <MatchedText text={t.title} />
+                        </span>
+                        {runs || when ? <small>{runs ? runs + " runs" : when}</small> : null}
+                      </div>
                       <small dir="auto">
                         <MatchedText text={project} />
                         {hasDraft(t) && " · Draft"}

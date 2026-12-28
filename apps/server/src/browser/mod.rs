@@ -8,6 +8,7 @@ mod automation;
 pub(crate) use automation::{Action, action_schema};
 pub mod cdp;
 mod chromium;
+pub use chromium::dependency_check;
 mod dialogs;
 mod documents;
 mod events;
@@ -152,6 +153,9 @@ impl Tab {
 
 #[derive(Default)]
 struct Tabs {
+    // A replaced socket may still be waiting for desktop verification.
+    next_viewer: u64,
+    native_viewer: u64,
     native: Option<documents::Viewer>,
     order: Vec<String>,
     tabs: HashMap<String, Tab>,
@@ -159,6 +163,11 @@ struct Tabs {
 }
 
 impl Tabs {
+    fn allocate_viewer(&mut self) -> u64 {
+        self.next_viewer += 1;
+        self.next_viewer
+    }
+
     fn by_session(&mut self, session: &str) -> Option<&mut Tab> {
         self.tabs.values_mut().find(|tab| tab.session == session)
     }
@@ -237,6 +246,7 @@ impl Browser {
     /// Creates a browser whose tabs live in the desktop app or in headless Chromium.
     pub fn new(kind: BrowserHost) -> Self {
         let state = BrowserState {
+            startup: None,
             host: kind,
             active_id: None,
             tabs: Vec::new(),
@@ -273,6 +283,7 @@ impl Browser {
 
     fn publish(&self, tabs: &Tabs) {
         let state = BrowserState {
+            startup: None,
             host: self.0.kind,
             active_id: tabs
                 .order
@@ -331,7 +342,7 @@ impl Browser {
         if self.0.kind == BrowserHost::Desktop {
             return Err("The desktop app's browser is not connected.".into());
         }
-        let (cdp, process) = chromium::launch().await?;
+        let (cdp, process) = chromium::launch(&self.0.changes).await?;
         state.generation += 1;
         let generation = state.generation;
         self.spawn_events(&cdp, generation);
@@ -411,7 +422,13 @@ impl Browser {
         let host = state.active.take()?;
         *self.0.live.lock().expect("lock poisoned") = None;
         let mut tabs = self.tabs();
-        *tabs = Tabs::default();
+        // Viewer sockets can outlive the relay that verified them. A fresh
+        // socket must register before the replacement can route native input.
+        *tabs = Tabs {
+            next_viewer: tabs.next_viewer,
+            native_viewer: tabs.next_viewer + 1,
+            ..Tabs::default()
+        };
         self.publish(&tabs);
         Some(host)
     }

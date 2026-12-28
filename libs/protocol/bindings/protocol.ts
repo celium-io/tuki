@@ -99,7 +99,7 @@ export type BrowserShot = { data: string, view: string, };
 /**
  * Every tab in the environment, shared by all connected clients.
  */
-export type BrowserState = { host: BrowserHost, activeId: string | null, tabs: Array<BrowserTab>, };
+export type BrowserState = { startup?: string, host: BrowserHost, activeId: string | null, tabs: Array<BrowserTab>, };
 
 /**
  * One browser tab as clients display it.

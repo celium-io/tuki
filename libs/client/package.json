@@ -40,6 +40,7 @@
     "@xterm/xterm": "6.0.0",
     "cmdk": "1.1.1",
     "diff": "9.0.0",
+    "direction": "2.0.1",
     "entities": "9.0.0",
     "github-slugger": "2.0.0",
     "hast-util-to-string": "3.0.1",

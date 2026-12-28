@@ -45,6 +45,7 @@ pub(crate) fn check_profile_id(id: &str) -> Result<()> {
 pub enum AppChange {
     SaveDraft(Vec<u8>),
     DiscardDraft,
+    RecoverDraft { revision: i64 },
     Publish,
     Restore { version: i64 },
 }
@@ -148,6 +149,9 @@ pub enum Operation {
         published: i64,
     },
     ReadApp {
+        id: String,
+    },
+    DraftHistory {
         id: String,
     },
     AppHistory {

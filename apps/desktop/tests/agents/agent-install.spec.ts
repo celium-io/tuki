@@ -118,7 +118,11 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
       await page.keyboard.press("Control+Comma");
       await button("Agent Providers").click();
     };
-    await open();
+    const draft = page.getByRole("textbox", { name: "Message", exact: true });
+    await draft.fill("Check the forecast");
+    await draft.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "Message not sent." })).toBeVisible();
+    await expect(draft).toHaveValue("Check the forecast");
     await expect(button("Use Codex")).toBeEnabled();
     expect(await records()).toEqual([]);
     expect(reviews).toBe(0);
@@ -148,6 +152,10 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
     await approved.keyboard.press("Tab");
     await expect(approved.getByRole("button", { name: "Trust and enable" })).toBeFocused();
     await Promise.all([approved.waitForEvent("close"), approved.keyboard.down("Enter")]);
+    await expect(draft).toHaveValue("Check the forecast");
+    await expect(button("Use Codex")).toHaveCount(0);
+    await page.keyboard.press("Control+Comma");
+    await button("Agent Providers").click();
     await expect(card("Local").getByRole("button", { name: "Codex options" })).toBeEnabled();
     expect(await records()).toMatchObject([{ id: "codex", enabled: true, version: "Local" }]);
     await choose("Local", "Disable");

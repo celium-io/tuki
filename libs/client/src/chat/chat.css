@@ -673,21 +673,91 @@ details.queued pre {
   border: 0;
   border-top: 1px solid var(--line);
 }
+.prose li.task-list-item {
+  list-style: none;
+}
 .table-scroll {
   overflow-x: auto;
 }
-.diagram {
-  padding: 10px 12px;
-  display: grid;
-  gap: 8px;
-  justify-items: start;
+.code-block.fenced {
+  position: relative;
+  overflow: visible;
 }
-.diagram img {
-  width: 100%;
+.fenced pre {
+  border-radius: inherit;
+}
+.fenced .diagram {
+  display: block;
+  max-width: 100%;
   max-height: 440px;
-  background: white;
+  padding: 12px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+.diagram-pending {
+  display: grid;
+  place-items: center;
+  min-height: 60px;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.diagram-error {
+  display: block;
+  padding: 8px 12px 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+/* Anchor the icons across the existing border. Keep their hit areas
+   inside the gap before the next block and outside the scroller. */
+.code-actions {
+  position: absolute;
+  bottom: -9px;
+  right: 10px;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  color: var(--muted);
+  z-index: 1;
+}
+.code-actions::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  background: var(--raised);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 8px;
+  z-index: -1;
+}
+.code-actions .icon {
+  width: 24px;
+  height: 24px;
+}
+.code-actions .icon svg {
+  width: 13px;
+  height: 13px;
+}
+@media (hover: hover) {
+  .fenced:hover > .code-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.fenced:has(:focus-visible) > .code-actions,
+.fenced[data-tapped] > .code-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (pointer: coarse) {
+  .code-actions .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .code-actions .icon svg {
+    transform: translateY(10px);
+  }
+  .code-actions::before {
+    inset: 22px 2px 2px;
+  }
 }
 .prose kbd {
   font: 0.9em var(--mono);
@@ -759,10 +829,6 @@ details.queued pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.code-header .text-action {
-  padding: 2px 6px;
-  color: var(--fg);
-}
 .inline-visual iframe {
   display: block;
   border: 0;
@@ -810,6 +876,11 @@ details.queued pre {
 }
 .hljs-deletion {
   color: light-dark(#ae3945, #ff959e);
+}
+.fenced .language-diff > :is(.hljs-deletion, .hljs-addition) {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  display: inline-block;
+  min-width: 100%;
 }
 .hljs-comment {
   color: var(--muted);
