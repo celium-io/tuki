@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, spyOn, waitFor, within } from "storybook/test";
 import type { Workflow } from "@tuki/protocol";
 import preview from "../../../.storybook/preview";
 import { Workflows } from "./Workflows";
@@ -268,6 +268,71 @@ export const PausedOneTimeRun = meta.story({
     await expect(canvas.getByRole("button", { name: "Run now" })).toBeEnabled();
   },
 });
+
+export const WaitingForPlace = meta.story({
+  play: async ({ canvas }) => {
+    await canvas.findByRole("region", { name: "Saved workflows" });
+    const queuedAt = Date.now() - 60_000;
+    const [run] = workflow.runs;
+    const runs = [
+      {
+        ...run!,
+        source: "Webhook",
+        status: "running" as const,
+        queuedAt,
+        steps: run!.steps.slice(0, 1),
+      },
+    ];
+    const definition = { ...workflow.definition, trigger: { type: "webhook" as const } };
+    useChats.setState({ workflows: [{ ...workflow, enabled: true, definition, runs }] });
+    await expect(await canvas.findByText("Waiting for a free place")).toBeVisible();
+    await expect(canvas.getByText("Waiting for a free place")).toHaveStyle({
+      textTransform: "none",
+    });
+    await expect(canvas.getByRole("button", { name: "Cancel run" })).toBeEnabled();
+    useChats.setState({
+      workflows: [
+        { ...workflow, enabled: true, definition, runs: [{ ...runs[0]!, queuedAt: undefined }] },
+      ],
+    });
+    await expect(await canvas.findByText("running")).toBeVisible();
+    await expect(canvas.queryByText("Waiting for a free place")).toBeNull();
+    useChats.setState({ workflows: [{ ...workflow, enabled: true, definition, runs }] });
+    await expect(await canvas.findByText("Waiting for a free place")).toBeVisible();
+  },
+});
+
+export const WaitingForAgent = meta.story({
+  beforeEach() {
+    const previous = useAgents.getState();
+    return () => useAgents.setState(previous, true);
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole("region", { name: "Saved workflows" });
+    const trigger = { type: "schedule", timing: { type: "interval", minutes: 60 } } as const;
+    const overdue = {
+      ...workflow,
+      enabled: true,
+      nextRunAt: Date.now() - 60_000,
+      definition: { ...workflow.definition, trigger },
+      runs: [],
+    };
+    const clock = spyOn(Date, "now").mockReturnValue(overdue.nextRunAt - 100);
+    useChats.setState({ workflows: [overdue] });
+    await expect(await canvas.findByText(/^Next run · /)).toBeVisible();
+    // An open page must notice the due time without an update from the server.
+    clock.mockRestore();
+    await expect(
+      await canvas.findByText(/^Waiting to start · due /, {}, { timeout: 5000 }),
+    ).toBeVisible();
+    useAgents.setState((state) => ({
+      all: state.all.map((a) => (a.id === "claude" ? { ...a, enabled: false } : a)),
+    }));
+    await expect(await canvas.findByText(/^Waiting for Claude Code · due /)).toBeVisible();
+    await expect(canvas.queryByText(/^Next run/)).toBeNull();
+  },
+});
+
 export const ReviewedCopy = meta.story({
   play: async ({ canvas, userEvent, args }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Use as template" }));

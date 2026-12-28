@@ -1,4 +1,4 @@
-import type { PendingBoard, Workflow } from "@tuki/protocol";
+import type { PendingBoard, Workflow, WorkflowRun } from "@tuki/protocol";
 import type { HostDirectory } from "./linkedHosts";
 import type { Thread } from "./model";
 
@@ -17,6 +17,9 @@ export function expired({ enabled, definition: { trigger } }: Workflow) {
     trigger.timing.at <= Date.now()
   );
 }
+
+/** Automatic runs share a few places. This one starts its next agents when there is room. */
+export const isQueued = (run: WorkflowRun) => run.status === "running" && run.queuedAt != null;
 
 /** The step that needs a decision, or the one that made Tuki pause the trigger. */
 function waitingGate(workflow: Workflow): WorkflowGate | undefined {

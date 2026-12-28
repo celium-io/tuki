@@ -5,6 +5,7 @@ export {
   connect,
   createRpcProfile,
   profileDir,
+  serverLog,
   workflowEndpoint,
   restartAfter,
   upgradeFromBeforeLab,
