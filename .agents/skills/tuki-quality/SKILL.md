@@ -217,9 +217,9 @@ A single schedule once occupied several of Home’s eight slots. Apply the limit
 
 Overlapping hidden buttons once sent a click on **Linked resources** to **New thread**. Expanding the whole folder button also put its center under the project menu on hover. Expand only the idle label. In the [navigation story](../../../libs/client/src/app/Navigation.stories.tsx), check the label width and button positions before and after focus. Keep the first click from outside the row in the [resources journey](../../../e2e/conversations/resources.spec.ts). Check folding and right-click in the [desktop thread tests](../../../apps/desktop/tests/conversations/threads.spec.ts).
 
-### Linked hosts in the CLI
+### Linked hosts at startup
 
-The settings panel and the CLI show the same server error. Changing the setup instructions once left two CLI assertions checking the old wording. Run `moon run cli:test-startup` and check the exit status and JSON error in the [CLI journey](../../../apps/cli/tests/journey.ts) both with linking off by default and with `--local` overriding `TUKI_LINKED_HOSTS=1`.
+The settings panel and the CLI show the same server error. A search for the start of the old message missed a [restart test](../../../apps/server/tests/integration/pairing/hosts.test.ts) that matched its ending. Run `moon run cli:test-startup server:integration-pairing` when changing this guidance. Check that saved links stay hidden after restart and the error names `TUKI_LINKED_HOSTS=1`. In the [CLI journey](../../../apps/cli/tests/journey.ts), check the exit status and JSON error with linking off by default and with `--local` overriding the setting.
 
 ### No Project on desktop and in the CLI
 
