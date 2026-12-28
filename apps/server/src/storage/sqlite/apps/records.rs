@@ -1,8 +1,9 @@
 //! Record revisions belong to individual rows. Every operation resolves its
 //! view against the current publication in the same transaction as the data.
 use super::*;
-use crate::app_definition::{Action, View};
-use crate::storage::{RecordChange, RecordOperation, RecordQuery};
+use crate::app_definition::{Action, Kind, View};
+use crate::storage::{Comparison, RecordChange, RecordFilter, RecordOperation, RecordQuery};
+use rusqlite::{params_from_iter, types::Value as SqlValue};
 use std::collections::HashSet;
 
 pub(super) fn open(db: &Connection) -> Result<()> {
@@ -40,18 +41,15 @@ pub(in crate::storage::sqlite) fn execute(
     operation: RecordOperation,
 ) -> Result<Value> {
     let behavior = match operation {
-        RecordOperation::Read { .. } | RecordOperation::List(_) => TransactionBehavior::Deferred,
+        RecordOperation::Read { .. }
+        | RecordOperation::List(_)
+        | RecordOperation::Summary { .. } => TransactionBehavior::Deferred,
         RecordOperation::Create(_) | RecordOperation::Change { .. } => {
             TransactionBehavior::Immediate
         }
     };
     let tx = db.transaction_with_behavior(behavior)?;
-    let current: Option<i64> =
-        tx.query_row("SELECT published FROM apps WHERE id=?", [app], |r| r.get(0))?;
-    if current != Some(published) {
-        return Err("Reload the published app".into());
-    }
-    let definition = version(&tx, app, published)?;
+    let definition = super::published(&tx, app, published)?;
     let records = Collection {
         db: &tx,
         app,
@@ -67,6 +65,9 @@ pub(in crate::storage::sqlite) fn execute(
             records.project(&record)?
         }
         RecordOperation::List(query) => records.list(query)?,
+        RecordOperation::Summary { filters, field } => {
+            records.summary(&filters, field.as_deref())?
+        }
         RecordOperation::Create(data) => {
             records.view.require(Action::Create {})?;
             let fields = data.as_object().ok_or("Expected record fields")?;
@@ -127,7 +128,104 @@ impl Record {
     }
 }
 
+// All user-supplied data, including JSON paths, is bound separately from SQL.
+struct Selection {
+    condition: String,
+    args: Vec<SqlValue>,
+}
+
+impl Selection {
+    fn bind(&mut self, value: impl Into<SqlValue>) -> String {
+        self.args.push(value.into());
+        format!("?{}", self.args.len())
+    }
+}
+
 impl Collection<'_> {
+    fn select(&self, trash: bool, filters: &[RecordFilter]) -> Result<Selection> {
+        if filters.len() > 8 {
+            return Err("Too many filters".into());
+        }
+        let mut selection = Selection {
+            condition: "app=?1 AND collection=?2 AND trashed=?3".into(),
+            args: vec![
+                self.app.to_owned().into(),
+                self.view.collection.clone().into(),
+                trash.into(),
+            ],
+        };
+        for filter in filters {
+            let kind =
+                self.definition
+                    .visible_scalar(self.view, &filter.field, Some(&filter.value))?;
+            let path = selection.bind(format!("$.{}", filter.field));
+            let value = selection.bind(filter.value.to_string());
+            let cell = format!("json_extract(data,{path})");
+            let arg = format!("json_extract({value},'$')");
+            let numeric = matches!(kind, Kind::Money { .. } | Kind::Integer {});
+            let predicate = match filter.op {
+                Comparison::Eq => format!("{cell}={arg}"),
+                Comparison::Contains if matches!(kind, Kind::Text {}) && filter.value != "" => {
+                    format!("instr(lower({cell}),lower({arg}))>0")
+                }
+                Comparison::Lt if numeric => format!("{cell}<{arg}"),
+                Comparison::Lte if numeric => format!("{cell}<={arg}"),
+                Comparison::Gt if numeric => format!("{cell}>{arg}"),
+                Comparison::Gte if numeric => format!("{cell}>={arg}"),
+                _ => return Err("Invalid comparison".into()),
+            };
+            selection.condition.push_str(" AND ");
+            selection.condition.push_str(&predicate);
+        }
+        Ok(selection)
+    }
+
+    fn summary(&self, filters: &[RecordFilter], field: Option<&str>) -> Result<Value> {
+        let mut selection = self.select(false, filters)?;
+        let Some(field) = field else {
+            let sql = format!(
+                "SELECT count(*) FROM app_records WHERE {}",
+                selection.condition
+            );
+            let count: i64 = self
+                .db
+                .query_row(&sql, params_from_iter(selection.args), |r| r.get(0))?;
+            return Ok(json!({"count":count}));
+        };
+        let kind = self.definition.visible_scalar(self.view, field, None)?;
+        if !matches!(kind, Kind::Money { .. } | Kind::Integer {}) {
+            return Err("Expected numeric field".into());
+        }
+        let path = selection.bind(format!("$.{field}"));
+        let sql = format!(
+            "SELECT json_extract(data,{path}) FROM app_records WHERE {}",
+            selection.condition
+        );
+        // Stream one column. SQLite sum can overflow i64, and total rounds to f64.
+        let mut stmt = self.db.prepare(&sql)?;
+        let mut rows = stmt.query(params_from_iter(selection.args))?;
+        let (mut count, mut values, mut sum) = (0_i64, 0_i64, 0_i128);
+        let (mut min, mut max) = (i64::MAX, i64::MIN);
+        while let Some(row) = rows.next()? {
+            count += 1;
+            if let Some(value) = row.get::<_, Option<i64>>(0)? {
+                values += 1;
+                sum += i128::from(value);
+                min = min.min(value);
+                max = max.max(value);
+            }
+        }
+        let mut result = json!({"field":field,"kind":kind,"count":count,"values":values,
+            "sum":null,"min":null,"max":null,"average":null});
+        if values > 0 {
+            result["sum"] = json!(sum.to_string());
+            result["min"] = json!(min);
+            result["max"] = json!(max);
+            result["average"] = json!(sum as f64 / values as f64);
+        }
+        Ok(result)
+    }
+
     fn list(&self, query: RecordQuery) -> Result<Value> {
         let limit = query.limit.unwrap_or(50);
         if !(1..=50).contains(&limit) {
@@ -136,77 +234,66 @@ impl Collection<'_> {
         if query.trash {
             self.view.require(Action::Delete {})?;
         }
-        let mut filter_path = None;
-        let mut filter_value = None;
-        if let Some((field, value)) = &query.filter {
-            self.definition
-                .visible_scalar(self.view, field, Some(value))?;
-            filter_path = Some(format!("$.{field}"));
-            filter_value = Some(value.to_string());
-        }
+        let mut selection = self.select(query.trash, &query.filters)?;
         let anchor = if let Some(cursor) = query.after {
-            let row = self.load(&cursor.id)?;
-            if row.revision != cursor.revision
-                || row.trashed != query.trash
-                || query
-                    .filter
-                    .as_ref()
-                    .is_some_and(|(k, v)| row.data.get(k) != Some(v))
-            {
-                return Err("Record page changed. Restart the query.".into());
-            }
+            let sql = format!(
+                "SELECT id,revision,trashed,data FROM app_records WHERE {} AND id=? AND revision=?",
+                selection.condition
+            );
+            let anchor = [
+                SqlValue::Text(cursor.id),
+                SqlValue::Integer(cursor.revision),
+            ];
+            let args = selection.args.iter().chain(&anchor);
+            let row = self
+                .db
+                .query_row(&sql, params_from_iter(args), Record::read)
+                .optional()?
+                .ok_or("Record page changed. Restart the query.")?;
             Some(row)
         } else {
             None
         };
-        let after = anchor.as_ref().map_or("", |r| r.id.as_str());
-        let mut path = None;
-        let mut key = None;
+        let after = selection.bind(
+            anchor
+                .as_ref()
+                .map_or_else(String::new, |row| row.id.clone()),
+        );
+        let mut column = "NULL".to_owned();
         // Keep the ordinary ID walk on the page index. For a field sort the
         // presence bit distinguishes missing values from zero and empty text.
         let order = if let Some(sort) = query.sort {
             self.definition
                 .visible_scalar(self.view, &sort.field, None)?;
-            path = Some(format!("$.{}", sort.field));
-            key = anchor
-                .as_ref()
-                .and_then(|r| r.data.get(&sort.field))
-                .map(Value::to_string);
+            let path = selection.bind(format!("$.{}", sort.field));
+            column = format!("json_extract(data,{path})");
+            let key = selection.bind(
+                anchor
+                    .as_ref()
+                    .and_then(|r| r.data.get(&sort.field))
+                    .map(Value::to_string),
+            );
             let (cmp, dir) = if sort.descending {
                 ("<", "DESC")
             } else {
                 (">", "ASC")
             };
             format!(
-                "(?6='' OR (k IS NOT NULL,coalesce(k,0),id) {cmp}
-                       (?9 IS NOT NULL,coalesce(json_extract(?9,'$'),0),?6))
+                "({after}='' OR (k IS NOT NULL,coalesce(k,0),id) {cmp}
+                       ({key} IS NOT NULL,coalesce(json_extract({key},'$'),0),{after}))
                      ORDER BY k {dir},id {dir}"
             )
         } else {
-            "id > ?6 ORDER BY id".to_owned()
+            format!("id > {after} ORDER BY id")
         };
+        let count = selection.bind(limit + 1);
         let sql = format!(
-            "SELECT id,revision,trashed,data,json_extract(data,?7) AS k FROM app_records
-            WHERE app=?1 AND collection=?2 AND trashed=?3
-            AND (?4 IS NULL OR json_extract(data,?4)=json_extract(?5,'$'))
-            AND {order} LIMIT ?8"
+            "SELECT id,revision,trashed,data,{column} AS k FROM app_records
+             WHERE {} AND {order} LIMIT {count}",
+            selection.condition
         );
         let mut statement = self.db.prepare(&sql)?;
-        let count = limit + 1;
-        let mut args: Vec<&dyn rusqlite::ToSql> = vec![
-            &self.app,
-            &self.view.collection,
-            &query.trash,
-            &filter_path,
-            &filter_value,
-            &after,
-            &path,
-            &count,
-        ];
-        if path.is_some() {
-            args.push(&key);
-        }
-        let mut rows = statement.query(&args[..])?;
+        let mut rows = statement.query(params_from_iter(selection.args))?;
         let mut items = Vec::new();
         let mut next = Value::Null;
         while let Some(row) = rows.next()? {

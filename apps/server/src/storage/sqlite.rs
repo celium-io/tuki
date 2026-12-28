@@ -229,6 +229,12 @@ impl Storage for Sqlite {
         match op {
             CreateApp { definition } => return apps::create(db, &definition),
             Apps { after } => return apps::list(db, after),
+            DescribeApp { id, published } => {
+                let tx = db.transaction()?;
+                let definition = apps::published(&tx, &id, published)?;
+                tx.commit()?;
+                return Ok(json!({"name":definition.name(),"version":published,"views":definition.describe()}));
+            }
             ReadApp { id } => return apps::read(db, &id),
             AppHistory { id, before } => return apps::history(db, &id, before),
             ReadAppVersion { id, version } => {
