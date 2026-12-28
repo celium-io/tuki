@@ -91,7 +91,7 @@ export function platform(
       // The active host supplies the transcript. The device saves or shares it.
       api.exportThread = host.platform.exportThread;
       api.saveAttachment = host.platform.saveAttachment;
-      if (phone) linkedViewers.add(api.remote);
+      linkedViewers.add(api.remote);
       return {
         host: child,
         ready: api.remote.start(),
@@ -182,6 +182,7 @@ export function platform(
       }
     },
     (id) => (sending.has(id) ? undefined : host.chats.getState().threads[id]?.draftGeneration),
+    native && !limited ? (id) => host.chats.getState().threads[id]?.draft : undefined,
   );
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
     if (
@@ -284,7 +285,7 @@ export function platform(
         setDraft(selected, typed);
       }
       const drop = (id: string) => {
-        if (phone) return recover(id);
+        if (phone || native) return recover(id);
         if (drafts.get(id)?.draft.trim())
           unsaved = "The thread closed before your text was saved. Type it again.";
         remove(id);
@@ -305,6 +306,12 @@ export function platform(
         const edit = drafts.get(id);
         const base = edit?.submitted ?? edit?.base;
         if (base !== undefined && base !== thread.draftGeneration) recover(id);
+        // A second viewer can replace text without consuming its generation.
+        // Never overwrite that edit with the previous renderer's local copy.
+        else if (native && edit?.restored) {
+          if (thread.draft === edit.draft) remove(id);
+          else if (thread.draft !== edit.expected) recover(id);
+        }
         const pending = drafts.get(id);
         if (pending) {
           // Keep the local edit but reconcile files added or removed by another viewer.
@@ -522,6 +529,7 @@ export function platform(
                 if (grant.terminal === true) Object.assign(capabilities, { terminal: true });
               }
             }
+            if (initial && !started && native && !limited) restore("desktop");
             apply(packet.view);
             ready = true;
             if (initial) {
@@ -720,6 +728,11 @@ export function platform(
       return browserOrigin;
     },
     remote: {
+      canReload: () =>
+        !recovered().length &&
+        !drafts.size &&
+        !sending.size &&
+        Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false),
       // A suspended WebView can retain an apparently open socket for minutes.
       // A new view refreshes grants and selection and only retries draft edits.
       resume: limited

@@ -1,6 +1,6 @@
+import { recoverable } from "../host/recovery";
 import { AgentIcon } from "../agents/AgentIcon";
 import {
-  lazy,
   Suspense,
   memo,
   useCallback,
@@ -230,7 +230,7 @@ function recentSubagents(thread: Thread, chat: Conversation | undefined) {
   return { live, history };
 }
 
-const Markdown = lazy(() => import("react-markdown"));
+const Markdown = recoverable(() => import("react-markdown"));
 const ResultPreview = memo(function ResultPreview({ text }: { text: string }) {
   // The server may cut a link destination or an inline delimiter at the preview limit.
   const preview = text.endsWith("…")

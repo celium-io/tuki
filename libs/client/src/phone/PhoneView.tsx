@@ -1,7 +1,8 @@
+import { recoverable } from "../host/recovery";
 import { primaryRoot } from "../model/projects";
 import { ScheduleRuns } from "../app/ScheduleRuns";
 import { runLabel, scheduleRows } from "../model/automationHistory";
-import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { RelativeTime, WakeTime } from "../app/RelativeTime";
 import { hasWork, hasDraft, threadUpdated } from "../model/model";
 import { Timeline, type TranscriptJump } from "../chat/Timeline";
@@ -41,8 +42,8 @@ import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
 import { LinkedProjects, LocalHostLabel } from "../host/LinkedProjects";
 import { useProviderName } from "../agents/agents";
 
-const Home = lazy(async () => ({ default: (await import("../app/Home")).Home }));
-const Chat = lazy(async () => ({ default: (await import("../app/WorkArea")).Chat }));
+const Home = recoverable(async () => ({ default: (await import("../app/Home")).Home }));
+const Chat = recoverable(async () => ({ default: (await import("../app/WorkArea")).Chat }));
 
 function phoneTitle(t: import("../model/model").Thread) {
   if (!t.noHistory || t.title !== "New thread") return t.title;

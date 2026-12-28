@@ -489,6 +489,48 @@ test("full history waits for a view and never shares after the viewer switches t
   assert.equal(shared.length, 2);
 });
 
+test("a new desktop renderer restores unacknowledged text without replaying a prompt", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  async function open(draft = "earlier") {
+    const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
+    setWindow({ tuki: client });
+    const started = client.remote.start();
+    await tick();
+    const ws = currentSocket();
+    ws.open();
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: { id: { draft, draftGeneration: 2 } },
+        chat: {},
+        outbox: { queue: [], images: [] },
+      },
+    });
+    await started;
+    return { client, ws };
+  }
+  const first = await open();
+  first.client.remote.setDraft("id", "Latest text");
+  assert.equal(first.client.remote.canReload?.(), false);
+  const { client, ws } = await open();
+  assert.deepEqual(
+    ws.sent.slice(1).map((p) => p.command?.action),
+    [{ type: "setDraft", draft: "Latest text", draftGeneration: 2 }],
+  );
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.equal(client.remote.canReload?.(), true);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+  chatActions(localHost).setDraft("id", "Unsynced edit");
+  const conflict = await open("Another viewer");
+  assert.equal(conflict.ws.sent.length, 1);
+  assert.equal(displayedThread().draft, "Another viewer");
+  assert.deepEqual(localHost.chats.getState().recoveredDrafts, ["Unsynced edit"]);
+  assert.equal(conflict.client.remote.canReload?.(), false);
+  conflict.client.remote.dismissRecovered?.("Unsynced edit");
+  assert.equal(conflict.client.remote.canReload?.(), true);
+});
+
 test("desktop restores its selection without replacing the legacy import key", async (t) => {
   const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
   const localStorage = storage();
@@ -2977,7 +3019,12 @@ test("a linked viewer checks the target before showing data and never inherits l
   assert.equal(retry.sent.length, 1, "An interrupted approval must never replay");
   assert.equal(home.sent.length, before);
   assert.equal(child.chats.getState().disconnected, false);
+  retry.close();
+  assert.equal(api.remote.canReload?.(), true, "an offline link has no pending edits");
+  child.platform.remote.setDraft("id", "unsynced");
+  assert.equal(api.remote.canReload?.(), false, "an offline draft still belongs to this window");
   session.close();
+  assert.equal(api.remote.canReload?.(), true);
   assert.equal(retry.readyState, 3);
   assert.equal(peer.readyState, 3);
   assert.equal(ended.mock.callCount(), 0);

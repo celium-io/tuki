@@ -9,6 +9,8 @@ Moon builds the page and the server independently. `start.ts` launches `tuki-ser
 - The page builds with [`libs/client`](../../libs/client/README.md) and [`libs/protocol`](../../libs/protocol/README.md). Startup also needs the [server binary](../server/README.md).
 - [Desktop](../desktop/README.md) packages the web host and assets for local browsers and paired phones. The [native apps](../mobile/README.md) carry their own screens.
 
+The web build writes Brotli and gzip copies beside large text assets. Ship the complete `dist/` directory. Both listeners negotiate the encoding and cache only content-hashed assets. Keep the entry page, service worker, private routes and errors uncached so an old tab can recover after an update. Run [the listener tests](host.test.ts) and [the recovery journeys](../../e2e/browser/load-recovery.spec.ts) with a built client. Check the second network request and the restored draft. Remounting a rejected React lazy component alone once left the whole page blank.
+
 ## Common tasks
 
 Run these from the repository root.

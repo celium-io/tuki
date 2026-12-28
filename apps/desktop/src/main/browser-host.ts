@@ -404,6 +404,9 @@ export function installBrowserHost(win: BrowserWindow) {
       dontSetVisibleSize: true,
     });
   });
+  host.on("render-process-gone", () => {
+    if (shown) hide(shown);
+  });
   host.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
     if (isMainFrame && !isSameDocument && shown) hide(shown);
   });

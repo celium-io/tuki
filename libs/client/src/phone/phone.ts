@@ -1,3 +1,4 @@
+import { protect } from "../host/recovery";
 import { codePattern, endpoint, pairingLink } from "./phoneLink";
 import type { PhonePairing } from "@tuki/protocol";
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
@@ -112,13 +113,14 @@ export function backPhone() {
 
 export async function startPhone(options: Options) {
   const root = createRoot(document.getElementById("root")!);
+  const render = (view: React.ReactNode) => root.render(protect(view));
   const browser = !!options.cookie;
   const initial = pendingLink ?? options.initialUrl;
   pendingLink = undefined;
   let busy = true;
   let generation = 0;
   function showPair(value = "", error = "") {
-    root.render(
+    render(
       createElement(PairPhone, {
         key: ++generation,
         value,
@@ -241,10 +243,10 @@ export async function startPhone(options: Options) {
     }
     if (options.cookie && workspace) {
       api.pairedHost = { origin, forget };
-      root.render(createElement(options.workspace));
+      render(createElement(options.workspace));
       return;
     }
-    root.render(createElement(Phone, { browser, forget, origin, companion: options.companion }));
+    render(createElement(Phone, { browser, forget, origin, companion: options.companion }));
     options.onPaired?.((token, platform) => {
       if (!active || generation !== attempt) return;
       void api.remote

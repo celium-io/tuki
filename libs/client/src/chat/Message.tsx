@@ -1,16 +1,7 @@
+import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
-import {
-  useCallback,
-  Fragment,
-  lazy,
-  memo,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, Fragment, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, preview } from "./MessageActions";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { canOpenWebLinks, linkedText, WebLink } from "../WebLink";
@@ -55,7 +46,7 @@ import { useHost } from "../host/host";
 import { useProviderName } from "../agents/agents";
 import { steps, type Step } from "./planComments";
 
-const Answer = lazy(() => import("./Answer"));
+const Answer = recoverable(() => import("./Answer"));
 
 // Runs only in the sandboxed copy. Let local anchors work without navigating
 // the frame to a document blocked by the parent's content security policy.

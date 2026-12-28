@@ -188,6 +188,7 @@ export interface Platform {
   remote: {
     start(): Promise<void>;
     resume?(): void;
+    canReload?(): boolean;
     dismissRecovered?(value: string): void;
     setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
     syncDraft(threadId: string): Promise<void>;

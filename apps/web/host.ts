@@ -2,7 +2,7 @@
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { Socket } from "node:net";
@@ -26,6 +26,27 @@ function asset(path: string) {
   return types.get(path.slice(path.lastIndexOf(".") + 1));
 }
 
+// An omitted identity weight is a fallback when no requested encoding is available.
+function encodings(header: string | undefined) {
+  const weights = new Map<string, number>();
+  for (const part of header?.toLowerCase().split(",") ?? []) {
+    const [name, parameter] = part.trim().split(/\s*;\s*/);
+    const q = parameter === undefined ? 1 : Number(parameter.replace(/^q=/, ""));
+    weights.set(name!, Number.isFinite(q) && q >= 0 && q <= 1 ? q : 0);
+  }
+  const all = weights.get("*");
+  const choices = [
+    { name: "br", suffix: ".br", q: weights.get("br") ?? all ?? 0 },
+    { name: "gzip", suffix: ".gz", q: weights.get("gzip") ?? all ?? 0 },
+    {
+      name: "identity",
+      suffix: "",
+      q: weights.get("identity") ?? (all === 0 ? 0 : Number.MIN_VALUE),
+    },
+  ];
+  return choices.filter((c) => c.q > 0).sort((a, b) => b.q - a.q);
+}
+
 // Keep the paired listener separate, including during an upgrade. It can only
 // forward to the backend's restricted listener. Never forward arbitrary headers.
 async function listen(dist: string, api: number, port: number, paired = false) {
@@ -37,6 +58,7 @@ async function listen(dist: string, api: number, port: number, paired = false) {
     return temporary ? page.replace("<html ", '<html data-temporary-port="true" ') : page;
   }
   const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const path = req.url?.split("?", 1)[0] ?? "";
     if (
       paired
@@ -58,7 +80,10 @@ async function listen(dist: string, api: number, port: number, paired = false) {
             : {},
         },
         (response) => {
-          res.writeHead(response.statusCode ?? 502, response.headers);
+          res.writeHead(response.statusCode ?? 502, {
+            ...response.headers,
+            "cache-control": "no-store",
+          });
           response.pipe(res);
           response.on("error", () => res.destroy());
         },
@@ -75,9 +100,33 @@ async function listen(dist: string, api: number, port: number, paired = false) {
       const index = path === "/" || path === "/index.html";
       const type = index ? "text/html; charset=utf-8" : asset(path);
       if (type) {
-        const body = index
-          ? await indexPage().catch(() => undefined)
-          : await readFile(join(dist, path.slice(1))).catch(() => undefined);
+        // Vite's content hash is eight URL-safe characters. Keep stable names uncached.
+        const immutable = /^\/assets\/.+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(path);
+        const compressible = immutable && /\.(?:js|css|svg)$/.test(path);
+        let body: Buffer | string | undefined;
+        if (compressible) {
+          res.setHeader("Vary", "Accept-Encoding");
+          for (const coding of encodings(req.headers["accept-encoding"])) {
+            body = await readFile(join(dist, path.slice(1) + coding.suffix)).catch(() => undefined);
+            if (body) {
+              if (coding.suffix) res.setHeader("Content-Encoding", coding.name);
+              break;
+            }
+          }
+          if (
+            !body &&
+            (await access(join(dist, path.slice(1))).then(
+              () => true,
+              () => false,
+            ))
+          ) {
+            res.writeHead(406).end();
+            return;
+          }
+        } else
+          body = index
+            ? await indexPage().catch(() => undefined)
+            : await readFile(join(dist, path.slice(1))).catch(() => undefined);
         if (body) {
           res
             .writeHead(200, {
@@ -86,9 +135,10 @@ async function listen(dist: string, api: number, port: number, paired = false) {
               "Referrer-Policy": "no-referrer",
               "Content-Security-Policy": "frame-ancestors 'none'",
               "X-Content-Type-Options": "nosniff",
-              "Cache-Control": "no-store",
+              "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-store",
+              "Content-Length": Buffer.byteLength(body),
             })
-            .end(body);
+            .end(req.method === "HEAD" ? undefined : body);
           return;
         }
       }

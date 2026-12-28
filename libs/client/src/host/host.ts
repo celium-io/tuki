@@ -68,6 +68,11 @@ export function createHost(id: string, platform: () => Platform, pairing?: strin
 /** The server this client signed in to. Shells install its platform before mounting. */
 export let localHost = createHost("", () => window.tuki);
 
+// Reload affects the whole window, including inactive linked viewers.
+export function canReloadWindow() {
+  return localHost.platform?.remote.canReload?.() !== false;
+}
+
 // A reconnect keeps its host. Pairing again must leave queued reads and private
 // edits on the previous host, whose platform can no longer send anything.
 export function pairPhoneHost(connect: (host: Host) => Platform) {
