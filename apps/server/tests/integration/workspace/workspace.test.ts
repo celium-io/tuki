@@ -590,6 +590,9 @@ test("review a linked branch and reject stale merges, aborts and completions", a
   const root = fixture(t);
   const git = createRepository(root);
   const path = join(root, "count.txt");
+  // Keep guard.txt beyond the first 16 KiB of the index listing.
+  for (let i = 0; i < 260; i++) writeFileSync(join(root, "entry-" + i), "file");
+  writeFileSync(join(root, "guard.txt"), "untouched");
   writeFileSync(path, "one\n");
   git("add", ".");
   git("commit", "-qm", "Start");
@@ -626,6 +629,10 @@ test("review a linked branch and reject stale merges, aborts and completions", a
   const conflict = await other.inspect();
   assert.deepEqual(conflict.merge?.conflicts, ["count.txt"]);
   await assert.rejects(repo.update({ type: "completeMerge" }), /resolve/i);
+  git("update-index", "--skip-worktree", "guard.txt");
+  await assert.rejects(other.update({ type: "abortMerge" }, conflict), /changed/);
+  assert.equal((await repo.inspect()).merge?.canAbort, false);
+  git("update-index", "--no-skip-worktree", "guard.txt");
   await other.update({ type: "abortMerge" }, conflict);
   assert.equal(git("rev-parse", "HEAD"), before);
   assert.equal(git("status", "--porcelain"), "");
@@ -726,6 +733,7 @@ test("Git errors explain identity, locks and hooks without exposing credentials"
     join(hooks, "pre-commit"),
     "#!/bin/sh\necho 'Run checks first' >&2\necho 'orchard@1.0.0 lint' >&2\necho 'https://private:secret@example.invalid' >&2\necho 'Authorization: Bearer fixture-only' >&2\n" +
       "echo preparing-checks\n".repeat(1200) +
+      "printf '\\033[31m   orchard@1.0.1 check\\033[0m\\n' >&2\n" +
       "echo 'count.ts:8:4 expected ===' >&2\nexit 1\n",
     { mode: 0o755 },
   );
@@ -734,6 +742,7 @@ test("Git errors explain identity, locks and hooks without exposing credentials"
     (e: Error) =>
       /Run checks first/.test(e.message) &&
       /orchard@1.0.0 lint/.test(e.message) &&
+      /orchard@1.0.1 check/.test(e.message) &&
       /count.ts:8:4 expected ===/.test(e.message) &&
       !/private:|secret|fixture-only/.test(e.message),
   );
@@ -926,6 +935,12 @@ test("file mutations require a current review and refuse overwrite and traversal
   await assert.rejects(act({ type: "createFolder", path: "../bad" }));
   const rename = async (path: string, to: string) =>
     act({ type: "rename", path, to, version: await act({ type: "review", path }) });
+  writeFileSync(join(root, "plan.md"), "first");
+  if (!existsSync(join(root, "PLAN.md"))) {
+    writeFileSync(join(root, "PLAN.md"), "second");
+    await assert.rejects(rename("plan.md", "PLAN.md"), /exists/);
+    assert.equal(readFileSync(join(root, "PLAN.md"), "utf8"), "second");
+  }
   await rename("new.txt", "New.txt");
   assert.ok(readdirSync(root).includes("New.txt"));
   await rename("New.txt", "notes/New.txt");

@@ -105,7 +105,7 @@ async fn check_branch(root: &Path, name: &str) -> Result<()> {
 }
 
 mod history;
-pub(super) async fn merging(root: &Path) -> Result<bool> {
+pub(in crate::runtime) async fn merging(root: &Path) -> Result<bool> {
     let dir = git(root, &["rev-parse", "--absolute-git-dir"]).await?;
     Ok(Path::new(dir.trim_end_matches(['\r', '\n']))
         .join("MERGE_HEAD")
@@ -265,6 +265,7 @@ async fn update(
                     "merge",
                     "--ff",
                     "--no-squash",
+                    "--commit",
                     "--no-edit",
                     "--no-autostash",
                     "--no-overwrite-ignore",

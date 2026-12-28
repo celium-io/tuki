@@ -56,6 +56,33 @@ fn version(path: &Path) -> Result<String> {
     Ok(hex(hash))
 }
 
+// A case-sensitive volume can contain distinct files with the same folded name.
+fn case_alias(file: &Path, dest: &Path) -> Result<bool> {
+    if file.parent() != dest.parent() || !file.as_os_str().eq_ignore_ascii_case(dest.as_os_str()) {
+        return Ok(false);
+    }
+    let Some(existing) = project_context::regular(dest)? else {
+        return Ok(false);
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let a = file.symlink_metadata()?;
+        let b = existing.metadata()?;
+        Ok(a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(windows)]
+    {
+        let source = project_context::regular(file)?.ok_or(CHANGED)?;
+        let a = winapi_util::file::information(&source)?;
+        let b = winapi_util::file::information(&existing)?;
+        Ok(
+            a.volume_serial_number() == b.volume_serial_number()
+                && a.file_index() == b.file_index(),
+        )
+    }
+}
+
 fn recycle(file: &Path) -> Result<()> {
     trash::delete(dunce::simplified(file)).map_err(|_| {
         "Could not move this file to the system Trash. Check the folder and Trash availability."
@@ -106,15 +133,7 @@ pub(in crate::runtime) async fn file_action(
                 if dest == file {
                     return Err("Choose a different file name.".into());
                 }
-                // On a case-insensitive volume both spellings already resolve to this file.
-                #[cfg(windows)]
-                if file.parent() == dest.parent()
-                    && path.eq_ignore_ascii_case(&to)
-                    && dest
-                        .canonicalize()
-                        .is_ok_and(|actual| Some(actual) == file.canonicalize().ok())
-                    && !dest.symlink_metadata()?.file_type().is_symlink()
-                {
+                if case_alias(&file, &dest)? {
                     fs::rename(file, dest).map_err(|_| exists)?;
                     return Ok(Value::Null);
                 }

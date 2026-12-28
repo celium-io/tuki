@@ -92,7 +92,8 @@ test("review and merge a linked checkout, then fetch without closing Sync", asyn
   const bare = join(root, "mirror.git");
   git("init", "--bare", "-q", bare);
   git("remote", "add", "origin", bare);
-  git("push", "-qu", "origin", branch);
+  git("remote", "add", "mirror", bare);
+  git("push", "-qu", "mirror", branch);
   const linked = join(root, "linked");
   git("worktree", "add", "-qb", "topic", linked);
   await writeFile(join(linked, "notes.txt"), "See the lake");
@@ -114,11 +115,92 @@ test("review and merge a linked checkout, then fetch without closing Sync", asyn
   await page.getByRole("dialog").getByRole("button", { name: /Close/ }).click();
   await button("Changes").click();
   await button("Repository").click();
+  await dialog.getByRole("combobox", { name: "Remote" }).selectOption("mirror");
   await button("Fetch").click();
   await expect(dialog.getByText("Fetched remote branches.")).toBeVisible();
   await expect(button("Pull")).toBeEnabled();
   await button("History").click();
   await expect(dialog.getByText(/Add notes/)).toBeVisible();
+});
+
+test("hundreds of new files stay grouped and a viewed file counts after refresh", async ({
+  desktop: { page, button, workspace },
+}) => {
+  await mkdir(join(workspace, "routes"));
+  await Promise.all(
+    Array.from({ length: 400 }, (_, i) => writeFile(join(workspace, "routes", i + ".txt"), "Park")),
+  );
+  await button("Changes").click();
+  const panel = page.getByRole("region", { name: "Git changes" });
+  const group = panel.getByRole("button", { name: /routes\/.*400/ });
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByText("0/401 reviewed")).toBeVisible();
+  const file = panel.getByTitle("routes/0.txt", { exact: true });
+  await expect(file).toBeVisible();
+  const rows = await panel.locator(".ws-change").count();
+  expect(rows).toBeLessThan(80);
+  await group.click();
+  await expect(file).toHaveCount(0);
+  await group.click();
+  await file.click();
+  await panel.getByLabel("Viewed").click();
+  await expect(panel.getByLabel("Viewed")).toBeChecked();
+  await expect(panel.getByText("1/401 reviewed")).toBeVisible();
+  await button("Go back").click();
+  await button("Refresh").click();
+  await expect(panel.getByText("1/401 reviewed")).toBeVisible();
+  await writeFile(join(workspace, "routes", "0.txt"), "Lake");
+  await button("Refresh").click();
+  await expect(panel.getByText("0/401 reviewed")).toBeVisible();
+});
+
+test("a diverged pull can be reviewed, aborted and completed after resolution", async ({
+  desktop: { page, button, workspace, root, git, prompt },
+}) => {
+  git("add", ".");
+  git("commit", "-qm", "First page");
+  const branch = git("branch", "--show-current");
+  const bare = join(root, "mirror.git");
+  git("init", "--bare", "-q", bare);
+  git("remote", "add", "origin", bare);
+  git("push", "-qu", "origin", branch);
+  git("switch", "-qc", "other");
+  const file = join(workspace, "index.html");
+  await writeFile(file, "Lake");
+  git("commit", "-qam", "Remote page");
+  git("push", "-q", "origin", "HEAD:" + branch);
+  git("switch", "-q", branch);
+  await writeFile(file, "Garden");
+  git("commit", "-qam", "Local page");
+  await button("Changes").click();
+  await button("Repository").click();
+  await button("Pull").click();
+  await button("Confirm pull").click();
+  const dialog = page.getByRole("dialog", { name: "Git repository" });
+  const start = async () => {
+    await button("Review incoming changes").click();
+    await expect(dialog.getByText(/Remote page/)).toBeVisible();
+    await button("Merge into " + branch).click();
+    await button("Confirm merge").click();
+    await expect(dialog.getByText("index.html", { exact: true })).toBeVisible();
+  };
+  await start();
+  await button("Abort merge").click();
+  await button("Confirm abort merge").click();
+  await expect(dialog).toBeHidden();
+  expect(await readFile(file, "utf8")).toBe("Garden");
+  await button("Repository").click();
+  await start();
+  await button("Ask agent to resolve").click();
+  await expect(prompt()).toHaveValue(/Resolve the conflicts/);
+  await writeFile(file, "Garden and lake");
+  git("add", "index.html");
+  await button("Repository").click();
+  await button("Complete merge").click();
+  await button("Confirm complete merge").click();
+  await expect(dialog).toBeHidden();
+  expect(git("rev-parse", "HEAD^2")).toBe(git("rev-parse", "other"));
+  expect(git("status", "--porcelain")).toBe("");
 });
 
 test("a hook failure keeps the last diagnostic and drafts a repair without sending", async ({

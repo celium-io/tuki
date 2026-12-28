@@ -1,7 +1,7 @@
 //! Review exactly the family that organization would move. Never fetch or update a ref.
 use crate::runtime::{
     Data, Duration, Hub, Result, github, tracked,
-    workspace::{git, tracked_index},
+    workspace::{git, merging, tracked_index},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -283,9 +283,13 @@ impl Review {
         )
         .await?;
         self.digest.update(status.as_bytes());
-        let dirty = status
-            .split('\0')
-            .any(|line| !line.is_empty() && !line.starts_with("# "));
+        // Choosing our version for every conflict can leave a clean diff before commit.
+        let pending = merging(path).await?;
+        self.digest.update([pending as u8]);
+        let dirty = pending
+            || status
+                .split('\0')
+                .any(|line| !line.is_empty() && !line.starts_with("# "));
         if dirty {
             row.dirty = Some(true);
         } else if let Some((_, files)) = tracked_index(path).await

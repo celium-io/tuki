@@ -142,7 +142,16 @@ test("settling checks the actual checkout and refuses stale or missing reviews",
   assert.equal(clean.needsReview, false);
   git("remote", "add", "origin", join(root, "..", "mirror.git"));
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  assert.equal((await inspect()).needsReview, false);
+  const synced = await inspect();
+  assert.equal(synced.needsReview, false);
+  git("commit", "--allow-empty", "-qm", "Another branch tip");
+  git("-C", path, "merge", "--no-ff", "--no-commit", "main");
+  assert.equal(git("-C", path, "status", "--porcelain"), "");
+  const pending = await inspect();
+  assert.equal(pending.repositories[0]?.dirty, true);
+  assert.equal(pending.needsReview, true);
+  await assert.rejects(settle(synced.revision), /review/i);
+  git("-C", path, "merge", "--abort");
   git("update-ref", "-d", "refs/remotes/origin/main");
   assert.match((await inspect()).unavailable ?? "", /remote base/);
   git("remote", "rename", "origin", "upstream");

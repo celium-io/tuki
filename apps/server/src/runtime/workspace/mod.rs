@@ -18,7 +18,7 @@ mod files;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;
-pub(super) use repository::{git_lock, repository};
+pub(super) use repository::{git_lock, merging, repository};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 fn relative(path: &str) -> Result<&Path> {
@@ -65,7 +65,8 @@ pub(super) async fn tracked_index(path: &Path) -> Option<(PathBuf, String)> {
 }
 
 async fn changes(root: &Path) -> Result<WorkspaceChanges> {
-    let (prefix, status, diff) = tokio::join!(
+    let (pending, prefix, status, diff) = tokio::join!(
+        merging(root),
         git(root, &["rev-parse", "--show-prefix"]),
         git(
             root,
@@ -153,7 +154,7 @@ async fn changes(root: &Path) -> Result<WorkspaceChanges> {
     if conflict {
         page.blocked =
             Some("Open Repository to review merge conflicts, ask the agent or abort.".into())
-    } else if repository::merging(root).await? {
+    } else if pending? {
         page.blocked = Some(
             "Review the staged resolutions, then choose Repository and Complete merge on the host."
                 .into(),
@@ -472,17 +473,16 @@ pub(super) async fn query(
         let version = if patch.is_empty() {
             String::new()
         } else {
-            Sha256::new()
+            let mut hash = Sha256::new()
                 .chain_update(format!(
                     "{pairing}\0{}\0{checkout}\0{path}\0{side:?}\0",
                     root.display()
                 ))
-                .chain_update(&patch)
-                .chain_update(serde_json::to_vec(&comparison)?)
-                .finalize()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect()
+                .chain_update(&patch);
+            if let Some(preview) = &comparison {
+                hash.update(serde_json::to_vec(preview)?);
+            }
+            files::hex(hash)
         };
         return Ok(if version_only {
             WorkspacePage::DiffVersion { path, version }

@@ -48,6 +48,8 @@ For idle reconnects, a resume reply alone once let a prompt run under a changed 
 
 After a successful reconnect or retry, wait for the viewer to receive the new answer and return to Ready before disconnecting. The adapter once logged a prompt while the turn was still busy, so teardown left the agent connected and the next test could not replace it. Delay the scripted reply after logging the prompt and run the model-only and effort-reset cases together to check the ordering.
 
+For Git review and recovery, exercise a real conflict from two viewers. Change a staged resolution or a hidden index flag after review and prove the old action cannot discard it. Change an entry beyond the first buffer of a large index. Sampling only the beginning can miss a later entry. For hook failures, put the useful diagnostic after long output and check both the visible tail and masked credentials.
+
 ## 2. Run the gates
 
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).
