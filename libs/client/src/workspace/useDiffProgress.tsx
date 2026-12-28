@@ -71,7 +71,6 @@ export function useDiffProgress(
         page.type === "changes" ||
         (page.type === "document" &&
           revision &&
-          revision !== "untracked" &&
           needsCheck({ path: page.path, revision }, page.version))
       )
         void check();
@@ -87,10 +86,7 @@ export function useDiffProgress(
     };
   }, [host, root, repository, scope, files, page, revision]);
 
-  const current =
-    page?.type === "document" && revision && revision !== "untracked"
-      ? { path: page.path, revision }
-      : undefined;
+  const current = page?.type === "document" && revision ? { path: page.path, revision } : undefined;
   const version = page?.type === "document" ? page.version : undefined;
   const viewed = (file: Diff) => verified.has(reviewKey(scope, file));
   const next = nextUnread(files, current, viewed);

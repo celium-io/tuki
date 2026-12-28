@@ -386,6 +386,7 @@ const illustratedSections: Record<string, string[]> = {
     "commit-a-reviewed-change",
   ],
   "guides/remotes": ["pull-changes", "publish-or-push-a-branch"],
+  "guides/merge": ["compare-and-merge-branches", "resolve-a-merge"],
   "guides/github": [
     "draft-a-thread-from-an-issue",
     "follow-checks-from-a-thread",

@@ -16,7 +16,7 @@ If the clone fails, Tuki removes the new folder if it is empty. Check any remain
 
 ## Start a branch for the fix
 
-To move work off the current branch, start the new branch from the current branch (the default starting point). Your edits and staged files come with you. Commit or stash changes before switching to another commit. Switching affects everyone using this folder. Use a [worktree](/guides/worktrees) for parallel work.
+To move work off the current branch, start the new branch from the current branch (the default starting point). Your edits and staged files come with you. Commit your changes or move them out of the checkout before switching to another commit. Switching affects everyone using this folder. Use a [worktree](/guides/worktrees) for parallel work.
 
 1. Under **Sync**, select a remote and **Fetch** to refresh branches without changing your files.
 2. Under **Branches**, enter a name, choose a starting point and select **Create and switch**.
@@ -25,11 +25,13 @@ Use **Switch** for an existing branch, **Rename current** to rename yours or **D
 
 ## Pull changes
 
-Under **Sync**, choose **Fetch** to update the counts. **Ahead** counts commits only on your branch. **Behind** counts commits only on the branch you track.
+Under **Sync**, select a remote and choose **Fetch**. It updates the counts immediately and leaves Sync open. Your working files stay as they are. **Ahead** counts commits only on your branch. **Behind** counts commits only on the branch you track.
 
 <GuideShot src="/images/pull-branch.png" width={1012} height={800} alt="Sync shows main three commits behind origin/main and offers Pull." />
 
-Select the remote you track. Commit or stash local work, including untracked files. Choose **Pull**, check the destination and choose **Confirm pull**. Tuki fetches again and moves the branch forward only if it can keep the existing history. If both branches have new commits, review them and merge or rebase in the [terminal](/guides/terminal).
+Select the remote you track. Commit local work, including new files you want to keep, or move it out of the checkout. Choose **Pull**, check the destination and choose **Confirm pull**. Tuki fetches again and moves your branch forward if all your commits are already upstream.
+
+If both counts are positive, choose **Review incoming changes**. Read the commits and select a file to check its patch before you [merge](/guides/merge).
 
 Git can hide edits to files marked `assume-unchanged` or `skip-worktree`. If Tuki cannot verify that the checkout is clean, **Pull** stops. Run `git ls-files -v` in the terminal and review entries marked with a lowercase letter or `S`. Sparse checkouts can have these flags by design.
 

@@ -1,0 +1,32 @@
+---
+title: "Merge a branch"
+description: "Check what a branch brings in, merge it and sort out any conflicts."
+---
+
+import GuideShot from "../../../components/GuideShot.astro";
+
+## Compare and merge branches
+
+1. Open a thread in the checkout that should receive the commits. To bring a finished branch into `main`, start on `main`.
+2. Press **Ctrl+Shift+G**, then choose **Repository → History**.
+3. Select the finished branch under **Compare with** and choose **Incoming**. Check the commits and files. **On this branch** shows your side.
+4. Choose **Merge into main**, check the branch names and commit, then choose **Confirm merge**.
+
+<GuideShot src="/images/branch-history.png" width={876} height={998} alt="History shows incoming commits and changed files for the selected branch." />
+
+Your checkout has to be clean, and only committed work comes across. The merge stays on this computer until you [push](/guides/remotes#publish-or-push-a-branch).
+
+Git moves the branch forward when it can. Otherwise it creates a merge commit or stops for conflicts.
+
+## Resolve a merge
+
+**Repository** lists the files in conflict.
+
+<GuideShot src="/images/merge-conflict.png" width={1012} height={648} alt="A merge in progress lists routes.txt and offers Abort merge. Complete merge is disabled." />
+
+- **Let an agent do it.** Choose **Ask agent to resolve** and check the draft before you send it.
+- **Do it yourself.** Edit each file and stage it in the [terminal](/guides/terminal), for example with `git add -- routes.txt`.
+
+Then review the staged files in **Changes**, return to **Repository** and choose **Refresh merge**. Choose **Complete merge** and confirm.
+
+**To start over, choose Abort merge before you edit or stage anything.** Tuki offers it only for a merge it started since its last restart, while the conflict is untouched. After that, save a copy of your work and check `git status` in the terminal before you decide what to keep.

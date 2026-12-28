@@ -13,7 +13,9 @@ Press **Ctrl+F** to find text. **Attach file** adds a [reference](/guides/attach
 
 ## Create, rename or delete a file
 
-On the host, open a folder in **Files** and choose **New file**. Enter a name and choose **Create file**. Tuki opens the empty file. To change its name in the same folder, choose **Rename file**.
+On the host, open a folder in **Files** and choose **New file**. Enter a name and choose **Create file**. Tuki opens the empty file. Choose **New folder** and **Create folder** to add a folder.
+
+To move an open file, choose **Rename file** and enter its path from the project root, such as `src/routes.js`. Create the destination folder first. You can also change just the capitalization of the filename. On a case-insensitive file system, Git can miss a change in capitalization. Check `git status` before committing. If Git still lists the old spelling, use `git mv` in the [terminal](/guides/terminal) to record the change.
 
 <GuideShot src="/images/new-file.png" width={952} height={476} alt="The Create file dialog shows the destination folder and a new file named garden.md." />
 
@@ -33,11 +35,11 @@ Select a conversation in the project first. Tuki edits existing writable UTF-8 t
 
 ## Resume a diff review
 
-In **Changes**, open a file and check **Viewed** after reading its diff. Choose **Next unread** to continue. The count includes working and staged changes separately, even for the same file. Untracked files have no diff.
+In **Changes**, open a file and check **Viewed** after reading its diff. Choose **Next unread** to continue. The count includes working and staged changes separately, even for the same file. New, untracked files count too. Expand a folder to review its files.
 
-<GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of two diffs is viewed and Next unread is available." />
+<GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of three diffs is viewed and Next unread is available." />
 
-Reopen **Changes** in the same app profile or browser at the same address. Tuki checks saved marks before counting them. If a diff changes, it becomes unread again. Files and Changes refresh after a tool or turn finishes in the folder and when you return to the window. Choose **Refresh** to check sooner. If the text uses another encoding, open it in an editor that supports that encoding.
+Reopen **Changes** in the same app profile or browser at the same address. Tuki checks saved marks before counting them. If a diff changes, it becomes unread again. Files and Changes refresh after a tool or turn finishes in the folder and when you return to the window. Choose **Refresh** to check sooner. For supported images, compare the previews. Tuki can also show read-only comparisons for UTF-16 text with a byte order mark and treats other non-UTF-8 text as Latin-1. Check the encoding in an editor if the characters look wrong.
 
 Clear **Viewed** to revisit a file. Marks stay on this device. They never stage files, approve actions or post a GitHub review.
 
@@ -90,14 +92,14 @@ You can switch to **Files** or another thread while writing a commit message. Re
 
 <GuideShot src="/images/commit.png" width={882} height={552} alt="The confirmation lists the branch, commit message and one staged file, routes.txt." caption="If a file is missing or unexpected, cancel and check the Staged list again." />
 
-**Created local commit** means the changes are saved on your computer. [Push the branch](/guides/remotes#publish-or-push-a-branch) to share them.
+**Created local commit** means the changes are saved on your computer. Open [Repository → History](/guides/merge) to find the commit or compare it with another branch. [Push the branch](/guides/remotes#publish-or-push-a-branch) to share it.
 
 ## If Tuki blocks the commit
 
-Open the repository root, clear filters and select **Refresh**. Run `git status` to check for conflicts. If a Git hook failed, fix the reported problem and review the staged files again.
+Open the repository root, clear filters and select **Refresh**. Run `git status` to check for conflicts. If a Git hook failed, choose **Show output** and read the last lines. Choose **Ask agent to fix** to prepare a draft. Check the text before sending it. Review the staged files again after the fix.
 
 A commit or push can run for up to 15 minutes. Use **Cancel Git operation** to stop waiting and request a stop. Check the branch and remote before retrying. The change might already have completed.
 
-Only the local window requesting a commit or push receives an excerpt of Git’s error output. Tuki hides common credential patterns and limits the excerpt to 10 lines and 2,000 characters. Hooks can print other private information. Check the message before sharing it.
+Only the local window requesting a commit or push receives an excerpt of Git’s error output. Tuki masks common credential patterns and keeps the beginning and end of long output. Hooks can print other private information. Check the message before sharing it.
 
 In a paired workspace, use the selected project’s repository. Use Tuki on the host to manage other repositories or push a branch.

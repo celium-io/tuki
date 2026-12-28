@@ -38,6 +38,7 @@ export const sidebar: SidebarItem[] = [
       "agents/permissions",
       "guides/files-and-git",
       "guides/remotes",
+      "guides/merge",
       "guides/github",
       "guides/terminal",
       "guides/browser",

@@ -44,6 +44,10 @@ export const moved: Record<string, Record<string, string>> = {
   "guides/queue": {
     "recover-after-a-failed-save": "/troubleshooting#agents-and-messages",
   },
+  "guides/remotes": {
+    "compare-and-merge-branches": "/guides/merge",
+    "resolve-a-merge": "/guides/merge#resolve-a-merge",
+  },
   "guides/threads": {
     "move-or-hide-sections": "/guides/threads#see-every-project-in-home",
     "open-tools-in-a-narrow-pane": "/guides/threads#thread-details",
