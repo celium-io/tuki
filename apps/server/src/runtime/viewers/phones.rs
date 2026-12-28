@@ -339,6 +339,11 @@ fn workspace_allowed(
                         | TerminalCommand::Close { .. }
                 )
         }
+        Cmd::Thread {
+            thread_id,
+            action: SetNextModel { selection, .. },
+            ..
+        } => thread_id == selected && selection.effort.is_none(),
         Cmd::Thread { action, .. } => matches!(
             action,
             SetOrganization { .. }

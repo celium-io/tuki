@@ -61,6 +61,7 @@ const agent = z.strictObject({
       "Choose a supported agent.",
     ),
   prompt: sized(16_000),
+  model: sized(512).optional(),
   inputs: z
     .array(z.string())
     .max(16)

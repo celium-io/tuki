@@ -208,6 +208,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/runtime/workspace/github/reviews.rs", ["github"]],
   ["apps/server/src/runtime/workspace/github/read.rs", ["github"]],
   ["apps/server/src/runtime/workspace/github/trends.rs", ["github"]],
+  ["apps/server/src/runtime/automation/workflows.rs", ["workflows"]],
   ["apps/server/src/runtime/automation/workflows/run.rs", ["workflows"]],
   ["apps/server/src/suggestions.rs", ["prompt"]],
 ]);

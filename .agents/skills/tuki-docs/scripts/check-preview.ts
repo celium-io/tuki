@@ -406,6 +406,7 @@ const illustratedSections: Record<string, string[]> = {
     "review-requests-across-projects",
     "see-every-project-in-home",
     "find-the-right-thread",
+    "start-threads-from-a-numbered-reply",
     "set-a-thread-aside",
     "archive-or-delete",
   ],
@@ -424,6 +425,7 @@ const illustratedSections: Record<string, string[]> = {
   "guides/workflows": [
     "run-two-reviews-in-parallel",
     "build-your-own-steps",
+    "edit-a-saved-workflow",
     "resume-a-paused-trigger",
   ],
   "guides/phone": [

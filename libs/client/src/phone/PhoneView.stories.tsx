@@ -501,6 +501,7 @@ export const OrganizedThreads = meta.story({
           ...thread,
           id: "creek",
           title: "Creek repairs",
+          unread: true,
           pinned: true,
           updated: thread.updated - 5000,
         },
@@ -520,6 +521,9 @@ export const OrganizedThreads = meta.story({
     const rows = canvas.getByRole("navigation", { name: "Threads" });
     canvas.getByRole("searchbox", { name: "Search threads" }).focus();
     await expect(rows.querySelector(".phone-threads button")).toHaveTextContent("Creek repairs");
+    await expect(rows.querySelector(".phone-threads time")).toBeVisible();
+    await expect(rows.querySelector(".phone-threads [aria-label=Unread]")).toBeVisible();
+    await expect(rows.querySelector(".phone-threads time[title^=Wakes]")).toBeVisible();
     await expect(canvas.getByLabelText("Pinned")).toBeVisible();
     await expect(
       canvas.getByRole("heading", { name: "Snoozed" }).nextElementSibling,
@@ -550,6 +554,22 @@ export const ThreadList = meta.story({
           waiting: true,
         },
         paths: { ...thread, id: "paths", title: "Check paths", busy: true },
+        writing: {
+          ...thread,
+          id: "writing",
+          title: "New thread",
+          noHistory: true,
+          draft: "Water stops",
+        },
+        photo: {
+          ...thread,
+          id: "photo",
+          title: "New thread",
+          noHistory: true,
+          draft: "",
+          hasAttachments: true,
+        },
+        empty: { ...thread, id: "empty", title: "New thread", noHistory: true, draft: "" },
         draft: { ...thread, id: "draft", title: "Unsent draft", transient: true },
       },
     }));
@@ -561,6 +581,18 @@ export const ThreadList = meta.story({
     const search = rows.getByRole("searchbox", { name: "Search threads" });
     await expect(rows.queryByText("Winter route")).toBeNull();
     await expect(rows.queryByText("Unsent draft")).toBeNull();
+    await expect(rows.queryByText("Empty draft")).toBeNull();
+    await expect(rows.getByText("Draft · Attachments")).toBeVisible();
+    await userEvent.type(search, "water");
+    await expect(rows.getByText("Draft · Water stops")).toBeVisible();
+    await expect(rows.queryByText("Draft · Attachments")).toBeNull();
+    await userEvent.clear(search);
+    useChats.setState(({ threads }) => {
+      const copy = { ...threads };
+      delete copy.writing;
+      delete copy.photo;
+      return { threads: copy };
+    });
     await userEvent.type(search, "MAP");
     await expect(rows.getByRole("button", { name: /^Trail map/ })).toHaveAttribute(
       "aria-current",

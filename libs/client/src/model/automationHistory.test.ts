@@ -21,6 +21,25 @@ test("group by durable IDs after templates disappear, newest first with the orig
       workflowAgent: 1,
     },
   });
+  const [renamed] = automationHistory(
+    [row("one", "first", "older", 1)],
+    automationIndex(
+      [],
+      [
+        {
+          id: "first",
+          root: "demo",
+          revision: "updated",
+          enabled: false,
+          nextRunAt: null,
+          runs: [],
+          definition: { name: "Weekly", steps: [], trigger: { type: "manual" } },
+        },
+      ],
+    ),
+  );
+  assert.ok(renamed && "runs" in renamed);
+  assert.equal(renamed.title, "Weekly");
   const rows = automationHistory(
     [
       row("one", "first", "older", 1),

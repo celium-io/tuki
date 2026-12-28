@@ -90,12 +90,23 @@ test("scheduled tasks and workflow agents share four places in due order", async
   assert.equal(launched(last), 0, "A later workflow must not pass a waiting step");
   settled();
   assert.equal(flow(group).runs[0]!.queuedAt, at + 200);
-  const viewer = (await connect()).views[0];
-  assert.equal(viewer.workflows?.find((w) => w.id === group)?.runs[0]?.queuedAt, at + 200);
+  const viewer = await connect();
+  const queued = viewer.views[0].workflows?.find((w) => w.id === group);
+  assert.ok(queued);
+  assert.equal(queued.runs[0]?.queuedAt, at + 200);
 
   const { revision } = flow(group);
+  await assert.rejects(
+    viewer.request({
+      type: "editWorkflow",
+      target: key(queued),
+      definition: { ...queued.definition, trigger: { type: "manual" } },
+    }),
+    /active run/,
+  );
   await pause(1500);
   assert.equal(flow(group).revision, revision, "Waiting must not save the run every second");
+  assert.equal(flow(group).runs[0]!.queuedAt, at + 200);
 
   await stop(tasks[0]!);
   await starts(t, group, 3);
@@ -219,6 +230,7 @@ test("overdue work waits for a missing agent without blocking the line", async (
   }));
   const missingTask = await schedule(root, at, { provider: "codex", prompt: "Check the notes" });
   const missingFlow = await timed(root, "Missing", at + 100, codex);
+  const repair = await timed(root, "Change agent", at + 150, codex);
   const ready = await timed(root, "Ready", at + 200, agents("Check the notes"));
   await restartAfter(at + 300, { noCodex: true });
   await t.waitFor(() => assert.equal(flow(ready).runs[0]?.status, "succeeded"), slow);
@@ -230,8 +242,22 @@ test("overdue work waits for a missing agent without blocking the line", async (
   assert.equal(flow(missingFlow).enabled, true);
   assert.equal(flow(missingFlow).nextRunAt, at + 100);
 
+  const edited: Workflow = await request({
+    type: "editWorkflow",
+    target: key(flow(repair)),
+    definition: {
+      name: "Change agent",
+      trigger: { type: "schedule", timing: { type: "once", at: Date.now() + 60_000 } },
+      steps: agents("Check the notes"),
+    },
+  });
+  assert.equal(edited.enabled, false);
+  assert.equal(edited.nextRunAt, null);
   await restartAfter(Date.now());
   await t.waitFor(() => assert.ok(task(missingTask).lastThreadId), slow);
   await starts(t, missingFlow, 1);
   assert.equal(flow(missingFlow).runs.length, 1);
+  assert.deepEqual(flow(repair).runs, []);
+  assert.equal(flow(repair).enabled, false);
+  assert.deepEqual(flow(repair).definition, edited.definition);
 });

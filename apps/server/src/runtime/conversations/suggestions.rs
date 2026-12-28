@@ -75,7 +75,16 @@ impl Hub {
         self.require_folder(&request.root).await?;
         let root = request.root.clone();
         let checkout = if request.isolated {
-            let branch = format!("suggestion-{}", &uuid()[..12]);
+            // Git refs can be published. Never copy private prompt text into them.
+            let branch = request
+                .branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    format!("follow-up-{}-{}", marker.unwrap_or_default(), &uuid()[..6])
+                });
             let tree =
                 NewWorktree::from_current(&root, request.project_id.clone(), &branch).await?;
             self.data.lock().await.check_suggestion(source, &request)?;
@@ -107,7 +116,7 @@ impl Hub {
             request.root,
             Some(request.provider),
             json!({
-                "title":request.prompt.trim().chars().take(80).collect::<String>(), "unread": true
+                "title":request.prompt.trim().lines().next().unwrap_or_default().chars().take(80).collect::<String>(), "unread": true
             }),
         )?;
         if let Some(tree) = checkout {

@@ -9,11 +9,12 @@ import { basename, type Thread } from "../chat/history";
 import { useChatActions } from "../chat/store";
 
 export interface Selection {
-  type: "rename" | "delete" | "archive" | "settle";
+  type: "rename" | "delete" | "archive" | "settle" | "snooze";
   thread: Thread;
 }
 export function ThreadDialog({ selection, close }: { selection: Selection; close: () => void }) {
   const { type, thread } = selection;
+  if (type === "snooze") return <SnoozeDialog thread={thread} close={close} />;
   if (type === "settle") return <SettleDialog thread={thread} close={close} />;
   return <EditDialog selection={selection} close={close} />;
 }
@@ -351,5 +352,60 @@ function CheckoutEvidence({ repo }: { repo: import("@tuki/protocol").SettlementR
         </>
       )}
     </p>
+  );
+}
+
+function SnoozeDialog({ thread, close }: { thread: Thread; close: () => void }) {
+  const { setOrganization } = useChatActions();
+  const [date, setDate] = useState("");
+  const [expired, setExpired] = useState(false);
+  const until = Date.parse(date);
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade" />
+        <Dialog.Content className="dialog">
+          <Dialog.Title>Snooze thread</Dialog.Title>
+          <Dialog.Description>
+            Choose when “{thread.title}” returns to Projects in your local time.
+          </Dialog.Description>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!(until > Date.now())) return setExpired(true);
+              void setOrganization(thread, { type: "snoozed", until });
+              close();
+            }}
+          >
+            <label>
+              Wake date and time
+              <input
+                type="datetime-local"
+                required
+                value={date}
+                onChange={(e) => {
+                  setExpired(false);
+                  setDate(e.target.value);
+                }}
+              />
+            </label>
+            {(expired || (date && !(until > Date.now()))) && (
+              <p role="alert">Choose a future date and time.</p>
+            )}
+            <div className="row">
+              <Dialog.Close type="button" className="soft-btn">
+                Cancel
+              </Dialog.Close>
+              <button className="primary-btn">Snooze</button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
