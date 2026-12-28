@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useState } from "react";
-import type { GithubAction, GithubRequest, GithubWrite } from "@tuki/protocol";
+import { useEffect, useState } from "react";
+import type { GithubAction, GithubDetail, GithubRequest, GithubWrite } from "@tuki/protocol";
 import "./github.css";
 import { useHost } from "../host/host";
 
@@ -45,12 +45,56 @@ export function GithubReview({
   confirm,
   cancel,
   agent = false,
+  repo,
+  threadId,
+  trackedId,
 }: {
   action: GithubAction;
   confirm: () => void;
   cancel: () => void;
   agent?: boolean;
+  repo?: string;
+  threadId?: string;
+  trackedId?: string;
 }) {
+  const host = useHost();
+  const merge =
+    action.type === "write" && action.change.type === "merge" ? action.change : undefined;
+  const [preview, setPreview] = useState<GithubDetail>();
+  const [error, setError] = useState("");
+  const [refresh, reload] = useState(0);
+  const id = merge?.id;
+  useEffect(() => {
+    if (!id || !repo || !threadId) return;
+    let current = true;
+    setPreview(undefined);
+    setError("");
+    void host.platform.remote
+      .request<GithubDetail>({
+        type: "github",
+        repo,
+        threadId,
+        trackedId,
+        action: { type: "read", kind: "pull", id },
+      })
+      .then((result) => {
+        if (current) setPreview(result);
+      })
+      .catch(() => {
+        if (current) setError("Could not check this pull request. Try again.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [id, repo, threadId, trackedId, refresh, host.platform.remote]);
+  const changed =
+    merge &&
+    preview &&
+    (preview.item.id !== merge.id ||
+      preview.item.head !== merge.head ||
+      preview.item.base !== merge.base ||
+      preview.item.state !== "open");
+  const blocked = merge && (changed || preview?.draft !== false || preview?.mergeable !== true);
   if (action.type !== "write" && action.type !== "link") return null;
   const data = action.type === "link" ? action : action.change;
   const title =
@@ -66,6 +110,22 @@ export function GithubReview({
       <h3>
         {title} {"id" in data && "#" + data.id}
       </h3>
+      {merge && (
+        <>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : preview ? (
+            <MergeStatus detail={preview} changed={!!changed} />
+          ) : (
+            <p role="status">Checking pull request…</p>
+          )}
+          {(preview || error) && !changed && (
+            <button className="soft-btn" onClick={() => reload((n) => n + 1)}>
+              Refresh status
+            </button>
+          )}
+        </>
+      )}
       <dl>
         {Object.entries(
           data.type === "startDiscussion"
@@ -106,11 +166,61 @@ export function GithubReview({
         <button className="soft-btn" onClick={cancel}>
           {agent ? "Decline" : "Back"}
         </button>
-        <button className="primary-btn" onClick={confirm}>
+        <button className="primary-btn" disabled={!!blocked} onClick={confirm}>
           {agent ? "Approve once" : title}
         </button>
       </div>
     </section>
+  );
+}
+
+function MergeStatus({ detail, changed }: { detail: GithubDetail; changed: boolean }) {
+  const threads = detail.reviewThreads;
+  const open = threads?.filter((t) => t.resolution?.resolved === false).length ?? 0;
+  const incomplete = !threads || detail.moreReviewThreads || threads.some((t) => !t.resolution);
+  const attention = detail.checks.filter(
+    (c) => !["success", "neutral", "skipped"].includes(c.status),
+  );
+  return (
+    <div className="gh-merge">
+      <strong dir="auto">{detail.item.title}</strong>
+      {changed ? (
+        <p role="alert">The pull request changed. Reopen it before merging.</p>
+      ) : (
+        <>
+          <div>
+            {detail.draft === undefined
+              ? "Draft status unavailable"
+              : detail.draft
+                ? "Draft pull request"
+                : "Ready for review"}{" "}
+            ·{" "}
+            {detail.mergeable === undefined
+              ? "GitHub is checking for conflicts"
+              : detail.mergeable
+                ? "No merge conflicts"
+                : "Merge conflicts"}
+          </div>
+          <div>
+            {incomplete && open === 0
+              ? "Discussion status unavailable"
+              : (incomplete ? "At least " : "") +
+                open +
+                " unresolved discussion" +
+                (open === 1 ? "" : "s")}
+          </div>
+          {attention.length ? (
+            attention.map((c, i) => (
+              <div className="gh-check" key={i} data-state={c.status}>
+                <bdi>{c.name}</bdi> · {c.status.replaceAll("_", " ")}
+              </div>
+            ))
+          ) : (
+            <div>{detail.checks.length ? "Checks passed" : "No checks reported"}</div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -156,6 +266,8 @@ export function GithubApproval({
             <fieldset disabled={busy}>
               <GithubReview
                 action={request.action}
+                repo={request.repo}
+                threadId={threadId}
                 confirm={() => void answer(true)}
                 cancel={() => void answer(false)}
                 agent

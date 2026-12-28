@@ -224,3 +224,53 @@
   font-size: inherit;
   overflow-wrap: anywhere;
 }
+
+.gh-entry,
+.gh-merge {
+  overflow-wrap: anywhere;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.gh-merge {
+  display: grid;
+  gap: 6px;
+}
+.gh-merge strong {
+  font-size: 16px;
+}
+.gh-merge .gh-check {
+  display: block;
+  margin: 0;
+  font-weight: 600;
+}
+.gh-merge .gh-check:is([data-state="error"], [data-state="failure"]) {
+  color: light-dark(#ae3945, #ff959e);
+}
+.gh-panel pre.gh-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gh-line {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  text-align: left;
+  font: inherit;
+  min-height: 32px;
+  align-items: center;
+  border-radius: 4px;
+  padding: 4px;
+  white-space: pre-wrap;
+}
+.gh-line > span:first-child {
+  color: var(--muted);
+  min-width: 3ch;
+  text-align: right;
+}
+.gh-line:hover,
+.gh-line[aria-pressed="true"] {
+  background: var(--hover);
+}
+.gh-line[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+}

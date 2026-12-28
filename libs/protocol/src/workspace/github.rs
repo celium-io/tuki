@@ -53,6 +53,11 @@ pub enum GithubAction {
         kind: GithubKind,
         id: String,
     },
+    Conversation {
+        id: String,
+        head: String,
+        before: String,
+    },
     LookupPull {
         id: String,
     },
@@ -208,6 +213,7 @@ pub struct GithubReviewLine {
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
 pub struct GithubReviewLines {
+    pub rows: Vec<GithubPatchRow>,
     pub lines: Vec<GithubReviewLine>,
     pub partial: bool,
 }
@@ -241,7 +247,45 @@ pub struct GithubCheck {
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
+pub struct GithubConversation {
+    pub entries: Vec<GithubEntry>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(untagged)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum GithubPatchRow {
+    Context(String),
+    Change(usize),
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct GithubEntry {
+    pub id: String,
+    pub author: String,
+    pub time: String,
+    pub state: String,
+    pub body: String,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct GithubDetail {
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<GithubConversation>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<bool>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mergeable: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub local_checks: Option<Vec<LocalCheck>>,

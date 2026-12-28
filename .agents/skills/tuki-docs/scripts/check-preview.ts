@@ -391,7 +391,12 @@ const illustratedSections: Record<string, string[]> = {
     "compare-workflow-runs",
     "compare-failure-rates",
   ],
-  "guides/reviews": ["start-a-line-discussion", "reply-to-a-review-thread", "resolve-a-discussion"],
+  "guides/reviews": [
+    "start-a-line-discussion",
+    "reply-to-a-review-thread",
+    "resolve-a-discussion",
+    "review-and-merge",
+  ],
   "guides/usage": ["resume-after-a-usage-limit"],
   "guides/queue": [
     "change-waiting-messages",

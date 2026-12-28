@@ -598,6 +598,12 @@ const fixtures: Record<string, Fixture> = {
         .fill("Run the tests and tell me which ones failed.");
     },
   },
+  "review-merge": {
+    story: "workspace-github--merge-confirmation",
+    crop: ".gh-panel",
+    width: 780,
+    height: 1100,
+  },
   "review-line": {
     story: "workspace-github--discussion-lines",
     crop: '.gh-panel section[aria-label="New line discussion"]',

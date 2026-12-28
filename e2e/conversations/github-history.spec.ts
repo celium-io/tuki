@@ -182,9 +182,8 @@ test("a reviewer starts and resolves one discussion without changing a neighbor"
     await button(page, "GitHub").click();
     const dialog = page.getByRole("dialog", { name: "GitHub" });
     await dialog.getByRole("button", { name: /Fix search/ }).click();
-    await button(page, "Comment on line").click();
-    const select = dialog.getByRole("combobox", { name: "Changed line" });
-    await select.selectOption({ label: "src/search.ts:10 + return search(term);" });
+    await button(page, "View diff").click();
+    await dialog.getByRole("button", { name: "Comment on src/search.ts, added line 10" }).click();
     const editor = dialog.getByRole("textbox", { name: "Line comment" });
     await editor.fill(body);
     await button(page, "Review comment").click();
