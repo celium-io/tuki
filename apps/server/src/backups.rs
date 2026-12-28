@@ -1,10 +1,10 @@
 //! Versioned, logical workspace snapshots. Only the host process can select paths.
 //! No SQLite file, SQL, executable or archive path is accepted from the backup.
 use crate::runtime::preferences;
-use crate::snapshot::{Backup, Conversation, Family};
+use crate::snapshot::{AppEntry, Backup, Conversation, Family};
 use crate::storage::{
     Operation, Result, Storage,
-    sqlite::backup::{open_snapshot, restore_database},
+    sqlite::backup::{apps, open_snapshot, restore_database},
 };
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{Value, json};
@@ -20,6 +20,9 @@ const LEGACY_LIMIT: u64 = 256 * 1024 * 1024;
 // Bound one untrusted record, never the combined length of the history.
 const RECORD_LIMIT: u64 = 512 * 1024 * 1024;
 const STREAM_MAGIC: &str = "TUKI-BACKUP 3 ";
+const APP_MAGIC: &str = "TUKI-BACKUP 4 ";
+// One definition (256 KiB) plus its envelope, or one smaller record.
+const APP_ENTRY_LIMIT: u64 = 300 * 1024;
 pub(crate) const MAGIC: &str = "TUKI-BACKUP 2 ";
 #[cfg(test)]
 pub(crate) const LEGACY_MAGIC: &str = "TUKI-BACKUP 1 ";
@@ -74,6 +77,7 @@ impl Counts {
 // JSON escapes embedded newlines. Keep small archives readable by v2 clients.
 fn write_backup(dir: &Path, file: &mut File) -> Result<String> {
     let mut db = open_snapshot(dir)?;
+    let apps = apps::Source::inspect(&db)?;
     let mut backup = Backup::metadata(&mut db)?;
     let threads: Vec<Value> = serde_json::from_value(db.execute(Operation::Threads)?)?;
     let mut family = Family::default();
@@ -91,14 +95,14 @@ fn write_backup(dir: &Path, file: &mut File) -> Result<String> {
                 .as_str()
                 .is_some_and(|token| !token.is_empty() && text.contains(token))
             {
-                return Err(Public("Remove private connection links from conversations and drafts before saving a backup.").into());
+                return Err(Public("Remove private connection links from conversations, drafts and app data before saving a backup.").into());
             }
         }
         Ok(())
     };
     let count = threads.len();
     let mut sha = Sha256::new();
-    let mut streaming = false;
+    let mut streaming = apps.is_some();
     let mut size = backup.encode()?.len() as u64;
     // Reserve the fixed-width header. It is filled only after every record passes validation.
     file.write_all(format!("{STREAM_MAGIC}{}\n", digest(&[])).as_bytes())?;
@@ -113,6 +117,9 @@ fn write_backup(dir: &Path, file: &mut File) -> Result<String> {
         file.write_all(b"\n")?;
         Ok(())
     };
+    if streaming {
+        line(count.to_string().as_bytes())?;
+    }
     for thread in threads {
         let mut c = Conversation::capture(&mut db, thread)?;
         c.validate(&mut family).map_err(|_| Public("Tuki cannot include a conversation in this backup. Keep the original profile and check for updates."))?;
@@ -134,8 +141,17 @@ fn write_backup(dir: &Path, file: &mut File) -> Result<String> {
     backup.finish(&family)?;
     let payload = backup.encode()?;
     let (magic, hash) = if streaming {
+        // V4 adds a counted section before workspace metadata. Keep V2/V3
+        // exports readable by older clients for profiles without apps.
+        let magic = if let Some(apps) = apps {
+            line(apps.count.to_string().as_bytes())?;
+            apps.stream(&db, |entry| line(&entry.encode()?))?;
+            APP_MAGIC
+        } else {
+            STREAM_MAGIC
+        };
         line(&payload)?;
-        (STREAM_MAGIC, BASE64_URL_SAFE_NO_PAD.encode(sha.finalize()))
+        (magic, BASE64_URL_SAFE_NO_PAD.encode(sha.finalize()))
     } else {
         check(&payload)?;
         file.write_all(&payload)?;
@@ -262,6 +278,14 @@ pub(crate) fn read(
     path: &Path,
     write: &mut dyn FnMut(Conversation) -> Result<()>,
 ) -> Result<(Backup, Value)> {
+    read_into(path, write, None)
+}
+
+pub(crate) fn read_into(
+    path: &Path,
+    write: &mut dyn FnMut(Conversation) -> Result<()>,
+    target: Option<apps::Target<'_>>,
+) -> Result<(Backup, Value)> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(Public("Choose a regular Tuki backup file.").into());
@@ -279,7 +303,7 @@ pub(crate) fn read(
         .ok_or(DAMAGED)?;
     let mut counts = Counts::default();
     let mut backup: Backup;
-    if version == "3" {
+    if version == "3" || version == "4" {
         let mut sha = Sha256::new();
         let mut next = |limit| -> Result<Vec<u8>> {
             let bytes = read_line(&mut reader, limit)?;
@@ -298,6 +322,17 @@ pub(crate) fn read(
             }
             counts.add(&c);
             write(c)?;
+        }
+        if version == "4" {
+            let apps = std::str::from_utf8(&next(20)?)?.parse::<i64>()?;
+            apps::load(target, apps, || {
+                let bytes = next(APP_ENTRY_LIMIT)?;
+                let entry: AppEntry = serde_json::from_slice(&bytes)?;
+                if entry.encode()? != bytes {
+                    return Err(DAMAGED.into());
+                }
+                Ok(entry)
+            })?;
         }
         let bytes = next(RECORD_LIMIT)?;
         if !reader.fill_buf()?.is_empty()
@@ -336,7 +371,7 @@ pub(crate) fn read(
             counts.add(&c);
             write(c)?;
         }
-    } else if version.parse::<u32>().is_ok_and(|v| v > 3) {
+    } else if version.parse::<u32>().is_ok_and(|v| v > 4) {
         return Err(Public(
             "This backup needs a newer version of Tuki. Update Tuki and try again.",
         )
@@ -360,11 +395,15 @@ pub(crate) fn restore(path: &Path, reviewed: &str, parent: &Path) -> Result<Valu
     }
     builder.create(&stage)?;
     let publish = || -> Result<()> {
-        restore_database(&stage, |write| {
-            let (mut backup, report) = read(path, &mut |mut c| {
-                c.wake_if_due();
-                write(c)
-            })?;
+        restore_database(&stage, |write, target| {
+            let (mut backup, report) = read_into(
+                path,
+                &mut |mut c| {
+                    c.wake_if_due();
+                    write(c)
+                },
+                Some(target),
+            )?;
             if reviewed != report["digest"] {
                 return Err(CHANGED.into());
             }
