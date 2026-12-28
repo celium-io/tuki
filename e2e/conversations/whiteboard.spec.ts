@@ -1175,3 +1175,77 @@ test("Clear returns keyboard undo to the drawing", async ({ workspace }) => {
   await openBoard(p, true);
   await expect(attachButton(p)).toBeEnabled();
 });
+
+test("moving an agent diagram in the editor keeps its label and arrow attached", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await addThreads(workspace, desktop, [desktop, web]);
+  const message = input(desktop);
+  await message.fill("Plan the trail");
+  await message.press("Enter");
+  await expect(desktop.getByText("Received: Plan the trail", { exact: true })).toBeVisible();
+  await desktop.keyboard.press("Control+Comma");
+  await button(desktop, "Agent access").click();
+  const tools = desktop.getByLabel("Workspace tools for this session");
+  if (!(await tools.isChecked())) await tools.click();
+  await expect(tools).toBeChecked();
+  await desktop.keyboard.press("Escape");
+  const request = (action: import("@tuki/protocol").BoardAction) =>
+    desktop.evaluate(([threadId, action]) => window.tuki.board!(threadId, action), [
+      ids.map,
+      action,
+    ] as const);
+  const initial = await request({ type: "publish", elements: [] });
+  const edit = await request({ type: "agent", revision: initial.revision, access: "edit" });
+  const box = {
+    type: "rectangle",
+    x: 110,
+    y: 180,
+    width: 140,
+    height: 70,
+    key: "start",
+    label: "Start",
+    backgroundColor: "#bbffcc",
+  };
+  await expect(message).toHaveValue("");
+  await message.fill(
+    "tuki:" +
+      JSON.stringify({
+        name: "tuki_whiteboard",
+        arguments: {
+          action: "addMany",
+          revision: edit.revision,
+          shapes: [
+            box,
+            { ...box, x: 370, key: "end", label: "End" },
+            { type: "arrow", from: "start", to: "end" },
+          ],
+        },
+      }),
+  );
+  await message.press("Enter");
+  await expect.poll(async () => (await request({ type: "read" })).elements?.length).toBe(5);
+  await openShared(web);
+  const bounds = (await board(web).locator("canvas.interactive").boundingBox())!;
+  // The editor centers the 400 px drawing on open. Drag the first box by its fill.
+  const x = bounds.x + bounds.width / 2 - 180;
+  const y = bounds.y + bounds.height / 2;
+  await web.mouse.move(x, y);
+  await web.mouse.down();
+  await web.mouse.move(x + 40, y, { steps: 8 });
+  await web.mouse.up();
+  await saveBoard(web);
+  const [start, text, , , arrow] = (await request({ type: "read" })).elements as {
+    x: number;
+    id: string;
+    containerId?: string;
+    startBinding?: { elementId: string };
+  }[];
+  expect(start!.x).toBeGreaterThan(140);
+  expect(text!.containerId).toBe(start!.id);
+  expect(text!.x).toBeGreaterThan(145);
+  expect(arrow!.startBinding?.elementId).toBe(start!.id);
+  expect(arrow!.x).toBeGreaterThan(280);
+});

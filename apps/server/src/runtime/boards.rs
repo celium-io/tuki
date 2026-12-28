@@ -10,6 +10,15 @@ use tuki_protocol::{
     BoardPeerAction as Peer, BoardRequest, BoardState as State, BoardView, PendingBoard,
 };
 
+#[derive(Debug)]
+pub(super) struct MissingBoard;
+impl std::fmt::Display for MissingBoard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This thread has no shared board of its own. Ask the owner to choose Create shared board in Share.")
+    }
+}
+impl std::error::Error for MissingBoard {}
+
 pub(super) const STALE: &str = "Whiteboard changed. Read it again before editing.";
 pub(super) const DENIED: &str = "Whiteboard access ended or unavailable.";
 const EDIT: &str = "This thread cannot edit this whiteboard.";
@@ -836,21 +845,27 @@ impl Hub {
         revoked: &super::watch::Receiver<bool>,
     ) -> Result<BoardView> {
         for _ in 0..ATTEMPTS {
-            let mut row = self
-                .load_board(&peer.owner)
-                .await
-                .map_err(|_| UNREADABLE)?
-                .ok_or(DENIED)?;
+            let stored = self.load_board(&peer.owner).await.map_err(|_| UNREADABLE)?;
             if !self
                 .data
                 .lock()
                 .await
                 .threads
                 .get(&peer.owner)
-                .is_some_and(|t| t.meta.fields["archived"] != true)
+                .is_some_and(|t| t.composer.is_none() && t.meta.fields["archived"] != true)
             {
                 return Err(DENIED.into());
             }
+            // Only a control link requesting an active thread can learn this result.
+            if matches!(peer.action, Peer::Request { .. })
+                && !matches!(
+                    stored.as_ref().map(|b| &b.content),
+                    Some(Content::Local { .. })
+                )
+            {
+                return Err(MissingBoard.into());
+            }
+            let mut row = stored.ok_or(DENIED)?;
             let old = row.version.clone();
             let access = row.answer(link, &host, &peer)?;
             if *revoked.borrow() {

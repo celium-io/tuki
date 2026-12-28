@@ -690,6 +690,10 @@ pub enum WorkspaceCommand {
         id: String,
         revision: String,
     },
+    AcknowledgeSchedule {
+        id: String,
+        revision: String,
+    },
     DeleteSchedule {
         id: String,
         revision: String,
@@ -813,6 +817,10 @@ pub enum WorkspaceCommand {
     },
     Preferences {
         changes: PreferencePatch,
+    },
+    ReviewAgentSetting {
+        id: String,
+        undo: bool,
     },
     ResetPreferences,
     SetProjectDisplay {
@@ -1629,7 +1637,19 @@ pub struct ScheduleSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
+pub struct ScheduleCreator {
+    pub thread_id: String,
+    pub provider: String,
+    pub pending: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct ScheduledTask {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub created_by: Option<ScheduleCreator>,
     pub id: String,
     pub revision: String,
     // The last configuration revision, retained across runs for in-progress edits.

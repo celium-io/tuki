@@ -182,3 +182,16 @@ export const Rejected = meta.story({
     await expect(canvas.getByRole("button", { name: "Refresh hosts" })).toBeEnabled();
   },
 });
+
+export const Disabled = meta.story({
+  args: {
+    manage: async () => {
+      throw new Error("Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1.");
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("TUKI_LINKED_HOSTS=1");
+    await userEvent.click(canvas.getByRole("button", { name: "Refresh hosts" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("TUKI_LINKED_HOSTS=1");
+  },
+});

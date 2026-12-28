@@ -56,7 +56,7 @@ const option = (
 });
 const configOptions = [
   option("fast", "Fast responses", false),
-  option("model", "Model", "basic", [
+  option("model", "Model", scenario === "retired" ? "old" : "basic", [
     {
       [v2 ? "groupId" : "group"]: "standard",
       name: "Standard",

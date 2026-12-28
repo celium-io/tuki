@@ -1418,6 +1418,13 @@ const required = new Map<string, string[]>([
   ["workspace-client--attachment-count-limit", ["upload:8", "toHaveTextContent", "toHaveValue"]],
   ["workspace-client--attachment-size-limit", ["upload:1", "toHaveTextContent", "toHaveValue"]],
   [
+    "workspace-navigation--agent-updates",
+    ["click", "toHaveBeenCalledWith", "click", "toHaveBeenCalledWith", "click", "toBeEnabled"],
+  ],
+  ["workspace-navigation--narrow-agent-updates", ["toBeEnabled"]],
+  ["workspace-scheduled-tasks--created-by-agent", ["toBeVisible", "toBeEnabled"]],
+  ["preferences-linked-hosts--disabled", ["toHaveTextContent", "click", "toHaveTextContent"]],
+  [
     "workspace-whiteboard--board-access",
     ["click", "toHaveValue", "selectOptions", "toHaveBeenCalledWith"],
   ],
@@ -1964,7 +1971,16 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--attachment-count-limit":
     case "workspace-client--attachment-size-limit":
       return expect(alert).toContainText("Attach up to eight files totaling 9 MiB.");
+    case "workspace-navigation--agent-updates":
+      return expect(button("Confirm delete")).toBeEnabled();
+    case "workspace-navigation--narrow-agent-updates":
+      return expect(button("Undo Send shortcut")).toBeEnabled();
+    case "workspace-scheduled-tasks--created-by-agent":
+      return expect(button("Check tests")).toBeEnabled();
+    case "preferences-linked-hosts--disabled":
+      return expect(alert).toContainText("TUKI_LINKED_HOSTS=1");
     case "workspace-whiteboard--board-access":
+      await expect(page.locator(".board-access")).not.toContainText("north");
       return expect(page.getByLabel("Access for Route planner")).toHaveValue("edit");
     case "workspace-whiteboard--request-board":
       return expect(button("Request access")).toBeEnabled();

@@ -184,7 +184,7 @@ impl Hub {
         let hosts = self
             .hosts
             .as_ref()
-            .ok_or("Linked hosts are not available on this server.")?;
+            .ok_or("Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1.")?;
         let origin = self.phones.as_ref().map(|p| p.origin().to_owned());
         let mut invitation = None;
         let mut unreachable = None;

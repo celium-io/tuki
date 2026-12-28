@@ -79,6 +79,12 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
   const grant = () => primary.views.findLast((v) => v.chat?.workspaceTools)?.chat?.workspaceTools;
   await t.waitFor(() => assert.ok(grant()), { timeout: 15000 });
   await access(true, grant()!.revision);
+  const task = await call(t, "schedule_task", {
+    name: "Daily check",
+    prompt: "do not send",
+    timing: { type: "interval", minutes: 30 },
+  });
+  assert.equal((await connect(id)).views[0].schedules[0]?.createdBy?.pending, true);
   const worker = await call(t, "delegate_task", {
     title: "Ask for input",
     task: "questions",
@@ -114,16 +120,6 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
   await act({ type: "setDraft", draft: "stash" });
   await act({ type: "stashPrompt", draft: "stash" });
   await act({ type: "setDraft", draft: "saved draft" });
-  const task = await request({
-    type: "createSchedule",
-    spec: {
-      name: "Daily check",
-      root,
-      provider: "claude",
-      prompt: "do not send",
-      timing: { type: "interval", minutes: 30 },
-    },
-  });
   const source = (await connect(id)).views[0];
   await web.request({
     type: "preferences",
@@ -261,6 +257,11 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
     assert.deepEqual(v.chat.permissions, []);
     assert.equal(v.chat.workspaceTools, undefined);
     assert.deepEqual(v.schedules[0].spec, task.spec);
+    assert.deepEqual(v.schedules[0].createdBy, {
+      threadId: id,
+      provider: "claude",
+      pending: false,
+    });
     assert.equal(v.schedules[0].enabled, false);
     assert.equal(v.schedules[0].nextRunAt, null);
     assert.ok(

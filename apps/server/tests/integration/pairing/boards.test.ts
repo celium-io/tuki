@@ -332,7 +332,7 @@ test("one board across servers requires a control link, a specific thread and cu
 const read = { type: "read" } as const;
 
 /** One published board, and a second server with a control link to it. */
-async function linkedBoard(t: TestContext) {
+async function linkedBoard(t: TestContext, publish = true) {
   const dir = await mkdtempDisposable(join(tmpdir(), "tuki-board-link-"));
   t.after(() => dir.remove());
   const studio = await startHost(t, "studio", join(dir.path, "atlas"));
@@ -344,7 +344,7 @@ async function linkedBoard(t: TestContext) {
     studio.owner.request({ type: "board", threadId: source, action });
   const guest = (action: BoardAction, threadId = dest) =>
     laptop.owner.request({ type: "board", threadId, action });
-  await owner({ type: "publish", elements: [box(10)] });
+  if (publish) await owner({ type: "publish", elements: [box(10)] });
   async function link(from = laptop) {
     const { invitation } = await studio.manage({ action: "inviteControl" });
     const { links } = await from.manage({
@@ -689,4 +689,41 @@ test("a refused save names the shape and the reason on both computers", async (t
       await assert.rejects(board({ type: "save", revision, elements: [...elements] }), reason);
   }
   assert.deepEqual((await owner(read)).elements, [box(10)]);
+});
+
+test("missing shared board explains how to publish without exposing other boards", async (t) => {
+  const { link, ask, owner, guest, laptop, dest } = await linkedBoard(t, false);
+  const control = await link();
+  await assert.rejects(ask(control), /no shared board/i);
+  assert.equal((await guest(read)).state, "private");
+  await owner({ type: "publish", elements: [box(10)] });
+  assert.equal((await ask(control)).state, "pending");
+  // A thread joined to someone else's board cannot share it onwards.
+  const dir = await mkdtempDisposable(join(tmpdir(), "tuki-guest-"));
+  t.after(() => dir.remove());
+  const cabin = await startHost(t, "cabin", dir.path);
+  const { invitation } = await laptop.manage({ action: "inviteControl" });
+  const { links } = await cabin.manage({
+    action: "link",
+    invitation: invitation!.replace("https://laptop.example.org", laptop.remote),
+  });
+  const to = links[0]!;
+  await t.waitFor(() => assert.ok(linkedHosts(cabin.owner.views)[to.id]?.threads[dest]), {
+    timeout: 10000,
+  });
+  await assert.rejects(
+    cabin.owner.request({
+      type: "board",
+      threadId: cabin.owner.views[0].selected,
+      action: { type: "join", host: to.id, revision: to.revision, thread: dest },
+    }),
+    /no shared board/i,
+  );
+});
+
+test("disabled linked hosts name the startup setting", async (t) => {
+  const dir = await mkdtempDisposable(join(tmpdir(), "tuki-disabled-"));
+  t.after(() => dir.remove());
+  const host = await startHost(t, "studio", join(dir.path, "atlas"), { linked: false });
+  await assert.rejects(host.manage({ action: "list" }), /TUKI_LINKED_HOSTS=1/);
 });
