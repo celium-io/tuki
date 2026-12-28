@@ -175,7 +175,13 @@ On desktop or web, open [**Settings → Lab**](/guides/settings#try-experimental
 <details>
 <summary>A scheduled task didn't start</summary>
 
-Check that Tuki is running and **Scheduled tasks** is on in **Settings → Lab**. Turning the feature off or restoring defaults pauses every [task](/guides/scheduled-tasks). Choose **Resume** on the task and check its time zone and any outstanding approvals. If it says **Waiting to start**, four scheduled tasks are already working. It starts when one finishes.
+Check that Tuki is running and **Scheduled tasks** is on in **Settings → Lab**. Turning the feature off or restoring defaults pauses every [task](/guides/scheduled-tasks). Choose **Resume** on the task and check its time zone and any outstanding approvals. If it says **Waiting to start**, scheduled tasks and [workflow agents](/guides/workflows#wait-for-a-free-place) are using all four places or something due earlier goes first. If it says **Waiting for** and an agent’s name, [set up that agent](/agents/setup).
+
+</details>
+<details>
+<summary>A workflow is waiting and doesn’t start</summary>
+
+**Waiting for a free place** means other automatic work comes first. It starts when [enough places are free](/guides/workflows#wait-for-a-free-place). Stop a task or an agent that hangs. **Waiting for** and an agent’s name means that agent is turned off or missing. [Set it up again](/agents/setup).
 
 </details>
 <details>

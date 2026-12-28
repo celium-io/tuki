@@ -25,6 +25,7 @@ interface StartOptions {
   codexFlag?: string;
   codexScript?: string;
   noAdapters?: boolean;
+  noCodex?: boolean;
   githubChecksPass?: boolean;
   scratch?: boolean;
   contextHome?: string;
@@ -69,6 +70,7 @@ async function start({
   codexFlag = "--login-form",
   codexScript = "capabilities.ts",
   noAdapters = false,
+  noCodex = false,
   githubChecksPass = false,
   scratch = false,
   contextHome,
@@ -100,9 +102,10 @@ async function start({
           profile.path,
           ...(githubChecksPass ? ["--checks-pass"] : []),
         ]),
-        TUKI_CODEX_COMMAND: noAdapters
-          ? undefined
-          : JSON.stringify([process.execPath, join(serverTests, codexScript), codexFlag]),
+        TUKI_CODEX_COMMAND:
+          noAdapters || noCodex
+            ? undefined
+            : JSON.stringify([process.execPath, join(serverTests, codexScript), codexFlag]),
         TUKI_WORKFLOW_KEYS_FILE: join(profile.path, "workflow-keys.json"),
         TUKI_WORKSPACE: scratch ? undefined : workspace,
         TUKI_MANAGED_HOME: undefined,

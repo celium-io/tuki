@@ -678,7 +678,12 @@ export type WorkflowDefinition = { name: string, trigger: WorkflowTrigger, steps
 
 export type WorkflowEvent = "issueOpened" | "pullRequestOpened";
 
-export type WorkflowRun = { id: string, source: string, startedAt: number, status: WorkflowStatus, steps: Array<WorkflowCheckpoint>, };
+export type WorkflowRun = { id: string, source: string, startedAt: number, 
+/**
+ * Set while the next agents wait for others to finish. It holds the time this
+ * run joined the line, which decides who goes first.
+ */
+queuedAt?: number, status: WorkflowStatus, steps: Array<WorkflowCheckpoint>, };
 
 export type WorkflowStatus = "running" | "waiting" | "succeeded" | "failed" | "skipped" | "cancelled" | "interrupted" | "rejected";
 

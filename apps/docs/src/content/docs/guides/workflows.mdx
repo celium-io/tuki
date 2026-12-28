@@ -109,7 +109,7 @@ Use up to 64 templates per profile, 16 steps and 32 KB per template, eight agent
 2. Open **Workflows → New workflow** and give it a name. With no agents enabled, the editor starts empty. You can still add project actions and approvals or paste a JSON template. If the review template appears, remove **summary** first, then **decision** and **review** to run just the command.
 3. Choose **Add project action**. Set **Step ID** to `verify` and **Action ID** to `check`. Review the project and steps, then choose **Save template → Run now**.
 
-A running workflow can be waiting for capacity. Check [Jobs on this host](/guides/project-actions#manage-builds-and-tests) before starting another run. Cancelling the workflow also removes its waiting action.
+A project action can also wait for its turn. Check [Jobs on this host](/guides/project-actions#manage-builds-and-tests) before starting another run. Cancelling the workflow also removes its waiting action.
 
 Look for **Exit code 0** beside **verify**. A nonzero exit code marks the step failed. To ask an agent to investigate, add an agent step after **verify** and set **Run when** to **On failure**. Include the command in the prompt if needed. Agents don't receive terminal output.
 
@@ -138,6 +138,19 @@ If the workflow runs project actions, [allow unattended runs](/guides/project-ac
 For a one-time schedule use `{"type":"once","at":...}` as the timing object, replacing the dots with a future Unix timestamp in milliseconds. Once it shows **Expired**, choose **Run now** or **Use as template** to schedule another date.
 
 </details>
+
+### Wait for a free place
+
+Workflow agents and [scheduled tasks](/guides/scheduled-tasks#check-a-run) share four places, so a busy morning doesn’t start everything together. When a run started by a trigger needs agents and there’s no room, it shows **Waiting for a free place**. The sidebar shows **Queued**.
+
+- The agents in one step start together, once there is room for all of them. A step with more than four agents waits until nothing else is using a place.
+- Work starts in the order it was due. A step that needs several places isn’t passed by smaller work behind it.
+- **Run now** never waits, but its agents still use places. An agent that waits for your approval doesn’t.
+- A waiting run survives a restart. Choose **Cancel run** to take it out of the line.
+
+If nothing moves, look for a task or an agent that hangs and stop it.
+
+If an overdue workflow shows **Waiting for** and an agent’s name, that agent is turned off or missing. [Set it up again](/agents/setup) and the run starts on its own.
 
 ### Sign a webhook
 

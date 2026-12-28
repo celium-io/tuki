@@ -1,4 +1,4 @@
-import type { ProjectResource } from "@tuki/protocol";
+import type { ProjectResource, Workflow } from "@tuki/protocol";
 import { expect, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { App } from "./App";
@@ -102,6 +102,40 @@ export const Navigation = meta.story({
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(toggle);
     await waitFor(() => expect(canvas.queryByRole("navigation", { name: "Archived" })).toBeNull());
+  },
+});
+
+export const QueuedWorkflow = meta.story({
+  render: () => <Sidebar onOpenProject={noop} onEdit={noop} onPage={switchPage} onSearch={noop} />,
+  beforeEach() {
+    const prior = usePreferences.getState();
+    usePreferences.setState({ labWorkflows: true });
+    return () => usePreferences.setState(prior, true);
+  },
+  play: async ({ canvas, userEvent }) => {
+    const started = Date.now() - 60_000;
+    const run = { id: "run", source: "Scheduled", startedAt: started, steps: [] };
+    const flow: Workflow = {
+      root,
+      id: "nightly",
+      revision: "1",
+      enabled: true,
+      nextRunAt: null,
+      definition: {
+        name: "Nightly review",
+        trigger: { type: "schedule", timing: { type: "interval", minutes: 60 } },
+        steps: [
+          { id: "review", run: { type: "agents", agents: [{ provider: "claude", prompt: "Go" }] } },
+        ],
+      },
+      runs: [{ ...run, status: "running", queuedAt: started }],
+    };
+    useChats.setState({ workflows: [flow] });
+    const group = await canvas.findByRole("button", { name: /^Nightly review/ });
+    await expect(group).toHaveTextContent(/Queued$/);
+    await userEvent.click(group);
+    await expect(await canvas.findByText("queued")).toBeVisible();
+    await expect(group).not.toHaveTextContent("Running");
   },
 });
 

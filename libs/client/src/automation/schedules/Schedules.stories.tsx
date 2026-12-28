@@ -5,6 +5,7 @@ import "../../preferences/preferences.css";
 import { Schedules } from "./Schedules";
 import { useModelPreviews } from "../../chat/modelPreviews";
 import { useChats } from "../../chat/store";
+import { useAgents } from "../../agents/agents";
 import { usePreferences } from "../../preferences/store";
 
 const root = "D:/projects/trails";
@@ -70,8 +71,25 @@ export const WaitingForSlot = meta.story({
   beforeEach: () => useChats.setState({ schedules: [{ ...task, nextRunAt: Date.now() - 60_000 }] }),
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/^Waiting to start · due /)).toBeVisible();
-    await expect(canvas.getByText(/Up to four work at once/)).toBeVisible();
+    await expect(
+      canvas.getByText(/Up to four work at once, including workflow agents/),
+    ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Run now" })).toBeEnabled();
+  },
+});
+
+export const WaitingForAgent = meta.story({
+  beforeEach() {
+    const previous = useAgents.getState();
+    useAgents.setState({
+      all: previous.all.map((a) => (a.id === "claude" ? { ...a, enabled: false } : a)),
+    });
+    useChats.setState({ schedules: [{ ...task, nextRunAt: Date.now() - 60_000 }] });
+    return () => useAgents.setState(previous, true);
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Waiting for Claude Code · due /)).toBeVisible();
+    await expect(canvas.queryByText(/^Waiting to start/)).toBeNull();
   },
 });
 

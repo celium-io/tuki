@@ -38,6 +38,7 @@ const shards = [
 export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
 export const schedules = "apps/server/tests/integration/workflows/schedules.test.ts";
+export const capacity = "apps/server/tests/integration/workflows/capacity.test.ts";
 export const workflowActions = "apps/server/tests/integration/workflows/workflow-actions.test.ts";
 export const promptRewind = "apps/server/tests/integration/conversations/prompt-rewind.test.ts";
 
@@ -132,6 +133,7 @@ const inputs = new Map<string, string[]>([
   ["apps/web/host.test.ts", ["web-host"]],
   ["apps/server/tests/integration/conversations/prompt-harness.ts", ["prompt", "failures"]],
   [schedules, ["workflows"]],
+  [capacity, ["workflows"]],
   [workflowActions, ["workflows"]],
   ["apps/server/tests/failures.ts", ["failures"]],
   ["apps/server/src/agent/failure.rs", ["failures"]],

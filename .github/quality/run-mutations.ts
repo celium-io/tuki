@@ -26,6 +26,7 @@ import {
   threadActions,
   promptRecovery,
   promptRewind,
+  capacity,
   schedules,
   workflowActions,
 } from "./mutations.ts";
@@ -737,6 +738,7 @@ interface ClientMutation {
   spec?:
     | typeof promptRecovery
     | typeof promptRewind
+    | typeof capacity
     | typeof schedules
     | typeof threadActions
     | typeof workflowActions;
@@ -1773,8 +1775,8 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/automation/schedules.rs",
-  from: "due.truncate(CONCURRENT.saturating_sub(self.working_schedules()));",
-  to: "let _ = (CONCURRENT, self.working_schedules());",
+  from: "due.truncate(CONCURRENT.saturating_sub(self.working_automation()));",
+  to: "let _ = (CONCURRENT, self.working_automation());",
   suite: "workflows",
   spec: schedules,
   pattern: "^missed tasks start four at a time",
@@ -1783,12 +1785,42 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/automation/schedules.rs",
-  from: '.filter(|t| t.release_after_run || t.meta.fields["scheduleStatus"] == "running")',
-  to: ".filter(|t| t.release_after_run || true)",
+  from: '|| schedule && t.meta.fields["scheduleStatus"] == "running"',
+  to: "|| schedule",
   suite: "workflows",
   spec: schedules,
   pattern: "^missed tasks start four at a time",
   messages: ["Follow-up messages must not delay scheduled tasks"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows/run.rs",
+  from: "if agents > 0 && !data.has_room(id, queued.unwrap_or(since), agents) {",
+  to: "if false && !data.has_room(id, queued.unwrap_or(since), agents) {",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^scheduled tasks and workflow agents share four places in due order$",
+  messages: ["A step must wait until all its agents fit"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/schedules.rs",
+  from: "due.retain(|(at, _)| *at <= first);",
+  to: "let _ = first;",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^scheduled tasks and workflow agents share four places in due order$",
+  messages: ["A later task must not pass a waiting step"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/schedules.rs",
+  from: "|| workflow && t.running_workflow()",
+  to: "|| false && workflow && t.running_workflow()",
+  suite: "workflows",
+  spec: capacity,
+  pattern: "^scheduled tasks and workflow agents share four places in due order$",
+  messages: ["Workflow agents must hold places too"],
 });
 
 exerciseClientMutation({
