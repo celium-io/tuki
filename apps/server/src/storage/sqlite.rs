@@ -227,6 +227,14 @@ impl Storage for Sqlite {
         use Operation::*;
         let db = &mut self.0;
         match op {
+            AppChatHistory{app,published,before}=>return apps::chat_history(db,&app,published,before),
+            SaveAppExchange {app,published,exchange}=>{
+                let tx=db.transaction()?;
+                apps::published(&tx,&app,published)?;
+                apps::save_exchange(&tx,&app,&exchange)?;
+                tx.commit()?;
+                return Ok(Value::Null);
+            }
             AppSettings{app}=>return Ok(serde_json::to_value(apps::writes::settings(db,&app)?)?),
             SetAppSettings{app,expected,policy}=>return apps::writes::configure(db,&app,expected,policy),
             SubmitAppChanges(submission)=>return apps::writes::submit(db,submission),
