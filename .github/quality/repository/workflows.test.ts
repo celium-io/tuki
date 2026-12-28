@@ -24,6 +24,49 @@ test("Quality jobs use GitHub-hosted runners", async () => {
     assert.equal(jobs[name]["runs-on"], "windows-2025", name);
 });
 
+test("CI reuses the pinned Node and retries only its setup once", async () => {
+  for (const name of ["quality", "nightly", "docs", "website"]) {
+    const { jobs } = await readYaml<Workflow>(".github/workflows/" + name + ".yml");
+    for (const [job, { steps }] of Object.entries(jobs)) {
+      const run = steps?.findIndex((step) => step.run?.includes("moon run"));
+      if (run >= 0)
+        assert.ok(
+          steps.slice(0, run).some((step) => step.uses === "./.github/actions/setup-quality"),
+          name + "/" + job,
+        );
+    }
+  }
+  const setup = await readYaml<{ runs: { steps: Step[] } }>(
+    ".github/actions/setup-quality/action.yml",
+  );
+  const action = ".github/actions/setup-node";
+  assert.equal(setup.runs.steps[0]?.uses, "./" + action);
+  assert.ok(
+    setup.runs.steps.some(
+      (step) =>
+        step.shell === "bash" &&
+        step.run
+          ?.trim()
+          .split("\n")
+          .includes('echo "MOON_TOOLCHAIN_FORCE_GLOBALS=node" >> "$GITHUB_ENV"'),
+    ),
+  );
+
+  const { node } = await readYaml<{ node: { version: string } }>(".moon/toolchains.yml");
+  const { runs } = await readYaml<{ runs: { steps: Step[] } }>(action + "/action.yml");
+  const [first, retry] = runs.steps;
+  assert.ok(first && retry);
+  assert.equal(runs.steps.length, 2);
+  assert.match(first.uses ?? "", /^actions\/setup-node@[a-f0-9]{40}$/);
+  const install = {
+    uses: first.uses,
+    with: { "node-version": node.version, "package-manager-cache": false },
+  };
+  assert.deepEqual(first, { ...install, id: "node", "continue-on-error": true });
+  assert.deepEqual(retry, { ...install, if: "steps.node.outcome == 'failure'" });
+  assert.ok((await readYaml("moon.yml")).fileGroups.repository.includes(action + "/action.yml"));
+});
+
 test("quality jobs own their checks and install only the tools they use", async () => {
   const rules = await readFile(new URL("AGENTS.md", root), "utf8");
   assert.match(rules, /Moon tasks.*matrix/i);
@@ -615,7 +658,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   assert.equal(build.steps.at(-1)?.with.path, "${{ steps.assets.outputs.paths }}");
   const checkout = build.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
   assert.ok(checkout);
-  assert.equal(checkout.with.ref, "${{ needs.plan.outputs.sha }}");
+  assert.equal(checkout.with.ref, planning.env.SHA);
   assert.equal(checkout.with["fetch-depth"], 0, "Moon must resolve main from a detached checkout");
   assert.equal(checkout.with["persist-credentials"], false);
 
@@ -630,10 +673,14 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
   const release = publish.steps.at(-1);
   assert.ok(release);
   assert.equal(release.run, "node .github/quality/nightly.ts publish");
-  assert.equal(release.env.SHA, "${{ needs.plan.outputs.sha }}");
+  assert.equal(release.env.SHA, planning.env.SHA);
   assert.equal(release.env.VERSION, smoke.env.TUKI_VERSION);
   assert.equal(publish.steps[0]!.with["persist-credentials"], false);
-  assert.equal(publish.steps[0]!.with["sparse-checkout"], ".github/quality");
+  assert.deepEqual(publish.steps[0]!.with["sparse-checkout"]?.trim().split("\n"), [
+    ".github/quality",
+    ".github/actions/setup-node",
+  ]);
+  assert.equal(publish.steps[1]?.uses, "./.github/actions/setup-node");
   assert.equal(
     publish.steps[0]!.with.ref,
     undefined,
