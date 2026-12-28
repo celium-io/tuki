@@ -1,4 +1,5 @@
 //! Domain operations shared by the session runtime and registry.
+pub mod app_writes;
 pub mod sqlite;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -121,6 +122,15 @@ pub struct RecordCursor {
 }
 
 pub enum Operation {
+    AppSettings {
+        app: String,
+    },
+    SetAppSettings {
+        app: String,
+        expected: i64,
+        policy: app_writes::Policy,
+    },
+    SubmitAppChanges(app_writes::Submission),
     Records {
         app: String,
         published: i64,
