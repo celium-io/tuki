@@ -88,6 +88,14 @@ test("Playwright uses the platform shortcut for Select All", () => {
       assert.ok(!fixedModifier.test(read(file)), file + " needs ControlOrMeta+a");
 });
 
+test("Playwright specs wait for rows instead of counting them once", () => {
+  const once = /expect\(\s*await [^;]*?\.count\(\),?\s*\)\.toBeGreaterThan/;
+  assert.match('expect(await page.locator("li").count()).toBeGreaterThanOrEqual(3);', once);
+  assert.doesNotMatch("await expect.poll(() => rows.count()).toBeGreaterThan(3);", once);
+  for (const file of files.filter((file) => file.endsWith(".spec.ts")))
+    assert.doesNotMatch(read(file), once, file + " must poll until the rows arrive");
+});
+
 test("Playwright specs that depend on timing or host load run without a second worker", () => {
   // Frame and latency budgets, limits below two seconds and jobs that wait for a quiet host.
   const measures =
