@@ -11,19 +11,19 @@ Keep the computer with your projects awake between visits.
 
 ## Set up the host
 
-1. [Download and verify the CLI](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build it instead, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, then run `moon run cli:package`. On Linux, install `zip` first.
-2. Extract the ZIP into its own permanent folder. Keep it apart from your projects, the desktop app and the [profile](/reference/configuration). Add that folder to your `PATH` and check `tuki --version`.
-3. Sign in to your agent in its own terminal login, under the account that will run Tuki.
-4. Quit any other Tuki running on this computer, then run `tuki setup`. Pick a project folder, an agent and [who can connect](#choose-how-to-connect).
-5. Run `tuki serve` and leave the terminal open, unless setup installed the [service](#run-at-login).
+1. [Download and verify the CLI](/nightly#check-a-cli-zip) for Windows x64, Apple silicon or Linux x64. To build it, follow [Run from source](/nightly#run-from-source) through **Install dependencies**, install `zip` on Linux, then run `moon run cli:package`.
+2. Extract the ZIP to a permanent folder separate from projects, the desktop app and the [profile](/reference/configuration). Add that folder to `PATH` and check `tuki --version`.
+3. Use the agent’s terminal login under the account running Tuki.
+4. Quit Tuki on this computer. Run `tuki setup` and choose a project, agent and [who can connect](#choose-how-to-connect).
+5. Unless setup installed the [service](#run-at-login), run `tuki serve` and leave the terminal open.
 
-`tuki status` shows the version and address. `tuki` opens the workspace in a browser on the same computer.
+`tuki status` shows the version and address. `tuki` opens the local browser workspace.
 
 By default, the CLI shares your desktop conversations. To keep them apart, pass `--data-dir` with the same absolute folder [on every command](/reference/configuration#use-a-separate-profile). **Never put a project inside the profile or the profile inside a project.**
 
 ## Prepare browser tabs on Linux
 
-Run `tuki doctor` before opening a [browser tab](/guides/browser). On Ubuntu 24.04 or newer, install the missing packages. Minimal Ubuntu may need all of these.
+Before opening a [browser tab](/guides/browser), run `tuki doctor`. On minimal Ubuntu 24.04 or newer you may need all these packages.
 
 ```sh
 sudo apt update
@@ -48,7 +48,7 @@ Use a **private proxy** with WebSockets and a trusted certificate. Forward only 
 
 ## Pair a device
 
-**Only pair devices you trust.** Even the phone view can send prompts and approve commands on this computer. Run one of these for each device.
+**Only pair trusted devices.** Even phones can send prompts and approve commands. Choose one command per device.
 
 | Command | What the device can do |
 | --- | --- |
@@ -68,7 +68,7 @@ Use a **private proxy** with WebSockets and a trusted certificate. Forward only 
 
 Stop `tuki serve`. Run `tuki service install` to start now and at login.
 
-Running install again keeps the existing service and its settings. If `tuki status` reports that the service is stopped, run `tuki service start`. If startup reports a full disk, free up space and try again.
+Running install again keeps the existing service and starts it if stopped. If `tuki status` reports a stopped service, run `tuki service start`. Disk full? Free up space and retry.
 
 Stay signed in on macOS and Windows. To keep running after logout on Linux, ask your administrator to enable lingering.
 
