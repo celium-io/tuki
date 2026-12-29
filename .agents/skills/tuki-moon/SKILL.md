@@ -17,6 +17,10 @@ Run `moon query projects` and check the resolved layers and dependencies. Keep [
 
 ## Choose the owner
 
+The server once checked only integration scripts. Compare `pnpm exec oxlint --debug=files apps/server` with `git ls-files 'apps/server/*.ts'`. Give Oxlint the directory and pass the recursive glob directly to Prettier with `shell: false`. The [boundary tests](../../../.github/quality/boundaries.test.ts) check each script against the resolved commands and inputs. The [planner tests](../../../.github/quality/plan.test.ts) check the tasks selected for the browser script and a test peer.
+
+Oxlint catches React imports in the client model and platform code even with comments before the module name. To check the rule, try `import /* example */ "react"` in a disposable model module and run `moon run client:lint`. Expect `no-restricted-imports`. Keep the boundary fixtures for `require` and template literal imports, which the lint rule misses.
+
 Find the caller in the project's `moon.yml` and inspect the resolved task with `moon task <project>:<task> --json`. Use `deps` for prerequisites, `command` for the program that does the work and `preset: server` for a long-running process. Check the [Moon task examples](https://moonrepo.dev/docs/cheat-sheet) when adding a dependency.
 
 [Web startup](../../../apps/web/moon.yml) runs `node start.ts` after `web:build` and `server:build`. The web host starts the standalone executable and waits for its ready event. It serves the page and forwards only the intended requests. A task starting does not guarantee a usable API. Keep both builds independent. Rust serves no application files. Electron starts a separate host only when its bundle is available.
