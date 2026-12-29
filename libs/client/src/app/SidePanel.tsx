@@ -79,7 +79,7 @@ type Layout = z.infer<typeof layoutSchema>;
 const empty: Layout = { tabs: [] };
 
 // A cold launch must never start a terminal or subscribe to a side chat.
-function desktopLayouts(layouts: Record<string, Layout>) {
+function desktopLayouts(layouts: Record<string, Layout>, selected?: string) {
   const saved = Object.entries(layouts).flatMap(([id, layout]) => {
     const tabs = layout.tabs.filter((tab) =>
       ["files", "changes", "browser", "details"].includes(tab),
@@ -87,6 +87,9 @@ function desktopLayouts(layouts: Record<string, Layout>) {
     const active = layout.active && tabs.includes(layout.active) ? layout.active : undefined;
     return tabs.length ? [[id, { tabs, active }] as const] : [];
   });
+  // Updating an old conversation doesn't change its insertion order.
+  const current = saved.findIndex(([id]) => id === selected);
+  if (current >= 0) saved.push(...saved.splice(current, 1));
   return Object.fromEntries(saved.slice(-100));
 }
 
@@ -172,11 +175,12 @@ export function useSidePanel(selected: string, startInChat = false) {
   useEffect(() => {
     try {
       sessionStorage.setItem(storageKey, JSON.stringify(layouts));
-      if (desktop) localStorage.setItem(storageKey, JSON.stringify(desktopLayouts(layouts)));
+      if (desktop)
+        localStorage.setItem(storageKey, JSON.stringify(desktopLayouts(layouts, selected)));
     } catch {
       // A full or disabled session store only prevents restoring the layout on reload.
     }
-  }, [layouts, storageKey, desktop]);
+  }, [layouts, storageKey, desktop, selected]);
   const open = useCallback(
     (id?: string, threadId = selected) => {
       setLayouts((all) => {

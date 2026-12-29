@@ -143,6 +143,31 @@ for (const client of ["desktop", "web"]) {
   );
 }
 
+test("desktop keeps the current conversation when limiting saved layouts", async ({
+  workspace,
+}) => {
+  const desktop = await workspace.open(peer);
+  await desktop.getByRole("button", { name: "Files", exact: true }).click();
+  await expect(desktop.locator(".ws-panel")).toBeVisible();
+  const selected = await desktop.evaluate(() => {
+    const id = sessionStorage.getItem("lastThread")!;
+    const layouts: Record<string, unknown> = { [id]: { tabs: ["files"], active: "files" } };
+    for (let i = 0; i < 100; i++) layouts["older-" + i] = { tabs: ["details"] };
+    sessionStorage.setItem("panelTabs", JSON.stringify(layouts));
+    return id;
+  });
+  await desktop.reload();
+  await expect(desktop.locator(".ws-panel")).toBeVisible();
+  await desktop.getByRole("button", { name: "Browser", exact: true }).click();
+  await expect(desktop.locator(".bp-tabs")).toBeVisible();
+  const layouts = await desktop.evaluate(() => JSON.parse(localStorage.getItem("panelTabs")!));
+  expect(Object.keys(layouts)).toHaveLength(100);
+  expect(layouts[selected]?.active).toBe("browser");
+  await workspace.close();
+  const restored = await workspace.open(peer);
+  await expect(restored.locator(".bp-tabs")).toBeVisible();
+});
+
 test("a reload keeps the Terminal tab inactive until it is requested", async ({
   workspace,
   page,
