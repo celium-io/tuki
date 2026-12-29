@@ -58,18 +58,18 @@ Clear **This session** to take the browser away. **Stop** only interrupts the cu
 
 Follow an HTML file link in chat or choose **Open HTML** in [Files](/guides/files).
 
-- **View source** opens the file without running scripts. Links to a line go straight there.
-- **Offline preview** runs inline scripts without a server, even with browser control off. Linked files, network requests and browser storage are blocked. Edit **HTML source** to try changes without saving. The limit is 2 MiB.
-- **Run project** opens a local app. Enter its port and choose **Open local app**. If it isn't running, [add a local action](/guides/project-actions) with its preview address. Review the command and folder before choosing **Trust command**, then **Run**.
+- **View source** shows the file without running scripts. Line links go straight there.
+- **Offline preview** (2 MiB maximum) runs inline scripts even with browser control off. It blocks linked files, network requests and storage. Editing **HTML source** leaves the original untouched.
+- **Run project** lets you enter a port and choose **Open local app**. To start a server, [add a local action](/guides/project-actions) with its preview address. Check the command and folder before **Trust command**, then **Run**.
 
 <GuideShot src="/images/open-html.png" width={440} height={322} alt="Open HTML offers View source, Offline preview and Run project" />
 
-For trusted code, hover and choose **Run HTML**, or use **Paste HTML** in a new tab. Check link addresses before leaving a preview. Interactive visuals from agents stay in chat when you reopen it.
+Hover over trusted code and choose **Run HTML**. In a new tab, use **Paste HTML**. Check link addresses before leaving a preview. Interactive visuals stay in chat.
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
 
-**Offline preview** reuses unchanged previews in this window. Edits open numbered tabs. **Render in new tab** always creates a copy.
+This window reuses unchanged previews. Edits open numbered tabs. **Render in new tab** always creates a copy.
 
-Browser starts empty after a desktop restart. Choose **Review** for an open HTML file, then **Open HTML** to choose how to open it.
+Browser starts empty after a desktop restart. Choose **Review** for an open HTML file, then **Open HTML**.
 
 <GuideShot src="/images/review-preview.png" width={600} height={440} alt="Empty Browser with a Review spring.html in Files button below Paste HTML." caption="Review opens the file without running its scripts." />
