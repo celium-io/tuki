@@ -417,6 +417,8 @@ export type IdleAgentReview = { revision: string, threads: Array<IdleAgent>, };
 
 export type JobResource = "light" | "heavy" | "performance";
 
+export type JobWait = { "job": string } | "earlierJobs" | "slots" | "cpu" | "memory" | "capacity";
+
 /**
  * A key event for a streamed tab.
  */
@@ -435,7 +437,7 @@ export type LinkedHostPatch = { control?: string, origin: string, status: HostSt
 
 export type LocalCheck = { id: string, linkRevision: string, repo: string, actionId: string, scope: VerificationScope, commit: string | null, checkout: CheckoutState, exit: VerificationExit, startedAt: number, };
 
-export type ManagedJob = { id: string, label: string, resource: JobResource, threadId: string | null, workflowId: string | null, running: boolean, };
+export type ManagedJob = { id: string, label: string, resource: JobResource, threadId: string | null, workflowId: string | null, running: boolean, waiting?: JobWait, };
 
 export type MergeState = { operation: GitProgress, markers: Array<string>, conflicts: Array<ConflictFile>, canAbort: boolean, ready: boolean, };
 
@@ -689,7 +691,7 @@ export type TaskSource = "manual" | "agent" | "plan" | "delegation" | "turn";
 
 export type TerminalCommand = { "type": "resume", id: string, key: string, cols: number, rows: number, } | { "type": "open", id: string, root: string, login?: string, cols: number, rows: number, } | { "type": "resize", id: string, cols: number, rows: number, } | { "type": "write", id: string, data: string, } | { "type": "close", id: string, };
 
-export type TerminalEvent = { queued: boolean, } | { data: string, } | { preview: string, } | { exitCode: number, error?: string, };
+export type TerminalEvent = { queued: boolean, jobId?: string, } | { data: string, previewError?: boolean, } | { preview: string, } | { exitCode: number, error?: string, };
 
 /**
  * Agent-supplied additions to the approved ACP invocation for interactive login.

@@ -3,7 +3,7 @@ import type { ProjectActions as Catalog, WorkspaceCommand } from "@tuki/protocol
 import preview from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
 import { ProjectActions, type ActionTab } from "./ProjectActions";
-import { ManagedJobs } from "./ManagedJobs";
+import { JobWaitNotice, ManagedJobs } from "./ManagedJobs";
 import { useChats } from "../chat/state";
 import { usePreferences } from "../preferences/store";
 import { WorkspacePanel, TerminalPanel } from "../workspace";
@@ -491,7 +491,7 @@ const queuedCheck = {
 } as const;
 export const ActionTerminal = meta.story({
   beforeEach() {
-    useChats.setState({ jobs: [queuedCheck] });
+    useChats.setState({ jobs: [{ ...queuedCheck, waiting: "cpu" }] });
   },
   render: () => (
     <>
@@ -502,7 +502,7 @@ export const ActionTerminal = meta.story({
           root,
           id: "sample",
           label: queuedCheck.label,
-          pending: [{ queued: true }],
+          pending: [{ queued: true, jobId: queuedCheck.id }],
         }}
         onClose={fn()}
       />
@@ -510,15 +510,17 @@ export const ActionTerminal = meta.story({
   ),
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole("button", { name: "Terminal Check" })).toBeVisible();
+    const status = await canvas.findByRole("status");
+    await expect(status).toHaveTextContent("Waiting for CPU usage to drop.");
+    useChats.setState({ jobs: [{ ...queuedCheck, waiting: "memory" }] });
+    await waitFor(() => expect(status).toHaveTextContent("Waiting for more available memory."));
     const jobs = within(canvas.getByRole("region", { name: "Jobs on this host" }));
     await expect(jobs.getByRole("listitem")).toHaveTextContent(/Check.*Heavy.*Waiting/);
-    await expect(await canvas.findByRole("status")).toHaveTextContent(
-      /Waiting for capacity.*Kill terminal/,
-    );
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeEnabled();
     emit?.({ queued: false });
     useChats.setState({ jobs: [{ ...queuedCheck, running: true }] });
     await expect(await jobs.findByText("Running")).toBeVisible();
-    await waitFor(() => expect(canvas.queryByText(/Waiting for capacity/)).toBeNull());
+    await waitFor(() => expect(canvas.queryByRole("status")).toBeNull());
     emit?.({ data: "trail-ready" });
     emit?.({ exitCode: 0 });
     useChats.setState({ jobs: [] });
@@ -531,5 +533,73 @@ export const ActionTerminal = meta.story({
       ),
     );
     await expect(canvas.queryByRole("button", { name: "Restart shell" })).toBeNull();
+  },
+});
+
+export const WaitingForBenchmark = meta.story({
+  beforeEach() {
+    useChats.setState({
+      jobs: [
+        { ...queuedCheck, id: "measure", label: "Measure", running: true, resource: "performance" },
+        { ...queuedCheck, waiting: { job: "measure" } },
+      ],
+    });
+  },
+  render: () => (
+    <div style={{ width: 320, height: 500 }}>
+      <div className="ws-terminal">
+        <JobWaitNotice jobId={queuedCheck.id} cancel={fn()} />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Waiting for Measure to finish. Performance jobs run alone.",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "View jobs" }));
+    const jobs = within(canvas.getByRole("region", { name: "Jobs on this host" }));
+    await expect(jobs.getByText("Measure").closest('[role="listitem"]')).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(jobs.getByText("Running")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Hide jobs" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.queryByRole("region", { name: "Jobs on this host" })).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("region", { name: "Jobs on this host" })).toBeVisible();
+  },
+});
+
+export const PreviewUnavailable = meta.story({
+  render: () => (
+    <TerminalPanel
+      root={root}
+      onClose={fn()}
+      action={{
+        root,
+        id: "preview",
+        label: "Preview",
+        pending: [
+          {
+            data: "Preview skipped. Port 3000 was already in use. Stop the other server or choose a different port.",
+            previewError: true,
+          },
+          { data: "Start failed: EADDRINUSE" },
+          { exitCode: 1 },
+        ],
+      }}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Port 3000 was already in use",
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".xterm-rows")).toHaveTextContent(
+        /EADDRINUSE.*Shell exited with code 1/,
+      ),
+    );
   },
 });

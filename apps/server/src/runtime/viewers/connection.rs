@@ -186,7 +186,10 @@ pub(super) async fn session(
                     let packet = crate::runtime::terminal::Frame {
                         terminal: id.clone(),
                         generation: String::new(),
-                        event: tuki_protocol::TerminalEvent::Queued { queued: true },
+                        event: tuki_protocol::TerminalEvent::Queued {
+                            queued: true,
+                            job_id: Some(pending.ticket.id().to_owned()),
+                        },
                     };
                     if !send(&mut ws, packet).await {
                         break 'session;
