@@ -689,6 +689,22 @@ function exercise(
 if (selected("browser-security")) {
   for (const [file, test, label, guard, replacement, message] of [
     [
+      "mod.rs",
+      "browser::dialogs::tests::popup_click_does_not_take_the_pending_certificate_prompt",
+      "pending certificate ownership",
+      "if self.requested.is_none() {",
+      "if true {",
+      "popup click took the pending certificate prompt",
+    ],
+    [
+      "events.rs",
+      "browser::dialogs::tests::an_unused_popup_click_expires_on_commit_or_disconnect",
+      "popup activation on navigation",
+      "tab.clear_activation();",
+      "",
+      "new document inherited a click",
+    ],
+    [
       "documents.rs",
       "browser::documents::tests::limits_website_challenges",
       "loopback certificate check",

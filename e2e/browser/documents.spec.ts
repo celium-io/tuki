@@ -12,6 +12,7 @@ for (const mode of ["desktop", "headless"]) {
     "certificate",
     "popup",
     "popup sign-in",
+    ...(mode === "desktop" ? ["popup sign-in during navigation"] : []),
     "delayed sign-in",
     "PDF",
   ]) {
@@ -20,6 +21,7 @@ for (const mode of ["desktop", "headless"]) {
       const sample = crypto.randomUUID();
       let pdf: Buffer | undefined;
       let closePopup: (() => void) | undefined;
+      let finishNavigation: (() => void) | undefined;
       let release: (() => void) | undefined;
       const popup = scenario.startsWith("popup");
       if (scenario === "PDF") {
@@ -31,6 +33,15 @@ for (const mode of ["desktop", "headless"]) {
       const site = createServer((req, res) => {
         const path = req.url!;
         hits.push(path);
+        if (path === "/pending") {
+          finishNavigation = () => {
+            res.writeHead(200, { "Content-Type": "text/html" });
+            res.end(`<title>Next page</title><meta name="viewport" content="width=device-width">
+              <script>function measure(){fetch('/width/'+innerWidth)}
+              addEventListener('resize',measure);measure()</script>`);
+          };
+          return;
+        }
         if (path === "/hold") {
           closePopup = () => res.end("ok");
           return;
@@ -57,7 +68,7 @@ for (const mode of ["desktop", "headless"]) {
             });
             res.end("<title>Denied</title>");
           };
-          if (scenario === "delayed sign-in" || scenario === "popup sign-in") release = refuse;
+          if (scenario === "delayed sign-in" || popup) release = refuse;
           else refuse();
           return;
         }
@@ -152,6 +163,14 @@ for (const mode of ["desktop", "headless"]) {
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
         } else if (popup || scenario === "delayed sign-in") {
           await expect(page.locator(".bp-select")).toHaveText("Parent");
+          if (scenario === "popup sign-in during navigation") {
+            // Keep the opener interactive while the other viewer waits for its next page.
+            const pending = other.getByLabel("Browser address");
+            await pending.fill(origin + "/pending");
+            await pending.press("Enter");
+            await expect.poll(() => hits).toContain("/pending");
+            await expect(pending).toHaveValue(origin + "/popup");
+          }
           if (delayNative) {
             await expect(page.getByText("Connecting to browser…")).toBeVisible();
             await expect(page.locator(".bp-frame")).toHaveCount(0);
@@ -196,6 +215,7 @@ for (const mode of ["desktop", "headless"]) {
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");
             if (popup) {
+              await expect(address).toHaveValue(origin + "/Basic");
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
               await other.locator(".bp-select").nth(1).click();
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
@@ -223,6 +243,15 @@ for (const mode of ["desktop", "headless"]) {
                 other.getByRole("button", { name: "Welcome", exact: true }),
               ).toBeVisible();
               expect(hits.filter((h) => h === "/Basic")).toHaveLength(2);
+              if (scenario === "popup sign-in during navigation") {
+                await other.locator(".bp-select").first().click();
+                await other.getByRole("button", { name: "Use phone width" }).click();
+                finishNavigation!();
+                await expect(other.locator(".bp-select").first()).toHaveText("Next page");
+                await expect.poll(() => hits).toContain("/width/390");
+                await expect(address).toHaveValue(origin + "/Basic");
+                await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/pending");
+              }
               return;
             }
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
