@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import { rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -8,6 +9,68 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 // A failure report only describes the desktop page. A trace also shows the phone.
 test.use({ ignoreHTTPSErrors: true, trace: "retain-on-failure" });
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+
+test("browser pairing warns before its fixed deadline and explains expiry", async ({
+  workspace,
+  page,
+}) => {
+  const { desktop, close } = await openPhone(workspace, page);
+  try {
+    await button(desktop, "Settings").click();
+    await expect(desktop.getByText(/Browser access expires/)).toBeVisible();
+    await button(page, "Thread options").click();
+    await expect(page.getByText(/Browser access expires/)).toBeVisible();
+    const db = new DatabaseSync(join(workspace.dir, "profile", "phones.sqlite3"));
+    try {
+      const result = db
+        .prepare("UPDATE phones SET expires=? WHERE expires IS NOT NULL")
+        .run(Date.now() + 8000);
+      expect(result.changes).toBe(1);
+    } finally {
+      db.close();
+    }
+    await page.reload();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Browser access expires" }),
+    ).toBeVisible();
+    await expect(page.getByText("Browser access expired. Pair again to continue.")).toBeVisible({
+      timeout: 16000,
+    });
+    await expect(page.getByText(/was revoked/)).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  } finally {
+    await close();
+  }
+});
+
+test("a browser reconnecting after expiry explains why access ended", async ({
+  workspace,
+  page,
+}) => {
+  const { close } = await openPhone(workspace, page);
+  try {
+    const db = new DatabaseSync(join(workspace.dir, "profile", "phones.sqlite3"));
+    const deadline = Date.now() + 6000;
+    try {
+      db.prepare("UPDATE phones SET expires=? WHERE expires IS NOT NULL").run(deadline);
+    } finally {
+      db.close();
+    }
+    await page.reload();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Browser access expires" }),
+    ).toBeVisible();
+    await page.context().setOffline(true);
+    await expect.poll(() => Date.now(), { timeout: 10000 }).toBeGreaterThan(deadline);
+    await page.context().setOffline(false);
+    await expect(page.getByText("Browser access expired. Pair again to continue.")).toBeVisible({
+      timeout: 16000,
+    });
+  } finally {
+    await page.context().setOffline(false);
+    await close();
+  }
+});
 
 test("a paired phone reads the open chat and shows unseen replies on the thread list", async ({
   workspace,
@@ -412,7 +475,22 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await expect(prompt(phone)).toBeVisible();
     await expect(button(phone, "Terminal")).toHaveCount(0);
     expect(await phone.evaluate(() => document.cookie)).toBe("");
-    expect(await phone.evaluate(() => localStorage.length)).toBe(0);
+    const db = new DatabaseSync(join(workspace.dir, "profile", "phones.sqlite3"), {
+      readOnly: true,
+    });
+    try {
+      const expires = db.prepare("SELECT expires FROM phones").get()?.expires;
+      expect(typeof expires).toBe("number");
+      expect(await phone.evaluate(() => localStorage.length)).toBe(1);
+      expect(
+        await phone.evaluate(
+          (deadline) => localStorage.getItem("tuki.browserExpiry") === deadline,
+          String(expires),
+        ),
+      ).toBe(true);
+    } finally {
+      db.close();
+    }
     const manifest = await phone.evaluate(async () =>
       (await fetch("/manifest.webmanifest")).json(),
     );
@@ -440,6 +518,8 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await expect(desktop.getByText("No paired devices.")).toBeVisible();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await expect(prompt(phone)).toHaveCount(0);
+    await expect(phone.getByText("Access was revoked. Pair again to continue.")).toBeVisible();
+    expect(await phone.evaluate(() => localStorage.length)).toBe(0);
     await phone.reload();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await expect(prompt(web)).toBeVisible();

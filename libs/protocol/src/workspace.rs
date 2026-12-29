@@ -653,6 +653,10 @@ pub enum WorkspaceCommand {
         thread_id: String,
         request_id: String,
     },
+    GenerateWorkflowKey {
+        target: WorkflowTarget,
+        rotate: bool,
+    },
     CreateWorkflow {
         root: String,
         definition: WorkflowDefinition,
@@ -680,6 +684,8 @@ pub enum WorkspaceCommand {
     },
     DeleteWorkflow {
         target: WorkflowTarget,
+        #[ts(optional)]
+        discard_pending: Option<u32>,
     },
     CreateSchedule {
         spec: ScheduleSpec,

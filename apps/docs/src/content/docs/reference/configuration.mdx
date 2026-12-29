@@ -140,10 +140,14 @@ A profile holds 64 templates. A template can have 16 steps and 32 KB. A step can
 
 ## Sign a webhook
 
-Keep signing secrets in a private file outside your projects and profile. Forward only the webhook path through a relay you trust. **Never share the private workspace link.**
+On desktop, expand **Webhook setup** on the saved workflow. Choose **Generate signing key**, save it in your sender and choose **Done**. Tuki shows it once. **Rotate key** invalidates the old key immediately. Tuki uses the system credential store. The key stays out of backups.
+
+Choose **Copy endpoint** and forward only that path through a relay you trust. **Never share the private workspace link.** Check the port again after restarting.
+
+For a headless host or a desktop without a credential store, keep a private key file outside your projects and profile instead.
 
 1. Save the [workflow](/guides/workflows#start-automatically). Expand **Webhook setup** and copy the ID after `/hooks/workflows/`.
-2. In a private JSON file, map that ID to a random secret of at least 32 bytes. Set `TUKI_WORKFLOW_KEYS_FILE` to the file’s absolute path and restart Tuki.
+2. In a private JSON file, map that ID to a random secret of at least 32 bytes. Set `TUKI_WORKFLOW_KEYS_FILE` to the file’s absolute path and restart Tuki. Later changes to that file take effect on the next delivery. Use **Rotate key** for keys already managed by the system credential store.
 3. Choose **Enable trigger**.
 4. POST to the displayed path on the local server port. A generic webhook sends `{"id":"build-204"}` with a unique ID. Set `X-Hub-Signature-256` to `sha256=` followed by the hexadecimal HMAC-SHA256 of the exact body.
 5. For GitHub, use the same secret and choose JSON deliveries for **Issues** or **Pull requests**. Forward the original body, signature and `X-GitHub-Event` header. Update the relay if the local server port changes.
@@ -152,9 +156,10 @@ GitHub runs start only for `opened` events from the repository in the trigger, w
 
 | Response | Meaning |
 | --- | --- |
-| 202 | Accepted. |
+| 202 | Accepted for a run or queued behind earlier deliveries. |
 | 200 | Tuki already received this ID or item. |
 | 401 | Check the signature and key. |
 | 404 | Check that **Workflows** is on in **Lab** and the trigger is enabled. |
-| 409 | Check the repository. Redeliver after the active run ends. |
+| 409 | Check the Git origin and trigger configuration before retrying. |
+| 429 | The workflow already has 100 pending deliveries. Redeliver when space opens. |
 | 422 | Check the event type and body. |

@@ -15,7 +15,7 @@ description: "Look up a command for a computer that runs Tuki without a desktop.
 | `tuki status` | Shows the version, address and warnings for the running host. |
 | `tuki doctor` | Checks the profile, runtime, network settings and [Linux browser libraries](/guides/headless#prepare-browser-tabs-on-linux) without downloading a browser. |
 | `tuki pair` | Creates a [pairing link](/guides/headless#pair-a-device). |
-| `tuki devices list`, `tuki devices revoke DEVICE_ID` | Lists or disconnects paired devices. They also work with `tuki serve --local`. |
+| `tuki devices list`, `tuki devices revoke DEVICE_ID` | Lists paired devices with browser expiration dates or disconnects a device. They also work with `tuki serve --local`. |
 | `tuki service install`, `uninstall`, `start`, `stop`, `restart`, `status` | Manages the [background service](/guides/headless#run-at-login). To change the search path it uses, uninstall and install it again. |
 
 With `tuki serve --lan`, `--port` changes the local port your proxy forwards to. With `--tailscale`, `--https-port 9443` replaces port `8443` if it’s in use. Each host accepts one private HTTPS address at a time.

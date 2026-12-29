@@ -1,5 +1,5 @@
 import { Monitor, Moon, RotateCcw, Sun, TriangleAlert } from "lucide-react";
-import { alertKey, alertMode } from "../transport/notifications";
+import { alertKey, alertMode, previewKey, previewMode } from "../transport/notifications";
 import { useState, useEffect } from "react";
 import { usePreferences, useProjectIcon, useProjectLabel } from "./store";
 import { ProjectSettings } from "./ProjectSettings";
@@ -32,6 +32,7 @@ function Alerts() {
     !native && window.isSecureContext && typeof Notification !== "undefined",
   );
   const [mode, setMode] = useState(alertMode);
+  const [preview, setPreview] = useState<string>(previewMode);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   useEffect(() => {
@@ -58,25 +59,54 @@ function Alerts() {
     }
   }
   return (
-    <section className="prefs-section">
-      <h2>Notifications</h2>
-      <div className="prefs-field">
-        <span>On this device</span>
-        <Choices
-          label="On this device"
-          value={mode}
-          disabled={!supported || pending}
-          onChange={(value) => void change(value)}
-          choices={[
-            { id: "off", name: "Off" },
-            { id: "attention", name: "Needs attention" },
-            { id: "all", name: "Attention and finished turns" },
-          ]}
-        />
-      </div>
-      {!supported && <p>Notifications are unavailable here.</p>}
-      {error && <p role="alert">{error}</p>}
-    </section>
+    <>
+      <section className="prefs-section">
+        <h2>Notifications</h2>
+        <div className="prefs-field">
+          <span>On this device</span>
+          <Choices
+            label="On this device"
+            value={mode}
+            disabled={!supported || pending}
+            onChange={(value) => void change(value)}
+            choices={[
+              { id: "off", name: "Off" },
+              { id: "attention", name: "Needs attention" },
+              { id: "all", name: "Attention and finished turns" },
+            ]}
+          />
+        </div>
+        {!supported && <p>Notifications are unavailable here.</p>}
+        {error && <p role="alert">{error}</p>}
+      </section>
+      {supported && mode !== "off" && (
+        <section className="prefs-section">
+          <h2>Lock screen privacy</h2>
+          <div className="prefs-field">
+            <span>Notification details</span>
+            <Choices
+              label="Notification details"
+              value={preview}
+              choices={[
+                { id: "private", name: "Private" },
+                { id: "project", name: "Project name" },
+                { id: "thread", name: "Project and title" },
+              ]}
+              onChange={(value) => {
+                try {
+                  localStorage.setItem(previewKey, value);
+                  setPreview(value);
+                  setError("");
+                } catch {
+                  setError("Could not save notification details on this device.");
+                }
+              }}
+            />
+          </div>
+          <p>Names may appear on the lock screen. Thread titles can contain prompt text.</p>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -224,7 +254,9 @@ export function Settings({ projects }: { projects: string[] }) {
 
         <div
           hidden={
-            !matches("notifications on this device off needs attention and finished turns alerts")
+            !matches(
+              "notifications on this device off needs attention and finished turns alerts lock screen privacy notification details private project name title",
+            )
           }
         >
           <Alerts />

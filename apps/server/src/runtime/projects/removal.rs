@@ -152,10 +152,10 @@ impl Data {
         let jobs = self.jobs.thread_ids();
         if self.removing_worktree.is_some()
             || roots.iter().any(|root| self.action_in_use(Path::new(root)))
-            || self
-                .workflows
-                .values()
-                .any(|w| roots.contains(&w.root) && workflows::active(w))
+            || self.workflows.values().any(|w| {
+                roots.contains(&w.root)
+                    && (workflows::active(w) || !w.pending_deliveries.is_empty())
+            })
             || self.threads.values().any(|t| {
                 roots.contains(&t.meta.workspace)
                     && (jobs.contains(&t.meta.id)
