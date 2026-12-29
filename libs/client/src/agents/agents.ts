@@ -1,5 +1,6 @@
 import { agentOf, type InstalledAgent, type RegistryEntry } from "../platform/session.ts";
-import { newerRelease, providerIdForRelease, stableVersion } from "../platform/agentRegistry.ts";
+import { providerIdForRelease } from "../platform/agentRegistry.ts";
+import { newerRelease, stableVersion } from "../platform/agentVersions.ts";
 import { hostStore, type Host } from "../host/host.ts";
 
 const builtins: InstalledAgent[] = [

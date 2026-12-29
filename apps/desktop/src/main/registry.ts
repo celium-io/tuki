@@ -18,11 +18,8 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { parse } from "semver";
 import { z } from "zod";
-import {
-  newerRelease,
-  providerIdForRelease,
-  stableVersion,
-} from "@tuki/client/shared/agentRegistry";
+import { providerIdForRelease } from "@tuki/client/shared/agentRegistry";
+import { newerRelease, stableVersion } from "@tuki/client/shared/agentVersions";
 
 const exec = promisify(execFile);
 const windows = process.platform === "win32";
