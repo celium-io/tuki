@@ -44,6 +44,12 @@ for (const client of ["desktop", "web"]) {
         await button(page, "Save before").click();
         const compare = button(page, "Compare with current");
         await expect(compare).toBeEnabled();
+        for (const panel of ["Files", "Changes"]) {
+          await button(page, panel).click();
+          await expect(page.locator(".ws-panel")).toBeVisible();
+          await button(page, "Browser").click();
+          await expect(compare).toBeEnabled();
+        }
         // A second streamed viewer can take over the shared tab's viewport.
         // Save the first viewer's size before opening the other panel.
         await other.keyboard.press("Control+Shift+b");
