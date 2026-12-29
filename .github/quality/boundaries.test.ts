@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { playwrightRuns } from "../../e2e/run.ts";
 import { isParentMoonSetting } from "./repository/config.ts";
 
 const root = new URL("../../", import.meta.url);
+const oxlint = fileURLToPath(new URL("bin/oxlint", import.meta.resolve("oxlint/package.json")));
 const read = (file: string) => readFileSync(new URL(file, root), "utf8");
 const files = execFileSync(
   "git",
@@ -77,6 +79,33 @@ function checkDependency(owner: string, name: string) {
 }
 
 const imports = /\b(?:from\s*|(?:import|require)\s*(?:\(\s*)?)["'`]([^"'`\r\n]+)["'`]/g;
+
+test("Oxlint rejects React imports in model and platform code but allows UI imports", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "client-imports-"));
+  writeFileSync(join(dir.path, ".oxlintrc.json"), read("libs/client/.oxlintrc.json"));
+  for (const [folder, source] of [
+    ["model", 'import /* comment */ "react"'],
+    ["platform", 'export { createRoot } from "react-dom/client"'],
+    ["chat", 'import "react"'],
+  ] as const) {
+    mkdirSync(join(dir.path, "src", folder), { recursive: true });
+    writeFileSync(join(dir.path, "src", folder, "view.ts"), source);
+  }
+  const result = spawnSync(process.execPath, [oxlint, "--format=json", "src"], {
+    cwd: dir.path,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 1, result.stderr);
+  const { diagnostics }: { diagnostics: { code: string; filename: string }[] } = JSON.parse(
+    result.stdout,
+  );
+  for (const diagnostic of diagnostics)
+    assert.equal(diagnostic.code, "eslint(no-restricted-imports)");
+  assert.deepEqual(diagnostics.map((d) => d.filename.replaceAll("\\", "/")).sort(), [
+    "src/model/view.ts",
+    "src/platform/view.ts",
+  ]);
+});
 
 test("Playwright specs are independent entry points, never shared fixtures", () => {
   function check(file: string, source: string) {
@@ -417,15 +446,22 @@ function checkLocalCommands(projects: MoonProject[]) {
   const server = projects.find((p) => p.id === "server")!.tasks!;
   const scripts = files.filter((path) => path.startsWith("apps/server/") && path.endsWith(".ts"));
   assert.ok(scripts.includes("apps/server/src/browser/page.ts"));
+  const args = server["lint-ts"]!.args;
+  assert.deepEqual(args.slice(0, 3), ["--workspace-root", "exec", "oxlint"]);
+  const linted = execFileSync(process.execPath, [oxlint, "--debug=files", ...args.slice(3)], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .trim()
+    .replaceAll("\\", "/")
+    .split(/\r?\n/);
+  assert.deepEqual(linted.filter((path) => path.endsWith(".ts")).sort(), scripts.sort());
   for (const name of ["format-ts", "format-ts-fix", "lint-ts"]) {
     const task = server[name]!;
     if (name !== "lint-ts") assert.equal(task.options.shell, false, name);
-    const target = task.args.at(-1)!;
     for (const path of scripts) {
-      assert.ok(
-        name === "lint-ts" ? path.startsWith(target + "/") : posix.matchesGlob(path, target),
-        name + " skips " + path,
-      );
+      if (name !== "lint-ts")
+        assert.ok(posix.matchesGlob(path, task.args.at(-1)!), name + " skips " + path);
       assert.ok(
         Object.keys(task.inputGlobs).some((glob) => posix.matchesGlob(path, glob)),
         name + " misses changes to " + path,
