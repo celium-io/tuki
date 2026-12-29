@@ -70,6 +70,61 @@ test("shared guidance and PRs require another review after fixes and integration
   }
 });
 
+function hasGuideLink(text: string, from: string, to: string) {
+  const visible = text.replace(/<!--[\s\S]*?-->|```[\s\S]*?```|`[^`\n]*`/g, "");
+  const file = new URL(from, root);
+  return [...visible.matchAll(/(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)/g)].some(
+    ([, link]) => new URL(link!, file).href === new URL(to, root).href,
+  );
+}
+
+test("a guide link must take a reader to the right section from the referring file", () => {
+  const links = (text: string) =>
+    hasGuideLink(text, "apps/web/README.md", "DEVELOPMENT.md#storybook");
+  const valid = "[Stories](../../DEVELOPMENT.md#storybook)";
+  assert.ok(links(valid));
+  assert.ok(!links("[Stories](DEVELOPMENT.md#storybook)"));
+  assert.ok(!links("[Stories](../../DEVELOPMENT.md)"));
+  assert.ok(!links("<!-- " + valid + " -->"));
+  assert.ok(!links("`" + valid + "`"));
+});
+
+test("the regression index and quality skill point to the tests behind the checks", async () => {
+  const rules = await readFile(new URL("AGENTS.md", root), "utf8");
+  const cases = rules.split(/^## Regression cases\s*$/m)[1]?.split(/^## /m)[0] ?? "";
+  const menus = cases.match(/^\| Thread menus .*$/m)?.[0] ?? "";
+  assert.ok(hasGuideLink(menus, "AGENTS.md", "apps/desktop/tests/conversations/threads.spec.ts"));
+  assert.ok(hasGuideLink(menus, "AGENTS.md", "e2e/workflows/workflow-editor.spec.ts"));
+
+  const path = ".agents/skills/tuki-quality/SKILL.md";
+  const quality = await readFile(new URL(path, root), "utf8");
+  const agents = quality.match(/^\| Scripted agents .*$/m)?.[0] ?? "";
+  assert.ok(hasGuideLink(agents, path, "apps/server/tests/display.ts"));
+  assert.ok(hasGuideLink(agents, path, "libs/testing/peers/agent.ts"));
+  for (const owner of ["server", "testing", "e2e"])
+    assert.ok(agents.includes(owner + ":typecheck"));
+});
+
+test("contributors can navigate from the mutation gate to selection, cases and the procedure", async () => {
+  const path = "DEVELOPMENT.md";
+  const guide = await readFile(new URL(path, root), "utf8");
+  const gate = guide.match(/^\| `mutations` \| .*$/m)?.[0];
+  assert.ok(gate);
+  for (const target of [
+    ".github/quality/mutations.ts",
+    ".github/quality/run-mutations.ts",
+    ".agents/skills/tuki-quality/SKILL.md#4-add-a-mutation-case",
+  ])
+    assert.ok(hasGuideLink(gate, path, target), "Missing mutation link to " + target);
+  assert.match(gate, /baseline/i);
+  assert.match(gate, /intended assertion/i);
+  const skill = await readFile(new URL(".agents/skills/tuki-quality/SKILL.md", root), "utf8");
+  const procedure = skill.split(/^## 4\. Add a mutation case\s*$/m)[1]?.split(/^## /m)[0];
+  assert.ok(procedure);
+  assert.match(procedure, /moon run root:mutations --force -- <suite>/);
+  assert.match(procedure, /moon run root:test-quality root:typecheck/);
+});
+
 test("shared UI guidance and PR reviews enforce built Storybook state coverage", async () => {
   const procedure = "DEVELOPMENT.md#storybook";
   for (const path of [
@@ -85,20 +140,19 @@ test("shared UI guidance and PR reviews enforce built Storybook state coverage",
     if (path === ".github/pull_request_template.md") {
       assert.ok(text.includes("`" + procedure + "`"), "Keep the guide path portable in PR bodies");
     } else {
-      const links = [...text.matchAll(/\]\(([^)\s]+#storybook)\)/g)];
       assert.ok(
-        links.some(([, link]) => new URL(link!, file).href === new URL(procedure, root).href),
+        hasGuideLink(text, path, procedure),
         path + " must link to the Storybook procedure",
       );
     }
-    assert.match(text, /private controls/i, path);
-    assert.match(text, /play assertion/i, path);
-    assert.match(text, /desktop:test-storybook/, path);
   }
   const guide = (await readFile(new URL("DEVELOPMENT.md", root), "utf8"))
     .split(/^## Storybook\s*$/m)[1]
     ?.split(/^## /m)[0];
   assert.ok(guide);
+  assert.match(guide, /private controls/i);
+  assert.match(guide, /`play`.*assertion/i);
+  assert.match(guide, /moon run desktop:test-storybook/);
   assert.match(guide, /default, loading, empty, error, disabled, success and confirmation/i);
   assert.match(guide, /story-states\.ts/);
   assert.match(guide, /320/);
@@ -157,7 +211,7 @@ test("contributors and reviewers retain the shared client budgets and record reu
     assert.match(context, /guard/i, path);
     if (path === "AGENTS.md")
       assert.ok(
-        context.includes(".agents/skills/tuki-quality/SKILL.md"),
+        hasGuideLink(context, path, ".agents/skills/tuki-quality/SKILL.md"),
         "AGENTS.md must route fixed anti-patterns to the quality skill",
       );
   }
@@ -174,7 +228,7 @@ test("contributors and reviewers retain the shared client budgets and record reu
   for (const path of skills) {
     const guidance = await readFile(new URL(path, root), "utf8");
     assert.ok(
-      guidance.includes("AGENTS.md#project-context-review"),
+      hasGuideLink(guidance, path, "AGENTS.md#project-context-review"),
       path + " omits the learning step",
     );
   }
@@ -187,7 +241,6 @@ test("contributors leave the full checks to GitHub Actions and require every gat
   const sections = [
     ["AGENTS.md", /^## Before merging\s*$/m],
     [".github/pull_request_template.md", /^## Verification\s*$/m],
-    ["DEVELOPMENT.md", /^### Run the checks\s*$/m],
   ] as const;
   for (const [path, heading] of sections) {
     const text = await readFile(new URL(path, root), "utf8");
@@ -199,23 +252,31 @@ test("contributors leave the full checks to GitHub Actions and require every gat
     }
     assert.ok(section.includes("`title`"), path + " must require the title check");
     // Requiring the full stages in every checkout exhausted one machine's memory.
-    if (path !== "DEVELOPMENT.md")
-      assert.doesNotMatch(
-        section,
-        /root:(?:check|verify|coverage|mutations)\b/,
-        path + " must not demand full local runs before merging",
-      );
+    assert.doesNotMatch(
+      section,
+      /root:(?:check|verify|coverage|mutations)\b/,
+      path + " must not demand full local runs before merging",
+    );
   }
+  const development = await readFile(new URL("DEVELOPMENT.md", root), "utf8");
+  const checks = development.split(/^### Run the checks\s*$/m)[1]?.split(/^###? /m)[0] ?? "";
+  assert.ok(hasGuideLink(checks, "DEVELOPMENT.md", "AGENTS.md#before-merging"));
   // Routine merges of main kept replacing runs that had almost finished.
   const rules = await readFile(new URL("AGENTS.md", root), "utf8");
   const merging = rules.split(sections[0][1])[1]?.split(/^## /m)[0] ?? "";
+  assert.ok(hasGuideLink(merging, "AGENTS.md", "CONTRIBUTING.md#sign-off"));
+  assert.ok(hasGuideLink(merging, "AGENTS.md", "CONTRIBUTING.md#ai-assistance"));
+  assert.match(merging, /exact PR head/i);
+  assert.match(merging, /skipped .*coverage.*mutations.*plan explicitly/i);
   assert.match(merging, /do not push a merge of `main` only to catch up/i);
   assert.match(merging, /git merge-tree --write-tree/, "Review the combined tree locally");
   assert.match(merging, /integrate `main`, push and wait for new checks when/i);
   const skill = await readFile(new URL(".agents/skills/tuki-quality/SKILL.md", root), "utf8");
   const run = skill.split(/^## 2\. Run the gates\s*$/m)[1]?.split("```")[0];
   assert.match(run ?? "", /GitHub Actions runs the full stages/, "Lead with the hosted checks");
-  assert.match(run ?? "", /AGENTS\.md#before-merging/, "Link the merge rules");
+  assert.ok(
+    hasGuideLink(run ?? "", ".agents/skills/tuki-quality/SKILL.md", "AGENTS.md#before-merging"),
+  );
 });
 
 test("site budgets are part of contributor and agent review", async () => {

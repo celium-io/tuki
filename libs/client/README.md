@@ -124,7 +124,7 @@ Use the [design guide](../../.agents/skills/tuki-design/SKILL.md#spacing-and-vis
 - Never replay a rejected prompt, approval, tab command or Git action after a reconnect. Rebuild subscriptions from current intent. See [Shared state](../../AGENTS.md#shared-state).
 - Import the [shared preview](.storybook/preview.ts) from this package so the stories type-check independently of the desktop shell. Keep Storybook and its React Vite integration in sync with the [Electron runner's Storybook types](../../apps/desktop/package.json).
 - Keep the explicit `.storybook/**/*.ts` glob in `tsconfig.json`. A directory entry alone skipped the manager and main configuration. Check all three files with `pnpm --dir libs/client exec tsc --listFilesOnly`. The [coverage gate](../../.github/quality/coverage.ts) rejects Storybook configuration in the client report.
-- Follow the [Storybook procedure](../../DEVELOPMENT.md#storybook) for each changed control. Include private controls through the parent and a play assertion for each visible state or interaction. Keep pending and error states visible for review. Run `moon run desktop:test-storybook` after changing the UI or updating Lucide.
+- Check changed controls and Lucide updates with the [built Storybook procedure](../../DEVELOPMENT.md#storybook).
 - Keep repository dialog sizing in `workspace/workspace.css`. A competing width in `github.css` made the same dialog render differently depending on stylesheet load order. Check the GitHub stories with `moon run desktop:test-storybook`.
 - Use the original theme names when reading [desktop imports](../../apps/desktop/src/renderer/legacy.ts) or [phone snapshots](src/transport/transport.ts) from a host that still allows a custom `tuki`. Reserving a name too early can discard the entire palette list. The server resolves conflicts when it upgrades. Check the custom theme cases in [desktop preferences](../../apps/desktop/tests/settings/preferences.spec.ts) and [transport.test.ts](src/transport/transport.test.ts).
 - Labels people see here are the ones the [user guides](../../apps/docs/README.md) quote. Update the guides when you rename a control.
@@ -132,5 +132,4 @@ Use the [design guide](../../.agents/skills/tuki-design/SKILL.md#spacing-and-vis
 
 ## Related docs
 
-- [Storybook](../../DEVELOPMENT.md#storybook)
 - [Test the effect of an action](../../AGENTS.md#test-the-effect-of-an-action)
