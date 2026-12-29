@@ -55,6 +55,8 @@ tasks:
     deps: ["~:build", "server:build", "web:build"]
     inputs:
       - "tests/*.ts"
+      - "/libs/testing/web-host.ts"
+      - "/libs/testing/package.json"
       - "/libs/testing/server-environment.ts"
       - "/apps/web/host.ts"
       - "/apps/server/tests/prompt.ts"
@@ -82,7 +84,7 @@ tasks:
     command: node --test tests/package.test.ts
     toolchains: [node]
     deps: ["~:package"]
-    inputs: ["tests/*.ts", "/libs/testing/server-environment.ts", "/apps/server/tests/prompt.ts", "/libs/protocol/bindings/**/*", "$TUKI_VERSION"]
+    inputs: ["tests/*.ts", "/libs/testing/server-environment.ts", "/libs/testing/web-host.ts", "/libs/testing/package.json", "/apps/server/tests/prompt.ts", "/libs/protocol/bindings/**/*", "$TUKI_VERSION"]
   format-ts:
     options:
       cache: true

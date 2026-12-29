@@ -12,13 +12,15 @@ use std::{
     process::Stdio,
     time::Duration,
 };
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::{Child, Command},
     time::timeout,
 };
 use tuki_protocol::{
-    LaunchEvent, PROTOCOL_VERSION, PhoneAction, RunningServer, WorkspaceCommand as Cmd,
+    LaunchEvent, PROTOCOL_VERSION, PhoneAction, RunningServer, RunningWebHost, WebHostReady,
+    WorkspaceCommand as Cmd,
 };
 
 pub fn client() -> Result<Client> {
@@ -76,6 +78,55 @@ fn stopped_service_points_to_its_start_command() {
     );
 }
 
+fn live_processes(ids: &[u32]) -> bool {
+    if ids.contains(&0) {
+        return false;
+    }
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
+    let pids: Vec<_> = ids.iter().copied().map(Pid::from_u32).collect();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&pids),
+        false,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
+    pids.iter().all(|pid| system.process(*pid).is_some())
+}
+
+async fn browser_host(dir: &Path, api: &RunningServer, client: &Client) -> Option<RunningWebHost> {
+    let web: RunningWebHost = serde_json::from_slice(&fs::read(dir.join("web.json")).ok()?).ok()?;
+    let port = web.ready.port;
+    if web.server_pid != api.pid
+        || web.api_port != api.port
+        || web.launcher_pid != api.launcher_pid
+        || web.pid == api.pid
+        || port == 0
+        || port == api.port
+        || web.instance_id.as_ref().is_some_and(String::is_empty)
+        || !live_processes(&[web.pid, web.launcher_pid.unwrap_or(api.pid)])
+    {
+        return None;
+    }
+    let reply = client
+        .head(format!("http://127.0.0.1:{port}/"))
+        .timeout(Duration::from_millis(1500))
+        .send()
+        .await
+        .ok()?;
+    let headers = reply.headers();
+    if !reply.status().is_success()
+        || headers.get("x-tuki-host")? != web.pid.to_string().as_str()
+        || headers.get_all("x-tuki-host").iter().count() != 1
+        || headers.get_all("x-tuki-instance").iter().count() > 1
+        || headers.get("x-tuki-instance").map(|id| id.as_bytes())
+            != web.instance_id.as_deref().map(str::as_bytes)
+    {
+        return None;
+    }
+    Some(web)
+}
+
 impl Server {
     pub async fn connect(dir: &Path) -> Result<Self> {
         let server = Self::discover(dir).await?;
@@ -108,7 +159,7 @@ impl Server {
             "Server version mismatch. Use a matching CLI or restart the host."
         );
         ensure!(
-            info.port != 0 && info.pid != 0 && !info.token.is_empty(),
+            info.port != 0 && !info.token.is_empty() && live_processes(&[info.pid]),
             "Invalid server descriptor."
         );
         let client = client()?;
@@ -120,26 +171,12 @@ impl Server {
             health.status().is_success() && health.text().await? == "ok",
             "Server unavailable."
         );
-        let mut browser = None;
-        let mut phone_unavailable = info.launcher_pid.is_some() && info.remote_port.is_some();
-        if let Ok(bytes) = fs::read(dir.join("web.json"))
-            && let Ok(web) = serde_json::from_slice::<Value>(&bytes)
-            && web["serverPid"] == info.pid
-            && web["apiPort"] == info.port
-            && let Some(port) = web["port"].as_u64().and_then(|n| u16::try_from(n).ok())
-            && let Ok(reply) = client
-                .head(format!("http://127.0.0.1:{port}/"))
-                .send()
-                .await
-            && reply.status().is_success()
-            && reply
-                .headers()
-                .get("x-tuki-host")
-                .is_some_and(|id| id == web["pid"].to_string().as_str())
-        {
-            browser = Some(port);
-            phone_unavailable = web["phoneUnavailable"] == true;
-        }
+        let web = browser_host(dir, &info, &client).await;
+        let browser = web.as_ref().map(|host| host.ready.port);
+        let phone_unavailable = web.map_or(
+            info.launcher_pid.is_some() && info.remote_port.is_some(),
+            |host| host.ready.phone_unavailable,
+        );
         Ok(Self {
             profile: dir.to_owned(),
             info,
@@ -389,7 +426,9 @@ impl Host {
             proxy: None,
         };
         ensure!(
-            host.api.id() == Some(host.server.info.pid) && host.server.info.port == port,
+            host.api.id() == Some(host.server.info.pid)
+                && host.server.info.port == port
+                && host.server.info.launcher_pid == Some(std::process::id()),
             "Server ownership changed."
         );
         if options.is_some() {
@@ -426,9 +465,17 @@ impl Host {
         let (web, line) = launch(command).await?;
         let pid = web.id().context("Web host exited.")?;
         self.web = Some(web);
-        let event: Value = serde_json::from_str(&line)?;
-        self.server.browser = Some(serde_json::from_value(event["port"].clone())?);
-        self.server.phone_unavailable = false;
+        let event: WebHostReady = serde_json::from_str(&line)?;
+        let active = browser_host(&self.server.profile, &self.server.info, &self.server.client)
+            .await
+            .context("Cannot verify the web host.")?;
+        ensure!(
+            active.pid == pid && active.ready == event,
+            "Web host ownership changed."
+        );
+        ensure!(!event.phone_unavailable, "Phone access is offline.");
+        self.server.browser = Some(event.port);
+        self.server.phone_unavailable = event.phone_unavailable;
         if let Some(r) = remote {
             self.proxy = r.publish(pid).await?;
         }

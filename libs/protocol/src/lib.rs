@@ -785,6 +785,32 @@ pub struct RunningServer {
     pub protocol_version: u32,
 }
 
+/// First line on the web child's stdout.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct WebHostReady {
+    pub port: u16,
+    pub phone_unavailable: bool,
+}
+
+/// The local listener in web.json. A standalone launcher can itself be the host.
+#[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct RunningWebHost {
+    pub pid: u32,
+    pub server_pid: u32,
+    pub launcher_pid: Option<u32>,
+    pub api_port: u16,
+    // Older hosts omit the per-listener identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub instance_id: Option<String>,
+    #[serde(flatten)]
+    pub ready: WebHostReady,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
@@ -1285,6 +1311,26 @@ mod tests {
             serde_json::to_value(ended).expect("message should serialize"),
             json!({ "type": "turnEnded", "stopReason": "end_turn" })
         );
+    }
+
+    #[test]
+    fn web_host_publishes_the_same_readiness_in_the_profile_and_on_stdout() {
+        let descriptor = json!({
+            "pid": 31, "serverPid": 32, "apiPort": 4567, "launcherPid": null,
+            "port": 4568, "phoneUnavailable": true, "instanceId": "example",
+        });
+        let host: RunningWebHost = serde_json::from_value(descriptor.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&host).unwrap(), descriptor);
+        assert_eq!(
+            serde_json::to_value(host.ready).unwrap(),
+            json!({"port":4568, "phoneUnavailable":true})
+        );
+        for invalid in [
+            json!({"port":4568}),
+            json!({"port":65536,"phoneUnavailable":false}),
+        ] {
+            assert!(serde_json::from_value::<WebHostReady>(invalid).is_err());
+        }
     }
 
     #[test]
