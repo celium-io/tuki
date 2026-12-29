@@ -153,7 +153,14 @@ function CodeView({
       if (previous.focused) view.focus();
       view.scrollDOM.scrollTo(previous.left, previous.top);
     } else if (top !== undefined) {
-      view.scrollDOM.scrollTop = top;
+      // CodeMirror adjusts the scroll anchor when it measures the real line height.
+      // Apply the saved offset after that first layout.
+      view.requestMeasure({
+        read: () => top,
+        write: (offset) => {
+          view.scrollDOM.scrollTop = offset;
+        },
+      });
     } else if (line && line <= view.state.doc.lines) {
       const position = view.state.doc.line(line).from;
       view.dispatch({
@@ -372,12 +379,12 @@ function WorkspaceContents({
   const threadId = useChats((s) => s.selected);
   const [saved] = useState(() => (tab === "files" ? restoreFiles(host, root) : undefined));
   const [positions] = useState(() => saved?.positions ?? new Map<string, number>());
-  const target = initialPath ? fileLocation(initialPath) : undefined;
+  const target = useRef(initialPath ? fileLocation(initialPath) : undefined);
   const [tabs, setTabs] = useState(saved?.tabs ?? []);
   const [folder, setFolder] = useState(saved?.folder);
   const [requested, setQuery] = useState<WorkspaceQuery>(() => {
     if (tab === "changes") return { type: "changes" };
-    if (target) return { type: "document", path: target.path, allowFolder: true };
+    if (target.current) return { type: "document", path: target.current.path, allowFolder: true };
     const path = saved?.active;
     return path ? { type: "document", path } : { type: "files", path: folder ?? "" };
   });
@@ -439,7 +446,8 @@ function WorkspaceContents({
           }
         }
         if (result.type === "document" && requested.type === "document") {
-          const line = requested.path === target?.path ? target.line : undefined;
+          const line = requested.path === target.current?.path ? target.current.line : undefined;
+          target.current = undefined;
           if (line) positions.delete(result.path);
           setTabs((previous) => openFile(previous, result.path, line));
           setFolder((previous) => previous ?? result.path.split("/").slice(0, -1).join("/"));
@@ -451,17 +459,7 @@ function WorkspaceContents({
     return () => {
       current = false;
     };
-  }, [
-    root,
-    requested,
-    tab,
-    target?.path,
-    target?.line,
-    repository,
-    refresh,
-    browseProject,
-    positions,
-  ]);
+  }, [root, requested, tab, repository, refresh, browseProject, positions]);
 
   // A project link already returned the folder listing. Use it without a second read.
   const query: WorkspaceQuery =
@@ -489,6 +487,7 @@ function WorkspaceContents({
   }, [active, tabs]);
 
   function navigate(next: WorkspaceQuery) {
+    target.current = undefined;
     setNotice(undefined);
     if (next.type === "files" && next.path !== folder) setFilter("");
     if (query.type === "changes" && next.type === "document" && list.current) {

@@ -94,7 +94,13 @@ function restoreLayouts(storageKey: string, desktop: boolean): Record<string, La
   try {
     const schema = z.record(z.string(), layoutSchema.catch(empty));
     const session = sessionStorage.getItem(storageKey);
-    if (session) return schema.parse(JSON.parse(session));
+    if (session) {
+      const layouts = schema.parse(JSON.parse(session));
+      // Reload loses the original shell. Require an explicit click to start another.
+      for (const layout of Object.values(layouts))
+        if (layout.active === "terminal") layout.active = undefined;
+      return layouts;
+    }
     const raw = desktop && localStorage.getItem(storageKey);
     return raw ? desktopLayouts(schema.parse(JSON.parse(raw))) : {};
   } catch {

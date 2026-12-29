@@ -1067,14 +1067,15 @@ test("desktop pages wait for this socket's registration and keep the latest sele
   stop();
 });
 
-test("preview reuse is private to the viewer and expires when the shared tab closes", async () => {
+test("preview reuse is private to the viewer and expires when the shared tab closes", async (t) => {
   setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
   const client = new BrowserClient();
   const html = "<p>Flowers</p>";
   const render = () => client.preview("garden", html, "index.html");
+  const count = sockets.length;
   const first = render();
-  assert.equal(render(), first);
-  await tick();
+  const concurrent = render();
+  await t.waitFor(() => assert.equal(sockets.length, count + 1));
   const ws = currentSocket();
   ws.open();
   assert.equal(ws.sent.length, 1);
@@ -1086,11 +1087,15 @@ test("preview reuse is private to the viewer and expires when the shared tab clo
   publish([tab, other]);
   ws.receive({ type: "reply", id: ws.last.id, value: tab.id });
   assert.equal(await first, tab.id);
+  assert.equal(await concurrent, tab.id);
+  const changed = client.preview("garden", "<p>Herbs</p>", "index.html");
+  await t.waitFor(() => assert.equal(ws.sent.length, 2));
+  const second = { ...tab, id: "herbs" };
+  publish([tab, second, other]);
+  ws.receive({ type: "reply", id: ws.last.id, value: second.id });
+  assert.equal(await changed, second.id);
   client.select(other.id);
-  const again = render();
-  assert.deepEqual(ws.last.command, { type: "source", id: tab.id });
-  ws.receive({ type: "reply", id: ws.last.id, value: html });
-  assert.equal(await again, tab.id);
+  assert.equal(await render(), tab.id);
   assert.equal(client.state?.activeId, tab.id);
   assert.equal(ws.sent.length, 2);
   client.session = {
@@ -1107,10 +1112,12 @@ test("preview reuse is private to the viewer and expires when the shared tab clo
   publish([other]);
   assert.equal(client.session.before, undefined);
   const next = render();
+  await t.waitFor(() => assert.equal(ws.sent.length, 3));
   assert.equal(ws.last.command?.type, "render");
   ws.receive({ type: "reply", id: ws.last.id, error: "full" });
   await assert.rejects(next, /full/);
   const retry = render();
+  await t.waitFor(() => assert.equal(ws.sent.length, 4));
   ws.receive({ type: "reply", id: ws.last.id, value: "new" });
   assert.equal(await retry, "new");
 });

@@ -50,7 +50,7 @@ export class BrowserClient {
   // The panel can unmount while its viewer still owns the comparison.
   session?: BrowserSession;
   private previews = new Map<string, string>();
-  private rendering = new Map<string, { html: string; result: Promise<string> }>();
+  private rendering = new Map<string, Promise<string>>();
   private nativeReady = false;
   private socket: WebSocket | undefined;
   private connecting = false;
@@ -338,25 +338,25 @@ export class BrowserClient {
     return id;
   }
 
-  preview(key: string, html: string, title: string) {
-    const pending = this.rendering.get(key);
-    if (pending?.html === html) return pending.result;
-    const result = this.previewSource(key, html, title).finally(() => {
-      if (this.rendering.get(key)?.result === result) this.rendering.delete(key);
-    });
-    this.rendering.set(key, { html, result });
-    return result;
-  }
-
-  private async previewSource(key: string, html: string, title: string) {
+  async preview(source: string, html: string, title: string) {
+    // Offline tabs have immutable source. Index each edition without retaining or
+    // downloading up to 2 MiB of HTML for every open tab.
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html));
+    const key = source + ":" + new Uint8Array(digest).join(".");
     const id = this.previews.get(key);
-    if (id && this.state?.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned)) {
-      const source = await this.source(id);
-      if (source === html && this.previews.get(key) === id) return this.reveal(id);
+    if (id && this.state?.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned))
+      return this.reveal(id);
+    const pending = this.rendering.get(key);
+    if (pending) return pending;
+    const result = this.render(html, title);
+    this.rendering.set(key, result);
+    try {
+      const opened = await result;
+      this.previews.set(key, opened);
+      return opened;
+    } finally {
+      this.rendering.delete(key);
     }
-    const opened = await this.render(html, title);
-    this.previews.set(key, opened);
-    return opened;
   }
 
   open = (url?: string) => this.openTab({ type: "open", url });
