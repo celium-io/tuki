@@ -65,6 +65,19 @@ test("switching agents keeps one thread and sends history only on each first tur
   expect(await page.evaluate(() => sessionStorage.getItem("lastThread"))).toBe(id);
 });
 
+test("sending a handoff unchanged never reuses an earlier task as the title", async ({
+  desktop: { page, prompt, send, threadAction },
+}) => {
+  await send("Planning notes\n\nNext task: Review the map");
+  await expect(page.getByText(/^Received: Planning notes/)).toBeVisible();
+  await threadAction("Continue with Codex");
+  await expect(prompt()).toHaveValue(/Next task: Review the map.*Next task: $/s);
+  await prompt().press("Enter");
+  await expect(page.locator(".message.agent p").last()).toHaveText("Next task:");
+  const path = page.getByRole("navigation", { name: "Thread path" });
+  await expect(path.locator('[aria-current="page"]')).toHaveText("Continue conversation");
+});
+
 test("Codex quick start and cross-agent handoff preserve separate histories", async ({
   desktop: { page, button, prompt, send, threadAction },
 }) => {

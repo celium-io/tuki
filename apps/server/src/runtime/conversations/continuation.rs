@@ -2,16 +2,15 @@ use super::Thread;
 
 const SAME: &str = "Continue from this conversation in the same project.";
 const CHECKOUT: &str = "Continue from this conversation in a separate checkout.";
-const NEXT: &str = "\n\nNext task: ";
+const NEXT: &str = "\n\nNext task:";
 
 pub(super) fn task_text(prompt: &str) -> &str {
     if (prompt.starts_with(SAME) || prompt.starts_with(CHECKOUT))
         && let Some((_, task)) = prompt.rsplit_once(NEXT)
     {
-        return if task.trim().is_empty() {
-            "Continue conversation"
-        } else {
-            task
+        return match task.trim() {
+            "" => "Continue conversation",
+            text => text,
         };
     }
     prompt
@@ -20,7 +19,7 @@ pub(super) fn task_text(prompt: &str) -> &str {
 impl Thread {
     pub(in crate::runtime) fn continuation_draft(&self, checkout: bool) -> String {
         let intro = if checkout { CHECKOUT } else { SAME };
-        format!("{intro}\n\n{}{NEXT}", self.continuation_context())
+        format!("{intro}\n\n{}{NEXT} ", self.continuation_context())
     }
 
     // Freeze only visible text. Drafts, tools, attachments and decisions belong to the parent.
@@ -93,6 +92,11 @@ fn a_clipped_fence_cannot_capture_the_next_task() {
         let draft = thread.continuation_draft(checkout);
         assert!(draft.len() < 24100);
         assert!(draft.ends_with("\n> ```\n> Last line\n\nNext task: "));
+        assert_eq!(task_text(draft.trim_end()), "Continue conversation");
+        assert_eq!(
+            task_text(&format!("{draft}Previous task\n\nNext task:")),
+            "Continue conversation"
+        );
         assert_eq!(task_text(&(draft + "Check spacing")), "Check spacing");
     }
     assert_eq!(
