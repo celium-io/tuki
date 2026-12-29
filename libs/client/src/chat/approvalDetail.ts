@@ -1,6 +1,30 @@
 import type { ServerMessage } from "@tuki/protocol";
 
 type Request = Extract<ServerMessage, { type: "permission" }>;
+// Some agents use the command itself as the title. Only collapse an exact
+// duplicate. Never discard additional arguments or reinterpret partial input.
+export function commandDetail(request: Request) {
+  const { title, detail, presentation } = request;
+  if (!title.trim() || request.hasInput === false) return;
+  if (presentation === "command") {
+    if (("\n" + detail + "\n").includes("\n" + title + "\n")) return detail;
+    return;
+  }
+  if (presentation || !detail.startsWith("{")) return;
+  // Keep escape sequences visible for control characters and retain any
+  // additional fields verbatim, including numbers outside JS precision.
+  if (
+    detail === JSON.stringify({ command: title }) &&
+    !/[\p{Cc}\p{Cf}]/u.test(title.replaceAll("\n", ""))
+  )
+    return title;
+  try {
+    if (JSON.parse(detail).command === title) return detail;
+  } catch {
+    // Leave malformed and truncated inputs untouched.
+  }
+}
+
 const actions = new Map([
   ["mcp__tuki__html_preview", "Preview HTML"],
   ["mcp__tuki__html_render", "Publish a visual in chat"],
