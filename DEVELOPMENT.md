@@ -65,7 +65,7 @@ With the isolated paths above, run `moon run cli:start`. Use the `tuki` binary i
 
 ## Architecture and storage
 
-Each app and library has its own README with its commands, layout and pitfalls: [CLI](apps/cli/README.md), [server](apps/server/README.md), [protocol](libs/protocol/README.md), [client](libs/client/README.md), [packaging](libs/packaging/README.md), [web](apps/web/README.md), [mobile](apps/mobile/README.md), [desktop](apps/desktop/README.md), [docs](apps/docs/README.md) and [website](apps/website/README.md). The [Tuki README skill](.agents/skills/tuki-readme/SKILL.md) describes how to write and maintain them.
+Each app and library has its own README with its commands, layout and pitfalls: [CLI](apps/cli/README.md), [server](apps/server/README.md), [protocol](libs/protocol/README.md), [client](libs/client/README.md), [packaging](libs/packaging/README.md), [web](apps/web/README.md), [mobile](apps/mobile/README.md), [push relay](apps/push-relay/README.md), [desktop](apps/desktop/README.md), [docs](apps/docs/README.md) and [website](apps/website/README.md). The [Tuki README skill](.agents/skills/tuki-readme/SKILL.md) describes how to write and maintain them.
 
 - `apps/server` accepts authenticated viewers on `/client` and keeps the ACP session running when a viewer reloads or disconnects. Reconnecting retrieves the latest state, including outstanding approvals. Restarting the server stops live processes. Tuki restores saved history and pauses pending messages for review.
 - `apps/web` serves the browser app and forwards only the routes its clients need. It remembers the preferred local port in `web.port` so browser storage survives a restart. If that port is busy, `web.json` reports the temporary listener. A prompt link needs the current browser origin.
@@ -255,7 +255,7 @@ Run the matching command from the repository root to reproduce a failure. `moon 
 | `moon run root:test-repository --force` | [Repository checks](.github/quality/repository) for guidance, documentation, Moon, workflows and coverage, plus privacy, provider terms and coverage reports |
 | `moon run root:test-quality --force` | Application boundaries, planner, sign-off, titles, nightly, license policy and site budget tests |
 | `moon run root:licenses-rust --force` | Rust dependency licenses and sources, using [`deny.toml`](deny.toml) |
-| `moon run root:licenses-js --force` | Licenses of installed production JavaScript packages, using [the allowlist](.github/quality/licenses.ts) |
+| `moon run root:licenses-js --force` | Licenses of installed production JavaScript packages and every dependency in the [push relay lockfile](apps/push-relay/package-lock.json), using [the allowlist](.github/quality/licenses.ts) |
 
 CI selects `moon run root:coverage-server --force` and `moon run desktop:coverage-ui --force` independently. The `coverage` gate requires each selected job to pass and checks its downloaded reports. Missing reports fail the gate. Run `moon run root:coverage --force` locally to produce and check both scopes.
 
