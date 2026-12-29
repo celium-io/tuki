@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { createHost, HostContext, localHost } from "../host/host";
 import { expect, fn, spyOn, within } from "storybook/test";
 import type { GithubItem, GithubRun, GithubTrends, WorkspaceCommand } from "@tuki/protocol";
 import preview from "../../.storybook/preview";
@@ -174,7 +176,13 @@ const request = fn(async (cmd: WorkspaceCommand) => {
           checks: [],
           issueRevision: "reviewed",
         };
-      if (cmd.action.kind === "run") return { item: run, checks: [], comments: [], body: "" };
+      if (cmd.action.kind === "run")
+        return {
+          item: cmd.action.id === "36" ? { ...run, id: "36", title: "Map labels" } : run,
+          checks: [],
+          comments: [],
+          body: "",
+        };
       return {
         item: pull,
         ...readiness,
@@ -259,6 +267,8 @@ const request = fn(async (cmd: WorkspaceCommand) => {
           },
         ],
       };
+    case "diff":
+      return "Outdated patch";
     case "logs":
       return "Build failed. Missing input file.";
     case "write":
@@ -270,6 +280,16 @@ const request = fn(async (cmd: WorkspaceCommand) => {
       return;
   }
 });
+function delayedReply() {
+  type Reply = Awaited<ReturnType<typeof request>>;
+  let resolve!: (value: Reply) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Reply>((finish, fail) => {
+    resolve = finish;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 const meta = preview.meta({
   title: "Workspace/GitHub",
   component: Github,
@@ -631,7 +651,18 @@ export const EmptyIssues = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "GitHub" }));
     const dialog = await modal();
-    await dialog.findByRole("button", { name: /Fix search/ });
+    await userEvent.click(await dialog.findByRole("button", { name: /Fix search/ }));
+    await dialog.findByRole("button", { name: "View diff" });
+    const replacement = { repo: "example/replacement", head, branch: "topic", links: [] };
+    request.mockResolvedValueOnce(replacement).mockResolvedValueOnce(replacement);
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh" }));
+    await expect(await dialog.findByRole("button", { name: /Fix search/ })).toBeEnabled();
+    await expect(
+      request.mock.calls.some(
+        ([cmd]) =>
+          cmd.type === "github" && cmd.repo === replacement.repo && cmd.action.type === "read",
+      ),
+    ).toBe(false);
     await userEvent.click(dialog.getByRole("button", { name: "Linked" }));
     await expect(await dialog.findByText(/Link an issue or watch a pull request/)).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Issues" }));
@@ -794,6 +825,8 @@ export const FilteredRuns = meta.story({
     await expect(dialog.queryByText("Blocked (waiting)")).toBeNull();
     await userEvent.selectOptions(dialog.getByRole("combobox", { name: "Branch" }), "topic");
     await userEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await userEvent.click(await dialog.findByRole("button", { name: /#36 Map labels/ }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Back to Actions" }));
     await expect(await dialog.findByText("100% pass rate · 1 passed, 0 failed")).toBeVisible();
     await expect(request).toHaveBeenLastCalledWith({
       type: "github",
@@ -933,6 +966,90 @@ export const LiveChecks = meta.story({
     await userEvent.click(dialog.getByRole("button", { name: "Refresh" }));
     await expect(await dialog.findByText(/Stale .* Clean/)).toBeVisible();
     await expect(dialog.getByText(/Full suite .* Exited 0/)).toBeVisible();
+
+    const revise = async (revision: string, next: GithubItem) => {
+      pull = next;
+      linkRevision = revision;
+      update("open");
+      await dialog.findByRole("heading", { name: "#12 " + next.title });
+    };
+    const paint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const held = delayedReply();
+    request.mockReturnValueOnce(held.promise);
+    await userEvent.click(dialog.getByRole("button", { name: "View diff" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "github",
+      threadId,
+      repo,
+      action: { type: "reviewLines", id: item.id, head: pull.head },
+    });
+    await revise("lines", { ...item, title: "New head" });
+    held.resolve({ rows: [], lines: [], partial: false });
+    await paint();
+    await expect(dialog.queryByText("No changed lines available.")).toBeNull();
+
+    const raw = delayedReply();
+    request.mockReturnValueOnce(raw.promise);
+    await userEvent.click(dialog.getByRole("button", { name: "View raw diff" }));
+    await revise("diff", { ...item, title: "New base", base: "release" });
+    raw.resolve("Outdated patch");
+    await paint();
+    await expect(dialog.queryByLabelText("Pull request diff")).toBeNull();
+
+    await userEvent.click(
+      dialog.getByText("How should an empty query behave?", { selector: "summary span" }),
+    );
+    await userEvent.click(await dialog.findByRole("button", { name: "Reply" }));
+    await userEvent.type(dialog.getByLabelText("Reply to discussion"), "Check this branch");
+    await userEvent.type(dialog.getByLabelText("Message"), "Keep this");
+    await userEvent.selectOptions(dialog.getByLabelText("Review type"), "APPROVE");
+    await userEvent.click(dialog.getByRole("button", { name: "Review message" }));
+    await expect(dialog.getByRole("button", { name: "Submit review" })).toBeEnabled();
+    await revise("approval", { ...item, title: "Retargeted" });
+    await expect(dialog.queryByRole("button", { name: "Submit review" })).toBeNull();
+    await expect(dialog.getByDisplayValue("Keep this")).toHaveAttribute("readonly");
+    await expect(dialog.getByDisplayValue("Check this branch")).toHaveAttribute("readonly");
+    await expect(dialog.queryByLabelText("Reply to discussion")).toBeNull();
+    await expect(dialog.getByLabelText("Message")).toHaveValue("");
+    await expect(dialog.getByLabelText("Review type")).toHaveValue("comment");
+
+    await userEvent.type(dialog.getByLabelText("Message"), "First");
+    await userEvent.click(dialog.getByRole("button", { name: "Review message" }));
+    const write = delayedReply();
+    request.mockReturnValueOnce(write.promise);
+    await userEvent.click(dialog.getByRole("button", { name: "Post comment" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "github",
+      threadId,
+      repo,
+      action: { type: "write", change: { type: "comment", id: item.id, body: "First" } },
+    });
+    await revise("write", { ...item, title: "Next commit", head: "b".repeat(40) });
+    await userEvent.type(dialog.getByLabelText("Message"), "Second");
+    write.resolve({ number: 12 });
+    await paint();
+    await expect(dialog.getByLabelText("Message")).toHaveValue("Second");
+    await expect(dialog.queryByText("GitHub accepted the action.")).toBeNull();
+
+    const read = delayedReply();
+    request
+      .mockResolvedValueOnce({ repo, head, branch: "topic", links: [] })
+      .mockReturnValueOnce(read.promise);
+    await userEvent.click(dialog.getByRole("button", { name: "Refresh" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "github",
+      threadId,
+      repo,
+      action: { type: "read", kind: "pull", id: item.id },
+    });
+    await revise("read", { ...item, title: "Current" });
+    read.reject(new Error("Old read"));
+    await paint();
+    await expect(dialog.queryByRole("alert")).toBeNull();
+    await expect(dialog.getByLabelText("Message")).toHaveValue("First");
+    linkRevision = "initial";
+    update("checks passed");
+    await dialog.findByRole("button", { name: "Stop watching" });
     pull = item;
     await userEvent.click(dialog.getByRole("button", { name: "Linked" }));
     await dialog.findByRole("button", { name: /Fix search/ });
@@ -1103,10 +1220,39 @@ export const BlockedMerge = meta.story({
     await expect(merge).toBeDisabled();
   },
 });
+let replaceHost: () => void;
+function HostPanel() {
+  const [host, setHost] = useState(localHost);
+  replaceHost = () => setHost(createHost("", () => window.tuki));
+  return (
+    <HostContext value={host}>
+      <Github threadId={threadId} disabled={false} />
+    </HostContext>
+  );
+}
+
 export const EarlierFeedback = meta.story({
+  render: () => <HostPanel />,
   play: async ({ userEvent }) => {
     historyVisible = true;
     const dialog = await openPull(userEvent.click);
+    const page = delayedReply();
+    request.mockReturnValueOnce(page.promise);
+    await userEvent.click(dialog.getByRole("button", { name: "Load earlier" }));
+    await expect(request).toHaveBeenLastCalledWith({
+      type: "github",
+      threadId,
+      repo,
+      action: { type: "conversation", id: item.id, head, before: "last" },
+    });
+    replaceHost();
+    await userEvent.click(await dialog.findByRole("button", { name: /Fix search/ }));
+    await expect(await dialog.findByRole("button", { name: "Load earlier" })).toBeEnabled();
+    page.resolve({
+      entries: [{ id: "old", author: "Pat", body: "Other host", time: "2026-12-03", state: "" }],
+    });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await expect(dialog.queryByText("Other host")).toBeNull();
     await userEvent.click(dialog.getByRole("button", { name: "Load earlier" }));
     const conversation = dialog.getByRole("region", { name: "Conversation" });
     await expect(await dialog.findByText("spaces", { selector: "strong" })).toBeVisible();
