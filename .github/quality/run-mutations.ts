@@ -706,6 +706,31 @@ if (selected("browser-security")) {
       "new document inherited a click",
     ],
     [
+      "events.rs",
+      "browser::events::tests::refused_popup_resumes_before_it_closes",
+      "refused popup request hold",
+      'cdp.send(Some(session), "Fetch.enable", json!({}));',
+      "",
+      "refused a popup out of order",
+    ],
+    [
+      "events.rs",
+      "browser::events::tests::refused_popup_resumes_before_it_closes",
+      "refused popup resume reply",
+      `.call(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}))
+                .await;`,
+      '.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));',
+      "refused a popup out of order",
+    ],
+    [
+      "events.rs",
+      "browser::events::tests::failed_popup_creation_resumes_before_it_closes",
+      "failed popup close order",
+      "detached: true,",
+      "detached: false,",
+      "refused a popup out of order",
+    ],
+    [
       "documents.rs",
       "browser::documents::tests::limits_website_challenges",
       "loopback certificate check",
