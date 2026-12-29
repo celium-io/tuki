@@ -174,8 +174,8 @@ pub(super) async fn session(
     let mut folder_check: Option<tokio::task::JoinHandle<()>> = None;
     let mut check_folder = tokio::time::interval(Duration::from_secs(5));
     'session: while !*shutdown.borrow() {
-        if viewer.role.phone().is_some_and(phones::Grant::invalid) {
-            close(&mut ws, 4401, "Device access ended").await;
+        if let Some(grant) = viewer.role.phone().filter(|grant| grant.invalid()) {
+            close(&mut ws, 4401, grant.end_reason()).await;
             break;
         }
         if refresh {
@@ -226,7 +226,9 @@ pub(super) async fn session(
         tokio::select! {
             _ = shutdown.changed() => break,
             _ = phones::revoked(&mut revoked) => {
-                close(&mut ws, 4401, "Device access ended").await;
+                if let Some(grant) = viewer.role.phone() {
+                    close(&mut ws, 4401, grant.end_reason()).await;
+                }
                 break;
             },
             _ = updates.changed() => refresh = true,
@@ -310,7 +312,7 @@ pub(super) async fn session(
                     _ => break,
                 };
                 let Ok(mut req) = serde_json::from_str::<Value>(&text) else { break };
-                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "registerPush" | "hosts"))
+                let sensitive = matches!(req["command"]["type"].as_str(), Some("answerSecret" | "generateWorkflowKey" | "registerPush" | "hosts"))
                     || (req["command"]["type"] == "terminal" && req["command"]["command"]["type"] == "resume");
                 let private_edit = req["command"]["type"] == "saveProjectContext";
                 let forget = req["command"]["type"] == "phones" && req["command"]["action"] == "forget";
@@ -334,7 +336,7 @@ pub(super) async fn session(
                     }
                     Ok(Cmd::Git { action: GitAction::Commit { job: Some(job), .. }, .. }
                         | Cmd::Repository { action: RepositoryAction::Update {
-                            operation: GitOperation::Push { job: Some(job), .. } | GitOperation::Merge { job: Some(job), .. } | GitOperation::CompleteMerge {job:Some(job)}, ..
+                            operation: GitOperation::Push { job: Some(job), .. } | GitOperation::Merge { job: Some(job), .. } | GitOperation::CompleteMerge {job:Some(job), ..}, ..
                         }, .. }) => {
                         if uuid::Uuid::parse_str(job).is_err() {
                             if !send(&mut ws, json!({"id":req["id"],"error":"Invalid Git operation ID."})).await { break }

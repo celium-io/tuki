@@ -17,6 +17,8 @@ If desktop is already open, `moon run web:start` prints a link to the same threa
 
 Tuki gives you a new private link each time the server starts. To connect from another device, [pair a phone](/guides/phone) or [a browser](/guides/headless#pair-a-device).
 
+When you reopen the desktop app, it remembers the window size, position and whether you maximized it. If you unplug a monitor, Tuki fits the window on an available screen. On Linux with Wayland, your window manager controls placement.
+
 ## What stays in sync?
 
 <GuideFlow label="How a draft reaches another window" steps={[
@@ -39,6 +41,8 @@ What stops your agents depends on what started the server.
 | Desktop with [phone access](/guides/phone) on | You choose **Quit** from the tray or menu bar icon |
 | `moon run web:start` or `moon run server:start` | You press **Ctrl+C** in that terminal |
 | `tuki serve`, or `tuki` if nothing was running | You press **Ctrl+C**, unless you [run it as a service](/guides/headless#run-at-login) |
+
+On Windows and Linux, if closing the last window would stop running agents or project jobs, choose **Keep working** to leave Tuki open. **Stop work and quit** interrupts that work. When you reopen Tuki, check any interrupted turn before repeating an action.
 
 With phone access on, closing the window leaves Tuki in the tray. If there's no icon on Windows or Linux, closing the last window stops the server. On macOS, only **Quit** does.
 

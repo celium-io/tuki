@@ -5,6 +5,28 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }
+.phone[data-split="true"] {
+  display: grid;
+  grid-template-columns: clamp(288px, 32%, 352px) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.phone[data-split="true"] > .phone-list {
+  grid-area: 1 / 1 / -1 / 2;
+  border-inline-end: 1px solid var(--line);
+}
+.phone[data-split="true"] .phone-actions {
+  flex-wrap: wrap;
+}
+.phone[data-split="true"] > .topbar {
+  grid-area: 1 / 2;
+}
+.phone[data-split="true"] > .error-strip {
+  grid-area: 2 / 2;
+}
+.phone[data-split="true"] > .phone-chat {
+  grid-area: 3 / 2;
+  min-width: 0;
+}
 .phone-chat {
   display: flex;
   min-height: 0;

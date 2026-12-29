@@ -103,10 +103,19 @@ impl Grant {
 
     pub(in crate::runtime) fn access(&self) -> RemoteAccess {
         RemoteAccess {
+            expires: self.expires,
             host: self.host.clone(),
             id: self.id.clone(),
             workspace: self.workspace(),
             terminal: self.workspace_terminal == Some(true),
+        }
+    }
+
+    pub(in crate::runtime) fn end_reason(&self) -> &'static str {
+        if !*self.revoked.borrow() && self.expires.is_some_and(|expiry| expiry <= now() as i64) {
+            "Browser access expired"
+        } else {
+            "Device access ended"
         }
     }
 
@@ -178,11 +187,14 @@ impl Devices {
             .execute("DELETE FROM phones WHERE expires <= ?1", [now() as i64])?;
         let mut stmt = self
             .db
-            .prepare("SELECT id, name, workspace_terminal FROM phones ORDER BY rowid")?;
+            .prepare("SELECT id, name, workspace_terminal, expires FROM phones ORDER BY rowid")?;
         Ok(stmt
             .query_map([], |row| {
                 let mut item =
                     json!({"id":row.get::<_, String>(0)?, "name":row.get::<_, String>(1)?});
+                if let Some(expires) = row.get::<_, Option<i64>>(3)? {
+                    item["expires"] = json!(expires);
+                }
                 if let Some(terminal) = row.get::<_, Option<bool>>(2)? {
                     item["workspace"] = json!(true);
                     item["terminal"] = json!(terminal);

@@ -6,6 +6,7 @@ import type { SpeechActivity } from "@tuki/client/shared/platform";
 const colorScheme = () => getComputedStyle(document.documentElement).colorScheme;
 
 const api: Native = {
+  runningWork: (running) => ipcRenderer.send("work:running", running),
   updates: process.argv.includes("--tuki-nightly")
     ? {
         watch(listener) {
@@ -22,7 +23,7 @@ const api: Native = {
     : undefined,
   notifications: {
     supported: () => ipcRenderer.invoke("notifications:supported"),
-    show: (id, kind) => ipcRenderer.invoke("notifications:show", id, kind),
+    show: (id, kind, context) => ipcRenderer.invoke("notifications:show", id, kind, context),
     onOpen(handler) {
       const open = (_event: Electron.IpcRendererEvent, id: Parameters<typeof handler>[0]) =>
         handler(id);

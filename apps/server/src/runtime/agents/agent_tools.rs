@@ -11,7 +11,7 @@ use tuki_protocol::{ThreadStatus, WorkspaceTools};
 mod board;
 mod queue;
 mod scheduling;
-pub(in crate::runtime) mod secrets;
+pub(crate) mod secrets;
 mod settings;
 mod threads;
 pub(in crate::runtime) use threads::MessageApproval;

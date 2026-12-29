@@ -27,6 +27,8 @@ Opening Find makes the terminal shorter. A delayed resize once cleared the first
 
 ## 1. Choose the evidence before writing code
 
+On Windows, a Git process with the checkout as its working directory can temporarily prevent deletion while Tuki refreshes branches after restart. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), refresh the list on the file access warning, require both a free checkout and no blocker, then remove it once. To verify the timing, hold `git cat-file --batch` open there through the first list, close its input and check that the next list clears the warning.
+
 Git can exit successfully after skipping a directory. An empty status once let Windows unregister a checkout while leaving files behind. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), force a warning, check Changes and the delete preview, then retry a previously clean removal and verify both the tracked file and Git registration survive. Exercise a deep untracked file separately on Windows. For WSL, open a disposable repository under both UNC spellings and check the same project, saved preferences, terminal directory and folder-specific ownership advice before and after restart.
 
 In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), an approval from one scripted agent once started a short deadline for a sibling that was still starting. Observe the pending permission and the other task's completion by ID in parallel, using the agent startup budget. Delay the first reply until the second agent requests approval and verify that only the unread child wakes the parent.
@@ -66,6 +68,8 @@ For idle reconnects, a resume reply alone once let a prompt run under a changed 
 
 After a successful reconnect or retry, wait for the viewer to receive the new answer and return to Ready before disconnecting. The adapter once logged a prompt while the turn was still busy, so teardown left the agent connected and the next test could not replace it. Delay the scripted reply after logging the prompt and run the model-only and effort-reset cases together to check the ordering.
 
+A staged conflict once passed the merge readiness check because staging cleared Git's unmerged entries. In the [workspace tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), stage the markers, fix only the working copy and check the warning still names the staged file. Change the index after confirmation and reject the stale approval. The `merge` mutation removes the server check. Compare both the index and working files with Git's automatic result before offering Abort, including when a hook stops the merge.
+
 For Git review and recovery, exercise a real conflict from two viewers. Change a staged resolution or a hidden index flag after review and prove the old action cannot discard it. Change an entry beyond the first buffer of a large index. Sampling only the beginning can miss a later entry. For hook failures, put the useful diagnostic after long output and check both the visible tail and masked credentials.
 
 Grouping all root files together once pushed an early folder outside the visible rows in Changes. Keep root files on both sides of a folder in the [large list journey](../../../e2e/conversations/workspace-disk.spec.ts). Check the filename before scrolling, then filter and stage from the keyboard. Verify that **Next unread** follows the same folder order in the [review tests](../../../libs/client/src/workspace/diffProgress.test.ts).
@@ -95,6 +99,8 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 - Declare the module type in CLI fixtures with extensionless Node scripts. The Moon stub inherited an ES module parent and failed on `require` before recording any arguments. Run the CLI test in `check.test.ts` and check the recorded calls with and without `--force`.
 
 ## 3. Read a failure
+
+A workflow restart once showed the desktop composer before the browser host published its address. Open a second viewer with [openBrowserViewer](../../../e2e/fixtures/scripted-workspace.ts). Wait for the browser descriptor to match the current API process and port before navigating. In the [workflow editor tests](../../../e2e/workflows/workflow-editor.spec.ts), reopen the saved run in the browser after restarting the desktop.
 
 Use [runShellCommand](../../../e2e/fixtures/desktop.ts) for interactive shell commands in Playwright. The paired paste test timed out with a blank xterm before any input. A slow PSReadLine module on an inherited path reproduced the stall. Keep the [test environment](../../../e2e/playwright.config.ts) free of inherited PowerShell module paths and check mixed-case names in [launch settings](../../../e2e/fixtures/launch-settings.test.ts). Wait for visible shell output, then assert the program's own response before testing paste or reconnect. Keep login and project commands on their own readiness checks. A shell can append its title as soon as a tab opens. Match the tab number and check its selected state unless the test sets the title itself.
 
@@ -157,6 +163,8 @@ Send duplicate definition keys as raw JSON in the [scripted app request](../../.
 
 For [builder proposals](../../../apps/server/src/mcp/apps/tests/builder.rs), reveal a hidden field and check both the draft and its checkpoints before answering. The `app-storage` mutation skips the review in the writer. Check recovery of the oldest retained draft at the history limit, since pruning before reading it can lose the requested revision.
 
+For [app chat](../../../apps/server/tests/integration/workspace/app-chat.test.ts), ask about a selection and send a follow-up. Clearing the selection on acknowledgement once widened the next write to the whole app. Check the selected IDs and the untouched rows, including when Full Auto receives a mixed batch. The `app-storage` mutation removes the selection check. Stop can only cancel a working request. Transition to saving before awaiting storage. A definition lookup once queued Stop behind a blocked writer until the save timed out. Hold a SQLite write lock, observe the next app revision from another viewer, reject Stop by live turn ID and check for one saved exchange after unlocking. In the [workspace journey](../../../e2e/conversations/apps.spec.ts), check approval visibility after narrowing the pane and that editing the message resets one-time access.
+
 For [app writes](../../../apps/server/src/mcp/apps/tests/writes.rs), pair an automatic create with an edit requiring approval. Read the stored rows before answering. Checking only the preview would miss a partial commit. The `app-storage` mutation bypasses mandatory review. Also change settings away and back before approving, then check that the old request fails. A queued write once outlived shutdown because only the waiting caller checked the signal. Hold the storage worker, signal shutdown before or after the transaction without polling the caller, then check both the rows and the reported outcome.
 
 ## 5. Change what CI selects
@@ -206,6 +214,14 @@ Do this whenever a fix, review or failure exposes an anti-pattern: an assertion 
    - a planner case in `plan.test.ts` for a selection gap
 3. Record the rule where future contributors will look. Put a quality procedure here, a repository-wide rule in AGENTS.md or a local constraint in the package README. Name the failure, the rule and the guard that enforces it. Correct outdated advice in place.
 4. Mention the new guard in the PR's project context review.
+
+### Webhook delivery and browser access
+
+Signed events once vanished during approval because starting a second run failed. In the [workflow tests](../../../apps/server/tests/integration/workflows/workflows.test.ts), send distinct IDs during a gate and restart, check the order and duplicate replies, then fill the queue. Verify a refused ID succeeds after a place opens. The queue mutation changes the boundary by one. When testing native key rotation, use a disposable profile, keep traces off, never print the key and delete the workflow afterward to retire its credential.
+
+Expiry and revocation once shared the same message. Check the original browser deadline against the device list and after reconnect. Shorten only a disposable browser grant and reconnect before timing out, since a live socket retains the deadline it authenticated with.
+
+The server tests covered the new expiry field while the [CLI pairing journey](../../../apps/cli/tests/journey.ts) still expected the old WebSocket grant. Run `moon run cli:test-startup` when changing browser grants. The extracted CLI runs the same journey. Compare the exact grant with both forms of `devices list`, including the printed deadline. The [phone browser journey](../../../e2e/pairing/phone.spec.ts) once expected empty storage after pairing. Check that only the exact server deadline is stored for offline expiry, the cookie stays inaccessible to scripts and expiry or revocation clears the deadline.
 
 ### Editing workflows
 

@@ -7,6 +7,7 @@ import type { ThreadProfile } from "@tuki/protocol";
 import type { Thread } from "../model/model";
 import { useChats } from "../chat/store";
 import { usePreferences } from "../preferences/store";
+import { ExpiryWarning } from "./Expiry";
 import { PairPhone, Phone } from "./PhoneView";
 import { sampleHosts } from "../../.storybook/hosts";
 import "./phone.css";
@@ -198,11 +199,12 @@ export const PairingFailed = meta.story({
 });
 
 // The host reloads to the pairing screen only after it has forgotten the device.
-function PairedPhone() {
+function PairedPhone({ expires }: { expires?: number }) {
   const [paired, setPaired] = useState(true);
   return paired ? (
     <Phone
       origin={origin}
+      expires={expires}
       forget={async () => {
         await forget();
         setPaired(false);
@@ -257,9 +259,15 @@ async function expectUnpaired() {
 
 export const Disconnected = meta.story({
   render: () => <PairedPhone />,
-  play: async ({ userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    const day = 86400000;
+    const early = await mount(<ExpiryWarning expires={Date.now() + 8 * day} />);
+    await expect(early.queryByText(/Browser access expires/)).toBeNull();
+    const phone = await mount(<PairedPhone expires={Date.now() + 6 * day} />);
+    await expect(phone.getByText(/Browser access expires/)).toBeVisible();
     await userEvent.click(await reviewDisconnect(userEvent.click));
     await expectUnpaired();
+    await expect(phone.queryByText(/Browser access expires/)).toBeNull();
     await nameBrowser(userEvent);
     await expect(forget).toHaveBeenCalledOnce();
   },

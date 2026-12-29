@@ -69,6 +69,7 @@ const phoneControls = new Set([
   "workspace-client--incomplete-approval",
   "workspace-client--optional-choices",
   "workspace-personal-apps--phone-gallery",
+  "workspace-personal-apps--phone-review",
   "workspace-home--phone-home",
   "workspace-home--phone-customize",
   "workspace-client--phone-approval",
@@ -768,6 +769,14 @@ const required = new Map<string, string[]>([
     ],
   ],
   [
+    "workspace-personal-apps--selected-message",
+    ["toBeVisible", "selectOptions", "click", "toHaveBeenLastCalledWith"],
+  ],
+  [
+    "workspace-personal-apps--phone-review",
+    ["toHaveTextContent", "toBeNull", "toBeEnabled", "toBeEnabled"],
+  ],
+  [
     "workspace-personal-apps--publish-pending",
     ["click", "click", "toHaveBeenLastCalledWith", "toBeDisabled"],
   ],
@@ -979,6 +988,14 @@ const required = new Map<string, string[]>([
   ["workspace-files-and-changes--create-file", ["click", "toBeDisabled", "type", "toBeEnabled"]],
   ["workspace-files-and-changes--read-only-encoding", ["toBeVisible", "toBeNull"]],
   ["workspace-repository--review-merge", ["click", "click", "toBeVisible", "toBeEnabled"]],
+  [
+    "workspace-repository--staged-markers",
+    ["click", "toHaveTextContent", "click", "toBeEnabled", "click", "toBeNull"],
+  ],
+  [
+    "workspace-repository--phone-rebase",
+    ["click", "click", "toBeEnabled", "toBeVisible", "toBeNull"],
+  ],
   ["workspace-repository--conflict", ["click", "toBeVisible", "toBeEnabled", "toBeDisabled"]],
   ["workspace-repository--fast-forward", ["click", "toBeVisible", "toBeEnabled"]],
   ...Array.from(confirmations.keys(), (id): [string, string[]] => [id, ["click", "toBeEnabled"]]),
@@ -1771,6 +1788,12 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(button("Edit file")).toHaveCount(0);
     case "workspace-repository--review-merge":
       return expect(button("Confirm merge")).toBeEnabled();
+    case "workspace-repository--staged-markers":
+      await expect(alert).toContainText("routes.txt");
+      return expect(button("Review markers")).toBeEnabled();
+    case "workspace-repository--phone-rebase":
+      await expect(button("Abort merge")).toHaveCount(0);
+      return expect(button("Keep replayed commit")).toBeEnabled();
     case "workspace-repository--conflict":
       await expect(button("Abort merge")).toBeEnabled();
       return expect(button("Complete merge")).toBeDisabled();

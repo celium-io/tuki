@@ -653,6 +653,10 @@ pub enum WorkspaceCommand {
         thread_id: String,
         request_id: String,
     },
+    GenerateWorkflowKey {
+        target: WorkflowTarget,
+        rotate: bool,
+    },
     CreateWorkflow {
         root: String,
         definition: WorkflowDefinition,
@@ -680,6 +684,8 @@ pub enum WorkspaceCommand {
     },
     DeleteWorkflow {
         target: WorkflowTarget,
+        #[ts(optional)]
+        discard_pending: Option<u32>,
     },
     CreateSchedule {
         spec: ScheduleSpec,
@@ -962,6 +968,9 @@ pub enum RepositoryAction {
     Initialize,
     Inspect,
     History {
+        #[ts(optional)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
         snapshot: String,
         source: Option<String>,
         incoming: bool,
@@ -989,7 +998,19 @@ pub enum GitOperation {
         job: Option<String>,
     },
     AbortMerge,
+    ResolveConflict {
+        path: String,
+        choice: ConflictChoice,
+    },
     CompleteMerge {
+        #[ts(optional)]
+        #[serde(
+            default,
+            rename = "allowMarkers",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[ts(rename = "allowMarkers")]
+        allow_markers: Option<bool>,
         #[ts(optional)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job: Option<String>,
@@ -1034,8 +1055,17 @@ pub enum GitOperation {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "protocol.ts")]
+pub struct HistoryCommit {
+    pub id: String,
+    pub author: String,
+    pub date: String,
+    pub subject: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
 pub struct RepositoryHistory {
-    pub commits: Vec<String>,
+    pub commits: Vec<HistoryCommit>,
     pub more: bool,
     pub files: Vec<String>,
     pub patch: Option<String>,
@@ -1044,8 +1074,42 @@ pub struct RepositoryHistory {
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
+pub struct ConflictFile {
+    pub path: String,
+    pub code: String,
+    pub supported: bool,
+    pub binary: bool,
+    pub missing: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum ConflictChoice {
+    Working,
+    Current,
+    Incoming,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum GitProgress {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+    Apply,
+    Conflicts,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
 pub struct MergeState {
-    pub conflicts: Vec<String>,
+    pub operation: GitProgress,
+    pub markers: Vec<String>,
+    pub conflicts: Vec<ConflictFile>,
     pub can_abort: bool,
     pub ready: bool,
 }

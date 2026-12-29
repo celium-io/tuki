@@ -12,6 +12,29 @@ export function alertMode() {
   }
 }
 
+export const previewKey = "tuki.notificationPreview";
+export function previewMode() {
+  try {
+    const mode = window.localStorage?.getItem(previewKey);
+    return mode === "project" || mode === "thread" ? mode : "private";
+  } catch {
+    return "private";
+  }
+}
+
+function notificationContext(workspace: string, title: string, label?: (path: string) => string) {
+  const mode = previewMode();
+  if (mode === "private") return undefined;
+  const project = label?.(workspace) ?? workspace.split(/[\\/]/).filter(Boolean).at(-1);
+  return (
+    [project, mode === "thread" && title]
+      .filter(Boolean)
+      .join(" · ")
+      .replace(/[\r\n\t]+/g, " ")
+      .slice(0, 160) || undefined
+  );
+}
+
 export function threadAlert(
   previous: Thread | undefined,
   next: Thread,
@@ -40,11 +63,12 @@ export function notifyWorkflows(
   native: Platform["notifications"],
   previous: Workflow[],
   next: Workflow[],
+  label?: (path: string) => string,
 ) {
   if (!native || !["attention", "all"].includes(alertMode())) return;
-  for (const { gate } of waitingWorkflows(next)) {
+  for (const { gate, workspace, title } of waitingWorkflows(next)) {
     if (isWaiting(previous, gate)) continue;
-    void native.show(gate, "workflow").catch(() => {
+    void native.show(gate, "workflow", notificationContext(workspace, title, label)).catch(() => {
       /* The window may already be closed. */
     });
   }
@@ -55,6 +79,7 @@ export function notifyThread(
   previous: Thread | undefined,
   next: Thread,
   selected: string,
+  label?: (path: string) => string,
 ) {
   const mode = alertMode();
   if (mode === "off") return;
@@ -68,15 +93,16 @@ export function notifyThread(
       !!document.querySelector('.center[data-host=""] .composer')?.checkVisibility(),
   );
   if (!kind) return;
+  const context = notificationContext(next.workspace, next.title, label);
   if (native) {
-    void native.show(next.id, kind).catch(() => {
+    void native.show(next.id, kind, context).catch(() => {
       /* The window may already be closed. */
     });
     return;
   }
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
   try {
-    const alert = new Notification("Tuki", {
+    const alert = new Notification(context ?? "Tuki", {
       body: kind === "attention" ? "A thread needs your attention." : "A turn finished.",
       tag: "tuki-" + next.id,
     });

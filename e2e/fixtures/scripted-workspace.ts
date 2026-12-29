@@ -33,6 +33,20 @@ export interface ScriptedWorkspace {
   close(): Promise<void>;
 }
 
+// The desktop can be ready while its browser host is still reconnecting.
+export async function openBrowserViewer(web: Page, data: string) {
+  const server = JSON.parse(await readFile(join(data, "running.json"), "utf8"));
+  let port: number;
+  await expect(async () => {
+    const host = JSON.parse(await readFile(join(data, "web.json"), "utf8"));
+    expect(host.serverPid).toBe(server.pid);
+    expect(host.apiPort).toBe(server.port);
+    expect(host.port).toBeGreaterThan(0);
+    port = host.port;
+  }).toPass({ timeout: 10_000 });
+  await web.goto("http://127.0.0.1:" + port! + "/#" + server.clientToken);
+}
+
 // A fresh desktop-owned server and browser viewer. Only an explicit restart
 // within the same test keeps the profile.
 export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string[] }>({
@@ -64,9 +78,7 @@ export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string
       const desktop = await app.firstWindow();
       await desktop.route("https://models.dev/**", (route) => route.abort());
       await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
-      const { clientToken: token } = JSON.parse(await readFile(descriptor, "utf8"));
-      const { port } = JSON.parse(await readFile(join(data, "web.json"), "utf8"));
-      await web.goto("http://127.0.0.1:" + port + "/#" + token);
+      await openBrowserViewer(web, data);
       await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
       return desktop;
     };

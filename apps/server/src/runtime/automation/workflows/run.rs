@@ -141,12 +141,25 @@ fn prepare_group(
     agents: &[WorkflowAgent],
 ) -> Result<Vec<Thread>> {
     let (workflow_id, name) = workflow;
-    let prefix: String = name.chars().take(117 - step.id.len()).collect();
     let launches = agents
         .iter()
-        .map(|agent| {
+        .enumerate()
+        .map(|(index, agent)| {
+            let mut suffix = format!(" / {}", step.id);
+            if agents.len() > 1 {
+                let label: String = data
+                    .provider_name(&agent.provider)
+                    .chars()
+                    .take(32)
+                    .collect();
+                suffix.push_str(&format!(" · {label} {}", index + 1));
+            }
+            let prefix: String = name
+                .chars()
+                .take(120usize.saturating_sub(suffix.chars().count()))
+                .collect();
             Ok(Launch {
-                title: format!("{prefix} / {}", step.id),
+                title: format!("{prefix}{suffix}"),
                 message: prompt(data, root, run, agent)?,
                 provider: Some(agent.provider.clone()),
                 model: agent.model.clone(),
@@ -325,6 +338,9 @@ impl Hub {
                         let run = f.runs.first().filter(|r| r.status == Running)?;
                         run.queued_at.unwrap_or(run.started_at)
                     } else {
+                        if let Some(delivery) = f.pending_deliveries.first().filter(|_| f.enabled) {
+                            return Some((delivery.received_at, f.id.clone()));
+                        }
                         // The list shows which agent an overdue run waits for.
                         f.next_run_at
                             .filter(|at| f.enabled && *at <= now())
@@ -357,6 +373,17 @@ impl Hub {
             _ => now(),
         };
         if !active(&flow) {
+            if flow.enabled && !flow.pending_deliveries.is_empty() {
+                let next = flow.pending_deliveries.remove(0);
+                if let Err(error) = begin(&data, &mut flow, next.source.clone()) {
+                    flow.pending_deliveries.insert(0, next);
+                    pause(&mut flow, &error.to_string());
+                } else {
+                    flow.runs[0].started_at = next.received_at;
+                }
+                self.checkpoint(&mut data, flow, None, &[]).await?;
+                return Ok(());
+            }
             let Some(due) = flow.next_run_at.filter(|at| flow.enabled && *at <= now()) else {
                 return Ok(());
             };

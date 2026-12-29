@@ -33,6 +33,7 @@ const workflow: Workflow = {
   },
   enabled: false,
   nextRunAt: null,
+  pendingDeliveries: [],
   runs: [
     {
       id: "run",
@@ -54,6 +55,13 @@ const workflow: Workflow = {
 const meta = preview.meta({
   title: "Workspace/Workflows",
   component: Workflows,
+  beforeEach() {
+    const previous = window.tuki;
+    Object.assign(window, { tuki: { webhookOrigin: async () => "http://127.0.0.1:4321" } });
+    return () => {
+      Object.assign(window, { tuki: previous });
+    };
+  },
   args: { onClose: fn(), request: fn(async () => {}) },
   decorators: [
     function Workspace(Story) {
@@ -721,6 +729,10 @@ export const ExpandedSetup = meta.story({
     const project = root + "/release-preparations".repeat(7);
     useChats.setState({ workflows: [{ ...workflow, root: project }] });
     await userEvent.click(setup);
+    await expect(
+      await canvas.findByText("POST http://127.0.0.1:4321/hooks/workflows/release"),
+    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Generate signing key" })).toBeEnabled();
     await userEvent.click(canvas.getByText("View template (3 steps)"));
     const instructions = canvas.getByText("TUKI_WORKFLOW_KEYS_FILE").closest("p")!;
     for (const paragraph of [instructions, await canvas.findByText(project)]) {

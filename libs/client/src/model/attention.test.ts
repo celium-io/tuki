@@ -118,6 +118,7 @@ test("a paused workflow asks for attention with its reason until it runs or resu
     nextRunAt: null,
     paused,
     definition: { name: "Nightly", trigger: { type: "webhook" }, steps: [] },
+    pendingDeliveries: [],
     runs: [{ id: "run", source: "Signed webhook", startedAt: 1, status, steps: [] }],
   });
   const inbox = (workflow: Workflow) => inboxItems({}, [workflow], { active: "" });

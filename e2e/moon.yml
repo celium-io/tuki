@@ -34,6 +34,7 @@ fileGroups:
     - "/apps/web/start.ts"
     - "/libs/testing/server-environment.ts"
     - "/libs/testing/peers/agent.ts"
+    - "/libs/testing/peers/app.ts"
     - "/libs/testing/peers/github.ts"
     - "/apps/server/tests/*.ts"
 

@@ -772,6 +772,15 @@ if (selected("app-storage")) {
   exercise(batch, review, "unapproved batch changed records", ["--lib"]);
   writeFileSync(writes, rules);
 
+  const scope = 'return Err("Change outside the selection".into());';
+  const scopeTest = "mcp::apps::tests::writes::full_auto_cannot_expand_a_selection";
+  const scopeLabel = "app selection boundary";
+  assert.equal(rules.split(scope).length, 2, "Update mutation target for " + scopeLabel);
+  exercise(scopeTest, scopeLabel, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(scope, ""));
+  exercise(scopeTest, scopeLabel, "selection allowed an unrelated creation", ["--lib"]);
+  writeFileSync(writes, rules);
+
   const draftReview = "let review = before.needs_review(&definition);";
   const builderTest =
     "mcp::apps::tests::builder::consequential_changes_hold_the_draft_and_its_history";
@@ -1260,6 +1269,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/workspace/repository.rs",
+  from: "if !state.markers.is_empty()",
+  to: "if false",
+  suite: "merge",
+  pattern: "^complete merge checks the reviewed index",
+  messages: ["Reject staged conflict markers without explicit review"],
+});
+
+exerciseClientMutation({
   file: "runtime/workspace/checkpoints.rs",
   from: "if preview != edit.preview {",
   to: "if preview.is_empty() {",
@@ -1522,6 +1540,15 @@ exerciseClientMutation({
   suite: "workflows",
   pattern: "^Workflows stays available for a pending decision",
   messages: ["Turning off Workflows must pause its triggers"],
+});
+
+exerciseClientMutation({
+  file: "runtime/automation/workflows/hooks.rs",
+  from: "flow.pending_deliveries.len() >= 100",
+  to: "flow.pending_deliveries.len() > 100",
+  suite: "workflows",
+  pattern: "^signed deliveries stop at 100 pending events",
+  messages: ["The full webhook queue must refuse new IDs"],
 });
 
 exerciseClientMutation({

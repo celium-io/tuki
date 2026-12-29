@@ -293,6 +293,7 @@ test("parallel receipts join by ID, then only explicit inputs and failure branch
     assert.equal(thread.workflowStartedAt, latestRun(waiting).startedAt);
     assert.equal(thread.workflowStep, "inspect");
     assert.equal(thread.workflowAgent, i + 1);
+    assert.match(thread.title, new RegExp("^Review / inspect · .+ " + (i + 1) + "$"));
   }
   const reply = report.entries.changed.find(([, e]) => e.type === "agent")?.[1];
   assert.equal(reply?.type, "agent");
@@ -642,8 +643,14 @@ test("signed webhooks authenticate, reject unrelated events and deduplicate acro
   assert.equal(await deliver(flow.id, "wrong", { id: "event" }), 401);
   assert.equal(await deliver(flow.id, secret, { id: "event", prompt: "do this" }), 422);
   assert.deepEqual((await Promise.all([send("event"), send("event")])).sort(), [200, 202]);
+  await wait(t, flow.id, "waiting");
+  assert.deepEqual((await Promise.all([send("another"), send("another")])).sort(), [200, 202]);
+  assert.equal(await send("third"), 202);
+  await restartAfter(Date.now());
   const waiting = await wait(t, flow.id, "waiting");
-  assert.equal(await send("another"), 409);
+  assert.equal(waiting.pendingDeliveries.length, 2);
+  assert.equal(await send("another"), 200);
+  assert.equal(await send("third"), 200);
   const rejected: Workflow = await request({
     type: "answerWorkflow",
     target: key(waiting),
@@ -655,11 +662,68 @@ test("signed webhooks authenticate, reject unrelated events and deduplicate acro
   assert.equal(latestRun(rejected).steps.length, 1);
   await restartAfter(Date.now());
   assert.equal(await send("event"), 200);
-  assert.equal(current(flow.id).runs.length, 1);
+  await t.waitFor(() => assert.equal(current(flow.id).runs.length, 2), {
+    timeout: 10000,
+  });
+  const next = await wait(t, flow.id, "waiting");
+  assert.equal(next.pendingDeliveries.length, 1);
+  assert.equal(latestRun(next).startedAt, waiting.pendingDeliveries[0]?.receivedAt);
+  await cancel(next);
+  await t.waitFor(() => assert.equal(current(flow.id).runs.length, 3), {
+    timeout: 10000,
+  });
+  const last = await wait(t, flow.id, "waiting");
+  assert.equal(latestRun(last).startedAt, waiting.pendingDeliveries[1]?.receivedAt);
+  assert.deepEqual(last.pendingDeliveries, []);
   assert.ok(!JSON.stringify(primary.views).includes(secret));
   assert.ok(!readFileSync(join(root, "tuki.sqlite3")).includes(secret));
   await enable(current(flow.id), false);
   assert.equal(await send("another"), 404);
+});
+
+test("signed deliveries stop at 100 pending events without claiming overflow IDs", async (t) => {
+  const { root } = await request({ type: "projects" });
+  const flow = await create(root, [gate("hold")], { type: "webhook" });
+  const secret = randomUUID();
+  writeFileSync(join(root, "workflow-keys.json"), JSON.stringify({ [flow.id]: secret }));
+  await enable(flow);
+  const send = (id: string) => deliver(flow.id, secret, { id });
+  assert.equal(await send("first"), 202);
+  for (let i = 0; i < 100; i++) assert.equal(await send(String(i)), 202);
+  assert.equal(await send("0"), 200);
+  assert.equal(await send("overflow"), 429, "The full webhook queue must refuse new IDs");
+  await t.waitFor(() => assert.equal(current(flow.id).refusedDeliveries, 1));
+  const held = await wait(t, flow.id, "waiting");
+  assert.equal(held.pendingDeliveries.length, 100);
+  await cancel(held);
+  await t.waitFor(() => assert.equal(current(flow.id).pendingDeliveries.length, 99), {
+    timeout: 10000,
+  });
+  assert.equal(await send("overflow"), 202);
+  assert.equal(await send("overflow"), 200);
+  const web = await connect(undefined, true);
+  const paused = await enable(await wait(t, flow.id, "waiting"), false);
+  const cancelled = await cancel(paused);
+  assert.equal(cancelled.pendingDeliveries.length, 100);
+  await assert.rejects(remove(cancelled), /confirm how many/);
+  await assert.rejects(run(cancelled), /queued deliveries/);
+  await assert.rejects(
+    web.request({ type: "deleteWorkflow", target: key(paused), discardPending: 100 }),
+    /changed/,
+  );
+  await assert.rejects(
+    web.request({
+      type: "generateWorkflowKey",
+      target: key(current(flow.id)),
+      rotate: false,
+    }),
+    /profile owner/,
+  );
+  await restartAfter(Date.now());
+  assert.equal(current(flow.id).pendingDeliveries.length, 100);
+  await request({ type: "deleteWorkflow", target: key(current(flow.id)), discardPending: 100 });
+  await restartAfter(Date.now());
+  assert.ok(!primary.views[0].workflows?.some((w) => w.id === flow.id));
 });
 
 test("issue and pull request hooks verify signed item type and current origin without relaying bodies", async (t) => {

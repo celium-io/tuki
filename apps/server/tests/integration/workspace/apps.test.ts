@@ -111,6 +111,17 @@ test("a paired viewer cannot list or enable personal apps", async (t) => {
   await desktop.request({ type: "preferences", changes: { labApps: true } });
   await assert.rejects(app(list, phone), /unavailable/);
   await assert.rejects(
+    app(
+      {
+        type: "chat",
+        target: { app: "unknown", published: 1, view: "List" },
+        action: { type: "read", before: null },
+      },
+      phone,
+    ),
+    /unavailable/,
+  );
+  await assert.rejects(
     phone.request({ type: "preferences", changes: { labApps: true } }),
     /unavailable/,
   );

@@ -266,7 +266,22 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   const limited = await browser(port, false);
   const { viewer } = limited;
   const id = viewer.views[0].remoteAccess.id;
-  assert.deepEqual(viewer.views[0].remoteAccess, { id, workspace: true, terminal: false });
+  const expires = viewer.views[0].remoteAccess.expires;
+  assert.ok(expires && Math.abs(expires - Date.now() - 30 * 86400000) < 60000);
+  assert.deepEqual(viewer.views[0].remoteAccess, {
+    id,
+    expires,
+    workspace: true,
+    terminal: false,
+  });
+  await assert.rejects(
+    viewer.request({
+      type: "generateWorkflowKey",
+      target: { root: "example", id: "flow", revision: "one" },
+      rotate: true,
+    }),
+    /unavailable/,
+  );
   assert.equal(primary.views[0].remoteAccess, undefined);
   const root = (await primary.request({ type: "projects" })).root;
   assert.ok(root);
@@ -403,8 +418,18 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   await restart();
   const persisted = await limited.login();
   const shell = await enabled.login();
-  assert.deepEqual(persisted.views[0].remoteAccess, { id, workspace: true, terminal: false });
-  assert.deepEqual(shell.views[0].remoteAccess, { id: other, workspace: true, terminal: true });
+  assert.deepEqual(persisted.views[0].remoteAccess, {
+    id,
+    expires,
+    workspace: true,
+    terminal: false,
+  });
+  assert.deepEqual(shell.views[0].remoteAccess, {
+    id: other,
+    expires: enabled.viewer.views[0].remoteAccess.expires,
+    workspace: true,
+    terminal: true,
+  });
   await assert.rejects(persisted.request({ type: "terminal", command }), /unavailable/);
   await assert.rejects(
     shell.request({ type: "terminal", command: { ...command, login: "sign-in" } }),
@@ -417,7 +442,7 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
   assert.equal(persisted.terminals.length, 0);
   const closed = once(shell.socket, "close");
   const { devices } = await primary.request({ type: "phones", action: "revoke", id: other });
-  assert.deepEqual(devices, [{ id, name: "Laptop", workspace: true, terminal: false }]);
+  assert.deepEqual(devices, [{ id, expires, name: "Laptop", workspace: true, terminal: false }]);
   assert.equal((await closed)[0], 4401);
   await assert.rejects(enabled.login(), /4401/);
   assert.ok((await persisted.request({ type: "projects" })).root);

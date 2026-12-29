@@ -94,6 +94,43 @@ pub(super) async fn scripted(state: &AppState, id: &str, path: &std::path::Path)
 }
 
 #[tokio::test]
+async fn full_auto_cannot_expand_a_selection() {
+    let (store, id) = profile().await;
+    configure(&store, &id, 0, Policy::FullAuto {}).await;
+    let original = rows(&store, &id).await;
+    let tools = Tools::default();
+    let access = assistant(&tools, &store, &id);
+    let grant = access.grant.clone();
+    grant.load_settings().await.unwrap();
+    let selected = original[0]["id"].as_str().unwrap();
+    let edit = json!({"view":"catalog","decision":"apply","action":{"type":"edit","id":selected,"revision":1,"set":{"cost":220},"clear":[]}});
+    grant
+        .call(TOOL, json!({"changes":[edit,create()]}))
+        .await
+        .unwrap();
+    drop(access);
+    if let Some(Plan::Records(batch)) = grant.pending.lock().unwrap().as_mut() {
+        batch.selection = Some((
+            "catalog".into(),
+            vec![tuki_protocol::AppRowKey {
+                id: selected.into(),
+                revision: 1,
+            }],
+        ));
+    }
+    let (_stop, shutdown) = watch::channel(false);
+    let outcome = grant
+        .finish(shutdown, Instant::now() + Duration::from_secs(10))
+        .await;
+    assert_eq!(
+        rows(&store, &id).await,
+        original,
+        "selection allowed an unrelated creation"
+    );
+    assert!(outcome.is_err());
+}
+
+#[tokio::test]
 async fn mandatory_review_holds_the_whole_batch() {
     let (store, id) = profile().await;
     let (_stop, shutdown) = watch::channel(false);

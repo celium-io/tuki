@@ -2006,6 +2006,7 @@ test("workflow alerts follow new live gates, including a second step in the same
         workflows: [
           {
             id: "flow",
+            root: "/projects/Orchard",
             definition: { name: "Review", trigger: { type: "manual" } },
             runs: [{ id, status: "waiting", steps: [{ id: step, status: "waiting" }] }],
           },
@@ -2019,16 +2020,53 @@ test("workflow alerts follow new live gates, including a second step in the same
   send("one", "second");
   send("one", "second");
   localStorage.setItem("tuki.notifications", "all");
+  localStorage.setItem("tuki.notificationPreview", "thread");
   send("two", "second");
   localStorage.setItem("tuki.notifications", "off");
   send("three", "second");
   assert.deepEqual(
     show.mock.calls.map((call) => call.arguments),
     [
-      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow"],
-      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow"],
+      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow", undefined],
+      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow", "Orchard · Review"],
     ],
   );
+});
+
+test("a late pending-model rejection preserves the draft and unrelated warnings", async () => {
+  setWindow({ tuki: platform(async () => ({ url: "mock", token: "test" })) });
+  const start = window.tuki.remote.start();
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", workspace: "/demo", draft: "Keep this" } },
+      chat: {},
+      outbox: { queue: [], images: [] },
+    },
+  });
+  await start;
+  const sent = submit(displayedThread(), "Keep this");
+  const id = ws.last.id;
+  ws.receive({
+    view: {
+      selected: "next",
+      threads: { next: { id: "next" } },
+      chat: {},
+      outbox: { queue: [], images: [] },
+    },
+  });
+  useChats.setState({ error: "Unsaved draft" });
+  ws.receive({ id, error: "Wait for model availability before sending." });
+  assert.equal(await sent, false);
+  assert.equal(useChats.getState().error, "Unsaved draft");
+  assert.equal(useChats.getState().threads.id?.draft, "Keep this");
+  const other = submit(useChats.getState().threads.next!, "Test");
+  ws.receive({ id: ws.last.id, error: "Another failure" });
+  assert.equal(await other, false);
+  assert.match(useChats.getState().error ?? "", /Another failure/);
 });
 
 test("quoted file contents cannot attach a second file when submitted", async () => {
