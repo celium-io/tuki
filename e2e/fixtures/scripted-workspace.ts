@@ -10,7 +10,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { desktopDir, serverTests } from "@tuki/testing/paths";
+import { desktopDir, peersDir } from "@tuki/testing/paths";
 
 // Use the desktop package's installed Electron even when Playwright runs from the repo root.
 const require = createRequire(join(desktopDir, "package.json"));
@@ -68,7 +68,7 @@ export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string
     const descriptor = join(data, "running.json");
     let app: ElectronApplication | undefined;
     const open: ScriptedWorkspace["open"] = async (script, options) => {
-      const adapter = resolve(serverTests, script);
+      const adapter = resolve(peersDir, script);
       const env: Record<string, string> = {
         ...process.env,
         ...options,

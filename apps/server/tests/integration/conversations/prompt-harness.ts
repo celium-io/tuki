@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { createInterface } from "node:readline";
-import { serverBinary, serverTests } from "@tuki/testing/paths";
+import { peersDir, promptPeer, serverBinary } from "@tuki/testing/paths";
 import { serverEnvironment } from "@tuki/testing/server-environment";
 
 type Socket = EventTarget & Pick<WebSocket, "send">;
@@ -71,14 +71,10 @@ export async function start(
     await stop();
     server = spawn(
       serverBinary,
-      ["--exit-on-stdin-eof", "--", process.execPath, join(serverTests, adapter), log],
+      ["--exit-on-stdin-eof", "--", process.execPath, join(peersDir, adapter), log],
       {
         env: serverEnvironment({
-          TUKI_CODEX_COMMAND: JSON.stringify([
-            process.execPath,
-            join(serverTests, "prompt.ts"),
-            log + ".codex",
-          ]),
+          TUKI_CODEX_COMMAND: JSON.stringify([process.execPath, promptPeer, log + ".codex"]),
           TUKI_WORKSPACE: workspace ?? profile.path,
           TUKI_DATA_DIR: profile.path,
           TUKI_TOKEN: token,

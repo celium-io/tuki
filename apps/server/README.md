@@ -92,7 +92,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 | [`src/storage/sqlite/apps.rs`](src/storage/sqlite/apps.rs) | Store app drafts and published definitions independently of threads. Check the app revision inside the write transaction. Publishing and restoring append versions. |
 | [`src/storage/sqlite/apps/records.rs`](src/storage/sqlite/apps/records.rs) | Resolve each record operation against a published view. Store complete records and their references together. Return only visible fields. |
 | `tests/websocket.rs`, `tests/websocket/` | End-to-end protocol checks against a real listener |
-| `tests/*.ts`, `tests/proxy/` | Scripted ACP peers and the proxy relay that the WebSocket tests launch |
+| `tests/*.ts`, `tests/proxy/` | Rust-only ACP peers and the proxy relay. [Shared peers](../../libs/testing/peers) also serve Node and Playwright tests |
 | [`tests/integration/`](tests/integration) | WebSocket and scripted ACP scenarios with test-only Node dependencies |
 | `tests/browser.rs` | Ignored-by-default Chromium tests run by `server:test-browser` |
 

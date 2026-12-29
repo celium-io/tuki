@@ -7,6 +7,14 @@ taskOptions:
   cache: false
 
 fileGroups:
+  journey:
+    - "tests/*.ts"
+    - "/libs/testing/package.json"
+    - "/libs/testing/paths.ts"
+    - "/libs/testing/server-environment.ts"
+    - "/libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
+    - "/libs/testing/peers/prompt.ts"
+    - "/libs/protocol/bindings/**/*"
   sources:
     - "src/**/*"
     - "Cargo.toml"
@@ -53,12 +61,7 @@ tasks:
     command: node --test tests/host.test.ts
     toolchains: [node]
     deps: ["~:build", "server:build", "web:build"]
-    inputs:
-      - "tests/*.ts"
-      - "/libs/testing/server-environment.ts"
-      - "/apps/web/host.ts"
-      - "/apps/server/tests/prompt.ts"
-      - "/libs/protocol/bindings/**/*"
+    inputs: ["@group(journey)", "/apps/web/host.ts"]
   package:
     command: node package.ts
     toolchains: [node, rust]
@@ -82,7 +85,7 @@ tasks:
     command: node --test tests/package.test.ts
     toolchains: [node]
     deps: ["~:package"]
-    inputs: ["tests/*.ts", "/libs/testing/server-environment.ts", "/apps/server/tests/prompt.ts", "/libs/protocol/bindings/**/*", "$TUKI_VERSION"]
+    inputs: ["@group(journey)", "$TUKI_VERSION"]
   format-ts:
     options:
       cache: true
@@ -132,5 +135,4 @@ tasks:
       - "/libs/testing/*.ts"
       - "!/libs/testing/*.test.ts"
       - "/libs/testing/package.json"
-      - "/apps/server/tests/*.ts"
       - "/libs/packaging/*.ts"

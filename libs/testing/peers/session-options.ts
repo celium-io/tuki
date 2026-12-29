@@ -63,15 +63,10 @@ const configOptions = [
       options: [
         {
           value: "basic",
-          name:
-            scenario === "masked"
-              ? "tuki_secret_" + crypto.randomUUID()
-              : "Basic",
+          name: scenario === "masked" ? "tuki_secret_" + crypto.randomUUID() : "Basic",
         },
         { value: "plus", name: "Plus" },
-        ...(scenario === "catalog"
-          ? [{ value: "retired", name: "Retired" }]
-          : []),
+        ...(scenario === "catalog" ? [{ value: "retired", name: "Retired" }] : []),
         ...(scenario === "picker"
           ? [
               { value: "snapshot-b", name: "GPT-7.2 Meadow" },
@@ -101,19 +96,11 @@ const configOptions = [
       : []),
   ]),
 ];
-const conflictingMode = option("mode", "Other approval", "auto", [
-  { value: "auto", name: "Auto" },
-]);
+const conflictingMode = option("mode", "Other approval", "auto", [{ value: "auto", name: "Auto" }]);
 if (
-  [
-    "picker",
-    "catalog",
-    "queued",
-    "reordered",
-    "recover",
-    "unconfirmed",
-    "rejected",
-  ].includes(scenario)
+  ["picker", "catalog", "queued", "reordered", "recover", "unconfirmed", "rejected"].includes(
+    scenario,
+  )
 ) {
   configOptions.push(
     option("reasoning_effort", "Reasoning effort", "low", [
@@ -121,9 +108,7 @@ if (
       { value: "high", name: "High" },
     ]),
   );
-  const mode = configOptions.find(
-    (item) => (item.id ?? item.configId) === "mode",
-  );
+  const mode = configOptions.find((item) => (item.id ?? item.configId) === "mode");
   assert.ok(mode?.options);
   mode.options.push({
     value: "project-review",
@@ -134,9 +119,7 @@ const caps = {
   ...(scenario === "pending" ? { fork: {} } : {}),
   // Exercise remembered choices and manual startup with agents that do not
   // implement discovery, independently of the catalog and picker scenarios.
-  options: ["unavailable", "startup", "legacy", "live", "queued"].includes(
-    scenario,
-  )
+  options: ["unavailable", "startup", "legacy", "live", "queued"].includes(scenario)
     ? undefined
     : {},
   additionalDirectories: scenario === "single" ? undefined : {},
@@ -174,15 +157,12 @@ function reportPending() {
   assert.ok(session);
   update(session.sessionId, {
     sessionUpdate: "available_commands_update",
-    availableCommands: [
-      { name: "holding", description: "Waiting for the reply" },
-    ],
+    availableCommands: [{ name: "holding", description: "Waiting for the reply" }],
   });
 }
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
-  const send = (data: object) =>
-    console.log(JSON.stringify({ jsonrpc: "2.0", id, ...data }));
+  const send = (data: object) => console.log(JSON.stringify({ jsonrpc: "2.0", id, ...data }));
   const reply = (result: unknown) => send({ result });
   if (method === "initialize") {
     reply(
@@ -213,12 +193,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     method === "session/load" ||
     method === "session/resume"
   ) {
-    const {
-      cwd,
-      sessionId,
-      additionalDirectories,
-      configOptions: initial,
-    } = params;
+    const { cwd, sessionId, additionalDirectories, configOptions: initial } = params;
     appendFileSync(
       join(cwd, "requests.jsonl"),
       JSON.stringify({
@@ -229,15 +204,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         replayFrom: params.replayFrom,
         additionalDirectories,
         servers: params.mcpServers?.map(
-          ({
-            type,
-            name,
-            headers,
-            command,
-            args,
-            env,
-            _meta,
-          }: Record<string, unknown>) => ({
+          ({ type, name, headers, command, args, env, _meta }: Record<string, unknown>) => ({
             type,
             name,
             ...(type === "http" && {
@@ -275,51 +242,33 @@ for await (const line of createInterface({ input: process.stdin })) {
             },
           }),
     });
-  } else if (
-    method === "session/new" ||
-    (scenario === "legacy" && method === "session/load")
-  ) {
+  } else if (method === "session/new" || (scenario === "legacy" && method === "session/load")) {
     workspace = params.cwd;
     const initial = new Map<string, string | boolean>(
       (params.configOptions ?? []).map(
-        ({
-          configId,
-          value,
-        }: {
-          configId: string;
-          value: string | boolean;
-        }) => [configId, value],
+        ({ configId, value }: { configId: string; value: string | boolean }) => [configId, value],
       ),
     );
     session = {
       sessionId: "fixture",
       configOptions: configOptions.map((option) => ({
         ...option,
-        currentValue:
-          initial.get(option.configId ?? option.id) ?? option.currentValue,
+        currentValue: initial.get(option.configId ?? option.id) ?? option.currentValue,
       })),
     };
     if (scenario === "conflicting") {
       session.configOptions.push(conflictingMode);
     } else if (scenario === "legacy") {
-      session.configOptions = session.configOptions.filter(
-        (item) => item.id !== "mode",
-      );
+      session.configOptions = session.configOptions.filter((item) => item.id !== "mode");
       session.modes = {
         currentModeId: method === "session/load" ? "agent-full-access" : "auto",
-        availableModes: [
-          "auto",
-          "plan",
-          "project-review",
-          "agent-full-access",
-        ].map((id) => ({
+        availableModes: ["auto", "plan", "project-review", "agent-full-access"].map((id) => ({
           id,
           name: id,
         })),
       };
     }
-    const reportStartup =
-      scenario === "startup" && existsSync(join(params.cwd, "hold"));
+    const reportStartup = scenario === "startup" && existsSync(join(params.cwd, "hold"));
     if (scenario === "catalog") await waitForRelease(params.cwd, "hold-start");
     if (method === "session/load") {
       reply({ configOptions: session.configOptions, modes: session.modes });
@@ -330,8 +279,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         sessionUpdate: "notice",
         severity: "info",
         title: "Remote Control connected",
-        description:
-          "Continue this session at https://example.invalid/private-session",
+        description: "Continue this session at https://example.invalid/private-session",
       });
       update(session.sessionId, {
         sessionUpdate: "notice",
@@ -347,9 +295,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       sessionUpdate: "current_mode_update",
       currentModeId: "plan",
     });
-    const model: Option | undefined = session.configOptions.find(
-      (item) => item.id === "model",
-    );
+    const model: Option | undefined = session.configOptions.find((item) => item.id === "model");
     assert.ok(model);
     model.currentValue = "plus";
     update(session.sessionId, {
@@ -366,20 +312,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       reportPending();
     }
-    appendFileSync(
-      join(workspace, "requests.jsonl"),
-      JSON.stringify({ method, params }) + "\n",
-    );
+    appendFileSync(join(workspace, "requests.jsonl"), JSON.stringify({ method, params }) + "\n");
     await waitForRelease(workspace);
     assert.ok(session?.modes);
     session.modes.currentModeId = params.modeId;
     reply({});
   } else if (scenario === "conflicting") {
     assert.ok(workspace);
-    appendFileSync(
-      join(workspace, "requests.jsonl"),
-      JSON.stringify({ method, params }) + "\n",
-    );
+    appendFileSync(join(workspace, "requests.jsonl"), JSON.stringify({ method, params }) + "\n");
     send({
       error: {
         code: -32602,
@@ -388,10 +328,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   } else if (scenario === "unsolicited" && method === "session/prompt") {
     assert.ok(session && workspace);
-    appendFileSync(
-      join(workspace, "requests.jsonl"),
-      JSON.stringify({ method, params }) + "\n",
-    );
+    appendFileSync(join(workspace, "requests.jsonl"), JSON.stringify({ method, params }) + "\n");
     if (v2) reply({ messageId: "first" });
     await waitForRelease(workspace);
     update(session.sessionId, {
@@ -438,9 +375,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (prompt === "Reorder plan") entries.push(entries.splice(1, 1)[0]!);
       update(session.sessionId, {
         sessionUpdate: "plan_update",
-        plan: prompt === "Replace plan"
-          ? { planId: "routes", type: "markdown", content: "Check the map" }
-          : { planId: "routes", type: "items", entries },
+        plan:
+          prompt === "Replace plan"
+            ? { planId: "routes", type: "markdown", content: "Check the map" }
+            : { planId: "routes", type: "items", entries },
       });
     }
     if (params.prompt[0]?.text === "Verify task model") {
@@ -455,9 +393,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           ],
         },
       });
-      const model = session.configOptions.find(
-        (item) => (item.configId ?? item.id) === "model",
-      );
+      const model = session.configOptions.find((item) => (item.configId ?? item.id) === "model");
       update(session.sessionId, {
         sessionUpdate: "agent_message_chunk",
         ...(v2 ? { messageId: "review-answer" } : {}),
@@ -465,9 +401,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
     }
     if (scenario === "dropmodel") {
-      session.configOptions = session.configOptions.filter(
-        (o) => (o.configId ?? o.id) !== "model",
-      );
+      session.configOptions = session.configOptions.filter((o) => (o.configId ?? o.id) !== "model");
       update(session.sessionId, {
         sessionUpdate: "config_option_update",
         configOptions: session.configOptions,
@@ -481,17 +415,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
     } else reply({ stopReason: "end_turn" });
   } else if (
-    (live ||
-      scenario === "picker" ||
-      scenario === "legacy" ||
-      scenario === "startup") &&
+    (live || scenario === "picker" || scenario === "legacy" || scenario === "startup") &&
     method === "session/set_config_option"
   ) {
     assert.ok(session && workspace);
-    appendFileSync(
-      join(workspace, "requests.jsonl"),
-      JSON.stringify({ method, params }) + "\n",
-    );
+    appendFileSync(join(workspace, "requests.jsonl"), JSON.stringify({ method, params }) + "\n");
     if (!v2 && scenario === "mismatched") {
       update(session.sessionId, {
         sessionUpdate: "config_option_update",
@@ -502,11 +430,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       reportPending();
     }
     await waitForRelease(workspace);
-    if (
-      scenario === "catalog" &&
-      params.configId === "model" &&
-      params.value === "retired"
-    ) {
+    if (scenario === "catalog" && params.configId === "model" && params.value === "retired") {
       send({
         error: {
           code: -32603,
@@ -527,9 +451,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (scenario === "brokenmodel" && params.configId === "model") {
       reply({
         configOptions: session.configOptions.map((item) =>
-          (item.configId ?? item.id) === "model"
-            ? { ...item, options: null }
-            : item,
+          (item.configId ?? item.id) === "model" ? { ...item, options: null } : item,
         ),
       });
       continue;
@@ -551,11 +473,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
     } else {
       setting.currentValue =
-        scenario === "mismatched"
-          ? "default"
-          : scenario === "unconfirmed"
-            ? "basic"
-            : params.value;
+        scenario === "mismatched" ? "default" : scenario === "unconfirmed" ? "basic" : params.value;
       if (scenario === "mixedmodel") {
         reply({
           configOptions: [
@@ -577,10 +495,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           (choice) => !("value" in choice) || choice.value !== params.value,
         );
       }
-      if (
-        params.configId === "model" &&
-        (scenario === "dropmode" || scenario === "dropnotice")
-      ) {
+      if (params.configId === "model" && (scenario === "dropmode" || scenario === "dropnotice")) {
         const replacement = session.configOptions.filter(
           (item) => (item.configId ?? item.id) !== "mode",
         );
@@ -598,10 +513,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     workspace = params.cwd;
     session = { sessionId: "forked", configOptions };
     reply(session);
-  } else if (
-    scenario === "pending" &&
-    method === (v2 ? "session/resume" : "session/load")
-  ) {
+  } else if (scenario === "pending" && method === (v2 ? "session/resume" : "session/load")) {
     workspace = params.cwd;
     session = { sessionId: params.sessionId, configOptions };
     if (v2) update(params.sessionId, { sessionUpdate: "replay_complete" });

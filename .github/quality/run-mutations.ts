@@ -643,6 +643,7 @@ for (const path of [
   "apps/server/build.rs",
   "apps/server/src",
   "apps/server/tests",
+  "libs/testing/peers/capabilities.ts",
   "libs/protocol/Cargo.toml",
   "libs/protocol/src",
 ])

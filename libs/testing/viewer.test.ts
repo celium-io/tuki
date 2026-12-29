@@ -58,15 +58,30 @@ test("only the requesting viewer can complete its request", async () => {
   await b.client.close();
 });
 
+test("one viewer matches concurrent replies in reverse order", { timeout: 5000 }, async () => {
+  const { client, emit, id } = await viewer();
+  const projects = client.request({ type: "projects" });
+  const first = id();
+  const agents = client.request({ type: "agents" });
+  const second = id();
+  assert.notEqual(first, second);
+  emit({ id: second, value: [] });
+  assert.deepEqual(await agents, []);
+  emit({ id: first, value: { root: "sample", projects: ["sample"] } });
+  assert.deepEqual(await projects, { root: "sample", projects: ["sample"] });
+  await client.close();
+});
+
 test("closing one viewer rejects only its outstanding requests", { timeout: 5000 }, async () => {
   const a = await viewer();
   const b = await viewer();
-  const lost = assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
+  const lost = assert.rejects(a.client.request({ type: "projects" }), /closed/i);
+  const alsoLost = assert.rejects(a.client.request({ type: "agents" }), /closed/i);
   const kept = b.client.requestRaw({ type: "projects" });
   await a.client.close();
   b.emit({ id: b.id(), value: 42 });
   assert.equal(await kept, 42);
-  await lost;
+  await Promise.all([lost, alsoLost]);
   await assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
   await b.client.close();
 });

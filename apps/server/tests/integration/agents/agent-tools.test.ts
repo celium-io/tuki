@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempDisposableSync, readFileSync, unlinkSync } from "node
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { peer, serverTests } from "@tuki/testing/paths";
+import { peer, peersDir } from "@tuki/testing/paths";
 import {
   useServer,
   connect,
@@ -537,7 +537,7 @@ for (const protocol of ["v1", "v2"]) {
         name: "Planning agent",
         version: "1",
         enabled: true,
-        command: [process.execPath, join(serverTests, "capabilities.ts"), "--workspace", protocol],
+        command: [process.execPath, join(peersDir, "capabilities.ts"), "--workspace", protocol],
         env: { TUKI_TEST_WORKSPACE_MODE: "plan" },
       },
     });
@@ -570,7 +570,7 @@ for (const protocol of ["v1", "v2"]) {
       const provider = "registry-" + randomUUID();
       const command = [
         process.execPath,
-        join(serverTests, "capabilities.ts"),
+        join(peersDir, "capabilities.ts"),
         supported ? "--workspace" : "--no-mcp",
         protocol,
       ];
