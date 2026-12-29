@@ -124,6 +124,8 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
     await expect(page.getByRole("status").filter({ hasText: "Message not sent." })).toBeVisible();
     await expect(draft).toHaveValue("Check the forecast");
     await expect(button("Use Codex")).toBeEnabled();
+    await expect(button("Choose another agent")).toBeEnabled();
+    await expect(page.getByRole("button", { name: /^Select model/ })).toHaveCount(0);
     expect(await records()).toEqual([]);
     expect(reviews).toBe(0);
     const local = await reviewAfter(app, button("Use Codex"));

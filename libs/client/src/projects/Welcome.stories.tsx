@@ -121,7 +121,7 @@ export const EmptyProject = meta.story({
 async function expectWelcome(heading: HTMLElement, name: string, width: number) {
   await expect(heading).toBeVisible();
   await expect(heading).toHaveAccessibleName(name);
-  await expect(heading.closest(".welcome")?.textContent).toBe(name);
+  await expect(heading.textContent).toBe(name);
   const chat = heading.closest(".chat")!;
   const composer = chat.querySelector(".composer-area")!;
   await expect(composer.querySelector(".composer ~ *, .composer-frame ~ *")).toBeNull();
@@ -133,7 +133,7 @@ async function expectWelcome(heading: HTMLElement, name: string, width: number) 
   const art = scene.getBoundingClientRect();
   await expect(art.width).toBe(width);
   await expect(art.left).toBeCloseTo(prompt.left, 0);
-  const title = heading.getBoundingClientRect();
+  const title = heading.closest(".welcome-project")!.getBoundingClientRect();
   await expect(art.top - title.bottom).toBeCloseTo(prompt.top - art.bottom, 0);
   const grass = composer.querySelector(".prompt-grass")!;
   await expect(grass).toBeVisible();

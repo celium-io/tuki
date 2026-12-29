@@ -548,6 +548,7 @@ function PhoneWorkspace({ origin, expires, forget, companion, browser = false }:
           <Chat
             key={selected}
             visible={inChat}
+            onReview={folder?.kind === "scratch" ? undefined : action("changes")}
             jump={jump}
             onJumped={clearJump}
             thread={thread}

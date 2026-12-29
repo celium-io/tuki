@@ -38,6 +38,7 @@ mod startup;
 mod task;
 mod work;
 pub(super) use task::State as TaskState;
+mod edits;
 mod transcript;
 mod usage;
 

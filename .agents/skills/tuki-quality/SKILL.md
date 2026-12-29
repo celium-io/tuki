@@ -7,6 +7,10 @@ description: Choose, run and interpret Tuki's quality checks (verify, coverage, 
 
 Tuki proves a change with regression tests that fail for the right reason, coverage floors, mutation cases that remove a real operation, and a planner that selects only what a diff can affect. [AGENTS.md](../../../AGENTS.md) owns the rules. The [development guide](../../../DEVELOPMENT.md#coverage-and-regression-checks) owns the thresholds and the CI layout. This skill is the procedure. Copy nothing from them. Link instead.
 
+## Verify edit counts
+
+A single file can have staged and unstaged rows, and an agent may edit it repeatedly. Counting rows mixes unrelated Git changes with agent work. In the [work summary journey](../../../e2e/conversations/work-summary.spec.ts), compare unique paths from completed edits with the distinct paths in Git. Preserve an unknown count when the agent omits paths. Verify the result after restart and check which actions a chat-only phone can use.
+
 ## Agent changes and session setup
 
 - A partial palette once hid its own Undo button. Check inherited colors as well as overrides. In the [theme journey](../../../e2e/conversations/themes.spec.ts), verify the notice in both viewers, reject an unreadable replacement and undo the earlier change.

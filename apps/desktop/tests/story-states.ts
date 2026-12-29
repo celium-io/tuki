@@ -2008,22 +2008,22 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--empty-project":
     case "workspace-client--empty-scratch":
     case "workspace-client--empty-phone":
-      await expect(page.locator(".welcome")).toHaveText(
+      await expect(page.locator(".welcome h1")).toHaveText(
         id === "workspace-client--empty-scratch" ? "What’s on your mind?" : "trails",
       );
       if (id === "workspace-client--empty-scratch")
-        await expect(page.locator(".welcome button")).toHaveCount(0);
-      else await expect(page.locator(".welcome button")).toBeEnabled();
+        await expect(page.locator(".welcome h1 button")).toHaveCount(0);
+      else await expect(page.locator(".welcome h1 button")).toBeEnabled();
       await expect(page.locator(".composer-area > .composer ~ *")).toHaveCount(0);
       await expect(page.locator(".prompt-grass path").first()).toBeVisible();
       return expect(page.locator(".welcome .parrot-head")).toBeVisible();
     case "workspace-client--project-choice":
-      return expect(page.locator(".welcome button")).toHaveAccessibleName("Trails");
+      return expect(page.locator(".welcome h1 button")).toHaveAccessibleName("Trails");
     case "workspace-client--project-choice-failed":
       await expect(alert).toContainText("Could not open a new folder.");
       return expect(button("Remove attachment, notes.txt")).toBeVisible();
     case "workspace-client--project-choice-offline":
-      return expect(page.locator(".welcome button")).toBeDisabled();
+      return expect(page.locator(".welcome h1 button")).toBeDisabled();
     case "workspace-client--phone-project-menu": {
       const menu = page.getByRole("menu", { name: "New thread in project" });
       await expect(menu.getByRole("menuitemradio", { name: "Trails" })).toBeChecked();
@@ -2031,7 +2031,7 @@ export async function checkStoryResult(page: Page, id: string) {
     }
     case "workspace-client--attachment-read-failure":
       await expect(alert).toContainText("Could not read the attachment.");
-      return expect(page.locator(".welcome button")).toBeEnabled();
+      return expect(page.locator(".welcome h1 button")).toBeEnabled();
     case "workspace-client--unsupported-attachment":
       return expect(alert).toContainText(
         "Choose an image, audio clip, text document, JSON or PDF.",

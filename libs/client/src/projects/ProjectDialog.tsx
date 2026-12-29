@@ -1,9 +1,19 @@
 import { useDiscard } from "../host/editorDrafts";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { useChats } from "../chat/store";
 import { useHost } from "../host/host";
 
-export function ProjectDialog({ threadId, close }: { threadId?: string; close: () => void }) {
+export function ProjectDialog({
+  threadId,
+  close,
+  openFolder,
+}: {
+  threadId?: string;
+  close: () => void;
+  openFolder?: () => void;
+}) {
+  const destination = useChats((s) => s.managedProjects);
   const host = useHost();
   const [name, setName] = useState("");
   const [git, setGit] = useState(false);
@@ -40,8 +50,27 @@ export function ProjectDialog({ threadId, close }: { threadId?: string; close: (
           <Dialog.Description>
             {threadId
               ? "Keep the conversation and its files in place. Threads sharing this folder will join the project."
-              : "Tuki will create a folder for your files and keep project instructions and notes separately."}
+              : "Tuki creates a separate folder for each project."}
           </Dialog.Description>
+          {!threadId && (
+            <div className="project-location">
+              {destination && (
+                <div>
+                  New folder inside <bdi dir="ltr">{destination}</bdi>
+                </div>
+              )}
+              {openFolder && (
+                <button
+                  className="text-action"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => guard.confirm(openFolder)}
+                >
+                  Use an existing folder
+                </button>
+              )}
+            </div>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -60,15 +89,23 @@ export function ProjectDialog({ threadId, close }: { threadId?: string; close: (
               />
             </label>
             {!threadId && (
-              <label className="project-init row">
-                <input
-                  type="checkbox"
-                  checked={git}
-                  disabled={pending}
-                  onChange={(event) => setGit(event.target.checked)}
-                />
-                Initialize Git
-              </label>
+              <div>
+                <label className="project-init row">
+                  <input
+                    aria-describedby="git-help"
+                    type="checkbox"
+                    checked={git}
+                    disabled={pending}
+                    onChange={(event) => setGit(event.target.checked)}
+                  />
+                  Initialize Git
+                </label>
+                <p id="git-help">
+                  {git
+                    ? "Review changes and save versions locally. Nothing is published."
+                    : "You can enable Git later in Changes to review edits and save versions."}
+                </p>
+              </div>
             )}
             {error && <p role="alert">{error}</p>}
             <div className="row">

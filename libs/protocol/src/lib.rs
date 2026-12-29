@@ -429,6 +429,10 @@ pub enum ServerMessage {
     },
     RewindComplete,
     Work {
+        // Used only while aggregating this turn. Never add raw paths to viewer data.
+        #[serde(skip)]
+        #[ts(skip)]
+        changed_paths: Vec<std::path::PathBuf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         terminal_id: Option<String>,
@@ -663,6 +667,10 @@ pub enum ServerMessage {
     },
     /// Replace any previous progress for this tool call.
     Tool {
+        // Used only while aggregating this turn. Never add raw paths to viewer data.
+        #[serde(skip)]
+        #[ts(skip)]
+        changed_paths: Vec<std::path::PathBuf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         kind: Option<String>,

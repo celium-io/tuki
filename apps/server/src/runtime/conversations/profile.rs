@@ -45,6 +45,7 @@ struct Wait {
 
 #[derive(Clone)]
 struct Turn {
+    edits: super::edits::TurnEdits,
     clock: Instant,
     summary: ProfileTurn,
     model: (Kind, Option<i64>),
@@ -104,6 +105,7 @@ impl Tool {
 impl Turn {
     fn new(entry: i64, started: u64, queued_ms: u64) -> Self {
         let mut turn = Self {
+            edits: Default::default(),
             clock: Instant::now(),
             summary: ProfileTurn {
                 id: uuid(),
@@ -485,6 +487,10 @@ impl Recorder {
             started,
             started.saturating_sub(queued_at.unwrap_or(started)),
         ));
+    }
+
+    pub(super) fn edits(&mut self) -> Option<&mut super::edits::TurnEdits> {
+        self.current.as_mut().map(|t| &mut t.edits)
     }
 
     pub(super) fn observe(&mut self, event: &Value, entry: i64) {

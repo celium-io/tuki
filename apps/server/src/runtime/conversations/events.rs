@@ -79,6 +79,9 @@ impl Thread {
             }
             return Ok(None);
         }
+        if let Some(edits) = self.profile.edits() {
+            edits.observe(&event, &self.meta.workspace);
+        }
         let mut quota = None;
         let event = match event {
             Event::QuotaExceeded { reset_at, rejected } => {
@@ -454,6 +457,10 @@ impl Thread {
                 self.settle_repeats();
                 self.cancel_open_tools(false);
                 self.reconcile_work(failed || outcome != "end_turn");
+                let result = self
+                    .profile
+                    .edits()
+                    .and_then(|edits| edits.result(failed || outcome != "end_turn"));
                 self.profile.finish(failed || self.outbox.pending.is_some());
                 self.message_approval = None;
                 self.github_approval = None;
@@ -561,7 +568,15 @@ impl Thread {
                         self.notice(&ended(&outcome, stage == Stage::Partial));
                     }
                     self.chat.paused = !self.outbox.queue.is_empty();
-                } else if working {
+                }
+                // Include any failure notice, but never attach the result to the next queued prompt.
+                if let Some(result) = result
+                    && let Some((index, last)) = self.entries.iter_mut().enumerate().next_back()
+                {
+                    last.fields["editResult"] = json!(result);
+                    self.dirty.push(index);
+                }
+                if normal && working {
                     self.drain_queue(true)?
                 }
             }

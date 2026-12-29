@@ -339,6 +339,8 @@ export function platform(
     if (!ready || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;
     if (!ready || view.automatedWorktrees) changes.automatedWorktrees = view.automatedWorktrees;
+    if (!ready || view.managedProjects !== undefined)
+      changes.managedProjects = view.managedProjects;
     if (!ready || view.unavailableFolders)
       changes.unavailableFolders = new Set(view.unavailableFolders);
     if (view.projectFolders) {

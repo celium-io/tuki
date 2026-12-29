@@ -365,7 +365,7 @@ function focusSidePrompt(input: HTMLTextAreaElement | null) {
   if (!document.activeElement?.matches(".panel-tab")) input?.focus();
 }
 
-function DetectedProviders() {
+function DetectedProviders({ choose }: { choose: () => void }) {
   const host = useHost();
   const { detect, useDetected: enable, canInstall } = host.platform.agents;
   const [found, setFound] = useState<DetectedAgent[]>([]);
@@ -391,30 +391,38 @@ function DetectedProviders() {
       active = false;
     };
   }, [host, detect, enable, canInstall]);
-  if (!enable) return null;
   return (
     <>
-      {found.map((agent) => (
-        <button
-          type="button"
-          className="text-action"
-          key={agent.id}
-          disabled={!!pending || !!installing}
-          onClick={() => {
-            setPending(agent.id);
-            void enable(agent)
-              .then((result) => setInstalled(host, result))
-              .catch(host.report)
-              .finally(() => setPending(""));
-          }}
-        >
-          {pending === agent.id
-            ? "Setting up " + agent.name + "…"
-            : agent.adapter
-              ? "Use " + agent.name
-              : "Install adapter for " + agent.name}
-        </button>
-      ))}
+      {enable &&
+        found.map((agent) => (
+          <button
+            type="button"
+            className="text-action"
+            key={agent.id}
+            disabled={!!pending || !!installing}
+            onClick={() => {
+              setPending(agent.id);
+              void enable(agent)
+                .then((result) => setInstalled(host, result))
+                .catch(host.report)
+                .finally(() => setPending(""));
+            }}
+          >
+            {pending === agent.id
+              ? "Setting up " + agent.name + "…"
+              : agent.adapter
+                ? "Use " + agent.name
+                : "Set up " + agent.name}
+          </button>
+        ))}
+      <button
+        type="button"
+        className="text-action"
+        disabled={!!pending || !!installing}
+        onClick={choose}
+      >
+        {found.length ? "Choose another agent" : "Choose an agent"}
+      </button>
     </>
   );
 }
@@ -577,6 +585,8 @@ export function Composer({
             )}
             {!configureAgents ? (
               "Open this thread on your computer to choose or enable an agent."
+            ) : !agents.length ? (
+              <DetectedProviders choose={configureAgents} />
             ) : (
               <>
                 {agents.some((agent) => agent.id === thread.provider)
@@ -584,7 +594,6 @@ export function Composer({
                   : agents.some((agent) => agent.enabled)
                     ? "Select a model to start chatting."
                     : "Choose an agent before sending."}
-                {!agents.length && <DetectedProviders />}
                 <button type="button" className="text-action" onClick={onAgents}>
                   Agent Providers
                 </button>
@@ -929,19 +938,19 @@ export function Composer({
                   <MonitorPlay />
                 </button>
               )}
-            {!configureAgents ? (
-              hasProvider && <PhoneModel thread={thread} chat={chat} />
-            ) : (
-              <ModelPicker
-                key={id}
-                anchor={composer}
-                thread={thread}
-                chat={chat}
-                onAgents={configureAgents}
-                promptId={inputId}
-                visibility={pickerVisibility}
-              />
-            )}
+            {!configureAgents
+              ? hasProvider && <PhoneModel thread={thread} chat={chat} />
+              : agents.length > 0 && (
+                  <ModelPicker
+                    key={id}
+                    anchor={composer}
+                    thread={thread}
+                    chat={chat}
+                    onAgents={configureAgents}
+                    promptId={inputId}
+                    visibility={pickerVisibility}
+                  />
+                )}
             {capabilities.dictation && dictation && (
               <DictationButton
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
@@ -985,7 +994,9 @@ export function Composer({
                         ? "Reconnecting to the linked computer"
                         : "Reconnecting to Tuki"
                       : !hasProvider
-                        ? "Select a model before sending"
+                        ? agents.length
+                          ? "Select a model before sending"
+                          : "Choose an agent before sending"
                         : queueing
                           ? "Queue message"
                           : "Send message"
