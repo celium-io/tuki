@@ -300,6 +300,30 @@ const fixtures: Record<string, Fixture> = {
     crop: ".composer, .popup",
     width: 450,
   },
+  "dictation-review": {
+    story: "workspace-prompt-tools--transcript-ready",
+    crop: ".composer, .speech-review",
+    width: 450,
+    prepare: async (page) => {
+      await page.getByLabel("Message", { exact: true }).fill("Review this today");
+      await page.evaluate(() => {
+        const voice = (
+          window as unknown as {
+            tuki: { dictation: { start: () => Promise<string> } };
+          }
+        ).tuki.dictation;
+        voice.start = () =>
+          new Promise((resolve) => {
+            document
+              .getElementById("prompt")!
+              .addEventListener("input", () => resolve("Check the new route."), { once: true });
+          });
+      });
+      await page.getByRole("button", { name: "Dictate" }).click();
+      await page.getByLabel("Message", { exact: true }).fill("Review this today.");
+      await page.getByText("Dictation ready").waitFor();
+    },
+  },
   home: {
     story: "workspace-home--projects",
     crop: ".home > *",

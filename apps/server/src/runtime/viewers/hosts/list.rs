@@ -102,7 +102,7 @@ impl Hub {
         let data = self.data.lock().await;
         let label = |key: &str, root: &str| data.preferences[key][root].as_str().map(str::to_owned);
         let projects = data
-            .visible_projects("")
+            .visible_projects(|_| false)
             .1
             .into_iter()
             .map(|folder| HostProject {

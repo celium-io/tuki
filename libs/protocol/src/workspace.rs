@@ -1457,6 +1457,15 @@ pub enum ThreadAction {
     UseSuggestion {
         id: String,
     },
+    HoldComposer {
+        held: bool,
+    },
+    InsertDraftText {
+        insertion: DraftInsertion,
+        draft_generation: u32,
+        draft_files: Vec<DraftFile>,
+        text: String,
+    },
     SetDraft {
         draft: String,
         // A reconnect may race a submit still being handled on the previous socket.
