@@ -367,6 +367,28 @@ test("only a matching ping reply makes the connection fresh again", async (t) =>
   assert.equal(h.sockets.length, 1);
 });
 
+test("closing during a probe cancels pending sends until the next watch request", async (t) => {
+  const h = harness(t);
+  await h.connected();
+  await h.wait(5000);
+  const pending = h.ask("send", { text: "Peas" });
+  const queued = h.ask("send", { text: "Beans" });
+  await tick();
+  assert.equal(h.last().sent.at(-1)?.command.type, "ping");
+  h.relay.close();
+  await h.wait(0);
+  assert.equal(h.sockets.length, 1, "expiration must not reconnect");
+  await Promise.all([pending, queued]);
+  assert.deepEqual(h.actions(), []);
+  assert.deepEqual(
+    h.views.slice(-2).map((v) => v.result),
+    ["failed", "failed"],
+  );
+  await h.connected();
+  assert.equal(h.sockets.length, 2);
+  assert.deepEqual(h.actions(), []);
+});
+
 test("revocation during a probe clears the view and stops the send", async (t) => {
   const h = harness(t);
   await h.connected();

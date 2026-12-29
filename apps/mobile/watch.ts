@@ -250,6 +250,7 @@ export function watchRelay(
   let lost: ((state: WatchView["state"]) => void) | undefined;
   let state: WatchView["state"] = "offline";
   let next = 0;
+  let generation = 0;
   let lastRoundTrip = 0;
   let threads: Record<string, Thread> = {};
   let folders: ProjectFolder[] | undefined;
@@ -556,12 +557,13 @@ export function watchRelay(
     }
   }
 
-  async function handle(event: WatchRequest, deadline: number) {
+  async function handle(event: WatchRequest, deadline: number, received: number) {
     showing = event.open;
     const reply: Pick<WatchView, "reply" | "result" | "note"> = { reply: event.id, result: "ok" };
     // The watch stops waiting. Never act on something it has given up on.
     const late = () => {
-      if (Date.now() > deadline) throw new Rejected("This took too long. Try again.");
+      if (received !== generation || Date.now() > deadline)
+        throw new Rejected("This took too long. Try again.");
     };
     try {
       late();
@@ -607,10 +609,13 @@ export function watchRelay(
   return {
     receive(event: WatchRequest) {
       const deadline = Date.now() + patience;
+      const received = generation;
       if (state !== "revoked") rest();
-      return (working = working.then(() => handle(event, deadline)));
+      return (working = working.then(() => handle(event, deadline, received)));
     },
     close() {
+      // A phone can end background work while a probe or another request is pending.
+      generation++;
       clearTimeout(hangup);
       if (socket) drop(1000);
     },
