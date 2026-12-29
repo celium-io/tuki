@@ -35,7 +35,7 @@ function Controls({
   function run(action: UpdateAction) {
     if (action === "restart" && hasUnsavedEdits())
       return setError(
-        "Save or discard your edits before restarting. Check Unsaved edits in the sidebar on each computer.",
+        "Save or discard your edits before restarting. For review comments and commit messages, check Unsaved edits in the sidebar.",
       );
     setError("");
     void updates.run(action, state.version).catch((reason: unknown) => {

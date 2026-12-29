@@ -19,6 +19,8 @@ import {
 import { setInstalled } from "../agents/agents";
 import { browser } from "../browser/client";
 import { localHost } from "../host/host";
+import { useFormDiscard } from "../host/editorDrafts";
+import { ViewerEdits } from "../host/HostSwitcher";
 
 const meta = preview.meta({
   title: "Workspace/Client",
@@ -27,6 +29,20 @@ const meta = preview.meta({
 });
 
 const updateRun = fn(async (_action: string, _version?: string) => {});
+
+function SettingsForm() {
+  const guard = useFormDiscard();
+  return (
+    <>
+      <form {...guard.form}>
+        <input aria-label="Project name" name="name" />
+      </form>
+      <ViewerEdits />
+      <UpdateSettings updates={window.tuki.updates!} />
+    </>
+  );
+}
+
 export const Application = meta.story({
   beforeEach: () => {
     updateRun.mockClear();
@@ -86,6 +102,16 @@ export const Application = meta.story({
     await expect(preview.queryByRole("checkbox")).toBeNull();
     await userEvent.click(preview.getByRole("button", { name: "Download from GitHub" }));
     await expect(updateRun).toHaveBeenCalledWith("notes", "0.1.0-nightly.20261002.2");
+    const settings = await mount(<SettingsForm />);
+    const name = settings.getByRole("textbox", { name: "Project name" });
+    await userEvent.type(name, "Trail map");
+    await expect(settings.queryByRole("button", { name: "Unsaved edits" })).toBeNull();
+    await userEvent.click(await settings.findByRole("button", { name: "Restart to update" }));
+    await expect(settings.getByRole("alert")).toHaveTextContent(
+      "Save or discard your edits before restarting. For review comments and commit messages",
+    );
+    await expect(updateRun).not.toHaveBeenCalledWith("restart", "0.1.0-nightly.20261002.2");
+    await userEvent.clear(name);
     const canvas = await mount(<App />);
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
     const update = await canvas.findByRole("button", { name: "Restart to update" });

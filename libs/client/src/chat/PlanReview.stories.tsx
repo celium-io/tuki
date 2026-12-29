@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { flushSync } from "react-dom";
 import { createStore, useStore } from "zustand";
 import { expect, fn, waitFor, within, type userEvent } from "storybook/test";
@@ -15,6 +16,8 @@ import {
 import { Chat } from "../app/WorkArea";
 import { UpdateSettings } from "../app/DesktopUpdates";
 import { UnsavedEdits } from "../host/UnsavedEdits";
+import { ViewerEdits } from "../host/HostSwitcher";
+import { CommentForm, useCommentForm } from "./CommentForm";
 import { setInstalled } from "../agents/agents";
 import { createHost, HostContext } from "../host/host";
 import { useChats } from "./state";
@@ -81,9 +84,49 @@ function holdTyping() {
   window.tuki.remote.syncDraft = () => saving;
   return release;
 }
+function UnfinishedComment() {
+  const discard = useCommentForm();
+  return (
+    <Dialog.Root open>
+      <CommentForm
+        form={discard.form}
+        threadId={original.id}
+        title="Plan step 2"
+        quote="Run the Rust tests"
+        save={fn()}
+      />
+    </Dialog.Root>
+  );
+}
+
 export const AddComment = meta.story({
   tags: ["phone"],
-  play: async ({ userEvent }) => {
+  play: async ({ mount, userEvent }) => {
+    await mount(
+      <HostContext value={host}>
+        <UnfinishedComment />
+      </HostContext>,
+    );
+    await userEvent.type(ui().getByRole("textbox", { name: "Comment" }), "Check the report");
+    await mount(
+      <HostContext value={host}>
+        <ViewerEdits />
+      </HostContext>,
+    );
+    await userEvent.click(await ui().findByRole("button", { name: "Unsaved edits" }));
+    const copy = ui().getByRole("textbox", { name: /Unfinished comment/ });
+    await expect(copy).toHaveValue("Check the report");
+    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(button("Keep editing"));
+    await expect(copy).toHaveValue("Check the report");
+    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(button("Discard changes"));
+    await expect(ui().queryByRole("button", { name: "Unsaved edits" })).toBeNull();
+    await mount(
+      <HostContext value={host}>
+        <Conversation />
+      </HostContext>,
+    );
     await userEvent.click(await ui().findByRole("button", { name: "Comment on step 2" }));
     const input = ui().getByRole("textbox", { name: "Comment" });
     await expect(input).toHaveFocus();
