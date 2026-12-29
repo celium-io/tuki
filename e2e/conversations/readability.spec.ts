@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { peer } from "@tuki/testing/paths";
@@ -639,6 +639,18 @@ test("reply links stay in their message or open a project file or folder", async
   }
   await link("blocked").click();
   await expect(page.locator(".ws-message[role=alert]")).toBeVisible();
+  await link("dot").click();
+  await button(page, "Edit file").click();
+  const editor = page.getByLabel("Edit file contents");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.type("Keep this draft");
+  await unlink(file);
+  await mkdir(file);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("regular file");
+  await expect(editor).toHaveText("Keep this draft");
+  await expect(button(page, "Copy my changes")).toBeEnabled();
+  await expect(button(page, "Save changes")).toBeDisabled();
 });
 test("agent output groups messages and edits and keeps unsafe markup inert", async ({
   workspace,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { expect, fn, spyOn, waitFor } from "storybook/test";
+import { expect, fn, spyOn, waitFor, within } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
 import { BrowserPanel } from "../browser/BrowserPanel";
@@ -274,13 +274,38 @@ export const PlanApproval = meta.story({
 });
 export const IncompleteApproval = meta.story({
   tags: ["phone"],
-  render: () => (
-    <Approval
-      request={{ ...review, options: [review.options[1]], detail: "echo example\n[Truncated]" }}
-      onAnswer={noop}
-    />
-  ),
-  play: async ({ canvas }) => {
+  render: function Requests() {
+    const [first, setFirst] = useState(true);
+    const command = "echo " + "example ".repeat(150);
+    if (first)
+      return (
+        <Approval
+          key="long"
+          request={{
+            ...review,
+            title: command,
+            detail: JSON.stringify({ command }),
+            options: [...review.options],
+          }}
+          onAnswer={() => setFirst(false)}
+        />
+      );
+    return (
+      <Approval
+        request={{ ...review, options: [review.options[1]], detail: "echo example\n[Truncated]" }}
+        onAnswer={noop}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Expand review" }));
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await expect(dialog.getByText("Run command")).toBeVisible();
+    useChats.setState({ disconnected: true });
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Allow once" })).toBeDisabled());
+    useChats.setState({ disconnected: false });
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Deny" })).toBeEnabled());
+    await userEvent.click(dialog.getByRole("button", { name: "Deny" }));
     await expect(canvas.queryByRole("button", { name: "Allow once" })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Deny" })).toBeEnabled();
     useChats.setState({ disconnected: true });

@@ -27,7 +27,12 @@ export function groupChanges(changes: Change[]) {
   return rows;
 }
 
-export function reviewOrder(changes: Change[], includeUntracked = true) {
+export function canReview(revision: Diff["revision"], browseProject: boolean | undefined) {
+  return revision !== "untracked" || browseProject === true;
+}
+
+export function reviewOrder(changes: Change[], browseProject: boolean | undefined) {
+  const includeUntracked = canReview("untracked", browseProject);
   return [
     changes.filter((change) => change.revision === "working"),
     changes.filter((change) => change.revision === "staged"),

@@ -109,6 +109,9 @@ test("a paired workspace edits and stages a project file, reconnects and loses a
     await expect(page.getByLabel("Edit file contents")).toContainText("Older route");
     await button(page, "Cancel").click();
     await button(page, "Discard changes").click();
+    await button(page, "Edit file").click();
+    await expect(page.getByLabel("Edit file contents")).toHaveText("Newer route");
+    await button(page, "Cancel").click();
     await button(page, "Changes").click();
     await expect(button(page, "GitHub")).toHaveCount(0);
     await expect(button(page, "Repository")).toHaveCount(0);
