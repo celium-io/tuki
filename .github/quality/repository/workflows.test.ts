@@ -16,6 +16,31 @@ test("Quality checks the proposed branch's sign-offs before planning", async () 
   assert.ok(plan.steps.indexOf(check) < plan.steps.findIndex((step) => step.id === "plan"));
 });
 
+test("title edits run their own check without restarting Quality", async () => {
+  type Triggers = { on: { pull_request: { types?: string[]; branches: string[] } } };
+  const { on, jobs, permissions, concurrency } = await readYaml<
+    Triggers & Pick<Workflow, "permissions" | "concurrency"> & { jobs: Record<string, Job> }
+  >(".github/workflows/title.yml");
+  // Required checks belong to a commit, so a push needs a new result too.
+  assert.deepEqual(on, {
+    pull_request: {
+      branches: ["main"],
+      types: ["opened", "edited", "reopened", "synchronize"],
+    },
+  });
+  const quality = await readYaml<Triggers>(".github/workflows/quality.yml");
+  assert.equal(quality.on.pull_request.types, undefined, "An edit must not restart Quality");
+  assert.deepEqual(permissions, { contents: "read" });
+  assert.equal(concurrency.group, "title-${{ github.event.pull_request.number }}");
+  // The main ruleset requires this job by name.
+  assert.deepEqual(Object.keys(jobs), ["title"]);
+  const title = jobs.title!;
+  assert.equal(title.if, undefined);
+  const check = title.steps.at(-1);
+  assert.equal(check?.run, "node .github/quality/title.ts");
+  assert.deepEqual(check?.env, { PR_TITLE: "${{ github.event.pull_request.title }}" });
+});
+
 test("Quality jobs use GitHub-hosted runners", async () => {
   const { jobs } = await readYaml<Workflow>(".github/workflows/quality.yml");
   for (const name of ["plan", "repository", "sites", "verify", "coverage", "mutations"] as const)
@@ -376,7 +401,7 @@ test("every pull request checks Rust and production JavaScript licenses", async 
   const { licenses } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
   const { tasks } = await readYaml("moon.yml");
   const suites = tasks["test-quality"]!.command.split(" ");
-  for (const name of ["plan", "signoff", "nightly", "licenses", "boundaries"])
+  for (const name of ["plan", "signoff", "title", "nightly", "licenses", "boundaries"])
     assert.ok(suites.includes(".github/quality/" + name + ".test.ts"), name);
   assert.equal(licenses.if, undefined);
   assert.equal(tasks["licenses-rust"]!.command, "cargo deny --locked check licenses sources");
@@ -406,6 +431,7 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
       "package-ecosystem": string;
       schedule: { interval: string; day: string };
       cooldown: { "default-days": number };
+      "commit-message": { prefix: string; include: string };
       groups: Record<string, { patterns?: string[]; "update-types"?: string[] }>;
       directories?: string[];
     }[];
@@ -419,6 +445,8 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
   for (const update of updates) {
     assert.deepEqual(update.schedule, { interval: "weekly", day: "monday" });
     assert.deepEqual(update.cooldown, { "default-days": 3 });
+    // Dependabot adds the colon, so its titles start with chore(deps).
+    assert.deepEqual(update["commit-message"], { prefix: "chore", include: "scope" });
     const ecosystem = update["package-ecosystem"];
     assert.deepEqual(
       update.groups,
@@ -601,6 +629,7 @@ test("nightlies publish only green Quality runs on main, each under its own tag"
     "**/Cargo.toml",
     ".github/quality/nightly.ts",
     ".github/quality/plan.ts",
+    ".github/quality/title.ts",
     "apps/desktop/src/main/launcher.ts",
     "apps/desktop/src/main/updates.ts",
     "apps/web/host.ts",
