@@ -786,13 +786,13 @@ export function platform(
       async syncDraft(threadId) {
         const edit = drafts.get(threadId);
         if (!edit) return;
-        // A lost replacement reply could replay over a later append. Wait
-        // for this edit, then let the caller recheck the plan and selection.
+        // A lost reply could replay this edit over a later append or replacement.
+        // Wait for it before applying the reviewed change.
         const connection = socket;
         flush();
         await edit.saving;
         if (socket !== connection || drafts.has(threadId))
-          throw new Error("Check your draft before adding comments.");
+          throw new Error("Check your draft and try again.");
       },
       async start() {
         await start();

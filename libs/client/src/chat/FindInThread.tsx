@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { delegationNotice, type Entry } from "./history";
+import { delegationNotice, promptSearchText, type Entry } from "./history";
 import { threadMatches, type ReplyIndex } from "./threadMatches";
 import "./find-in-thread.css";
 
@@ -64,7 +64,11 @@ export function useThreadSearch(entries: readonly Entry[], onClose?: () => void)
         if (entry.type !== "user" && entry.type !== "agent") return;
         if (delegationNotice(entry)) return;
         const first = count;
-        const { total, hidden } = threadMatches(entry.text, needle, rendered.get(entry));
+        const { total, hidden } = threadMatches(
+          entry.type === "user" ? promptSearchText(entry) : entry.text,
+          needle,
+          rendered.get(entry),
+        );
         count += total;
         if (total) matches.push({ entry: index, first, end: count, hidden });
       });

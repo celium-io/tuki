@@ -1,11 +1,4 @@
-import {
-  useImperativeHandle,
-  type Ref,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { spacedText, write } from "./insertText";
 import { useHost } from "../host/host";
 import { dictationReviews, sameDraft, type Words } from "./dictationReview";
@@ -49,12 +42,7 @@ export function useEditStart(inputId?: string) {
   return replacing;
 }
 
-export function usePromptEditor(
-  thread: Thread,
-  images: Conversation["images"],
-  inputId: string,
-  replacePrompt?: Ref<(text: string) => void>,
-) {
+export function usePromptEditor(thread: Thread, images: Conversation["images"], inputId: string) {
   const { removeImage, setDraft } = useChatActions();
   const host = useHost();
   const { id, draft, draftFiles } = thread;
@@ -138,27 +126,34 @@ export function usePromptEditor(
     new Map<string, { draft: string; files: NonNullable<Thread["draftFiles"]> }>(),
   );
   const replacingPrompt = useRef(false);
-  useImperativeHandle(
-    replacePrompt,
-    () => (text: string) => {
-      const input = document.getElementById(inputId);
-      if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
-      let value = text;
-      if (draftFiles?.length) {
-        const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
-        value = promptText(text, files, images).value;
-        layouts.current.set(editor.value, { draft, files: draftFiles });
-        layouts.current.set(value, { draft: text, files });
-      }
-      replacingPrompt.current = true;
-      try {
-        write(input, 0, input.value.length, value);
-      } finally {
-        replacingPrompt.current = false;
-      }
-    },
-    [inputId, editor, draft, draftFiles, images],
-  );
+  const reviewed = useRef<
+    | { id: string; before: string; text: string; draft: string; files: Thread["draftFiles"] }
+    | undefined
+  >(undefined);
+  function expectReplacement(text: string) {
+    const pending = { id, before: editor.value, text, draft, files: draftFiles };
+    reviewed.current = pending;
+    return () => {
+      if (reviewed.current === pending) reviewed.current = undefined;
+    };
+  }
+  function replace(text: string) {
+    const input = document.getElementById(inputId);
+    if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
+    let value = text;
+    if (draftFiles?.length) {
+      const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
+      value = promptText(text, files, images).value;
+      layouts.current.set(editor.value, { draft, files: draftFiles });
+      layouts.current.set(value, { draft: text, files });
+    }
+    replacingPrompt.current = true;
+    try {
+      write(input, 0, input.value.length, value);
+    } finally {
+      replacingPrompt.current = false;
+    }
+  }
   function remember(input: HTMLTextAreaElement) {
     const offset = input.selectionStart;
     const at = editor.plain(offset);
@@ -171,21 +166,39 @@ export function usePromptEditor(
     const changed = previous.current.value !== editor.value;
     previous.current = editor;
     if (!input) return;
-    const edit = pending.current;
-    if (edit && changed) {
+    const speech = pending.current;
+    const replacement = reviewed.current;
+    if (
+      (speech && (changed || speech.id !== id)) ||
+      (replacement && (changed || replacement.id !== id))
+    ) {
       pending.current = undefined;
-      // The server publishes the checked edit before its reply. Replay that edit
-      // in the native undo history without saving it a second time.
-      if (edit.id === id && input.value === edit.value && editor.value === edit.next) {
-        applying.current = true;
-        try {
-          write(input, edit.offset, edit.offset, edit.original);
-          if (edit.original !== edit.data)
-            write(input, edit.offset, edit.offset + edit.original.length, edit.data);
-        } finally {
-          applying.current = false;
-          replacing.current = undefined;
+      reviewed.current = undefined;
+      // Replay only the edit published by the server. Native insertion records
+      // Undo without saving a second, unconditional draft.
+      applying.current = true;
+      try {
+        if (speech?.id === id && input.value === speech.value && editor.value === speech.next) {
+          write(input, speech.offset, speech.offset, speech.original);
+          if (speech.original !== speech.data)
+            write(input, speech.offset, speech.offset + speech.original.length, speech.data);
+        } else if (
+          replacement?.id === id &&
+          replacement.text === draft &&
+          replacement.before === input.value
+        ) {
+          if (replacement.files?.length && draftFiles) {
+            layouts.current.set(replacement.before, {
+              draft: replacement.draft,
+              files: replacement.files,
+            });
+            layouts.current.set(editor.value, { draft, files: draftFiles });
+          }
+          write(input, 0, input.value.length, editor.value);
         }
+      } finally {
+        applying.current = false;
+        replacing.current = undefined;
       }
     }
     // Updating defaultValue after each keystroke splits native undo groups.
@@ -311,6 +324,8 @@ export function usePromptEditor(
     addSpeech,
     applying,
     projection: editor,
+    expectReplacement,
+    replace,
     // Native insertion can skip beforeinput. Keep the replaced range for
     // file reads that finish after the command has been completed.
     complete(input: HTMLTextAreaElement, start: number, end: number, text: string) {

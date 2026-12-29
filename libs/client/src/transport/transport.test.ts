@@ -1655,7 +1655,7 @@ test("a lost draft receipt cannot replay typing over saved plan feedback", async
   const superseded = append();
   setDraft("id", "Newer text");
   restored.receive({ id: restored.last.id, value: null });
-  await assert.rejects(superseded, /Check your draft/);
+  await assert.rejects(superseded, { message: "Check your draft and try again." });
   assert.equal(displayedThread().draft, "Newer text");
   assert.equal(restored.last.command?.action?.type, "setDraft");
 });

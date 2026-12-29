@@ -17,6 +17,7 @@ import { openWebLink } from "../WebLink";
 import type { ProjectTask } from "@tuki/protocol";
 import { pendingBlockers, projectTasks } from "../model/projectTasks";
 import { useChats, primaryRoot } from "../chat/state";
+import { ThreadDestination, useDestination } from "../chat/ThreadDestination";
 import { useChatActions } from "../chat/store";
 import { useHost } from "../host/host";
 import { useProjectLabel } from "../preferences/store";
@@ -135,7 +136,6 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const [trace, setTrace] = useState("");
   const [selected, setSelected] = useState("");
   const [creating, setCreating] = useState(false);
-  const [owner, setOwner] = useState(threadId);
   const [title, setTitle] = useState("");
   const [now, setNow] = useState(Date.now);
   const samples = useReadings(threadId, root, !!offline || !!threads[threadId]?.archived);
@@ -154,6 +154,8 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     (t) =>
       !t.archived && !t.transient && !t.sideChat && primaryRoot(folders, t.workspace) === current,
   );
+  const destination = useDestination(eligible);
+  const owner = destination.selected;
   const tasks = graph?.tasks ?? [];
   const { byId, focus, impact, items } = useMemo(
     () => projectTasks(graph?.tasks ?? [], trace),
@@ -280,7 +282,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
           className="soft-btn"
           disabled={disabled || !eligible.length}
           onClick={() => {
-            setOwner(eligible.some((t) => t.id === threadId) ? threadId : eligible[0]!.id);
+            destination.start(threadId);
             select("");
             setTitle("");
             setCreating(true);
@@ -504,7 +506,18 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (await edit(owner, { action: "create", title })) {
+                  if (!owner || disabled || !title.trim()) return;
+                  if (
+                    await edit(
+                      owner.id,
+                      { action: "create", title },
+                      {
+                        title: owner.title,
+                        provider: owner.provider,
+                        handoffPosition: owner.handoffPosition,
+                      },
+                    )
+                  ) {
                     setCreating(false);
                     setTitle("");
                   }
@@ -512,17 +525,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
               >
                 <label>
                   Thread
-                  <select
-                    disabled={saving}
-                    value={owner}
-                    onChange={(e) => setOwner(e.target.value)}
-                  >
-                    {eligible.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {name(t.id)}
-                      </option>
-                    ))}
-                  </select>
+                  <ThreadDestination label="Thread" destination={destination} disabled={saving} />
                 </label>
                 <label>
                   Task title
@@ -534,10 +537,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </label>
-                <button
-                  className="primary-btn"
-                  disabled={disabled || !title.trim() || !eligible.some((t) => t.id === owner)}
-                >
+                <button className="primary-btn" disabled={disabled || !title.trim() || !owner}>
                   Create task
                 </button>
               </form>

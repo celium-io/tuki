@@ -1,3 +1,4 @@
+import { documentMarkdown } from "./documentMarkdown";
 import type { PromptImage, Prompt } from "@tuki/protocol";
 import { delegationNotice, type Thread, type Entry } from "../model/model";
 export * from "../model/model";
@@ -58,6 +59,31 @@ export function promptParts({ text, images, fileOffsets }: Prompt, fallback: num
   return parts;
 }
 
+export type UserPrompt = Extract<Entry, { type: "user" }>;
+
+// Match the text nodes in the bubble, including the space after a document.
+export function documentLabel(file: PromptImage, next?: string | PromptImage) {
+  return (
+    "[" +
+    (file.name || file.mimeType) +
+    "]" +
+    (next && (typeof next !== "string" || !/^\s/.test(next)) ? " " : "")
+  );
+}
+
+export function promptSearchText(entry: UserPrompt) {
+  if (entry.continuation || !entry.images?.length) return entry.text;
+  return promptParts(entry, 0)
+    .map((part, i, parts) =>
+      typeof part === "string"
+        ? part
+        : part.mimeType.startsWith("image/")
+          ? ""
+          : documentLabel(part, parts[i + 1]),
+    )
+    .join("");
+}
+
 export function threadMarkdown(thread: Thread, entries: Entry[], agents: InstalledAgent[]) {
   let provider = entries.find((e) => e.type === "handoff")?.from ?? thread.provider;
   const lines = entries.map((entry) => {
@@ -110,7 +136,7 @@ export function threadMarkdown(thread: Thread, entries: Entry[], agents: Install
               if (typeof part === "string") return part;
               const attachment = part.mimeType.startsWith("image/")
                 ? "![Attachment](data:" + part.mimeType + ";base64," + part.data + ")"
-                : "[" + part.mimeType + "]";
+                : documentMarkdown(part);
               return entry.fileOffsets ? attachment : "\n\n" + attachment;
             })
             .join("")

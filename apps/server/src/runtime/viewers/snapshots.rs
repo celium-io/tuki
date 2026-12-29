@@ -300,6 +300,27 @@ impl Hub {
                 ("remote", &task.owner).hash(&mut task_signal);
             }
         }
+        // Only ambiguous local destinations need a preview. Never scan history
+        // or send extra transcript text to paired phones on a summary update.
+        let mut titles = HashMap::new();
+        let projects: HashMap<_, _> = d
+            .folders
+            .iter()
+            .filter_map(|folder| Some((folder.root.as_str(), folder.id.as_deref()?)))
+            .collect();
+        let group = |root: &str| projects.get(root).copied();
+        if !phone {
+            for thread in d.threads.values() {
+                if thread.searchable_in(&thread.meta.workspace)
+                    && let Some(title) = thread.meta.fields["title"].as_str()
+                {
+                    let root = thread.meta.workspace.as_str();
+                    *titles
+                        .entry((group(root).unwrap_or(root), title))
+                        .or_insert(0usize) += 1;
+                }
+            }
+        }
         for (id, thread) in &d.threads {
             if thread.composer.is_some() && !visible_composer(id) {
                 continue;
@@ -307,8 +328,27 @@ impl Hub {
             let meta = &thread.meta;
             let mut summary = meta.fields.clone();
             if let Some(fields) = summary.as_object_mut() {
+                fields.remove("promptPreview");
                 fields.remove("organizedWith");
                 fields.remove("archivedWith");
+            }
+            if !phone
+                && thread.searchable_in(&meta.workspace)
+                && meta.fields["title"].as_str().is_some_and(|title| {
+                    titles
+                        .get(&(group(&meta.workspace).unwrap_or(&meta.workspace), title))
+                        .copied()
+                        .unwrap_or_default()
+                        > 1
+                })
+                && let Some(text) = thread.entries.iter().rev().take(12).find_map(|e| {
+                    let ("user", text) = e.visible_message()? else {
+                        return None;
+                    };
+                    Some(text)
+                })
+            {
+                summary["promptPreview"] = json!(text.chars().take(80).collect::<String>());
             }
             summary["id"] = json!(meta.id);
             summary["workspace"] = json!(meta.workspace);
