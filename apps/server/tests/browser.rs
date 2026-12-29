@@ -156,6 +156,7 @@ async fn refused_popups_release_their_page_without_a_request() {
             let run = uri.path().rsplit('/').next().unwrap_or_default();
             Html(format!(
                 "<title>Opener</title><script>window.open('/refused/{run}');\
+                 window.open('about:blank')?.fetch('/refused/blank-{run}').catch(() => {{}});\
                  fetch('/released/{run}')</script>"
             ))
         });
@@ -177,7 +178,14 @@ async fn refused_popups_release_their_page_without_a_request() {
                 .open(Some(&format!("{origin}/opener/{run}")), owner.clone())
                 .await
                 .expect("open the page");
-            eventually(async || hit(format!("/released/{run}"))).await;
+            // A frozen page never recovers, so a slow machine can have more time.
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while !hit(format!("/released/{run}")) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("a refused popup froze its page");
             browser.close(&tab).await;
         }
     }

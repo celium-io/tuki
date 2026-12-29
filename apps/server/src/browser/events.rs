@@ -301,10 +301,17 @@ impl Browser {
     }
 
     /// The page that opened a popup stays frozen until the popup resumes.
-    /// Closing it first drops the resume, so wait for the reply. Hold its
-    /// requests meanwhile. Network.setBlockedURLs misses the first navigation.
+    /// Closing it early drops the resume and releases held requests, so wait
+    /// for the reply. Fetch holds the first navigation. The URL block also
+    /// stops requests the opener makes through the popup's blank page.
     fn deny_popup(cdp: &Cdp, id: &str, session: &str) {
         cdp.send(Some(session), "Fetch.enable", json!({}));
+        cdp.send(Some(session), "Network.enable", json!({}));
+        cdp.send(
+            Some(session),
+            "Network.setBlockedURLs",
+            json!({"urls":["*"]}),
+        );
         let (cdp, id, session) = (cdp.clone(), id.to_owned(), session.to_owned());
         tokio::spawn(async move {
             let _ = cdp
@@ -559,6 +566,10 @@ mod tests {
         let hold = next("Fetch.enable").await;
         assert_eq!(hold["sessionId"], "paused");
         assert_eq!(hold["params"], json!({}), "left some requests unheld");
+        next("Network.enable").await;
+        let block = next("Network.setBlockedURLs").await;
+        assert_eq!(block["sessionId"], "paused");
+        assert_eq!(block["params"]["urls"], json!(["*"]));
         let resume = next("Runtime.runIfWaitingForDebugger").await;
         assert_eq!(resume["sessionId"], "paused");
         browser.handle(
