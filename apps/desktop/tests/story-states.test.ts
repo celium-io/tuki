@@ -74,6 +74,28 @@ test("recording requires the selected scope, launch payload and stale result aft
   }
 });
 
+test("a camera attachment alone cannot cover element review or a cancelled phone selection", () => {
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--screenshot-attached", [
+        "toHaveBeenCalledExactlyOnceWith",
+        "toHaveAttribute",
+      ]),
+    /missing successful interaction: toHaveFocus/,
+  );
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--phone-comparison", [
+        "click",
+        "toBeVisible",
+        "click",
+        "toBeNull",
+        "toBeVisible",
+      ]),
+    /missing successful interaction: keyboard/,
+  );
+});
+
 test("a read-only app must show the record and check all three missing controls", () => {
   const id = "workspace-personal-apps--read-only";
   const absent = ["toBeNull", "toBeNull", "toBeNull"];

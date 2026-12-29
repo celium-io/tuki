@@ -6,6 +6,7 @@ import { PromptAttachments } from "../chat/PromptAttachments";
 import PdfPage from "./PdfPage";
 import { WebsiteChallenge } from "./WebsiteChallenge";
 import { BrowserPanel } from "./BrowserPanel";
+import { ElementReview, type AddFeedback } from "./ElementReview";
 import { browser } from "./client";
 
 const tab = {
@@ -454,7 +455,27 @@ export const CaptureFailed = meta.story({
   },
 });
 
+const addFeedback = fn<AddFeedback>();
+function inspectChart() {
+  const inspect = spyOn(browser, "element").mockResolvedValue({
+    revision: "visits",
+    element: {
+      key: "thursday",
+      kind: "Element",
+      width: 390,
+      height: 200,
+      left: 174,
+      top: 88,
+      right: 210,
+      bottom: 170,
+    },
+  });
+  addFeedback.mockReset();
+  return () => inspect.mockRestore();
+}
+
 function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
+  const [reviewing, setReviewing] = useState(true);
   const [image, setImage] = useState<PromptImage>();
   useEffect(() => {
     const previous = window.tuki;
@@ -481,14 +502,63 @@ function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
           setImage(next);
         }}
       />
+      {reviewing && (
+        <ElementReview
+          tab={tab.id}
+          shot={{ data: chart().toDataURL().split(",")[1]!, view: "visits" }}
+          revision="visits"
+          stale={false}
+          zoom={1}
+          add={async (text, crop) => {
+            await addFeedback(text, crop);
+            setImage(crop);
+          }}
+          close={() => setReviewing(false)}
+        />
+      )}
       {image && <PromptAttachments id="draft" images={[{ ...image, id: "chart" }]} reading={[]} />}
     </div>
   );
 }
 
 export const ScreenshotAttached = meta.story({
+  beforeEach: inspectChart,
   render: (args) => <CaptureDraft {...args} />,
   play: async ({ args, canvas, userEvent }) => {
+    const pick = await canvas.findByRole("button", { name: "Select an element" });
+    await expect(pick).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const crop = await canvas.findByRole<HTMLImageElement>("img", { name: "Marked screenshot" });
+    await expect(crop).toBeVisible();
+    const src = crop.src;
+    await expect(src).not.toBe(chart().toDataURL());
+    const add = canvas.getByRole("button", { name: "Add to shared draft" });
+    await expect(add).toBeDisabled();
+    const note = canvas.getByLabelText("What should change?");
+    await userEvent.type(note, "Label Thursday.");
+    await expect(addFeedback).not.toHaveBeenCalled();
+    let reject!: (error: Error) => void;
+    addFeedback.mockReturnValueOnce(
+      new Promise<void>((_, fail) => {
+        reject = fail;
+      }),
+    );
+    await userEvent.click(add);
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Cancel" })).toBeDisabled());
+    reject(new Error("The draft changed."));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("The draft changed.");
+    await expect(note).toHaveValue("Label Thursday.");
+    await userEvent.click(add);
+    const marked = await canvas.findByRole("button", { name: "Remove image, Element.png" });
+    await expect(addFeedback).toHaveBeenCalledTimes(2);
+    await expect(addFeedback).toHaveBeenLastCalledWith(
+      "Element · Viewport 390 × 200 CSS px · 100% zoom\nLabel Thursday.",
+      { name: "Element.png", mimeType: "image/png", data: src.split(",")[1] },
+    );
+    await expect(marked.querySelector("img")).toHaveAttribute("src", src);
+    await userEvent.click(marked);
+    await expect(canvas.queryByRole("dialog")).toBeNull();
+
     const attach = await canvas.findByRole("button", { name: "Attach screenshot to draft" });
     const page = canvas.getByLabelText<HTMLCanvasElement>("Page");
     await checkFrame(page);
@@ -638,7 +708,11 @@ export const CompareScreenshots = meta.story({
 });
 
 export const PhoneComparison = meta.story({
-  beforeEach: checkoutPage,
+  beforeEach() {
+    checkoutPage();
+    return inspectChart();
+  },
+  args: { onFeedback: addFeedback },
   tags: ["phone"],
   render: (args) => (
     <div style={{ width: 320, height: 440 }}>
@@ -646,6 +720,16 @@ export const PhoneComparison = meta.story({
     </div>
   ),
   play: async ({ canvas, userEvent }) => {
+    const comment = await canvas.findByRole("button", { name: "Comment on element" });
+    compare.mockResolvedValueOnce({ data: chart().toDataURL().split(",")[1]!, view: "visits" });
+    await userEvent.click(comment);
+    const dialog = await canvas.findByRole("dialog", { name: "Comment on element" });
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await userEvent.keyboard("{Enter}");
+    await expect(await canvas.findByRole("img", { name: "Marked screenshot" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(comment).toHaveFocus());
+    await expect(addFeedback).not.toHaveBeenCalled();
     compare.mockRejectedValueOnce(new Error("Unavailable"));
     const page = await canvas.findByLabelText("Page");
     const height = page.clientHeight;
