@@ -18,7 +18,7 @@ jiff.workspace = true
 dirs.workspace = true
 dunce.workspace = true
 open = "5"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 reqwest = { workspace = true, features = ["json"] }
 semver = "1"
 serde.workspace = true
