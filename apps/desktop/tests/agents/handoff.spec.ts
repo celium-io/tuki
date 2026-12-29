@@ -4,17 +4,12 @@ import { expect } from "@playwright/test";
 test("switching agents keeps one thread and sends history only on each first turn", async ({
   desktop: { page, button, prompt, send },
 }) => {
-  // The handoff spans a reload. Give both renderers the same release order
-  // even when the public catalog is offline.
-  await page.evaluate(() => {
-    localStorage.setItem(
-      "tuki:model-releases:v1",
-      JSON.stringify({
-        updatedAt: Date.now(),
-        models: [{ id: "lab/other", name: "Other", release_date: "2026-04-02" }],
-      }),
-    );
-  });
+  await page.route("https://models.dev/models.json", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { "lab/other": { id: "lab/other", name: "Other", release_date: "2026-04-02" } },
+    }),
+  );
   const agent = button(/^Select model,/);
   const replies = page.locator(".message.agent .prose");
   const questions = page.locator(".message.user .bubble");
@@ -25,6 +20,9 @@ test("switching agents keeps one thread and sends history only on each first tur
   expect(id).toBeTruthy();
   await prompt().fill("Review the result");
   await agent.click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("tuki:model-releases:v1")))
+    .toContain("lab/other");
   await page.getByRole("option", { name: "Codex", exact: true }).click();
   await expect(agent).toHaveAccessibleName(/Codex/);
   await page.reload();

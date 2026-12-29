@@ -87,7 +87,7 @@ Grouping all root files together once pushed an early folder outside the visible
 
 ## 2. Run the gates
 
-The [desktop handoff test](../../../apps/desktop/tests/agents/handoff.spec.ts) checks exact model order across a reload. Without the release catalog, the provider's original order put Demo above Other. Seed the release dates before opening the picker and keep downloads blocked in this test. Exercise delayed downloads and failed refreshes separately in the [session options tests](../../../e2e/conversations/session-options.spec.ts).
+On Windows, installing Playwright routes while Electron replaced its temporary startup document once let catalog and score requests bypass the mocks. Wait for the workspace file in [the desktop fixture](../../../e2e/fixtures/scripted-workspace.ts) before registering routes. Check that the [handoff test](../../../apps/desktop/tests/agents/handoff.spec.ts) caches the release dates before reload and that the [session options tests](../../../e2e/conversations/session-options.spec.ts) intercept the score request before releasing the response.
 
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).
 
