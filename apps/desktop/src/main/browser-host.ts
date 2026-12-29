@@ -72,6 +72,7 @@ interface Tab {
   html?: string;
   dialogs?: ReturnType<typeof websiteDialogs>;
   popupReady?: boolean;
+  popupLoaded?: boolean;
   popupLogin?: { id: string; start: () => void; reply: (user?: string, secret?: string) => void };
 }
 
@@ -185,6 +186,10 @@ export function installBrowserHost(win: BrowserWindow) {
             webContents: Electron.WebContents;
           };
           const guest = create({ tabId: childId, context, kind: "web" }, webContents);
+          guest.once("did-stop-loading", () => {
+            const tab = tabs.get(childId);
+            if (tab) tab.popupLoaded = true;
+          });
           if (context === "personal") {
             // The first response can arrive before the debugger is attached.
             // Handle only this popup navigation until Fetch takes over.
@@ -337,6 +342,11 @@ export function installBrowserHost(win: BrowserWindow) {
     if (method === "Fetch.enable" && !tab.popupReady) {
       tab.popupReady = true;
       tab.popupLogin?.start();
+    }
+    // Chromium reports the end of a load only if Page was enabled before it.
+    if (method === "Page.enable" && tab.popupLoaded) {
+      const frameId = tab.view.webContents.getOrCreateDevToolsTargetId();
+      emit("Page.frameStoppedLoading", { frameId }, sessionId);
     }
     if (method === "Tuki.answerPopupLogin") {
       const login = tab.popupLogin;

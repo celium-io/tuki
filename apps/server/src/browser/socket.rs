@@ -121,6 +121,7 @@ async fn handle(
                     if browser.tabs().tabs.get(&tab).is_none_or(|item| {
                         item.pending_dialog.is_some()
                             || item.challenge.is_some()
+                            || item.popup_loading
                             || (browser.kind() == super::BrowserHost::Desktop
                                 && item.requested.is_some())
                     }) {
@@ -471,5 +472,73 @@ mod tests {
         let result = retired.await;
         assert_eq!(owner(), None, "retired relay registered a desktop viewer");
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_slow_desktop_popup_does_not_block_another_viewer() {
+        let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
+        let (cdp, _, mut commands) = browser.attach_desktop().await.unwrap();
+        let tab = {
+            let mut open = pin!(browser.open(None, None));
+            assert!(poll!(&mut open).is_pending());
+            let create: Value = serde_json::from_str(&commands.try_recv().unwrap()).unwrap();
+            cdp.receive(&json!({"id": create["id"], "result": {}}).to_string());
+            open.await.unwrap()
+        };
+        let (clicked, mut events) = mpsc::unbounded_channel();
+        browser.bind_viewer(&tab, clicked, true);
+        let child = uuid::Uuid::new_v4().to_string();
+        let popup =
+            json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/slow"});
+        cdp.receive(&json!({"method":"Tuki.popup","params":popup}).to_string());
+        let opened = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await;
+        assert!(matches!(opened, Ok(Some(BrowserEvent::Popup { .. }))));
+        let loading = || browser.list().tabs[1].loading;
+        assert!(loading(), "a pending popup looked finished");
+
+        // Nothing answers the resize until the site does.
+        let (other, mut replies) = mpsc::unbounded_channel();
+        let mut watching = None;
+        let resize = || BrowserRequest {
+            id: 7,
+            command: BrowserCommand::Viewport {
+                id: child.clone(),
+                width: 390,
+                height: 640,
+                scale: 1.,
+                mobile: false,
+            },
+        };
+        let blocked = poll!(pin!(handle(&browser, resize(), &mut watching, &other, 2)));
+        assert_eq!(
+            blocked,
+            std::task::Poll::Ready(()),
+            "a slow popup blocked another viewer"
+        );
+        assert!(matches!(
+            replies.try_recv(),
+            Ok(BrowserEvent::Reply {
+                id: 7,
+                error: None,
+                ..
+            })
+        ));
+
+        // The viewer measures again when loading ends. That resize must reach the page.
+        let mut changes = browser.changes();
+        cdp.receive(
+            &json!({"method":"Page.frameStoppedLoading","sessionId":child,"params":{"frameId":"main"}})
+                .to_string(),
+        );
+        changes.changed().await.unwrap();
+        assert!(!loading());
+        while commands.try_recv().is_ok() {}
+        let mut applied = pin!(handle(&browser, resize(), &mut watching, &other, 2));
+        assert!(poll!(&mut applied).is_pending());
+        let mut resized = false;
+        while let Ok(raw) = commands.try_recv() {
+            resized |= raw.contains("Tuki.streamViewport");
+        }
+        assert!(resized, "the settled popup kept its old size");
     }
 }

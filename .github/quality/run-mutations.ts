@@ -747,6 +747,14 @@ if (selected("browser-security")) {
       "closed popup became a tab",
     ],
     [
+      "socket.rs",
+      "browser::socket::tests::a_slow_desktop_popup_does_not_block_another_viewer",
+      "resize during a slow popup",
+      "|| item.popup_loading",
+      "",
+      "a slow popup blocked another viewer",
+    ],
+    [
       "documents.rs",
       "browser::documents::tests::limits_website_challenges",
       "loopback certificate check",

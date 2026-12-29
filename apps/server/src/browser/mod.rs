@@ -93,6 +93,8 @@ struct Tab {
     world: Option<i64>,
     dialog: Option<automation::DialogReply>,
     requested: Option<String>,
+    /// A desktop popup's first load. Its page may not answer until the site does.
+    popup_loading: bool,
     viewer: Option<documents::Viewer>,
     popup_url: Option<String>,
     popup_viewer: Option<documents::Viewer>,
@@ -142,6 +144,7 @@ impl Tab {
     fn invalidate_navigation(&mut self) {
         self.clear_activation();
         self.requested = None;
+        self.popup_loading = false;
         self.document_request = None;
         self.popup_viewer = None;
         self.navigation = self.navigation.wrapping_add(1);
@@ -650,7 +653,8 @@ impl Browser {
                     title,
                     url: opening_url.unwrap_or_default(),
                     navigation: 0,
-                    loading: false,
+                    // Every other tab opens blank or reports its own start.
+                    loading: adopted.is_some(),
                     error: None,
                     preview_warning: None,
                     can_go_back: false,
@@ -660,6 +664,7 @@ impl Browser {
                     world: None,
                     dialog: None,
                     requested: None,
+                    popup_loading: adopted.is_some(),
                     viewer: None,
                     gesture: None,
                     popup_url: None,

@@ -68,6 +68,7 @@ impl Browser {
                 let id = self.on_session(session, |tab| {
                     tab.clear_activation();
                     tab.requested = None;
+                    tab.popup_loading = false;
                     tab.document_request = None;
                     if url != "about:blank" {
                         tab.popup_viewer = None;
@@ -129,6 +130,7 @@ impl Browser {
                         tab.loading = started;
                         if !started {
                             tab.requested = None;
+                            tab.popup_loading = false;
                         }
                         // Electron can commit the first response before Page.enable produces a frame event.
                         if !started
@@ -394,20 +396,26 @@ impl Browser {
         if self.kind() != BrowserHost::Desktop || uuid::Uuid::parse_str(child).is_err() {
             return;
         }
-        let source = self
-            .tabs()
-            .tabs
-            .get_mut(opener)
-            .filter(|tab| tab.kind == TabKind::Web)
-            .map(|tab| (tab.owner.clone(), tab.take_popup_viewer()))
-            .filter(|(owner, viewer)| owner.is_some() || viewer.is_some());
+        let source = {
+            let mut tabs = self.tabs();
+            let source = tabs
+                .tabs
+                .get_mut(opener)
+                .filter(|tab| tab.kind == TabKind::Web)
+                .map(|tab| (tab.owner.clone(), tab.take_popup_viewer()))
+                .filter(|(owner, viewer)| owner.is_some() || viewer.is_some());
+            // Register it under the same lock. A close that arrives next must
+            // find it, and a relay that replaces this one must not.
+            if source.is_some() {
+                tabs.popups.insert(child.to_owned());
+            }
+            source
+        };
         let cdp = cdp.clone();
         let browser = self.clone();
         let opener = opener.to_string();
         let child = child.to_string();
         let url = web_url(url);
-        // Register it here, so a close that arrives next is never missed.
-        self.tabs().popups.insert(child.clone());
         tokio::spawn(async move {
             if let (Some((owner, viewer)), Some(url)) = (source, url)
                 && let Ok(id) = browser
