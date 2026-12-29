@@ -2,10 +2,14 @@
 //! For review, run the actual changes and roll back before returning the preview.
 use super::*;
 use crate::storage::{
-    RecordChange, RecordOperation,
-    app_writes::{Batch, Change, Decision, Plan, Policy, Proposal, Rule, Settings, Submission},
+    ProjectedRow, RecordChange, RecordOperation,
+    app_writes::{
+        Applied, Batch, Change, Decision, Plan, Policy, Preview, Proposal, Rule, Settings,
+        Submission,
+    },
 };
 use std::collections::HashSet;
+use tuki_protocol::{AppReviewChange, AppReviewRow};
 
 pub(in crate::storage::sqlite) fn settings(db: &Connection, app: &str) -> Result<Settings> {
     let (revision,policy):(Option<i64>,Option<String>)=db.query_row(
@@ -29,7 +33,7 @@ pub(in crate::storage::sqlite) fn configure(
     app: &str,
     expected: i64,
     policy: Policy,
-) -> Result<Value> {
+) -> Result<Settings> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if settings(&tx, app)?.revision != expected {
         return Err("App settings changed".into());
@@ -46,7 +50,7 @@ pub(in crate::storage::sqlite) fn configure(
         return Err("App settings not saved".into());
     }
     tx.commit()?;
-    Ok(serde_json::to_value(Settings { revision, policy })?)
+    Ok(Settings { revision, policy })
 }
 
 fn needs_review(rule: Rule, decision: Decision) -> Result<bool> {
@@ -61,7 +65,7 @@ fn needs_review(rule: Rule, decision: Decision) -> Result<bool> {
 pub(in crate::storage::sqlite) fn submit(
     db: &mut Connection,
     submission: Submission,
-) -> Result<Value> {
+) -> Result<AppResult> {
     let Submission {
         plan,
         reviewed,
@@ -73,9 +77,15 @@ pub(in crate::storage::sqlite) fn submit(
     let (review, preview, applied) = match plan {
         Plan::Records(batch) => records_batch(&tx, batch)?,
         Plan::NewDraft(definition) => {
-            let mut saved = create(&tx, &serde_json::to_vec(&definition)?)?;
-            saved["sample"] = definition.sample();
-            (false, Value::Null, saved)
+            let receipt = create(&tx, &definition)?;
+            (
+                false,
+                Preview::Draft(Value::Null),
+                Applied::Draft {
+                    receipt,
+                    sample: definition.sample(),
+                },
+            )
         }
         Plan::EditDraft {
             app,
@@ -90,15 +100,12 @@ pub(in crate::storage::sqlite) fn submit(
                 .ok_or("Missing draft")?;
             let review = before.needs_review(&definition);
             let preview = json!({"app":app,"revision":revision,"before":before,"after":definition,"sample":definition.sample()});
-            let mut saved = apply(
-                &tx,
-                &app,
-                revision,
-                AppChange::SaveDraft(serde_json::to_vec(&definition)?),
-                state,
-            )?;
-            saved["sample"] = preview["sample"].clone();
-            (review, preview, saved)
+            let receipt = apply(&tx, &app, revision, AppChange::SaveDraft(definition), state)?;
+            let saved = Applied::Draft {
+                receipt,
+                sample: preview["sample"].clone(),
+            };
+            (review, Preview::Draft(preview), saved)
         }
     };
     if reviewed
@@ -116,13 +123,13 @@ pub(in crate::storage::sqlite) fn submit(
     }
     if review && reviewed.is_none() {
         tx.rollback()?;
-        return Ok(json!({"review":preview}));
+        return Ok(AppResult::Review(preview));
     }
     tx.commit()?;
-    Ok(json!({"applied":applied}))
+    Ok(AppResult::Applied(applied))
 }
 
-fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> {
+fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Preview, Applied)> {
     let app = &batch.app;
     let current = settings(tx, app)?;
     if current != batch.settings || !(1..=50).contains(&batch.changes.len()) {
@@ -136,21 +143,10 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
     // The trusted viewer fixes the write boundary before the provider starts.
     // Recheck every selected revision under the same lock as the batch.
     if let Some((view, rows)) = &batch.selection {
-        if rows.is_empty() || rows.len() > 50 {
+        if rows.is_empty() {
             return Err("Invalid selection".into());
         }
-        for row in rows {
-            let current = records::run(
-                tx,
-                app,
-                &definition,
-                view,
-                RecordOperation::Read { id: row.id.clone() },
-            )?;
-            if current["trashed"] != false || current["revision"] != row.revision {
-                return Err("Selection changed".into());
-            }
-        }
+        records::check_selection(tx, app, &definition, view, rows)?;
     }
     for Proposal {
         view,
@@ -174,7 +170,12 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
                 review |= needs_review(toggle, decision)?;
             }
         }
-        let run = |operation| records::run(tx, app, &definition, &view, operation);
+        let run = |operation| -> Result<ProjectedRow> {
+            let AppResult::Row(row) = records::run(tx, app, &definition, &view, operation)? else {
+                return Err("Expected a record".into());
+            };
+            Ok(row)
+        };
         let (id, operation) = match action {
             Change::Create { fields } => (None, RecordOperation::Create(Value::Object(fields))),
             Change::Edit {
@@ -221,18 +222,20 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
             if !seen.insert((collection, id.clone())) {
                 return Err("Duplicate app record".into());
             }
-            run(RecordOperation::Read { id })?
+            Some(run(RecordOperation::Read { id })?.row)
         } else {
-            Value::Null
+            None
         };
         let result = run(operation)?;
-        // Creation assigns a fresh ID at commit. No temporary ID leaves the preview.
-        let after = if before.is_null() {
-            json!({"fields":result["fields"]})
-        } else {
-            result.clone()
-        };
-        preview.push(json!({"view":view,"before":before,"after":after}));
+        // Only existing rows have a stable ID before commit.
+        preview.push(AppReviewChange {
+            view,
+            before,
+            after: AppReviewRow {
+                fields: result.row.fields.clone(),
+                trashed: result.trashed,
+            },
+        });
         items.push(result);
     }
     if let Some(mut exchange) = batch.exchange {
@@ -241,6 +244,10 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
         };
         super::save_exchange(tx, app, &exchange)?;
     }
-    let preview = json!({"app":app,"published":batch.published,"changes":preview});
-    Ok((review, preview, Value::Array(items)))
+    let preview = Preview::Records {
+        app: batch.app,
+        published: batch.published,
+        changes: preview,
+    };
+    Ok((review, preview, Applied::Records(items)))
 }

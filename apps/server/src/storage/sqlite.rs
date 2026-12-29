@@ -223,37 +223,14 @@ fn many(db: &Connection, sql: &str, args: impl Params) -> Result<Value> {
 }
 
 impl Storage for Sqlite {
+    fn app(&mut self, op: super::AppOperation) -> Result<super::AppResult> {
+        apps::execute(&mut self.0, op)
+    }
+
     fn execute(&mut self, op: Operation) -> Result<Value> {
         use Operation::*;
         let db = &mut self.0;
         match op {
-            AppChatHistory{app,published,before}=>return apps::chat_history(db,&app,published,before),
-            SaveAppExchange {app,published,exchange}=>{
-                let tx=db.transaction()?;
-                apps::published(&tx,&app,published)?;
-                apps::save_exchange(&tx,&app,&exchange)?;
-                tx.commit()?;
-                return Ok(Value::Null);
-            }
-            AppSettings{app}=>return Ok(serde_json::to_value(apps::writes::settings(db,&app)?)?),
-            SetAppSettings{app,expected,policy}=>return apps::writes::configure(db,&app,expected,policy),
-            SubmitAppChanges(submission)=>return apps::writes::submit(db,submission),
-            CreateApp { definition } => return apps::create(db, &definition),
-            Apps { after } => return apps::list(db, after),
-            DescribeApp { id, published } => {
-                let tx = db.transaction()?;
-                let definition = apps::published(&tx, &id, published)?;
-                tx.commit()?;
-                return Ok(json!({"name":definition.name(),"version":published,"views":definition.describe()}));
-            }
-            ReadApp { id } => return apps::read(db, &id),
-            DraftHistory { id } => return apps::draft_history(db, &id),
-            AppHistory { id, before } => return apps::history(db, &id, before),
-            ReadAppVersion { id, version } => {
-                return Ok(serde_json::to_value(apps::version(db, &id, version)?)?);
-            }
-            ChangeApp { id, expected, change } => return apps::change(db, &id, expected, change),
-            Records { app, published, view, operation } => return apps::records::execute(db, &app, published, &view, operation),
             ReadBoard { thread } => {
                 return one(db, "SELECT data FROM whiteboards WHERE thread=?", [thread]);
             }

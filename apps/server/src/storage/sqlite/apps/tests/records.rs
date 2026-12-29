@@ -26,13 +26,13 @@ fn catalog() -> Value {
 }
 
 fn published(db: &mut Sqlite, doc: &Value) -> Result<String> {
-    let app = db.execute(create_app(doc))?;
+    let app = db.app_json(create_app(doc))?;
     let id = field(&app, "id")?;
-    db.execute(edit(id, 1, Publish))?;
+    db.app_json(edit(id, 1, Publish))?;
     Ok(id.to_owned())
 }
 
-fn request(app: &str, published: i64, view: &str, operation: RecordOperation) -> Operation {
+fn request(app: &str, published: i64, view: &str, operation: RecordOperation) -> AppOperation {
     Records {
         app: app.into(),
         published,
@@ -42,7 +42,7 @@ fn request(app: &str, published: i64, view: &str, operation: RecordOperation) ->
 }
 
 fn run(db: &mut Sqlite, app: &str, op: RecordOperation) -> Result<Value> {
-    db.execute(request(app, 1, "catalog", op))
+    db.app_json(request(app, 1, "catalog", op))
 }
 
 fn read(id: &str) -> RecordOperation {
@@ -116,14 +116,14 @@ fn publication_and_view_actions_control_record_changes() -> Result<()> {
     let mut db = Sqlite::open(Path::new(":memory:"))?;
     let mut doc = catalog();
     doc["views"][0]["actions"] = json!([{"type":"purge"}]);
-    assert!(db.execute(create_app(&doc)).is_err());
+    assert!(Definition::parse(doc.to_string().as_bytes()).is_err());
     doc["views"][0]["actions"] = json!([{"type":"create"},{"type":"delete"}]);
-    let draft = db.execute(create_app(&doc))?;
+    let draft = db.app_json(create_app(&doc))?;
     let app = field(&draft, "id")?;
     let create = || Create(json!({"species":"Pear","price":125}));
     assert!(run(&mut db, app, create()).is_err());
-    db.execute(edit(app, 1, Publish))?;
-    db.execute(edit(app, 2, save(&catalog())))?;
+    db.app_json(edit(app, 1, Publish))?;
+    db.app_json(edit(app, 2, save(&catalog())))?;
     for bad in [
         json!({}),
         json!(4),
@@ -136,7 +136,7 @@ fn publication_and_view_actions_control_record_changes() -> Result<()> {
     let row = run(&mut db, app, create())?;
     let id = field(&row, "id")?;
     assert_eq!(
-        db.execute(request(app, 1, "labels", read(id)))?["fields"],
+        db.app_json(request(app, 1, "labels", read(id)))?["fields"],
         json!({"species":"Pear"})
     );
     for op in [
@@ -147,19 +147,19 @@ fn publication_and_view_actions_control_record_changes() -> Result<()> {
             ..Default::default()
         }),
     ] {
-        assert!(db.execute(request(app, 1, "labels", op)).is_err());
+        assert!(db.app_json(request(app, 1, "labels", op)).is_err());
     }
     assert!(run(&mut db, app, change(id, 1, flag())).is_err());
     assert!(run(&mut db, app, change(id, 1, patch(json!({"price":99}), &[]))).is_err());
     assert_eq!(run(&mut db, app, read(id))?, row);
     let deleted = run(&mut db, app, change(id, 1, Change::Delete))?;
-    assert!(db.execute(request(app, 1, "labels", read(id))).is_err());
+    assert!(db.app_json(request(app, 1, "labels", read(id))).is_err());
     assert!(run(&mut db, app, change(id, 2, Change::Purge)).is_err());
     assert_eq!(run(&mut db, app, read(id))?, deleted);
-    db.execute(edit(app, 3, Publish))?;
+    db.app_json(edit(app, 3, Publish))?;
     assert!(run(&mut db, app, read(id)).is_err());
     assert!(run(&mut db, app, change(id, 2, Change::Restore)).is_err());
-    assert_eq!(db.execute(request(app, 2, "catalog", read(id)))?, deleted);
+    assert_eq!(db.app_json(request(app, 2, "catalog", read(id)))?, deleted);
     Ok(())
 }
 
@@ -174,15 +174,15 @@ fn edit_preserves_hidden_values_across_layout_restore() -> Result<()> {
     let id = field(&row, "id")?;
     let mut next = catalog();
     next["views"].as_array_mut().unwrap().pop();
-    db.execute(edit(&app, 2, save(&next)))?;
-    db.execute(edit(&app, 3, Publish))?;
+    db.app_json(edit(&app, 2, save(&next)))?;
+    db.app_json(edit(&app, 3, Publish))?;
     let op = |version, op| request(&app, version, "catalog", op);
-    assert_eq!(db.execute(op(2, read(id)))?, row);
+    assert_eq!(db.app_json(op(2, read(id)))?, row);
     for expected in [1, 2] {
-        let kept = db.execute(op(2, change(id, expected, flag())))?;
+        let kept = db.app_json(op(2, change(id, expected, flag())))?;
         assert_eq!(kept["fields"]["kept"], true);
     }
-    db.execute(edit(&app, 4, Restore { version: 1 }))?;
+    db.app_json(edit(&app, 4, Restore { version: 1 }))?;
     for bad in [
         Create(json!({"species":"Elm","kept":true})),
         change(id, 3, patch(json!({"kept":false}), &[])),
@@ -192,14 +192,14 @@ fn edit_preserves_hidden_values_across_layout_restore() -> Result<()> {
             ..Default::default()
         }),
     ] {
-        assert!(db.execute(op(3, bad)).is_err());
+        assert!(db.app_json(op(3, bad)).is_err());
     }
-    let updated = db.execute(op(3, change(id, 3, patch(json!({"species":"Apple"}), &[]))))?;
+    let updated = db.app_json(op(3, change(id, 3, patch(json!({"species":"Apple"}), &[]))))?;
     assert_eq!(updated["fields"], json!({"species":"Apple"}));
-    db.execute(edit(&app, 5, Restore { version: 2 }))?;
+    db.app_json(edit(&app, 5, Restore { version: 2 }))?;
     drop(db);
     let mut db = profile.open()?;
-    let restored = db.execute(op(4, read(id)))?;
+    let restored = db.app_json(op(4, read(id)))?;
     assert_eq!(restored["fields"], json!({"species":"Apple","kept":true}));
     for bad in [
         patch(json!({}), &[]),
@@ -210,10 +210,10 @@ fn edit_preserves_hidden_values_across_layout_restore() -> Result<()> {
         Change::Purge,
         Change::Restore,
     ] {
-        assert!(db.execute(op(4, change(id, 4, bad))).is_err());
-        assert_eq!(db.execute(op(4, read(id)))?, restored);
+        assert!(db.app_json(op(4, change(id, 4, bad))).is_err());
+        assert_eq!(db.app_json(op(4, read(id)))?, restored);
     }
-    let cleared = db.execute(op(4, change(id, 4, patch(json!({"price":0}), &["kept"]))))?;
+    let cleared = db.app_json(op(4, change(id, 4, patch(json!({"price":0}), &["kept"]))))?;
     assert_eq!(cleared["fields"], json!({"species":"Apple","price":0}));
     Ok(())
 }
@@ -231,7 +231,7 @@ fn invalid_targets_roll_back_both_fields_and_links() -> Result<()> {
     doc["views"].as_array_mut().unwrap().push(json!({"id":"trees","collection":"trees","layout":"list","fields":["name"],"actions":[{"type":"create"}]}));
     let app = published(&mut db, &doc)?;
     let neighbor = published(&mut db, &doc)?;
-    let tree = db.execute(request(&app, 1, "trees", Create(json!({"name":"Pear"}))))?;
+    let tree = db.app_json(request(&app, 1, "trees", Create(json!({"name":"Pear"}))))?;
     let foreign = run(&mut db, &neighbor, Create(json!({"species":"Plum"})))?;
     let row = run(&mut db, &app, Create(json!({"species":"Elm"})))?;
     let target = field(&row, "id")?;
@@ -396,12 +396,12 @@ async fn store_pages_by_id_and_returns_only_visible_fields() -> Result<()> {
             }),
         )
     };
-    let page = store.run(list(None)).await?;
+    let page = store.app_json(list(None)).await?;
     let items = page["items"].as_array().unwrap();
     assert_eq!(items.len(), 50);
     assert_eq!(items[49]["fields"], json!({"species":"Fig"}));
     assert_eq!(items[49]["id"], ids[49]);
-    let last = store.run(list(Some(cursor(&page)))).await?;
+    let last = store.app_json(list(Some(cursor(&page)))).await?;
     assert_eq!(last["items"].as_array().unwrap().len(), 1);
     assert_eq!(last["items"][0]["id"], ids[50]);
     assert!(last["next"].is_null());
