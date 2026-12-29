@@ -173,7 +173,7 @@ tasks:
       runInCI: false
   format-ts-fix:
     extends: format-ts
-    command: pnpm --workspace-root exec prettier --write --print-width 100 apps/server/tests/integration/*/*.ts
+    command: pnpm --workspace-root exec prettier --write --print-width 100 apps/server/**/*.ts
     options:
       mergeArgs: replace
       cache: false
@@ -184,10 +184,11 @@ tasks:
   format-ts:
     options:
       cache: true
-    command: pnpm --workspace-root exec prettier --check --print-width 100 apps/server/tests/integration/*/*.ts
+      shell: false
+    command: pnpm --workspace-root exec prettier --check --print-width 100 apps/server/**/*.ts
     toolchains: [node]
-    inputs:
-      - "tests/integration/*/*.ts"
+    inputs: &scripts
+      - "**/*.ts"
       - "tsconfig.json"
       - "/package.json"
       - "/pnpm-workspace.yaml"
@@ -196,12 +197,6 @@ tasks:
   lint-ts:
     options:
       cache: true
-    command: pnpm --workspace-root exec oxlint --deny-warnings apps/server/tests/integration
+    command: pnpm --workspace-root exec oxlint --deny-warnings apps/server
     toolchains: [node]
-    inputs:
-      - "tests/integration/*/*.ts"
-      - "tsconfig.json"
-      - "/package.json"
-      - "/pnpm-workspace.yaml"
-      - "/pnpm-lock.yaml"
-      - "/.gitignore"
+    inputs: *scripts

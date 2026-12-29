@@ -311,6 +311,7 @@ for (const version of ["v1", "v2"]) {
           { timeout: 15000 },
         );
         await assert.rejects(act({ type: "submit", text: "Keep this draft" }), {
+          code: "modelPending",
           message: "Wait for model availability before sending.",
         });
         assert.equal(selected(), "basic");
@@ -337,11 +338,14 @@ for (const version of ["v1", "v2"]) {
       assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, "Keep this draft");
       const sendDraft = (expectedModel?: string) =>
         thread(observer, threadId).act({ type: "submit", expectedModel, text: "Keep this draft" });
-      await assert.rejects(sendDraft("basic"), /Choose a model before sending/);
+      await assert.rejects(sendDraft("basic"), {
+        code: "modelRequired",
+        message: /Choose a model before sending/,
+      });
       await choose("plus");
       await t.waitFor(() => assert.equal(selected(), "plus"));
       assert.equal(chat().modelError, undefined);
-      await assert.rejects(sendDraft("basic"), /model changed/);
+      await assert.rejects(sendDraft("basic"), { code: "modelChanged", message: /model changed/ });
       await assert.rejects(sendDraft(), /model changed/);
       assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, "Keep this draft");
       assert.deepEqual(
@@ -868,7 +872,10 @@ for (const version of ["v1", "v2"]) {
           await t.waitFor(() =>
             assert.deepEqual(requiredChat(observer, threadId).nextModel, nextModel),
           );
-          await assert.rejects(act({ type: "submit", text: "Stale" }), /next model changed/);
+          await assert.rejects(act({ type: "submit", text: "Stale" }), {
+            code: "nextModelChanged",
+            message: /next model changed/,
+          });
           await act({ type: "submit", text: "Next", nextModel });
           const snapshot = (await connect(threadId)).views[0];
           assert.equal(snapshot.chat.nextModel, undefined);

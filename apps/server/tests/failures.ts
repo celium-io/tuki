@@ -2,18 +2,11 @@
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import assert from "node:assert/strict";
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const log = process.argv[2] ?? process.env.FAILURES_LOG;
 assert.ok(log, "Missing request log path");
-const mode = () =>
-  existsSync(log + ".mode") ? readFileSync(log + ".mode", "utf8") : "ok";
-const send = (message: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+const mode = () => (existsSync(log + ".mode") ? readFileSync(log + ".mode", "utf8") : "ok");
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 const update = (update: object) =>
   send({ method: "session/update", params: { sessionId: "root", update } });
 const chunk = (messageId: string, text: string) =>
@@ -71,9 +64,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         protocolVersion: 2,
         info: { name: "failures", version: "1" },
         capabilities: { session: { prompt: {} }, auth: { status: {} } },
-        authMethods: [
-          { type: "agent", methodId: "test", name: "Test account" },
-        ],
+        authMethods: [{ type: "agent", methodId: "test", name: "Test account" }],
       });
   } else if (method === "authenticate" || method === "auth/login") {
     writeFileSync(log + ".mode", "ok");
@@ -83,9 +74,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       state: mode().startsWith("signin") ? "unauthenticated" : "authenticated",
       accounts: [],
     });
-  } else if (
-    ["session/new", "session/load", "session/resume"].includes(method)
-  ) {
+  } else if (["session/new", "session/load", "session/resume"].includes(method)) {
     if (mode() === "start") fail(-32603);
     else if (mode() === "signin") fail(-32000);
     else if (mode() === "exit") process.exit(3);
@@ -173,9 +162,6 @@ for await (const line of createInterface({ input: process.stdin })) {
         });
     }
   } else if (method === "session/cancel") {
-    appendFileSync(
-      log + ".cancel",
-      JSON.stringify({ ignored: turn ?? null }) + "\n",
-    );
+    appendFileSync(log + ".cancel", JSON.stringify({ ignored: turn ?? null }) + "\n");
   } else if (id !== undefined) fail(-32601);
 }

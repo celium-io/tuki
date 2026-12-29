@@ -392,6 +392,12 @@ test("permission changes never refuse a drawing that is still open", async (t) =
     /changed/,
   );
 
+  await assert.rejects(guest({ type: "save", revision: seen.revision, elements: [box(45)] }), {
+    code: "whiteboardChanged",
+    message: /changed/,
+  });
+  assert.deepEqual((await owner(read)).elements, [box(30)]);
+
   // A review names the permissions it was made against, even after another save.
   const reviewed = await owner(read);
   const { root } = await laptop.owner.request({ type: "projects" });
@@ -405,7 +411,10 @@ test("permission changes never refuse a drawing that is still open", async (t) =
   await ask(to, other);
   const id = reviewed.requests[0]!.id;
   const stale = { id, revision: reviewed.revision };
-  await assert.rejects(owner({ type: "grant", ...stale, access: "view" }), /changed/);
+  await assert.rejects(owner({ type: "grant", ...stale, access: "view" }), {
+    code: "whiteboardChanged",
+    message: /changed/,
+  });
   assert.equal((await owner(read)).requests.find((r) => r.thread === dest)?.access, "edit");
   await owner({ type: "grant", ...stale, access: "off" });
   assert.deepEqual(

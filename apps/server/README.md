@@ -26,6 +26,7 @@ Run these from the repository root with Node.js 26 on `PATH`. Cargo uses Node to
 | `moon run server:integration` | Runs the six Node integration areas against the server binary |
 | `moon run server:test-browser` | Drives a real headless Chromium through the MCP tools. The first run downloads Chrome for Testing. On Linux, [check its libraries first](../docs/src/content/docs/guides/headless.mdx#prepare-browser-tabs-on-linux). |
 | `moon run server:lint` | Runs Clippy with warnings denied |
+| `moon run server:lint-ts server:format-ts` | Checks every server TypeScript file with Oxlint and Prettier, including nested test peers and the browser script |
 | `moon run server:format` | Checks `rustfmt` |
 | `moon run server:format-fix` | Format Rust and TypeScript sources |
 
@@ -97,6 +98,7 @@ The v2 steering refusal test needs a working session. Without a session capabili
 
 ## Rules and pitfalls
 
+- Keep [the page script](src/browser/page.ts) as one function expression. [The build script](build.rs) strips the types and final semicolon so Chromium can call it with a page action. Limit the `no-unused-expressions` exception to that line. Run `moon run server:test-browser` after changing it.
 - [Prompt delivery](src/session/commands.rs) keeps the attachment index and uses `percent-encoding` for the filename in resource and image URIs. Send audio names as metadata. Verify the blocks at the [scripted adapter](tests/integration/conversations/prompt.test.ts).
 - [Agent updates](src/updates.rs) use `similar` to show a unified patch for whole-file changes. Keep the 2 MiB input limit and 50 ms diff deadline on previews. A whole-file input once filled the 32 KiB display allowance before a one-line patch. Put the patch first and test a large replacement in the [prompt suite](tests/integration/conversations/prompt.test.ts). Keep permission validation separate so an oversized input still prevents approval. A linked folder needs an explicit `allowFolder` request through the authorized document reader. Test both the empty relative path and the absolute project root against the Files listing. Ordinary document reads must still reject directories.
 

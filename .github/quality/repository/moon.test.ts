@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { posix } from "node:path";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAll } from "js-yaml";
 import { root, readYaml, type Workflow } from "./config.ts";
@@ -30,8 +30,6 @@ test("every tracked test belongs to one runner and the ownership guide stays lin
   const rules = await readFile(new URL("AGENTS.md", root), "utf8");
   const section = rules.split(/^## Test ownership\s*$/m)[1]?.split(/^## /m)[0];
   assert.ok(section?.includes("e2e/README.md"), "Link the test ownership guide in AGENTS.md");
-  for (const [, link] of rules.matchAll(/\]\(([^)]+\.(?:test|spec)\.ts)\)/g))
-    await access(new URL(link!, root));
 
   const patterns = ["e2e/**/*.spec.ts", "apps/desktop/tests/**/*.spec.ts"];
   for (const [dir, task] of [

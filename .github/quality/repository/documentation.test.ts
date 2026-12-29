@@ -129,7 +129,7 @@ test("a guide that moved forwards readers to a real page and section", async () 
   }
 });
 
-test("package READMEs and shared skills have real commands and links", async () => {
+test("project rules, READMEs and shared skills have real commands and links", async () => {
   const rules = await readFile(new URL("AGENTS.md", root), "utf8");
   const review = rules.split(/^## Documentation review\s*$/m)[1]?.split(/^## /m)[0];
   assert.ok(review?.includes(".agents/skills/tuki-readme/SKILL.md"), "Point to the README skill");
@@ -152,7 +152,7 @@ test("package READMEs and shared skills have real commands and links", async () 
   }
 
   const declared = (await readYaml("moon.yml")).fileGroups.repository;
-  for (const path of [...packages, "README.md", "DEVELOPMENT.md", ...skills]) {
+  for (const path of [...packages, "AGENTS.md", "README.md", "DEVELOPMENT.md", ...skills]) {
     const file = new URL(path, root);
     const text = await readFile(file, "utf8").catch(() => assert.fail("Missing " + path));
     if (path === "README.md" || path === "DEVELOPMENT.md") {
@@ -181,13 +181,13 @@ test("package READMEs and shared skills have real commands and links", async () 
         assert.ok(await hasTask(project, task), path + " names a missing task " + target);
       }
     }
-    for (const [, link, anchor] of text.matchAll(/\]\(([^)#\s]+)(?:#([^)\s]*))?\)/g)) {
-      assert.ok(link);
+    for (const [, link = "", anchor] of text.matchAll(/\]\(([^)#\s]*)(?:#([^)\s]*))?\)/g)) {
+      assert.ok(link || anchor, path + " has an empty link");
       if (/^[a-z]+:/i.test(link)) continue;
       const target = new URL(link, file);
       await access(target).catch(() => assert.fail(path + " links to a missing " + link));
       // Only Markdown anchors are read. The docs build checks the anchors of .mdx pages.
-      if (!anchor || !link.endsWith(".md")) continue;
+      if (!anchor || !target.pathname.endsWith(".md")) continue;
       const read = target.href.slice(root.href.length);
       assert.ok(
         declared.some((input) => posix.matchesGlob(read, input)),
@@ -195,7 +195,7 @@ test("package READMEs and shared skills have real commands and links", async () 
       );
       assert.ok(
         headingAnchors(await readFile(target, "utf8")).has(anchor),
-        path + " links to a missing " + link + "#" + anchor,
+        path + " links to a missing " + read + "#" + anchor,
       );
     }
   }
