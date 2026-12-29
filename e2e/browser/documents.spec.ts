@@ -191,6 +191,8 @@ for (const mode of ["desktop", "headless"]) {
               await expect(page.locator('.bp-select[aria-current="page"]')).toHaveText(
                 path === "popup" ? "Parent" : "Welcome",
               );
+              // Finish each navigation before switching away from its tab.
+              await expect(reload).toBeVisible();
             }
             await page.locator(".bp-select").nth(1).click();
             await other.locator(".bp-select").nth(1).click();
