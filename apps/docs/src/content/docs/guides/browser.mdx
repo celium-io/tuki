@@ -5,31 +5,19 @@ description: "Open your running app beside the chat, test it at phone width or s
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-1. Click a web link in a chat or [terminal](/guides/terminal), or press **Ctrl+T** and enter an address. For a local site, the port is enough. `3000` opens `http://localhost:3000/`.
-2. Choose **Use phone width** to test a small screen and **Use full width** to go back.
-3. Choose **Attach screenshot to draft** to show the agent what you see. Check the page for private details first. The camera adds the visible page directly to the shared draft.
+1. Open a link from chat or the [terminal](/guides/terminal), or press **Ctrl+T** and enter an address. `3000` opens `http://localhost:3000/`.
+2. Switch between **Use phone width** and **Use full width**.
+3. [Comment on one element](/guides/browser-feedback) or use **Attach screenshot to draft** for the visible page. Check for private details first. The camera adds it directly to the shared draft.
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page inside a wider Browser panel. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-**Everyone connected to this server shares your tabs.** They see the same page and edits. Paired phones can't open the browser.
+**Connected viewers share tabs and edits.** Paired phones can't open the browser.
 
 For downloads, choose **Open in external browser**. You may have to sign in again. You can also [open every link there](/guides/settings#choose-where-links-open).
 
-## Comment on an element
-
-<GuideShot src="/images/browser-comment.png" width={1242} height={72} alt="The pointer button is highlighted between the address bar and the camera." caption="Choose the pointer to mark one element. The camera captures the whole visible page." />
-
-1. Choose **Comment on element** beside the camera. The page freezes in your window. Select a visible button, heading or other element without clicking through to the site. You can also use the arrow keys and Enter.
-2. Check the marked crop for private details. Write what should change. The note, crop, element type, viewport size and zoom stay private until you choose **Add to shared draft**.
-3. Review the message and attachments in the composer. Choose **Send** when you're ready.
-
-<GuideShot src="/images/browser-feedback.png" width={460} height={438} alt="A box marks the Save trip button. The note asks for a full-width button, with Cancel and Add to shared draft below." caption="The crop includes nearby content. Check everything inside it before sharing." />
-
-**Escape** or **Cancel** leaves the draft alone. If the page or draft changes, copy your note and check the latest version before choosing the element again. For form fields, embedded frames or a canvas, use **Attach screenshot to draft** after checking the whole page.
-
 ## Fit a wide page
 
-Choose **Page zoom → Fit to width**. Tuki shrinks the page as you resize the panel, down to 25%. If it still scrolls sideways, widen the panel.
+**Page zoom → Fit to width** shrinks the page down to 25%. Widen the panel if needed.
 
 <GuideShot src="/images/browser-zoom.png" width={1236} height={248} alt="Page zoom controls with Fit to width selected and the page at 50%." caption="Select the percentage to return to 100%." />
 
