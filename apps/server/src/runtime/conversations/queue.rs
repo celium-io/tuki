@@ -107,10 +107,7 @@ impl Thread {
             // Once a receipt could have expired, absence no longer proves a
             // write failed. Never replay an ambiguous operation.
             if comment.revision < oldest {
-                return Err(
-                    "Plan review expired. Check your draft and add any missing comments again."
-                        .into(),
-                );
+                return Err(tuki_protocol::WorkspaceErrorCode::PlanReviewExpired.into());
             }
             let valid = match comment.source {
                 PlanCommentSource::Reviewed => true,
@@ -133,7 +130,7 @@ impl Thread {
                 }
             };
             if !valid {
-                return Err("The plan changed. Review the original steps again.".into());
+                return Err(tuki_protocol::WorkspaceErrorCode::PlanChanged.into());
             }
             receipts.push((id, digest));
             fresh.push(comment.feedback);
@@ -208,7 +205,7 @@ impl Thread {
         let separator = if expected.is_empty() { "" } else { "\n\n" };
         if feedback.trim().is_empty() || expected.len() + separator.len() + feedback.len() > 32_000
         {
-            return Err("Add a comment and keep the complete draft within 32 KB.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::CommentDraftLimit.into());
         }
         self.insert_draft_text(
             store,
@@ -312,7 +309,7 @@ impl Thread {
             return Err("Wait for the queued model change to finish.".into());
         }
         if self.model_blocks_queue() {
-            return Err("Wait for model availability before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelPending.into());
         }
         if self.recovering_prompt() || self.outbox.pending.is_some() {
             return Err("Resolve the previous prompt before resuming.".into());
@@ -823,10 +820,10 @@ impl Thread {
         // Both ordinary sends and copies from another thread must wait for
         // a direct selection. Queued selections have their own dispatch gate.
         if self.direct_model_pending() {
-            return Err("Wait for model availability before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelPending.into());
         }
         if self.chat.model_error.is_some() {
-            return Err("Choose a model before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelRequired.into());
         }
         self.outbox_mut().queue.push_back(QueuedPrompt {
             queued_at: Some(crate::runtime::now()),
@@ -1373,6 +1370,10 @@ mod tests {
             .append_plan_comments(&store, &draft, vec![note(first)])
             .await
             .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<tuki_protocol::WorkspaceErrorCode>(),
+            Some(&tuki_protocol::WorkspaceErrorCode::PlanReviewExpired)
+        );
         assert!(error.to_string().contains("expired"));
         assert_eq!(thread.meta.draft, draft);
         assert_eq!(thread.outbox.plan_revision, 257);
