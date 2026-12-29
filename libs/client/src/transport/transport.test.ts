@@ -541,6 +541,55 @@ test("a new desktop renderer restores unacknowledged text without replaying a pr
   assert.equal(conflict.client.remote.canReload?.(), true);
 });
 
+test("desktop reload keeps a moved inline file when the text returns to its original value", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  async function open() {
+    const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
+    setWindow({ tuki: client });
+    const start = client.remote.start();
+    await tick();
+    const ws = currentSocket();
+    ws.open();
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: {
+          id: {
+            id: "id",
+            draft: "xx",
+            draftFiles: [{ id: "file", at: 1 }],
+            draftGeneration: 2,
+            draftRevision: 3,
+          },
+        },
+        chat: {},
+        outbox: { queue: [], images: [{ id: "file", data: "QQ==", mimeType: "text/plain" }] },
+      },
+    });
+    await start;
+    return { client, ws };
+  }
+  const first = await open();
+  first.ws.close();
+  const files = [{ id: "file", at: 0 }];
+  setDraft("id", "x", files);
+  setDraft("id", "xx", files);
+  const { client, ws } = await open();
+  assert.deepEqual(displayedThread().draftFiles, files);
+  assert.deepEqual(ws.last.command?.action, {
+    type: "setDraft",
+    draft: "xx",
+    draftFiles: files,
+    draftGeneration: 2,
+    draftRevision: 3,
+  });
+  assert.equal(client.remote.canReload?.(), false);
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.equal(client.remote.canReload?.(), true);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+});
+
 test("desktop restores its selection without replacing the legacy import key", async (t) => {
   const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
   const localStorage = storage();

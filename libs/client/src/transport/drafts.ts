@@ -169,9 +169,11 @@ export function pendingDrafts(
       else recover(id);
       return;
     }
-    if (previousText && edit.restored) {
+    // An unchanged revision can still have a pending edit with identical
+    // text and new inline file positions. Reconcile those files by ID.
+    if (previousText && edit.restored && current.draft !== edit.expected) {
       if (current.draft === edit.draft) remove(id);
-      else if (current.draft !== edit.expected) recover(id);
+      else recover(id);
     }
   }
 
