@@ -62,12 +62,14 @@ export function workspaceShortcut(code: string, command: boolean, alt: boolean, 
 
 /** Keys the Mac app leaves to its menu: Close Window, Quit, Hide, Minimize and full screen. */
 export function macMenuKey(
-  event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
 ) {
   if (!event.metaKey) return false;
-  if (event.ctrlKey) return event.code === "KeyF";
-  if (event.altKey) return event.code === "KeyH";
-  return event.shiftKey ? event.code === "KeyW" : ["KeyQ", "KeyH", "KeyM"].includes(event.code);
+  // The menu matches letters, which move between layouts. Option replaces the letter.
+  const letter = /^[a-z]$/i.test(event.key) ? event.key.toUpperCase() : event.code.slice(3);
+  if (event.ctrlKey) return letter === "F";
+  if (event.altKey) return letter === "H";
+  return event.shiftKey ? letter === "W" : ["Q", "H", "M"].includes(letter);
 }
 
 export interface BrowserBounds {

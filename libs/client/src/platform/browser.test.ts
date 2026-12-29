@@ -64,27 +64,45 @@ test("tab shortcuts use the same key mapping in the native view and UI", () => {
   assert.equal(browserShortcut("Digit0", true, false, false), "zoomReset");
   assert.equal(browserShortcut("Equal", false, false, true), undefined);
   assert.equal(browserShortcut("KeyW", true, false, false), "close");
+  assert.equal(browserShortcut("KeyW", true, false, true), "close");
   assert.equal(browserShortcut("KeyW", false, false, false), undefined);
   assert.equal(browserShortcut("Tab", true, false, true), "previous");
   assert.equal(browserShortcut("ArrowLeft", false, true, false), "back");
 });
 
 test("the Mac menu keeps its own keys and leaves the rest to the page", () => {
-  const key = (code: string, ...held: ("metaKey" | "ctrlKey" | "altKey" | "shiftKey")[]) =>
+  const press = (key: string, code: string, held: string) =>
     macMenuKey({
+      key,
       code,
-      metaKey: held.includes("metaKey"),
-      ctrlKey: held.includes("ctrlKey"),
-      altKey: held.includes("altKey"),
-      shiftKey: held.includes("shiftKey"),
+      metaKey: held.includes("⌘"),
+      ctrlKey: held.includes("⌃"),
+      altKey: held.includes("⌥"),
+      shiftKey: held.includes("⇧"),
     });
-  for (const code of ["KeyQ", "KeyH", "KeyM"]) assert.ok(key(code, "metaKey"), code);
-  assert.ok(key("KeyW", "metaKey", "shiftKey"));
-  assert.ok(key("KeyF", "metaKey", "ctrlKey"));
-  assert.ok(key("KeyH", "metaKey", "altKey"));
-  for (const code of ["KeyW", "KeyR", "KeyF", "Equal"]) assert.ok(!key(code, "metaKey"), code);
-  assert.ok(!key("KeyF", "ctrlKey"));
-  assert.ok(!key("KeyW", "ctrlKey", "shiftKey"));
+  for (const [key, code, held] of [
+    ["q", "KeyQ", "⌘"],
+    ["h", "KeyH", "⌘"],
+    ["m", "KeyM", "⌘"],
+    ["W", "KeyW", "⇧⌘"],
+    ["f", "KeyF", "⌃⌘"],
+    ["˙", "KeyH", "⌥⌘"],
+    // On a French keyboard, Q, W and M sit elsewhere.
+    ["q", "KeyA", "⌘"],
+    ["W", "KeyZ", "⇧⌘"],
+    ["m", "Semicolon", "⌘"],
+  ] as const)
+    assert.ok(press(key, code, held), held + key);
+  for (const [key, code, held] of [
+    ["w", "KeyW", "⌘"],
+    ["r", "KeyR", "⌘"],
+    ["f", "KeyF", "⌘"],
+    ["=", "Equal", "⌘"],
+    ["a", "KeyQ", "⌘"],
+    ["f", "KeyF", "⌃"],
+    ["W", "KeyW", "⌃⇧"],
+  ] as const)
+    assert.ok(!press(key, code, held), held + key);
 });
 
 test("browser URL fuzzing only accepts canonical HTTP(S) destinations without credentials", () => {

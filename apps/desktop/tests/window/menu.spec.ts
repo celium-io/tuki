@@ -87,7 +87,7 @@ test("the panel claims its keys again after a native page passes them on", async
   await expect(button("Trail map")).toBeVisible();
   await button("Page zoom").click();
   const percent = page.locator(".bp-percent");
-  const native = (action: "zoom" | "hold" | "close window" | "keys") =>
+  const native = (action: "zoom" | "hold" | "menu" | "keys") =>
     app.evaluate(({ BrowserWindow, WebContentsView }, action) => {
       const tab = BrowserWindow.getAllWindows()[0]!.contentView.children.find((child) =>
         child.getVisible(),
@@ -95,9 +95,10 @@ test("the panel claims its keys again after a native page passes them on", async
       if (!(tab instanceof WebContentsView)) throw new Error("Open a page first.");
       const contents = tab.webContents;
       if (action === "keys") return contents.executeJavaScript("window.keys");
-      if (action === "close window")
+      if (action === "menu") {
         contents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["meta", "shift"] });
-      else
+        contents.sendInputEvent({ type: "keyDown", keyCode: "F", modifiers: ["meta", "control"] });
+      } else
         contents.sendInputEvent({
           type: "keyDown",
           keyCode: "=",
@@ -118,8 +119,8 @@ test("the panel claims its keys again after a native page passes them on", async
   await native("zoom");
   await expect(percent).toHaveText("150%");
   expect(await native("keys")).toEqual([]);
-  await native("close window");
-  await expect.poll(() => native("keys")).toEqual(["KeyW"]);
+  await native("menu");
+  await expect.poll(() => native("keys")).toEqual(["KeyW", "KeyF"]);
   const claimed = await address.evaluate(
     (field) =>
       !field.dispatchEvent(

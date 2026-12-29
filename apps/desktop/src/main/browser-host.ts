@@ -236,8 +236,8 @@ export function installBrowserHost(win: BrowserWindow) {
     });
     contents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown" || input.isComposing) return;
-      const { code, meta: metaKey, control: ctrlKey, alt: altKey, shift: shiftKey } = input;
-      if (macMenuKey({ code, metaKey, ctrlKey, altKey, shiftKey })) return;
+      const { key, code, meta: metaKey, control: ctrlKey, alt: altKey, shift: shiftKey } = input;
+      if (macMenuKey({ key, code, metaKey, ctrlKey, altKey, shiftKey })) return;
       const action = browserShortcut(
         input.code,
         input.control || input.meta,
