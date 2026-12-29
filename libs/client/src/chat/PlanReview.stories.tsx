@@ -128,6 +128,26 @@ export const Adding = meta.story({
 export const Retry = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
+    for (const [error, notice] of [
+      [new Error("Plan review expired."), "This review expired"],
+      [new Error("Keep the draft within 32 KB."), "Shorten the draft"],
+      [new Error("The plan changed."), "Review the original steps"],
+      [
+        Object.assign(new Error("Updated steps."), { code: "planChanged" }),
+        "Review the original steps",
+      ],
+      [
+        Object.assign(new Error("The plan changed."), { code: "planReviewExpired" }),
+        "This review expired",
+      ],
+      [Object.assign(new Error("Too long."), { code: "commentDraftLimit" }), "Shorten the draft"],
+      [Object.assign(new Error("The plan changed."), { code: "futureError" }), "Could not confirm"],
+    ] as const) {
+      request.mockRejectedValueOnce(error);
+      await userEvent.click(button("Add to draft"));
+      await expect(await ui().findByRole("alert")).toHaveTextContent(notice);
+      await expect(button("Add to draft")).toBeEnabled();
+    }
     request.mockRejectedValueOnce(new Error("Draft changed"));
     await userEvent.click(button("Add to draft"));
     await expect(await ui().findByRole("alert")).toHaveTextContent("Check your draft");

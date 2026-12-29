@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const version = Number(process.env.TUKI_TEST_QUESTIONS);
-const send = (message: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 const sessionId = "forms";
 assert.ok("rawJSON" in JSON && typeof JSON.rawJSON === "function");
 const form = {

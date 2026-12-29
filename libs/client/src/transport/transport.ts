@@ -5,7 +5,7 @@ import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protoc
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import { moveFile } from "../chat/promptText";
 import type { Native, Endpoint, View } from "../platform/view";
-import { patchChat } from "./snapshots";
+import { patchChat } from "../model/snapshots";
 import { localCapabilities, workspaceCapabilities, type Platform } from "../platform/platform";
 import { agentCommands } from "../agents/installation";
 import type { TerminalEvent } from "../platform/workspace";
@@ -588,8 +588,11 @@ export function platform(
           if (!job) return;
           pending.delete(packet.id);
           heard();
-          if (packet.error) job.reject(new Error(packet.error));
-          else job.resolve(packet.value);
+          if (typeof packet.error === "string") {
+            const error = new Error(packet.error);
+            if ("code" in packet) Object.assign(error, { code: packet.code });
+            job.reject(error);
+          } else job.resolve(packet.value);
         };
         ws.onclose = (event) =>
           disconnected(event.code, true, event.reason === "Browser access expired");

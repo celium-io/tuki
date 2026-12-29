@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { createInterface } from "node:readline";
 
 const scenario = process.argv[2];
-const send = (message: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 const update = (sessionUpdate: string, fields: object, sessionId = "root") =>
   send({
     method: "session/update",
@@ -34,11 +33,7 @@ const child = () =>
     capabilities: { cancel: {} },
   });
 const tool = (content: object) => ({ type: "content", content });
-const ask = (
-  id: string,
-  subject: object | undefined,
-  options: (typeof deny)[],
-) =>
+const ask = (id: string, subject: object | undefined, options: (typeof deny)[]) =>
   send({
     id,
     method: "session/request_permission",
@@ -76,8 +71,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (id === "blocked" || id === "ambiguous") {
       assert.deepEqual(result.outcome, { outcome: "cancelled" });
       declined.add(id);
-      if (declined.size === 2)
-        send({ id: pending, result: { stopReason: "end_turn" } });
+      if (declined.size === 2) send({ id: pending, result: { stopReason: "end_turn" } });
     }
   } else if (method === "initialize") {
     assert.equal(params.protocolVersion, 2);
@@ -91,11 +85,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   } else if (method === "session/new") {
     const configOptions =
-      scenario === "config"
-        ? config(false)
-        : scenario === "mode"
-          ? [extra("mode")]
-          : [];
+      scenario === "config" ? config(false) : scenario === "mode" ? [extra("mode")] : [];
     send({ id, result: { sessionId: "root", configOptions } });
   } else if (method === "session/resume") {
     assert.equal(params.sessionId, "root");
@@ -117,11 +107,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ id, result: { messageId: "user" } });
     if (scenario === "config") {
       update("config_option_update", { configOptions: config(true) });
-      update(
-        "config_option_update",
-        { configOptions: [extra("mode")] },
-        "foreign",
-      );
+      update("config_option_update", { configOptions: [extra("mode")] }, "foreign");
       child();
       update(
         "config_option_update",
@@ -190,11 +176,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         entries: [{ content: "Later", priority: "future", status: "queued" }],
       });
       child();
-      update(
-        "plan_update",
-        { plan: { planId: "steps", type: "future" } },
-        "worker",
-      );
+      update("plan_update", { plan: { planId: "steps", type: "future" } }, "worker");
       update("plan_removed", { planId: "steps" }, "worker");
     }
     update("state_update", { state: "idle", stopReason: "end_turn" });

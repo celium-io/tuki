@@ -9,6 +9,16 @@ const val COUNTS = "/tuki/counts"
 const val TTL = 60_000L
 const val MAX_BYTES = 60 * 1024
 
+// Run on the phone's main queue. A callback from a destroyed WebView can
+// already be queued when the user enables a new pairing.
+class RelaySlot<T : Any> {
+    var current: T? = null
+
+    fun callback(owner: T, action: () -> Unit) = Runnable {
+        if (current === owner) action()
+    }
+}
+
 // The only data a widget, tile or complication can retain.
 data class Counts(val updatedAt: Long, val running: Int, val waiting: Int, val completed: Int) {
     init {
