@@ -411,7 +411,7 @@ impl Hub {
                 && sent.revision == revision
                 && !sent.value["draft"].is_null()
                 && (revision.history.is_none() || !thread.has_unsaved_entries())
-                && meta.fields["quotaPause"].is_null()
+                && meta.fields.get("quotaPause").is_none()
                 && !meta.fields["forkOrigin"].is_object()
                 && (phone || sent.value["worktreeBranch"].as_str() == branch.map(String::as_str))
                 && ((phone && !workspace)

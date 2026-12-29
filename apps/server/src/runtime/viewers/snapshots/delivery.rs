@@ -348,3 +348,19 @@ async fn recovery_replaces_a_loaded_prompt_before_another_save() {
     let fresh = hub.view(&mut viewer(ViewerRole::Local)).await;
     assert_eq!(entries.changed, fresh.main.entries.unwrap().changed);
 }
+
+#[tokio::test]
+async fn selection_distinguishes_an_explicit_quota_clear_from_an_omitted_field() {
+    let hub = hub(2, 0);
+    let mut local = viewer(ViewerRole::Local);
+    hub.data.lock().await.thread("0").unwrap().meta.fields["quotaPause"] = Value::Null;
+    for selected in ["0", "1", "0"] {
+        local.selected = selected.into();
+        let threads = hub.view(&mut local).await.threads.unwrap();
+        let summary = threads["0"].as_ref().unwrap();
+        assert_eq!(
+            summary.get("quotaPause"),
+            (selected == "0").then_some(&Value::Null)
+        );
+    }
+}
