@@ -156,7 +156,7 @@ export type BrowserState = { startup?: string, host: BrowserHost, activeId: stri
 /**
  * One browser tab as clients display it.
  */
-export type BrowserTab = { pdf?: string, id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
+export type BrowserTab = { pdf?: string, previewWarning?: string, id: string, kind: TabKind, title: string, url: string, loading: boolean, error: string | null, canGoBack: boolean, canGoForward: boolean, agentOwned: boolean, desktopVisible?: boolean, blockedTransfer?: BlockedTransfer, dialog?: BrowserDialog, matches: FindMatches | null, };
 
 /**
  * A missing section retains the viewer's previous value.

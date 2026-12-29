@@ -78,6 +78,8 @@ export interface WorkspacePanelProps {
   root: string;
   tab: "files" | "changes";
   initialPath?: string;
+  chooseHtml?: boolean;
+  onRunProject?: () => void;
   onPreview?: (html: string, path: string) => void;
   onAttach?: (path: string) => void;
 }
@@ -472,6 +474,8 @@ function WorkspaceContents({
   root,
   tab,
   initialPath,
+  chooseHtml,
+  onRunProject,
   onAttach,
   onPreview,
 }: WorkspacePanelProps & { repository?: RepositoryTarget; picker: React.ReactNode }) {
@@ -483,6 +487,7 @@ function WorkspaceContents({
   const [saved] = useState(() => (tab === "files" ? restoreFiles(host, root) : undefined));
   const [positions] = useState(() => saved?.positions ?? new Map<string, number>());
   const target = useRef(initialPath ? fileLocation(initialPath) : undefined);
+  const [choosing, setChoosing] = useState(!!chooseHtml && target.current?.line === undefined);
   const [tabs, setTabs] = useState(saved?.tabs ?? []);
   const [folder, setFolder] = useState(saved?.folder);
   const [requested, setQuery] = useState<WorkspaceQuery>(() => {
@@ -566,7 +571,9 @@ function WorkspaceContents({
         }
       })
       .catch((reason: unknown) => {
-        if (id === readId.current) setError(errorText(reason));
+        if (id !== readId.current) return;
+        setChoosing(false);
+        setError(errorText(reason));
       });
     return () => {
       readId.current++;
@@ -599,6 +606,7 @@ function WorkspaceContents({
   }, [active, tabs]);
 
   function navigate(next: WorkspaceQuery) {
+    setChoosing(false);
     target.current = undefined;
     setNotice(undefined);
     if (next.type === "files" && next.path !== folder) setFilter("");
@@ -940,6 +948,66 @@ function WorkspaceContents({
   return (
     <section className="ws-panel" aria-label={tab === "changes" ? "Git changes" : "Project files"}>
       {picker}
+      {choosing &&
+        !error &&
+        previewHtml &&
+        onPreview &&
+        page?.type === "document" &&
+        htmlFile.test(page.path) && (
+          <Dialog.Root open onOpenChange={setChoosing}>
+            <Dialog.Portal>
+              <Dialog.Overlay className="shade" />
+              <Dialog.Content
+                className="dialog html-options"
+                onKeyDown={(event) => event.stopPropagation()}
+              >
+                <div className="row">
+                  <Dialog.Title>Open HTML</Dialog.Title>
+                  <span className="spacer" />
+                  <Dialog.Close className="icon" aria-label="Close HTML options">
+                    <X size={16} />
+                  </Dialog.Close>
+                </div>
+                <Dialog.Description dir="auto">{page.path}</Dialog.Description>
+                <Dialog.Close className="soft-btn">
+                  <CodeXml size={17} />
+                  <span>
+                    View source<small>Inspect the file without running scripts.</small>
+                  </span>
+                </Dialog.Close>
+                <button
+                  className="soft-btn"
+                  onClick={() => {
+                    setChoosing(false);
+                    onPreview(page.text, page.path);
+                  }}
+                >
+                  <FileCode2 size={17} />
+                  <span>
+                    Offline preview
+                    <small>
+                      Run inline scripts only. Linked files, network and storage are blocked.
+                    </small>
+                  </span>
+                </button>
+                {onRunProject && (
+                  <button
+                    className="soft-btn"
+                    onClick={() => {
+                      setChoosing(false);
+                      onRunProject();
+                    }}
+                  >
+                    <Play size={17} />
+                    <span>
+                      Run project<small>Open a local app or review a command to start it.</small>
+                    </span>
+                  </button>
+                )}
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        )}
       {operation && (
         <Dialog.Root
           open
@@ -1208,9 +1276,10 @@ function WorkspaceContents({
             {previewHtml && onPreview && htmlFile.test(path) && (
               <button
                 className="ws-action"
-                aria-label="Preview HTML"
-                title="Preview HTML"
-                onClick={() => onPreview(page.text, path)}
+                aria-label="Open HTML"
+                title="Open HTML"
+                disabled={!!error}
+                onClick={() => setChoosing(true)}
               >
                 <Play size={15} />
               </button>
