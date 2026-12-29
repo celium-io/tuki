@@ -33,6 +33,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- A change in wording could hide a Whiteboard conflict or replace a draft warning. Give recoverable [viewer failures](src/workspace/viewer.rs) a stable code at the Rust source and keep the display message for older clients. Only match text when the host omits the code. Check a reworded failure and an unknown code with familiar text in the [transport tests](../client/src/transport/transport.test.ts).
+
 - Define file queries, Git actions and terminal commands in [commands.rs](src/workspace/commands.rs). Use the generated types in viewers and exercise malformed payloads through the server socket.
 
 - The server derives each viewer's role from its credentials. Paired devices negotiate `PHONE_PROTOCOL_VERSION` on a separate listener. Only the owner can issue a `pairWorkspace` invitation. A regular `pair` invitation always grants companion access. Test both [companion](../../apps/server/tests/integration/pairing/phones.test.ts) and [workspace](../../apps/server/tests/integration/pairing/phones-workspace.test.ts) connections.

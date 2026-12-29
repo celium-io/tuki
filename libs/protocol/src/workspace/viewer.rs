@@ -4,6 +4,54 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+/// Only failures that a viewer can act on need a stable code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum WorkspaceErrorCode {
+    WhiteboardChanged,
+    PlanChanged,
+    PlanReviewExpired,
+    CommentDraftLimit,
+    ModelPending,
+    ModelChanged,
+    NextModelChanged,
+    ModelRequired,
+    LinkedHostsDisabled,
+}
+
+impl std::fmt::Display for WorkspaceErrorCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::WhiteboardChanged => "Whiteboard changed. Read it again before editing.",
+            Self::PlanChanged => "The plan changed. Review the original steps again.",
+            Self::PlanReviewExpired => {
+                "Plan review expired. Check your draft and add any missing comments again."
+            }
+            Self::CommentDraftLimit => "Add a comment and keep the complete draft within 32 KB.",
+            Self::ModelPending => "Wait for model availability before sending.",
+            Self::ModelChanged => "The model changed. Review it before sending.",
+            Self::NextModelChanged => "The next model changed. Review it before sending.",
+            Self::ModelRequired => "Choose a model before sending.",
+            Self::LinkedHostsDisabled => {
+                "Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1."
+            }
+        })
+    }
+}
+impl std::error::Error for WorkspaceErrorCode {}
+
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct WorkspaceFailure {
+    #[ts(type = "unknown")]
+    pub id: Value,
+    pub error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<WorkspaceErrorCode>,
+}
+
 #[derive(Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields = nullable)]
@@ -338,6 +386,38 @@ pub struct WorkspaceUpdate<Row> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn workspace_failures_keep_the_message_and_omit_absent_codes() {
+        use WorkspaceErrorCode::*;
+        for (code, wire) in [
+            (WhiteboardChanged, "whiteboardChanged"),
+            (PlanChanged, "planChanged"),
+            (PlanReviewExpired, "planReviewExpired"),
+            (CommentDraftLimit, "commentDraftLimit"),
+            (ModelPending, "modelPending"),
+            (ModelChanged, "modelChanged"),
+            (NextModelChanged, "nextModelChanged"),
+            (ModelRequired, "modelRequired"),
+            (LinkedHostsDisabled, "linkedHostsDisabled"),
+        ] {
+            let failure = WorkspaceFailure {
+                id: json!(7),
+                error: "Updated wording".into(),
+                code: Some(code),
+            };
+            assert_eq!(
+                json!(failure),
+                json!({"id":7, "error":"Updated wording", "code":wire})
+            );
+        }
+        let ordinary = WorkspaceFailure {
+            id: json!(8),
+            error: "Try again".into(),
+            code: None,
+        };
+        assert_eq!(json!(ordinary), json!({"id":8, "error":"Try again"}));
+    }
 
     #[test]
     fn credentials_are_exclusive_and_selection_preserves_nulls() {
