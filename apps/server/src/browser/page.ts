@@ -22,6 +22,7 @@ type PageAction =
       revision: string;
       view: string;
       release: () => void;
+      boxes: WeakMap<Element, DOMRect>;
       keys: WeakMap<Element, string>;
     };
     tukiPicker?: {
@@ -50,6 +51,24 @@ type PageAction =
     ]);
     if (world.tukiReview?.view !== view) {
       world.tukiReview?.release();
+      // A property change can trigger CSS layout without a DOM mutation.
+      // Bound the initial layout read and refuse hits we could not verify.
+      const boxes = new WeakMap<Element, DOMRect>();
+      const nodes = document.getElementsByTagName("*");
+      for (let i = 0; i < Math.min(4096, nodes.length); i++) {
+        const node = nodes[i]!;
+        const box = node.getBoundingClientRect();
+        if (
+          box.width &&
+          box.height &&
+          box.right > 0 &&
+          box.bottom > 0 &&
+          box.left < width &&
+          box.top < height &&
+          node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        )
+          boxes.set(node, box);
+      }
       const observer = new MutationObserver(release);
       const expiry = setTimeout(release, 5 * 60_000);
       function release() {
@@ -69,10 +88,11 @@ type PageAction =
         revision: action.key,
         view,
         release,
+        boxes,
         keys: new WeakMap<Element, string>(),
       };
     }
-    const { revision, keys } = world.tukiReview;
+    const { revision, keys, boxes } = world.tukiReview;
     const miss = { revision, element: null };
     const hit = document.elementFromPoint(action.x * width, action.y * height);
     if (
@@ -89,6 +109,17 @@ type PageAction =
     )
       return miss;
     const box = node.getBoundingClientRect();
+    const original = boxes.get(node);
+    if (
+      !original ||
+      original.x !== box.x ||
+      original.y !== box.y ||
+      original.width !== box.width ||
+      original.height !== box.height
+    ) {
+      world.tukiReview.release();
+      return { revision: action.key, element: null };
+    }
     const left = Math.max(0, Math.floor(box.left));
     const top = Math.max(0, Math.floor(box.top));
     const right = Math.min(width, Math.ceil(box.right));

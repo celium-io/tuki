@@ -689,6 +689,8 @@ export function BrowserPanel({
     id: string;
     shot: BrowserShot;
     revision: string;
+    add: AddFeedback;
+    zoom: number;
     stale?: boolean;
   }>();
   const [capturing, setCapturing] = useState(false);
@@ -807,9 +809,7 @@ export function BrowserPanel({
   useLayoutEffect(() => {
     setAfter(undefined);
     setWorking(false);
-    setReview((previous) =>
-      previous && previous.id === activeId ? { ...previous, stale: true } : undefined,
-    );
+    setReview((previous) => previous && { ...previous, stale: true });
     setCapturing(false);
     setCaptureError("");
     return () => {
@@ -887,6 +887,7 @@ export function BrowserPanel({
   }
 
   async function inspect(id: string) {
+    if (!onFeedback) return;
     const current = generation.current;
     setCapturing(true);
     setError("");
@@ -894,7 +895,7 @@ export function BrowserPanel({
       const { revision } = await browser.element(id, 0.5, 0.5);
       if (current !== generation.current) return;
       const shot = await browser.comparison(id);
-      if (current === generation.current) setReview({ id, shot, revision });
+      if (current === generation.current) setReview({ id, shot, revision, add: onFeedback, zoom });
     } catch {
       if (current === generation.current)
         setError("Could not capture the page. Try again after it loads.");
@@ -1284,17 +1285,24 @@ export function BrowserPanel({
           />
         </div>
       )}
-      {review && tab && tab.id === review.id && onFeedback && (
+      {review && (
         <ElementReview
-          tab={tab.id}
+          tab={review.id}
           shot={review.shot}
           revision={review.revision}
-          stale={!!review.stale || !pageTools || !!tab.dialog || locked}
-          zoom={zoom}
-          add={onFeedback}
+          stale={
+            !!review.stale ||
+            !onFeedback ||
+            tab?.id !== review.id ||
+            !pageTools ||
+            !!tab?.dialog ||
+            locked
+          }
+          zoom={review.zoom}
+          add={review.add}
           close={() => {
             setReview(undefined);
-            requestAnimationFrame(() => feedbackButton.current?.focus());
+            requestAnimationFrame(() => (feedbackButton.current ?? panel.current)?.focus());
           }}
         />
       )}

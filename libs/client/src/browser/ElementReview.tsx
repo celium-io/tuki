@@ -70,7 +70,6 @@ export function ElementReview({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [originalAdd] = useState(() => add);
   const [invalid, setInvalid] = useState(false);
   const outdated = stale || invalid;
   const currentReview = useRef(true);
@@ -141,7 +140,7 @@ export function ElementReview({
       const { data } = choice;
       setSaving(true);
       try {
-        await originalAdd(context + "\n" + note.trim(), {
+        await add(context + "\n" + note.trim(), {
           name: element.kind + ".png",
           mimeType: "image/png",
           data: data.slice(data.indexOf(",") + 1),

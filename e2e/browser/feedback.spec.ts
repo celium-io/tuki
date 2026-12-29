@@ -15,10 +15,21 @@ for (const client of ["desktop", "web"]) {
       let clicks = 0;
       const change = Promise.withResolvers<void>();
       const replaced = Promise.withResolvers<void>();
+      const shift = Promise.withResolvers<void>();
+      const shifted = Promise.withResolvers<void>();
       const site = createServer((req, res) => {
         if (req.url === "/clicked") clicks++;
         if (req.url === "/replaced") {
           replaced.resolve();
+          res.end();
+          return;
+        }
+        if (req.url === "/shift") {
+          void shift.promise.then(() => res.end());
+          return;
+        }
+        if (req.url === "/shifted") {
+          shifted.resolve();
           res.end();
           return;
         }
@@ -31,10 +42,13 @@ for (const client of ["desktop", "web"]) {
       body{margin:0;background:#f6f5ed;color:#173b33;font:15px system-ui;padding:26px}
       header{font-weight:650;border-bottom:1px solid #ddd;padding-bottom:18px}
       article{margin-top:32px;background:white;border:1px solid #e4e2d9;border-radius:12px;padding:20px}
+      article a,#swap:checked~article button{display:none}
+      #swap:checked~article a{display:inline-block;width:106px;height:44px}
       h2{margin:0}button{background:#175846;color:white;padding:10px 14px;border:0;border-radius:7px;font-weight:600}</style>
       <script>addEventListener("load",()=>fetch("/change").then(()=>{const button=document.querySelector("button");button.replaceWith(button.cloneNode(true));fetch("/replaced")}))</script>
-      <header>Field Notes</header><article><h2>Sunday hike</h2><p>Lake trail &middot; 6 km</p>
-      <button onclick="fetch('/clicked')" data-private="private-marker">Save trip</button></article>
+      <script>addEventListener("load",()=>fetch("/shift").then(()=>{document.querySelector("#swap").checked=true;fetch("/shifted")}))</script>
+      <header>Field Notes</header><input id="swap" type="checkbox" hidden><article><h2>Sunday hike</h2><p>Lake trail &middot; 6 km</p>
+      <button onclick="fetch('/clicked')" data-private="private-marker">Save trip</button><a href="/clicked">Delete trip</a></article>
       <input type="password" style="position:absolute;top:370px;left:42px" value="private-field">`);
       });
       site.listen(0, "127.0.0.1");
@@ -150,6 +164,24 @@ for (const client of ["desktop", "web"]) {
         await button(page, "Add to shared draft").click();
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
         await expect(note).toHaveValue("Select again.");
+        await button(page, "Cancel").click();
+        // A checked property can swap controls via CSS without a DOM mutation.
+        await start.click();
+        await expect(pick).toBeVisible();
+        shift.resolve();
+        await shifted.promise;
+        await pick.click(target);
+        await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
+        await button(page, "Cancel").click();
+
+        await start.click();
+        await pick.click(target);
+        await note.fill("Keep this if the tab closes.");
+        await other.keyboard.press("Control+Shift+b");
+        await button(other, "Close Field Notes").click();
+        await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
+        await expect(note).toHaveValue("Keep this if the tab closes.");
+        await expect(button(page, "Add to shared draft")).toBeDisabled();
         await button(page, "Cancel").click();
         await expect(composer(other)).toHaveValue("An edit in the other window");
         await expect(other.locator(".attachment")).toHaveCount(2);
