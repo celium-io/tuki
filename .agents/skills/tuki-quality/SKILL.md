@@ -221,7 +221,7 @@ Signed events once vanished during approval because starting a second run failed
 
 Expiry and revocation once shared the same message. Check the original browser deadline against the device list and after reconnect. Shorten only a disposable browser grant and reconnect before timing out, since a live socket retains the deadline it authenticated with.
 
-The server tests covered the new expiry field while the [CLI pairing journey](../../../apps/cli/tests/journey.ts) still expected the old WebSocket grant. Run `moon run cli:test-startup` when changing browser grants. The extracted CLI runs the same journey. Compare the exact grant with both forms of `devices list`, including the printed deadline.
+The server tests covered the new expiry field while the [CLI pairing journey](../../../apps/cli/tests/journey.ts) still expected the old WebSocket grant. Run `moon run cli:test-startup` when changing browser grants. The extracted CLI runs the same journey. Compare the exact grant with both forms of `devices list`, including the printed deadline. The [phone browser journey](../../../e2e/pairing/phone.spec.ts) once expected empty storage after pairing. Check that only the exact server deadline is stored for offline expiry, the cookie stays inaccessible to scripts and expiry or revocation clears the deadline.
 
 ### Editing workflows
 

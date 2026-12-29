@@ -37,6 +37,7 @@ test("browser pairing warns before its fixed deadline and explains expiry", asyn
       timeout: 16000,
     });
     await expect(page.getByText(/was revoked/)).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
   } finally {
     await close();
   }
@@ -474,7 +475,22 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await expect(prompt(phone)).toBeVisible();
     await expect(button(phone, "Terminal")).toHaveCount(0);
     expect(await phone.evaluate(() => document.cookie)).toBe("");
-    expect(await phone.evaluate(() => localStorage.length)).toBe(0);
+    const db = new DatabaseSync(join(workspace.dir, "profile", "phones.sqlite3"), {
+      readOnly: true,
+    });
+    try {
+      const expires = db.prepare("SELECT expires FROM phones").get()?.expires;
+      expect(typeof expires).toBe("number");
+      expect(await phone.evaluate(() => localStorage.length)).toBe(1);
+      expect(
+        await phone.evaluate(
+          (deadline) => localStorage.getItem("tuki.browserExpiry") === deadline,
+          String(expires),
+        ),
+      ).toBe(true);
+    } finally {
+      db.close();
+    }
     const manifest = await phone.evaluate(async () =>
       (await fetch("/manifest.webmanifest")).json(),
     );
@@ -502,6 +518,8 @@ test("pair a browser, approve on the phone, reopen and revoke from desktop", asy
     await expect(desktop.getByText("No paired devices.")).toBeVisible();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await expect(prompt(phone)).toHaveCount(0);
+    await expect(phone.getByText("Access was revoked. Pair again to continue.")).toBeVisible();
+    expect(await phone.evaluate(() => localStorage.length)).toBe(0);
     await phone.reload();
     await expect(phone.getByRole("heading", { name: "Pair with your computer" })).toBeVisible();
     await expect(prompt(web)).toBeVisible();
