@@ -252,7 +252,12 @@ function ConnectedWorkspace({
   const sideThread = watching ? panel.threads[watching] : undefined;
   const sideChat = useChats((s) => (watching ? s.chats[watching] : undefined));
   const [attachTo, setAttachTo] = useState<string>();
-  const [fileRequest, setFileRequest] = useState<{ root: string; path: string; key: number }>();
+  const [fileRequest, setFileRequest] = useState<{
+    root: string;
+    path: string;
+    key: number;
+    chooseHtml: boolean;
+  }>();
   // A link is only an initial selection. Reopening Files must restore the last active tab.
   if (fileRequest && (side !== "files" || fileRequest.root !== thread?.workspace))
     setFileRequest(undefined);
@@ -393,7 +398,7 @@ function ConnectedWorkspace({
     focusPrompt(finding === watching);
   }, [finding, watching]);
   const onFile = useCallback(
-    (file?: string, owner?: string) => {
+    (file?: string, owner?: string, chooseHtml = true) => {
       if (!file) {
         setAttachTo(owner);
         setPalette("attach");
@@ -402,7 +407,7 @@ function ConnectedWorkspace({
       const root = thread?.workspace;
       if (!root) return;
       setSide("files");
-      setFileRequest((prev) => ({ root, path: file, key: (prev?.key ?? 0) + 1 }));
+      setFileRequest((prev) => ({ root, path: file, chooseHtml, key: (prev?.key ?? 0) + 1 }));
     },
     [setSide, thread?.workspace],
   );
@@ -559,6 +564,10 @@ function ConnectedWorkspace({
       )}
     </>
   );
+  const onRunProject =
+    canRunActions && !host.id && host.platform.capabilities.openLinks
+      ? () => setProjectActions({ threadId: selected, root: thread.workspace, launch: true })
+      : undefined;
   const showActions = () => setProjectActions({ threadId: selected, root: thread.workspace });
   return (
     <>
@@ -907,10 +916,15 @@ function ConnectedWorkspace({
                   <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
                     <BrowserPanel
                       key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
+                      project={
+                        onRunProject
+                          ? { threadId: selected, root: thread.workspace, run: onRunProject }
+                          : undefined
+                      }
                       session={browserSession}
                       reviewFile={
                         previewFile
-                          ? { path: previewFile, open: () => onFile(previewFile) }
+                          ? { path: previewFile, open: () => onFile(previewFile, undefined, false) }
                           : undefined
                       }
                       attachments={chat.images}
@@ -950,6 +964,8 @@ function ConnectedWorkspace({
                     root={thread.workspace}
                     tab={side}
                     initialPath={fileRequest?.path}
+                    chooseHtml={fileRequest?.chooseHtml}
+                    onRunProject={onRunProject}
                     onPreview={(html, path) =>
                       preview(host, html, path.split("/").at(-1) ?? path, path)
                     }
@@ -986,17 +1002,20 @@ function ConnectedWorkspace({
           close={() => setWorktrees(false)}
         />
       )}
-      {projectActions && projectActions.threadId === selected && canRunActions && (
-        <ProjectActions
-          context={projectActions}
-          close={() => setProjectActions(undefined)}
-          started={(tab) => {
-            setWorktrees(false);
-            setActionTab(tab);
-            setSide("terminal");
-          }}
-        />
-      )}
+      {projectActions &&
+        projectActions.threadId === selected &&
+        canRunActions &&
+        (!projectActions.launch || (onRunProject && projectActions.root === thread.workspace)) && (
+          <ProjectActions
+            context={projectActions}
+            close={() => setProjectActions(undefined)}
+            started={(tab) => {
+              setWorktrees(false);
+              setActionTab(tab);
+              setSide("terminal");
+            }}
+          />
+        )}
       <SessionDialogs
         session={session}
         thread={thread}
@@ -1089,7 +1108,7 @@ function ConnectedWorkspace({
           }}
           choose={(path) => {
             setPalette(undefined);
-            if (palette === "open") onFile(path);
+            if (palette === "open") onFile(path, undefined, false);
             else referenceFile(path, attachTo);
           }}
         />

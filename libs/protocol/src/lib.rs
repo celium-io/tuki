@@ -914,6 +914,9 @@ pub struct BrowserTab {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pdf: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preview_warning: Option<String>,
     pub id: String,
     pub kind: TabKind,
     pub title: String,

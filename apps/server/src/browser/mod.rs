@@ -85,6 +85,7 @@ struct Tab {
     navigation: u64,
     loading: bool,
     error: Option<String>,
+    preview_warning: Option<&'static str>,
     can_go_back: bool,
     can_go_forward: bool,
     matches: Option<FindMatches>,
@@ -159,6 +160,7 @@ impl Tab {
             url: self.url.clone(),
             loading: self.loading,
             error: self.error.clone(),
+            preview_warning: self.preview_warning.map(str::to_owned),
             can_go_back: self.can_go_back,
             can_go_forward: self.can_go_forward,
             agent_owned: self.owner.is_some(),
@@ -636,6 +638,7 @@ impl Browser {
                     navigation: 0,
                     loading: false,
                     error: None,
+                    preview_warning: None,
                     can_go_back: false,
                     can_go_forward: false,
                     matches: None,
@@ -663,6 +666,12 @@ impl Browser {
             self.publish(&tabs);
         }
         let prepared = async {
+            // Chromium replays buffered diagnostics when these domains are enabled.
+            // Register the tab first so an exception during Electron's initial load is visible.
+            if kind == TabKind::Html {
+                cdp.send(Some(&session), "Runtime.enable", json!({}));
+                cdp.send(Some(&session), "Log.enable", json!({}));
+            }
             match self.0.kind {
                 // Electron holds CDP calls for a view that hasn't loaded anything until
                 // its first navigation, so a new web tab can't wait for this reply.

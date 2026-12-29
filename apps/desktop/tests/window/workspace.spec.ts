@@ -16,7 +16,8 @@ test("tabs, file viewer, git, shell, settings, palette and resizing", async ({
   await expect(button("Attach file")).toBeVisible();
   await button("Attach file").click();
   await expect(prompt()).toHaveValue(/index.html/);
-  await button("Preview HTML").click();
+  await button("Open HTML").click();
+  await page.getByRole("button", { name: /^Offline preview/ }).click();
   await expect(page.getByText("Offline preview")).toBeVisible();
   await expect
     .poll(() =>

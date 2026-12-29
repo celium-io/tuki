@@ -28,6 +28,8 @@ export function CopyButton({ getText }: { getText: () => string }) {
 
 export function preview(host: Host, html: string, title: string, path?: string) {
   const { selected, threads } = host.chats.getState();
-  const key = JSON.stringify(path ? [threads[selected]?.workspace, path] : [selected, null, title]);
-  void browser.preview(key, html, title).catch(host.report);
+  const root = threads[selected]?.workspace;
+  const project = path && root ? { threadId: selected, root } : undefined;
+  const key = JSON.stringify(path ? [root, path] : [selected, null, title]);
+  void browser.preview(key, html, title, project).catch(host.report);
 }

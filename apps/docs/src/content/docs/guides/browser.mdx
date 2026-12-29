@@ -56,22 +56,20 @@ Clear **This session** to take the browser away. **Stop** only interrupts the cu
 
 ## Preview HTML
 
-You can try a page or snippet without a server.
+Follow an HTML file link in chat or choose **Open HTML** in [Files](/guides/files).
 
-- Open an HTML file in [Files](/guides/files) and choose **Preview HTML**.
-- Hover over trusted code and choose **Run HTML** at bottom right.
-- Press **Ctrl+T**, choose **Paste HTML** and select **Render in new tab**.
+- **View source** shows the file without running scripts. Line links go straight there.
+- **Offline preview** (2 MiB maximum) runs inline scripts even with browser control off. It blocks linked files, network requests and storage. Editing **HTML source** leaves the original untouched.
+- **Run project** lets you enter a port and choose **Open local app**. To start a server, [add a local action](/guides/project-actions) with its preview address. Check the command and folder before **Trust command**, then **Run**.
 
-Interactive visuals from agents stay in the chat when you reopen it.
+<GuideShot src="/images/open-html.png" width={440} height={322} alt="Open HTML offers View source, Offline preview and Run project" />
+
+Hover over trusted code and choose **Run HTML**. In a new tab, use **Paste HTML**. Check link addresses before leaving a preview. Interactive visuals stay in chat.
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
 
-**Preview HTML** reuses unchanged previews in this window. Edits open numbered tabs. **Render in new tab** always creates a copy.
+This window reuses unchanged previews. Edits open numbered tabs. **Render in new tab** always creates a copy.
 
-Browser starts empty after a desktop restart. Choose **Review** for an open HTML file, then **Preview HTML** if trusted.
+Browser starts empty after a desktop restart. Choose **Review** for an open HTML file, then **Open HTML**.
 
 <GuideShot src="/images/review-preview.png" width={600} height={440} alt="Empty Browser with a Review spring.html in Files button below Paste HTML." caption="Review opens the file without running its scripts." />
-
-Editing **HTML source** leaves the original untouched. Previews run offline (2 MiB maximum). Open the running app for external files or forms.
-
-**A preview runs the scripts in the page, even with browser control off.** If you click a web link in one, check the address that appears above it before you open the site.

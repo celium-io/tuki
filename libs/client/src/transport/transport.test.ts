@@ -1158,7 +1158,8 @@ test("preview reuse is private to the viewer and expires when the shared tab clo
   setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
   const client = new BrowserClient();
   const html = "<p>Flowers</p>";
-  const render = () => client.preview("garden", html, "index.html");
+  const project = { threadId: "garden", root: "/garden" };
+  const render = () => client.preview("garden", html, "index.html", project);
   const count = sockets.length;
   const first = render();
   const concurrent = render();
@@ -1175,6 +1176,8 @@ test("preview reuse is private to the viewer and expires when the shared tab clo
   ws.receive({ type: "reply", id: ws.last.id, value: tab.id });
   assert.equal(await first, tab.id);
   assert.equal(await concurrent, tab.id);
+  assert.deepEqual(client.projectFor(tab.id), project);
+  assert.equal(client.projectFor(other.id), undefined);
   const changed = client.preview("garden", "<p>Herbs</p>", "index.html");
   await t.waitFor(() => assert.equal(ws.sent.length, 2));
   const second = { ...tab, id: "herbs" };
@@ -1198,6 +1201,7 @@ test("preview reuse is private to the viewer and expires when the shared tab clo
   };
   publish([other]);
   assert.equal(client.session.before, undefined);
+  assert.equal(client.projectFor(tab.id), undefined);
   const next = render();
   await t.waitFor(() => assert.equal(ws.sent.length, 3));
   assert.equal(ws.last.command?.type, "render");

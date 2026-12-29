@@ -287,9 +287,23 @@ function offlinePreview() {
 }
 
 export const OfflinePreview = meta.story({
-  beforeEach: offlinePreview,
+  beforeEach() {
+    browser.list = async () => ({
+      ...state,
+      tabs: [
+        {
+          ...tab,
+          kind: "html",
+          url: "",
+          previewWarning: "A script stopped because browser storage is blocked offline.",
+        },
+      ],
+    });
+  },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("Offline preview")).toBeVisible();
+    await expect(await canvas.findByRole("status")).toHaveTextContent("storage is blocked");
+    await expect(canvas.queryByRole("button", { name: "Run project" })).toBeNull();
     await expect(canvas.queryByRole("textbox", { name: "Browser address" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "HTML source" }));
     const source = await canvas.findByRole("textbox", { name: "HTML source" });

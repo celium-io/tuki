@@ -45,11 +45,18 @@ type Request = Exclude<
   Input | { type: "watch" | "captureComparison" | "inspectElement" }
 >;
 
+export type PreviewProject = { threadId: string; root: string };
+
 /**
  * The browser of the server this client signed in to, shared by all its clients. One
  * socket carries tab state, commands and the frames of the tab this window streams.
  */
 export class BrowserClient {
+  // A shared tab carries no authority to launch another viewer's project.
+  private projects = new Map<string, PreviewProject>();
+  projectFor(id: string) {
+    return this.projects.get(id);
+  }
   state: BrowserView | undefined;
   // The panel can unmount while its viewer still owns the comparison.
   session?: BrowserSession;
@@ -190,6 +197,8 @@ export class BrowserClient {
   }
 
   private publish(state: BrowserState) {
+    for (const id of this.projects.keys())
+      if (!state.tabs.some((tab) => tab.id === id)) this.projects.delete(id);
     const before = this.session?.before;
     if (this.session && before && !state.tabs.some((t) => t.id === before.id))
       this.session.before = undefined;
@@ -369,30 +378,34 @@ export class BrowserClient {
     };
   }
 
-  private async openTab(command: Extract<Request, { type: "open" | "render" }>) {
+  private async openTab(
+    command: Extract<Request, { type: "open" | "render" }>,
+    project?: PreviewProject,
+  ) {
     const id = await this.request(command);
     if (!id) throw new Error("The browser did not return a tab.");
     this.newAddress = command.type === "open" && !command.url ? id : undefined;
-    return this.reveal(id);
+    return this.reveal(id, project);
   }
 
-  private reveal(id: string) {
+  private reveal(id: string, project?: PreviewProject) {
+    if (project) this.projects.set(id, project);
     this.select(id);
     for (const listener of this.shows) listener();
     return id;
   }
 
-  async preview(source: string, html: string, title: string) {
+  async preview(source: string, html: string, title: string, project?: PreviewProject) {
     // Offline tabs have immutable source. Index each edition without retaining or
     // downloading up to 2 MiB of HTML for every open tab.
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html));
     const key = source + ":" + new Uint8Array(digest).join(".");
     const id = this.previews.get(key);
     if (id && this.state?.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned))
-      return this.reveal(id);
+      return this.reveal(id, project);
     const pending = this.rendering.get(key);
     if (pending) return pending;
-    const result = this.render(html, title);
+    const result = this.openTab({ type: "render", html, title }, project);
     this.rendering.set(key, result);
     try {
       const opened = await result;

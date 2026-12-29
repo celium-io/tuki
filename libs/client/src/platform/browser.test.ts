@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressUrl, browserShortcut, macMenuKey, webUrl } from "./browser.ts";
+import { addressUrl, projectUrl, browserShortcut, macMenuKey, webUrl } from "./browser.ts";
 
 test("web navigation accepts only explicit HTTP(S) without user credentials", () => {
   assert.equal(
@@ -25,6 +25,30 @@ test("web navigation accepts only explicit HTTP(S) without user credentials", ()
     assert.equal(webUrl(value), null, value);
     assert.equal(addressUrl(value), null, value);
   }
+});
+
+test("project previews stay on loopback and require a port", () => {
+  assert.equal(projectUrl("3000"), "http://localhost:3000/");
+  assert.equal(projectUrl("127.0.0.1:5173/demo"), "http://127.0.0.1:5173/demo");
+  assert.equal(projectUrl("https://[::1]:8443"), "https://[::1]:8443/");
+  for (const address of [
+    "localhost",
+    "localhost:0",
+    "0.0.0.0:3000",
+    "localhost.example.org:3000",
+    "http://user@localhost:3000",
+    "localhost:3000/?x",
+    "localhost:3000/#x",
+    "file:///tmp/site",
+  ])
+    assert.equal(projectUrl(address), null);
+  fc.assert(
+    fc.property(fc.string(), (input) => {
+      const address = projectUrl(input);
+      if (address)
+        assert.match(address, /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):[1-9]\d*\/[^?#]*$/);
+    }),
+  );
 });
 
 test("bare ports are local and search text is not an address", () => {

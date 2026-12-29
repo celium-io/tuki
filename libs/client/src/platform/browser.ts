@@ -88,6 +88,16 @@ export function webUrl(input: string): string | null {
   return url.href;
 }
 
+/** Match the loopback preview targets accepted by project actions. */
+export function projectUrl(input: string): string | null {
+  const address = addressUrl(input);
+  if (!address || address.length > 2048 || /[?#]/.test(address)) return null;
+  const url = new URL(address);
+  return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && Number(url.port) > 0
+    ? address
+    : null;
+}
+
 /** Only the user's address bar accepts shorthand, including bare localhost ports. */
 export function addressUrl(input: string): string | null {
   const value = input.trim();

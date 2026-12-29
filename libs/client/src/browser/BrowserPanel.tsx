@@ -663,6 +663,7 @@ function Comparison({
 }
 
 export function BrowserPanel({
+  project,
   session,
   reviewFile,
   onClose,
@@ -673,6 +674,7 @@ export function BrowserPanel({
   session?: BrowserSession;
   reviewFile?: { path: string; open: () => void };
   onClose: () => void;
+  project?: import("./client").PreviewProject & { run: () => void };
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
   onFeedback?: AddFeedback;
@@ -720,6 +722,7 @@ export function BrowserPanel({
   const tab = tabs.find((t) => t.id === activeId);
   const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(activeId));
   const preview = tab?.kind === "html";
+  const origin = preview && tab ? browser.projectFor(tab.id) : undefined;
   const blank = !tab?.url && !preview;
   const editing = source?.id === activeId && (preview || blank);
   const pageTools =
@@ -1329,6 +1332,16 @@ export function BrowserPanel({
             requestAnimationFrame(() => (feedbackButton.current ?? panel.current)?.focus());
           }}
         />
+      )}
+      {preview && tab?.previewWarning && !editing && !tab.error && (
+        <div className="bp-error" role="status">
+          <span>{tab.previewWarning}</span>
+          {project && origin?.threadId === project.threadId && origin.root === project.root && (
+            <button className="bp-render" onClick={project.run}>
+              Run project
+            </button>
+          )}
+        </div>
       )}
       <div className="bp-stage" data-phone={phone && !locked}>
         {picker && picker.tab === activeId && !tab?.dialog && (
