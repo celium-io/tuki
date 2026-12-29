@@ -676,9 +676,13 @@ function WorkspaceContents({
   const headersLabel = showHeaders ? "Hide Git headers" : "Show Git headers";
   const needle = filter.trim().toLowerCase();
   const matches = useCallback((name: string) => name.toLowerCase().includes(needle), [needle]);
+  const filteredChanges = useMemo(
+    () => (needle ? changes.filter((file) => matches(file.path)) : changes),
+    [changes, matches, needle],
+  );
   const filteredReview = useMemo(
-    () => (needle ? reviewFiles.filter((file) => matches(file.path)) : reviewFiles),
-    [matches, needle, reviewFiles],
+    () => (needle ? reviewOrder(filteredChanges, browseProject) : reviewFiles),
+    [browseProject, filteredChanges, needle, reviewFiles],
   );
   const progress = useDiffProgress(
     root,
@@ -697,9 +701,9 @@ function WorkspaceContents({
 
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const rows = useMemo(() => {
-    const items = page?.type === "changes" ? page.changes : [];
+    if (page?.type !== "changes") return [];
     return (["working", "staged", "untracked"] as const).flatMap((group) => {
-      const filtered = items.filter((item) => item.revision === group && matches(item.path));
+      const filtered = filteredChanges.filter((item) => item.revision === group);
       if (!filtered.length) return [];
       const rows: (
         { group: typeof group; count: number; folder?: string } | (typeof filtered)[number]
@@ -718,7 +722,7 @@ function WorkspaceContents({
       }
       return rows;
     });
-  }, [page, matches, needle, collapsed]);
+  }, [page, filteredChanges, needle, collapsed]);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
@@ -55,6 +55,20 @@ test("Next unread follows file access and the current filter", async ({ workspac
     await button(desktop, "Go back").click();
     await filter.clear();
     await expect(panel.getByText("1/4 reviewed")).toBeVisible();
+
+    await mkdir(join(root, "docs/map"), { recursive: true });
+    for (const file of ["docs/a.txt", "docs/map/lake.ts", "docs/z.ts"])
+      await writeFile(join(root, file), "// Trail map\n");
+    git("add", "docs");
+    await button(desktop, "Refresh").click();
+    await filter.fill(".ts");
+    await expect(panel.getByText("0/2 reviewed")).toBeVisible();
+    await expect(panel.locator(".ws-change .ws-row").first()).toHaveAttribute(
+      "title",
+      "docs/map/lake.ts",
+    );
+    await button(desktop, "Next unread").click();
+    await expect(panel.locator(".ws-title")).toHaveText("Staged / docs/map/lake.ts");
   } finally {
     await close();
   }
