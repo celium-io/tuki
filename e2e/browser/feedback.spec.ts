@@ -136,7 +136,24 @@ for (const client of ["desktop", "web"]) {
         await expect(composer(other)).toHaveValue(draft);
         await expect(other.locator(".attachment")).toHaveCount(1);
         await expect(other.getByText("Make Save trip full width.")).toHaveCount(0);
+        // Hold the last target check. A discard decision cannot race the shared write.
+        await page.evaluate(() => {
+          const send = WebSocket.prototype.send;
+          WebSocket.prototype.send = function (data) {
+            if (typeof data === "string" && JSON.parse(data).command?.type === "inspectElement") {
+              WebSocket.prototype.send = send;
+              window.addEventListener("release-inspection", () => send.call(this, data), {
+                once: true,
+              });
+            } else send.call(this, data);
+          };
+        });
         await button(page, "Add to shared draft").click();
+        await expect(button(page, "Cancel")).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(button(page, "Discard changes")).toHaveCount(0);
+        await expect(other.locator(".attachment")).toHaveCount(1);
+        await page.evaluate(() => window.dispatchEvent(new Event("release-inspection")));
         for (const viewer of [page, other]) {
           await expect(composer(viewer)).toHaveValue(
             /^Keep the trail distance visible\.\n\nButton .*\nMake Save trip full width\.$/,

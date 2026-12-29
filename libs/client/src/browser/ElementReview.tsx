@@ -70,7 +70,7 @@ export function ElementReview({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const saving = busy && !!choice;
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   // A native modal makes portals outside it inert.
@@ -142,7 +142,6 @@ export function ElementReview({
         return;
       }
       const { data } = choice;
-      setSaving(true);
       try {
         await add(context + "\n" + note.trim(), {
           name: element.kind + ".png",
@@ -154,8 +153,6 @@ export function ElementReview({
         setError(
           reason instanceof Error ? reason.message : "Check your draft before trying again.",
         );
-      } finally {
-        setSaving(false);
       }
     } catch {
       setError("Could not check the page. Try again after it loads.");
