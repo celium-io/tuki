@@ -179,6 +179,36 @@ export const RunFailed = meta.story({
     await expect(started).not.toHaveBeenCalled();
   },
 });
+export const RunProject = meta.story({
+  args: { context: { ...context, launch: true } },
+  beforeEach() {
+    request.mockResolvedValueOnce({
+      ...catalog,
+      shared: [
+        {
+          ...action,
+          label: "Start site",
+          command: "npm run dev",
+          preview: "http://localhost:3000",
+        },
+      ],
+    });
+  },
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await expect(await dialog.findByRole("button", { name: "Run Start site" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Use this address" }));
+    const address = dialog.getByRole("textbox", { name: /Already running/ });
+    await expect(address).toHaveValue("http://localhost:3000");
+    await userEvent.clear(address);
+    await userEvent.type(address, "https://example.org:3000");
+    await userEvent.click(dialog.getByRole("button", { name: "Open local app" }));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Enter a port");
+    await expect(request).toHaveBeenCalledTimes(1);
+    await expect(started).not.toHaveBeenCalled();
+  },
+});
+
 export const Review = meta.story({
   play: async () => {
     const dialog = within(document.body);

@@ -62,6 +62,7 @@ const confirmations = new Map([
 ]);
 
 const phoneControls = new Set([
+  "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
   "chat-plan-review--changed-plan",
@@ -122,6 +123,45 @@ const welcome = [
 ];
 
 const required = new Map<string, string[]>([
+  [
+    "workspace-files-and-changes--html-link",
+    [
+      "toBeEnabled",
+      "click",
+      "toHaveTextContent",
+      "click",
+      "click",
+      "toHaveBeenCalledOnce",
+      "click",
+      "toBeVisible",
+    ],
+  ],
+  [
+    "workspace-project-actions--run-project",
+    [
+      "toBeDisabled",
+      "click",
+      "toHaveValue",
+      "type",
+      "click",
+      "toHaveTextContent",
+      "toHaveBeenCalledTimes",
+    ],
+  ],
+  [
+    "workspace-files-and-changes--preview-file",
+    [
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+      "click",
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+    ],
+  ],
+  [
+    "workspace-browser--offline-preview",
+    ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
+  ],
   [
     "workspace-client--pending-session-setup",
     ["click", "toBeVisible", "toBeNull", "click", "toHaveValue"],

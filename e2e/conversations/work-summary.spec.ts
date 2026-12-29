@@ -13,7 +13,14 @@ test("the work summary separates agent reports from current Git paths", async ({
   const root = workspace.dir;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, windowsHide: true });
   git("init", "-q", "-b", "main");
-  await writeFile(join(root, ".git", "info", "exclude"), "profile/\n");
+  await writeFile(join(root, ".git", "info", "exclude"), "profile/\ntuki.json\n");
+  const preview = "http://localhost:3000/";
+  await writeFile(
+    join(root, "tuki.json"),
+    JSON.stringify({
+      actions: [{ id: "garden", label: "Garden", command: "npm run dev", preview }],
+    }),
+  );
   const other = join(root, "outside.txt");
   await writeFile(other, "staged");
   git("add", "outside.txt");
@@ -32,8 +39,13 @@ test("the work summary separates agent reports from current Git paths", async ({
     await result.getByRole("button", { name: "Open files" }).click();
     await expect(viewer.getByRole("region", { name: "Project files" })).toBeVisible();
     await result.getByRole("button", { name: "Run project" }).click();
-    await expect(viewer.getByRole("dialog", { name: "Project actions" })).toBeVisible();
+    const dialog = viewer.getByRole("dialog", { name: "Run project" });
+    await expect(dialog.getByText("npm run dev")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Run Garden" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Use this address" }).click();
+    await expect(dialog.getByRole("textbox", { name: /Already running/ })).toHaveValue(preview);
     await viewer.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
   }
   expect(await readFile(join(root, "notes.txt"), "utf8")).toBe("Rosemary");
   const summary = page.getByRole("region", { name: "Work summary" });

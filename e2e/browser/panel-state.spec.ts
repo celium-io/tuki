@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
+async function previewFile(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Open HTML", exact: true }).click();
+  await page.getByRole("button", { name: /^Offline preview/ }).click();
+}
+
 for (const client of ["desktop", "web"]) {
   test(
     client + " returns to the same preview and keeps the entire selected tab in view",
@@ -21,18 +26,18 @@ for (const client of ["desktop", "web"]) {
       const click = (name: string) => p.getByRole("button", { name, exact: true }).click();
       await click("Files");
       await p.getByTitle(file, { exact: true }).click();
-      await click("Preview HTML");
+      await previewFile(p);
       const tabs = p.locator(".bp-tab");
       await expect(tabs).toHaveCount(1);
       await click("Files");
-      await click("Preview HTML");
+      await previewFile(p);
       await expect(p.locator(".bp-stage")).toBeVisible();
       await expect(tabs).toHaveCount(1);
       for (let i = 2; i <= 5; i++) {
         writeFileSync(path, html + "<p>Edition " + i + "</p>");
         await click("Files");
         await expect(p.getByLabel("File contents", { exact: true })).toContainText("Edition " + i);
-        await click("Preview HTML");
+        await previewFile(p);
         await expect(tabs).toHaveCount(i);
       }
       const active = tabs.locator('[aria-current="page"]');
@@ -53,7 +58,7 @@ for (const client of ["desktop", "web"]) {
       }
       writeFileSync(path, html);
       await click("Files");
-      await click("Preview HTML");
+      await previewFile(p);
       await expect(tabs.first().locator(".bp-select")).toHaveAttribute("aria-current", "page");
       await expect(tabs).toHaveCount(5);
       await tabs.last().locator(".bp-select").click();
@@ -86,7 +91,7 @@ for (const client of ["desktop", "web"]) {
       await p.getByTitle(file, { exact: true }).click();
       const scroll = p.locator(".ws-editor .cm-scroller");
       await scroll.evaluate((el) => (el.scrollTop = 1700));
-      await click("Preview HTML");
+      await previewFile(p);
       await click("Save before");
       await expect(p.getByRole("button", { name: "Compare with current" })).toBeEnabled();
       await click("Files");
@@ -131,7 +136,7 @@ for (const client of ["desktop", "web"]) {
         .poll(() => restored.locator(".ws-editor .cm-scroller").evaluate((el) => el.scrollTop))
         .toBeCloseTo(1700, 0);
       await expect(restored.getByLabel("File contents", { exact: true })).toContainText("Flower");
-      await restored.getByRole("button", { name: "Preview HTML", exact: true }).click();
+      await previewFile(restored);
       await expect(restored.locator(".bp-tab")).toHaveCount(client === "desktop" ? 1 : 2);
       await restored.getByRole("button", { name: "Save before" }).click();
       await expect(restored.getByRole("button", { name: "Compare with current" })).toBeEnabled();

@@ -24,6 +24,15 @@
   border-left: 2px solid var(--orange);
   background: var(--surface);
 }
+.project-actions .project-address {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-address > label {
+  flex: 1 1 235px;
+}
 .project-actions form.row {
   gap: 8px;
 }

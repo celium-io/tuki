@@ -797,7 +797,13 @@ mod tests {
             "html_preview",
             json!({"html":"<p>Sample</p>"})
         ));
-        for method in ["Tuki.createTab", "Page.enable", "Page.getLayoutMetrics"] {
+        for method in [
+            "Tuki.createTab",
+            "Runtime.enable",
+            "Log.enable",
+            "Page.enable",
+            "Page.getLayoutMetrics",
+        ] {
             assert!(futures_util::poll!(&mut preview).is_pending());
             let message: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
             assert_eq!(message["method"], method);

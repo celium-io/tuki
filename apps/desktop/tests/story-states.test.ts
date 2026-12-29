@@ -58,6 +58,45 @@ test("recording requires the selected scope, launch payload and stale result aft
         "toHaveValue",
       ],
     ],
+    [
+      "workspace-files-and-changes--html-link",
+      [
+        "toBeEnabled",
+        "click",
+        "toHaveTextContent",
+        "click",
+        "click",
+        "toHaveBeenCalledOnce",
+        "click",
+        "toBeVisible",
+      ],
+    ],
+    [
+      "workspace-project-actions--run-project",
+      [
+        "toBeDisabled",
+        "click",
+        "toHaveValue",
+        "type",
+        "click",
+        "toHaveTextContent",
+        "toHaveBeenCalledTimes",
+      ],
+    ],
+    [
+      "workspace-files-and-changes--preview-file",
+      [
+        "click",
+        "toHaveBeenCalledExactlyOnceWith",
+        "click",
+        "click",
+        "toHaveBeenCalledExactlyOnceWith",
+      ],
+    ],
+    [
+      "workspace-browser--offline-preview",
+      ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
+    ],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {

@@ -156,7 +156,8 @@ test("HTML source survives preview, Files and a second browser tab", async ({ wo
   const click = (name: string) => (name === "New tab" ? newTab : button(p, name)).click();
   await click("Files");
   await p.getByTitle("index.html", { exact: true }).click();
-  await click("Preview HTML");
+  await click("Open HTML");
+  await p.getByRole("button", { name: /^Offline preview/ }).click();
   await click("HTML source");
   const source = field(p, "HTML source");
   for (const action of ["Show preview", "Files", "New tab"]) {

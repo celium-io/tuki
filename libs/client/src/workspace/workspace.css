@@ -1,3 +1,30 @@
+.dialog.html-options {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-height: 90dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.html-options .soft-btn {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  margin-top: 6px;
+  text-align: start;
+  white-space: normal;
+  line-height: 1.45;
+}
+.html-options .soft-btn svg {
+  flex: none;
+}
+.html-options small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
 .ws-panel,
 .ws-terminal:not([hidden]) {
   display: flex;
