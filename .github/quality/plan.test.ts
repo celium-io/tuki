@@ -848,7 +848,20 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...backend,
     groups: ["verify-backend", "verify-static", "verify-node", "verify-integration", ...e2e],
   };
-  assert.deepEqual(change("apps/server/tests/capabilities.ts"), serverTs);
+  for (const path of ["apps/server/src/browser/page.ts", "apps/server/tests/capabilities.ts"]) {
+    const result = selection(path);
+    assert.deepEqual(
+      { ...result, groups: result.groups.map((group) => group.name) },
+      serverTs,
+      path,
+    );
+    const checks = result.groups.find((group) => group.name === "verify-static")!;
+    assert.deepEqual(
+      checks.targets.split(" ").filter((task) => task.startsWith("server:")),
+      ["server:typecheck", "server:format-ts", "server:lint-ts"],
+      path,
+    );
+  }
   for (const path of ["apps/server/tests/prompt.ts", "apps/server/src/runtime/viewers/admin.rs"]) {
     const result = selection(path);
     assert.equal(result.full, false, path);
@@ -857,7 +870,6 @@ test("Moon selects the required checks from the actual PR diff", () => {
       path,
     );
   }
-  assert.deepEqual(change("apps/server/src/browser/page.ts"), serverTs);
   for (const file of [
     "runtime/conversations/queue.rs",
     "runtime/conversations/queue/attachments.rs",
@@ -1072,6 +1084,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ["e2e", "/apps/desktop/tests/**/*.spec.ts", "apps/desktop/tests/browser/stream.spec.ts"],
     ["libs/client", "src/**/*", "libs/client/src/chat/modelReleases.test.ts"],
     ["apps/server", "src/**/*.ts", "apps/server/src/browser/page.ts"],
+    ["apps/server", "**/*.ts", "apps/server/tests/capabilities.ts"],
     ["apps/web", "tests/launcher.test.ts", "apps/web/tests/launcher.test.ts"],
     ["apps/web", "host.test.ts", "apps/web/host.test.ts"],
     ["apps/web", "/libs/testing/paths.ts", "libs/testing/paths.ts"],
