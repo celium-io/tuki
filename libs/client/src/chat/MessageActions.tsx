@@ -26,6 +26,8 @@ export function CopyButton({ getText }: { getText: () => string }) {
   );
 }
 
-export function preview(host: Host, html: string, title: string) {
-  void browser.render(html, title).catch(host.report);
+export function preview(host: Host, html: string, title: string, path?: string) {
+  const { selected, threads } = host.chats.getState();
+  const key = JSON.stringify(path ? [threads[selected]?.workspace, path] : [selected, null, title]);
+  void browser.preview(key, html, title).catch(host.report);
 }
