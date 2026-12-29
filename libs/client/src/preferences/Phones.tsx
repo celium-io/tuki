@@ -120,10 +120,13 @@ export function Phones({ manage }: { manage: Manage }) {
             <p role="status">That pairing was already removed. Check for other pairings.</p>
           )}
           {info.devices.length === 0 && <p>No paired devices.</p>}
-          {info.devices.map(({ name, id }) => (
+          {info.devices.map(({ name, id, expires }) => (
             <div className="prefs-field" key={id}>
               <span>
                 <bdi>{name}</bdi> <small>Device {id.slice(0, 8)}</small>
+                {expires && (
+                  <small> · Browser access expires {new Date(expires).toLocaleString()}</small>
+                )}
               </span>
               {confirm === id ? (
                 <div>

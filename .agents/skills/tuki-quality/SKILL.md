@@ -29,6 +29,8 @@ Opening Find makes the terminal shorter. A delayed resize once cleared the first
 
 ## 1. Choose the evidence before writing code
 
+On Windows, a Git process with the checkout as its working directory can temporarily prevent deletion while Tuki refreshes branches after restart. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), refresh the list on the file access warning, require both a free checkout and no blocker, then remove it once. To verify the timing, hold `git cat-file --batch` open there through the first list, close its input and check that the next list clears the warning.
+
 Git can exit successfully after skipping a directory. An empty status once let Windows unregister a checkout while leaving files behind. In the [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), force a warning, check Changes and the delete preview, then retry a previously clean removal and verify both the tracked file and Git registration survive. Exercise a deep untracked file separately on Windows. For WSL, open a disposable repository under both UNC spellings and check the same project, saved preferences, terminal directory and folder-specific ownership advice before and after restart.
 
 In [partial group waits](../../../apps/server/tests/integration/agents/delegation.test.ts), an approval from one scripted agent once started a short deadline for a sibling that was still starting. Observe the pending permission and the other task's completion by ID in parallel, using the agent startup budget. Delay the first reply until the second agent requests approval and verify that only the unread child wakes the parent.
@@ -49,7 +51,7 @@ When testing thread removal, distinguish live work from permission to stop it. A
 | Shared client logic | `*.test.ts` beside the module in `libs/client/src` | `moon run client:test --force` |
 | Electron and browser workflows | `e2e/<area>/`, or `apps/desktop/tests/<area>/` for Electron only | `moon run e2e:run --force` |
 | Controls | Stories with play assertions in `libs/client/src` | `moon run desktop:test-storybook --force` |
-| Planner, sign-off, boundaries, budgets | `.github/quality/*.test.ts` | `moon run root:test-quality --force` |
+| Planner, sign-off, titles, nightly notes, boundaries, budgets | `.github/quality/*.test.ts` | `moon run root:test-quality --force` |
 | READMEs, skills, Moon and workflows | `.github/quality/repository/*.test.ts` | `moon run root:test-repository --force` |
 
 To run one Node test, use `node --test --test-name-pattern="<name>" <path>`. See [test ownership](../../../AGENTS.md#test-ownership) before adding or moving a file. Build in the worktree’s own `target/` and use a temporary profile in [its temporary folder](../../../DEVELOPMENT.md#clean-up-a-worktree). For managed projects, [check the temporary directory](../../../libs/testing/README.md#managed-projects) before starting the server. Never stop the user's running server.
@@ -93,12 +95,15 @@ This runs the checks CI would select for the committed diff, one at a time. Run 
 - Use `moon run root:mutations --force` when you are unsure what the diff reaches.
 - After running stages separately, run `moon run docs:performance --force` or `moon run website:performance --force` for each affected site.
 - These local commands do not check the commits' [sign-off](../../../CONTRIBUTING.md#sign-off). `root:test-quality` tests that check's logic. CI runs it against the PR's own commits and exempts Dependabot commits only in Dependabot's own PR, so merge those PRs directly.
+- The [title check](../../../.github/quality/title.ts) has its own workflow. An `edited` trigger in Quality would cancel the full run on every description edit. Give any check of PR text its own workflow. Pass the text through `env` and never print it, because a runner acts on output lines that start with `::`. The runner still shows `env` values in the public log, so this does not keep them private.
 - Run `moon run root:clean` when the PR has merged or you hand the work back. Keep the output between runs because a clean build costs far more. When changing [the command](../../../.github/quality/clean.ts), run its tests on Windows too. Windows moves a folder that holds a running program and refuses one with an open file, so a trial move alone misses a running server.
 - Keep mutation source copies under the marked temporary folder. A killed Node test used to leave copies inside the package. Link the package dependencies into the copy and run the [cleanup tests](../../../.github/quality/clean.test.ts) to verify the location and dependency lookup. Apply the same link and Git checks to recovered output as to fresh output. A linked cache once exposed another checkout's files to cleanup.
 - Pass `--force` when you run a stage directly. For a [resumed run](../../../DEVELOPMENT.md#resuming-checks), verify the planned targets and distinguish executed checks from restored results. Never reuse integration, performance, screenshot, coverage or mutation results.
 - Declare the module type in CLI fixtures with extensionless Node scripts. The Moon stub inherited an ES module parent and failed on `require` before recording any arguments. Run the CLI test in `check.test.ts` and check the recorded calls with and without `--force`.
 
 ## 3. Read a failure
+
+A workflow restart once showed the desktop composer before the browser host published its address. Open a second viewer with [openBrowserViewer](../../../e2e/fixtures/scripted-workspace.ts). Wait for the browser descriptor to match the current API process and port before navigating. In the [workflow editor tests](../../../e2e/workflows/workflow-editor.spec.ts), reopen the saved run in the browser after restarting the desktop.
 
 Use [runShellCommand](../../../e2e/fixtures/desktop.ts) for interactive shell commands in Playwright. The paired paste test timed out with a blank xterm before any input. A slow PSReadLine module on an inherited path reproduced the stall. Keep the [test environment](../../../e2e/playwright.config.ts) free of inherited PowerShell module paths and check mixed-case names in [launch settings](../../../e2e/fixtures/launch-settings.test.ts). Wait for visible shell output, then assert the program's own response before testing paste or reconnect. Keep login and project commands on their own readiness checks. A shell can append its title as soon as a tab opens. Match the tab number and check its selected state unless the test sets the title itself.
 
@@ -212,6 +217,14 @@ Do this whenever a fix, review or failure exposes an anti-pattern: an assertion 
    - a planner case in `plan.test.ts` for a selection gap
 3. Record the rule where future contributors will look. Put a quality procedure here, a repository-wide rule in AGENTS.md or a local constraint in the package README. Name the failure, the rule and the guard that enforces it. Correct outdated advice in place.
 4. Mention the new guard in the PR's project context review.
+
+### Webhook delivery and browser access
+
+Signed events once vanished during approval because starting a second run failed. In the [workflow tests](../../../apps/server/tests/integration/workflows/workflows.test.ts), send distinct IDs during a gate and restart, check the order and duplicate replies, then fill the queue. Verify a refused ID succeeds after a place opens. The queue mutation changes the boundary by one. When testing native key rotation, use a disposable profile, keep traces off, never print the key and delete the workflow afterward to retire its credential.
+
+Expiry and revocation once shared the same message. Check the original browser deadline against the device list and after reconnect. Shorten only a disposable browser grant and reconnect before timing out, since a live socket retains the deadline it authenticated with.
+
+The server tests covered the new expiry field while the [CLI pairing journey](../../../apps/cli/tests/journey.ts) still expected the old WebSocket grant. Run `moon run cli:test-startup` when changing browser grants. The extracted CLI runs the same journey. Compare the exact grant with both forms of `devices list`, including the printed deadline. The [phone browser journey](../../../e2e/pairing/phone.spec.ts) once expected empty storage after pairing. Check that only the exact server deadline is stored for offline expiry, the cookie stays inaccessible to scripts and expiry or revocation clears the deadline.
 
 ### Editing workflows
 

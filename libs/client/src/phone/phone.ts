@@ -162,19 +162,28 @@ export async function startPhone(options: Options) {
     const url = endpoint(origin);
     const attempt = ++generation;
     let workspace = false;
+    let deadline: number | undefined;
     const host = pairPhoneHost((owner) =>
       platform(
         async () => ({ url, token: device }),
         undefined,
         {
           cookie: browser,
-          connected(fullWorkspace) {
+          connected(fullWorkspace, expires) {
             workspace = fullWorkspace;
             if (generation !== attempt) return;
+            deadline = expires;
+            if (browser && expires) {
+              try {
+                localStorage.setItem("tuki.browserExpiry", String(expires));
+              } catch {
+                /* Optional hint after the cookie expires. */
+              }
+            }
             navigation?.connected();
             options.onConnected?.();
           },
-          closed(code) {
+          closed(code, expired) {
             if (generation !== attempt) return;
             const wasActive = active;
             active = false;
@@ -185,15 +194,28 @@ export async function startPhone(options: Options) {
             if (code === 4401) forgetSketches(owner);
             fileSessions(owner).clear();
             if (code === 4401 && !options.cookie) void options.save(null).catch(() => {});
+            if (browser && code === 4401) {
+              try {
+                const saved = Number(localStorage.getItem("tuki.browserExpiry"));
+                const until = deadline ?? saved;
+                if (until > 0 && until <= Date.now()) expired = true;
+                if (saved === deadline || (!deadline && expired))
+                  localStorage.removeItem("tuki.browserExpiry");
+              } catch {
+                /* The server still ends the grant. */
+              }
+            }
             showPair(
               "",
-              code === 4406
-                ? incompatible
-                : wasActive
-                  ? "Access was revoked. Pair again to continue."
-                  : browser
-                    ? ""
-                    : invalid,
+              expired
+                ? "Browser access expired. Pair again to continue."
+                : code === 4406
+                  ? incompatible
+                  : wasActive
+                    ? "Access was revoked. Pair again to continue."
+                    : browser
+                      ? ""
+                      : invalid,
             );
           },
         },
@@ -239,12 +261,20 @@ export async function startPhone(options: Options) {
       forgetSketches(host);
       location.reload();
     }
+    if (options.cookie) api.pairedHost = { origin, forget, expires: deadline };
     if (options.cookie && workspace) {
-      api.pairedHost = { origin, forget };
       root.render(createElement(options.workspace));
       return;
     }
-    root.render(createElement(Phone, { browser, forget, origin, companion: options.companion }));
+    root.render(
+      createElement(Phone, {
+        browser,
+        forget,
+        origin,
+        expires: deadline,
+        companion: options.companion,
+      }),
+    );
     options.onPaired?.((token, platform) => {
       if (!active || generation !== attempt) return;
       void api.remote

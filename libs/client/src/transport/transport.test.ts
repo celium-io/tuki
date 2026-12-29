@@ -2051,6 +2051,7 @@ test("workflow alerts follow new live gates, including a second step in the same
         workflows: [
           {
             id: "flow",
+            root: "/projects/Orchard",
             definition: { name: "Review", trigger: { type: "manual" } },
             runs: [{ id, status: "waiting", steps: [{ id: step, status: "waiting" }] }],
           },
@@ -2064,14 +2065,15 @@ test("workflow alerts follow new live gates, including a second step in the same
   send("one", "second");
   send("one", "second");
   localStorage.setItem("tuki.notifications", "all");
+  localStorage.setItem("tuki.notificationPreview", "thread");
   send("two", "second");
   localStorage.setItem("tuki.notifications", "off");
   send("three", "second");
   assert.deepEqual(
     show.mock.calls.map((call) => call.arguments),
     [
-      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow"],
-      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow"],
+      [{ workflowId: "flow", runId: "one", stepId: "second" }, "workflow", undefined],
+      [{ workflowId: "flow", runId: "two", stepId: "second" }, "workflow", "Orchard · Review"],
     ],
   );
 });

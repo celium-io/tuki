@@ -86,7 +86,7 @@ Read the alt text and the paragraph beside each image against the new capture. T
 
 ## Check the result
 
-1. Run `moon run docs:validate` and `moon run root:test-repository`. Check any changed external links.
+1. Run `moon run docs:validate` and `moon run root:test-repository`. The phone and workflow guides once passed validation and both preview widths while exceeding 600 words. The repository test checks that limit and stops at the first long guide. Rerun it after shortening the page. Check any changed external links.
 2. Start `moon run docs:dev`. Follow the updated steps from the sidebar and feature finder. Restart the preview if a changed component looks stale.
 3. Run `node .agents/skills/tuki-docs/scripts/check-preview.ts` in another terminal. Append the local port if it differs from 4322. Then run `moon run docs:preview-check`. It serves the build with the headers Cloudflare sends and fails on blocked scripts, broken search or `.html` links. Inspect desktop and phone views, including hidden images and keyboard navigation. Publish only on request.
 4. Quality measures each affected site on the PR. To tune a page or reproduce a failure, run `moon run docs:performance --force` or `moon run website:performance --force` separately from other builds. Check the [mobile and desktop budgets](../../../DEVELOPMENT.md#site-performance), viewer fit after rotation, keyboard focus and reduced motion. Record the three-run Lighthouse CI medians in the PR.

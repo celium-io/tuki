@@ -12,6 +12,7 @@ import type { TerminalEvent } from "../platform/workspace";
 import { setInstalled } from "../agents/agents";
 import { createHost, hostKey, localHost, reportTo, type Host } from "../host/host";
 import { legacyPreferences, schema as preferencesSchema } from "../platform/preferences";
+import { projectLabels } from "../model/projects";
 import { notifyThread, notifyWorkflows } from "./notifications";
 import { webDictation } from "../chat/dictation";
 import { bindSketchPairing, deleteSketch, sweepSketches } from "../whiteboard/sketches";
@@ -46,8 +47,8 @@ export function platform(
   native?: Native,
   phone?: {
     cookie: boolean;
-    closed: (code: number) => void;
-    connected?: (workspace: boolean) => void;
+    closed: (code: number, expired?: boolean) => void;
+    connected?: (workspace: boolean, expires?: number) => void;
   },
   // Everything this connection receives belongs to one host.
   host = localHost,
@@ -243,6 +244,13 @@ export function platform(
     }
     return send(command);
   }
+  const label = (path: string) =>
+    projectLabels(
+      host.chats.getState().projectFolders,
+      host.preferences.getState().projectTitles,
+      "name",
+    )(path);
+  let runningWork: boolean | undefined;
   function apply(view: View) {
     const { selected, projects, preferences, agents, threads } = view;
     if (preferences) {
@@ -303,7 +311,7 @@ export function platform(
           continue;
         }
         if (ready && !limited && host === localHost)
-          notifyThread(native?.notifications, state.threads[id], thread, selected);
+          notifyThread(native?.notifications, state.threads[id], thread, selected, label);
         // Another viewer may have sent an older version while our last
         // edit was in flight. Keep a separate copy, never a sendable draft.
         const edit = drafts.get(id);
@@ -348,7 +356,7 @@ export function platform(
       changes.projectFolders = undefined;
     }
     if (ready && !limited && host === localHost && view.workflows)
-      notifyWorkflows(native?.notifications, state.workflows, view.workflows);
+      notifyWorkflows(native?.notifications, state.workflows, view.workflows, label);
     if (view.workflows || !ready) changes.workflows = view.workflows ?? [];
     if (view.schedules || !ready) changes.schedules = view.schedules ?? [];
     if (view.pendingBoards || !ready) changes.pendingBoards = view.pendingBoards ?? [];
@@ -372,6 +380,19 @@ export function platform(
     }
     changes.chats = chats;
     host.chats.setState(changes);
+    if (
+      native?.runningWork &&
+      !limited &&
+      (!ready || changes.threads || changes.workflows || changes.jobs)
+    ) {
+      const current = host.chats.getState();
+      const running =
+        !!current.jobs?.length ||
+        Object.values(current.threads).some((t) => t.busy || t.backgroundWork) ||
+        current.workflows.some((w) => w.runs[0]?.status === "running");
+      if (runningWork !== running) native.runningWork(running);
+      runningWork = running;
+    }
     if (ready && view.hiddenThreadIds && drafts.size) flush();
     if (selected) {
       const changed = !ready || selected !== state.selected;
@@ -538,7 +559,7 @@ export function platform(
               if (watching !== announcedWatch)
                 void send({ type: "watchThread", threadId: watching }).catch(report);
               flush();
-              phone?.connected?.(phone.cookie && grant?.workspace === true);
+              phone?.connected?.(phone.cookie && grant?.workspace === true, grant?.expires);
             }
             retry = 0;
             started = true;
@@ -560,8 +581,9 @@ export function platform(
           if (packet.error) job.reject(new Error(packet.error));
           else job.resolve(packet.value);
         };
-        ws.onclose = (event) => disconnected(event.code, true);
-        function disconnected(code: number, socketClosed = false) {
+        ws.onclose = (event) =>
+          disconnected(event.code, true, event.reason === "Browser access expired");
+        function disconnected(code: number, socketClosed = false, expired = false) {
           if (socket !== ws) return;
           clearTimeout(idle);
           clearTimeout(timeout);
@@ -630,7 +652,7 @@ export function platform(
               host.chats.setState(host.chats.getInitialState(), true);
               if (link) {
                 if (!link.signal.aborted) link.ended();
-              } else phone?.closed(code);
+              } else phone?.closed(code, expired);
             }
             report(err);
             reject(err);
@@ -669,6 +691,13 @@ export function platform(
           const safe = webLink(url);
           if (safe) window.open(safe, "_blank", "noopener,noreferrer");
         })),
+    webhookOrigin:
+      native && !limited
+        ? async () => {
+            const { url } = await endpoint();
+            return "http://" + new URL(url).host;
+          }
+        : undefined,
     managePhones: native ? (action) => request({ type: "phones", ...action }) : undefined,
     board: link ? undefined : (threadId, action) => request({ type: "board", threadId, action }),
     manageHosts: native && !phone ? (action) => request({ type: "hosts", ...action }) : undefined,

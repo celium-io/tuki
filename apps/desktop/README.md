@@ -137,6 +137,10 @@ On macOS, electron-builder copies only `Electron.app` from the unpacked distribu
 
 Not done yet: Developer ID signing and notarization for macOS, Windows code signing, ARM builds for Windows and Linux, Intel Mac builds and build provenance attestations.
 
+### Release notes
+
+Nightly lists the commits since the last published nightly under **Breaking changes**, **New**, **Improved**, **Fixed** and **Other changes**, using their [typed titles](../../CONTRIBUTING.md#pull-request-title). It leaves out internal types and links the full comparison. Commits without a type and reverts go under **Other changes**, so no change disappears from the notes because of a bad title. If GitHub can’t compare the two commits, nothing is published and the next run tries again. **Release notes** in the app opens the release on GitHub.
+
 ## Related docs
 
 - [Set up a development build](../../DEVELOPMENT.md#set-up)

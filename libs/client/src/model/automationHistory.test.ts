@@ -32,6 +32,7 @@ test("group by durable IDs after templates disappear, newest first with the orig
           revision: "updated",
           enabled: false,
           nextRunAt: null,
+          pendingDeliveries: [],
           runs: [],
           definition: { name: "Weekly", steps: [], trigger: { type: "manual" } },
         },
@@ -98,6 +99,7 @@ test("a first-step approval joins older runs without inventing threads in other 
       trigger: { type: "manual" },
       steps: [{ id: "check", run: { type: "approval", question: "Continue?" } }],
     },
+    pendingDeliveries: [],
     runs: [
       {
         id: "new",
@@ -144,6 +146,7 @@ test("a run that waits for a free place is queued until its agents start", () =>
         { id: "check", run: { type: "agents", agents: [{ provider: "demo", prompt: "Go" }] } },
       ],
     },
+    pendingDeliveries: [],
     runs: [
       { id: "new", source: "Webhook", startedAt: 20, queuedAt: 20, status: "running", steps: [] },
     ],

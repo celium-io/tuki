@@ -31,6 +31,22 @@
     grid-row: auto;
   }
 }
+.webhook-setup code[dir] {
+  display: block;
+  margin-block: 8px;
+  padding: 10px;
+  background: var(--surface);
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.webhook-setup .soft-btn {
+  margin: 0 8px 8px 0;
+}
+.webhook-setup p {
+  overflow-wrap: anywhere;
+  margin-block: 6px;
+}
 .workflows pre,
 .prefs .workflows .schedule-form .workflow-code {
   padding: 12px;
