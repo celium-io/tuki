@@ -2,9 +2,9 @@
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingMessage } from "node:http";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Socket } from "node:net";
 import type { RunningServer } from "@tuki/protocol";
 
@@ -18,12 +18,47 @@ const types = new Map([
   ["png", "image/png"],
   ["webmanifest", "application/manifest+json"],
 ]);
-function asset(path: string) {
+const publicFiles = ["manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png"];
+function asset(dist: string, path: string) {
+  const fixed = publicFiles.find((file) => path === "/" + file);
+  const name = fixed ?? basename(path);
   if (
-    !/^\/(?:assets\/[a-zA-Z0-9_.-]+|manifest\.webmanifest|sw\.js|icon-(?:192|512)\.png)$/.test(path)
+    !fixed &&
+    (path !== "/assets/" + name || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.[a-z0-9]+$/.test(name))
   )
     return;
-  return types.get(path.slice(path.lastIndexOf(".") + 1));
+  const type = types.get(name.slice(name.lastIndexOf(".") + 1));
+  if (!type) return;
+  const file = fixed ? join(dist, fixed) : join(dist, "assets", name);
+  // Vite's content hash is eight URL-safe characters. Keep stable names uncached.
+  const immutable = !fixed && /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(name);
+  return { type, file, immutable };
+}
+
+// An omitted identity weight is a fallback when no requested encoding is available.
+function encodings(header: string | undefined) {
+  const weights = new Map<string, number>();
+  for (const part of header?.toLowerCase().split(",") ?? []) {
+    const [name, parameter, extra] = part.split(";", 3);
+    const weight = parameter?.trim();
+    if (
+      extra !== undefined ||
+      (weight !== undefined && !/^q=(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(weight))
+    )
+      continue;
+    weights.set(name!.trim(), weight === undefined ? 1 : Number(weight.slice(2)));
+  }
+  const all = weights.get("*");
+  const choices = [
+    { name: "br", suffix: ".br", q: weights.get("br") ?? all ?? 0 },
+    { name: "gzip", suffix: ".gz", q: weights.get("gzip") ?? all ?? 0 },
+    {
+      name: "identity",
+      suffix: "",
+      q: weights.get("identity") ?? (all === 0 ? 0 : Number.MIN_VALUE),
+    },
+  ];
+  return choices.filter((c) => c.q > 0).sort((a, b) => b.q - a.q);
 }
 
 // Keep the paired listener separate, including during an upgrade. It can only
@@ -31,12 +66,13 @@ function asset(path: string) {
 async function listen(dist: string, api: number, port: number, paired = false) {
   let temporary = false;
   const sockets = new Set<Socket>();
-  async function indexPage() {
-    const page = await readFile(join(dist, "index.html"), "utf8");
+  async function indexPage(file: string) {
+    const page = await readFile(file, "utf8");
     if (paired) return page.replace("<html ", '<html data-paired="true" ');
     return temporary ? page.replace("<html ", '<html data-temporary-port="true" ') : page;
   }
   const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const path = req.url?.split("?", 1)[0] ?? "";
     if (
       paired
@@ -58,7 +94,10 @@ async function listen(dist: string, api: number, port: number, paired = false) {
             : {},
         },
         (response) => {
-          res.writeHead(response.statusCode ?? 502, response.headers);
+          res.writeHead(response.statusCode ?? 502, {
+            ...response.headers,
+            "cache-control": "no-store",
+          });
           response.pipe(res);
           response.on("error", () => res.destroy());
         },
@@ -73,11 +112,36 @@ async function listen(dist: string, api: number, port: number, paired = false) {
     }
     if (req.method === "GET" || req.method === "HEAD") {
       const index = path === "/" || path === "/index.html";
-      const type = index ? "text/html; charset=utf-8" : asset(path);
-      if (type) {
-        const body = index
-          ? await indexPage().catch(() => undefined)
-          : await readFile(join(dist, path.slice(1))).catch(() => undefined);
+      const resource = index
+        ? { type: "text/html; charset=utf-8", file: join(dist, "index.html"), immutable: false }
+        : asset(dist, path);
+      if (resource) {
+        const { type, file, immutable } = resource;
+        const compressible = immutable && /\.(?:js|css|svg)$/.test(path);
+        let body: Buffer | string | undefined;
+        if (compressible) {
+          res.setHeader("Vary", "Accept-Encoding");
+          for (const coding of encodings(req.headers["accept-encoding"])) {
+            body = await readFile(file + coding.suffix).catch(() => undefined);
+            if (body) {
+              if (coding.suffix) res.setHeader("Content-Encoding", coding.name);
+              break;
+            }
+          }
+          if (
+            !body &&
+            (await access(file).then(
+              () => true,
+              () => false,
+            ))
+          ) {
+            res.writeHead(406).end();
+            return;
+          }
+        } else
+          body = index
+            ? await indexPage(file).catch(() => undefined)
+            : await readFile(file).catch(() => undefined);
         if (body) {
           res
             .writeHead(200, {
@@ -86,9 +150,10 @@ async function listen(dist: string, api: number, port: number, paired = false) {
               "Referrer-Policy": "no-referrer",
               "Content-Security-Policy": "frame-ancestors 'none'",
               "X-Content-Type-Options": "nosniff",
-              "Cache-Control": "no-store",
+              "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-store",
+              "Content-Length": Buffer.byteLength(body),
             })
-            .end(body);
+            .end(req.method === "HEAD" ? undefined : body);
           return;
         }
       }

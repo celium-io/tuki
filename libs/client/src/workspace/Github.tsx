@@ -1,6 +1,7 @@
+import { recoverable } from "../host/recovery";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { RelativeTime } from "../app/RelativeTime";
 import {
@@ -38,7 +39,7 @@ import { primaryRoot } from "../model/projects";
 import { useChatActions, useChats } from "../chat/store";
 import { useHost } from "../host/host";
 
-const Description = lazy(() => import("../chat/Answer"));
+const Description = recoverable(() => import("../chat/Answer"));
 function Updated({ value }: { value: string }) {
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? (

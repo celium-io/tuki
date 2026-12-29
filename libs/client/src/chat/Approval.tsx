@@ -1,5 +1,6 @@
+import { recoverable } from "../host/recovery";
 import { useHost } from "../host/host";
-import { lazy, Suspense, useMemo, useRef, useState, useLayoutEffect } from "react";
+import { Suspense, useMemo, useRef, useState, useLayoutEffect } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { commandDetail, patchSummary, toolDetail } from "./approvalDetail";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
@@ -8,7 +9,7 @@ import { useReply } from "./useReply";
 import { Expand, ShieldQuestion, X } from "lucide-react";
 import type { ServerMessage } from "@tuki/protocol";
 
-const Answer = lazy(() => import("./Answer"));
+const Answer = recoverable(() => import("./Answer"));
 
 type Request = Extract<ServerMessage, { type: "permission" }>;
 export function Approval({

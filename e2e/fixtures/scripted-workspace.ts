@@ -26,6 +26,13 @@ export function desktopOptions(env: Record<string, string>, cwd = desktopDir) {
   };
 }
 
+export async function blockDesktopCatalog(page: Page) {
+  // On Windows the first document is temporary. Installing routes during
+  // the renderer swap can leave even later requests without interception.
+  await page.waitForURL((url) => url.protocol === "file:");
+  await page.route("https://models.dev/**", (route) => route.abort());
+}
+
 export interface ScriptedWorkspace {
   dir: string;
   readonly application: ElectronApplication;
@@ -76,7 +83,7 @@ export const test = base.extend<{ workspace: ScriptedWorkspace; switches: string
       const launch = desktopOptions(env);
       app = await electron.launch({ ...launch, args: [...switches, ...launch.args] });
       const desktop = await app.firstWindow();
-      await desktop.route("https://models.dev/**", (route) => route.abort());
+      await blockDesktopCatalog(desktop);
       await expect(desktop.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
       await openBrowserViewer(web, data);
       await expect(web.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();

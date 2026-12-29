@@ -97,6 +97,8 @@ Grouping all root files together once pushed an early folder outside the visible
 
 ## 2. Run the gates
 
+On Windows, installing Playwright routes while Electron replaced its temporary startup document once let catalog and score requests bypass the mocks. Wait for the workspace file in [the desktop fixture](../../../e2e/fixtures/scripted-workspace.ts) before registering routes. Check that the [handoff test](../../../apps/desktop/tests/agents/handoff.spec.ts) caches the release dates before reload and that the [session options tests](../../../e2e/conversations/session-options.spec.ts) intercept the score request before releasing the response.
+
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).
 
 Run the focused tests from the table above, then push. GitHub Actions runs the full stages on the PR. [Before merging](../../../AGENTS.md#before-merging) lists the checks to require and the few reasons to run a full stage locally.
