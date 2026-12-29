@@ -47,6 +47,25 @@ async function viewer() {
   return { client: await opening, emit, id: () => id };
 }
 
+test("a failure stays a rejection even when its display text is empty", async () => {
+  const { client, emit, id } = await viewer();
+  const result = client.requestRaw({ type: "projects" });
+  emit({ id: id(), error: "", code: "futureError" });
+  await assert.rejects(result, { message: "", code: "futureError" });
+
+  const message = "Wait for model availability before sending.";
+  const unknown = client.requestRaw({ type: "projects" });
+  emit({ id: id(), error: message, code: "futureError" });
+  await assert.rejects(unknown, { message, code: "futureError" });
+  const legacy = client.requestRaw({ type: "projects" });
+  emit({ id: id(), error: message });
+  await assert.rejects(
+    legacy,
+    (error: unknown) => error instanceof Error && error.message === message && !("code" in error),
+  );
+  await client.close();
+});
+
 test("only the requesting viewer can complete its request", async () => {
   const a = await viewer();
   const b = await viewer();
