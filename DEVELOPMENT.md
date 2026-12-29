@@ -134,7 +134,7 @@ Keep unit tests beside their modules. See [test ownership and focused runs](e2e/
 
 For changes to shared views, transport or device behavior, use the [client performance checks](.agents/skills/tuki-client/SKILL.md). Record the workload, environment and before and after measurements. Include a [project context review](AGENTS.md#project-context-review) so repeatable fixes reach future contributors. The [Tuki quality skill](.agents/skills/tuki-quality/SKILL.md) walks through choosing tests, reading failures and adding mutation cases.
 
-On pull requests, the Quality workflow checks that each proposed commit has its author’s [sign-off](CONTRIBUTING.md#sign-off). Commits that Dependabot authors in its own pull requests are exempt. Run `moon run root:test-quality --force` to test change detection, sign-off, nightly packaging rules, the license policy and site budgets.
+On pull requests, the Quality workflow checks that each proposed commit has its author’s [sign-off](CONTRIBUTING.md#sign-off). Commits that Dependabot authors in its own pull requests are exempt. A separate workflow checks the [pull request title](CONTRIBUTING.md#pull-request-title) so that editing it never restarts Quality. Run `moon run root:test-quality --force` to test change detection, sign-off, titles, nightly packaging rules, the license policy and site budgets.
 
 ### Privacy review
 
@@ -144,7 +144,7 @@ After staging your changes, run `moon run root:test-privacy`. This checks tracke
 
 ### Run the checks
 
-While you work, run the [tests for the area you changed](e2e/README.md). When you open a pull request, the [Quality workflow](.github/workflows/quality.yml) runs verification, coverage, mutations and site performance on separate GitHub runners. A PR can merge when `plan`, `verify`, `coverage` and `mutations` pass or the plan explicitly skips either or both of the last two. See [the review rules](AGENTS.md#before-merging) for the evidence to include in a PR.
+While you work, run the [tests for the area you changed](e2e/README.md). When you open a pull request, the [Quality workflow](.github/workflows/quality.yml) runs verification, coverage, mutations and site performance on separate GitHub runners. A PR can merge when `title`, `plan`, `verify`, `coverage` and `mutations` pass or the plan explicitly skips either or both of the last two. See [the review rules](AGENTS.md#before-merging) for the evidence to include in a PR.
 
 Use the commands below to reproduce a hosted failure or to change the checks themselves. A full run takes a long time and most of a machine's memory, so avoid running it in several checkouts at once. Verification needs `cargo install cargo-deny --version 0.22.3 --locked`. For coverage, first run `rustup component add llvm-tools-preview` and `cargo install cargo-llvm-cov --version 0.9.4 --locked`. It uses the pinned toolchains and requires Chromium for the browser tests.
 
@@ -246,7 +246,7 @@ Run the matching command from the repository root to reproduce a failure. `moon 
 | `moon run root:typecheck testing:typecheck e2e:typecheck server:typecheck` | Integration and Playwright tests, CI and docs tools, server helpers, scripted peers and notification relay |
 | `moon run docs:validate --force` | Documentation validation, links, anchors and snippets |
 | `moon run root:test-repository --force` | [Repository checks](.github/quality/repository) for guidance, documentation, Moon, workflows and coverage, plus privacy, provider terms and coverage reports |
-| `moon run root:test-quality --force` | Application boundaries, planner, sign-off, nightly, license policy and site budget tests |
+| `moon run root:test-quality --force` | Application boundaries, planner, sign-off, titles, nightly, license policy and site budget tests |
 | `moon run root:licenses-rust --force` | Rust dependency licenses and sources, using [`deny.toml`](deny.toml) |
 | `moon run root:licenses-js --force` | Licenses of installed production JavaScript packages, using [the allowlist](.github/quality/licenses.ts) |
 
