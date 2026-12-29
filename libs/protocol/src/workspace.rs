@@ -504,6 +504,13 @@ pub enum WorkspaceCommand {
         thread_id: String,
         root: String,
     },
+    DraftTask {
+        thread_id: String,
+        root: String,
+        owner_id: String,
+        task_id: String,
+        revision: String,
+    },
     EditWork {
         thread_id: String,
         root: String,

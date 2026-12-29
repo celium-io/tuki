@@ -105,6 +105,12 @@ const fixtures: Record<string, Fixture> = {
     margin: 8,
     width: 560,
   },
+  "manual-task": {
+    story: "workspace-client--manual-task",
+    crop: ".pa-detail",
+    width: 880,
+    margin: 0,
+  },
   "project-activity": {
     story: "workspace-client--project-activity-board",
     crop: ".project-activity",

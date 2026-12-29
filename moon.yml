@@ -226,6 +226,8 @@ tasks:
       - "apps/server/tests/integration/pairing/hosts.test.ts"
       - "apps/server/tests/integration/pairing/boards.test.ts"
       - "apps/server/tests/integration/conversations/phrases.test.ts"
+      - "apps/server/tests/integration/conversations/manual-drafts.test.ts"
+      - "apps/server/tests/integration/conversations/thread-actions.test.ts"
       - "apps/server/tests/integration/conversations/failures.test.ts"
       - "apps/server/tests/integration/workflows/capacity.test.ts"
       - "apps/server/tests/integration/workflows/schedules.test.ts"

@@ -71,3 +71,53 @@ test("a live reply supersedes an older agent timestamp after reopening", async (
   await workspace.open("capabilities.ts", { TUKI_TEST_PROVIDER_ACP: "v1" });
   await expect(web.locator(".sidebar time")).toHaveText("now");
 });
+
+test("the current sidebar row stays marked independently of keyboard focus", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Prepare release notes");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Prepare release notes", { exact: true })).toBeVisible();
+  // A single-row disclosure clips any focus outline painted outside the button.
+  await page.emulateMedia({ colorScheme: "dark", forcedColors: "active" });
+  await page.keyboard.press("Tab");
+  const only = page.locator(".thread-name");
+  await only.focus();
+  await expect(only).toHaveCSS("outline-offset", "-2px");
+  await expect(only).toHaveCSS("outline-width", "2px");
+  await page
+    .getByRole("button", { name: /^New thread in (?!No Project)/ })
+    .first()
+    .click();
+  await expect(page.locator(".crumb strong")).toHaveText("New thread");
+  await input.fill("Review orchard map");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Review orchard map", { exact: true })).toBeVisible();
+  const rows = page.locator(".thread-line");
+  await expect(rows).toHaveCount(2);
+  const other = rows.filter({ hasText: "Prepare release notes" });
+  const selected = rows.filter({ has: page.locator('[aria-current="page"]') });
+  await expect(selected).toHaveCount(1);
+  await expect(selected).not.toContainText("Prepare release notes");
+  await page.keyboard.press("Tab");
+  await other.locator(".thread-name").focus();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, forcedColors: "active" });
+    await expect(other.locator(".thread-name")).toBeFocused();
+    await expect(other.locator(".thread-name")).toHaveCSS("outline-style", "solid");
+    const marker = (row: typeof rows) =>
+      row.evaluate((el) => {
+        const style = getComputedStyle(el, "::before");
+        return [style.content, style.borderInlineStartStyle, style.borderInlineStartWidth];
+      });
+    expect(await marker(selected)).toEqual(['""', "solid", "3px"]);
+    expect((await marker(other))[0]).toBe("none");
+    await page.emulateMedia({ colorScheme, forcedColors: "none" });
+    expect((await marker(selected))[0]).toBe("none");
+  }
+  await page.keyboard.press("Enter");
+  await expect(selected).toContainText("Prepare release notes");
+});
