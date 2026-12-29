@@ -5,6 +5,22 @@ use std::sync::{LazyLock, Weak};
 use tokio::sync::OwnedMutexGuard;
 use tuki_protocol::{GitOperation, GitRemote, RepositoryAction, RepositoryInfo};
 
+tokio::task_local! {
+    // An inline request must leave its socket free to cancel the job holding the lock.
+    pub(in crate::runtime) static GIT_JOB_PENDING: bool;
+}
+
+#[derive(Debug)]
+pub(in crate::runtime) struct GitBusy;
+
+impl std::fmt::Display for GitBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Wait for Git to finish or cancel the running operation.")
+    }
+}
+
+impl std::error::Error for GitBusy {}
+
 // Linked checkouts share refs and configuration. Serialize a reviewed write with
 // its preflight, without blocking a different repository or the workspace hub.
 pub(in crate::runtime) async fn git_lock(root: &Path) -> Result<OwnedMutexGuard<()>> {
@@ -14,23 +30,31 @@ pub(in crate::runtime) async fn git_lock(root: &Path) -> Result<OwnedMutexGuard<
     )
     .await?;
     let key = tokio::fs::canonicalize(path.trim_end_matches(['\r', '\n'])).await?;
-    Ok(lock_path(key).await)
+    let lock = path_mutex(key).await;
+    if GIT_JOB_PENDING
+        .try_with(|pending| *pending)
+        .unwrap_or(false)
+    {
+        return lock.try_lock_owned().map_err(|_| GitBusy.into());
+    }
+    Ok(lock.lock_owned().await)
 }
 
 pub(super) async fn lock_path(key: PathBuf) -> OwnedMutexGuard<()> {
+    path_mutex(key).await.lock_owned().await
+}
+
+async fn path_mutex(key: PathBuf) -> Arc<Mutex<()>> {
     type Locks = Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>;
     static LOCKS: LazyLock<Locks> = LazyLock::new(Mutex::default);
-    let lock = {
-        let mut locks = LOCKS.lock().await;
-        locks.retain(|_, lock| lock.strong_count() != 0);
-        let slot = locks.entry(key).or_default();
-        slot.upgrade().unwrap_or_else(|| {
-            let lock = Arc::new(Mutex::new(()));
-            *slot = Arc::downgrade(&lock);
-            lock
-        })
-    };
-    lock.lock_owned().await
+    let mut locks = LOCKS.lock().await;
+    locks.retain(|_, lock| lock.strong_count() != 0);
+    let slot = locks.entry(key).or_default();
+    slot.upgrade().unwrap_or_else(|| {
+        let lock = Arc::new(Mutex::new(()));
+        *slot = Arc::downgrade(&lock);
+        lock
+    })
 }
 
 fn valid_address(value: &str) -> bool {
@@ -344,7 +368,7 @@ async fn update(
             }
             hub.merge_reviews.lock().await.remove(root);
         }
-        Fetch { remote: name } => {
+        Fetch { remote: name, .. } => {
             remote(&name)?
                 .fetch
                 .as_ref()
@@ -366,8 +390,13 @@ async fn update(
             )
             .await
             .map_err(|_| "Fetch failed. Check the remote and your Git credentials.")?;
+            hub.data
+                .lock()
+                .await
+                .check_target(project, target)
+                .map_err(|e| format!("Fetched remote branches. {e}"))?;
         }
-        Pull { remote: name } => {
+        Pull { remote: name, .. } => {
             super::check_profile(hub, project, root).await?;
             clean()?;
             super::git::check_index(root).await?;
@@ -378,13 +407,14 @@ async fn update(
                 .as_deref()
                 .and_then(|s| s.strip_prefix(&prefix))
                 .ok_or("Select the upstream remote before pulling.")?;
-            remote(&name)?
+            let address = remote(&name)?
                 .fetch
                 .as_ref()
                 .ok_or("Check the fetch address.")?;
             check_branch(root, upstream).await?;
             let reference = format!("refs/remotes/{name}/{upstream}");
             let source = format!("refs/heads/{upstream}:{reference}");
+            hub.data.lock().await.check_target(project, target)?;
             git(
                 root,
                 &[
@@ -400,17 +430,29 @@ async fn update(
             )
             .await
             .map_err(|_| "Fetch failed. Review the upstream before pulling.")?;
-            let updated = inspect(hub, root).await?;
-            if updated.dirty
-                || updated.branch.as_deref() != Some(branch)
-                || updated.head != info.head
-                || updated.upstream != info.upstream
-            {
-                return Err("The checkout changed during fetch. Review it before pulling.".into());
+            let reviewed: Result<String> = async {
+                let commit = git(root, &["rev-parse", "--verify", &reference]).await?;
+                let updated = inspect(hub, root).await?;
+                if updated.dirty
+                    || updated.merge.is_some()
+                    || updated.branch.as_deref() != Some(branch)
+                    || updated.head != info.head
+                    || updated.upstream != info.upstream
+                    || !updated
+                        .remotes
+                        .iter()
+                        .any(|r| r.name == name && r.fetch.as_ref() == Some(address))
+                {
+                    return Err(
+                        "The checkout changed during fetch. Review it before pulling.".into(),
+                    );
+                }
+                super::git::check_index(root).await?;
+                hub.data.lock().await.check_target(project, target)?;
+                Ok(commit)
             }
-            let commit = git(root, &["rev-parse", "--verify", &reference]).await?;
-            super::git::check_index(root).await?;
-            hub.data.lock().await.check_target(project, target)?;
+            .await;
+            let commit = reviewed.map_err(|e| format!("Fetched upstream without merging. {e}"))?;
             git(
                 root,
                 &[
@@ -423,7 +465,7 @@ async fn update(
                 ],
             )
             .await
-            .map_err(|_| "Cannot fast-forward safely. Review the upstream branch in History before merging.")?;
+            .map_err(|_| "Fetched upstream. Cannot fast-forward safely. Review the upstream branch in History before merging.")?;
         }
         Push { remote: name, .. } => {
             remote(&name)?
@@ -533,6 +575,18 @@ async fn update(
     Ok(())
 }
 
+// The job can be dropped while reserving the name or running Git. Only ever
+// remove an empty folder, even if someone adds files during a failed clone.
+struct CloneReservation(Option<PathBuf>);
+
+impl Drop for CloneReservation {
+    fn drop(&mut self) {
+        if let Some(folder) = self.0.take() {
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
+}
+
 pub(in crate::runtime) async fn repository(
     hub: &Hub,
     project: &str,
@@ -575,7 +629,7 @@ pub(in crate::runtime) async fn repository(
             }
             Ok(serde_json::to_value(result)?)
         }
-        RepositoryAction::Clone { url, folder } => {
+        RepositoryAction::Clone { url, folder, .. } => {
             require_address(&url)?;
             if folder.is_empty()
                 || folder.len() > 180
@@ -589,10 +643,14 @@ pub(in crate::runtime) async fn repository(
             }
             // Reserve the name atomically. Git itself accepts existing empty folders.
             hub.data.lock().await.check_target(project, target)?;
-            tokio::fs::create_dir(root.join(&folder))
-                .await
-                .map_err(|_| "Choose a new folder. This name is taken or unavailable.")?;
-            if git(
+            let destination = root.join(&folder);
+            let mut reservation = tokio::task::spawn_blocking(move || {
+                std::fs::create_dir(&destination).map(|()| CloneReservation(Some(destination)))
+            })
+            .await?
+            .map_err(|_| "Choose a new folder. This name is taken or unavailable.")?;
+            hub.data.lock().await.check_target(project, target)?;
+            git(
                 root,
                 &[
                     "clone",
@@ -604,15 +662,15 @@ pub(in crate::runtime) async fn repository(
                 ],
             )
             .await
-            .is_err()
-            {
-                // Never remove content another process placed in the reserved folder.
-                let _ = tokio::fs::remove_dir(root.join(&folder)).await;
-                return Err(
-                    "Clone failed. Check the address and access. Any nonempty folder was kept."
-                        .into(),
-                );
-            }
+            .map_err(
+                |_| "Clone failed. Check the address and access. Any nonempty folder was kept.",
+            )?;
+            reservation.0 = None;
+            hub.data
+                .lock()
+                .await
+                .check_target(project, target)
+                .map_err(|e| format!("Repository cloned. Check the destination folder. {e}"))?;
             Ok(json!(Path::new(project).join(folder)))
         }
         RepositoryAction::Update {

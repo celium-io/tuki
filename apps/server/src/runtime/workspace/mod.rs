@@ -19,7 +19,7 @@ mod files;
 pub(super) use document::save_document;
 pub(super) use files::file_action;
 mod repository;
-pub(super) use repository::{git_lock, merging, repository};
+pub(super) use repository::{GIT_JOB_PENDING, GitBusy, git_lock, merging, repository};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 fn relative(path: &str) -> Result<&Path> {
