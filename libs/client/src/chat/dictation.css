@@ -1,3 +1,18 @@
+.speech-review p {
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12vh;
+  overflow: auto;
+  margin: 6px 0;
+}
+.speech-review .row span {
+  white-space: normal;
+}
+.speech-review .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .popup.dictation {
   display: flex;
   align-items: center;
