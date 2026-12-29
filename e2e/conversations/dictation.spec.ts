@@ -284,10 +284,30 @@ test("Windows keeps delayed dictation with the original thread and respects newe
   await expect(input(web)).toHaveValue("First");
   await expect(web.getByText("Check the garden")).toHaveCount(0);
   await expect(draft).toHaveValue("First");
+  // A second viewer can see the text before the recording window receives its reply.
+  const releaseReply = await desktop.evaluateHandle(() => {
+    const remote = window.tuki.remote;
+    const request = remote.request;
+    const reply = Promise.withResolvers<void>();
+    remote.request = async <T>(command: Parameters<typeof request>[0]) => {
+      const result = await request<T>(command);
+      if (command.type === "thread" && command.action.type === "insertDraftText") {
+        remote.request = request;
+        await reply.promise;
+      }
+      return result;
+    };
+    return reply.resolve;
+  });
   await draft.press("End");
   await button("Add to draft").click();
   await expect(input(web)).toHaveValue("First Check the garden");
   await expect(button("Add to draft")).toHaveCount(0);
+  await expect(desktop.getByText("Adding dictation…")).toBeVisible();
+  await expect(button("Dictate")).toBeDisabled();
+  await releaseReply.evaluate((release) => release());
+  await expect(draft).toHaveValue("First Check the garden");
+  await expect(button("Dictate")).toBeEnabled();
 
   await desktop.keyboard.press(shortcut);
   await expect(listening(desktop)).toBeVisible();
@@ -302,6 +322,7 @@ test("Windows keeps delayed dictation with the original thread and respects newe
   await expect(desktop.getByText("Later words", { exact: true })).toBeVisible();
   await button("Discard").click();
   await expect(draft).toHaveValue("Changed elsewhere");
+  await expect(button("Dictate")).toBeEnabled();
   await desktop.keyboard.press(shortcut);
   await expect(listening(desktop)).toBeVisible();
   await desktop.keyboard.press(shortcut);
