@@ -1296,6 +1296,10 @@ const required = new Map<string, string[]>([
   ],
   ["preferences-settings--notifications-enabled", ["toHaveBeenCalledOnce", "toHaveAttribute"]],
   [
+    "preferences-settings--saved-palette",
+    ["click", "toHaveTextContent", "toBeChecked", "click", "toBe", "toBeNull"],
+  ],
+  [
     "preferences-settings--project-display-saved",
     [
       "toHaveLength",

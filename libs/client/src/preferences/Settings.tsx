@@ -111,6 +111,10 @@ export function Settings({ projects }: { projects: string[] }) {
   const scope = projects.includes(requestedScope) ? requestedScope : "";
   const [confirm, setConfirm] = useState(false);
   const [failure, setFailure] = useState<{ field: string; message: string }>();
+  function chooseTheme(theme: string) {
+    setFailure(undefined);
+    update({ theme }, (error) => setFailure({ field: "theme", message: error.message }));
+  }
   const selected = scope ? overrides[scope] : provider;
   const fallback = primaryRoot(folders, scope);
   const agents = useAgents((state) => state.all);
@@ -160,7 +164,7 @@ export function Settings({ projects }: { projects: string[] }) {
                     name="theme"
                     value={value}
                     checked={value === theme}
-                    onChange={() => update({ theme: value })}
+                    onChange={() => chooseTheme(value)}
                   />
                   <Icon />
                   {label}
@@ -173,7 +177,7 @@ export function Settings({ projects }: { projects: string[] }) {
                     name="theme"
                     value={name}
                     checked={name === theme}
-                    onChange={() => update({ theme: name })}
+                    onChange={() => chooseTheme(name)}
                   />
                   <i aria-hidden="true" style={{ backgroundColor: colors.accent }} />
                   {name}
@@ -181,6 +185,7 @@ export function Settings({ projects }: { projects: string[] }) {
               ))}
             </div>
           </div>
+          {failure?.field === "theme" && <p role="alert">{failure.message}</p>}
           <div className="prefs-field">
             <label htmlFor="chat-size">Chat font size</label>
             <div className="prefs-size">

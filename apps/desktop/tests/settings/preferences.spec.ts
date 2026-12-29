@@ -1,5 +1,5 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 test("settings persist and project defaults apply to new threads", async ({
   desktop: { page, workspace, button, prompt },
@@ -35,23 +35,27 @@ test("settings persist and project defaults apply to new threads", async ({
   await expect(page.locator("html")).toHaveAttribute("data-theme", "tuki");
 });
 
-test("a custom theme named tuki survives desktop import and stays selectable", async ({
-  desktop: { page },
-}) => {
-  await page.evaluate(() => {
+async function importTheme(page: Page, accent: string) {
+  await page.evaluate((accent) => {
     const state = {
       theme: "tuki",
       customThemes: {
-        tuki: { appearance: "dark", colors: { accent: "#1166cc" } },
+        tuki: { appearance: "dark", colors: { accent } },
         "tuki-custom": { appearance: "light", colors: { accent: "#884422" } },
       },
     };
     localStorage.setItem("tuki.preferences", JSON.stringify({ state }));
-  });
+  }, accent);
   await page.reload();
+}
+
+test("a custom theme named tuki survives desktop import and stays selectable", async ({
+  desktop: { page },
+}) => {
+  await importTheme(page, "#55bcff");
   const root = page.locator("html");
   await expect(root).toHaveAttribute("data-theme", "tuki-custom-2");
-  await expect(root).toHaveCSS("--accent", "#1166cc");
+  await expect(root).toHaveCSS("--accent", "#55bcff");
   await page.keyboard.press("Control+Comma");
   const choice = (name: string) => page.getByRole("radio", { name, exact: true });
   await expect(choice("tuki-custom-2")).toBeChecked();
@@ -62,4 +66,22 @@ test("a custom theme named tuki survives desktop import and stays selectable", a
   await expect(root).toHaveCSS("--accent", "#884422");
   await page.reload();
   await expect(root).toHaveAttribute("data-theme", "tuki-custom");
+});
+
+test("desktop import keeps a low-contrast palette without applying it", async ({
+  desktop: { page },
+}) => {
+  await importTheme(page, "#1166cc");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const saved = page.getByRole("radio", { name: "tuki-custom-2", exact: true });
+  await expect(saved).toBeVisible();
+  const builtIn = page.getByRole("radio", { name: "Tuki", exact: true });
+  await expect(builtIn).toBeChecked();
+  await saved.click();
+  await expect(page.getByRole("alert").filter({ hasText: "accent on background" })).toBeVisible();
+  await expect(builtIn).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "tuki");
+  await page.getByRole("radio", { name: "tuki-custom", exact: true }).click();
+  await expect(page.locator("html")).toHaveCSS("--accent", "#884422");
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
