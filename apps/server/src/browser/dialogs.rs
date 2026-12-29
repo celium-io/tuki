@@ -193,6 +193,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unused_popup_click_expires_on_commit_or_disconnect() {
+        let (browser, cdp, tab, _outgoing) = open_tab().await;
+        let (viewer, receiver) = tokio::sync::mpsc::unbounded_channel();
+        browser.bind_viewer(&tab, viewer.clone(), true);
+        let mut changes = browser.changes();
+        cdp.receive(
+            &json!({"sessionId":tab,"method":"Page.frameNavigated","params":{
+                "frame":{"id":"main","url":"https://example.org/next"}
+            }})
+            .to_string(),
+        );
+        tokio::time::timeout(Duration::from_secs(2), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let activation = browser.tabs().tabs[&tab]
+            .gesture
+            .as_ref()
+            .map(|(at, _)| *at);
+        assert_eq!(activation, None, "new document inherited a click");
+        browser.bind_viewer(&tab, viewer, true);
+        drop(receiver);
+        browser.update(&tab, |page| assert!(page.take_popup_viewer().is_none()));
+    }
+
+    #[tokio::test]
+    async fn popup_click_does_not_take_the_pending_certificate_prompt() {
+        use tuki_protocol::BrowserEvent;
+        let (browser, cdp, tab, _outgoing) = open_tab().await;
+        let (first, mut private) = tokio::sync::mpsc::unbounded_channel();
+        let (second, observer) = tokio::sync::mpsc::unbounded_channel();
+        let url = "https://localhost/pending";
+        browser.navigate_for(&tab, url, Some(first)).await.unwrap();
+        browser.bind_viewer(&tab, second.clone(), true);
+        browser.update(&tab, |page| {
+            assert!(page.take_popup_viewer().unwrap().same_channel(&second));
+            assert!(page.take_popup_viewer().is_none());
+        });
+        browser.challenge(
+            &cdp,
+            &tab,
+            &json!({"requestURL":url,"eventId":1,"errorType":"ERR_CERT_AUTHORITY_INVALID"}),
+            true,
+        );
+        assert_eq!(
+            (private.len(), observer.len()),
+            (1, 0),
+            "popup click took the pending certificate prompt"
+        );
+        assert!(matches!(
+            private.try_recv(),
+            Ok(BrowserEvent::Challenge {
+                certificate: true,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
     async fn website_challenge_belongs_to_one_viewer_and_cannot_be_replayed() {
         use tuki_protocol::BrowserEvent;
         let (browser, cdp, tab, mut outgoing) = open_tab().await;
@@ -321,6 +380,7 @@ mod tests {
         assert_eq!(answer["params"]["accept"], false);
         cdp.receive(&json!({"id":answer["id"],"result":{}}).to_string());
         stay.await.unwrap();
+        assert!(browser.tabs().tabs[&tab].requested.is_none());
         cdp.receive(
             &json!({"id":navigate["id"],"error":{"message":"late navigation error"}}).to_string(),
         );

@@ -42,6 +42,9 @@
   .phone .composer-panels:has(.approval:not(.question)) {
     min-height: 120px;
   }
+  .phone .composer-panels:has(.approval > .request-body > pre):not(:has(.queued)) {
+    min-height: 148px;
+  }
   .phone .approval:not(.question) .request-body > strong {
     display: inline-flex;
     margin: 0 6px;
@@ -55,6 +58,9 @@
 @media (max-height: 480px) and (max-width: 480px) {
   .phone .composer-panels:has(.approval:not(.question)) {
     min-height: 154px;
+  }
+  .phone .composer-panels:has(.approval > .request-body > pre):not(:has(.queued)) {
+    min-height: 180px;
   }
 }
 .phone-inbox {

@@ -1,9 +1,22 @@
 ; Never let the installer terminate an active session, including another profile.
+!macro findTuki
+  ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
+  ${If} $0 != 0
+  ${AndIf} ${FileExists} "$INSTDIR\Tuki.exe"
+    ${nsProcess::FindProcess} "Tuki.exe" $0
+  ${EndIf}
+!macroend
+
 !macro customCheckAppRunning
+  !ifndef BUILD_UNINSTALLER
+    ${If} ${FileExists} "$INSTDIR\Tuki.exe"
+      StrCpy $keepLegacyPath 1
+    ${EndIf}
+  !endif
   ${If} ${isUpdated}
     StrCpy $1 100
     ${Do}
-      ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
+      !insertmacro findTuki
       ${If} $0 != 0
         ${ExitDo}
       ${EndIf}
@@ -11,7 +24,7 @@
       IntOp $1 $1 - 1
     ${LoopUntil} $1 == 0
   ${EndIf}
-  ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
+  !insertmacro findTuki
   ${If} $0 == 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "Close all Tuki windows and try again." /SD IDOK
     SetErrorLevel 2
@@ -27,6 +40,7 @@
     !include nsDialogs.nsh
     Var contextCheckbox
     Var contextReview
+    Var keepLegacyPath
 
     Function ContextReviewPage
       ; A manually started upgrade need not have an --updated flag.
@@ -55,6 +69,14 @@
   !macroend
 
   !macro customInstall
+    ; Existing pins and custom shortcuts can still point to the previous executable.
+    ; A hard link shares the new binary and disappears with the installation.
+    ${If} $keepLegacyPath == 1
+      System::Call 'kernel32::CreateHardLinkW(w "$INSTDIR\Tuki.exe", w "$appExe", p 0) i.r0'
+      ${If} $0 == 0
+        MessageBox MB_OK|MB_ICONINFORMATION "Point older shortcuts to $appExe." /SD IDOK
+      ${EndIf}
+    ${EndIf}
     ${If} $contextReview == ${BST_CHECKED}
       ; Only the installed app consumes this empty directory. No profile changes here.
       ClearErrors

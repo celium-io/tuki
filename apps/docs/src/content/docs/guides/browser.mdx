@@ -7,7 +7,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 1. Click a chat or [terminal](/guides/terminal) link, or press **Ctrl+T** and enter an address. `3000` opens `http://localhost:3000/`.
 2. Switch between **Use phone width** and **Use full width**.
-3. [Comment on one element](/guides/browser-feedback) or use **Attach screenshot to draft** for the visible page. Check for private details first. The camera adds it directly to the shared draft.
+3. [Comment on one element](/guides/browser-feedback) or use **Attach screenshot to draft**. Check for private details first. The camera immediately shares the visible page.
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page inside a wider Browser panel. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
@@ -23,13 +23,13 @@ For downloads, choose **Open in external browser**. You may have to sign in agai
 
 ## Read a PDF
 
-Use **Next page** and **Previous page** independently in each window. Choose **Open in external browser** for downloads, password-protected PDFs or files over 12 MiB.
+Type a page number and press **Enter**, or use the arrows. Zoom with **+** or **−**. Select the percentage to fit the width. Each window keeps its own page and zoom. Choose **Open in external browser** for downloads, password-protected PDFs or files over 12 MiB.
 
-<GuideShot src="/images/garden-document.png" width={536} height={470} alt="A garden club PDF open on page one of two with Next page enabled." />
+<GuideShot src="/images/garden-document.png" width={536} height={430} alt="Page number, arrows and zoom controls above the garden club schedule." />
 
 ## Sign in to a website
 
-A sign-in popup becomes the active tab only in your window. A speech bubble marks tabs awaiting your reply. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
+Closing a tab selects its right neighbour, then its left if needed. Sign-in popups take focus only in your window and return you to their opener. A speech bubble marks tabs awaiting your reply. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
 
 - **Sign in to website** is the site's own password prompt. It needs HTTPS, except on `localhost` or a loopback address. Use a test account there, because plain HTTP isn't encrypted.
 - **Allow connection** appears only for an untrusted certificate on those local addresses. Choose **Cancel** unless you know the server, because another program could be posing as it. Other tabs can reuse the connection until it closes.
@@ -56,7 +56,7 @@ Clear **This session** to take the browser away. **Stop** only interrupts the cu
 
 ## Preview HTML
 
-You don't need a server to try a page or a snippet:
+You can try a page or snippet without a server.
 
 - Open an HTML file in [Files](/guides/files) and choose **Preview HTML**.
 - Hover over trusted code and choose **Run HTML** at bottom right.
