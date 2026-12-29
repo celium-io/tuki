@@ -6,6 +6,13 @@ This guide covers building Tuki from source, running its checks and finding your
 
 Install Git and a C toolchain for Rust: the Visual Studio Build Tools with the C++ workload on Windows, the Xcode Command Line Tools on macOS, or `build-essential` or its equivalent on Linux. Then install [rustup](https://rustup.rs) and [moon](https://moonrepo.dev/docs/install). Moon installs the pinned Node and pnpm versions. If you run Cargo directly, put Node.js 26 on `PATH` first. The server build uses it to strip types from the browser helper. Rustup reads `rust-toolchain.toml`.
 
+If Moon 2.6.10 reports `Not authorized` for `ghcr.io/moonrepo`, its [plugins](https://github.com/titon/plugins) have moved. Set both registry namespaces in the terminal where you run Moon. No registry login is needed.
+
+| Shell | Command |
+| --- | --- |
+| PowerShell | `$env:MOON_BUILTIN_REGISTRY_NAMESPACE = $env:PROTO_BUILTIN_REGISTRY_NAMESPACE = "titon"` |
+| Bash or Zsh | `export MOON_BUILTIN_REGISTRY_NAMESPACE=titon PROTO_BUILTIN_REGISTRY_NAMESPACE=titon` |
+
 Follow the [README](README.md#build-from-source) for the first frozen install. On Windows without PowerShell 7, Moon runs tasks through Windows PowerShell, which blocks pnpm’s scripts by default. Run `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` in each new terminal before `moon run`. Moon installs dependencies as needed but skips automatic deduplication so startup preserves the tested versions. After starting and closing Tuki, run `git diff --exit-code -- pnpm-lock.yaml` to check that the lockfile stayed unchanged.
 
 Create disposable profile and project directories in [the worktree’s temporary folder](#clean-up-a-worktree) before running tests. In each terminal, set `TUKI_DATA_DIR` and `TUKI_WORKSPACE` to their absolute paths. The browser upload check rejects files if it cannot resolve the profile directory. Leave `CARGO_TARGET_DIR` and `TUKI_SERVER_BIN` unset. Each worktree already builds and runs the server from its own `target/`. If you pass Electron `--user-data-dir`, use that same profile. Keep these overrides local to the test shell.

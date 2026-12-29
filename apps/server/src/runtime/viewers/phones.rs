@@ -538,6 +538,7 @@ pub(in crate::runtime) fn filter_chat(chat: &mut Value, workspace: bool) {
                 | "commands"
                 | "paused"
                 | "preparing"
+                | "importing"
                 | "startingAt"
                 | "browserAccess"
                 | "steeringTurn"

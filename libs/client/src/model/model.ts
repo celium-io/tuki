@@ -140,6 +140,7 @@ export type Entry = Saved<Content> & {
   threadId: string;
   position: number;
   time: number;
+  timeUnknown?: boolean;
 };
 
 // Restored history has a notice kind but no live delivery receipt.

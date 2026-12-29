@@ -78,8 +78,10 @@ test("right click offers editing and preserves custom menus", async ({
   await prompt().click({ button: "right" });
   await expect.poll(menus).toEqual([expect.arrayContaining(["cut", "copy", "paste", "selectall"])]);
   await send("Garden map");
-  const reply = page.getByText("Received: Garden map");
+  const reply = page.locator(".message.agent .prose p");
+  await expect(reply).toHaveText("Received: Garden map");
   await reply.selectText();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("Received: Garden map");
   await reply.click({ button: "right" });
   await expect.poll(menus).toHaveLength(2);
   expect((await menus())[1]).toEqual(["copy"]);

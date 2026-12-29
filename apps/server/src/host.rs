@@ -104,7 +104,7 @@ impl Drop for Running {
 struct Preview {
     request: Request,
     root: PathBuf,
-    result: oneshot::Receiver<Option<(WriteReview, String)>>,
+    result: oneshot::Receiver<Result<(WriteReview, String), &'static str>>,
 }
 
 pub(super) struct Host {
@@ -199,19 +199,28 @@ impl Host {
                 return None;
             }
         };
+        if !running {
+            deny(request);
+            return None;
+        }
         let Some(root) = roots
             .iter()
             .find(|base| path.is_some_and(|p| p.starts_with(base)))
         else {
-            deny(request);
-            return None;
+            return refuse(request, "Choose a file inside an allowed project folder.");
         };
-        if !running || self.pending.len() + self.previews.len() >= 8 {
-            deny(request);
-            return None;
+        if self.pending.len() + self.previews.len() >= 8 {
+            return refuse(request, "Wait for a pending review to finish.");
         }
         let (title, detail) = match &request {
-            Read(r, _) => ("Read project file", format!("{:?}", r.path)),
+            Read(r, _) => {
+                let path = r.path.display().to_string();
+                if path.chars().any(char::is_control) {
+                    deny(request);
+                    return None;
+                }
+                ("Read project file", path)
+            }
             Write(r, _) => {
                 // Session::next can be interrupted by another command. Keep the
                 // responder with the host while the blocking read runs.
@@ -220,7 +229,7 @@ impl Host {
                 let write = r.clone();
                 let (tx, rx) = oneshot::channel();
                 tokio::task::spawn_blocking(move || {
-                    let _ = tx.send(WriteReview::prepare(&project, &workspace, &write).ok());
+                    let _ = tx.send(WriteReview::prepare(&project, &workspace, &write));
                 });
                 self.previews.push(Preview {
                     request,
@@ -258,9 +267,10 @@ impl Host {
             if request.cancelled() {
                 continue;
             }
-            let Ok(Some((review, detail))) = result else {
-                deny(request);
-                continue;
+            let (review, detail) = match result {
+                Ok(Ok(preview)) => preview,
+                Ok(Err(reason)) => return refuse(request, reason),
+                Err(_) => return refuse(request, "The change preview could not be prepared."),
             };
             return self.ask(request, root, "Replace project file", detail, Some(review));
         }
@@ -275,8 +285,7 @@ impl Host {
         review: Option<WriteReview>,
     ) -> Option<ServerMessage> {
         if detail.len() > LIMIT {
-            deny(request);
-            return None;
+            return refuse(request, "The change preview exceeds 2 MiB.");
         }
         let request_id = format!("host-{}", uuid::Uuid::new_v4());
         let presentation = review
@@ -417,6 +426,22 @@ impl Host {
             other => deny(other),
         }
     }
+}
+
+fn refuse(request: Request, reason: &'static str) -> Option<ServerMessage> {
+    let Request::Write(_, reply) = request else {
+        deny(request);
+        return None;
+    };
+    let message = format!("Tuki blocked the file write. {reason}");
+    let _ = reply.respond_with_error(agent_client_protocol::Error::new(
+        agent_client_protocol::ErrorCode::INVALID_PARAMS,
+        message.clone(),
+    ));
+    Some(ServerMessage::Notice {
+        message,
+        failed_session_change: None,
+    })
 }
 
 pub(super) fn deny(request: Request) {

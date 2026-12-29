@@ -1019,6 +1019,14 @@ svg.agent-icon {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
+:root[data-appearance] .agent-changes {
+  --fg: light-dark(#181b26, var(--tuki-text));
+  --surface: light-dark(#f3f2f6, #101421);
+  --hover: light-dark(#e9e7ee, #1d2333);
+  --line: light-dark(#626579, #a0a7bc);
+  --accent: light-dark(#bf1046, var(--tuki-primary));
+  color: var(--fg);
+}
 .agent-changes > div {
   display: flex;
   flex-wrap: wrap;

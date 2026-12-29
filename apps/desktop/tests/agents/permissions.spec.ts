@@ -1,6 +1,6 @@
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { expect } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startAgent } from "../../../../e2e/fixtures/scripted-workspace.ts";
 
@@ -47,7 +47,7 @@ test("a credential can be shared once without entering the transcript or the dra
 });
 
 test("ACP file and terminal operations require separate approvals", async ({
-  desktop: { page, button, send },
+  desktop: { page, button, send, workspace },
 }) => {
   await send("host");
   for (const label of [
@@ -56,9 +56,35 @@ test("ACP file and terminal operations require separate approvals", async ({
     "Run command on this computer",
   ]) {
     await expect(page.getByText(label)).toBeVisible();
+    if (label === "Read project file") {
+      await expect(page.getByText(join(workspace, "acp.txt"), { exact: true })).toBeVisible();
+    }
     await button("Allow once").click();
   }
   await expect(page.getByText("Client services verified")).toBeVisible();
+});
+
+test("automatic write refusals explain the reason in chat and to the agent", async ({
+  desktop: { page, workspace, send, prompt },
+}) => {
+  const file = join(workspace, "notes.txt");
+  const bytes = Buffer.from([0xe9]);
+  writeFileSync(file, bytes);
+  for (const [question, reason] of [
+    ["review nested file", "The parent folder does not exist."],
+    ["review existing file", "The existing file is not UTF-8 text."],
+  ] as const) {
+    await send(question);
+    const explanation = "Tuki blocked the file write. " + reason;
+    await expect(page.locator(".message.agent").last()).toContainText(
+      "File response: " + explanation,
+    );
+    await expect(page.getByText(explanation, { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Approval required" })).toHaveCount(0);
+    await expect(prompt()).toHaveValue("");
+  }
+  expect(readFileSync(file)).toEqual(bytes);
+  expect(existsSync(join(workspace, "drafts"))).toBe(false);
 });
 
 test("denying an ACP write leaves the workspace untouched", async ({

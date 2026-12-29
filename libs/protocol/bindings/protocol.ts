@@ -240,7 +240,7 @@ export type ExecutionReply = { "kind": "choices", choices: RemoteChoices, } | { 
 /**
  * What Tuki knows about a failure. The viewer uses it to offer the next step.
  */
-export type FailureKind = "signIn" | "setup" | "incompatible" | "rejected" | "stopped" | "unresponsive" | "other";
+export type FailureKind = "signIn" | "setup" | "sessionSetup" | "incompatible" | "rejected" | "stopped" | "unresponsive" | "other";
 
 export type FileAction = { "type": "createFolder", path: string, } | { "type": "create", path: string, } | { "type": "review", path: string, } | { "type": "rename", path: string, to: string, version: string, } | { "type": "delete", path: string, version: string, };
 

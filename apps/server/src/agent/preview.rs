@@ -771,18 +771,19 @@ async fn drive(
         super::session_settings(setup.servers.as_deref(), setup.initial.as_deref(), &gates)?;
     let mut servers = servers
         .into_iter()
-        .map(|server| match server {
+        .enumerate()
+        .map(|(index, server)| match server {
             // v1 serializes stdio without a transport tag. v2 requires it.
             stable::McpServer::Stdio(s) => {
                 if !mcp.is_some_and(|m| m.stdio.is_some()) {
-                    return Err(Error::new(
-                        agent_client_protocol::ErrorCode::INVALID_PARAMS,
+                    return Err(super::failure::mcp(
+                        index,
                         "This agent does not support MCP stdio. Review Session setup.",
                     ));
                 }
                 if !s.command.is_absolute() {
-                    return Err(Error::new(
-                        agent_client_protocol::ErrorCode::INVALID_PARAMS,
+                    return Err(super::failure::mcp(
+                        index,
                         "Use an absolute path for the MCP stdio command in Session setup.",
                     ));
                 }

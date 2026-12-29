@@ -17,6 +17,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   bumpVersion,
   CaptureUpdateAction,
+  convertToExcalidrawElements,
   Excalidraw,
   exportToBlob,
   FONT_FAMILY,
@@ -91,12 +92,100 @@ const drawingTools = [
 type DrawingTool = (typeof drawingTools)[number][0];
 
 /**
+ * An agent sends boxes and their text before a browser can measure the font.
+ * Take only the geometry from Excalidraw. The shared IDs, bindings and drawing
+ * order belong to the original elements, including when two boxes look alike.
+ */
+function fitLabels(elements: Elements): Elements {
+  // The editor assigns a seed on first load. Leave previously edited shapes alone.
+  if (!elements.some((e) => e.type === "text" && e.containerId && e.seed == null)) return elements;
+  const shapes = new Map(elements.map((shape) => [shape.id, shape]));
+  const grown = new Map<string, Elements[number]>();
+  for (const label of elements) {
+    if (label.type !== "text" || !label.containerId || label.seed != null || !label.text) continue;
+    const box = shapes.get(label.containerId);
+    if (box?.type !== "rectangle" && box?.type !== "diamond" && box?.type !== "ellipse") continue;
+    const { x, y, width, height, type } = box;
+    const [container, text] = convertToExcalidrawElements([
+      {
+        type,
+        x,
+        y,
+        width,
+        height,
+        label: {
+          text: label.text,
+          fontFamily: label.fontFamily,
+          fontSize: label.fontSize,
+        },
+      },
+    ]);
+    if (!container || text?.type !== "text") continue;
+    // Grow around the original center, keeping side connectors in place.
+    const dx = (width - container.width) / 2;
+    const dy = (height - container.height) / 2;
+    if (dx || dy) grown.set(box.id, box);
+    shapes.set(box.id, {
+      ...box,
+      x: x + dx,
+      y: y + dy,
+      width: container.width,
+      height: container.height,
+    });
+    shapes.set(label.id, {
+      ...label,
+      x: text.x + dx,
+      y: text.y + dy,
+      width: text.width,
+      height: text.height,
+      text: text.text,
+      lineHeight: text.lineHeight,
+    });
+  }
+  // addMany places each endpoint just beyond the midpoint of a side. Move
+  // that endpoint with its side, leaving the perpendicular coordinate alone.
+  function offset(id: string, x: number, y: number) {
+    const old = grown.get(id);
+    if (!old) return { x: 0, y: 0 };
+    const box = shapes.get(id)!;
+    return {
+      x: x < old.x ? box.x - old.x : x > old.x + old.width ? old.x - box.x : 0,
+      y: y < old.y ? box.y - old.y : y > old.y + old.height ? old.y - box.y : 0,
+    };
+  }
+  return elements.map((shape) => {
+    if (
+      shape.type !== "arrow" ||
+      shape.seed != null ||
+      !shape.startBinding ||
+      !shape.endBinding ||
+      shape.points.length !== 2
+    )
+      return shapes.get(shape.id)!;
+    const { x, y, points } = shape;
+    const last = structuredClone(points[1]!);
+    const start = offset(shape.startBinding.elementId, x, y);
+    const end = offset(shape.endBinding.elementId, x + last[0], y + last[1]);
+    last[0] += end.x - start.x;
+    last[1] += end.y - start.y;
+    return {
+      ...shape,
+      x: x + start.x,
+      y: y + start.y,
+      width: Math.abs(last[0]),
+      height: Math.abs(last[1]),
+      points: [points[0]!, last],
+    };
+  });
+}
+
+/**
  * Shows another person's saved drawing in the open editor. Zoom, position and the
  * undo steps for local edits stay, and Undo never removes the other person's work.
  */
 function replaceDrawing(board: Board, elements: Elements) {
   const current = new Map(board.getSceneElementsIncludingDeleted().map((e) => [e.id, e]));
-  const next = restoreElements(elements, null).map((shape) => {
+  const next = restoreElements(fitLabels(elements), null).map((shape) => {
     const local = current.get(shape.id);
     current.delete(shape.id);
     if (!local) return shape;
@@ -134,6 +223,7 @@ export function Editor({
   onRefuse: (reason: Refusal) => void;
 }) {
   const theme = useColorScheme();
+  const [initial] = useState(() => fitLabels(elements));
   const [active, setActive] = useState<string>("selection");
   function select(type: DrawingTool) {
     board.current?.setActiveTool({ type });
@@ -229,7 +319,7 @@ export function Editor({
           onReady(ready);
         }}
         initialData={{
-          elements,
+          elements: initial,
           appState: {
             currentItemFontFamily: FONT_FAMILY.Nunito,
             currentItemRoughness: 0,
@@ -318,7 +408,7 @@ export function makePlain(board: Board) {
 /** Draws a picture on white, whatever the theme. It carries no editable copy of the sketch. */
 export async function drawSnapshot(elements: Elements) {
   const blob: Blob = await exportToBlob({
-    elements,
+    elements: fitLabels(elements),
     files: null,
     mimeType: "image/png",
     exportPadding: 24,
