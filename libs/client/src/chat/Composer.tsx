@@ -2,6 +2,8 @@ import { setInstalled, useAgents, useProviderName } from "../agents/agents";
 import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
 import { useEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { dictationReviews } from "./dictationReview";
 import {
   ArrowUp,
   ArrowUpLeft,
@@ -448,6 +450,27 @@ export function Composer({
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
   const editor = usePromptEditor(thread, images, inputId, replacePrompt);
+  const reviews = dictationReviews(host);
+  const speech = useStore(reviews.store, (state) => state[id]);
+  const savingSpeech = speech?.phase === "saving";
+  useEffect(() => {
+    if (speech?.phase !== "transcribing" || !visible) return;
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        !document
+          .getElementById(inputId)
+          ?.closest(".composer-area")
+          ?.contains(document.activeElement)
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      speech.cancel();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [speech, visible, inputId]);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
   const [sharing, setSharing] = useState<string[]>();
@@ -566,6 +589,7 @@ export function Composer({
     });
   }
   const ready =
+    !savingSpeech &&
     !pending &&
     !modelError &&
     !offline &&
@@ -739,6 +763,49 @@ export function Composer({
             </details>
           ))}
         <PromptQueue key={id} id={id} chat={chat} />
+        {speech && (
+          <div className="queued speech-review">
+            {speech.phase === "review" ? (
+              <>
+                <strong role="status">Dictation ready</strong>
+                <p dir="auto">{speech.words.text}</p>
+                {speech.error && <p role="alert">{speech.error}</p>}
+                <div className="row">
+                  <button
+                    className="soft-btn"
+                    disabled={offline || thread.archived}
+                    onClick={() => void editor.addSpeech(speech.words, thread)}
+                  >
+                    Add to draft
+                  </button>
+                  <button className="text-action" onClick={() => reviews.clear(id)}>
+                    Discard
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="row">
+                <span role="status">
+                  {speech.phase === "failed"
+                    ? speech.message
+                    : savingSpeech
+                      ? "Adding dictation…"
+                      : "Transcribing…"}
+                </span>
+                {speech.phase === "transcribing" && (
+                  <button className="text-action" onClick={speech.cancel}>
+                    Cancel dictation
+                  </button>
+                )}
+                {speech.phase === "failed" && (
+                  <button className="text-action" onClick={() => reviews.clear(id)}>
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {suggestions.popup}
         <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
       </div>
@@ -791,6 +858,7 @@ export function Composer({
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
+              data-thread={id}
               placeholder={
                 prediction && !touch
                   ? suggestionLabel(prediction).replace(/\s+/g, " ")
@@ -819,6 +887,7 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
+                if (editor.applying.current) return;
                 if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const edit = editor.change(
                   event.currentTarget,
@@ -1042,6 +1111,8 @@ export function Composer({
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
                 inputId={inputId}
                 threadId={id}
+                addSpeech={editor.addSpeech}
+                disabled={!!speech}
               />
             )}
             <Steering

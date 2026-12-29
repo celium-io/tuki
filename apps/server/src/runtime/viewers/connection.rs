@@ -361,6 +361,7 @@ pub(super) async fn session(
                 let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
+                        | tuki_protocol::ThreadAction::InsertDraftText { .. }
                         | tuki_protocol::ThreadAction::SelectModel { .. }
                         | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
                 }));
@@ -421,6 +422,7 @@ pub(super) async fn session(
     // Closing a window must not cancel a save that is on its way.
     boards.detach_all();
     viewer.pending_actions.clear();
+    viewer.dictation_drafts.clear();
     if !viewer.held_composers.is_empty() {
         viewer.release_idle_composers(&mut *h.data.lock().await);
     }

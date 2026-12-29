@@ -374,7 +374,11 @@ const illustratedSections: Record<string, string[]> = {
   "guides/activity": ["read-the-totals", "follow-a-turn"],
   "guides/messages": ["add-files-pull-requests-and-skills", "follow-the-work", "read-a-reply"],
   "guides/plans": ["decline-a-proposed-plan", "if-the-plan-changed"],
-  "guides/dictation": ["choose-how-it-listens", "keep-your-exact-words"],
+  "guides/dictation": [
+    "return-to-a-recording-on-windows",
+    "choose-how-it-listens",
+    "keep-your-exact-words",
+  ],
   "guides/prompts": ["pin-phrases-you-use-often", "choose-where-suggestions-come-from"],
   "guides/attachments": ["draw-a-sketch", "share-a-board", "share-files-with-another-thread"],
   "guides/files": ["edit-a-file", "create-rename-or-delete-a-file"],
