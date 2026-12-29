@@ -83,6 +83,7 @@ export class BrowserClient {
   };
   private pickers = new Set<(event: Picker) => void>();
   private selected?: string;
+  private openers = new Map<string, string>();
   private newAddress?: string;
   focusNewAddress(id: string) {
     if (this.newAddress !== id) return false;
@@ -162,7 +163,10 @@ export class BrowserClient {
 
   private receive(event: BrowserEvent) {
     if (event.type === "popup") {
-      if (this.selected === event.opener && this.states.size) this.select(event.tab);
+      if (this.selected === event.opener && this.states.size) {
+        this.openers.set(event.tab, event.opener);
+        this.select(event.tab);
+      }
       return;
     }
     if (event.type === "challenge" || event.type === "challengeClosed") {
@@ -202,13 +206,29 @@ export class BrowserClient {
     // An open panel can contain an unfinished address or HTML without a tab.
     // Keep that empty selection until this viewer opens or selects a tab.
     const editingBlank = this.states.size > 0 && this.state?.activeId === null;
-    const activeId =
-      state.tabs.find((t) => t.id === this.selected)?.id ?? (editingBlank ? null : state.activeId);
-    this.selected = activeId ?? undefined;
+    let activeId = state.tabs.find((t) => t.id === this.selected)?.id;
+    if (!activeId && this.selected && this.state) {
+      // A popup can close before the first snapshot that would have included it.
+      const available = new Set(state.tabs.filter((t) => !t.agentOwned).map((t) => t.id));
+      const opener = this.openers.get(this.selected);
+      if (opener && available.has(opener)) activeId = opener;
+      else {
+        const previous = this.state.tabs;
+        const index = previous.findIndex((t) => t.id === this.selected);
+        if (index >= 0)
+          activeId =
+            previous.slice(index + 1).find((t) => available.has(t.id))?.id ??
+            previous.slice(0, index).findLast((t) => available.has(t.id))?.id;
+      }
+    }
+    for (const id of this.openers.keys())
+      if (!state.tabs.some((t) => t.id === id)) this.openers.delete(id);
+    const next = activeId ?? (editingBlank ? null : state.activeId);
+    this.selected = next ?? undefined;
     const changed = this.state?.startup !== state.startup;
     const awaitingNative =
       state.host === "desktop" && !!localHost.platform.browser.nativeKey && !this.nativeReady;
-    this.state = { ...state, activeId, awaitingNative };
+    this.state = { ...state, activeId: next, awaitingNative };
     if (changed) for (const notify of this.startupListeners) notify();
     for (const listener of this.states) listener(this.state);
   }

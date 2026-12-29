@@ -45,7 +45,7 @@ export function WebsiteChallenge({
       }}
     >
       <strong>{title}</strong>
-      <bdi>{origin}</bdi>
+      <bdi className="bp-dialog-site">{origin}</bdi>
       {certificate ? (
         <p>
           Only continue if you recognize this local service. Its identity could not be verified.

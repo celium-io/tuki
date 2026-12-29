@@ -23,13 +23,13 @@ For downloads, choose **Open in external browser**. You may have to sign in agai
 
 ## Read a PDF
 
-Use **Next page** and **Previous page** independently in each window. Choose **Open in external browser** for downloads, password-protected PDFs or files over 12 MiB.
+Type a page number and press **Enter**, or use the arrows. Zoom with **+** or **−**. Select the percentage to fit the width. Each window keeps its own page and zoom. Choose **Open in external browser** for downloads, password-protected PDFs or files over 12 MiB.
 
-<GuideShot src="/images/garden-document.png" width={536} height={470} alt="A garden club PDF open on page one of two with Next page enabled." />
+<GuideShot src="/images/garden-document.png" width={536} height={430} alt="Page number, arrows and zoom controls above the garden club schedule." />
 
 ## Sign in to a website
 
-A sign-in popup becomes the active tab only in your window. A speech bubble marks tabs awaiting your reply. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
+Closing a tab selects its right neighbour, then its left if needed. Sign-in popups take focus only in your window and return you to their opener. A speech bubble marks tabs awaiting your reply. **Check the address before you type a password. Everyone who shares the tab can use the page once you're signed in.**
 
 - **Sign in to website** is the site's own password prompt. It needs HTTPS, except on `localhost` or a loopback address. Use a test account there, because plain HTTP isn't encrypted.
 - **Allow connection** appears only for an untrusted certificate on those local addresses. Choose **Cancel** unless you know the server, because another program could be posing as it. Other tabs can reuse the connection until it closes.
@@ -59,7 +59,7 @@ Clear **This session** to take the browser away. **Stop** only interrupts the cu
 Follow an HTML file link in chat or choose **Open HTML** in [Files](/guides/files).
 
 - **View source** opens the file without running scripts. Links to a line go straight there.
-- **Offline preview** runs inline scripts, even with browser control off. Linked files, network requests and browser storage are blocked. Edit **HTML source** to try changes without saving. The limit is 2 MiB.
+- **Offline preview** runs inline scripts without a server, even with browser control off. Linked files, network requests and browser storage are blocked. Edit **HTML source** to try changes without saving. The limit is 2 MiB.
 - **Run project** opens a local app. Enter its port and choose **Open local app**. If it isn't running, [add a local action](/guides/project-actions) with its preview address. Review the command and folder before choosing **Trust command**, then **Run**.
 
 <GuideShot src="/images/open-html.png" width={440} height={322} alt="Open HTML offers View source, Offline preview and Run project" />

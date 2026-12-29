@@ -57,6 +57,7 @@ writeFileSync(
   join(app, "package.json"),
   JSON.stringify({
     name: "tuki",
+    desktopName: "tuki.desktop",
     version,
     description,
     main,
@@ -78,7 +79,8 @@ await build({
   publish: "never",
   config: {
     appId: "app.tuki.desktop",
-    productName: "Tuki",
+    // The Mac bundle and Linux install directory must still replace Tuki in place.
+    productName: windows ? "Tuki (Beta)" : "Tuki",
     artifactName: "Tuki-${version}-${os}-${arch}.${ext}",
     directories: { output: resolve("release") },
     electronVersion: desktop.devDependencies.electron,
@@ -125,6 +127,7 @@ await build({
     nsis: {
       artifactName: "Tuki-Setup-${version}-${arch}.${ext}",
       include: resolve("packaging/installer.nsh"),
+      uninstallDisplayName: "Tuki (Beta)",
       perMachine: false,
       packElevateHelper: false,
       createStartMenuShortcut: true,
@@ -136,6 +139,7 @@ await build({
     // Developer ID or notarization yet.
     mac: {
       icon,
+      extendInfo: { CFBundleDisplayName: "Tuki (Beta)" },
       identity: "-",
       // The unpacked Mac distribution keeps these files beside Electron.app.
       extraResources: [
@@ -165,9 +169,20 @@ await build({
       category: "public.app-category.developer-tools",
     },
     appImage: { executableArgs: [] },
+    deb: {
+      // Append to the builder defaults. The depends option replaces them.
+      fpm: [
+        "--depends",
+        "libasound2t64 | libasound2",
+        "--before-install",
+        resolve("packaging/upgrade-deb.sh"),
+      ],
+    },
     linux: {
       icon,
-      executableName: "tuki",
+      executableName: "tuki-desktop",
+      syncDesktopName: true,
+      desktop: { entry: { Name: "Tuki (Beta)" } },
       category: "Development",
       maintainer: "Tuki contributors",
     },
