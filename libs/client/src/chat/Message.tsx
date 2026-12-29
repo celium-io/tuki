@@ -355,6 +355,13 @@ export function ToolCall({
         <span dir="auto" className="tool-title" title={entry.title}>
           {title}
         </span>
+        {(entry.status === "failed" ||
+          toolStatus === "failed" ||
+          (entry.status.startsWith("Exit code ") && entry.status !== "Exit code 0")) && (
+          <strong className="danger" aria-hidden="true">
+            Failed
+          </strong>
+        )}
         {running && <Elapsed start={entry.time} />}
         <ChevronRight />
       </summary>

@@ -359,7 +359,8 @@ pub(super) async fn session(
                     _ => {}
                 }
                 let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
-                    action: tuki_protocol::ThreadAction::AppendPlanComments { .. }
+                    action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
+                        | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
                 }));
                 let result = match command {

@@ -75,6 +75,15 @@ for (const client of ["desktop", "web"]) {
         await button(/^Offline preview/).click();
         const warning = p.locator(".bp-error");
         await expect(warning).toContainText("blocked a resource");
+        const comment = button("Comment on element");
+        await comment.click();
+        const pick = button("Select an element");
+        await expect(pick).toBeFocused();
+        await pick.press("Escape");
+        await expect(comment).toBeFocused();
+        await expect(warning).toContainText("blocked a resource");
+        await expect(button("Run project")).toBeEnabled();
+        expect(hits).toEqual([]);
         await button("Reload").click();
         await expect(warning).toContainText("blocked a resource");
         await link("Inline").click();

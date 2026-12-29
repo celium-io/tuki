@@ -45,6 +45,7 @@ export const sidebar: SidebarItem[] = [
       "guides/reviews",
       "guides/terminal",
       "guides/browser",
+      "guides/browser-feedback",
       "guides/activity",
       "guides/usage",
     ],

@@ -935,6 +935,25 @@ function ConnectedWorkspace({
                       }
                       attachments={chat.images}
                       onCapture={(...images) => attachImages(thread, images)}
+                      onFeedback={
+                        thread.archived || thread.draftGeneration === undefined
+                          ? undefined
+                          : (feedback, image) =>
+                              host.platform.remote.request<void>({
+                                type: "thread",
+                                threadId: thread.id,
+                                handoffPosition: thread.handoffPosition,
+                                action: {
+                                  type: "appendBrowserFeedback",
+                                  expectedProvider: thread.provider,
+                                  draft: thread.draft,
+                                  draftGeneration: thread.draftGeneration!,
+                                  attachmentIds: chat.images.map((file) => file.id),
+                                  feedback,
+                                  image,
+                                },
+                              })
+                      }
                       onClose={() => setSide(undefined)}
                     />
                   </Suspense>

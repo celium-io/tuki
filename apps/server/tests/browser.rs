@@ -293,6 +293,7 @@ async fn agents_preview_and_drive_their_own_tabs() {
                 BrowserEvent::Popup { .. }
                 | BrowserEvent::Challenge { .. }
                 | BrowserEvent::ChallengeClosed { .. } => panic!("unsolicited browser interaction"),
+                BrowserEvent::Element { .. } => panic!("unsolicited element"),
                 BrowserEvent::Comparison { .. } => panic!("unsolicited comparison"),
                 BrowserEvent::Picker { .. } => panic!("unsolicited page picker"),
                 BrowserEvent::State { state } => {
@@ -317,6 +318,33 @@ async fn agents_preview_and_drive_their_own_tabs() {
     );
     let matches = matches.expect("find results");
     assert_eq!((matches.current, matches.count), (1, 3));
+
+    for (id, x) in [(7, -0.1), (8, 1.0), (9, 0.5)] {
+        let request = json!({"id":id,"command":{"type":"inspectElement","id":tab,"x":x,"y":0.5}});
+        viewer
+            .send(Message::text(request.to_string()))
+            .await
+            .unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Message::Text(text) = viewer.next().await.unwrap().unwrap() {
+                    let event: Value = serde_json::from_str(&text).unwrap();
+                    if event["id"] == id {
+                        break event;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("element reply");
+        if id == 9 {
+            assert_eq!(event["type"], "element");
+            assert!(event["inspection"]["revision"].is_string());
+            assert!(event["inspection"].get("element").is_some());
+        } else {
+            assert_eq!(event["error"], "Choose a point inside the page.");
+        }
+    }
 
     let mut original = Value::Null;
     for (id, scale) in [

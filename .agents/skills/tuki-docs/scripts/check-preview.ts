@@ -363,6 +363,7 @@ const illustratedSections: Record<string, string[]> = {
   ],
   "guides/board": ["link-tasks-that-wait-for-each-other", "compare-time-and-resources"],
   "guides/browser": ["fit-a-wide-page", "read-a-pdf", "compare-two-screenshots", "preview-html"],
+  "guides/browser-feedback": ["select-an-element", "review-the-screenshot"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",

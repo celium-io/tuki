@@ -79,9 +79,9 @@ for (const mode of ["desktop", "headless"]) {
         });
         res.end(
           path === "/delayed"
-            ? `<title>Parent</title><a style="position:fixed;inset:0" href="/Basic">Sign in</a>`
+            ? `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/Basic">Sign in</a>`
             : path === "/popup"
-              ? `<title>Parent</title><button style="position:fixed;inset:0" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
+              ? `<title>Parent</title><button style="position:fixed;inset:0;background:#00cc44" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
               : path === "/child"
                 ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin);fetch("/hold").then(()=>window.close())</script>`
                 : "<title>Welcome</title>",
@@ -213,8 +213,19 @@ for (const mode of ["desktop", "headless"]) {
                 });
             });
           else {
-            await expect(page.locator(".bp-stream-wait")).toHaveCount(0);
-            await page.locator(".bp-stream canvas").click();
+            const canvas = page.locator(".bp-stream canvas");
+            // A blank frame can clear the spinner before the control is painted.
+            await expect
+              .poll(() =>
+                canvas.evaluate((frame: HTMLCanvasElement) => {
+                  const [red, green, blue] = frame
+                    .getContext("2d")!
+                    .getImageData(50, 50, 1, 1).data;
+                  return red! < 60 && green! > 150 && blue! < 120;
+                }),
+              )
+              .toBe(true);
+            await canvas.click();
           }
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");

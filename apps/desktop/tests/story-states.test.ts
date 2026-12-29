@@ -97,6 +97,10 @@ test("recording requires the selected scope, launch payload and stale result aft
       "workspace-browser--offline-preview",
       ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
     ],
+    [
+      "workspace-project-actions--preview-unavailable",
+      ["toHaveTextContent", "toHaveTextContent", "toContain"],
+    ],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {
@@ -111,6 +115,41 @@ test("recording requires the selected scope, launch payload and stale result aft
         /missing successful interaction/,
       );
   }
+});
+
+test("a camera attachment alone cannot cover element review or a cancelled phone selection", () => {
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--screenshot-attached", [
+        "toHaveBeenCalledExactlyOnceWith",
+        "toHaveAttribute",
+      ]),
+    /missing successful interaction: toHaveFocus/,
+  );
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--screenshot-attached", [
+        "toHaveFocus",
+        "keyboard",
+        "toBeVisible",
+        "toBeDisabled",
+        "type",
+        "click",
+        "toHaveBeenCalled",
+      ]),
+    /missing successful interaction: toHaveFocus/,
+  );
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--phone-comparison", [
+        "click",
+        "toBeVisible",
+        "click",
+        "toBeNull",
+        "toBeVisible",
+      ]),
+    /missing successful interaction: keyboard/,
+  );
 });
 
 test("a read-only app must show the record and check all three missing controls", () => {
