@@ -9,19 +9,15 @@ const holdChange = flag.startsWith("--manage-pending-");
 let changeDir: string | undefined;
 type Session = { sessionId: string; title: string; archived?: boolean };
 const neighbor: Session = { sessionId: "neighbor", title: "Neighbor" };
-const sessionChanges =
-  flag === "--manage-disabled" ? {} : { archive: {}, delete: {} };
+const sessionChanges = flag === "--manage-disabled" ? {} : { archive: {}, delete: {} };
 let saved: Session | undefined = {
   sessionId: "previous",
   title: "Saved",
   archived: false,
 };
 let reads = 0;
-const projectContext =
-  flag === "--project-context" || flag === "--reject-project-context";
-const projectCapabilities = projectContext
-  ? { systemPrompt: { mode: { override: {} } } }
-  : {};
+const projectContext = flag === "--project-context" || flag === "--reject-project-context";
+const projectCapabilities = projectContext ? { systemPrompt: { mode: { override: {} } } } : {};
 const inspectFixture = flag.startsWith("--inspect-");
 const inspectRoots = (cwd: string) => [join(cwd, "docs"), join(cwd, "tests")];
 const inspectCapabilities = inspectFixture
@@ -53,15 +49,9 @@ let providerReads = 0;
 let terminalId;
 import assert from "node:assert/strict";
 import { createInterface } from "node:readline";
-const send = (m: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...m }));
+const send = (m: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...m }));
 const reply = (id: string | number, result: unknown) => send({ id, result });
-function mcp(
-  id: string,
-  method: string,
-  params: object = {},
-  serverId = "tuki",
-) {
+function mcp(id: string, method: string, params: object = {}, serverId = "tuki") {
   send({
     method: "mcp/message",
     id,
@@ -116,10 +106,10 @@ const modeOptions = (currentValue: string) => [
     name: "Mode",
     type: "select",
     currentValue,
-    options: (flag === "--unsafe-mode"
-      ? ["auto"]
-      : [inheritedMode, safeMode]
-    ).map((value) => ({ value, name: value })),
+    options: (flag === "--unsafe-mode" ? ["auto"] : [inheritedMode, safeMode]).map((value) => ({
+      value,
+      name: value,
+    })),
   },
 ];
 let preview = false,
@@ -144,15 +134,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if (
     flag === "--error-" + method &&
-    (method !== "initialize" ||
-      p.protocolVersion === (version === "v1" ? 1 : 2))
+    (method !== "initialize" || p.protocolVersion === (version === "v1" ? 1 : 2))
   ) {
-    const code =
-      method === "session/new"
-        ? -32000
-        : method === "session/resume"
-          ? -32002
-          : -32602;
+    const code = method === "session/new" ? -32000 : method === "session/resume" ? -32002 : -32602;
     send({
       id,
       error: {
@@ -197,9 +181,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         reply(id, {
           protocolVersion: 2,
           info: { name: "account", version: "1" },
-          authMethods: [
-            { type: "agent", methodId: "test", name: "Test login" },
-          ],
+          authMethods: [{ type: "agent", methodId: "test", name: "Test login" }],
           capabilities: {
             auth: { status: {} },
             quota: {},
@@ -226,15 +208,8 @@ for await (const line of createInterface({ input: process.stdin })) {
             options: {},
             ...inspectCapabilities,
             prompt: {
-              skill:
-                flag === "--no-skills"
-                  ? undefined
-                  : flag === "--inline"
-                    ? { inline: {} }
-                    : {},
-              ...(flag === "--rich"
-                ? { image: {}, audio: {}, embeddedContext: {} }
-                : {}),
+              skill: flag === "--no-skills" ? undefined : flag === "--inline" ? { inline: {} } : {},
+              ...(flag === "--rich" ? { image: {}, audio: {}, embeddedContext: {} } : {}),
             },
             ...(flag === "--no-mcp" ? {} : { mcp: { acp: {} } }),
           },
@@ -250,17 +225,14 @@ for await (const line of createInterface({ input: process.stdin })) {
         protocolVersion: 1,
         agentCapabilities: {
           loadSession:
-            projectContext ||
-            ["--replay", "--load-only", "--settings-import"].includes(flag),
+            projectContext || ["--replay", "--load-only", "--settings-import"].includes(flag),
           sessionCapabilities: {
             list: {},
             ...(manage ? { status: {}, title: {}, ...sessionChanges } : {}),
             ...projectCapabilities,
             options: flag === "--listing-only" ? undefined : {},
             ...inspectCapabilities,
-            ...(["--load-only", "--listing-only"].includes(flag)
-              ? {}
-              : { resume: {} }),
+            ...(["--load-only", "--listing-only"].includes(flag) ? {} : { resume: {} }),
             fork: {},
           },
           providers: flag === "--no-providers" ? undefined : {},
@@ -285,13 +257,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   ) {
     if (projectContext) {
       assert.equal(preview, version === "v2");
-      const {
-        cwd,
-        sessionId,
-        replayFrom,
-        systemPrompt,
-        additionalDirectories,
-      } = p;
+      const { cwd, sessionId, replayFrom, systemPrompt, additionalDirectories } = p;
       assert.ok(process.env.TUKI_TEST_CONTEXT_LOG);
       appendFileSync(
         process.env.TUKI_TEST_CONTEXT_LOG,
@@ -391,8 +357,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     if (flag.startsWith("--settings-")) {
       const operation = flag.slice("--settings-".length);
-      const expected: string =
-        operation === "import" ? (preview ? "resume" : "load") : operation;
+      const expected: string = operation === "import" ? (preview ? "resume" : "load") : operation;
       assert.equal(method, "session/" + expected);
       if (operation !== "new") assert.equal(p.sessionId, "root");
       assert.deepEqual(p.configOptions, [
@@ -411,9 +376,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       // Echo effective settings, so the socket must deliver both kinds to the client.
       const key = preview ? "configId" : "id";
       reply(id, {
-        ...(["fork", "new"].includes(operation)
-          ? { sessionId: "created" }
-          : {}),
+        ...(["fork", "new"].includes(operation) ? { sessionId: "created" } : {}),
         configOptions: [
           {
             [key]: "model",
@@ -457,9 +420,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (flag === "--v2-history") {
       assert.deepEqual(p.replayFrom, { type: "start" });
       update("root", "available_commands_update", {
-        availableCommands: [
-          { type: "skill", name: "old", description: "Historical skill" },
-        ],
+        availableCommands: [{ type: "skill", name: "old", description: "Historical skill" }],
       });
       update("root", "agent_message", {
         messageId: "old",
@@ -544,8 +505,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       );
     }
     const privateSession =
-      flag.startsWith("--manage-private-") &&
-      existsSync(join(p.cwd, flag, "prepare-listed"));
+      flag.startsWith("--manage-private-") && existsSync(join(p.cwd, flag, "prepare-listed"));
     reply(id, {
       sessionId: privateSession ? "previous" : "root",
       ...(flag === "--workspace" && process.env.TUKI_TEST_WORKSPACE_MODE === "plan"
@@ -583,11 +543,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(pending, { sessionId: "root" });
   } else if (id === "workspace-list") {
     assert.equal(result.result.cacheScope, "private");
-    assert.ok(
-      result.result.tools.some(
-        (t: { name: string }) => t.name === "tuki_settings_update",
-      ),
-    );
+    assert.ok(result.result.tools.some((t: { name: string }) => t.name === "tuki_settings_update"));
   } else if (id === "workspace-call") {
     const output = result.result;
     assert.equal(output.resultType, "complete");
@@ -606,19 +562,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       update("root", "agent_message_chunk", { content });
       reply(pending, { stopReason: "end_turn" });
     }
-  } else if (
-    method === "session/set_config_option" &&
-    preview &&
-    flag.endsWith("-mode")
-  ) {
+  } else if (method === "session/set_config_option" && preview && flag.endsWith("-mode")) {
     assert.equal(p.sessionId, "root");
     assert.equal(p.configId, "mode");
     assert.equal(p.type, "id");
     assert.equal(p.value, safeMode);
     reply(id, {
-      configOptions: modeOptions(
-        flag === "--mismatch-mode" ? inheritedMode : safeMode,
-      ),
+      configOptions: modeOptions(flag === "--mismatch-mode" ? inheritedMode : safeMode),
     });
   } else if (method === "session/set_config_option" && flag === "--mode") {
     assert.equal(p.value, "project-review");
@@ -638,10 +588,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     (method === "session/options" && flag === "--manage-options-error") ||
     (method === "session/set_title" && flag === "--manage-title-error")
   ) {
-    assert.equal(
-      p.sessionId,
-      method === "session/set_title" ? "root" : "previous",
-    );
+    assert.equal(p.sessionId, method === "session/set_title" ? "root" : "previous");
     send({ id, error: { code: -32603, message: "private agent error" } });
   } else if (method === "session/status" && flag === "--status") {
     assert.equal(p.sessionId, "previous");
@@ -658,9 +605,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(p.sessionId, "previous");
     assert.notEqual(flag, "--inspect-disabled");
     const expected = flag === "--inspect-roots" ? inspectRoots(p.cwd) : [];
-    if (
-      JSON.stringify(p.additionalDirectories ?? []) !== JSON.stringify(expected)
-    ) {
+    if (JSON.stringify(p.additionalDirectories ?? []) !== JSON.stringify(expected)) {
       send({
         id,
         error: {
@@ -691,12 +636,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         : {}),
     });
   } else if (method === "session/options") reply(id, { configOptions: [] });
-  else if (
-    ["session/archive", "session/unarchive", "session/delete"].includes(method)
-  ) {
+  else if (["session/archive", "session/unarchive", "session/delete"].includes(method)) {
     assert.equal(preview, version === "v2");
-    const item: Session | undefined =
-      holdChange && p.sessionId === "neighbor" ? neighbor : saved;
+    const item: Session | undefined = holdChange && p.sessionId === "neighbor" ? neighbor : saved;
     assert.ok(item && flag !== "--manage-disabled");
     assert.deepEqual(p, { sessionId: item.sessionId });
     if (holdChange) {
@@ -713,10 +655,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
     }
     if (sessionLog)
-      appendFileSync(
-        sessionLog,
-        JSON.stringify({ version, method, params: p }) + "\n",
-      );
+      appendFileSync(sessionLog, JSON.stringify({ version, method, params: p }) + "\n");
     if (
       flag === "--manage-denied" ||
       (changeDir && item === saved && existsSync(join(changeDir, "deny")))
@@ -742,10 +681,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "session/list") {
     if (manage) {
       assert.equal(preview, version === "v2");
-      assert.equal(
-        p.archived,
-        flag === "--manage-disabled" ? undefined : "include",
-      );
+      assert.equal(p.archived, flag === "--manage-disabled" ? undefined : "include");
     }
     reads++;
     if (holdChange) {
@@ -760,10 +696,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       while (!existsSync(release) && Date.now() < deadline) await delay(10);
       assert.ok(existsSync(release));
     }
-    if (
-      (flag === "--manage-list-failure" && reads === 2) ||
-      (race && reads === 3)
-    ) {
+    if ((flag === "--manage-list-failure" && reads === 2) || (race && reads === 3)) {
       send({ id, error: { code: -32603, message: "private list error" } });
       continue;
     }
@@ -772,19 +705,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       sessions.push({
         ...saved,
         cwd: p.cwd,
-        additionalDirectories: inspectFixture
-          ? inspectRoots(p.cwd)
-          : manage
-            ? []
-            : [p.cwd],
+        additionalDirectories: inspectFixture ? inspectRoots(p.cwd) : manage ? [] : [p.cwd],
       });
     }
     if (manage) {
       sessions.push({ ...neighbor, cwd: p.cwd });
       sessions.push({ sessionId: "foreign", cwd: join(p.cwd, "elsewhere") });
     }
-    if (flag === "--manage-stale")
-      sessions.push({ sessionId: "root", cwd: p.cwd });
+    if (flag === "--manage-stale") sessions.push({ sessionId: "root", cwd: p.cwd });
     reply(id, {
       sessions,
       ...(flag === "--manage-stale" && !p.cursor ? { nextCursor: "next" } : {}),
@@ -821,14 +749,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "auth/status") {
     reply(id, {
       state: pending,
-      accounts:
-        pending === "authenticated" ? [{ label: "Work", active: true }] : [],
+      accounts: pending === "authenticated" ? [{ label: "Work", active: true }] : [],
     });
   } else if (method === "quota/status") {
     reply(id, {
-      pools: [
-        { poolId: "work", meters: [{ meterId: "requests", usedPercent: 89 }] },
-      ],
+      pools: [{ poolId: "work", meters: [{ meterId: "requests", usedPercent: 89 }] }],
     });
   } else if (method === "session/prompt") {
     pending = id;
@@ -985,9 +910,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         ],
       });
       update("worker", "available_commands_update", {
-        availableCommands: [
-          { name: "analyze", description: "Analyze changes" },
-        ],
+        availableCommands: [{ name: "analyze", description: "Analyze changes" }],
       });
       update("root", "subagent_update", {
         sessionId: "worker",
@@ -1029,12 +952,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (text === "child-snapshots") {
       if (preview) reply(id, { messageId: "ask" });
       const image = { type: "image", mimeType: "image/png", data: "AQ==" };
-      const chunk = (
-        owner: string,
-        role: string,
-        content: object,
-        messageId = "shared",
-      ) =>
+      const chunk = (owner: string, role: string, content: object, messageId = "shared") =>
         update(owner, role + "_chunk", {
           messageId,
           content,
@@ -1044,12 +962,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       child("root", "two");
       chunk("one", "agent_message", { type: "text", text: "partial" });
       chunk("two", "user_message", { type: "text", text: "separate" });
-      chunk(
-        "one",
-        "agent_message",
-        { type: "text", text: "new message" },
-        "second",
-      );
+      chunk("one", "agent_message", { type: "text", text: "new message" }, "second");
       chunk("one", "agent_message", image);
       if (preview) {
         const replace = (owner: string, fields: object) =>
@@ -1460,21 +1373,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(result.result.cacheScope, "private");
     assert.equal(result.result.ttlMs, 60000);
     assert.ok(result.result.supportedVersions.includes("2026-07-28"));
-    assert.equal(
-      result.result._meta["io.modelcontextprotocol/serverInfo"].name,
-      "tuki",
-    );
+    assert.equal(result.result._meta["io.modelcontextprotocol/serverInfo"].name, "tuki");
     assert.ok(result.result.capabilities.tools);
     mcp("tools", "tools/list");
   } else if (id === "tools") {
     assert.equal(result.result.resultType, "complete");
     assert.equal(result.result.cacheScope, "private");
     assert.equal(result.result.ttlMs, 60000);
-    assert.ok(
-      result.result.tools.some(
-        (tool: { name: string }) => tool.name === "delegate_task",
-      ),
-    );
+    assert.ok(result.result.tools.some((tool: { name: string }) => tool.name === "delegate_task"));
     mcp("call", "tools/call", {
       name: "preview_open",
       arguments: { url: "https://example.org" },
@@ -1483,8 +1389,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     assert.equal(result.result.resultType, "complete");
     assert.equal(result.result.isError, true);
     assert.match(result.result.content[0].text, /browser|web/i);
-    if (preview)
-      update("root", "state_update", { state: "idle", stopReason: "end_turn" });
+    if (preview) update("root", "state_update", { state: "idle", stopReason: "end_turn" });
     else reply(pending, { stopReason: "end_turn" });
   } else if (id === "live") {
     assert.equal(result.outcome.optionId, "ok");
@@ -1493,10 +1398,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   } else if (method === "tool_call/cancel" || method === "terminal/cancel") {
     assert.equal(p.sessionId, "root");
-    assert.equal(
-      method === "tool_call/cancel" ? p.toolCallId : p.terminalId,
-      "same",
-    );
+    assert.equal(method === "tool_call/cancel" ? p.toolCallId : p.terminalId, "same");
     reply(id, {});
     if (method === "tool_call/cancel")
       update("root", "tool_call_update", {
@@ -1583,8 +1485,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (id === "url") {
     for (const elicitationId of ["missing", "one", "one"])
       send({ method: "elicitation/complete", params: { elicitationId } });
-    if (preview)
-      update("root", "state_update", { state: "idle", stopReason: "end_turn" });
+    if (preview) update("root", "state_update", { state: "idle", stopReason: "end_turn" });
     else reply(pending, { stopReason: "end_turn" });
   } else if (method?.startsWith("providers/")) {
     if (process.env.TUKI_TEST_PROVIDER_LOG)
@@ -1601,10 +1502,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         while (!existsSync(release) && Date.now() < deadline) await delay(10);
         assert.ok(existsSync(release));
       }
-      if (
-        flag === "--reject-list" ||
-        (flag === "--provider-guard" && providerReads === 3)
-      ) {
+      if (flag === "--reject-list" || (flag === "--provider-guard" && providerReads === 3)) {
         send({ id, error: { code: -32602, message: "Secret Bearer fixture" } });
         continue;
       }

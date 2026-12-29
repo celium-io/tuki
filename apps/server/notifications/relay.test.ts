@@ -1,12 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
@@ -36,8 +29,7 @@ function poster(file: string, server: Server) {
   assert.ok(address && typeof address !== "string");
   assert.equal(address.address, "127.0.0.1");
   assert.match(secret, /^[a-f0-9]{64}$/);
-  if (process.platform !== "win32")
-    assert.equal(statSync(file).mode & 0o077, 0);
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o077, 0);
   return (event: unknown, headers: Record<string, string> = {}) =>
     fetch(`http://127.0.0.1:${port}/push`, {
       method: "POST",
@@ -117,12 +109,8 @@ test("direct token routing sends only a generic alert and the tapped thread to e
   const before = Date.now();
   assert.equal((await post(ios)).status, 204);
   assert.equal((await post(android)).status, 204);
-  const { expiration } = (calls[0] as { options: { expiration: Date } })
-    .options;
-  assert.ok(
-    expiration.getTime() >= before + 60_000 &&
-      expiration.getTime() <= Date.now() + 60_000,
-  );
+  const { expiration } = (calls[0] as { options: { expiration: Date } }).options;
+  assert.ok(expiration.getTime() >= before + 60_000 && expiration.getTime() <= Date.now() + 60_000);
   assert.deepEqual(calls, [
     {
       token: "aAbB0011",
@@ -195,10 +183,7 @@ test("startup requires explicit configuration and preserves another relay's file
   await first[Symbol.asyncDispose]();
   assert.equal(existsSync(file), false);
   const next = await listen(file, {});
-  assert.notEqual(
-    JSON.parse(readFileSync(file, "utf8")).secret,
-    JSON.parse(descriptor).secret,
-  );
+  assert.notEqual(JSON.parse(readFileSync(file, "utf8")).secret, JSON.parse(descriptor).secret);
   writeFileSync(file, "replacement");
   await next[Symbol.asyncDispose]();
   assert.equal(readFileSync(file, "utf8"), "replacement");
