@@ -1372,6 +1372,20 @@ const required = new Map<string, string[]>([
     "workspace-prompt-tools--tidied-speech",
     ["click", "click", "toHaveValue", "type", "toBeNull", "clear", "click", "toHaveValue"],
   ],
+  [
+    "workspace-prompt-tools--transcript-ready",
+    [
+      "click",
+      "type",
+      "toBeVisible",
+      "toHaveValue",
+      "toBeEnabled",
+      "toBeEnabled",
+      "click",
+      "toHaveFocus",
+      "toBeNull",
+    ],
+  ],
   ["preferences-dictation--speech-text", ["type", "toBe", "toBeChecked", "click", "toBe"]],
   ["preferences-dictation--model-loading", ["hover", "toHaveTextContent", "toHaveTextContent"]],
   [

@@ -210,16 +210,48 @@ impl Thread {
         {
             return Err("Add a comment and keep the complete draft within 32 KB.".into());
         }
-        // The server owns the attachments. Appending text never moves an existing anchor.
+        self.insert_draft_text(
+            store,
+            DraftInsertion {
+                draft: expected.to_owned(),
+                at: expected.encode_utf16().count() as u32,
+                before: None,
+            },
+            &format!("{separator}{feedback}"),
+        )
+        .await
+    }
+
+    pub(in crate::runtime) async fn insert_draft_text(
+        &mut self,
+        store: &Store,
+        insertion: DraftInsertion,
+        text: &str,
+    ) -> Result<()> {
+        if self.meta.fields["archived"] == true || self.meta.draft != insertion.draft {
+            return Err("The draft changed. Review it again.".into());
+        }
+        if text.trim().is_empty() || self.meta.draft.len() + text.len() > 32_000 {
+            return Err("Keep the complete draft within 32 KB.".into());
+        }
+        let offset =
+            file_position(&self.meta.draft, insertion.at).ok_or("Invalid draft position.")?;
+        let slot = self.insertion_slot(&insertion)?;
+        let shift = text.encode_utf16().count() as u32;
+        for file in &mut self.meta.draft_files[slot..] {
+            file.at += shift;
+        }
         let suggestion = if self.outbox.suggestion.is_some() {
             self.outbox_mut().suggestion.take()
         } else {
             None
         };
-        self.meta.draft.push_str(separator);
-        self.meta.draft.push_str(feedback);
+        self.meta.draft.insert_str(offset, text);
         if let Err(error) = self.save(store).await {
-            self.meta.draft.truncate(expected.len());
+            self.meta.draft = insertion.draft;
+            for file in &mut self.meta.draft_files[slot..] {
+                file.at -= shift;
+            }
             self.outbox.suggestion = suggestion;
             return Err(error);
         }
@@ -523,6 +555,17 @@ impl Thread {
         Ok(())
     }
 
+    fn insertion_slot(&self, edit: &DraftInsertion) -> Result<usize> {
+        let anchors = &self.meta.draft_files;
+        match &edit.before {
+            Some(id) => Ok(anchors
+                .iter()
+                .position(|f| &f.id == id && f.at == edit.at)
+                .ok_or("Attachments changed. Review the draft again.")?),
+            None => Ok(anchors.partition_point(|file| file.at <= edit.at)),
+        }
+    }
+
     pub(in crate::runtime) fn edit_draft(
         &mut self,
         draft: String,
@@ -663,18 +706,9 @@ impl Thread {
             return Err("The draft changed. Paste the file again.".into());
         }
         let len = self.outbox.images.len();
-        let anchors = &self.meta.draft_files;
         let slot = match &insertion {
-            Some(DraftInsertion {
-                before: Some(id),
-                at,
-                ..
-            }) => anchors
-                .iter()
-                .position(|f| &f.id == id && f.at == *at)
-                .ok_or("Attachments changed. Paste the file again.")?,
-            Some(edit) => anchors.partition_point(|file| file.at <= edit.at),
-            None => anchors.len(),
+            Some(edit) => self.insertion_slot(edit)?,
+            None => self.meta.draft_files.len(),
         };
         let count = images.len();
         let suggestion = self.outbox.suggestion.take();

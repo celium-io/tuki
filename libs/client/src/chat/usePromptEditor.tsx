@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { write } from "./insertText";
+import { spacedText, write } from "./insertText";
+import { useHost } from "../host/host";
+import { dictationReviews, sameDraft, type Words } from "./dictationReview";
 import { moveFile, promptText } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 import type { Thread } from "./history";
@@ -42,19 +44,88 @@ export function useEditStart(inputId?: string) {
 
 export function usePromptEditor(thread: Thread, images: Conversation["images"], inputId: string) {
   const { removeImage, setDraft } = useChatActions();
+  const host = useHost();
   const { id, draft, draftFiles } = thread;
   const editor = useMemo(() => promptText(draft, draftFiles, images), [draft, draftFiles, images]);
   const mirror = useRef<HTMLDivElement>(null);
   const caret = useRef<{ id: string; draft: string; at: number; before?: string } | null>(null);
   const previous = useRef(editor);
   const replacing = useEditStart(inputId);
+  const applying = useRef(false);
+  const pending = useRef<
+    | {
+        id: string;
+        value: string;
+        next: string;
+        offset: number;
+        data: string;
+        original: string;
+      }
+    | undefined
+  >(undefined);
+  async function addSpeech(words: Words, expected: Thread, current?: () => boolean) {
+    const reviews = dictationReviews(host);
+    const review = (error?: string) => reviews.show(id, { phase: "review", words, error });
+    const input = document.getElementById(inputId);
+    const matches = () =>
+      (current?.() ?? true) && sameDraft(host.chats.getState().threads[id], expected);
+    if (!matches()) return review();
+    reviews.show(id, { phase: "saving" });
+    try {
+      await host.platform.remote.syncDraft(id);
+      if (
+        !matches() ||
+        !(input instanceof HTMLTextAreaElement) ||
+        !input.isConnected ||
+        input.dataset.thread !== id ||
+        input.value !== editor.value ||
+        host.chats.getState().disconnected ||
+        expected.draftGeneration === undefined
+      )
+        return review();
+      const offset = input.selectionEnd;
+      const { before, data } = spacedText(editor.value, offset, words.text);
+      const at = editor.plain(offset);
+      const beforeFile = editor.labels.find((label) => label.start === offset)?.id;
+      const next = editor.value.slice(0, offset) + data + editor.value.slice(offset);
+      pending.current = {
+        id,
+        value: editor.value,
+        next,
+        offset,
+        data,
+        original: spacedText(editor.value, offset, words.original).data,
+      };
+      await host.platform.remote.request({
+        type: "thread",
+        threadId: id,
+        handoffPosition: expected.handoffPosition,
+        action: {
+          type: "insertDraftText",
+          insertion: { draft, at, before: beforeFile },
+          draftGeneration: expected.draftGeneration,
+          draftFiles: draftFiles ?? [],
+          text: data,
+        },
+      });
+      // A new local edit can mask the server patch while the insertion is in flight.
+      const saved = host.chats.getState().threads[id];
+      if (saved?.draft !== draft.slice(0, at) + data + draft.slice(at))
+        return review("The draft changed. Check it before adding these words.");
+      reviews.clear(id);
+      return offset + before.length;
+    } catch {
+      review("Could not confirm the change. Check your draft before trying again.");
+    } finally {
+      if (pending.current?.id === id) pending.current = undefined;
+    }
+  }
   // Browser undo knows text only. For whole-prompt edits keep the exact file
   // positions on either side of the edit, never infer files from typed labels.
   const layouts = useRef(
     new Map<string, { draft: string; files: NonNullable<Thread["draftFiles"]> }>(),
   );
   const replacingPrompt = useRef(false);
-  const applying = useRef(false);
   const reviewed = useRef<
     | { id: string; before: string; text: string; draft: string; files: Thread["draftFiles"] }
     | undefined
@@ -95,23 +166,39 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
     const changed = previous.current.value !== editor.value;
     previous.current = editor;
     if (!input) return;
-    // Apply a reviewed replacement only when the server publishes it. Use
-    // native insertion for Undo without echoing another unconditional edit.
-    const pending = reviewed.current;
-    if (pending && (pending.id !== id || changed)) {
+    const speech = pending.current;
+    const replacement = reviewed.current;
+    if (
+      (speech && (changed || speech.id !== id)) ||
+      (replacement && (changed || replacement.id !== id))
+    ) {
+      pending.current = undefined;
       reviewed.current = undefined;
-      if (pending.id === id && pending.text === draft && pending.before === input.value) {
-        if (pending.files?.length && draftFiles) {
-          layouts.current.set(pending.before, { draft: pending.draft, files: pending.files });
-          layouts.current.set(editor.value, { draft, files: draftFiles });
-        }
-        applying.current = true;
-        try {
+      // Replay only the edit published by the server. Native insertion records
+      // Undo without saving a second, unconditional draft.
+      applying.current = true;
+      try {
+        if (speech?.id === id && input.value === speech.value && editor.value === speech.next) {
+          write(input, speech.offset, speech.offset, speech.original);
+          if (speech.original !== speech.data)
+            write(input, speech.offset, speech.offset + speech.original.length, speech.data);
+        } else if (
+          replacement?.id === id &&
+          replacement.text === draft &&
+          replacement.before === input.value
+        ) {
+          if (replacement.files?.length && draftFiles) {
+            layouts.current.set(replacement.before, {
+              draft: replacement.draft,
+              files: replacement.files,
+            });
+            layouts.current.set(editor.value, { draft, files: draftFiles });
+          }
           write(input, 0, input.value.length, editor.value);
-        } finally {
-          applying.current = false;
-          replacing.current = undefined;
         }
+      } finally {
+        applying.current = false;
+        replacing.current = undefined;
       }
     }
     // Updating defaultValue after each keystroke splits native undo groups.
@@ -234,8 +321,9 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
     );
   }, [editor, id, inputId, draft]);
   return {
-    projection: editor,
+    addSpeech,
     applying,
+    projection: editor,
     expectReplacement,
     replace,
     // Native insertion can skip beforeinput. Keep the replaced range for

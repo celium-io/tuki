@@ -176,6 +176,7 @@ impl Hub {
         if matches!(
             action,
             Handoff { .. }
+                | InsertDraftText { .. }
                 | SelectModel { .. }
                 | SetNextModel { .. }
                 | ConfirmApproval { .. }
@@ -407,6 +408,33 @@ impl Hub {
                 t.use_suggestion(store, &choice).await?;
                 d.suggestion_used(&id);
                 return Ok(());
+            }
+            HoldComposer { held } => {
+                // A blank conversation is private until the first real edit. Keep it
+                // reachable only from this viewer while it reviews dictated words.
+                if held {
+                    if v.selected != id || v.dictation_drafts.len() >= 32 {
+                        return Err("Finish reviewing your drafts before dictating.".into());
+                    }
+                    if t.composer.is_some() {
+                        v.dictation_drafts.insert(id);
+                    }
+                } else {
+                    v.dictation_drafts.remove(&id);
+                }
+                return Ok(());
+            }
+            InsertDraftText {
+                insertion,
+                draft_generation,
+                draft_files,
+                text,
+            } => {
+                if draft_generation != t.meta.draft_generation || draft_files != t.meta.draft_files
+                {
+                    return Err("The draft changed. Review it again.".into());
+                }
+                return t.insert_draft_text(store, insertion, &text).await;
             }
             SetDraft {
                 reviewed,

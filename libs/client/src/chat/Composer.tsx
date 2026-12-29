@@ -3,6 +3,8 @@ import { detectedAction, type DetectedAgent, localAgent } from "../platform/agen
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
 import { flushSync } from "react-dom";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { dictationReviews, sameDraft } from "./dictationReview";
 import {
   ArrowUp,
   LoaderCircle,
@@ -459,11 +461,8 @@ export function Composer({
   });
   const changed =
     reuse &&
-    (reuse.thread.id !== id ||
+    (!sameDraft(thread, reuse.thread) ||
       reuse.thread.provider !== thread.provider ||
-      reuse.thread.draft !== draft ||
-      reuse.thread.draftGeneration !== thread.draftGeneration ||
-      JSON.stringify(reuse.thread.draftFiles) !== JSON.stringify(thread.draftFiles) ||
       reuse.files.length !== images.length ||
       reuse.files.some((file, i) => file.id !== images[i]?.id) ||
       !chat.entries.includes(reuse.entry));
@@ -496,6 +495,27 @@ export function Composer({
       host.report(error);
     }
   }
+  const reviews = dictationReviews(host);
+  const speech = useStore(reviews.store, (state) => state[id]);
+  const savingSpeech = speech?.phase === "saving";
+  useEffect(() => {
+    if (speech?.phase !== "transcribing" || !visible) return;
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        !document
+          .getElementById(inputId)
+          ?.closest(".composer-area")
+          ?.contains(document.activeElement)
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      speech.cancel();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [speech, visible, inputId]);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
   const [sharing, setSharing] = useState<{ ids: string[]; layout: Thread["draftFiles"] }>();
@@ -553,6 +573,7 @@ export function Composer({
   const offline = useChats((s) => s.disconnected);
   const changingModel = !!chat.pendingModel && !chat.applyingModel;
   const ready =
+    !savingSpeech &&
     !changingModel &&
     !offline &&
     hasProvider &&
@@ -721,6 +742,49 @@ export function Composer({
             </details>
           ))}
         <PromptQueue key={id} id={id} chat={chat} />
+        {speech && (
+          <div className="queued speech-review">
+            {speech.phase === "review" ? (
+              <>
+                <strong role="status">Dictation ready</strong>
+                <p dir="auto">{speech.words.text}</p>
+                {speech.error && <p role="alert">{speech.error}</p>}
+                <div className="row">
+                  <button
+                    className="soft-btn"
+                    disabled={offline || thread.archived}
+                    onClick={() => void editor.addSpeech(speech.words, thread)}
+                  >
+                    Add to draft
+                  </button>
+                  <button className="text-action" onClick={() => reviews.clear(id)}>
+                    Discard
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="row">
+                <span role="status">
+                  {speech.phase === "failed"
+                    ? speech.message
+                    : savingSpeech
+                      ? "Adding dictation…"
+                      : "Transcribing…"}
+                </span>
+                {speech.phase === "transcribing" && (
+                  <button className="text-action" onClick={speech.cancel}>
+                    Cancel dictation
+                  </button>
+                )}
+                {speech.phase === "failed" && (
+                  <button className="text-action" onClick={() => reviews.clear(id)}>
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {suggestions.popup}
         <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
       </div>
@@ -825,6 +889,7 @@ export function Composer({
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
+              data-thread={id}
               placeholder={
                 prediction ? suggestionLabel(prediction).replace(/\s+/g, " ") : "Ask anything…"
               }
@@ -1060,6 +1125,8 @@ export function Composer({
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
                 inputId={inputId}
                 threadId={id}
+                addSpeech={editor.addSpeech}
+                disabled={!!speech}
               />
             )}
             <Steering

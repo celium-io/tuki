@@ -84,6 +84,48 @@ test("file sharing and manual tasks distinguish two identical titles and reject 
   await expect(desktop.locator(".pa-node").filter({ hasText: "Review totals" })).toBeVisible();
 });
 
+test("delayed Windows dictation cannot replace a reused prompt or its Undo history", async ({
+  workspace,
+  page: web,
+}) => {
+  test.skip(process.platform !== "win32", "Local dictation is Windows only");
+  const desktop = await workspace.open(peer);
+  const finish = await workspace.application.evaluateHandle(({ BrowserWindow }) => {
+    const { ipc } = BrowserWindow.getAllWindows()[0]!.webContents;
+    const speech = Promise.withResolvers<string>();
+    ipc.removeHandler("dictation:settings");
+    ipc.removeHandler("dictation:start");
+    ipc.handle("dictation:settings", () => ({ selected: "windows", models: [] }));
+    ipc.handle("dictation:start", (event) => {
+      event.sender.send("dictation:activity", { type: "level", value: 40 });
+      return speech.promise;
+    });
+    return speech.resolve;
+  });
+  await send(desktop, "Compare reports");
+  await message(desktop).fill("Original draft");
+  await attach(desktop, "December.txt");
+  await expect(message(web)).toHaveValue("Original draft");
+  await button(desktop, "Dictate").click();
+  await button(desktop, "Stop dictation").click();
+  await desktop.locator(".message.user").hover();
+  await button(desktop, "Reuse prompt").click();
+  await button(desktop, "Replace text and keep files").click();
+  await expect(message(desktop)).toHaveValue("Compare reports");
+  await expect(message(web)).toHaveValue("Compare reports");
+  await finish.evaluate((resolve) => resolve("Late words"));
+  await expect(desktop.getByText("Late words", { exact: true })).toBeVisible();
+  await expect(message(desktop)).toHaveValue("Compare reports");
+  await expect(web.getByText("Late words")).toHaveCount(0);
+  await button(desktop, "Discard").click();
+  await message(desktop).press("ControlOrMeta+z");
+  for (const page of [desktop, web]) {
+    await expect(message(page)).toHaveValue("Original draft");
+    await expect(button(page, "Remove attachment, December.txt")).toBeVisible();
+    await expect(page.locator(".message.user")).toHaveCount(1);
+  }
+});
+
 test.describe("document labels", () => {
   test.use({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 390, height: 780 } });
   test("Find visits filenames in order on desktop and paired touch, Markdown leaves bytes out, reuse preserves work", async ({

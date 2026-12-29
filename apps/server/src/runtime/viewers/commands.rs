@@ -19,7 +19,7 @@ impl Hub {
     // lists registered projects without selecting a conversation.
     pub(super) async fn project_list(&self, selected: Option<&str>) -> Value {
         let d = self.data.lock().await;
-        let (mut projects, folders) = d.visible_projects(selected.unwrap_or_default());
+        let (mut projects, folders) = d.visible_projects(|id| Some(id) == selected);
         if selected.is_none() {
             let scratch: std::collections::HashSet<_> = folders
                 .into_iter()
