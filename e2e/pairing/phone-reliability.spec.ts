@@ -114,7 +114,11 @@ test("a second viewer cannot consume an already sent shared draft", async ({ pag
     await button(page, "Send message").click();
     await expect.poll(() => net.actions.includes("submit")).toBe(true);
     net.resume();
-    await expect(page.getByText(/draft.*changed|already sent/i)).toBeVisible();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /draft.*changed|already sent/i }),
+    ).toBeVisible();
+    await expect(box(page)).toHaveValue("");
+    await expect(page.getByText("Unsynced text from a changed conversation")).toHaveCount(0);
     await expect(desktop.getByText("Received: same draft")).toHaveCount(1);
   } finally {
     await close();

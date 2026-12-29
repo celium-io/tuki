@@ -1950,14 +1950,15 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
   assert.equal(run.mock.callCount(), 2);
 });
 
-test("manual backup waits for its own draft acknowledgement and never exports offline", async (t) => {
+test("backups wait for the edit present at the start and manual export refuses offline", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const save = t.mock.fn(async () => "saved.tuki");
+  const daily = t.mock.fn(async () => ({ enabled: true, directory: "Backups" }));
   const unexpected = () => assert.fail("Unexpected backup operation");
   const desktop: Partial<Native> = {
     backups: {
       export: save,
-      daily: unexpected,
+      daily,
       review: unexpected,
       restore: unexpected,
       restored: unexpected,
@@ -1995,6 +1996,27 @@ test("manual backup waits for its own draft acknowledgement and never exports of
   assert.equal(save.mock.callCount(), 0);
   ws.receive({ id: ws.last.id, value: null });
   assert.equal(await current, "saved.tuki");
+  for (const enabled of [undefined, true]) {
+    client.remote.setDraft("id", "A");
+    t.mock.timers.tick(200);
+    const active = ws.last;
+    client.remote.setDraft("id", "AB");
+    const before = daily.mock.callCount();
+    const backup = client.backups.daily(enabled);
+    assert.equal(ws.last, active);
+    ws.receive({ id: active.id, value: null });
+    await tick();
+    assert.equal(ws.last.command?.action?.draft, "AB");
+    assert.equal(daily.mock.callCount(), before, "The daily backup must include the queued edit");
+    client.remote.setDraft("id", "ABC");
+    ws.receive({ id: ws.last.id, value: null });
+    await tick();
+    assert.equal(ws.last.command?.action?.draft, "ABC");
+    assert.equal(daily.mock.callCount(), before + 1, "Later typing cannot hold the backup open");
+    await backup;
+    ws.receive({ id: ws.last.id, value: null });
+    await tick();
+  }
   ws.close();
   await assert.rejects(client.backups.export(), /Wait for your drafts/);
   assert.equal(save.mock.callCount(), 1);
@@ -3998,4 +4020,26 @@ test("a competing edit preserves shared file positions and refuses the waiting d
   assert.deepEqual(state.threads.id?.draftFiles, [{ id: "map", at: 7 }]);
   assert.deepEqual(state.recoveredDrafts, [draft]);
   assert.equal(api.remote.canReload?.(), false);
+});
+
+test("a stale Send without local typing cannot recover someone else's submitted text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws, api } = await openDraftPhone();
+  const publish = (draft: string, draftGeneration: number, draftRevision: number) =>
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: { id: { id: "id", draft, draftGeneration, draftRevision } },
+      },
+    });
+  publish("Shared", 3, 1);
+  const sent = chatActions(owner).submit(owner.chats.getState().threads.id!, "Shared");
+  assert.equal(ws.last.command?.action?.type, "submit");
+  publish("", 4, 2);
+  ws.receive({ id: ws.last.id, error: "This draft changed or was already sent." });
+  assert.equal(await sent, false);
+  assert.equal(owner.chats.getState().threads.id?.draft, "");
+  assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+  assert.equal(api.remote.canReload?.(), true);
 });

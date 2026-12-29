@@ -268,7 +268,10 @@ export function platform(
       const attempted = edit?.draft ?? host.chats.getState().threads[id]?.draft;
       const sentText = command.action.text;
       function keepAttempt() {
+        // A stale viewer may have tried to send text already consumed elsewhere.
+        // Only local typing can leave this window with an unsynced copy.
         if (
+          (edit || drafts.has(id)) &&
           attempted &&
           attempted.trim() === sentText.trim() &&
           !host.lifetime.signal.aborted &&

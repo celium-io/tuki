@@ -231,7 +231,15 @@ export function pendingDrafts(
   }
   async function syncDrafts() {
     flush();
-    await Promise.all([...saving.values()].map((edit) => edit.saving));
+    // A backup or restart includes the edit queued behind each active write
+    // when it began. Later typing must not extend the wait indefinitely.
+    await Promise.all(
+      [...saving].map(async ([id, active]) => {
+        const latest = drafts.get(id);
+        await active.saving;
+        if (latest !== active) await latest?.saving;
+      }),
+    );
   }
   function setDraft(
     threadId: string,
