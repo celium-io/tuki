@@ -39,7 +39,7 @@ export async function sendCommand(client: Socket, id: number, command: Workspace
   for await (const [event] of messages) {
     const reply = JSON.parse(event.data);
     if (reply.id !== id) continue;
-    if (reply.error) throw new Error(reply.error);
+    if (typeof reply.error === "string") throw new Error(reply.error);
     return reply.value as unknown;
   }
   throw new Error("Socket closed before the workspace command reply");
@@ -109,9 +109,15 @@ export async function start(
     await once(socket, "message");
   }
   await open();
-  function request(action: ThreadAction, client = socket) {
-    const handoffPosition = view.threads?.[view.selected]?.handoffPosition;
-    return command({ type: "thread", threadId: view.selected, action, handoffPosition }, client);
+  function request(action: ThreadAction, client = socket, snapshot = view) {
+    const threadId = snapshot.selected;
+    const thread = snapshot.threads?.[threadId];
+    if (action.type === "setDraft" && !action.reviewed && action.draftRevision === undefined)
+      action = { ...action, draftRevision: thread?.draftRevision };
+    return command(
+      { type: "thread", threadId, action, handoffPosition: thread?.handoffPosition },
+      client,
+    );
   }
   const command = (payload: WorkspaceCommand, client = socket) =>
     sendCommand(client, ++sequence, payload);
@@ -156,7 +162,7 @@ export async function start(
         initial,
         ticket: initial.chat.uncertainPrompt,
         close: () => other.close(),
-        request: (action: ThreadAction) => request(action, other),
+        request: (action: ThreadAction) => request(action, other, initial),
         send: (threadId: string, action: ThreadAction) =>
           command({ type: "thread", threadId, action }, other),
       };

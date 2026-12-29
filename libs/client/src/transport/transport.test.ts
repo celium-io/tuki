@@ -3958,3 +3958,44 @@ test("a side chat cannot consume a matching command after a competing edit", asy
   await assert.rejects(pending, /Check your draft/);
   assert.ok(!ws.sent.some((packet) => packet.command?.type === "newSideChat"));
 });
+
+test("a competing edit preserves shared file positions and refuses the waiting diff append", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws, api } = await openDraftPhone();
+  const actions = chatActions(owner);
+  function publish(draft: string, at: number, draftRevision: number) {
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: {
+          id: {
+            id: "id",
+            draft,
+            draftGeneration: 3,
+            draftRevision,
+            draftFiles: [{ id: "map", at }],
+          },
+        },
+      },
+    });
+  }
+  publish("Route", 2, 0);
+  const draft = "My route";
+  actions.setDraft("id", draft, [{ id: "map", at: 5 }]);
+  const append = api.remote.request({
+    type: "thread",
+    threadId: "id",
+    action: { type: "appendDiffComments", draft, feedback: "Check the crossing." },
+  });
+  const save = ws.last;
+  assert.equal(save.command?.action?.type, "setDraft");
+  publish("New route", 7, 1);
+  ws.receive({ id: save.id, error: "The draft changed." });
+  await assert.rejects(append, /Check your draft/);
+  assert.equal(ws.last, save);
+  const state = owner.chats.getState();
+  assert.equal(state.threads.id?.draft, "New route");
+  assert.deepEqual(state.threads.id?.draftFiles, [{ id: "map", at: 7 }]);
+  assert.deepEqual(state.recoveredDrafts, [draft]);
+  assert.equal(api.remote.canReload?.(), false);
+});
