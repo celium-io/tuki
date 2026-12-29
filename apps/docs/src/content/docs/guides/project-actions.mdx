@@ -40,13 +40,21 @@ Optional fields are `resource` (`light`, `heavy` or `performance`), `hook` (`set
 <details>
 <summary>Open a development server when it’s ready</summary>
 
-Set **Optional preview** to the server’s address, such as `http://localhost:3000`. Tuki waits up to a minute for it, then opens a [browser tab](/guides/browser). The address has to be on this computer.
+Set **Optional preview** to a local address like `http://localhost:3000`. Tuki waits up to a minute for the server before opening a [browser tab](/guides/browser).
+
+If the port is busy, the command still runs. Tuki keeps **Terminal** open so you can see errors. Stop the other server or change the port in both the command and preview address, then try again.
+
+<GuideShot src="/images/action-port.png" width={536} height={190} alt="Terminal shows the occupied port, the startup error and exit code 1." />
 
 </details>
 
 ## Manage builds and tests
 
-**Jobs on this host** in **Project actions** shows what’s running and what’s waiting.
+When an action waits, **Terminal** explains why. Choose **View jobs** to inspect the blocker or **Cancel** to remove the waiting action.
+
+<GuideShot src="/images/job-wait.png" width={537} height={237} alt="Build is waiting for Measure to finish. The expanded job list highlights Measure." />
+
+You can also see **Jobs on this host** in **Project actions**.
 
 <GuideShot src="/images/managed-jobs.png" width={1312} height={1504} alt="A build is running while a rendering benchmark waits in Jobs on this host." />
 
