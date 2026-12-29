@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { integrationSuites } from "./mutations.ts";
+import { mutationSuites } from "./mutations.ts";
 import { plan, localMutations, localPlan } from "./plan.ts";
 import { shouldPublish } from "./nightly.ts";
 import { isParentMoonSetting } from "./repository/config.ts";
@@ -620,11 +620,29 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
   assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
   assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
-  for (const name of ["activity", "attention", "automationHistory", "home", "model"])
+  for (const name of ["attention", "automationHistory", "home"])
     assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
       ...ui,
       mutations: ["whiteboard"],
     });
+  for (const name of ["activity", "model"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["whiteboard watch"],
+    });
+  for (const name of ["projects", "snapshots", "state", "transcript"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["watch"],
+    });
+  assert.deepEqual(change("libs/client/src/platform/agentRegistry.ts").mutations, ["watch"]);
+  assert.deepEqual(
+    change(
+      "libs/client/src/model/state.ts",
+      "apps/server/tests/integration/conversations/phrases.test.ts",
+    ).mutations,
+    ["watch", "phrases"],
+  );
   const phone = selection("libs/client/src/phone/phoneLink.ts");
   assert.equal(phone.full, false);
   assert.deepEqual(
@@ -703,7 +721,8 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: ["draft"],
   });
   for (const name of clientShards.join(" ").split(" ")) {
-    assert.deepEqual(change(integrationSuites[name]!), { ...node, mutations: [name] }, name);
+    const specs = new Set(mutationSuites.find((s) => s.name === name)!.client!.map((c) => c.spec));
+    for (const spec of specs) assert.deepEqual(change(spec), { ...node, mutations: [name] }, spec);
   }
   for (const [file, mutations] of [
     ["conversations/prompt-recovery.test.ts", ["prompt"]],
@@ -784,7 +803,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
       ...ui,
       mutations: ["whiteboard"],
     });
-  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, [
+    "draft whiteboard watch",
+  ]);
   assert.deepEqual(change("libs/client/src/chat/diagram.ts"), {
     ...ui,
     mutations: ["diagrams"],
@@ -794,6 +815,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: ["draft"],
   });
   assert.deepEqual(change(".github/quality/run-mutations.ts"), full);
+  assert.deepEqual(change(".github/quality/mutations/watch.ts"), full);
   const backend = {
     ...ui,
     groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
@@ -826,6 +848,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   ]) {
     assert.deepEqual(change("apps/server/src/mcp/apps/" + file).mutations, ["app-storage"]);
   }
+  assert.deepEqual(change("apps/server/src/session/commands.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/removal.rs").mutations, [
     "delegation projects worktrees",
@@ -997,6 +1020,12 @@ test("Moon selects the required checks from the actual PR diff", () => {
   writeFileSync(cli, cliYaml);
   const config = file("moon.yml");
   const yaml = readFileSync(config, "utf8");
+  writeFileSync(
+    config,
+    yaml.replace("{projects,snapshots,state,transcript}", "{projects,snapshots,transcript}"),
+  );
+  base = commit();
+  assert.deepEqual(change("libs/client/src/model/state.ts"), full);
   const missing = [
     skill,
     "e2e/conversations/transcript.spec.ts",

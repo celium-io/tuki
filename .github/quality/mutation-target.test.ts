@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { join, posix } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { integrationSuites, mutationShards, mutationWorkers } from "./mutations.ts";
+import { mutationInputs, mutationSuites, mutationShards, mutationWorkers } from "./mutations.ts";
 import {
   mutationJobs,
   lockMutationTarget,
@@ -71,7 +78,7 @@ test("local workers preserve each selected suite exactly once within the Cargo b
   assert.ok(plan.secondary.includes("workflows"));
   // The Rust controls need the first worker's target.
   assert.deepEqual(
-    plan.secondary.filter((name) => !(name in integrationSuites)),
+    plan.secondary.filter((name) => !mutationSuites.find((s) => s.name === name)?.client),
     [],
   );
   assert.ok(plan.primary.includes("agent-tools"));
@@ -122,4 +129,67 @@ test("leave Cargo in control of an implicit job budget when a config exists", ()
   assert.equal(mutationJobs("5", 10, home, cwd), 5);
   writeFileSync(join(dir.path, ".cargo", "config"), "[build]\njobs = 1");
   assert.equal(mutationJobs(undefined, 10, join(dir.path, "other"), cwd), 1);
+});
+
+test("every feature suite runs in one shard and its cases still target one operation", async () => {
+  const registered = new Set(mutationSuites);
+  assert.equal(new Set(mutationSuites.map((s) => s.name)).size, mutationSuites.length);
+  for (const file of globSync("*.ts", { cwd: new URL("./mutations/", import.meta.url) })) {
+    const definitions = await import("./mutations/" + file);
+    for (const suite of Object.values(definitions)) {
+      assert.ok(
+        registered.delete(suite as (typeof mutationSuites)[number]),
+        "Missing or repeated suite in " + file,
+      );
+    }
+  }
+  assert.equal(registered.size, 0);
+  for (const suite of mutationSuites) {
+    const cases = [...(suite.node ?? []), ...(suite.rust ?? []), ...(suite.client ?? [])];
+    assert.ok(cases.length, suite.name);
+    for (const change of cases) {
+      if ("root" in change) {
+        for (const input of [change.spec, ...(change.imports ?? [])])
+          assert.ok(existsSync(join(change.root, input)), input);
+      } else assert.ok(existsSync(change.spec), change.spec);
+      const file = ("root" in change ? change.root : "apps/server/src") + "/" + change.file;
+      const source = readFileSync(file, "utf8");
+      assert.equal(
+        source.split(change.from).length,
+        2,
+        file + " must match " + change.from + " once",
+      );
+      assert.notEqual(source.replace(change.from, change.to), source, file);
+      const messages = "messages" in change ? change.messages : [change.message];
+      assert.ok(messages.length && messages.every(Boolean), file);
+      if ("test" in change)
+        assert.ok(
+          readFileSync(change.spec, "utf8").includes("fn " + change.test.split("::").at(-1) + "("),
+          change.test,
+        );
+    }
+  }
+});
+
+test("Moon covers every mutation source, spec and fixture independently of other changes", () => {
+  const task = JSON.parse(
+    execFileSync("moon", ["task", "root:mutations", "--json"], { encoding: "utf8" }),
+  );
+  assert.equal(task.options.cache, false);
+  const globs = Object.keys(task.inputGlobs);
+  for (const suite of mutationSuites) {
+    for (const file of mutationInputs(suite)) {
+      assert.ok(
+        Object.hasOwn(task.inputFiles, file) ||
+          globs.some((pattern) => posix.matchesGlob(file, pattern)),
+        "Missing root:mutations input " + file,
+      );
+      assert.ok(
+        mutationShards([file])
+          .flatMap((shard) => shard.split(" "))
+          .includes(suite.name),
+        file + " must select " + suite.name,
+      );
+    }
+  }
 });

@@ -628,3 +628,40 @@ test("every listed output is ignored and temporary names stay short", async () =
   const temp = taskTemp(root, base.path);
   assert.match(basename(temp), /^tuki-task-[0-9a-f]{8}$/);
 });
+
+test("the mutation runner rejects a survivor, a different assertion and a timeout", () => {
+  using f = fixture();
+  const root = join(f.mine, "apps/web");
+  const runner = fileURLToPath(new URL("./run-mutations.ts", import.meta.url));
+  write(
+    join(root, "host.ts"),
+    `export const value = (page) => page.replace("<html ", '<html data-paired="true" ');`,
+  );
+  for (const body of [
+    "return;",
+    'console.log("paired page missing marker"); assert.fail("unrelated failure");',
+    'throw Error("paired page missing marker");',
+    "await new Promise(resolve=>setTimeout(resolve,200));",
+  ]) {
+    write(
+      join(root, "host.test.ts"),
+      `
+      import { test } from "node:test";
+      import assert from "node:assert/strict";
+      import { value } from "./host.ts";
+      test("only the paired listener serves the phone entry", { timeout: 50 }, async () => {
+        if (value("<html ") === "<html ") { ${body} }
+      });
+      `,
+    );
+    const result = spawnSync(process.execPath, [runner, "web-host"], {
+      cwd: f.mine,
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined, TUKI_TASK_TEMP_BASE: f.base },
+    });
+    assert.equal(result.status, 1, body);
+    assert.match(result.stdout, /Baseline passed for host.ts/);
+    assert.doesNotMatch(result.stdout, /Detected omitted/);
+    assert.match(result.stderr, /Expected only the mutation to trip the assertion/);
+  }
+});
