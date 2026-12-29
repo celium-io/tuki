@@ -3058,10 +3058,12 @@ test("a linked viewer checks the target before showing data and never inherits l
   assert.equal(home.sent.length, before);
   assert.equal(child.chats.getState().disconnected, false);
   retry.close();
+  assert.equal(child.lifetime.signal.aborted, false);
   assert.equal(api.remote.canReload?.(), true, "an offline link has no pending edits");
   child.platform.remote.setDraft("id", "unsynced");
   assert.equal(api.remote.canReload?.(), false, "an offline draft still belongs to this window");
   session.close();
+  assert.equal(child.lifetime.signal.aborted, true);
   assert.equal(api.remote.canReload?.(), true);
   assert.equal(retry.readyState, 3);
   assert.equal(peer.readyState, 3);
@@ -3077,6 +3079,7 @@ test("a linked viewer checks the target before showing data and never inherits l
     wrong.open();
     wrong.receive({ view: { ...view, remoteAccess: access } });
     await assert.rejects(refused.ready, /Access denied/);
+    assert.equal(refused.host.lifetime.signal.aborted, true);
     assert.deepEqual(refused.host.chats.getState().threads, {});
     assert.equal(wrong.readyState, 3);
   }

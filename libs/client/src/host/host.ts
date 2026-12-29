@@ -13,6 +13,8 @@ export interface Host {
   readonly id: string;
   /** Public ID of the paired device opening this link. */
   readonly pairing?: string;
+  /** Ends on revocation or closing a link, never on a temporary disconnect. */
+  readonly lifetime: AbortController;
   // Only the connection this client signed in to can open a link.
   openLink?: (
     target: HostTarget,
@@ -41,6 +43,7 @@ export function createHost(id: string, platform: () => Platform, pairing?: strin
   const host: Host = {
     id,
     pairing,
+    lifetime: new AbortController(),
     get platform() {
       return platform();
     },

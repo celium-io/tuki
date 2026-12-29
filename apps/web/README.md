@@ -15,6 +15,8 @@ Both listeners accept fixed public files and single filenames under `assets/`. B
 
 Keep the pairing screen's key on the error boundary. A failed workspace once hid the revocation message because React retained the boundary's error across the session change. The [pairing recovery test](../../e2e/browser/pair-recovery.spec.ts) fails the phone layout, revokes access on desktop and checks the new pairing screen.
 
+An unsaved commit message once blocked Reload even after the workspace lost access. Keep the warning while the editor is hidden or the connection is offline. Release it when the host closes. The [workspace test](../../e2e/pairing/workspace.spec.ts) pairs again in the same tab and reloads after a failed download.
+
 ## Common tasks
 
 Run these from the repository root.

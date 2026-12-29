@@ -68,7 +68,6 @@ export function platform(
   const linkedViewers = new Set<Platform["remote"]>();
   if (!host.id && !link) {
     host.openLink = (target, selected, ended) => {
-      const lifetime = new AbortController();
       const pairing = phone ? grant?.id : undefined;
       const child = createHost(target.id, () => api, pairing);
       const end = () => {
@@ -86,7 +85,7 @@ export function platform(
             host.chats.getState().hosts?.linked.get(target.id)?.name ?? "the linked computer",
           selected,
           ended: end,
-          signal: lifetime.signal,
+          signal: child.lifetime.signal,
         },
       );
       // The active host supplies the transcript. The device saves or shares it.
@@ -98,7 +97,7 @@ export function platform(
         ready: api.remote.start(),
         close() {
           linkedViewers.delete(api.remote);
-          lifetime.abort();
+          child.lifetime.abort();
         },
       };
     };
@@ -660,6 +659,7 @@ export function platform(
             }
             report(err);
             reject(err);
+            if (limited) host.lifetime.abort();
             return;
           }
           if (limited && !started) {

@@ -135,6 +135,56 @@ test("a paired workspace edits and stages a project file, reconnects and loses a
   }
 });
 
+test("a revoked workspace's commit draft cannot block Reload after pairing again", async ({
+  workspace,
+  context,
+}) => {
+  const project = join(workspace.dir, "trails");
+  await mkdir(project);
+  await writeFile(join(project, "route.md"), "North trail\n");
+  for (const args of [
+    ["init", "-q"],
+    ["add", "route.md"],
+  ])
+    execFileSync("git", args, { cwd: project, windowsHide: true });
+  const { desktop, close } = await openPairingHost(workspace);
+  const page = await context.newPage();
+  try {
+    await desktop.evaluate(
+      (root) => window.tuki.remote.request({ type: "addRoot", root }),
+      project,
+    );
+    await pair(desktop, page, false);
+    await button(page, "New thread in trails").click();
+    await button(page, "Changes").click();
+    await page.getByLabel("Commit message").fill("Keep this edit");
+    await button(page, "Files").click();
+    const canLeave = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    expect(await canLeave()).toBe(false);
+    const { origin, pair: code } = await desktop.evaluate(async () => {
+      const { devices } = await window.tuki.managePhones!({ action: "list" });
+      await window.tuki.managePhones!({ action: "revoke", id: devices[0]!.id });
+      return window.tuki.managePhones!({ action: "pair" });
+    });
+    await page.getByLabel("Private pairing link").fill(origin + "/#pair=" + code);
+    await page.route("**/assets/Answer-*.js", (route) => route.abort());
+    await button(page, "Pair device").click();
+    await expect(button(page, "Threads")).toBeVisible();
+    const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("orchard notes");
+    await message.press("Enter");
+    await expect(button(page, "Retry")).toBeVisible();
+    expect(await canLeave()).toBe(true);
+    await page.unroute("**/assets/Answer-*.js");
+    await Promise.all([page.waitForEvent("load"), button(page, "Reload").click()]);
+    await expect(page.locator(".message .prose").last()).toContainText("orchard notes");
+  } finally {
+    await page.close();
+    await close();
+  }
+});
+
 test("typing while a new thread opens keeps every character on a slow connection", async ({
   workspace,
   context,
