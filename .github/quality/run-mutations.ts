@@ -23,6 +23,7 @@ import {
   integrationSuites,
   mutationShards,
   mutationWorkers,
+  manualDrafts,
   threadActions,
   promptRecovery,
   promptRewind,
@@ -926,6 +927,7 @@ interface ClientMutation {
     | typeof promptRewind
     | typeof capacity
     | typeof schedules
+    | typeof manualDrafts
     | typeof threadActions
     | typeof workflowActions;
   pattern: string;
@@ -1719,6 +1721,15 @@ exerciseClientMutation({
   suite: "delegation",
   pattern: "^archive keeps a waiting delegation",
   messages: ["Show a waiting delegation after archiving its parent"],
+});
+exerciseClientMutation({
+  file: "runtime/conversations/new_thread.rs",
+  from: 't.meta.fields["manualTaskId"] == task.task_id',
+  to: "false",
+  suite: "delegation",
+  spec: manualDrafts,
+  pattern: "^two viewers and a retry after restart",
+  messages: ["Both viewers must receive the same conversation"],
 });
 exerciseClientMutation({
   file: "runtime/conversations/history.rs",

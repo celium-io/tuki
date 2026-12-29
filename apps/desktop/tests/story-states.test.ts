@@ -118,6 +118,21 @@ test("recording requires the selected scope, launch payload and stale result aft
       "workspace-browser--offline-preview",
       ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
     ],
+    ["workspace-client--manual-task", ["click", "toBeEnabled", "toBeDisabled", "toBeVisible"]],
+    [
+      "workspace-client--manual-task-recovery",
+      [
+        "click",
+        "click",
+        "toHaveTextContent",
+        "click",
+        "toHaveTextContent",
+        "toBeEnabled",
+        "click",
+        "toBeEnabled",
+        "toBeNull",
+      ],
+    ],
     [
       "workspace-project-actions--preview-unavailable",
       ["toHaveTextContent", "toHaveTextContent", "toContain"],

@@ -240,6 +240,36 @@ impl Hub {
                 let graph = self.data.lock().await.task_graph(&thread_id, &root)?;
                 return Ok(serde_json::to_value(graph)?);
             }
+            Cmd::DraftTask {
+                thread_id,
+                root,
+                owner_id,
+                task_id,
+                revision,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                self.require_thread_folder(&owner_id).await?;
+                let mut data = self.data.lock().await;
+                v.check_connected()?;
+                let graph = data.task_graph(&thread_id, &root)?;
+                if graph.revision != revision {
+                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
+                }
+                let task = graph
+                    .tasks
+                    .iter()
+                    .find(|task| {
+                        task.task_id == task_id
+                            && task.parent_id == owner_id
+                            && task.source == Some(tuki_protocol::TaskSource::Manual)
+                    })
+                    .ok_or("Choose a manual task in this project.")?;
+                let id = self.draft_task(&mut data, task).await?;
+                self.notify();
+                return Ok(json!(id));
+            }
             Cmd::EditWork {
                 thread_id,
                 root,

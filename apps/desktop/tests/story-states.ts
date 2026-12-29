@@ -583,6 +583,21 @@ const required = new Map<string, string[]>([
     ],
   ],
   ["workspace-github--resolved-discussion", ["click", "toBeVisible", "click", "toBeNull"]],
+  ["workspace-client--manual-task", ["click", "toBeEnabled", "toBeDisabled", "toBeVisible"]],
+  [
+    "workspace-client--manual-task-recovery",
+    [
+      "click",
+      "click",
+      "toHaveTextContent",
+      "click",
+      "toHaveTextContent",
+      "toBeEnabled",
+      "click",
+      "toBeEnabled",
+      "toBeNull",
+    ],
+  ],
   [
     "workspace-client--project-activity-board",
     [
@@ -1765,6 +1780,13 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(page.getByRole("textbox", { name: "Direction", exact: true })).toHaveValue(
         "Check only the changed tests.",
       );
+    case "workspace-client--manual-task":
+      await expect(button("Pending")).toBeDisabled();
+      return expect(button("Create draft")).toBeEnabled();
+    case "workspace-client--manual-task-recovery":
+      await expect(button("Create draft")).toHaveCount(0);
+      await expect(alert).toHaveCount(0);
+      return expect(button("Continue")).toBeEnabled();
     case "workspace-client--project-activity-board":
       await expect(page.getByRole("button", { name: "Trace impact" })).toBeVisible();
       return expect(

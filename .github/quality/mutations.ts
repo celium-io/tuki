@@ -24,6 +24,7 @@ const shards = [
 const protocol = ["status", "providers", "sessions"];
 const rust = shards.flat().filter((name) => !node.includes(name));
 
+export const manualDrafts = "apps/server/tests/integration/conversations/manual-drafts.test.ts";
 export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
 export const schedules = "apps/server/tests/integration/workflows/schedules.test.ts";
@@ -134,6 +135,8 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/agent/failure.rs", ["failures"]],
   ["apps/server/src/runtime/conversations/failure.rs", ["failures"]],
   ["apps/server/src/runtime/automation/schedules.rs", ["workflows", "predictions"]],
+  [manualDrafts, ["delegation"]],
+  ["apps/server/src/runtime/conversations/new_thread.rs", ["delegation"]],
   [threadActions, ["delegation"]],
   [promptRecovery, ["prompt"]],
   [promptRewind, ["prompt"]],
