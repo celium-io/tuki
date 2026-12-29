@@ -513,10 +513,15 @@ export const ResolvedDiscussion = meta.story({
     const dialog = await openResolution(userEvent.click);
     await userEvent.click(dialog.getByRole("button", { name: "Resolve discussion" }));
     await expect(await dialog.findByText(/Resolved/)).toBeVisible();
-    await userEvent.click(
-      dialog.getByText("How should an empty query behave?", { selector: "summary span" }),
-    );
-    await expect(dialog.queryByRole("button", { name: "Review resolution" })).toBeNull();
+    const question = dialog.getByText("How should an empty query behave?", {
+      selector: "summary span",
+    });
+    const thread = question.closest("details")!;
+    if (!thread.open) await userEvent.click(question);
+    await expect(await within(thread).findByLabelText("Reviewed lines")).toBeVisible();
+    await expect(within(thread).queryByRole("button", { name: "Review resolution" })).toBeNull();
+    await userEvent.click(question);
+    await expect(thread).not.toHaveAttribute("open");
   },
 });
 
@@ -1010,10 +1015,12 @@ export const LiveChecks = meta.story({
     await paint();
     await expect(dialog.queryByLabelText("Pull request diff")).toBeNull();
 
-    await userEvent.click(
-      dialog.getByText("How should an empty query behave?", { selector: "summary span" }),
-    );
-    await userEvent.click(await dialog.findByRole("button", { name: "Reply" }));
+    const question = dialog.getByText("How should an empty query behave?", {
+      selector: "summary span",
+    });
+    await userEvent.click(question);
+    const discussion = within(question.closest("details")!);
+    await userEvent.click(await discussion.findByRole("button", { name: "Reply" }));
     await userEvent.type(dialog.getByLabelText("Reply to discussion"), "Check this branch");
     await userEvent.type(dialog.getByLabelText("Message"), "Keep this");
     await userEvent.selectOptions(dialog.getByLabelText("Review type"), "APPROVE");
