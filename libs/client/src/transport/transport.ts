@@ -5,7 +5,7 @@ import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protoc
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import { moveFile } from "../chat/promptText";
 import type { Native, Endpoint, View } from "../platform/view";
-import { patchChat } from "./snapshots";
+import { patchChat } from "../model/snapshots";
 import { localCapabilities, workspaceCapabilities, type Platform } from "../platform/platform";
 import { agentCommands } from "../agents/installation";
 import type { TerminalEvent } from "../platform/workspace";

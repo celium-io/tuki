@@ -369,6 +369,12 @@ test("watch access works while the phone is locked and ends with the pairing", (
   // Both phones forget it when the computer revokes the phone.
   assert.match(read("ios/App/App/WatchHost.swift"), /"revoked" \{\s*_ = WatchAccess\.save\(nil\)/);
   assert.match(read(android + "WatchHost.kt"), /WatchAccess\.clear\(context\)/);
+  // The native tests exercise the callback. Both hosts must schedule that guarded stop.
+  assert.match(
+    read("ios/App/App/WatchHost.swift"),
+    /asyncAfter\([^\n]*execute: relay\.callback\(for: context\) \{ self\.stop\(\) \}/,
+  );
+  assert.match(read(android + "WatchHost.kt"), /postDelayed\(relay\.callback\(owner, ::stop\),/);
   // The host page can reach a computer and nothing else.
   assert.match(
     read(android + "WatchHost.kt"),
