@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { lstat, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { app, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
@@ -70,18 +70,34 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+// A hint for Settings only. Metadata cannot prove integrity or authorize a restore.
+async function dailyStamp(path: string) {
+  const file = await lstat(path, { bigint: true }).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (!file) return;
+  if (!file.isFile()) throw new Error("Choose a regular Tuki backup file.");
+  return [path, file.dev, file.ino, file.size, file.birthtimeNs, file.mtimeNs, file.ctimeNs].join(
+    ":",
+  );
+}
+
 export function startBackups(dataDir: string) {
   const directory = join(dataDir, "backups");
   const preference = join(dataDir, "daily-backup");
   let pending: Promise<DailyBackup> | undefined;
+  let reviewed: string | undefined;
   let warning: string | undefined;
   const viewers = new Set<Electron.WebContents>();
   function publish(message?: string) {
     warning = message;
     for (const viewer of viewers) viewer.send("backup:warning", message);
   }
-  async function check(change?: boolean): Promise<DailyBackup> {
-    if (change !== undefined) await writeFile(preference, change ? "on" : "off", { mode: 0o600 });
+  async function check(change?: boolean | "scheduled"): Promise<DailyBackup> {
+    const previous = change === undefined ? reviewed : undefined;
+    reviewed = undefined;
+    if (typeof change === "boolean")
+      await writeFile(preference, change ? "on" : "off", { mode: 0o600 });
     const enabled = await readFile(preference, "utf8").then(
       (value) => value === "on",
       (error) => {
@@ -90,32 +106,37 @@ export function startBackups(dataDir: string) {
       },
     );
     const path = join(directory, today() + ".tuki");
-    if (enabled) {
-      try {
+    if (!enabled) return { enabled, directory };
+    try {
+      const stamp = await dailyStamp(path);
+      if (!stamp) {
         await mkdir(directory, { recursive: true, mode: 0o700 });
-        const exists = await stat(path).then(
-          () => true,
-          () => false,
-        );
-        // Never overwrite even an unreadable daily copy. Surface the failure in Settings.
-        await run(dataDir, exists ? "review" : "export", path);
-      } catch (error) {
-        const reason =
-          error instanceof Error && !("code" in error)
-            ? error.message
-            : "Tuki cannot open the backups folder. Check its permissions.";
-        return {
-          enabled,
-          directory,
-          error: "Daily backup failed. " + reason,
-        };
+        // Export verifies a temporary file. Only a review of the published path
+        // can establish a stable stamp for subsequent Settings reads.
+        await run(dataDir, "export", path);
+      } else {
+        if (stamp !== previous) {
+          await run(dataDir, "review", path);
+          if ((await dailyStamp(path)) !== stamp)
+            throw new Error("The daily backup changed during review. Try again.");
+        }
+        reviewed = stamp;
       }
+      return { enabled, directory, saved: path };
+    } catch (error) {
+      const reason =
+        error instanceof Error && !("code" in error)
+          ? error.message
+          : "Tuki cannot open the backups folder. Check its permissions.";
+      return { enabled, directory, error: "Daily backup failed. " + reason };
     }
-    return { enabled, directory, saved: enabled ? path : undefined };
   }
-  function daily(enabled?: boolean): Promise<DailyBackup> {
-    if (pending) return enabled === undefined ? pending : pending.then(() => daily(enabled));
-    pending = check(enabled)
+  function daily(change?: boolean | "scheduled"): Promise<DailyBackup> {
+    if (pending && change === undefined) return pending;
+    // A timer or preference change must run even if a status read is in flight.
+    const begin = () => check(change);
+    const work = pending ? pending.then(begin, begin) : begin();
+    const result = work
       .then(
         (result) => {
           publish(result.error);
@@ -128,11 +149,13 @@ export function startBackups(dataDir: string) {
         },
       )
       .finally(() => {
-        pending = undefined;
+        if (pending === result) pending = undefined;
       });
-    return pending;
+    pending = result;
+    return result;
   }
-  const tick = () => void daily().catch(() => console.warn("Could not check daily backups."));
+  const tick = () =>
+    void daily("scheduled").catch(() => console.warn("Could not check daily backups."));
   tick();
   setInterval(tick, 60 * 60 * 1000).unref();
   function watch(viewer: Electron.WebContents) {

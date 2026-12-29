@@ -1,4 +1,4 @@
-import type { HostTarget } from "@tuki/protocol";
+import type { HostTarget, WorkspaceErrorCode } from "@tuki/protocol";
 import { createContext, useContext } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { AgentState } from "../agents/agents";
@@ -89,6 +89,24 @@ export function pairPhoneHost(connect: (host: Host) => Platform) {
 export const HostContext = createContext<Host | undefined>(undefined);
 /** The host that owns the surrounding thread or page. */
 export const useHost = () => useContext(HostContext) ?? localHost;
+
+// Older hosts only sent display text. Never reinterpret an unfamiliar code as a known failure.
+const legacyErrors: Record<WorkspaceErrorCode, (message: string) => boolean> = {
+  whiteboardChanged: (message) => message.startsWith("Whiteboard changed"),
+  planChanged: (message) => message.startsWith("The plan changed."),
+  planReviewExpired: (message) => message.startsWith("Plan review expired."),
+  commentDraftLimit: (message) => message.includes("32 KB"),
+  modelPending: (message) => message === "Wait for model availability before sending.",
+  modelChanged: (message) => message === "The model changed. Review it before sending.",
+  nextModelChanged: (message) => message === "The next model changed. Review it before sending.",
+  modelRequired: (message) => message === "Choose a model before sending.",
+  linkedHostsDisabled: (message) => message.includes("TUKI_LINKED_HOSTS=1"),
+};
+
+export function hasWorkspaceCode(error: unknown, code: WorkspaceErrorCode) {
+  if (!(error instanceof Error)) return false;
+  return "code" in error ? error.code === code : legacyErrors[code](error.message);
+}
 
 export function reportTo(host: Host, error?: unknown, folderError?: symbol) {
   host.chats.setState({ error: error === undefined ? undefined : String(error), folderError });

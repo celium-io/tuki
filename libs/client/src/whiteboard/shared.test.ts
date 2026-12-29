@@ -294,6 +294,25 @@ test("unsaved edits return after a restart and never hide a newer drawing", asyn
   assert.equal(storage.size, 0);
 });
 
+test("only a changed board code refreshes a rejected review when a code is supplied", async () => {
+  const board = await open();
+  const answer = owner.answer;
+  const grant = { type: "grant", id: "r", revision: "old", access: "edit" } as const;
+  let failure = Object.assign(new Error("Whiteboard changed."), { code: "futureError" });
+  owner.answer = async (thread, action) => {
+    if (action.type === "grant") throw failure;
+    return answer(thread, action);
+  };
+  owner.draw(7);
+  assert.equal(await board.run(grant), false);
+  assert.equal(board.state.problem, failure.message);
+  assert.deepEqual(xs(board.state.scene), [1]);
+  failure = Object.assign(new Error("Review access again."), { code: "whiteboardChanged" });
+  assert.equal(await board.run(grant), false);
+  assert.match(board.state.problem!, /Access changed/);
+  assert.deepEqual(xs(board.state.scene), [7]);
+});
+
 test("a stale review refreshes access and an answer that comes late is dropped", async () => {
   const board = await open();
   const answer = owner.answer;

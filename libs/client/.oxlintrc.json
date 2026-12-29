@@ -1,0 +1,14 @@
+{
+  "overrides": [
+    {
+      "files": ["src/model/**", "src/platform/**"],
+      "excludeFiles": ["**/*.test.*", "**/*.stories.*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "regex": "^react(-dom)?(/|$)", "caseSensitive": true }] }
+        ]
+      }
+    }
+  ]
+}

@@ -55,6 +55,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Opening Settings once read every conversation in today's backup. Reuse a successful daily review only while the same file appears unchanged. File metadata can miss edits. Keep startup, hourly checks, manual review and restore independent of this shortcut. The [backup IPC tests](tests/backup-ipc.test.ts) count helper calls, replace a file during review and check that a damaged restore leaves no partial profile.
+
 - The default session cancels browser downloads. A download link appeared to work for returned documents but saved nothing in Electron. Keep the session restriction and use the trusted attachment save handler with a user-selected destination. The [conversation journey](../../e2e/conversations/readability.spec.ts) reads back the saved bytes from Electron and the browser.
 
 - The native title bar captures pointer events in draggable areas. Give header controls and labels with hover text `app-region: no-drag` in [titlebar.css](src/renderer/titlebar.css). Check the computed style in Electron, as the [account test](../../e2e/agents/accounts.spec.ts) does. A browser story can show a title even when the desktop window captures the pointer.
