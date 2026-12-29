@@ -139,9 +139,62 @@ async fn eventually(mut check: impl AsyncFnMut() -> bool) {
     panic!("condition never became true");
 }
 
+/// One test checks which browser profiles are left, so only one may run Chromium.
+static CHROMIUM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[tokio::test]
+#[ignore = "needs a real Chromium"]
+async fn refused_popups_release_their_page_without_a_request() {
+    let _only = CHROMIUM.lock().await;
+    let site = TcpListener::bind("127.0.0.1:0").await.expect("bind site");
+    let origin = format!("http://{}", site.local_addr().expect("site addr"));
+    let hits = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = hits.clone();
+    tokio::spawn(async move {
+        let app = axum::Router::new().fallback(async move |uri: axum::http::Uri| {
+            seen.lock().expect("hits").push(uri.path().to_owned());
+            let run = uri.path().rsplit('/').next().unwrap_or_default();
+            Html(format!(
+                "<title>Opener</title><script>window.open('/refused/{run}');\
+                 fetch('/released/{run}')</script>"
+            ))
+        });
+        axum::serve(site, app).await.expect("serve site");
+    });
+    let hit = |path: String| hits.lock().expect("hits").contains(&path);
+    let browser = Browser::new(BrowserHost::Headless);
+    // Nobody clicked in a personal tab. An agent may open popups without a
+    // click, but not past the tab limit.
+    for owner in [None, Some("agent".to_owned())] {
+        if owner.is_some() {
+            for _ in 0..23 {
+                browser.open(None, None).await.expect("fill the tab limit");
+            }
+        }
+        for n in 0..40 {
+            let run = format!("{}-{n}", owner.as_deref().unwrap_or("personal"));
+            let tab = browser
+                .open(Some(&format!("{origin}/opener/{run}")), owner.clone())
+                .await
+                .expect("open the page");
+            eventually(async || hit(format!("/released/{run}"))).await;
+            browser.close(&tab).await;
+        }
+    }
+    let refused = hits
+        .lock()
+        .expect("hits")
+        .iter()
+        .filter(|path| path.starts_with("/refused/"))
+        .count();
+    browser.shutdown().await;
+    assert_eq!(refused, 0, "a refused popup reached the website");
+}
+
 #[tokio::test]
 #[ignore = "needs a real Chromium"]
 async fn agents_preview_and_drive_their_own_tabs() {
+    let _only = CHROMIUM.lock().await;
     let profiles_before = browser_profiles();
     let fixture = start().await;
     let (agent, _events) = fixture

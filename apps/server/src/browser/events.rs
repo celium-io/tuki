@@ -300,19 +300,18 @@ impl Browser {
         Some(id)
     }
 
-    fn deny_popup(cdp: &Cdp, id: Option<&str>, session: &str) {
-        // Closing a paused target alone leaves window.open blocked. Deny
-        // all network access before letting Chromium finish closing it.
-        cdp.send(Some(session), "Network.enable", json!({}));
-        cdp.send(
-            Some(session),
-            "Network.setBlockedURLs",
-            json!({"urls":["*"]}),
-        );
-        if let Some(id) = id {
+    /// The page that opened a popup stays frozen until the popup resumes.
+    /// Closing it first drops the resume, so wait for the reply. Hold its
+    /// requests meanwhile. Network.setBlockedURLs misses the first navigation.
+    fn deny_popup(cdp: &Cdp, id: &str, session: &str) {
+        cdp.send(Some(session), "Fetch.enable", json!({}));
+        let (cdp, id, session) = (cdp.clone(), id.to_owned(), session.to_owned());
+        tokio::spawn(async move {
+            let _ = cdp
+                .call(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}))
+                .await;
             cdp.send(None, "Target.closeTarget", json!({"targetId":id}));
-        }
-        cdp.send(Some(session), "Runtime.runIfWaitingForDebugger", json!({}));
+        });
     }
 
     fn adopt_popup(&self, cdp: &Cdp, opener: &str, id: &str, session: &str) {
@@ -335,14 +334,16 @@ impl Browser {
             ))
         });
         let Some((opener, owner, context, viewer, url)) = source else {
-            Self::deny_popup(cdp, Some(id), session);
+            Self::deny_popup(cdp, id, session);
             return;
         };
         let target = HeadlessTarget {
             id: id.into(),
             context,
-            detached: false,
+            // Dropping this must not close the popup until it can resume.
+            detached: true,
         };
+        let popup = id.to_owned();
         let browser = self.clone();
         let session = session.to_owned();
         let cdp = cdp.clone();
@@ -358,12 +359,16 @@ impl Browser {
                 )
                 .await
             {
-                browser.popup_ready(opener, id, viewer);
-                cdp.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));
-            } else {
-                // Dropping HeadlessTarget already sent closeTarget.
-                Self::deny_popup(&cdp, None, &session);
+                browser.popup_ready(opener, id.clone(), viewer);
+                let mut tabs = browser.tabs();
+                if let Some(target) = tabs.tabs.get_mut(&id).and_then(|tab| tab.target.as_mut()) {
+                    target.detached = false;
+                    cdp.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));
+                    return;
+                }
             }
+            // It could not become a tab, or another viewer has already closed it.
+            Self::deny_popup(&cdp, &popup, &session);
         });
     }
 
@@ -542,26 +547,72 @@ mod tests {
         (browser, cdp, out, tab)
     }
 
+    /// Closing the popup first makes Chromium drop the resume, which leaves the
+    /// page that opened it frozen.
+    async fn refuses_popup(browser: &Browser, cdp: &Cdp, out: &mut UnboundedReceiver<String>) {
+        let mut next = async |method: &str| {
+            let raw = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
+            let cmd: Value = serde_json::from_str(&raw.unwrap().unwrap()).unwrap();
+            assert_eq!(cmd["method"], method, "refused a popup out of order");
+            cmd
+        };
+        let hold = next("Fetch.enable").await;
+        assert_eq!(hold["sessionId"], "paused");
+        assert_eq!(hold["params"], json!({}), "left some requests unheld");
+        let resume = next("Runtime.runIfWaitingForDebugger").await;
+        assert_eq!(resume["sessionId"], "paused");
+        browser.handle(
+            cdp,
+            &Event {
+                method: "Fetch.requestPaused".into(),
+                params: json!({"requestId":"first","request":{"url":"https://example.org/"}}),
+                session: Some("paused".into()),
+            },
+        );
+        let failed = next("Fetch.failRequest").await;
+        assert_eq!(failed["sessionId"], "paused");
+        assert_eq!(failed["params"]["requestId"], "first");
+        cdp.receive(&json!({"id":resume["id"],"result":{}}).to_string());
+        let closed = next("Target.closeTarget").await;
+        assert_eq!(closed["params"]["targetId"], "child");
+        assert_eq!(browser.list().tabs.len(), 1);
+    }
+
     #[tokio::test]
-    async fn failed_popup_creation_releases_the_opener_without_a_request() {
+    async fn refused_popup_resumes_before_it_closes() {
+        let (browser, cdp, mut out, _) = agent_tab().await;
+        // No windowOpen event, so nothing says which address the page wanted.
+        browser.adopt_popup(&cdp, "page", "child", "paused");
+        refuses_popup(&browser, &cdp, &mut out).await;
+    }
+
+    #[tokio::test]
+    async fn failed_popup_creation_resumes_before_it_closes() {
         let (browser, cdp, mut out, tab) = agent_tab().await;
         browser.update(&tab, |t| t.popup_url = Some("https://example.org/".into()));
         // The host was replaced between accepting the gesture and creating the tab.
         browser.0.host.lock().await.generation += 1;
         browser.adopt_popup(&cdp, "page", "child", "paused");
-        // Dropping the rejected target asks Chromium to close it, but a
-        // paused renderer also needs a blocked network and an explicit resume.
-        let first = tokio::time::timeout(Duration::from_secs(2), out.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        let closed = command(first, "Target.closeTarget");
+        refuses_popup(&browser, &cdp, &mut out).await;
+    }
+
+    #[tokio::test]
+    async fn accepted_popup_closes_with_its_tab() {
+        let (browser, cdp, mut out, tab) = agent_tab().await;
+        browser.update(&tab, |t| t.popup_url = Some("https://example.org/".into()));
+        browser.adopt_popup(&cdp, "page", "child", "paused");
+        let mut resumed = false;
+        while !resumed {
+            let raw = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
+            let cmd: Value = serde_json::from_str(&raw.unwrap().unwrap()).unwrap();
+            assert_ne!(cmd["method"], "Fetch.enable", "refused an accepted popup");
+            resumed = cmd["method"] == "Runtime.runIfWaitingForDebugger";
+        }
+        let popup = browser.list().tabs[1].id.clone();
+        while out.try_recv().is_ok() {}
+        browser.close(&popup).await;
+        let closed = command(out.try_recv().unwrap(), "Target.closeTarget");
         assert_eq!(closed["params"]["targetId"], "child");
-        command(out.try_recv().unwrap(), "Network.enable");
-        let blocked = command(out.try_recv().unwrap(), "Network.setBlockedURLs");
-        assert_eq!(blocked["params"]["urls"], json!(["*"]));
-        let resume = command(out.try_recv().unwrap(), "Runtime.runIfWaitingForDebugger");
-        assert_eq!(resume["sessionId"], "paused");
     }
 
     #[tokio::test]
