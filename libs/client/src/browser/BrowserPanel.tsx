@@ -12,11 +12,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { PromptImage } from "@tuki/protocol";
+import type { BrowserShot, PromptImage } from "@tuki/protocol";
 import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  MousePointer2,
   Columns2,
   Check,
   ChevronDown,
@@ -62,6 +63,7 @@ import {
   type Frame,
 } from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
+import { ElementReview, type AddFeedback } from "./ElementReview";
 import "./browser.css";
 import { localHost } from "../host/host";
 
@@ -72,12 +74,14 @@ interface ToolProps {
   onClick: () => void;
   disabled?: boolean;
   pressed?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
+function Tool({ label, icon: Icon, onClick, disabled, pressed, ref }: ToolProps) {
   return (
     <button
       type="button"
+      ref={ref}
       className="bp-tool"
       title={label}
       aria-label={label}
@@ -659,17 +663,21 @@ function Comparison({
 }
 
 export function BrowserPanel({
+  project,
   session,
   reviewFile,
   onClose,
   onCapture,
+  onFeedback,
   attachments = [],
 }: {
   session?: BrowserSession;
   reviewFile?: { path: string; open: () => void };
   onClose: () => void;
+  project?: import("./client").PreviewProject & { run: () => void };
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
+  onFeedback?: AddFeedback;
 }) {
   const [state, setState] = useState<BrowserView>();
   const [source, setSource] = useState<{ id: string | null; html: string }>();
@@ -689,6 +697,15 @@ export function BrowserPanel({
   const [zooms, setZooms] = useState(() => session?.zooms ?? new Map<string, Zoom>());
   const [fitScale, setFitScale] = useState(1);
   const [finding, setFinding] = useState(false);
+  const feedbackButton = useRef<HTMLButtonElement>(null);
+  const [review, setReview] = useState<{
+    id: string;
+    shot: BrowserShot;
+    revision: string;
+    add: AddFeedback;
+    zoom: number;
+    stale?: boolean;
+  }>();
   const [capturing, setCapturing] = useState(false);
   const [before, setBefore] = useState<Shot | undefined>(session?.before);
   useLayoutEffect(() => {
@@ -705,6 +722,7 @@ export function BrowserPanel({
   const tab = tabs.find((t) => t.id === activeId);
   const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(activeId));
   const preview = tab?.kind === "html";
+  const origin = preview && tab ? browser.projectFor(tab.id) : undefined;
   const blank = !tab?.url && !preview;
   const editing = source?.id === activeId && (preview || blank);
   const pageTools =
@@ -808,6 +826,7 @@ export function BrowserPanel({
   useLayoutEffect(() => {
     setAfter(undefined);
     setWorking(false);
+    setReview((previous) => previous && { ...previous, stale: true });
     setCapturing(false);
     setCaptureError("");
     return () => {
@@ -884,6 +903,24 @@ export function BrowserPanel({
     }
   }
 
+  async function inspect(id: string) {
+    if (!onFeedback) return;
+    const current = generation.current;
+    setCapturing(true);
+    setError("");
+    try {
+      const { revision } = await browser.element(id, 0.5, 0.5);
+      if (current !== generation.current) return;
+      const shot = await browser.comparison(id);
+      if (current === generation.current) setReview({ id, shot, revision, add: onFeedback, zoom });
+    } catch {
+      if (current === generation.current)
+        setError("Could not capture the page. Try again after it loads.");
+    } finally {
+      if (current === generation.current) setCapturing(false);
+    }
+  }
+
   async function attachScreenshot(id: string) {
     const current = generation.current;
     setCapturing(true);
@@ -913,6 +950,7 @@ export function BrowserPanel({
     );
   }
   function perform(action: BrowserShortcut) {
+    if (review) return;
     if (action === "zoomIn" || action === "zoomOut" || action === "zoomReset") {
       if (!canZoom || locked || phone) return;
       const value = action === "zoomReset" ? 1 : action === "zoomIn" ? larger : smaller;
@@ -943,6 +981,7 @@ export function BrowserPanel({
   }
 
   const onShortcut = useEffectEvent((action: BrowserShortcut) => {
+    if (review) return;
     // The key came from a native tab. Keep the next one out of the message box.
     panel.current?.focus();
     perform(action);
@@ -1149,6 +1188,15 @@ export function BrowserPanel({
               }}
             />
           )}
+          {tab && pageTools && onFeedback && !tab.dialog && (
+            <Tool
+              ref={feedbackButton}
+              label="Comment on element"
+              icon={MousePointer2}
+              disabled={tab.loading || working || capturing || locked}
+              onClick={() => void inspect(tab.id)}
+            />
+          )}
           {tab && pageTools && (
             <Tool
               label={capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
@@ -1262,6 +1310,37 @@ export function BrowserPanel({
               setPicker(undefined);
             }}
           />
+        </div>
+      )}
+      {review && (
+        <ElementReview
+          tab={review.id}
+          shot={review.shot}
+          revision={review.revision}
+          stale={
+            !!review.stale ||
+            !onFeedback ||
+            tab?.id !== review.id ||
+            !pageTools ||
+            !!tab?.dialog ||
+            locked
+          }
+          zoom={review.zoom}
+          add={review.add}
+          close={() => {
+            setReview(undefined);
+            requestAnimationFrame(() => (feedbackButton.current ?? panel.current)?.focus());
+          }}
+        />
+      )}
+      {preview && tab?.previewWarning && !editing && !tab.error && (
+        <div className="bp-error" role="status">
+          <span>{tab.previewWarning}</span>
+          {project && origin?.threadId === project.threadId && origin.root === project.root && (
+            <button className="bp-render" onClick={project.run}>
+              Run project
+            </button>
+          )}
         </div>
       )}
       <div className="bp-stage" data-phone={phone && !locked}>

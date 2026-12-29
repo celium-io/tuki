@@ -585,6 +585,9 @@ test("a typed first prompt sends once and both clients can inspect the next turn
     await group.click({ trial: true, position: { x: 8, y: 2 } });
     await expect(viewer.getByText("Check files", { exact: true })).toHaveCount(0);
     await expect(viewer.getByText("Compile files", { exact: true })).toBeVisible();
+    await expect(
+      viewer.locator(".tool summary").filter({ hasText: "Compile files" }),
+    ).toContainText("Failed");
     await group.click();
     await viewer.getByText("Check files", { exact: true }).click();
     await expect(viewer.getByText(/Output 1/)).toBeVisible();
