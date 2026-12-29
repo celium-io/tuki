@@ -20,6 +20,7 @@ mod prompt;
 mod setup;
 pub(crate) const NO_PREVIEW: &str = "This agent does not offer a settings preview.";
 pub(crate) mod steering;
+pub(crate) use preview::convert;
 use prompt::prompt;
 pub(crate) use setup::{duplicate_modes, initial_settings, is_review_mode, mcp_servers};
 use setup::{initialize, open, review_mode, session_settings, set_config, set_mode, unsafe_mode};
@@ -256,6 +257,8 @@ pub(super) enum Event {
         String,
         Box<agent_client_protocol::v2::schema::CompactionUpdate>,
     ),
+    Cursor(String, Box<agent_client_protocol::v2::schema::CursorUpdate>),
+    Rewound(String, String),
     Loaded,
     Host(Box<crate::host::Request>),
     Question(
@@ -425,19 +428,12 @@ pub(super) async fn run(
             async move |dispatch:agent_client_protocol::v1::Dispatch<acp::LoadSessionRequest,tokens::Notification>,_cx| {
                 use agent_client_protocol::v1::Dispatch;
                 match dispatch {
-                    Dispatch::Notification(mut n)=>{
-                        // The pinned schema still includes rewind in v1. Keep fork cursors,
-                        // but only accept rewind capabilities and notifications on v2.
+                    Dispatch::Notification(n)=>{
+                        // V1 has no rewind. Its cursor type drops the capability, but an
+                        // unexpected notification would end the session as invalid.
                         match n.0["update"]["sessionUpdate"].as_str() {
                             Some("session_rewound") => return Ok(()),
                             Some("cursor_update") if importing => return Ok(()),
-                            Some("cursor_update") => {
-                                if let Some(caps) = n.0["update"].get_mut("capabilities")
-                                    .and_then(serde_json::Value::as_object_mut)
-                                {
-                                    caps.remove("rewind");
-                                }
-                            }
                             _ => {}
                         }
                         updates.send(n.event()?).await.map_err(Error::into_internal_error)
@@ -540,7 +536,7 @@ pub(super) async fn run(
                             if let Some(history) = history {
                                 blocks.insert(0, acp::ContentBlock::Text(acp::TextContent::new(history)));
                             }
-                            prompt(&cx, &session.id, blocks, cancelled, &mut children, &events, submission.as_ref().filter(|_| steering)).await?
+                            prompt(&cx, &session.id, blocks, cancelled, &mut children, submission.as_ref().filter(|_| steering)).await?
                         }
                     }
                     Command::Rewind(_) => return Err(Error::method_not_found()),

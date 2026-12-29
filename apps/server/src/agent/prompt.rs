@@ -6,7 +6,6 @@ pub(super) async fn prompt(
     blocks: Vec<acp::ContentBlock>,
     mut cancelled: oneshot::Receiver<()>,
     children: &mut mpsc::Receiver<String>,
-    events: &mpsc::Sender<Event>,
     steering: Option<&submission::Submission>,
 ) -> Result<ServerMessage, Error> {
     let stopped = ServerMessage::TurnEnded {
@@ -55,18 +54,6 @@ pub(super) async fn prompt(
             return Ok(failure::message(&err));
         }
     };
-    if let Some(usage) = reply.usage {
-        let report = ServerMessage::Usage(Usage {
-            input_tokens: Some(usage.input_tokens),
-            output_tokens: Some(usage.output_tokens),
-            total_tokens: Some(usage.total_tokens),
-            thought_tokens: usage.thought_tokens,
-            cached_read_tokens: usage.cached_read_tokens,
-            cached_write_tokens: usage.cached_write_tokens,
-            ..Usage::default()
-        });
-        let _ = events.send(Event::Message(report)).await;
-    }
     Ok(ServerMessage::TurnEnded {
         stop_reason: wire_name(reply.stop_reason),
     })

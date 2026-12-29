@@ -863,9 +863,8 @@ async fn per_call_tokens_do_not_double_count_turn_totals() {
         let report = check(&mut ws, "usage").await;
         assert_eq!(report["totalTokens"], 10);
         assert_eq!(report["thoughtTokens"], 2);
-        if protocol == "v1" {
-            assert_eq!(check(&mut ws, "usage").await["totalTokens"], 10);
-        }
+        // The turn's own total was removed from the protocol and must not
+        // replace the counts reported for each model call.
         check(&mut ws, "turnEnded").await;
     }
 }
