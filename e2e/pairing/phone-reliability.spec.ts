@@ -273,6 +273,31 @@ test("Allow works without scrolling and stays locked through the host update", a
       await expect(body).toHaveJSProperty("scrollTop", 0);
       await expect(page.getByText("Scroll for more")).toBeVisible();
     }
+    await page.setViewportSize({ width: 568, height: 320 });
+    const command = "echo " + "sample ".repeat(112) + "; end-marker";
+    await expect(page.locator(".request-body strong")).toHaveText("Run command");
+    await expect(page.locator(".request-body pre")).toHaveText(command);
+    const expand = button(page, "Expand review");
+    await expand.tap();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("pre")).toHaveText(command);
+    await expect(page.locator(".request-body pre")).toHaveCount(1);
+    expect(await dialog.locator(".request-body").evaluate((el) => el.clientHeight)).toBeGreaterThan(
+      140,
+    );
+    await expect(allow).toBeInViewport({ ratio: 1 });
+    await dialog.locator(".request-body").press("End");
+    await expect
+      .poll(() =>
+        dialog
+          .locator(".request-body")
+          .evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+      )
+      .toBeLessThan(2);
+    await page.keyboard.press("Escape");
+    await expect(expand).toBeFocused();
+    await expand.tap();
+    await expect(dialog.locator(".request-body")).toHaveJSProperty("scrollTop", 0);
     net.holdViews = true;
     await allow.tap();
     await expect(desktop.getByText("Permission: once")).toBeVisible();

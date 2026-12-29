@@ -493,11 +493,25 @@ export const SaveFile = meta.story({
 export const StaleFile = meta.story({
   args: documentArgs,
   beforeEach() {
+    request.mockImplementationOnce(async () => {
+      contents = "Newer contents";
+      throw new Error("File changed.");
+    });
     request.mockRejectedValueOnce(new Error("File changed. Refresh and try again."));
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Edit file" }));
     const dialog = await insertText();
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Compare" }));
+    await expect(dialog.getByLabelText("Latest on disk")).toHaveTextContent("Newer contents");
+    await expect(dialog.getByLabelText("Edit file contents")).toHaveTextContent(savedText);
+    await expect(dialog.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Reload latest" }));
+    contents = html;
+    await userEvent.click(await body().findByRole("button", { name: "Discard changes" }));
+    await expect(await dialog.findByRole("button", { name: "Save changes" })).toBeEnabled();
+    await insertText();
     await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
     await expect(await dialog.findByRole("alert")).toHaveTextContent("File changed.");
     await expect(dialog.getByLabelText("Edit file contents")).toHaveTextContent(savedText);
@@ -758,6 +772,7 @@ export const PhoneDiff = meta.story({
   },
   play: async ({ canvas, userEvent, id }) => {
     await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeDisabled();
+    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Repository" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Code checkpoints" })).toBeNull();
     // File access and repository mutations must stay independent at the same width.
@@ -765,6 +780,7 @@ export const PhoneDiff = meta.story({
     window.tuki.capabilities = { browseProject: true };
     await userEvent.click(refresh);
     await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeEnabled();
+    await expect(await canvas.findByText("0/2 reviewed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
     window.tuki.capabilities = {};
     await userEvent.click(refresh);
@@ -772,6 +788,8 @@ export const PhoneDiff = meta.story({
     await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: /routes.txt/ }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent("+Garden");
+    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Next unread" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Comment on removed line 1" })).toBeEnabled();
     await userEvent.click(canvas.getByRole("button", { name: "Comment on added line 1" }));
     await userEvent.type(await body().findByLabelText("Comment"), "Keep both routes.");
