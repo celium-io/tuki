@@ -373,7 +373,7 @@ pub(in crate::runtime) struct Owner<'a> {
 }
 
 enum Launch {
-    Started(terminal::Run, Option<String>),
+    Started(terminal::Run),
     Waiting(Ticket, String),
 }
 
@@ -459,11 +459,11 @@ impl Hub {
         root: &str,
         id: &str,
         job: &workflows::ActionRun,
-    ) -> Result<(terminal::Run, Option<String>)> {
+    ) -> Result<terminal::Run> {
         let caller = Caller::Workflow(job);
         let launch = self.prepare_action(root, id, caller, None).await?;
         match launch {
-            Launch::Started(run, preview) => Ok((run, preview)),
+            Launch::Started(run) => Ok(run),
             Launch::Waiting(mut ticket, grant) => {
                 // Only interrupt the slot wait. Polling a second data.lock() while
                 // validation is already in the mutex queue could block both forever.
@@ -488,7 +488,7 @@ impl Hub {
         self: &Arc<Self>,
         terminal_id: &str,
         pending: terminal::PendingAction,
-    ) -> Result<(terminal::Run, Option<String>)> {
+    ) -> Result<terminal::Run> {
         let source = worktrees::Source {
             selected: &pending.thread,
             id: &pending.thread,
@@ -517,12 +517,12 @@ impl Hub {
         caller: Caller<'_>,
         ticket: Ticket,
         grant: String,
-    ) -> Result<(terminal::Run, Option<String>)> {
+    ) -> Result<terminal::Run> {
         match self
             .prepare_action(root, id, caller, Some((ticket, grant)))
             .await?
         {
-            Launch::Started(run, preview) => Ok((run, preview)),
+            Launch::Started(run) => Ok(run),
             Launch::Waiting(..) => unreachable!(),
         }
     }
@@ -709,12 +709,13 @@ impl Hub {
         let mut run = terminal::action(
             directory,
             &action.command,
+            viewer.and(action.preview.as_deref()),
             admitted.map(|(ticket, _)| ticket),
         )?;
         if let Some(check) = verification {
             check.observe(self, &mut run);
         }
-        Ok(Launch::Started(run, action.preview.clone()))
+        Ok(Launch::Started(run))
     }
 
     pub(in crate::runtime) async fn project_actions(
@@ -749,9 +750,9 @@ impl Hub {
                 )
                 .await?;
             match launch {
-                Launch::Started(mut run, preview) => {
+                Launch::Started(mut run) => {
                     run.terminal.thread = Some(viewer.selected.clone());
-                    viewer.attach_terminal(terminal_id, run, preview);
+                    viewer.attach_terminal(terminal_id, run);
                 }
                 Launch::Waiting(ticket, grant) => {
                     viewer.pending_actions.insert(

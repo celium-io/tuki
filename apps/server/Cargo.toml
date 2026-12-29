@@ -47,6 +47,7 @@ libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 junction.workspace = true
+socket2.workspace = true
 winapi-util.workspace = true
 
 [dev-dependencies]

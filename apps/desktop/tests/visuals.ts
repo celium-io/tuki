@@ -6,6 +6,8 @@ import { PNG } from "pngjs";
 // Prefer the control under test. The rest of the screen is usually empty
 // in a story, so using its area would dilute the pixel difference.
 const crops = new Map([
+  ["workspace-project-actions--waiting-for-benchmark", ".job-wait"],
+  ["workspace-project-actions--preview-unavailable", ".ws-terminal"],
   ["workspace-phone--pairing", ".pair-phone"],
   ["workspace-phone--camera-unavailable", ".pair-phone"],
   ["workspace-phone--conversation", ".phone"],
