@@ -2,6 +2,45 @@ import { expect } from "@playwright/test";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 
+test("an old web viewer keeps the unfinished comment when the link expires", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer);
+  const popup = page.waitForEvent("popup");
+  await page.evaluate(() => {
+    window.open(location.pathname);
+  });
+  const old = await popup;
+  const message = old.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("publish checklist");
+  await message.press("Enter");
+  await expect(old.getByText("Checklist saved")).toBeVisible();
+  const step = old.getByRole("button", { name: "Comment on step 2" });
+  const comment = old.getByLabel("Comment", { exact: true });
+  await step.click();
+  await comment.fill("Discard this one");
+  await comment.press("Escape");
+  await old.getByRole("button", { name: "Discard changes" }).click();
+  await expect(old.getByRole("button", { name: "Unsaved edits" })).toHaveCount(0);
+  await step.click();
+  const text = "Check first\n  and keep the spacing ";
+  await comment.fill(text);
+  await workspace.close();
+  await workspace.open(peer);
+  await expect(old.getByRole("alert")).toContainText("fresh link");
+  await expect(page.getByRole("button", { name: "Unsaved edits" })).toHaveCount(0);
+  await old.getByRole("button", { name: "Unsaved edits" }).click();
+  await expect(old.getByRole("dialog").getByRole("textbox")).toHaveValue(text);
+  const canLeave = () =>
+    old.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canLeave()).toBe(false);
+  await old.getByRole("button", { name: "Discard local copy" }).click();
+  await old.getByRole("button", { name: "Discard changes" }).click();
+  expect(await canLeave()).toBe(true);
+  await old.close();
+});
+
 test("an old web viewer offers recovery while a fresh link opens the restarted host", async ({
   workspace,
   page,

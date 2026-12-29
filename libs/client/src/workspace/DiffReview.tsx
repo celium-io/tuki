@@ -15,8 +15,7 @@ import {
 } from "./diffComments";
 import { useHost } from "../host/host";
 import { gitEditTitle, useDiffDraft } from "../host/UnsavedEdits";
-import { CommentForm } from "../chat/CommentForm";
-import { useFormDiscard } from "../host/editorDrafts";
+import { CommentForm, useCommentForm } from "../chat/CommentForm";
 
 type Comments = { open: (line: ChangedLine) => void; notes: Map<string, DiffComment[]> };
 const address = (line: ChangedLine) => line.text[0]! + line.number;
@@ -82,7 +81,7 @@ export function useDiffReview(
   const notes = draft?.notes ?? empty;
   const [open, setOpen] = useState<ChangedLine | DiffComment | "review">();
   const editing = open && open !== "review" && "comment" in open ? open : undefined;
-  const discard = useFormDiscard();
+  const discard = useCommentForm();
   const comment = useMemo(() => {
     if (!revision || draft?.saving) return undefined;
     const byLine = new Map<string, DiffComment[]>();
@@ -294,6 +293,14 @@ export function useDiffReview(
                 ) : (
                   <CommentForm
                     form={discard.form}
+                    threadId={threadId}
+                    title={
+                      gitEditTitle(host, threadId, root) +
+                      " · " +
+                      (editing?.path ?? path) +
+                      " · " +
+                      lineLabel(open)
+                    }
                     initial={editing?.comment}
                     quote={open.text}
                     save={(comment) => {
@@ -305,7 +312,7 @@ export function useDiffReview(
                         setOpen("review");
                         return;
                       }
-                      if (!revision) return;
+                      if (!revision) return false;
                       update([...notes, { ...open, path, revision, comment }]);
                       setOpen(undefined);
                     }}

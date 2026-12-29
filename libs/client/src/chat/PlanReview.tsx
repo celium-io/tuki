@@ -4,9 +4,8 @@ import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useHost } from "../host/host";
-import { useFormDiscard } from "../host/editorDrafts";
 import { usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
-import { CommentForm } from "./CommentForm";
+import { CommentForm, useCommentForm } from "./CommentForm";
 import { inCurrentSession, type Entry, type Thread } from "./history";
 import {
   planFeedback,
@@ -45,7 +44,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const { id } = thread;
   const [review, write, latestReview] = usePlanDraft(id);
   const { notes, saving, error } = review ?? empty;
-  const discard = useFormDiscard();
+  const discard = useCommentForm();
   const [open, setOpen] = useState<Step | "review">();
   const [accepted, accept] = useState<PlanComment[]>([]);
   const origin = useRef<HTMLElement | null>(null);
@@ -252,6 +251,8 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                 ) : (
                   <CommentForm
                     form={discard.form}
+                    threadId={id}
+                    title={thread.title + " · " + planLabel(open)}
                     quote={planQuote(open)}
                     save={(comment) => {
                       const note = {

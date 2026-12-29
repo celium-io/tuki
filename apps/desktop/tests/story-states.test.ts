@@ -260,6 +260,9 @@ test("plan review needs both the exact draft request and a stale step check", ()
     "click",
     "toHaveTextContent",
     "toHaveBeenCalled",
+    "toBeDisabled",
+    "toBeNull",
+    "toHaveBeenCalled",
     "toHaveBeenCalledExactlyOnceWith",
     "toBeNull",
     "toBeNull",
@@ -267,7 +270,7 @@ test("plan review needs both the exact draft request and a stale step check", ()
     "toHaveBeenCalledExactlyOnceWith",
   ];
   checkStoryAssertions("chat-plan-review--added", added);
-  for (const index of [2, 3, 7])
+  for (const index of added.keys())
     assert.throws(() =>
       checkStoryAssertions(
         "chat-plan-review--added",

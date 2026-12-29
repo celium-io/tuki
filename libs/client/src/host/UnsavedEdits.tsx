@@ -19,14 +19,22 @@ export const useDiffDraft = editorDrafts<{
   saving?: boolean;
 }>();
 export const useCommitDraft = editorDrafts<{ title: string; message: string }>();
+export const useUnfinishedComment = editorDrafts<{ title: string; text: string }>();
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
   const commits = useCommitDraft.useAll();
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
+  const unfinished = useUnfinishedComment.useAll();
   const guard = useDiscard(false);
   const edits = [
+    ...unfinished.map(({ key, value, discard }) => ({
+      key: "unfinished" + key,
+      label: "Unfinished comment",
+      ...value,
+      discard,
+    })),
     ...commits.map(({ key, value, discard }) => ({
       key: "commit" + key,
       label: "Commit message",
@@ -84,7 +92,11 @@ function Edits({ label }: { label: string }) {
 }
 
 export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
-  const count = useCommitDraft.useCount() + usePlanDraft.useCount() + useDiffDraft.useCount();
+  const count =
+    useCommitDraft.useCount() +
+    usePlanDraft.useCount() +
+    useDiffDraft.useCount() +
+    useUnfinishedComment.useCount();
   if (!count) return null;
   return (
     <Dialog.Root>
