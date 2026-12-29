@@ -38,8 +38,9 @@ impl Browser {
                     let description = params["exceptionDetails"]["exception"]["description"]
                         .as_str()
                         .unwrap_or_default();
-                    if description.contains("localStorage")
-                        || description.contains("sessionStorage")
+                    if description.contains("document is sandboxed")
+                        && (description.contains("'localStorage'")
+                            || description.contains("'sessionStorage'"))
                     {
                         "A script stopped because browser storage is blocked offline."
                     } else {
@@ -586,12 +587,14 @@ mod tests {
         exception("private text");
         assert_eq!(warning(), None);
         browser.update(&tab, |t| t.kind = TabKind::Html);
-        exception("private text");
+        exception("TypeError: private text mentioning localStorage");
         assert_eq!(
             warning().as_deref(),
             Some("A script failed in this offline preview. Check the source or run the project.")
         );
-        exception("SecurityError: localStorage private text");
+        exception(
+            "SecurityError: Failed to read the 'localStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag.",
+        );
         event(
             "Log.entryAdded",
             json!({"entry":{"source":"security","level":"error","text":"private url"}}),
