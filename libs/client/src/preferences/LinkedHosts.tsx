@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { HostAction, HostSettings } from "@tuki/protocol";
 import type { Platform } from "../platform/platform";
+import { hasWorkspaceCode } from "../host/host";
 import { hostStatus } from "../host/LinkedProjects";
 
 type Manage = NonNullable<Platform["manageHosts"]>;
@@ -27,7 +28,7 @@ export function LinkedHosts({ manage }: { manage: Manage }) {
       (cause: unknown) => {
         if (active)
           setError(
-            cause instanceof Error && cause.message.includes("TUKI_LINKED_HOSTS=1")
+            cause instanceof Error && hasWorkspaceCode(cause, "linkedHostsDisabled")
               ? cause.message
               : "Could not load linked hosts.",
           );
