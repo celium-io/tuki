@@ -146,6 +146,8 @@ for (const mode of ["desktop", "headless"]) {
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
         } else if (popup || scenario === "delayed sign-in") {
           await expect(page.locator(".bp-select")).toHaveText("Parent");
+          // The title and first streamed frame can precede the parent's click handler.
+          await expect(page.getByRole("button", { name: "Reload", exact: true })).toBeVisible();
           if (delayNative) {
             await expect(page.getByText("Connecting to browser…")).toBeVisible();
             await expect(page.locator(".bp-frame")).toHaveCount(0);
