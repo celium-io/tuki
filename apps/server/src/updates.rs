@@ -347,6 +347,17 @@ impl Updates {
             }
         }
         ServerMessage::Tool {
+            changed_paths: call
+                .content
+                .iter()
+                .filter_map(|item| match item {
+                    acp::ToolCallContent::Diff(d) if d.old_text.as_ref() != Some(&d.new_text) => {
+                        Some(d.path.clone())
+                    }
+                    _ => None,
+                })
+                .take(257)
+                .collect(),
             kind: (call.kind != acp::ToolKind::Other).then(|| wire_name(call.kind)),
             id: call.tool_call_id.to_string(),
             title: call.title.clone(),

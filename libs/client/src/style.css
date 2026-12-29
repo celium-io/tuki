@@ -524,6 +524,22 @@ kbd {
 .projects-head > span {
   margin-right: auto;
 }
+.project-location,
+#git-help {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0 12px;
+  overflow-wrap: anywhere;
+}
+.project-location bdi {
+  color: var(--fg);
+  user-select: text;
+}
+.project-location button {
+  margin-top: 6px;
+  color: var(--accent);
+}
 .dialog form .project-init.row {
   justify-content: flex-start;
 }

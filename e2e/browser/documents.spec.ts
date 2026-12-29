@@ -163,6 +163,9 @@ for (const mode of ["desktop", "headless"]) {
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
         } else if (popup || scenario === "delayed sign-in") {
           await expect(page.locator(".bp-select")).toHaveText("Parent");
+          // The title and first streamed frame can precede the parent's click handler.
+          const reload = page.getByRole("button", { name: "Reload", exact: true });
+          await expect(reload).toBeVisible();
           if (scenario === "popup sign-in during navigation") {
             // Keep the opener interactive while the other viewer waits for its next page.
             const pending = other.getByLabel("Browser address");
@@ -188,27 +191,43 @@ for (const mode of ["desktop", "headless"]) {
               await expect(page.locator('.bp-select[aria-current="page"]')).toHaveText(
                 path === "popup" ? "Parent" : "Welcome",
               );
+              // Finish each navigation before switching away from its tab.
+              await expect(reload).toBeVisible();
             }
             await page.locator(".bp-select").nth(1).click();
             await other.locator(".bp-select").nth(1).click();
             await expect(address).toHaveValue(origin + "/popup");
+            await expect(reload).toBeVisible();
           }
-          if (mode === "desktop")
-            await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
-              const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
-                v.getVisible(),
-              );
-              if (!(child instanceof WebContentsView)) throw Error("Missing guest");
-              for (const type of ["mouseDown", "mouseUp"] as const)
-                child.webContents.sendInputEvent({
-                  type,
-                  x: 100,
-                  y: 100,
-                  button: "left",
-                  clickCount: 1,
-                });
-            });
-          else {
+          if (mode === "desktop") {
+            // The address bar can switch before the native guest paints its control.
+            await expect
+              .poll(() =>
+                workspace.application.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+                  const view = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
+                    v.getVisible(),
+                  );
+                  if (!(view instanceof WebContentsView)) return false;
+                  const point = { x: 100, y: 100 };
+                  const pixel = await view.webContents.capturePage({
+                    ...point,
+                    width: 1,
+                    height: 1,
+                  });
+                  const [blue, green, red] = pixel.toBitmap();
+                  if (!(red! < 60 && green! > 150 && blue! < 120)) return false;
+                  for (const type of ["mouseDown", "mouseUp"] as const)
+                    view.webContents.sendInputEvent({
+                      type,
+                      ...point,
+                      button: "left",
+                      clickCount: 1,
+                    });
+                  return true;
+                }),
+              )
+              .toBe(true);
+          } else {
             const canvas = page.locator(".bp-stream canvas");
             // A blank frame can clear the spinner before the control is painted.
             await expect

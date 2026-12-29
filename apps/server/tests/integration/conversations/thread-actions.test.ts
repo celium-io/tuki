@@ -95,6 +95,18 @@ test("a ready subthread with a background job stays active when its parent moves
     );
     await assert.rejects(act({ type: "setArchived", archived: true }), /background work/);
     await reply(`Finish ${kind}`, 0);
+    if (kind === "tool") {
+      const entries = (await connect(child)).views[0].entries.changed.map(([, entry]) => entry);
+      assert.ok(
+        entries.some(
+          (e) => e.type === "work" && e.kind === "tool" && e.status === "completed" && e.hasDiff,
+        ),
+      );
+      const answer = entries.at(-1);
+      assert.ok(answer?.type === "agent");
+      assert.equal(answer.text, "Received: Finish tool");
+      assert.equal(answer.editResult, undefined, "The edit belongs to the earlier turn");
+    }
     assert.equal((await connect(parent)).views[0].threads[child]?.backgroundWork, undefined);
     rmSync(flag);
   }

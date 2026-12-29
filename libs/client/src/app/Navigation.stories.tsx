@@ -268,16 +268,37 @@ export const ResourceRecovery = meta.story({
   },
 });
 
+export const ProjectLocation = meta.story({
+  tags: ["phone"],
+  beforeEach() {
+    useChats.setState({ managedProjects: "D:/Tuki/projects" });
+  },
+  render: () => <ProjectDialog close={noop} openFolder={noop} />,
+  play: async ({ userEvent }) => {
+    const dialog = within(document.body);
+    await userEvent.type(await dialog.findByLabelText("Project name"), "Trail guide");
+    await expect(dialog.getByRole("button", { name: "Use an existing folder" })).toBeEnabled();
+    await expect(dialog.getByLabelText("Initialize Git")).not.toBeChecked();
+  },
+});
+
 export const ProjectCreation = meta.story({
-  render: () => <ProjectDialog close={noop} />,
+  beforeEach() {
+    useChats.setState({ managedProjects: "D:/Tuki/projects" });
+  },
+  render: () => <ProjectDialog close={noop} openFolder={noop} />,
   play: async ({ userEvent }) => {
     const dialog = within(document.body);
     const create = await dialog.findByRole("button", { name: "Create project" });
     await expect(create).toBeDisabled();
+    await expect(dialog.getByText("D:/Tuki/projects")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Use an existing folder" })).toBeEnabled();
     await userEvent.type(dialog.getByLabelText("Project name"), " Workshop ");
     const git = dialog.getByLabelText("Initialize Git");
     await expect(git).not.toBeChecked();
+    await expect(git).toHaveAccessibleDescription(/enable Git later/);
     await userEvent.click(git);
+    await expect(git).toHaveAccessibleDescription(/Nothing is published/);
     request.mockRejectedValueOnce(new Error("Folder unavailable"));
     await userEvent.click(create);
     await expect(await dialog.findByRole("alert")).toHaveTextContent("Folder unavailable");

@@ -33,8 +33,83 @@ import { progressText, useFolder } from "../chat/state";
 import { ParrotScene } from "../parrot/ParrotScene";
 import { useProjectIcon, useProjectLabel } from "../preferences/store";
 import { useHost } from "../host/host";
+import { useAgents } from "../agents/agents";
+import { CopyButton } from "../chat/MessageActions";
+import type { EditResult } from "@tuki/protocol";
+import { canReview } from "../workspace/diffProgress";
+import { useWorkspaceRefresh } from "../workspace/useWorkspaceRefresh";
 
-interface ChatProps {
+interface ResultActions {
+  onReview?: () => void;
+  onOpenFiles?: () => void;
+  onRunProject?: () => void;
+}
+
+function GitReview({ root, open }: { root: string; open: () => void }) {
+  const host = useHost();
+  const [revision] = useWorkspaceRefresh(root);
+  const [count, setCount] = useState<number>();
+  useEffect(() => {
+    let active = true;
+    void host.platform.workspace
+      .query(root, { type: "changes" })
+      .then((page) => {
+        if (active && page.type === "changes") {
+          const paths = page.changes.filter((file) =>
+            canReview(file.revision, host.platform.capabilities.browseProject),
+          );
+          setCount(new Set(paths.map((file) => file.path)).size);
+        }
+      })
+      .catch(() => {
+        if (active) setCount(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [host, root, revision]);
+  if (!count) return null;
+  return (
+    <button type="button" className="text-action" onClick={open}>
+      Review changes ({count} {host.platform.capabilities.browseProject ? "in Git" : "available"})
+    </button>
+  );
+}
+
+function WorkResult({
+  result,
+  root,
+  onReview,
+  onOpenFiles,
+  onRunProject,
+}: ResultActions & { result: EditResult; root: string }) {
+  return (
+    <section className="work-result" aria-label="Work summary">
+      <strong>{result.partial ? "Partial work" : "Agent edits"}</strong>{" "}
+      {result.files > 0
+        ? (result.incomplete ? "At least " : "") +
+          result.files +
+          (result.files === 1 ? " file reported" : " files reported")
+        : "File count unavailable"}
+      <div className="row">
+        {onReview && <GitReview root={root} open={onReview} />}
+        {onOpenFiles && (
+          <button type="button" className="text-action" onClick={onOpenFiles}>
+            Open files
+          </button>
+        )}
+        {onRunProject && (
+          <button type="button" className="text-action" onClick={onRunProject}>
+            Run project
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+interface ChatProps extends ResultActions {
+  onNewProject?: () => void;
   visible?: boolean;
   onAgents?: () => void;
   onSetup?: () => void;
@@ -126,6 +201,7 @@ function SideOrigin({ parentId }: { parentId: string }) {
 const Transcript = memo(function Transcript({
   visible,
   sent,
+  result,
   onSuggestions,
   id,
   onComment,
@@ -139,6 +215,7 @@ const Transcript = memo(function Transcript({
 }: Pick<ChatProps, "chat" | "onFile" | "closeSearch" | "jump" | "onJumped"> & {
   visible: boolean;
   sent: number;
+  result?: React.ReactNode;
   onSuggestions?: (list: ReplyList) => void;
   id: string;
   onComment?: (step: Step) => void;
@@ -381,7 +458,10 @@ const Transcript = memo(function Transcript({
                     />
                   )
                 ) : (
-                  <TurnProgress chat={chat} />
+                  <>
+                    {result}
+                    <TurnProgress chat={chat} />
+                  </>
                 )}
               </div>
             );
@@ -493,6 +573,10 @@ export function Chat({
   chat,
   onFile,
   onAgents,
+  onNewProject,
+  onReview,
+  onOpenFiles,
+  onRunProject,
   onSetup,
   closeSearch,
   jump,
@@ -530,6 +614,14 @@ export function Chat({
       document.removeEventListener("scroll", clear, true);
     };
   }, [onSideChat]);
+  const agent = useAgents((s) => s.all.find((a) => a.enabled && a.id === thread.provider)?.name);
+  const folder = useFolder(thread.workspace);
+  const result =
+    !secondary &&
+    !thread.sideChat &&
+    !thread.archived &&
+    !busy(chat) &&
+    chat.entries.at(-1)?.editResult;
   const empty = !thread.sideChat && chat.entries.length === 0 && !startingFirstSend(chat);
   const [suggestions, chooseSuggestions] = useState<ReplyList>();
   const canChoose = !secondary && !thread.sideChat && !thread.archived;
@@ -567,14 +659,46 @@ export function Chat({
       {empty ? (
         <div className="welcome">
           <ParrotScene id={thread.id} />
-          <h1 dir="auto" title={thread.workspace}>
-            <ProjectHeading thread={thread} chat={chat} secondary={secondary} />
-          </h1>
+          <div className="welcome-project">
+            <h1 dir="auto" title={thread.workspace}>
+              <ProjectHeading thread={thread} chat={chat} secondary={secondary} />
+            </h1>
+            {onNewProject && (
+              <div className="row">
+                {agent && <span>{agent} &middot;</span>}
+                {folder?.kind === "scratch" ? (
+                  <>
+                    <span>Files stay with this chat.</span>
+                    <button className="text-action" onClick={onNewProject}>
+                      Create a project
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <bdi dir="ltr">{thread.workspace}</bdi>
+                    <CopyButton getText={() => thread.workspace} />
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <Transcript
           visible={visible}
           sent={sent}
+          result={
+            result ? (
+              <WorkResult
+                key={thread.workspace}
+                result={result}
+                root={thread.workspace}
+                onReview={onReview}
+                onOpenFiles={onOpenFiles}
+                onRunProject={onRunProject}
+              />
+            ) : null
+          }
           onSuggestions={canChoose ? chooseSuggestions : undefined}
           id={id}
           onComment={review.comment}

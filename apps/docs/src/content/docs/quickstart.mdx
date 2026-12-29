@@ -8,7 +8,7 @@ import GuideShot from "../../components/GuideShot.astro";
 [Install Tuki](/nightly) first. It opens in **No Project**, a chat with its own empty folder. To work on your code:
 
 1. [Connect an agent](/agents/setup).
-2. Choose **Open project** and pick a folder you trust. In a browser, paste the folder’s full path on the computer running Tuki.
+2. [Create a project](/guides/projects) or choose **Open project** and pick a folder you trust. In a browser, paste the folder’s full path on the computer running Tuki.
 3. Choose **Select model** beside the microphone. Pick a model and [effort](/agents/models#choose-a-model-or-mode), then choose **Done**.
 4. Type “How do I run this project? Just explain the steps.” and press **Enter**.
 
@@ -19,6 +19,14 @@ Press **Ctrl+P** to find a project file by name. Agents send what they read to t
 ## Review an edit
 
 Ask for a small change. If the agent [asks for permission](/agents/permissions), check the file or command before you allow it.
+
+After an edit, check **Agent edits** for the files the agent reported. Several edits to one file count once. **Partial work** means an edit failed or the turn stopped early. If the agent omitted paths, the total may be unavailable.
+
+<GuideShot src="/images/work-summary.png" width={1428} height={216} alt="Two files reported, with Review changes, Open files and Run project." />
+
+**Review changes** shows current Git changes, including other people's work. **Open files** works without Git. Available actions depend on your access.
+
+Choose **Run project** to open a local app by port or address. To start a [project action](/guides/project-actions), review its command and folder before choosing **Trust command**. Choose **Run** when you're ready.
 
 In a Git project, press **Ctrl+Shift+G** to open [Changes](/guides/files-and-git). Select a file to see the diff.
 

@@ -179,6 +179,22 @@ const fixtures: Record<string, Fixture> = {
     height: 650,
     margin: 0,
   },
+  "choose-agent": {
+    story: "workspace-client--first-agent",
+    crop: ".composer-area",
+    width: 760,
+  },
+  "project-location": {
+    story: "workspace-client--project-location",
+    crop: ".dialog",
+    width: 760,
+    margin: 0,
+  },
+  "work-summary": {
+    story: "workspace-client--edit-summary",
+    crop: ".work-result",
+    width: 980,
+  },
   "open-project": {
     story: "workspace-navigation--open-project-retry",
     crop: ".dialog",
