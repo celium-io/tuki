@@ -307,7 +307,7 @@ function checkSource(file: string, source: string) {
 test("applications consume libraries through their public entry points and own their runtimes", () => {
   const sources = files.filter(
     (f) =>
-      /^(?:apps\/(?:cli\/src|desktop\/src|docs|website|web|mobile|server\/(?:src|notifications))|libs\/(?:client\/src|packaging|testing|protocol\/src))\/.+\.(?:[mc][jt]s|[jt]sx?|rs|astro)$/.test(
+      /^(?:apps\/(?:cli\/src|desktop\/src|docs|website|web|mobile|push-relay|server\/src)|libs\/(?:client\/src|packaging|testing|protocol\/src))\/.+\.(?:[mc][jt]s|[jt]sx?|rs|astro)$/.test(
         f,
       ) && !/\.(?:test|stories)\.[jt]sx?$|\/tests(?:\/|\.rs$)/.test(f),
   );
@@ -608,6 +608,7 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["apps/mobile/main.ts", 'import { report } from "@tuki/client/src/chat/store"'],
     ["apps/mobile/main.ts", 'export { mount } from "../../libs/client/src/main"'],
     ["apps/desktop/src/main.ts", "void import(`@tuki/mobile/pairing`)"],
+    ["apps/push-relay/relay.ts", 'import "../server/src/browser/helper.ts"'],
     ["apps/web/main.tsx", 'import "@tuki/testing/paths"'],
     ["libs/client/src/main.ts", 'import "../../testing/paths.ts"'],
     ["apps/web/main.tsx", 'import "../../e2e/fixtures/desktop.ts"'],

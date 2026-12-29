@@ -13,6 +13,7 @@ This workspace runs cross-client journeys and owns Playwright setup. Its Moon la
 | Local and paired HTTP listeners | [Web](../apps/web/host.test.ts) | `moon run web:test` |
 | Standalone web startup and shutdown | [Web](../apps/web/tests) | `moon run web:test-startup` |
 | Mobile shell, watch relay and platform configuration | [Mobile](../apps/mobile) | `moon run mobile:test` |
+| Phone notification delivery and standalone installation | [Push relay](../apps/push-relay) | `moon run push-relay:test push-relay:test-deployment` |
 | Server and protocol internals | [Server](../apps/server/README.md) and [protocol](../libs/protocol/README.md) | `moon run server:test protocol:test` |
 | Real WebSocket viewers and scripted ACP agents | [Server](../apps/server/tests/integration) | `moon run server:integration` |
 | Pairing through the web host | [Web](../apps/web/tests/integration/pairing.test.ts) | `moon run web:integration` |

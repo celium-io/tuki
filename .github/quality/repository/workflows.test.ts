@@ -353,12 +353,21 @@ test("Verify requires every scheduled group and the repository checks", async ()
     new Set(expected),
     "Full CI must cover the local verification tasks",
   );
-  assert.ok(tasks["verify-backend"]!.deps.includes("server:test-relay"));
   for (const check of ["cli:format", "cli:lint", "cli:test"])
     assert.ok(tasks["verify-backend"]!.deps.includes(check), "Missing verification for " + check);
-  const relay = (await readYaml("apps/server/moon.yml")).tasks["test-relay"]!;
-  assert.equal(relay.command, "node --test notifications/relay.test.ts");
-  assert.ok(relay.inputs.includes("notifications/*.ts"));
+  const relay = (await readYaml("apps/push-relay/moon.yml")).tasks;
+  assert.equal(relay.start!.command, "node relay.ts");
+  assert.equal(relay.start!.preset, "server");
+  assert.ok(tasks["licenses-js"]!.inputs.includes("apps/push-relay/package-lock.json"));
+  for (const input of ["relay.ts", "package.json", "package-lock.json"])
+    assert.ok(relay["test-deployment"]!.inputs.includes(input));
+  assert.deepEqual(scheduled.filter((task) => task.startsWith("push-relay:")).sort(), [
+    "push-relay:format",
+    "push-relay:lint",
+    "push-relay:test",
+    "push-relay:test-deployment",
+    "push-relay:typecheck",
+  ]);
   assert.ok(tasks["verify-integration"]!.deps.includes("e2e:run"));
   assert.ok(tasks["verify-integration"]!.deps.includes("cli:test-startup"));
   assert.deepEqual(scheduled.filter((task) => task.startsWith("mobile:")).sort(), [
@@ -376,9 +385,11 @@ test("Verify requires every scheduled group and the repository checks", async ()
   const desktop = (await readYaml("apps/desktop/moon.yml")).tasks;
   const shared = (await readYaml("e2e/moon.yml")).tasks;
   const pairing = (await readYaml("apps/server/moon.yml")).tasks["integration-pairing"]!;
-  assert.ok(pairing.inputs.includes("notifications/relay.ts"));
+  for (const file of ["relay.ts", "tests/receiver.ts"]) {
+    assert.ok(pairing.inputs.includes("/apps/push-relay/" + file));
+    assert.ok(tasks["coverage-server"]!.inputs.includes("apps/push-relay/" + file));
+  }
   assert.ok(tasks["coverage-server"]!.deps.includes("web:build"));
-  assert.ok(tasks["coverage-server"]!.inputs.includes("apps/server/notifications/relay.ts"));
   assert.ok(shared.run!.deps.includes("desktop:install-chromium"));
   assert.equal(desktop["install-chromium"]!.options.runInCI, "only");
   assert.equal(desktop["install-chromium"]!.command, "playwright install chromium --only-shell");
@@ -461,6 +472,10 @@ test("Dependabot proposes weekly, grouped and delayed updates for every ecosyste
         : { [ecosystem]: { "update-types": ["minor", "patch"] } },
     );
   }
+  assert.deepEqual(updates.find((u) => u["package-ecosystem"] === "npm")?.directories, [
+    "/",
+    "/apps/push-relay",
+  ]);
   const actions = updates.find((update) => update["package-ecosystem"] === "github-actions");
   assert.ok(actions);
   assert.deepEqual(actions.directories, ["/", "/.github/actions/*"]);

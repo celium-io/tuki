@@ -57,7 +57,7 @@ For a phone browser, start web first or run `moon run web:build` before `moon ru
 
 Choose **Settings → Phone access → Pair a phone** on desktop and scan the code. Closing the desktop window keeps a desktop-owned phone host in the tray when available. Choose **Quit** to stop it. To stop a server started by `web:start` or `server:start`, press **Ctrl+C** in its terminal.
 
-Install the web app from your phone browser or [build the native apps](apps/mobile/README.md) locally with `moon run mobile:android` or `moon run mobile:ios`. These tasks produce matching Android phone and Wear OS debug APKs or an iOS Simulator app with the watchOS app and widgets. Follow the [paired watch checks](apps/mobile/README.md#check-a-paired-watch) on each platform. Native notifications require a separately configured [notification relay](apps/server/notifications/README.md) and provider credentials.
+Install the web app from your phone browser or [build the native apps](apps/mobile/README.md) locally with `moon run mobile:android` or `moon run mobile:ios`. These tasks produce matching Android phone and Wear OS debug APKs or an iOS Simulator app with the watchOS app and widgets. Follow the [paired watch checks](apps/mobile/README.md#check-a-paired-watch) on each platform. Native notifications require a separately configured [notification relay](apps/push-relay/README.md) and provider credentials.
 
 ### Run a headless host
 
@@ -250,7 +250,7 @@ Run the matching command from the repository root to reproduce a failure. `moon 
 | `moon run root:verify-backend --force` | Rust formatting, lint, protocol bindings, server and protocol tests, direct Chromium test |
 | `moon run root:verify-frontend --force` | Client builds and Storybook tests, plus static checks for clients, Playwright, reusable test helpers, packaging, integration and repository tools |
 | `moon run root:verify-integration --force` | Package tests, server, web and mobile integration, server and client builds, and Playwright tests in Electron and the browser |
-| `moon run root:typecheck testing:typecheck e2e:typecheck server:typecheck` | Integration and Playwright tests, CI and docs tools, server helpers, scripted peers and notification relay |
+| `moon run root:typecheck testing:typecheck e2e:typecheck server:typecheck push-relay:typecheck` | Integration and Playwright tests, CI and docs tools, server helpers, scripted peers and notification relay |
 | `moon run docs:validate --force` | Documentation validation, links, anchors and snippets |
 | `moon run root:test-repository --force` | [Repository checks](.github/quality/repository) for guidance, documentation, Moon, workflows and coverage, plus privacy, provider terms and coverage reports |
 | `moon run root:test-quality --force` | Application boundaries, planner, sign-off, titles, nightly, license policy and site budget tests |

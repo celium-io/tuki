@@ -65,6 +65,7 @@ fileGroups:
     - "CODE_OF_CONDUCT.md"
     - "apps/mobile/tsconfig.json"
     - "apps/server/tsconfig.json"
+    - "apps/push-relay/tsconfig.json"
     - "apps/web/tsconfig.json"
     - "apps/website/tsconfig.json"
     - "apps/docs/tsconfig.json"
@@ -195,7 +196,8 @@ tasks:
       - "e2e/run.ts"
       - "libs/testing/phone-host.ts"
       - "libs/testing/linked-hosts.ts"
-      - "apps/server/notifications/relay.ts"
+      - "apps/push-relay/relay.ts"
+      - "apps/push-relay/tests/receiver.ts"
       - "libs/testing/paths.ts"
       - "libs/testing/{workspace-rpc,server,viewer,threads,workspace}.ts"
       - "libs/testing/server-environment.ts"
@@ -322,6 +324,7 @@ tasks:
     toolchains: ["system"]
     inputs:
       - ".github/quality/licenses.ts"
+      - "apps/push-relay/package-lock.json"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -374,7 +377,8 @@ tasks:
       - "apps/desktop/src/**/*"
       - "apps/{docs,website,mobile,web}/**/*.{astro,js,jsx,cjs,mjs,ts,tsx,cts,mts,rs}"
       - "apps/{mobile,web}/index.html"
-      - "apps/server/notifications/**/*"
+      - "apps/push-relay/**/*.ts"
+      - "apps/push-relay/package-lock.json"
       - "apps/server/tests/**/*.ts"
       - "libs/client/src/**/*"
       - "libs/{packaging,testing}/**/*.{astro,js,jsx,cjs,mjs,ts,tsx,cts,mts,rs}"
@@ -397,9 +401,11 @@ tasks:
       - "server:lint"
       - "server:test"
       - "server:test-browser"
-      - "server:test-relay"
   verify-frontend:
     deps:
+      - "push-relay:format"
+      - "push-relay:lint"
+      - "push-relay:typecheck"
       - "server:format-ts"
       - "server:lint-ts"
       - "cli:format-ts"
@@ -433,6 +439,8 @@ tasks:
       - "desktop:test-storybook"
   verify-integration:
     deps:
+      - "push-relay:test"
+      - "push-relay:test-deployment"
       - "client:test"
       - "web:test"
       - "web:test-startup"
