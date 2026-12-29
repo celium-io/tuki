@@ -7,4 +7,6 @@ runs:
     - shell: bash
       run: |
         npm install --global @moonrepo/cli@2.6.10
+        echo "MOON_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
+        echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"
         echo "MOON_TOOLCHAIN_FORCE_GLOBALS=node" >> "$GITHUB_ENV"

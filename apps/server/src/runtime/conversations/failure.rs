@@ -25,7 +25,9 @@ pub(super) enum Stage {
 
 impl Failure {
     pub(super) fn explain(&self, stage: Stage) -> String {
-        use FailureKind::{Incompatible, Other, Rejected, Setup, SignIn, Stopped, Unresponsive};
+        use FailureKind::{
+            Incompatible, Other, Rejected, SessionSetup, Setup, SignIn, Stopped, Unresponsive,
+        };
         let code = self
             .code
             .map_or_else(String::new, |code| format!(" (error {code})"));
@@ -55,7 +57,7 @@ impl Failure {
             (Stopped, Stage::Idle) => {
                 "The agent stopped unexpectedly. Send a message to start it again.".into()
             }
-            (SignIn | Setup | Incompatible | Unresponsive | Other, _) => {
+            (SignIn | Setup | SessionSetup | Incompatible | Unresponsive | Other, _) => {
                 self.message.clone()
             }
         };

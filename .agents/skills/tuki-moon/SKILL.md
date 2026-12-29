@@ -29,6 +29,8 @@ When a task extends another and replaces its command, inspect the resolved argum
 
 ## Check the graph and the result
 
+Moon 2.6.10 and proto look for plugins under the former `moonrepo` registry namespace. A warm cache hid an authorization error on fresh runners. Keep both [registry settings](../../../DEVELOPMENT.md#set-up) in [CI setup](../../../.github/actions/setup-quality/action.yml) and pass them through to nested Moon tests. Before removing the overrides, point `MOON_HOME` and `PROTO_HOME` at empty temporary folders and run `moon run root:test-repository root:test-quality root:typecheck --force` without the overrides. The type check exercises proto. Check plugin downloads and the fixture workspaces on Linux and Windows.
+
 Run targets that share `protocol:gen` in one Moon invocation or let the first run finish before starting another in that checkout. Generation rewrites the bindings in place. Concurrent type checks can read a partial file and two writers can duplicate declarations. After an unchanged protocol build, check `git diff --exit-code -- libs/protocol/bindings`.
 
 1. Inspect the resolved command, dependencies, inputs and cache settings. Include shared files, generated bindings and configuration read by the task. A dependency orders work but can leave an input change invisible to the cache. Follow the [cache rules](../../../AGENTS.md#keep-changes-simple).

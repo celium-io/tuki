@@ -156,6 +156,8 @@ pub(super) struct ConversationState {
     pub workspace_tools: Option<tuki_protocol::WorkspaceTools>,
     #[serde(skip)]
     pub pending_workspace_tools: Option<tuki_protocol::WorkspaceTools>,
+    #[serde(skip)]
+    pub resume_without_history: bool,
     pub status: ThreadStatus,
     pub permissions: Vec<PendingRequest>,
     pub paused: bool,
@@ -187,6 +189,7 @@ impl ConversationState {
             status: ThreadStatus::Idle,
             workspace_tools: None,
             pending_workspace_tools: None,
+            resume_without_history: false,
             permissions: vec![],
             paused,
             fields: json!({"commands":[],"browserAccess":false}),
@@ -590,6 +593,9 @@ impl Thread {
         let mut next = self.meta.clone();
         next.fields["setup"] = json!(setup);
         next.fields["setupRevision"] = json!(uuid());
+        if next.fields["agentFailure"]["kind"] == json!(tuki_protocol::FailureKind::SessionSetup) {
+            next.fields["agentFailure"] = Value::Null;
+        }
         self.commit_settings(store, next).await
     }
 
@@ -1190,6 +1196,8 @@ mod tests {
             "2026-11-02T12:00:00Z"
         );
         assert_eq!(reopened.entries.len(), 2);
+        assert_eq!(reopened.entries[0].fields["timeUnknown"], true);
+        assert!(reopened.entries[1].fields.get("timeUnknown").is_none());
         assert_eq!(reopened.entries[1].fields["text"], "Hello");
         assert_eq!(reopened.entries[1].fields["status"], "cancelled");
         assert!(reopened.chat.fields["liveWork"].is_null());

@@ -899,15 +899,17 @@ export const Message = memo(function Message({
             </div>
           )}
           <div className="message-meta">
-            <time>
-              {new Date(entry.time).toLocaleString([], {
-                ...(new Date(entry.time).toDateString() === new Date().toDateString()
-                  ? {}
-                  : { month: "short", day: "numeric", year: "numeric" }),
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </time>
+            {!entry.timeUnknown && (
+              <time>
+                {new Date(entry.time).toLocaleString([], {
+                  ...(new Date(entry.time).toDateString() === new Date().toDateString()
+                    ? {}
+                    : { month: "short", day: "numeric", year: "numeric" }),
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+            )}
             <CopyButton getText={() => entry.text} />
             {reuse && entry.type === "user" && (
               <button

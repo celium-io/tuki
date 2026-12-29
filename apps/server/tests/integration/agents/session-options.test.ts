@@ -1354,6 +1354,88 @@ for (const [reason, description, expected] of [
   });
 }
 
+test("MCP errors identify the entry without exposing its values or saving a partial change", async () => {
+  const { threadId, command, act, setup } = await prepare("v1-mcpcheck");
+  const secret = "private-fixture";
+  const docs = { name: "docs", type: "http", url: "https://example.org/mcp" };
+  const save = (servers: unknown) =>
+    act({
+      type: "setSetup",
+      target: command.target,
+      setup: { ...setup, servers: JSON.stringify(servers) },
+    });
+  for (const [entry, problem] of [
+    [1, "object"],
+    [{}, "name"],
+    [docs, "unique"],
+    [{ ...docs, name: "tuki" }, "reserved"],
+    [{ ...docs, name: secret, url: "nope" }, "URL"],
+    [{ ...docs, name: "extra", url: "https://" + secret + "@example.org" }, "URL"],
+    [{ ...docs, name: "extra", headers: [secret] }, "headers"],
+    [{ ...docs, name: "extra", headers: null }, "headers"],
+    [{ ...docs, name: "extra", headers: {}, command: secret, args: [], env: [] }, "headers"],
+    [{ name: "extra", command: secret, args: {} }, "args"],
+    [{ name: "extra", command: secret, args: null }, "args"],
+    [{ name: "extra", command: secret, env: null }, "env"],
+    [{ name: "extra", command: secret, env: { TOKEN: secret } }, "env"],
+    [{ name: "extra", type: "unknown", command: secret }, "type"],
+  ] as const) {
+    await assert.rejects(save([docs, entry]), (error: Error) => {
+      assert.match(error.message, new RegExp("MCP server 2.*" + problem));
+      assert.ok(!error.message.includes(secret));
+      return true;
+    });
+  }
+  await assert.rejects(save({ mcpServers: {} }), /JSON array/);
+  await assert.rejects(
+    act({
+      type: "setSetup",
+      target: command.target,
+      setup: {
+        ...setup,
+        servers: '[{"name":"docs","command":"first","command":"second","args":[],"env":[]}]',
+      },
+    }),
+    /MCP server 1.*repeated/,
+  );
+  assert.deepEqual(await setupTarget(threadId), command.target);
+});
+
+for (const version of ["v1", "v2"]) {
+  test(version + " accepts the HTTP placeholder and omitted stdio lists", async (t) => {
+    const { threadId, command, act, root, trace } = await prepare(version + "-mcplists");
+    const docs = {
+      name: "docs",
+      type: "http",
+      url: "https://example.org/mcp",
+    };
+    const local = { name: "local", command: join(root, "fixture-only") };
+    await act({
+      type: "setSetup",
+      target: command.target,
+      setup: {
+        instructions: "",
+        replace: false,
+        directories: [],
+        servers: JSON.stringify([docs, local]),
+      },
+    });
+    await act({ type: "connect" });
+    await t.waitFor(() => assert.equal(requiredChat(primary, threadId).status, "ready"), {
+      timeout: 15000,
+    });
+    // Tuki's own workspace server precedes the list in v1 and follows it in v2.
+    const servers = trace().find((call) => call.method === "session/new").servers;
+    assert.deepEqual(
+      servers.filter((server: { name: string }) => server.name !== "tuki"),
+      [
+        { name: docs.name, type: "http", ...(version === "v1" && { headerCount: 0 }) },
+        version === "v1" ? { ...local, args: [], env: [] } : { ...local, type: "stdio" },
+      ],
+    );
+  });
+}
+
 test("a stale setup cannot overwrite, clear, or preview new choices and unsafe modes never persist", async () => {
   const { threadId, command, act, setup } = await prepare("v2-revision");
   const { target } = command;

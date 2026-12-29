@@ -501,6 +501,12 @@ impl Transcript {
             self.prepend(latest);
         }
         let mut chat = json!(t.chat);
+        if t.chat.status == tuki_protocol::ThreadStatus::Starting
+            && (t.chat.resume_without_history
+                || t.meta.fields["pendingSession"]["type"] == "import")
+        {
+            chat["importing"] = json!(true);
+        }
         if let Some(turn) = t.steering_turn() {
             chat["steeringTurn"] = json!(turn);
         }
