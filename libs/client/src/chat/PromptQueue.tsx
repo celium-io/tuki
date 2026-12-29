@@ -9,7 +9,7 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
-import { useProviderName } from "../agents/agents";
+import { ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
 
@@ -239,39 +239,38 @@ export function ShareAttachments({
   thread,
   images,
   files,
+  layout,
   reading,
   close,
 }: {
   thread: Thread;
   images: Conversation["images"];
   files: string[];
+  layout?: Thread["draftFiles"];
   reading: boolean;
   close: () => void;
 }) {
-  const providerName = useProviderName();
   const threads = useChats((state) => state.threads);
   const targets = shareTargets(thread, threads);
-  const [target, setTarget] = useState<Thread>();
+  const destination = useDestination(targets);
+  const target = destination.selected;
   const [message, setMessage] = useState("");
   const { run, pending, error } = useCommand(thread.id);
   const unavailable = !targets.length || thread.archived;
-  const changed = files.length !== images.length || files.some((file, i) => file !== images[i]?.id);
-  const stale =
-    !!target &&
-    !targets.some(
-      (item) =>
-        item.id === target.id &&
-        item.provider === target.provider &&
-        item.handoffPosition === target.handoffPosition,
-    );
-  const disabled = pending || reading || changed || unavailable || !target || stale;
+  const changed =
+    JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
+    files.length !== images.length ||
+    files.some((file, i) => file !== images[i]?.id);
+  const disabled = pending || reading || changed || unavailable || !target;
   const share = (text: string | null) => {
     if (!target || disabled) return;
     return run(
       {
         type: "sendAttachments",
         attachmentIds: files,
+        sourceFiles: layout ?? [],
         targetId: target.id,
+        targetTitle: target.title,
         targetProvider: target.provider,
         targetHandoffPosition: target.handoffPosition,
         text,
@@ -281,19 +280,7 @@ export function ShareAttachments({
   };
   return (
     <div className="share-panel" role="group" aria-label="Share files">
-      <select
-        aria-label="Destination thread"
-        value={stale ? "" : (target?.id ?? "")}
-        onChange={(e) => setTarget(targets.find((item) => item.id === e.target.value))}
-        disabled={pending}
-      >
-        <option value="">Choose a thread</option>
-        {targets.map((item) => (
-          <option dir="auto" key={item.id} value={item.id}>
-            {item.title} ({providerName(item.provider)})
-          </option>
-        ))}
-      </select>
+      <ThreadDestination label="Destination thread" destination={destination} disabled={pending} />
       <input
         dir="auto"
         aria-label="Message with files"
@@ -316,7 +303,6 @@ export function ShareAttachments({
       {changed && (
         <small role="alert">Attachments changed. Reopen sharing to review the files.</small>
       )}
-      {stale && <small role="alert">The destination changed. Choose the thread again.</small>}
       {error && <small role="alert">{error}</small>}
     </div>
   );

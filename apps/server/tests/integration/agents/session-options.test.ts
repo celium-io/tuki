@@ -368,7 +368,7 @@ for (const version of ["v1", "v2"]) {
   );
 
   test(
-    version + " blocks send copy from another viewer during a pending model change",
+    version + " blocks send copy from another viewer during a model change and after rejection",
     async (t) => {
       const { root, act, threadId, trace, command } = await prepare(version + "-catalog-sharing");
       await act({ type: "setDraft", draft: "destination" });
@@ -421,6 +421,8 @@ for (const version of ["v1", "v2"]) {
         unlinkSync(hold);
       }
       await t.waitFor(() => assert.match(chat().modelError ?? "", /Choose another model/));
+      await assert.rejects(sendCopy, /Choose a model/);
+      await from.act({ ...copy, text: null });
       await act({ type: "setOption", configId: "model", value: "plus" });
       await t.waitFor(() =>
         assert.equal(chat().options.find((o) => o.id === "model")?.value, "plus"),
@@ -434,7 +436,7 @@ for (const version of ["v1", "v2"]) {
       assert.deepEqual(destination.outbox.queue, []);
       assert.deepEqual(
         destination.outbox.images.map((image) => image.data),
-        ["QUJD"],
+        ["QUJD", "QUJD"],
       );
       assert.notEqual(destination.outbox.images[0]?.id, source[0]?.id);
       assert.deepEqual((await connect(from.threadId)).views[0].outbox.images, source);

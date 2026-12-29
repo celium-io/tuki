@@ -437,6 +437,7 @@ impl Hub {
                 return t.insert_draft_text(store, insertion, &text).await;
             }
             SetDraft {
+                reviewed,
                 draft,
                 draft_files,
                 draft_generation,
@@ -444,6 +445,17 @@ impl Hub {
                 if draft_generation.is_some_and(|generation| generation != t.meta.draft_generation)
                 {
                     return Err("The submitted draft was already consumed.".into());
+                }
+                if let Some(expected) = reviewed {
+                    if (v.selected != id && v.watching.as_deref() != Some(id.as_str()))
+                        || handoff_position != t.handoff_position()
+                        || draft_files.is_some()
+                    {
+                        return Err("Review the conversation before reusing text.".into());
+                    }
+                    t.reuse_text(store, expected, draft).await?;
+                    v.previous.invalidate_draft(&id);
+                    return Ok(());
                 }
                 // SetDraft records an edit, even if debouncing coalesced an undo
                 // back to the suggestion's original text.
@@ -502,6 +514,8 @@ impl Hub {
             }
             SendAttachments {
                 target_id,
+                target_title,
+                source_files,
                 target_provider,
                 target_handoff_position,
                 attachment_ids,
@@ -511,10 +525,14 @@ impl Hub {
                 {
                     return Err("Choose files and another active thread.".into());
                 }
+                if source_files.is_some_and(|files| files != t.meta.draft_files) {
+                    return Err("Attachment positions changed. Review the files again.".into());
+                }
                 let images = t.draft_files(&attachment_ids)?;
                 let root = t.meta.workspace.clone();
                 let target = d.thread(&target_id)?;
-                if target.meta.workspace != root
+                if target_title.is_some_and(|title| target.meta.fields["title"] != title)
+                    || target.meta.workspace != root
                     || target.meta.fields["archived"] == true
                     || target.meta.fields["sideChat"] == true
                     || !target.meta.fields["worktreeProposal"].is_null()
@@ -546,9 +564,6 @@ impl Hub {
                     return Err(
                         "Attachment positions changed. Review the draft before sending.".into(),
                     );
-                }
-                if t.chat.model_error.is_some() {
-                    return Err("Choose a model before sending.".into());
                 }
                 // Startup can discover a default after typing starts. An explicit
                 // selection must be visible to the sender, even on a fresh thread.

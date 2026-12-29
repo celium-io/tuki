@@ -150,6 +150,16 @@ pub enum TaskSource {
 }
 
 #[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct WorkOwner {
+    pub title: String,
+    pub provider: String,
+    #[ts(optional, type = "number")]
+    pub handoff_position: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, TS)]
 #[serde(
     rename_all = "camelCase",
     tag = "action",

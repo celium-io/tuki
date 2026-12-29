@@ -27,7 +27,7 @@ import { Message } from "../chat/Message";
 import { ReplySuggestions, type ReplyList } from "../chat/ReplySuggestions";
 import { usePlanReview } from "../chat/PlanReview";
 import type { Step } from "../chat/planComments";
-import type { Thread } from "../chat/history";
+import type { Thread, UserPrompt } from "../chat/history";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import { progressText, useFolder } from "../chat/state";
 import { ParrotScene } from "../parrot/ParrotScene";
@@ -220,7 +220,7 @@ const Transcript = memo(function Transcript({
   id: string;
   onComment?: (step: Step) => void;
   sideParent?: string;
-  reuse?: (text: string) => void;
+  reuse?: (entry: UserPrompt) => void;
 }) {
   const host = useHost();
   const { loadHistory } = useChatActions();
@@ -586,8 +586,8 @@ export function Chat({
 }: ChatProps) {
   const host = useHost();
   const { id } = thread;
-  const replacePrompt = useRef<((text: string) => void) | null>(null);
-  const reuse = useCallback((text: string) => replacePrompt.current?.(text), []);
+  const replacePrompt = useRef<((value: string | UserPrompt) => void) | null>(null);
+  const reuse = useCallback((entry: UserPrompt) => replacePrompt.current?.(entry), []);
   const [quote, setQuote] = useState<{ text: string; x: number; y: number }>();
   useLayoutEffect(() => {
     if (!onSideChat) return;
@@ -736,7 +736,8 @@ export function Chat({
                     .split("\n")
                     .map((line) => "> " + line)
                     .join("\n") + "\n\n";
-                if (label === "Quote") reuse((thread.draft ? thread.draft + "\n\n" : "") + text);
+                if (label === "Quote")
+                  replacePrompt.current?.((thread.draft ? thread.draft + "\n\n" : "") + text);
                 else void onSideChat(text);
                 window.getSelection()?.removeAllRanges();
                 setQuote(undefined);

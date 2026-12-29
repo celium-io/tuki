@@ -235,6 +235,165 @@ test("sharing ordered files across threads preserves both drafts and rejects out
   await assert.rejects(from.act(send), /Attachments changed/);
 });
 
+test("a reviewed draft cannot replace newer text, file placement or uploads", async (t) => {
+  const current = await conversation(t, "Original");
+  const other = thread(await connect(current.threadId), current.threadId);
+  t.after(() => other.client.close());
+  const review = {
+    type: "setDraft" as const,
+    draft: "Reuse this",
+    reviewed: { provider: "claude", draft: "Original", files: [], attachmentIds: [] },
+  };
+  await other.act({ type: "setDraft", draft: "Newer" });
+  await assert.rejects(current.act(review), /draft changed/i);
+  assert.equal((await snapshot(current.threadId)).threads[current.threadId]?.draft, "Newer");
+  await other.act({ type: "setDraft", draft: "Original" });
+  await other.act({ type: "attachImages", images: [image] });
+  await assert.rejects(current.act(review), /draft changed/i);
+  const before = await snapshot(current.threadId);
+  const attachmentIds = before.outbox.images.map((f) => f.id);
+  await assert.rejects(
+    current.act({
+      ...review,
+      reviewed: { ...review.reviewed, attachmentIds, files: [{ id: attachmentIds[0]!, at: 1 }] },
+    }),
+    /draft changed/i,
+  );
+  await current.act({ ...review, reviewed: { ...review.reviewed, attachmentIds } });
+  const saved = await snapshot(current.threadId);
+  assert.equal(saved.threads[current.threadId]?.draft, "Reuse this");
+  assert.deepEqual(saved.outbox.images, before.outbox.images);
+});
+
+test("a rejected reuse leaves the original text and inline file in a fresh viewer", async (t) => {
+  const draft = "Keep this draft";
+  const { act, threadId } = await conversation(t, draft);
+  await act({ type: "attachImages", images: [image], insertion: { draft, at: 8 } });
+  const before = await snapshot(threadId);
+  const files = before.threads[threadId]!.draftFiles!;
+  const attachmentIds = before.outbox.images.map((file) => file.id);
+  using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
+  db.exec(
+    "CREATE TRIGGER refuse_reuse BEFORE INSERT ON threads BEGIN SELECT RAISE(ABORT, 'reuse rejected'); END;",
+  );
+  try {
+    await assert.rejects(
+      act({
+        type: "setDraft",
+        draft: "Short",
+        reviewed: { provider: "claude", draft, files, attachmentIds },
+      }),
+      /could not save/i,
+    );
+  } finally {
+    db.exec("DROP TRIGGER refuse_reuse");
+  }
+  const after = await snapshot(threadId);
+  assert.equal(after.threads[threadId]?.draft, draft);
+  assert.deepEqual(after.threads[threadId]?.draftFiles, files);
+  assert.deepEqual(after.outbox.images, before.outbox.images);
+});
+
+test("sharing delivers inline files in editor order after validating upload order", async (t) => {
+  const draft = "Source draft";
+  const from = await conversation(t, draft);
+  const to = await conversation(t, "Destination");
+  await from.act({ type: "attachImages", images: [image], insertion: { draft, at: 5 } });
+  await from.act({
+    type: "attachImages",
+    images: [{ ...image, data: "REVG" }],
+    insertion: { draft, at: 0 },
+  });
+  const before = await snapshot(from.threadId);
+  const attachmentIds = before.outbox.images.map((f) => f.id);
+  const sourceFiles = before.threads[from.threadId]!.draftFiles!;
+  const send = {
+    type: "sendAttachments" as const,
+    targetId: to.threadId,
+    targetProvider: "claude",
+    attachmentIds,
+    sourceFiles,
+    text: "check payload",
+  };
+  await assert.rejects(
+    from.act({ ...send, sourceFiles: sourceFiles.toReversed() }),
+    /positions changed/,
+  );
+  await assert.rejects(
+    from.act({ ...send, attachmentIds: attachmentIds.toReversed() }),
+    /Attachments changed/,
+  );
+  await from.act({ ...send, text: null });
+  await from.act(send);
+  await waitForAnswer(t, to.client, "image/png:REVG,image/png:QUJD");
+  const after = await snapshot(to.threadId);
+  assert.deepEqual(
+    after.outbox.images.map((f) => f.data),
+    ["REVG", "QUJD"],
+  );
+  assert.equal(after.threads[to.threadId]?.draft, "Destination");
+  assert.deepEqual((await snapshot(from.threadId)).outbox.images, before.outbox.images);
+});
+
+test("renaming one of two matching destinations invalidates reviewed files and task ownership", async (t) => {
+  const from = await conversation(t, "Source");
+  const to = await conversation(t, "Keep this draft");
+  const other = await conversation(t, "Another draft");
+  for (const destination of [to, other])
+    await destination.act({ type: "renameThread", title: "Review" });
+  await from.act({ type: "attachImages", images: [image] });
+  const original = (await snapshot(from.threadId)).outbox;
+  await to.act({ type: "renameThread", title: "Revised" });
+  const scope = { threadId: from.threadId, root: from.root };
+  const graph = () => from.client.request({ type: "taskGraph", ...scope });
+  const before = await graph();
+  for (const text of [null, "Check"]) {
+    await assert.rejects(
+      from.act({
+        type: "sendAttachments",
+        targetId: to.threadId,
+        targetTitle: "Review",
+        targetProvider: "claude",
+        attachmentIds: [original.images[0]!.id],
+        text,
+      }),
+      /active thread/,
+    );
+  }
+  const create = (title: string, provider: string, handoffPosition?: number) =>
+    from.client.request({
+      type: "editWork",
+      ...scope,
+      ownerId: to.threadId,
+      revision: before.revision,
+      expectedOwner: { title, provider, handoffPosition },
+      edit: { action: "create", title: "Check files" },
+    });
+  await assert.rejects(create("Review", "claude"), /destination changed/);
+  await assert.rejects(create("Revised", "codex"), /destination changed/);
+  await assert.rejects(create("Revised", "claude", 1), /destination changed/);
+  assert.deepEqual((await graph()).tasks, before.tasks);
+  for (const destination of [to, other]) {
+    const view = await snapshot(destination.threadId);
+    assert.equal(view.outbox.images.length, 0);
+    assert.equal(view.outbox.queue.length, 0);
+    assert.deepEqual(
+      view.entries.changed.filter(([, e]) => e.type === "user"),
+      [],
+    );
+    assert.equal(
+      view.threads[destination.threadId]?.draft,
+      destination === to ? "Keep this draft" : "Another draft",
+    );
+  }
+  assert.deepEqual((await snapshot(from.threadId)).outbox, original);
+  await create("Revised", "claude");
+  assert.equal(
+    (await graph()).tasks.find((item) => item.title === "Check files")?.parentId,
+    to.threadId,
+  );
+});
+
 test("a rejected attachment write cannot append a queued send or change a draft", async (t) => {
   const from = await conversation(t, "source");
   const to = await conversation(t);

@@ -31,7 +31,7 @@ export const UserMessage = meta.story({
   args: { entry: { ...base, type: "user", text: "Show me the changes to the workspace picker." } },
   play: async ({ canvas, args, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Reuse prompt" }));
-    await expect(args.reuse).toHaveBeenCalledWith("Show me the changes to the workspace picker.");
+    await expect(args.reuse).toHaveBeenCalledWith(args.entry);
   },
 });
 const reply = { ...base, type: "agent" as const, text: "The **trail map** is ready." };

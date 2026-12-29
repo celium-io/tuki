@@ -274,6 +274,7 @@ impl Hub {
                 thread_id,
                 root,
                 owner_id,
+                expected_owner,
                 revision,
                 mut edit,
             } => {
@@ -290,6 +291,15 @@ impl Hub {
                     })
                 {
                     return Err("Tasks changed. Refresh the project tasks and try again.".into());
+                }
+                if let Some(expected) = expected_owner {
+                    let owner = data.thread(&owner_id)?;
+                    if owner.meta.fields["title"] != expected.title
+                        || owner.meta.provider != expected.provider
+                        || owner.handoff_position() != expected.handoff_position
+                    {
+                        return Err("The destination changed. Choose the thread again.".into());
+                    }
                 }
                 if let tuki_protocol::WorkEdit::Delete { task_id } = &edit
                     && data.used_as_blocker(task_id)

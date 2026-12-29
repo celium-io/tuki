@@ -37,6 +37,8 @@ import {
   imageUrl,
   inCurrentSession,
   promptParts,
+  documentLabel,
+  type UserPrompt,
   type Entry,
 } from "./history";
 import { useChats, useChatActions } from "./store";
@@ -649,7 +651,7 @@ export const Message = memo(function Message({
   onComment?: (step: Step) => void;
   linked?: Work;
   onFile?: (path: string) => void;
-  reuse?: (text: string) => void;
+  reuse?: (entry: UserPrompt) => void;
   match?: SearchHit;
   streaming?: boolean;
 }) {
@@ -880,10 +882,7 @@ export const Message = memo(function Message({
                 ) : part.mimeType.startsWith("image/") ? (
                   <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
                 ) : (
-                  <Fragment key={i}>
-                    <bdi>[{part.name || part.mimeType}]</bdi>
-                    {parts[i + 1] && !/^\s/.test(String(parts[i + 1])) ? " " : ""}
-                  </Fragment>
+                  <bdi key={i}>{documentLabel(part, parts[i + 1])}</bdi>
                 ),
               )}
             </div>
@@ -909,12 +908,12 @@ export const Message = memo(function Message({
               </time>
             )}
             <CopyButton getText={() => entry.text} />
-            {reuse && entry.type === "user" && (
+            {reuse && entry.type === "user" && !!entry.text.trim() && (
               <button
                 className="icon"
                 aria-label="Reuse prompt"
                 title="Reuse prompt"
-                onClick={() => reuse(entry.text)}
+                onClick={() => reuse(entry)}
               >
                 <CornerUpLeft />
               </button>
