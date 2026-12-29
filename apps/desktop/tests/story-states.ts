@@ -506,7 +506,7 @@ const required = new Map<string, string[]>([
   ],
   [
     "workspace-project-actions--waiting-for-benchmark",
-    ["toHaveTextContent", "click", "toHaveAttribute", "toBeVisible", "toBeVisible"],
+    ["toHaveTextContent", "click", "toHaveAttribute", "toBeVisible", "toBeVisible", "toHaveFocus"],
   ],
   ["workspace-project-actions--preview-unavailable", ["toHaveTextContent", "toHaveTextContent"]],
   [

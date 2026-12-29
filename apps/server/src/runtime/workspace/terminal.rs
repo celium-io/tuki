@@ -403,6 +403,13 @@ impl Preview {
             } else {
                 TcpSocket::new_v6()
             };
+            // Match server restart semantics on Unix. A closed connection in
+            // TIME_WAIT is not a listener. Windows reuse can steal a live port.
+            #[cfg(unix)]
+            let socket = socket.and_then(|socket| {
+                socket.set_reuseaddr(true)?;
+                Ok(socket)
+            });
             if let Err(error) = socket.and_then(|socket| socket.bind(addr)) {
                 match error.kind() {
                     std::io::ErrorKind::AddrInUse => {

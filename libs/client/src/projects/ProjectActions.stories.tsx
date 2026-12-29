@@ -3,6 +3,7 @@ import type { ProjectActions as Catalog, WorkspaceCommand } from "@tuki/protocol
 import preview from "../../.storybook/preview";
 import { localCapabilities } from "../platform/platform";
 import { ProjectActions, type ActionTab } from "./ProjectActions";
+import { JobWaitNotice, ManagedJobs } from "./ManagedJobs";
 import { useChats } from "../chat/state";
 import { usePreferences } from "../preferences/store";
 import { WorkspacePanel, TerminalPanel } from "../workspace";
@@ -493,29 +494,32 @@ export const ActionTerminal = meta.story({
     useChats.setState({ jobs: [{ ...queuedCheck, waiting: "cpu" }] });
   },
   render: () => (
-    <TerminalPanel
-      root={root}
-      action={{
-        root,
-        id: "sample",
-        label: queuedCheck.label,
-        pending: [{ queued: true, jobId: queuedCheck.id }],
-      }}
-      onClose={fn()}
-    />
+    <>
+      <ManagedJobs />
+      <TerminalPanel
+        root={root}
+        action={{
+          root,
+          id: "sample",
+          label: queuedCheck.label,
+          pending: [{ queued: true, jobId: queuedCheck.id }],
+        }}
+        onClose={fn()}
+      />
+    </>
   ),
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas }) => {
     await expect(await canvas.findByRole("button", { name: "Terminal Check" })).toBeVisible();
     const status = await canvas.findByRole("status");
     await expect(status).toHaveTextContent("Waiting for CPU usage to drop.");
     useChats.setState({ jobs: [{ ...queuedCheck, waiting: "memory" }] });
     await waitFor(() => expect(status).toHaveTextContent("Waiting for more available memory."));
-    await userEvent.click(canvas.getByRole("button", { name: "View jobs" }));
     const jobs = within(canvas.getByRole("region", { name: "Jobs on this host" }));
     await expect(jobs.getByRole("listitem")).toHaveTextContent(/Check.*Heavy.*Waiting/);
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeEnabled();
     emit?.({ queued: false });
     useChats.setState({ jobs: [{ ...queuedCheck, running: true }] });
+    await expect(await jobs.findByText("Running")).toBeVisible();
     await waitFor(() => expect(canvas.queryByRole("status")).toBeNull());
     emit?.({ data: "trail-ready" });
     emit?.({ exitCode: 0 });
@@ -543,16 +547,9 @@ export const WaitingForBenchmark = meta.story({
   },
   render: () => (
     <div style={{ width: 320, height: 500 }}>
-      <TerminalPanel
-        root={root}
-        onClose={fn()}
-        action={{
-          root,
-          id: "sample",
-          label: "Check",
-          pending: [{ queued: true, jobId: queuedCheck.id }],
-        }}
-      />
+      <div className="ws-terminal">
+        <JobWaitNotice jobId={queuedCheck.id} cancel={fn()} />
+      </div>
     </div>
   ),
   play: async ({ canvas, userEvent }) => {
@@ -567,6 +564,7 @@ export const WaitingForBenchmark = meta.story({
     );
     await expect(jobs.getByText("Running")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Hide jobs" })).toHaveFocus();
   },
 });
 
