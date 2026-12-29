@@ -9,7 +9,7 @@ import type {
   ThreadAction,
 } from "@tuki/protocol";
 import { moveFile } from "./promptText";
-import { perHost, reportTo, useHost, type Host } from "../host/host";
+import { hasWorkspaceCode, perHost, reportTo, useHost, type Host } from "../host/host";
 export { useChats } from "./state";
 export { anchorFor, busy, isCodex, type Conversation } from "../model/state";
 export const setupTarget = (thread: Thread) => ({
@@ -118,8 +118,7 @@ export const chatActions = perHost((host: Host) => {
   function reportAction(error: unknown) {
     // A direct model selection can race the send. The thread's pendingModel
     // already owns this notice and clears it when the agent replies.
-    if (error instanceof Error && error.message === "Wait for model availability before sending.")
-      return;
+    if (hasWorkspaceCode(error, "modelPending")) return;
     report(error);
   }
   function action(target: string | Thread, command: ThreadAction) {
@@ -388,15 +387,14 @@ export const chatActions = perHost((host: Host) => {
     }).then(
       () => true,
       (error: unknown) => {
-        if (
+        if (onModelBlocked && hasWorkspaceCode(error, "modelPending"))
+          onModelBlocked("Message not sent. Check the model before sending.");
+        else if (
           onModelBlocked &&
           error instanceof Error &&
-          [
-            "Wait for model availability before sending.",
-            "The model changed. Review it before sending.",
-            "Choose a model before sending.",
-            "The next model changed. Review it before sending.",
-          ].includes(error.message)
+          (hasWorkspaceCode(error, "modelChanged") ||
+            hasWorkspaceCode(error, "modelRequired") ||
+            hasWorkspaceCode(error, "nextModelChanged"))
         )
           onModelBlocked(error.message);
         else reportAction(error);

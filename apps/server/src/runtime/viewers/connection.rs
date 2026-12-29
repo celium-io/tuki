@@ -57,6 +57,14 @@ impl GitJob {
     }
 }
 
+fn failure(id: &Value, error: &(dyn std::error::Error + 'static)) -> Value {
+    json!(tuki_protocol::WorkspaceFailure {
+        id: id.clone(),
+        error: error.to_string(),
+        code: error.downcast_ref().copied(),
+    })
+}
+
 pub(in crate::runtime) async fn visual(
     State(h): State<Arc<Hub>>,
     Path(id): Path<String>,
@@ -216,7 +224,7 @@ pub(super) async fn session(
     let mut reply_after_view: Option<Value> = None;
     let mut steering_id = None;
     // Dropping the set on disconnect aborts the child and its Git process group.
-    let mut git_tasks = tokio::task::JoinSet::new();
+    let mut git_tasks = tokio::task::JoinSet::<crate::runtime::Result<Value>>::new();
     let mut git_job: Option<GitJob> = None;
     let mut remote_id = None;
     let mut comparison: Option<(Value, String, super::PendingReply)> = None;
@@ -327,7 +335,7 @@ pub(super) async fn session(
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     Ok(value) => json!({"id":id,"value":value}),
-                    Err(error) => json!({"id":id,"error":error.to_string()}),
+                    Err(error) => failure(&id, error.as_ref()),
                 };
                 if !send(&mut ws, reply).await { break }
             }
@@ -349,7 +357,7 @@ pub(super) async fn session(
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     Ok(Ok(value)) => json!({"id":id,"value":value}),
-                    Ok(Err(message)) => json!({"id":id,"error":message}),
+                    Ok(Err(error)) => failure(&id, error.as_ref()),
                     Err(_) => json!({"id":id,"error":"Git stopped. Check the repository before retrying."}),
                 };
                 if !send(&mut ws, reply).await { break }
@@ -405,7 +413,7 @@ pub(super) async fn session(
                         // Other commands on this socket may also need the checkout lock.
                         // Drive Git independently so it can finish and release the lock.
                         git_tasks.spawn(async move {
-                            hub.command(&mut caller, action).await.map_err(|e| e.to_string())
+                            hub.command(&mut caller, action).await
                         });
                         continue;
                     }
@@ -464,7 +472,7 @@ pub(super) async fn session(
                         continue;
                     }
                     Ok(value) => json!({"id":req["id"],"value":value}),
-                    Err(e) => json!({"id":req["id"],"error":e.to_string()}),
+                    Err(e) => failure(&req["id"], e.as_ref()),
                 };
                 if !send(&mut ws, reply).await { break }
             }

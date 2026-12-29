@@ -67,7 +67,7 @@ impl Thread {
             return Err("This prompt is no longer awaiting a decision.".into());
         }
         if retry && self.direct_model_pending() {
-            return Err("Wait for model availability before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelPending.into());
         }
         self.chat.paused = !self.outbox.queue.is_empty();
         if !retry {
