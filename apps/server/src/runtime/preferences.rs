@@ -580,6 +580,7 @@ impl Data {
         }
         if value["labApps"] != true {
             self.app_chats.clear();
+            self.app_builder = None;
         }
         self.preferences = value;
         if suggestions {

@@ -1,7 +1,7 @@
 //! Record revisions belong to individual rows. Every operation resolves its
 //! view against the current publication in the same transaction as the data.
 use super::*;
-use crate::app_definition::{Action, Kind, View};
+use crate::app_definition::{Action, Kind, View, ViewRules};
 use crate::storage::{Comparison, RecordChange, RecordFilter, RecordOperation, RecordQuery};
 use rusqlite::{params_from_iter, types::Value as SqlValue};
 use std::collections::HashSet;

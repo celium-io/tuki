@@ -29,6 +29,21 @@ test("recording requires the selected scope, launch payload and stale result aft
     "toBeVisible",
   ];
   for (const [id, calls] of [
+    ["workspace-personal-apps--builder-unavailable", ["toBeVisible", "toBeNull", "toBeEnabled"]],
+    [
+      "workspace-personal-apps--builder-failure",
+      ["click", "type", "click", "toHaveTextContent", "toHaveValue", "toBeNull"],
+    ],
+    [
+      "workspace-personal-apps--phone-restore",
+      ["click", "click", "toBeVisible", "toBeEnabled", "toBeEnabled"],
+    ],
+    [
+      "workspace-personal-apps--builder-preview",
+      ["click", "type", "click", "toBeVisible", "toBeVisible", "toBeEnabled", "toBeNull"],
+    ],
+    ["workspace-personal-apps--edit-design", ["click", "type", "toBeVisible", "toBeEnabled"]],
+    ["workspace-personal-apps--recover-design", ["click", "click", "toBeVisible", "toBeEnabled"]],
     [
       "workspace-personal-apps--selected-message",
       ["toBeVisible", "selectOptions", "click", "toHaveBeenLastCalledWith"],

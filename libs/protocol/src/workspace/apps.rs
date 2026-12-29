@@ -134,6 +134,9 @@ pub struct AppTarget {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum AppCommand {
+    Builder {
+        action: AppBuilderAction,
+    },
     Chat {
         target: AppTarget,
         action: AppChatAction,
@@ -333,4 +336,145 @@ pub struct AppReviewRow {
     pub fields: BTreeMap<String, AppValue>,
     #[serde(default)]
     pub trashed: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppDesign {
+    pub format: u8,
+    pub name: String,
+    pub collections: Vec<AppCollection>,
+    pub views: Vec<AppViewSpec>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppCollection {
+    pub id: String,
+    pub fields: Vec<AppField>,
+}
+
+impl AppCollection {
+    pub fn field(&self, id: &str) -> Option<&AppField> {
+        self.fields.iter().find(|f| f.id == id)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppViewSpec {
+    pub id: String,
+    pub collection: String,
+    pub layout: AppLayout,
+    pub fields: Vec<String>,
+    pub actions: Vec<AppAction>,
+}
+
+impl AppViewSpec {
+    pub fn visible(&self, id: &str) -> bool {
+        self.fields.iter().any(|field| field == id)
+    }
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppRevision {
+    pub app: String,
+    #[ts(type = "number")]
+    pub revision: i64,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppBuilderAction {
+    Open {
+        target: Option<AppRevision>,
+    },
+    Suggest {
+        target: Option<AppRevision>,
+        id: String,
+        text: String,
+        history: Vec<AppBuilderMessage>,
+    },
+    Stop {
+        id: String,
+    },
+    Save {
+        target: Option<AppRevision>,
+        definition: AppDesign,
+    },
+    History {
+        target: AppRevision,
+        #[ts(type = "number | null")]
+        before: Option<i64>,
+    },
+    Recover {
+        target: AppRevision,
+        #[ts(type = "number")]
+        checkpoint: i64,
+    },
+    Discard {
+        target: AppRevision,
+    },
+    Restore {
+        target: AppRevision,
+        #[ts(type = "number")]
+        version: i64,
+    },
+    PreviewVersion {
+        target: AppRevision,
+        #[ts(type = "number")]
+        version: i64,
+    },
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppBuilderMessage {
+    pub question: String,
+    pub answer: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppEditor {
+    pub current: Option<AppDesign>,
+    pub draft: Option<AppDesign>,
+    pub available: bool,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppSuggestion {
+    pub answer: String,
+    pub definition: Option<AppDesign>,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppHistory {
+    pub drafts: Vec<AppCheckpoint>,
+    pub versions: Vec<AppVersion>,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppCheckpoint {
+    #[ts(type = "number")]
+    pub revision: i64,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppVersion {
+    #[ts(type = "number")]
+    pub version: i64,
+    #[ts(type = "number")]
+    pub created: i64,
 }

@@ -34,19 +34,33 @@ export type AgentMessages = "off" | "onRequest" | "automatic";
 
 export type AppAction = { "type": "create", } | { "type": "edit", } | { "type": "toggle", field: string, } | { "type": "delete", } | { "type": "purge", };
 
+export type AppBuilderAction = { "type": "open", target: AppRevision | null, } | { "type": "suggest", target: AppRevision | null, id: string, text: string, history: Array<AppBuilderMessage>, } | { "type": "stop", id: string, } | { "type": "save", target: AppRevision | null, definition: AppDesign, } | { "type": "history", target: AppRevision, before: number | null, } | { "type": "recover", target: AppRevision, checkpoint: number, } | { "type": "discard", target: AppRevision, } | { "type": "restore", target: AppRevision, version: number, } | { "type": "previewVersion", target: AppRevision, version: number, };
+
+export type AppBuilderMessage = { question: string, answer: string, };
+
 export type AppChat = { failedQuestion: string | null, agents: { [key in string]: Array<string> }, settings: AppWriteSettings, history: Array<AppExchange>, older: boolean, pending: AppPending | null, error: string | null, };
 
 export type AppChatAction = { "type": "read", before: string | null, } | { "type": "configure", revision: number, policy: AppPolicy, } | { "type": "send", agent: string, model: string, text: string, revision: number, selection: Array<AppRowKey>, scope: AppScope, } | { "type": "resolve", id: string, approve: boolean, } | { "type": "stop", id: string, };
 
 export type AppChatResult = { "type": "answer", } | { "type": "saved", count: number, } | { "type": "declined", } | { "type": "pending", };
 
-export type AppCommand = { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+export type AppCheckpoint = { revision: number, name: string, };
+
+export type AppCollection = { id: string, fields: Array<AppField>, };
+
+export type AppCommand = { "type": "builder", action: AppBuilderAction, } | { "type": "chat", target: AppTarget, action: AppChatAction, } | { "type": "list", after: string | null, } | { "type": "createDraft", name: string, fields: Array<AppField>, layout: AppLayout, } | { "type": "open", app: string, revision: number, draft: boolean, } | { "type": "publish", app: string, revision: number, } | { "type": "records", target: AppTarget, change: AppRecords, };
+
+export type AppDesign = { format: number, name: string, collections: Array<AppCollection>, views: Array<AppViewSpec>, };
+
+export type AppEditor = { current: AppDesign | null, draft: AppDesign | null, available: boolean, };
 
 export type AppExchange = { id: string, question: string, answer: string, agent: string, model: string, scope: AppScope, selected: number, result: AppChatResult, };
 
 export type AppField = { id: string, label: string, required: boolean, kind: AppFieldKind, };
 
 export type AppFieldKind = { "type": "text", } | { "type": "integer", } | { "type": "boolean", } | { "type": "money", currency: string, } | { "type": "image", } | { "type": "references", collection: string, };
+
+export type AppHistory = { drafts: Array<AppCheckpoint>, versions: Array<AppVersion>, };
 
 export type AppLayout = "table" | "list" | "gallery";
 
@@ -64,6 +78,8 @@ export type AppReviewChange = { view: string, before: AppRow | null, after: AppR
 
 export type AppReviewRow = { fields: { [key in string]: AppValue }, trashed: boolean, };
 
+export type AppRevision = { app: string, revision: number, };
+
 export type AppRow = { id: string, revision: number, fields: { [key in string]: AppValue }, };
 
 export type AppRowKey = { id: string, revision: number, };
@@ -74,13 +90,19 @@ export type AppRule = "deny" | "ask" | "agentDecides" | "automatic";
 
 export type AppScope = "selected" | "wholeApp";
 
+export type AppSuggestion = { answer: string, definition: AppDesign | null, };
+
 export type AppSummary = { id: string, name: string, revision: number, published: number | null, hasDraft: boolean, };
 
 export type AppTarget = { app: string, published: number, view: string, };
 
 export type AppValue = string | number | boolean | Array<string>;
 
+export type AppVersion = { version: number, created: number, };
+
 export type AppView = { id: string, collection: string, layout: AppLayout, fields: Array<AppField>, actions: Array<AppAction>, };
+
+export type AppViewSpec = { id: string, collection: string, layout: AppLayout, fields: Array<string>, actions: Array<AppAction>, };
 
 export type AppWriteSettings = { revision: number, policy: AppPolicy, };
 

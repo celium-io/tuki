@@ -42,7 +42,16 @@ export function editorDrafts<T>() {
       },
       [key, store],
     );
-    return [saved, write, () => store.getState().get(key)] as const;
+    // A new item acquires its permanent ID only after the first successful save.
+    function moveTo(id: string, expected: T) {
+      const current = store.getState();
+      if (current.get(key) !== expected || current.has(id)) return;
+      const next = new Map(current);
+      next.delete(key);
+      next.set(id, expected);
+      store.setState(next, true);
+    }
+    return [saved, write, () => store.getState().get(key), moveTo] as const;
   };
 }
 

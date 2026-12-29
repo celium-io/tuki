@@ -243,7 +243,7 @@ pub async fn ask(
     role: Role,
     prompt: String,
 ) -> Result<Answer, &'static str> {
-    run(state, provider, role, prompt, None)
+    run(state, provider, role, prompt, None, None)
         .await?
         .finish()
         .await
@@ -255,7 +255,41 @@ pub(crate) async fn chat(
     prompt: String,
     turn: ChatTurn,
 ) -> Result<Prepared, &'static str> {
-    run(state, "scripted", role, prompt, Some(turn)).await
+    run(state, "scripted", role, prompt, Some(turn), None).await
+}
+
+/// Builder conversations return an editable suggestion. Only a separate viewer
+/// command can save it. Never submit the staged plan on this path.
+pub(crate) async fn suggest(
+    state: &AppState,
+    role: Role,
+    prompt: String,
+    command: Vec<String>,
+) -> Result<tuki_protocol::AppSuggestion, &'static str> {
+    if matches!(role, Role::Assistant { .. }) {
+        return Err(DENIED);
+    }
+    let prepared = run(state, "scripted", role, prompt, None, Some(command)).await?;
+    let grant = prepared.grant;
+    if grant.refused.load(Ordering::Acquire) {
+        return Err(DENIED);
+    }
+    let definition = match grant.pending.lock().expect("proposal").take() {
+        Some(Plan::NewDraft(d) | Plan::EditDraft { definition: d, .. }) => Some(d.into_design()),
+        Some(Plan::Records(_)) => return Err(DENIED),
+        None => None,
+    };
+    let suggestion = tuki_protocol::AppSuggestion {
+        answer: prepared.text,
+        definition,
+    };
+    let original = json!(suggestion);
+    let mut filtered = original.clone();
+    crate::runtime::agent_tools::secrets::redact(&mut filtered);
+    if filtered != original || suggestion.answer.len() > 32_000 {
+        return Err(DENIED);
+    }
+    Ok(suggestion)
 }
 
 async fn run(
@@ -264,10 +298,13 @@ async fn run(
     role: Role,
     prompt: String,
     mut turn: Option<ChatTurn>,
+    builder: Option<Vec<String>>,
 ) -> Result<Prepared, &'static str> {
     if prompt.trim().is_empty()
         || prompt.len() > 32_000
-        || (turn.is_none() && !matches!(tuki_protocol::agent_of(provider), "claude" | "codex"))
+        || (turn.is_none()
+            && builder.is_none()
+            && !matches!(tuki_protocol::agent_of(provider), "claude" | "codex"))
     {
         return Err(DENIED);
     }
@@ -280,7 +317,12 @@ async fn run(
         grant.load_settings().await?;
         grant.read().await?;
         let folder = Folder::new()?;
-        let mut launch = if let Some(turn) = turn.as_mut() {
+        let mut launch = if let Some(command) = builder {
+            if !cfg!(debug_assertions) || !grant.is_builder() {
+                return Err(DENIED);
+            }
+            crate::base_launch(state, folder.0.clone(), command)
+        } else if let Some(turn) = turn.as_mut() {
             if !cfg!(debug_assertions)
                 || grant.settings.get().ok_or(DENIED)?.revision != turn.revision
             {

@@ -44,10 +44,12 @@ fn records(change: AppRecords) -> Result<RecordOperation> {
 impl Hub {
     pub(super) async fn personal_apps(
         self: &std::sync::Arc<Self>,
+        viewer: &mut super::Viewer,
         action: AppCommand,
     ) -> Result<Value> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
         let write = match action {
+            AppCommand::Builder { action } => return self.app_builder(viewer, action).await,
             AppCommand::Chat { target, action } => return self.app_chat(target, action).await,
             AppCommand::List { after } => {
                 let apps: Vec<AppSummary> =
@@ -101,6 +103,10 @@ impl Hub {
                 op
             }
         };
+        self.write_app(write).await
+    }
+
+    pub(super) async fn write_app(&self, write: Operation) -> Result<Value> {
         let record = matches!(write, Operation::Records { .. });
         let receipt = self.store.run(write).await?;
         self.data.lock().await.apps_revision = uuid();
