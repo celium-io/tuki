@@ -1470,6 +1470,22 @@ test("a lost draft receipt cannot replay typing over saved plan feedback", async
   };
   setDraft("id", draft);
   await assert.rejects(send(), /Check your draft/);
+  await assert.rejects(
+    remote.request({
+      type: "thread",
+      threadId: "id",
+      action: {
+        type: "appendBrowserFeedback",
+        draft,
+        draftGeneration: 0,
+        attachmentIds: [],
+        expectedProvider: "demo",
+        feedback: "Adjust the button.",
+        image: { mimeType: "image/png", data: "AA==" },
+      },
+    }),
+    /Check your draft/,
+  );
   const interrupted = append();
   assert.equal(first.last.command?.action?.type, "setDraft", "wait for typing before appending");
   first.close();

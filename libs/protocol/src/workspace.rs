@@ -1512,6 +1512,14 @@ pub enum ThreadAction {
     RemoveImage {
         id: String,
     },
+    AppendBrowserFeedback {
+        expected_provider: String,
+        draft: String,
+        draft_generation: u32,
+        attachment_ids: Vec<String>,
+        feedback: String,
+        image: PromptImage,
+    },
     AttachImages {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]

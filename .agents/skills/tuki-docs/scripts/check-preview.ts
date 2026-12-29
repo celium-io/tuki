@@ -362,7 +362,13 @@ const illustratedSections: Record<string, string[]> = {
     "continue-after-a-restart",
   ],
   "guides/board": ["link-tasks-that-wait-for-each-other", "compare-time-and-resources"],
-  "guides/browser": ["fit-a-wide-page", "read-a-pdf", "compare-two-screenshots", "preview-html"],
+  "guides/browser": [
+    "comment-on-an-element",
+    "fit-a-wide-page",
+    "read-a-pdf",
+    "compare-two-screenshots",
+    "preview-html",
+  ],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",

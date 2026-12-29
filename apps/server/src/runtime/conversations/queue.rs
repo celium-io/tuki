@@ -162,6 +162,40 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) async fn append_browser_feedback(
+        &mut self,
+        store: &Store,
+        draft: &str,
+        generation: u32,
+        ids: &[String],
+        feedback: &str,
+        image: PromptImage,
+    ) -> Result<()> {
+        if generation != self.meta.draft_generation
+            || !self.outbox.images.iter().map(|item| &item.id).eq(ids)
+        {
+            return Err("The draft changed. Check the message and attachments again.".into());
+        }
+        Self::check_attachments(&self.outbox.images, std::slice::from_ref(&image))?;
+        if image.mime_type != "image/png"
+            || !base64::engine::general_purpose::STANDARD
+                .decode(&image.data)
+                .is_ok_and(|bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+        {
+            return Err("Choose a PNG screenshot.".into());
+        }
+        // Commit both pieces with the existing comment save. Late edits based
+        // on the old text must be recovered separately, never split the pair.
+        self.outbox_mut().images.push(Attachment::from(image));
+        self.meta.draft_generation = generation.wrapping_add(1);
+        if let Err(error) = self.append_comments(store, draft, feedback).await {
+            self.meta.draft_generation = generation;
+            self.outbox_mut().images.pop();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) async fn append_comments(
         &mut self,
         store: &Store,

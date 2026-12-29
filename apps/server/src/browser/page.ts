@@ -1,6 +1,7 @@
 // Runs in an isolated world of the inspected page. The page's own scripts can't see
 // these variables, and replacing a snapshot invalidates every earlier control ref.
 type PageAction =
+  | { type: "inspect"; x: number; y: number; key: string }
   | { type: "pageWidth" }
   | { type: "selection" }
   | { type: "picker"; picker: string; x?: number; y?: number }
@@ -17,6 +18,12 @@ type PageAction =
 
 (action: PageAction) => {
   const world = window as Window & {
+    tukiReview?: {
+      revision: string;
+      view: string;
+      release: () => void;
+      keys: WeakMap<Element, string>;
+    };
     tukiPicker?: {
       id: string;
       element: HTMLSelectElement | HTMLInputElement;
@@ -28,6 +35,81 @@ type PageAction =
     tukiFind?: { text: string; ranges: Range[]; index: number };
   };
   const blocked = ':disabled, [aria-disabled="true"], input[type="password"]';
+  if (action.type === "inspect") {
+    const width = innerWidth,
+      height = innerHeight;
+    // The desktop guest has no compositor surface behind the review dialog.
+    // Invalidate the frozen image on the first change, without copying DOM content.
+    const view = JSON.stringify([
+      location.href,
+      width,
+      height,
+      scrollX,
+      scrollY,
+      devicePixelRatio,
+    ]);
+    if (world.tukiReview?.view !== view) {
+      world.tukiReview?.release();
+      const observer = new MutationObserver(release);
+      const expiry = setTimeout(release, 5 * 60_000);
+      function release() {
+        observer.disconnect();
+        clearTimeout(expiry);
+        window.removeEventListener("scroll", release, true);
+        delete world.tukiReview;
+      }
+      observer.observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
+      window.addEventListener("scroll", release, true);
+      world.tukiReview = {
+        revision: action.key,
+        view,
+        release,
+        keys: new WeakMap<Element, string>(),
+      };
+    }
+    const { revision, keys } = world.tukiReview;
+    const miss = { revision, element: null };
+    const hit = document.elementFromPoint(action.x * width, action.y * height);
+    if (
+      !hit ||
+      hit.closest(
+        "iframe, frame, object, embed, canvas, video, input, select, textarea, [contenteditable]",
+      )
+    )
+      return miss;
+    const node = hit.closest("button, a, [role=button]") ?? hit;
+    if (
+      node.matches("html, body") ||
+      !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    )
+      return miss;
+    const box = node.getBoundingClientRect();
+    const left = Math.max(0, Math.floor(box.left));
+    const top = Math.max(0, Math.floor(box.top));
+    const right = Math.min(width, Math.ceil(box.right));
+    const bottom = Math.min(height, Math.ceil(box.bottom));
+    if (right <= left || bottom <= top) return miss;
+    const key = keys.get(node) ?? action.key;
+    keys.set(node, key);
+    const kind = node.matches("button, [role=button]")
+      ? "Button"
+      : node.matches("a")
+        ? "Link"
+        : node.matches("img, svg")
+          ? "Image"
+          : node.matches("h1,h2,h3,h4,h5,h6")
+            ? "Heading"
+            : "Element";
+    return {
+      revision,
+      element: { key, kind, width, height, left, top, right, bottom },
+    };
+  }
   if (action.type === "pageWidth") {
     const root = document.scrollingElement ?? document.documentElement;
     // Content clipped to the left of a right-to-left layout can be absent

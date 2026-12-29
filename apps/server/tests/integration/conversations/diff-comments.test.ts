@@ -183,6 +183,17 @@ test("a paired phone can only append feedback in its selected conversation", asy
     command: null,
   });
   await phone.request({ type: "watchThread", threadId: side });
+  const browserFeedback = {
+    type: "appendBrowserFeedback" as const,
+    expectedProvider: phone.views[0].threads[id]!.provider,
+    draft,
+    draftGeneration: 0,
+    attachmentIds: [],
+    feedback: "Use full width.",
+    image: { mimeType: "image/png", data: "QQ==" },
+  };
+  await assert.rejects(thread(phone, id).act(browserFeedback), /unavailable on a paired phone/);
+  await assert.rejects(thread(desktop, side).act(browserFeedback), /original thread/);
   await assert.rejects(
     thread(phone, side).act({ ...action, draft: "Private note" }),
     /unavailable on a paired phone/,

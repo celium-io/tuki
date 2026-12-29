@@ -216,7 +216,8 @@ export function platform(
       flush();
     if (
       command.type === "thread" &&
-      command.action.type === "appendPlanComments" &&
+      (command.action.type === "appendPlanComments" ||
+        command.action.type === "appendBrowserFeedback") &&
       drafts.has(command.threadId)
     )
       return Promise.reject(new Error("Check your draft before adding comments."));

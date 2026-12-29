@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  MousePointer2,
   Columns2,
   Check,
   ChevronDown,
@@ -53,6 +54,7 @@ import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
 import { browser, type BrowserView, type Picker, type Frame } from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
+import { ElementReview, type AddFeedback } from "./ElementReview";
 import "./browser.css";
 import { localHost } from "../host/host";
 
@@ -63,12 +65,14 @@ interface ToolProps {
   onClick: () => void;
   disabled?: boolean;
   pressed?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
+function Tool({ label, icon: Icon, onClick, disabled, pressed, ref }: ToolProps) {
   return (
     <button
       type="button"
+      ref={ref}
       className="bp-tool"
       title={label}
       aria-label={label}
@@ -654,11 +658,13 @@ function Comparison({
 export function BrowserPanel({
   onClose,
   onCapture,
+  onFeedback,
   attachments = [],
 }: {
   onClose: () => void;
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
+  onFeedback?: AddFeedback;
 }) {
   const [state, setState] = useState<BrowserView>();
   const [source, setSource] = useState<{ id: string | null; html: string }>();
@@ -678,6 +684,13 @@ export function BrowserPanel({
   const [zooms, setZooms] = useState(new Map<string, Zoom>());
   const [fitScale, setFitScale] = useState(1);
   const [finding, setFinding] = useState(false);
+  const feedbackButton = useRef<HTMLButtonElement>(null);
+  const [review, setReview] = useState<{
+    id: string;
+    shot: BrowserShot;
+    revision: string;
+    stale?: boolean;
+  }>();
   const [capturing, setCapturing] = useState(false);
   const [before, setBefore] = useState<Shot>();
   const [after, setAfter] = useState<Shot>();
@@ -794,6 +807,9 @@ export function BrowserPanel({
   useLayoutEffect(() => {
     setAfter(undefined);
     setWorking(false);
+    setReview((previous) =>
+      previous && previous.id === activeId ? { ...previous, stale: true } : undefined,
+    );
     setCapturing(false);
     setCaptureError("");
     return () => {
@@ -870,6 +886,23 @@ export function BrowserPanel({
     }
   }
 
+  async function inspect(id: string) {
+    const current = generation.current;
+    setCapturing(true);
+    setError("");
+    try {
+      const { revision } = await browser.element(id, 0.5, 0.5);
+      if (current !== generation.current) return;
+      const shot = await browser.comparison(id);
+      if (current === generation.current) setReview({ id, shot, revision });
+    } catch {
+      if (current === generation.current)
+        setError("Could not capture the page. Try again after it loads.");
+    } finally {
+      if (current === generation.current) setCapturing(false);
+    }
+  }
+
   async function attachScreenshot(id: string) {
     const current = generation.current;
     setCapturing(true);
@@ -899,6 +932,7 @@ export function BrowserPanel({
     );
   }
   function perform(action: BrowserShortcut) {
+    if (review) return;
     if (action === "zoomIn" || action === "zoomOut" || action === "zoomReset") {
       if (!canZoom || locked || phone) return;
       const value = action === "zoomReset" ? 1 : action === "zoomIn" ? larger : smaller;
@@ -929,6 +963,7 @@ export function BrowserPanel({
   }
 
   const onShortcut = useEffectEvent((action: BrowserShortcut) => {
+    if (review) return;
     // The key came from a native tab. Keep the next one out of the message box.
     panel.current?.focus();
     perform(action);
@@ -1125,6 +1160,15 @@ export function BrowserPanel({
               }}
             />
           )}
+          {tab && pageTools && onFeedback && !tab.dialog && (
+            <Tool
+              ref={feedbackButton}
+              label="Comment on element"
+              icon={MousePointer2}
+              disabled={tab.loading || working || capturing || locked}
+              onClick={() => void inspect(tab.id)}
+            />
+          )}
           {tab && pageTools && (
             <Tool
               label={capturing ? "Capturing screenshot" : "Attach screenshot to draft"}
@@ -1239,6 +1283,20 @@ export function BrowserPanel({
             }}
           />
         </div>
+      )}
+      {review && tab && tab.id === review.id && onFeedback && (
+        <ElementReview
+          tab={tab.id}
+          shot={review.shot}
+          revision={review.revision}
+          stale={!!review.stale || !pageTools || !!tab.dialog || locked}
+          zoom={zoom}
+          add={onFeedback}
+          close={() => {
+            setReview(undefined);
+            requestAnimationFrame(() => feedbackButton.current?.focus());
+          }}
+        />
       )}
       <div className="bp-stage" data-phone={phone && !locked}>
         {picker && picker.tab === activeId && !tab?.dialog && (
