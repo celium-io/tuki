@@ -71,6 +71,13 @@ test("recording requires the selected scope, launch payload and stale result aft
     "toHaveBeenLastCalledWith",
     "toBeNull",
     "toHaveValue",
+    "type",
+    "click",
+    "click",
+    "toHaveTextContent",
+    "toBeVisible",
+    "toHaveValue",
+    "toBeNull",
   ];
   for (const [id, calls] of [
     [
