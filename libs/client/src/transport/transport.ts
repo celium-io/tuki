@@ -681,6 +681,7 @@ export function platform(
   }
   return {
     capabilities,
+    panelStorage: limited ? undefined : native ? "local" : "session",
     phone: !!phone,
     openExternal: link
       ? undefined

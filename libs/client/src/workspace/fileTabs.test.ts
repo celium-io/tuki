@@ -1,6 +1,66 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closeFile, fileLocation, openFile } from "./fileTabs.ts";
+import { createHost } from "../host/host.ts";
+import type { Platform } from "../platform/platform.ts";
+import {
+  closeFile,
+  fileLocation,
+  openFile,
+  saveFiles,
+  restoreFiles,
+  fileSessions,
+} from "./fileTabs.ts";
+
+test("file restoration trusts only relative locations and survives unavailable storage", (t) => {
+  const host = createHost("", () => ({ panelStorage: "session" }) as Platform);
+  const data = new Map<string, string>();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "sessionStorage", previous);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  });
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => data.get(key),
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key),
+    },
+  });
+  const active = "notes/spring.txt";
+  const state = {
+    tabs: [{ path: active }, { path: "../private" }, { path: "https://example.org" }],
+    active,
+    folder: "notes",
+    filter: "unpublished",
+    positions: new Map([[active, 120]]),
+  };
+  saveFiles(host, "garden", state);
+  const key = "tuki.files.garden";
+  assert.deepEqual(JSON.parse(data.get(key)!), {
+    folder: "notes",
+    active,
+    tabs: [{ path: active, top: 120 }],
+  });
+  fileSessions(host).clear();
+  assert.equal(restoreFiles(host, "orchard"), undefined);
+  assert.equal(restoreFiles(host, "garden")?.positions.get(active), 120);
+  for (const path of ["../private", "/etc", "c:/folder", "a\\b", "a//b", "a/./b"]) {
+    data.set(key, JSON.stringify({ folder: "", active: path, tabs: [{ path }] }));
+    assert.equal(restoreFiles(host, "garden"), undefined);
+  }
+  data.set(key, "{");
+  assert.equal(restoreFiles(host, "garden"), undefined);
+  Object.defineProperty(globalThis, "sessionStorage", {
+    get() {
+      throw Error("disabled");
+    },
+  });
+  saveFiles(host, "garden", state);
+  assert.equal(restoreFiles(host, "garden"), state);
+  fileSessions(host).clear();
+  assert.equal(restoreFiles(host, "garden"), undefined);
+});
 
 test("file links accept Windows paths, line and column suffixes and Markdown line anchors", () => {
   assert.deepEqual(fileLocation("C:\\work\\app.ts:52:4"), { path: "C:\\work\\app.ts", line: 52 });
