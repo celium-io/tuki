@@ -378,6 +378,7 @@ tasks:
       - "apps/{mobile,web}/index.html"
       - "apps/server/notifications/**/*"
       - "apps/server/tests/**/*.ts"
+      - "libs/client/.oxlintrc.json"
       - "libs/client/src/**/*"
       - "libs/{packaging,testing}/**/*.{astro,js,jsx,cjs,mjs,ts,tsx,cts,mts,rs}"
       - "AGENTS.md"

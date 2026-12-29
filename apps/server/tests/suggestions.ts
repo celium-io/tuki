@@ -6,8 +6,7 @@ import { createInterface } from "node:readline";
 const log = process.env.TUKI_TEST_SUGGESTIONS ?? process.argv[2];
 assert.ok(log, "Missing suggestion trace path");
 const v1 = existsSync(log + ".v1");
-const send = (data: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...data }));
+const send = (data: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...data }));
 const update = (sessionUpdate: string, fields: object) =>
   send({
     method: "session/update",
@@ -37,8 +36,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === "initialize") {
     if (params.protocolVersion === (v1 ? 1 : 2)) {
       const caps = v1 ? params.clientCapabilities : params.capabilities;
-      for (const key of Object.keys(media))
-        assert.ok(caps.session.promptSuggestions[key]);
+      for (const key of Object.keys(media)) assert.ok(caps.session.promptSuggestions[key]);
     }
     reply(
       v1
