@@ -6,6 +6,68 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+test("closing while an agent runs offers a safe default and stops only after confirmation", async ({
+  desktop: { page, app, send, root },
+}) => {
+  test.skip(process.platform === "darwin", "Closing a macOS window keeps the host alive.");
+  await app.evaluate(({ dialog }) => {
+    const calls: Electron.MessageBoxOptions[] = [];
+    Reflect.set(globalThis, "closeCalls", calls);
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      calls.push(args.at(-1) as Electron.MessageBoxOptions);
+      return { response: calls.length === 1 ? 0 : 1, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  await send("hold command");
+  await expect(page.locator(".tool .spin")).toBeVisible();
+  const close = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      setImmediate(() => BrowserWindow.getAllWindows()[0]!.close());
+    });
+  await close();
+  await expect
+    .poll(() =>
+      app.evaluate(() => {
+        const calls = Reflect.get(globalThis, "closeCalls") as Electron.MessageBoxOptions[];
+        return calls.map(({ buttons, defaultId, cancelId }) => ({ buttons, defaultId, cancelId }));
+      }),
+    )
+    .toEqual([{ buttons: ["Keep working", "Stop work and quit"], defaultId: 0, cancelId: 0 }]);
+  await expect(page.locator(".tool .spin")).toBeVisible();
+  await close();
+  await expect.poll(() => existsSync(join(root, ".profile", "running.json"))).toBe(false);
+});
+
+for (const reason of ["idle", "shutdown", "quit"] as const) {
+  test(
+    "the desktop skips close confirmation on " + reason,
+    async ({ desktop: { page, app, send, root } }) => {
+      test.skip(process.platform === "darwin", "Closing a macOS window keeps the host alive.");
+      const signal = join(root, "unexpected-confirmation");
+      if (reason !== "idle") {
+        await send("hold command");
+        await expect(page.locator(".tool .spin")).toBeVisible();
+      }
+      await app.evaluate(
+        ({ app, BrowserWindow, dialog, powerMonitor }, { signal, reason }) => {
+          dialog.showMessageBox = (async () => {
+            process.getBuiltinModule("fs").writeFileSync(signal, "shown");
+            return { response: 0, checkboxChecked: false };
+          }) as typeof dialog.showMessageBox;
+          setImmediate(() => {
+            if (reason === "quit") return app.quit();
+            if (reason === "shutdown") powerMonitor.emit("shutdown");
+            BrowserWindow.getAllWindows()[0]!.close();
+          });
+        },
+        { signal, reason },
+      );
+      await expect.poll(() => existsSync(join(root, ".profile", "running.json"))).toBe(false);
+      expect(existsSync(signal)).toBe(false);
+    },
+  );
+}
+
 test("the window survives repeated server exits and Retry reconnects without losing the draft", async ({
   desktop: { page, app, root, prompt, send },
 }) => {

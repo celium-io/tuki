@@ -104,7 +104,26 @@ pub struct Workflow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub paused: Option<String>,
+    /// Non-secret identifier of the active OS credential, scoped to this profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub signing_key_id: Option<String>,
+    /// Accepted, signed event labels in arrival order. Never store request bodies or IDs.
+    #[serde(default)]
+    pub pending_deliveries: Vec<PendingDelivery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub refused_deliveries: Option<u32>,
     pub runs: Vec<WorkflowRun>,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct PendingDelivery {
+    pub source: String,
+    #[ts(type = "number")]
+    pub received_at: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]

@@ -31,6 +31,7 @@ export interface InstallProgress {
 }
 
 export interface Native {
+  runningWork?(running: boolean): void;
   updates?: import("./platform").Platform["updates"];
   notifications?: import("./platform").Platform["notifications"];
   backups?: import("./platform").Platform["backups"];

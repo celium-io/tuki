@@ -576,6 +576,10 @@ impl Hub {
                 agent_tools::secrets::answer(self, &v.selected, &thread_id, &request_id, None)
                     .await?;
             }
+            Cmd::GenerateWorkflowKey { target, rotate } => {
+                v.require_owner()?;
+                return self.generate_workflow_key(target, rotate).await;
+            }
             Cmd::CreateWorkflow { root, definition } => {
                 return self.save_workflow(root, definition, None).await;
             }
@@ -614,8 +618,13 @@ impl Hub {
                     .workflow(target, workflows::Change::Cancel(run_id))
                     .await;
             }
-            Cmd::DeleteWorkflow { target } => {
-                return self.workflow(target, workflows::Change::Delete).await;
+            Cmd::DeleteWorkflow {
+                target,
+                discard_pending,
+            } => {
+                return self
+                    .workflow(target, workflows::Change::Delete(discard_pending))
+                    .await;
             }
             Cmd::AcknowledgeSchedule { id, revision } => {
                 return self

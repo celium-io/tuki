@@ -13,19 +13,19 @@ Keep your computer awake and [Tuki running](/desktop-and-web#keep-the-server-run
 
 Phone access is off by default. Use a private HTTPS address only your devices can reach. **Never put Tuki on the public internet or forward the port from the Private Tuki link.**
 
-On a computer without a desktop, let [the CLI set this up](/guides/headless#choose-how-to-connect).
+For headless computers, [use the CLI](/guides/headless#choose-how-to-connect).
 
 <details>
 <summary>Set it up on Windows with Tailscale</summary>
 
-1. Connect both devices to your Tailscale network. Check your computer's name, because it will appear in public certificate logs. Then turn on MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates).
-2. Finish active work, quit Tuki and stop any server you started separately. Check that nothing else uses ports 8443 and 39141. In PowerShell, start [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) and leave it open. Don't use Funnel, which makes the address public.
+1. Connect both devices to the same Tailscale network. Your computer’s name appears in public certificate logs. Check it before enabling MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates).
+2. Finish work, quit Tuki and stop any Tuki server you started separately. Check ports 8443 and 39141 are free. Run [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) in PowerShell and leave it open. Avoid Funnel, which makes the address public.
 
    ```powershell
    tailscale serve --https=8443 http://127.0.0.1:39141
    ```
 
-3. In a second window, paste the address Serve printed. Keep `:8443` and leave out the trailing slash.
+3. In another window, paste the Serve address with `:8443` and no trailing slash.
 
    ```powershell
    $env:TUKI_REMOTE_PORT = "39141"
@@ -45,19 +45,21 @@ moon run desktop:start
 
 </details>
 
-With another private proxy, use the same two [launch settings](/reference/configuration#launch-settings). It has to support WebSockets and have a certificate your phone trusts. Give Tuki its own hostname, because browsers share the pairing cookie between ports.
+Other private proxies need the same [launch settings](/reference/configuration#launch-settings), WebSockets and a certificate your phone trusts. Give Tuki its own hostname because browsers share pairing cookies across ports.
 
 ## Pair your phone
 
 **Only pair a phone you trust.** It can read conversations, send prompts and approve commands that run on your computer.
 
-1. On desktop, open **Settings → Phone access** and choose **Pair a phone**. The code works once, for five minutes. Keep it private.
-2. Scan it with your camera, or with **Scan QR code** in the native app.
+1. On desktop, choose **Settings → Phone access → Pair a phone**. Keep the five-minute, single-use code private.
+2. Use your camera or **Scan QR code** in the native app (local builds only).
 3. Check that the address is your computer's, enter a **Device name** and tap **Pair device**.
 
 <GuideShot src="/images/phone-pairing.png" width={748} height={852} alt="The phone app shows the computer’s address below Device name so you can check it before tapping Pair device." />
 
-Browser access lasts up to 30 days. The native apps are local builds only for now.
+Browser access expires after 30 days, even with daily use. Check **Thread options** or **Settings → Phone access → Refresh devices** on desktop. The browser warns you seven days before expiry.
+
+**Revoked** means the host removed access early. To renew before expiry, save unsent work and sketches, get a fresh link, [disconnect](#disconnect-a-device) and pair again.
 
 ## Continue a chat
 
@@ -69,13 +71,13 @@ On wider screens, tap **Threads** to hide or show the list beside your chat. Per
 
 <GuideShot src="/images/phone-chat.png" width={780} height={920} alt="The Trail map chat on a phone, with Threads on the left, Changes and Thread options on the right, and the message box below the reply." />
 
-- **Approve or deny.** Read the whole command first. If you see **Scroll for more**, there's more of it.
+- **Approve or deny.** Read the whole command first, including anything behind **Scroll for more**.
 - **Start something new.** Pick a project under **New thread in project**, or tap **New thread** for [No Project](/guides/projects).
 - **Review a diff.** Tap **Changes** and pick a file. You can [comment on a line](/guides/files-and-git#comment-on-changed-lines). Commit from your computer.
 
 <GuideShot src="/images/phone-diff.png" width={780} height={580} alt="The diff for routes.txt marks Park with a minus sign and Garden with a plus sign." />
 
-**If you see Reconnecting, keep the tab open**, or you can lose files that are still uploading. If a message was on its way, check the conversation and queue before you send it again. If you see [**Unsynced text**](/troubleshooting#startup-and-connections), check your copy before you use it.
+If you see **Reconnecting**, keep the tab open so you don’t lose uploads. Check the conversation and queue before resending. Review [**Unsynced text**](/troubleshooting#startup-and-connections) before using your copy.
 
 ## Find pending requests
 
@@ -95,8 +97,8 @@ In the native app, tap **Thread options → Read latest reply** or **Read activi
 
 ## Disconnect a device
 
-**Lost your phone?** On desktop, open **Settings → Phone access → Refresh devices**, then choose **Revoke → Confirm revoke** beside every pairing for it. Check any work it already started. Turning phone access off keeps the pairings.
+**Lost your phone?** On desktop, choose **Settings → Phone access → Refresh devices**, then **Revoke → Confirm revoke** for each pairing. Check any work the phone already started. Turning off phone access keeps pairings.
 
 <GuideShot src="/images/phone-access.png" width={720} height={566} alt="Desktop Phone access settings with a Revoke button beside the paired device named Workshop phone." />
 
-On the phone itself, tap **Thread options → Disconnect this device → Disconnect**. This also deletes its unsent text and [sketches](/guides/attachments#draw-a-sketch). **Forget this host** clears only the phone, so revoke it on your computer too. If its browser was closed when you revoked it, clear the site's data.
+On your phone, **Thread options → Disconnect this device → Disconnect** also deletes unsent text and [sketches](/guides/attachments#draw-a-sketch). **Forget this host** clears only the phone, so revoke access on desktop too. If the browser was closed when you revoked access, clear its site data.

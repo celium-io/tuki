@@ -43,6 +43,9 @@ pub struct PhonePairing {
 #[ts(export, export_to = "protocol.ts")]
 pub struct RemoteAccess {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub expires: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub host: Option<String>,
     pub id: String,

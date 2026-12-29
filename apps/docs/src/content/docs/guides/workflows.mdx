@@ -6,7 +6,7 @@ description: "Run agents and commands in steps, and decide yourself when the nex
 import GuideShot from "../../../components/GuideShot.astro";
 import GuideFlow from "../../../components/GuideFlow.astro";
 
-Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. It’s experimental. **Automatic runs can change files and use agent credits while you’re away.**
+Enable experimental **Workflows** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or web. **Automatic runs can change files and spend agent credits while you’re away.**
 
 ## Run two reviews in parallel
 
@@ -17,31 +17,31 @@ Turn on **Workflows** in [**Settings → Lab**](/guides/settings#try-experimenta
 ]} />
 
 1. Choose **Workflows → New workflow**, name it and pick a [project](/guides/projects).
-2. Open **review** and read both prompts. The agents work in the same folder.
+2. Check both prompts under **review**. Agents share a folder.
 3. Check **I reviewed the steps and destination project** and choose **Save template**.
-4. Choose **Run now**. Open the numbered conversations to read each reply.
-5. At **Needs approval**, choose **Approve** to send both reviews on, or **Reject** to stop.
+4. Choose **Run now**. Find each review by agent name and position in Home or search.
+5. At **Needs approval**, **Approve** sends both reviews onward. **Reject** stops the run.
 
 <GuideShot src="/images/workflow.png" width={1110} height={930} alt="A saved workflow waiting at Needs approval with Approve and Reject buttons." />
 
-Answer approvals in **Inbox** on this computer, in the app or browser.
+You can also approve from **Inbox** on this computer.
 
 ## Build your own steps
 
-- Choose **Add agents**, then **Add parallel agent** for another. Choose or enter a **Model** ID or keep **Agent default**. Changing agents resets the model.
-- **Add approval** stops and asks you a question.
+- **Add agents** starts a group. Use **Add parallel agent** for another agent. Pick or enter a **Model** ID. Switching agents restores **Agent default**.
+- **Add approval** pauses for your answer.
 - **Add project action** runs a command.
 
-Steps run in order. Set **Run when** to success, failure or either. **Include replies from** passes on earlier replies.
+Steps run sequentially. **Run when** selects success, failure or either. **Include replies from** passes earlier replies forward.
 
 <GuideShot src="/images/workflow-editor.png" width={1102} height={1086} alt="A customized summary step sends the review replies to Codex. Arrows move steps and the three buttons below the list add steps." />
 
-**Use as template** makes a separate copy. **Check every action ID in the destination project. It can run a different command.** Keep secrets out of templates.
+**Use as template** copies steps. **Verify action IDs. They may run different commands in another project.** Omit secrets.
 
 <details>
 <summary>Write a workflow as JSON</summary>
 
-Choose **JSON**, paste this into **Template JSON** and choose **Visual** to check it.
+Paste into **JSON → Template JSON**. Review under **Visual**.
 
 ```json
 {
@@ -75,58 +75,66 @@ Choose **JSON**, paste this into **Template JSON** and choose **Visual** to chec
 }
 ```
 
-`when` can be `success` (the default), `failure` or `always`. Add `"inputs": ["review"]` beside a prompt to include that step’s replies. See [all triggers and limits](/reference/configuration#workflow-templates).
+`when` accepts `success` (default), `failure` or `always`. Add `"inputs": ["review"]` beside a prompt for review replies. See [triggers and limits](/reference/configuration#workflow-templates).
 
 </details>
 
 ## Edit a saved workflow
 
-Finish or cancel active runs, including those waiting for approval or a free place. If an agent is missing, you can change agents before the run starts. For a missed one-time schedule, choose a future time.
+Finish or cancel runs, including those awaiting approval or a free place. You can replace missing agents before a run starts. Reschedule missed one-time runs.
 
-Choose **Edit**, review the steps and choose **Save changes**. If another window saved first, copy your edits before reopening.
+Choose **Edit**, review and **Save changes**. If another window saved first, copy your edits before reopening.
 
 <GuideShot src="/images/workflow-edit.png" width={1352} height={2432} alt="Edit workflow with the project fixed and the first agent’s model selected." />
 
-Saving keeps history, the webhook address and signing key. Approvals stay with their original run. **Automatic triggers pause.** Choose **Enable trigger** to resume. Missed events won’t replay.
+Saving keeps the history, webhook address and signing key. Approvals stay with their original run. **Automatic triggers pause.** Choose **Enable trigger** to resume. Missed events won’t replay.
 
 ## Run a project action
 
-1. Create an action in [Project actions](/guides/project-actions#save-a-command-as-a-button) and trust it.
-2. In the workflow, choose **Add project action** and enter its **Action ID**.
-3. Save and choose **Run now**. Look for **Exit code 0** beside the step.
+1. Create and trust a [project action](/guides/project-actions#save-a-command-as-a-button).
+2. Choose **Add project action** and enter its **Action ID**.
+3. Save, then **Run now**. Check for **Exit code 0**.
 
-To investigate failures, add an agent step with **Run when → On failure**. Include the command in the prompt. Agents don’t receive its output.
+For diagnosis, choose **Run when → On failure** on an agent step. Include the command. Agents don’t receive its output.
 
 ## Start automatically
 
-1. Under **Trigger**, choose **Schedule**, a GitHub event or **Signed webhook**. The last two need a [signing key](/reference/configuration#sign-a-webhook).
-2. Save, then choose **Enable trigger**. Keep [Tuki running](/desktop-and-web).
-3. If the workflow runs project actions, [allow unattended runs](/guides/project-actions#allow-unattended-runs) for each one. Otherwise the trigger pauses after the next restart or commit.
+1. Choose **Trigger → Schedule**, a GitHub event or **Signed webhook**. Save.
+2. For GitHub or webhooks, open **Webhook setup** on desktop. Choose **Generate signing key**. Save the [key](/reference/configuration#sign-a-webhook) in your sender before choosing **Done**. Use **Copy endpoint** for your relay.
+3. [Allow unattended runs](/guides/project-actions#allow-unattended-runs) for each project action to avoid pauses after commits or restarts. Choose **Enable trigger** and keep [Tuki running](/desktop-and-web).
+
+
+<GuideShot src="/images/workflow-webhook.png" width={866} height={461} alt="Webhook setup with the local endpoint and controls to copy it and generate a signing key." />
+
+While a run is active or awaiting approval, up to 100 deliveries can wait. Each starts a separate run in arrival order. If the refusal count rises, [redeliver failed events](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries) when space opens.
+
+The queue survives pauses and restarts. Finish queued runs before editing. To discard them, pause the trigger, finish or cancel the active run, choose **Delete** and verify the count before confirming.
+
 
 **Waiting for a free place** means [other work starts first](/guides/scheduled-tasks#wait-for-a-free-place).
 
 ## Resume a paused trigger
 
-If a command changes, look for **Review and resume** in **Inbox**.
+For changed commands, open **Inbox → Review and resume**.
 
-1. Read why it paused and fix the cause.
+1. Fix the cause shown.
 2. Choose **Resume trigger**, or **Keep paused** to clear the notice.
 
 <GuideShot src="/images/workflow-paused.png" width={1240} height={1092} alt="Tuki paused the Nightly check trigger because the Check action changed, with Resume trigger and Keep paused." />
 
-The next event or scheduled time starts a new run.
+Queued events run before new triggers.
 
 ## Stop a run
 
-**Cancel run** stops active agents and commands and skips the remaining steps. Changes they already made stay, so check your files. **Earlier runs** keeps the latest 20.
+**Cancel run** stops agents and commands and skips remaining steps. Check files for changes. **Earlier runs** lists the latest 20.
 
-Restarting Tuki marks active runs **interrupted**. Check the project before trying again. Runs awaiting approval or a free place keep waiting.
+Restarting interrupts active runs. Check the project before retrying. Runs awaiting approval or a free place keep waiting.
 
 <details>
 <summary>Turn workflows off or restore a backup</summary>
 
-Finish or cancel runs before disabling **Workflows** in **Lab**. Templates and history stay. When you return, choose **Enable trigger** for each automation.
+Finish or cancel runs before disabling **Workflows** in **Lab**. Templates and history stay. Re-enable each trigger when returning.
 
-A [restored backup](/guides/backups) keeps the conversations. Save a new template there and set up a new signing key.
+[Restoring a backup](/guides/backups) keeps conversations. Create a new template and signing key.
 
 </details>

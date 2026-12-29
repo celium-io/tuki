@@ -92,6 +92,118 @@ function RunSteps({
   );
 }
 
+function WebhookSetup({ target, managed }: { target: WorkflowTarget; managed: boolean }) {
+  const host = useHost();
+  const origin = host.platform.webhookOrigin;
+  const disconnected = useChats((s) => s.disconnected);
+  const [open, setOpen] = useState(false);
+  const [address, setAddress] = useState("");
+  const [secret, setSecret] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const path = "/hooks/workflows/" + target.id;
+  const generation = useRef(0);
+  useEffect(() => {
+    const current = ++generation.current;
+    setSecret("");
+    setAddress("");
+    setMessage("");
+    setConfirm(false);
+    if (origin && open && !disconnected) {
+      void origin()
+        .then((value) => {
+          if (generation.current === current) setAddress(value + path);
+        })
+        .catch(() => {
+          if (generation.current === current) setMessage("Reconnect to see the local address.");
+        });
+    }
+    return () => {
+      generation.current++;
+    };
+  }, [open, origin, path, disconnected]);
+  async function generate() {
+    const current = generation.current;
+    setPending(true);
+    setMessage("");
+    try {
+      const key = await host.platform.remote.request<string>({
+        type: "generateWorkflowKey",
+        target,
+        rotate: managed,
+      });
+      if (generation.current === current) setSecret(key);
+    } catch (error) {
+      if (generation.current === current)
+        setMessage(error instanceof Error ? error.message : "Could not save a signing key.");
+    } finally {
+      setPending(false);
+      setConfirm(false);
+    }
+  }
+  return (
+    <details className="webhook-setup" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Webhook setup</summary>
+      <p>
+        Forward only this path through a trusted relay. The local port can change after a restart.
+      </p>
+      <code dir="ltr">POST {address || path}</code>
+      {address && (
+        <button
+          className="soft-btn"
+          onClick={() =>
+            void navigator.clipboard.writeText(address).then(
+              () => setMessage("Endpoint copied."),
+              () => setMessage("Select the address to copy it."),
+            )
+          }
+        >
+          Copy endpoint
+        </button>
+      )}
+      {secret ? (
+        <div>
+          <p>Save this signing key now. You won’t see it again.</p>
+          <code dir="ltr">{secret}</code>
+          <button className="soft-btn" onClick={() => setSecret("")}>
+            Done
+          </button>
+        </div>
+      ) : (
+        origin &&
+        !disconnected &&
+        (confirm ? (
+          <div>
+            <p>The old key will stop working immediately. Update your sender after rotation.</p>
+            <button className="soft-btn" disabled={pending} onClick={() => void generate()}>
+              Confirm rotation
+            </button>
+            <button className="soft-btn" disabled={pending} onClick={() => setConfirm(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            className="soft-btn"
+            disabled={pending}
+            onClick={() => (managed ? setConfirm(true) : void generate())}
+          >
+            {managed ? "Rotate key" : "Generate signing key"}
+          </button>
+        ))
+      )}
+      {!managed && (
+        <p>
+          For file-based setup, add a unique signing key for this workflow ID to the host’s{" "}
+          <code>TUKI_WORKFLOW_KEYS_FILE</code> before enabling the trigger.
+        </p>
+      )}
+      {message && <p role="status">{message}</p>}
+    </details>
+  );
+}
+
 export function Workflows({
   focus,
   onClose,
@@ -200,6 +312,7 @@ export function Workflows({
           {workflows.map((workflow) => {
             const { id, root, revision, definition, enabled, nextRunAt, paused, runs } = workflow;
             const target = { id, root, revision };
+            const queued = workflow.pendingDeliveries?.length ?? 0;
             const { trigger, steps } = definition;
             const run = runs[0];
             // Keep an unfinished template mounted while reviewing an incoming request.
@@ -229,6 +342,18 @@ export function Workflows({
                       </>
                     )}
                   </small>
+                  {!!workflow.pendingDeliveries?.length && (
+                    <small>
+                      {workflow.pendingDeliveries.length} of 100 webhook deliveries queued
+                      {!enabled && ". Enable the trigger to resume."}
+                    </small>
+                  )}
+                  {!!workflow.refusedDeliveries && (
+                    <small role="status">
+                      Deliveries refused while full: {workflow.refusedDeliveries}. Redeliver these
+                      events when space is available.
+                    </small>
+                  )}
                   {nextRunAt && (
                     <small>
                       {!overdue
@@ -238,7 +363,9 @@ export function Workflows({
                     </small>
                   )}
                   <details>
-                    <summary>View template ({steps.length} steps)</summary>
+                    <summary>
+                      View template ({steps.length} {steps.length === 1 ? "step" : "steps"})
+                    </summary>
                     <p>{root}</p>
                     <pre>{JSON.stringify(definition, null, 2)}</pre>
                   </details>
@@ -249,14 +376,7 @@ export function Workflows({
                     </small>
                   )}
                   {(trigger.type === "github" || trigger.type === "webhook") && (
-                    <details>
-                      <summary>Webhook setup</summary>
-                      <p>
-                        POST to <code>/hooks/workflows/{id}</code> on the Tuki server. Set a unique
-                        signing key for this ID in the host’s <code>TUKI_WORKFLOW_KEYS_FILE</code>{" "}
-                        before enabling.
-                      </p>
-                    </details>
+                    <WebhookSetup target={target} managed={!!workflow.signingKeyId} />
                   )}
                 </div>
                 <div className="schedule-state">
@@ -379,13 +499,20 @@ export function Workflows({
                       <>
                         <span>
                           Delete this template and its run history? Conversations stay in chat.
+                          {queued > 0 && ` This also discards all ${queued} queued deliveries.`}
                         </span>
                         <button disabled={pending} onClick={() => setDeleting(undefined)}>
                           Cancel
                         </button>
                         <button
                           disabled={pending || active}
-                          onClick={() => submit({ type: "deleteWorkflow", target: deleting })}
+                          onClick={() =>
+                            submit({
+                              type: "deleteWorkflow",
+                              target: deleting,
+                              ...(queued ? { discardPending: queued } : {}),
+                            })
+                          }
                         >
                           Confirm deletion
                         </button>
@@ -403,7 +530,7 @@ export function Workflows({
                           </button>
                         ) : (
                           <button
-                            disabled={pending}
+                            disabled={pending || queued > 0}
                             onClick={() => submit({ type: "runWorkflow", target })}
                           >
                             <Play />
@@ -421,8 +548,14 @@ export function Workflows({
                           </button>
                         )}
                         <button
-                          disabled={pending || active}
-                          title={active ? "Finish or cancel this run before editing" : undefined}
+                          disabled={pending || active || queued > 0}
+                          title={
+                            queued
+                              ? "Finish queued deliveries before editing"
+                              : active
+                                ? "Finish or cancel this run before editing"
+                                : undefined
+                          }
                           onClick={() => edit(definition, root, target)}
                         >
                           Edit
@@ -431,7 +564,15 @@ export function Workflows({
                           <Copy />
                           Use as template
                         </button>
-                        <button disabled={pending || active} onClick={() => setDeleting(target)}>
+                        <button
+                          disabled={pending || active || (queued > 0 && enabled)}
+                          title={
+                            queued && enabled
+                              ? "Pause the trigger before discarding deliveries"
+                              : undefined
+                          }
+                          onClick={() => setDeleting(target)}
+                        >
                           Delete
                         </button>
                       </>

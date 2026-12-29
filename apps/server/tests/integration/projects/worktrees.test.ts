@@ -189,8 +189,7 @@ test("a checkout used at startup explains why removal must wait for restart", as
   assert.equal(readFileSync(join(workspace, "tracked"), "utf8"), "base");
   await restartAfter(0);
   const other = await connect(source.threadId);
-  const ready = checkoutFor(await other.request(list), branch);
-  assert.ok(!ready.inUse && !ready.removalBlocker);
+  const ready = await removableAfterRestart(t, () => other.request(list), branch);
   await other.request({ ...remove, target: ready });
   assert.ok(!existsSync(workspace));
 });
@@ -406,6 +405,24 @@ function checkoutFor(list: WorktreeList, branch: string) {
   const checkout = list.checkouts.find((row) => row.branch === branch);
   assert.ok(checkout, `missing checkout for ${branch}`);
   return checkout;
+}
+
+async function removableAfterRestart(
+  t: TestContext,
+  list: () => Promise<WorktreeList>,
+  branch: string,
+) {
+  // Startup reads branches in the background. On Windows, Git can still hold
+  // the checkout as its working directory when the first list arrives.
+  const row = await t.waitFor(async () => {
+    const current = checkoutFor(await list(), branch);
+    if (process.platform === "win32")
+      assert.doesNotMatch(current.removalBlocker ?? "", /^Close files and programs/);
+    return current;
+  });
+  assert.equal(row.inUse, false);
+  assert.equal(row.removalBlocker, undefined);
+  return row;
 }
 
 async function assertManagedCheckout(snapshot: Snapshot, source: string, checkout: string) {
@@ -710,8 +727,8 @@ test(
     });
     await restartAfter(0);
     const reopened = await connect(source.threadId);
-    const next = checkoutFor(await reopened.request(list), branch);
-    assert.ok(next.managed && !next.inUse);
+    const next = await removableAfterRestart(t, () => reopened.request(list), branch);
+    assert.ok(next.managed);
     assert.equal(next.path, target.path);
     await reopened.request(remove);
     assert.equal(existsSync(target.path), false);

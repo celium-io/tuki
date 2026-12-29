@@ -158,6 +158,7 @@ export const QueuedWorkflow = meta.story({
           { id: "review", run: { type: "agents", agents: [{ provider: "claude", prompt: "Go" }] } },
         ],
       },
+      pendingDeliveries: [],
       runs: [{ ...run, status: "running", queuedAt: started }],
     };
     useChats.setState({ workflows: [flow] });
