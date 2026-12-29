@@ -6,13 +6,14 @@ const working = { path: "route.txt", revision: "working", status: "M" } as const
 const staged = { ...working, revision: "staged" } as const;
 
 test("review follows the displayed groups and wraps to a skipped working diff", () => {
-  const files = reviewOrder([staged, { ...working, revision: "untracked" }, working]);
+  const files = reviewOrder([staged, { ...working, revision: "untracked" }, working], true);
   assert.deepEqual(
     files,
     [working, staged, { ...working, revision: "untracked" }],
     "untracked files skipped during review",
   );
   assert.deepEqual(reviewOrder(files, false), [working, staged]);
+  assert.deepEqual(reviewOrder(files, undefined), [working, staged]);
   assert.equal(
     nextUnread(files, undefined, () => false),
     working,
@@ -39,7 +40,7 @@ test("root files stay in place and Next unread follows the displayed folders", (
   const changes = [".gitignore", "docs/a.txt", "docs/map/lake.txt", "docs/z.txt", "note.txt"].map(
     (path) => ({ ...working, path }),
   );
-  const files = reviewOrder(changes);
+  const files = reviewOrder(changes, true);
   assert.deepEqual(
     files.map((file) => file.path),
     [".gitignore", "docs/a.txt", "docs/z.txt", "docs/map/lake.txt", "note.txt"],

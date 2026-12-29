@@ -1,10 +1,11 @@
 import { useHost } from "../host/host";
 import { lazy, Suspense, useMemo, useRef, useState, useLayoutEffect } from "react";
-import { patchSummary, toolDetail } from "./approvalDetail";
+import * as Dialog from "@radix-ui/react-dialog";
+import { commandDetail, patchSummary, toolDetail } from "./approvalDetail";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { HostName } from "../host/HostSwitcher";
 import { useReply } from "./useReply";
-import { ShieldQuestion } from "lucide-react";
+import { Expand, ShieldQuestion, X } from "lucide-react";
 import type { ServerMessage } from "@tuki/protocol";
 
 const Answer = lazy(() => import("./Answer"));
@@ -24,11 +25,14 @@ export function Approval({
   const { send, notice, disabled } = useReply();
   const phone = useHost().platform?.phone;
   const body = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const expand = useRef<HTMLButtonElement>(null);
   const [more, setMore] = useState(false);
   useLayoutEffect(() => {
     const element = body.current;
     if (
-      !phone ||
+      expanded ||
       !element ||
       request.presentation === "markdown" ||
       request.presentation === "patch"
@@ -36,7 +40,9 @@ export function Approval({
       return;
     function measure() {
       const el = body.current;
-      if (el) setMore(!el.clientHeight || el.scrollTop + el.clientHeight + 1 < el.scrollHeight);
+      if (!el) return;
+      setOverflow(el.clientHeight + 1 < el.scrollHeight);
+      setMore(!!phone && el.scrollTop + el.clientHeight + 1 < el.scrollHeight);
     }
     element.scrollTop = 0;
     measure();
@@ -47,16 +53,28 @@ export function Approval({
       observer.disconnect();
       element.removeEventListener("scroll", measure);
     };
-  }, [phone, request.detail, request.presentation]);
+  }, [phone, expanded, request.detail, request.presentation]);
+  const command = useMemo(() => commandDetail(request), [request]);
   const tool = useMemo(() => toolDetail(request), [request]);
   const hostWrite = request.requestId.startsWith("host-") && request.presentation === "patch";
   const patch = useMemo(() => {
     if (hostWrite) return request.detail;
     if (request.presentation === "patch") return patchSummary(request.detail, workspace);
   }, [hostWrite, request.presentation, request.detail, workspace]);
-  return (
+  const card = (
     <section className="approval" role="group" aria-label="Approval required">
-      <div className="request-body" ref={body} tabIndex={more ? 0 : undefined}>
+      {overflow && !expanded && (
+        <button
+          className="approval-expand"
+          aria-label="Expand review"
+          title="Expand review"
+          ref={expand}
+          onClick={() => setExpanded(true)}
+        >
+          <Expand size={16} />
+        </button>
+      )}
+      <div className="request-body" ref={body} tabIndex={overflow ? 0 : undefined}>
         <HostName />
         <small>
           {request.owner ? (
@@ -70,7 +88,7 @@ export function Approval({
         </small>
         <strong>
           <ShieldQuestion aria-hidden />{" "}
-          <bdi>{tool?.title || request.title || "Approval required"}</bdi>
+          <bdi>{command ? "Run command" : tool?.title || request.title || "Approval required"}</bdi>
         </strong>
         {tool ? (
           <>
@@ -123,10 +141,10 @@ export function Approval({
             />
           </Suspense>
         ) : (
-          request.detail && <pre dir="ltr">{request.detail}</pre>
+          request.detail && <pre dir="ltr">{command ?? request.detail}</pre>
         )}
       </div>
-      {more && !notice && <small role="status">Scroll for more</small>}
+      {!expanded && more && !notice && <small role="status">Scroll for more</small>}
       {notice && <small role="status">{notice}</small>}
       <div className="row">
         <button
@@ -148,5 +166,33 @@ export function Approval({
         ))}
       </div>
     </section>
+  );
+  if (!expanded) return card;
+  return (
+    <Dialog.Root open onOpenChange={setExpanded}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="shade approval-shade" />
+        <Dialog.Content
+          className="dialog expanded-review"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            body.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            expand.current?.focus();
+          }}
+        >
+          <header>
+            <Dialog.Title>Review request</Dialog.Title>
+            <Dialog.Close className="soft-btn" aria-label="Close review">
+              <X size={16} />
+            </Dialog.Close>
+          </header>
+          {card}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

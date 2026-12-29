@@ -110,6 +110,8 @@ test.describe("paired review", () => {
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: workspace.dir, windowsHide: true });
     git("init", "-q", "-b", "main");
+    await writeFile(join(workspace.dir, ".git", "info", "exclude"), "profile/\n");
+    await writeFile(join(workspace.dir, "untracked.txt"), "Garden plan");
     await writeFile(join(workspace.dir, "notes.txt"), "Mint");
     git("add", "notes.txt");
     const { desktop, close } = await openPhone(workspace, page);
@@ -125,6 +127,10 @@ test.describe("paired review", () => {
       await expect(result.getByRole("button", { name: "Run project" })).toHaveCount(0);
       await result.getByRole("button", { name: "Review changes (1 available)" }).click();
       await expect(page.getByRole("region", { name: "Git changes" })).toBeVisible();
+      await expect(page.getByTitle("untracked.txt", { exact: true })).toBeDisabled();
+      await expect(page.getByTitle("notes.txt", { exact: true })).toHaveCount(2);
+      await page.getByRole("button", { name: "Next unread" }).tap();
+      await expect(page.locator(".ws-title")).toHaveText("Changes / notes.txt");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         320,
       );

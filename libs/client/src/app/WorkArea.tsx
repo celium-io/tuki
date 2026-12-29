@@ -36,6 +36,7 @@ import { useHost } from "../host/host";
 import { useAgents } from "../agents/agents";
 import { CopyButton } from "../chat/MessageActions";
 import type { EditResult } from "@tuki/protocol";
+import { canReview } from "../workspace/diffProgress";
 import { useWorkspaceRefresh } from "../workspace/useWorkspaceRefresh";
 
 interface ResultActions {
@@ -54,8 +55,8 @@ function GitReview({ root, open }: { root: string; open: () => void }) {
       .query(root, { type: "changes" })
       .then((page) => {
         if (active && page.type === "changes") {
-          const paths = page.changes.filter(
-            (file) => host.platform.capabilities.browseProject || file.revision !== "untracked",
+          const paths = page.changes.filter((file) =>
+            canReview(file.revision, host.platform.capabilities.browseProject),
           );
           setCount(new Set(paths.map((file) => file.path)).size);
         }
