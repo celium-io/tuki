@@ -297,16 +297,6 @@ pub enum MetadataPatch {
     Set(#[ts(type = "Record<string, unknown>")] serde_json::Map<String, serde_json::Value>),
 }
 
-impl MetadataPatch {
-    pub fn from_update(update: &serde_json::Value) -> Option<Self> {
-        match update.get("_meta")? {
-            serde_json::Value::Null => Some(Self::Clear),
-            serde_json::Value::Object(fields) => Some(Self::Set(fields.clone())),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
