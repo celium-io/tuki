@@ -1,6 +1,6 @@
+import { recoverable } from "../host/recovery";
 import { ExpiryWarning } from "../phone/Expiry";
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -80,18 +80,18 @@ import { RemoteThread } from "../host/RemoteThread";
 import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
 
-const PersonalApps = lazy(() => import("../apps/PersonalApps"));
-const Home = lazy(async () => ({ default: (await import("./Home")).Home }));
-const ProjectActivity = lazy(async () => ({
+const PersonalApps = recoverable(() => import("../apps/PersonalApps"));
+const Home = recoverable(async () => ({ default: (await import("./Home")).Home }));
+const ProjectActivity = recoverable(async () => ({
   default: (await import("./ProjectActivity")).ProjectActivity,
 }));
-const BrowserPanel = lazy(async () => ({
+const BrowserPanel = recoverable(async () => ({
   default: (await import("../browser/BrowserPanel")).BrowserPanel,
 }));
-const Workflows = lazy(async () => ({
+const Workflows = recoverable(async () => ({
   default: (await import("../automation/workflows/Workflows")).Workflows,
 }));
-const Schedules = lazy(async () => ({
+const Schedules = recoverable(async () => ({
   default: (await import("../automation/schedules/Schedules")).Schedules,
 }));
 

@@ -1,3 +1,5 @@
+import { recoverable } from "../host/recovery";
+import { Suspense } from "react";
 import { expect, fn, spyOn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
@@ -44,6 +46,23 @@ export const Application = meta.story({
   },
   render: () => <App />,
   play: async ({ mount, userEvent }) => {
+    let attempts = 0;
+    const Panel = recoverable(async () => {
+      if (++attempts === 1) throw new Error("private detail");
+      return { default: () => <p>Panel loaded</p> };
+    });
+    const failed = await mount(
+      <Suspense fallback="Loading">
+        <Panel />
+      </Suspense>,
+    );
+    const warning = await failed.findByRole("alert");
+    await expect(warning).toHaveTextContent("Check your connection");
+    await expect(warning).not.toHaveTextContent("private detail");
+    await expect(failed.getByRole("button", { name: "Reload" })).toBeVisible();
+    await userEvent.click(failed.getByRole("button", { name: "Retry" }));
+    await expect(await failed.findByText("Panel loaded")).toBeVisible();
+    await expect(attempts).toBe(2);
     const manual: NonNullable<typeof window.tuki.updates> = {
       watch(listener) {
         listener({

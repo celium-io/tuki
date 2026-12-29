@@ -1,4 +1,5 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { recoverable } from "../host/recovery";
+import { Suspense, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ConfigChoice, SuggestionLaunch } from "@tuki/protocol";
 import { useAgents } from "../agents/agents";
@@ -9,7 +10,7 @@ import type { Entry, Thread } from "./history";
 import { previewFor, useModelPreviews } from "./modelPreviews";
 import { busy, useChats, type Conversation } from "./store";
 
-const Answer = lazy(() => import("./Answer"));
+const Answer = recoverable(() => import("./Answer"));
 
 export type ReplyList = {
   entry: Extract<Entry, { type: "agent" }>;

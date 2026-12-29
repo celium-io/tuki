@@ -1,7 +1,7 @@
+import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
-  lazy,
   Suspense,
   useSyncExternalStore,
   useCallback,
@@ -65,7 +65,7 @@ import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
 
-const PdfPage = lazy(() => import("./PdfPage"));
+const PdfPage = recoverable(() => import("./PdfPage"));
 interface ToolProps {
   label: string;
   icon: LucideIcon;
