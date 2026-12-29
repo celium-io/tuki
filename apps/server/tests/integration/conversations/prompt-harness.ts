@@ -39,7 +39,11 @@ export async function sendCommand(client: Socket, id: number, command: Workspace
   for await (const [event] of messages) {
     const reply = JSON.parse(event.data);
     if (reply.id !== id) continue;
-    if (reply.error) throw new Error(reply.error);
+    if (typeof reply.error === "string") {
+      const error = new Error(reply.error);
+      if (typeof reply.code === "string") Object.assign(error, { code: reply.code });
+      throw error;
+    }
     return reply.value as unknown;
   }
   throw new Error("Socket closed before the workspace command reply");
