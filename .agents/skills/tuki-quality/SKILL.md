@@ -7,7 +7,18 @@ description: Choose, run and interpret Tuki's quality checks (verify, coverage, 
 
 Tuki proves a change with regression tests that fail for the right reason, coverage floors, mutation cases that remove a real operation, and a planner that selects only what a diff can affect. [AGENTS.md](../../../AGENTS.md) owns the rules. The [development guide](../../../DEVELOPMENT.md#coverage-and-regression-checks) owns the thresholds and the CI layout. This skill is the procedure. Copy nothing from them. Link instead.
 
+## Agent changes and session setup
+
+- A partial palette once hid its own Undo button. Check inherited colors as well as overrides. In the [theme journey](../../../e2e/conversations/themes.spec.ts), verify the notice in both viewers, reject an unreadable replacement and undo the earlier change.
+- A viewer fallback can hide a missing theme migration. In the [migration test](../../../apps/server/tests/integration/agents/agent-tools.test.ts), check the stored theme before comparing both viewers with the saved palettes. The `agent-tools` mutation skips migration and must fail on the stored theme.
+- A rejected palette once showed its error behind Settings. [Import both readable and low-contrast palettes](../../../apps/desktop/tests/settings/preferences.spec.ts), check the selected theme, then verify the visible error and recovery in Settings.
+- Session setup once saved a server list that failed only at connection. Exercise the example through [both ACP versions](../../../apps/server/tests/integration/agents/session-options.test.ts). Check the serialized lists, reject repeated fields before a JSON map can discard them and keep input values out of errors.
+- Replaying messages once displayed the import time on every row. In the [session journey](../../../e2e/conversations/sessions.spec.ts), hold the import open to check cancellation, then inspect the message times after reopening. A session update time is not a message time.
+- A fixed label size once clipped text on the board and drew it across arrows in the picture. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), attach the picture before editing. Check wrapped text and both connector ends after saving.
+
 ## File approvals and review
+
+A failed preview once looked like a user denial because the host dropped the reason. In the [approval tests](../../../apps/desktop/tests/agents/permissions.spec.ts), check the agent reply and a separate chat notice for an unsupported file. Verify that denial leaves the file untouched and a read approval displays the native path once.
 
 Capture the original bytes before showing a replacement. Reading them after approval once allowed an agent to overwrite a concurrent edit. In [code checkpoints](../../../apps/server/tests/integration/projects/code-checkpoints.test.ts), change the file with the approval open and check the bytes and checkpoint list after allowing it. Test a newly occupied path and an untracked file too. Keep removed lines out of chat-only device views. Check duplicate filenames across roots and child folders. Showing only the filename once hid which folder would change. In the [approval journey](../../../e2e/conversations/code-checkpoints.spec.ts), check both ends of a long patch and bound the rendered elements. A span per line once made the size limit ineffective for short lines.
 

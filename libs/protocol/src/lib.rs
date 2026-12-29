@@ -757,6 +757,8 @@ pub enum FailureKind {
     SignIn,
     /// Tuki could not launch the agent with its current settings.
     Setup,
+    /// The thread's Session setup needs attention.
+    SessionSetup,
     /// The agent and Tuki share no protocol version.
     Incompatible,
     /// The agent answered a request with an error code.

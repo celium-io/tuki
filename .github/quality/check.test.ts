@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { checkCommands, checkRuntime, runChecks, seedChecks } from "./check.ts";
 import { taskTemp } from "./clean.ts";
 import { plan } from "./plan.ts";
+import { isParentMoonSetting } from "./repository/config.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -103,7 +104,7 @@ if (task === "dependent") fs.accessSync("output");`,
   write("pnpm-lock.yaml", "one");
   commit();
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("MOON_")),
+    Object.entries(process.env).filter(([key]) => !isParentMoonSetting(key)),
   );
   delete env.FAIL_BUILD;
   delete env.TUKI_CHECK_RUNTIME;

@@ -2,6 +2,14 @@ import { readFile } from "node:fs/promises";
 import { load } from "js-yaml";
 
 export const root = new URL("../../../", import.meta.url);
+
+// A nested Moon command needs the plugin registry and cache, but must discover its own workspace.
+export function isParentMoonSetting(key: string) {
+  return (
+    key.startsWith("MOON_") && key !== "MOON_BUILTIN_REGISTRY_NAMESPACE" && key !== "MOON_HOME"
+  );
+}
+
 export const skills = [
   "tuki-client",
   "tuki-design",

@@ -347,6 +347,10 @@ for await (const line of createInterface({ input: process.stdin })) {
           messageId: "history",
           content: [{ type: "text", text: "Recovered transcript" }],
         });
+      }
+      const deadline = Date.now() + 30_000;
+      while (existsSync(openingLog + ".hold") && Date.now() < deadline) await delay(10);
+      if (preview) {
         update(p.sessionId, "replay_complete", {});
       }
       reply(id, {

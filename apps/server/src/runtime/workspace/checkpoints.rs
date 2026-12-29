@@ -82,43 +82,63 @@ impl WriteReview {
         project: &Path,
         workspace: &Path,
         request: &WriteTextFileRequest,
-    ) -> Result<(Self, String)> {
-        let root = project.canonicalize()?;
+    ) -> std::result::Result<(Self, String), &'static str> {
+        // Both the agent and the transcript receive this reason. Never forward
+        // operating system errors, path components or the proposed contents.
+        const PATH: &str = "Choose a file path inside the project.";
+        const LARGE: &str = "File reviews are limited to 2 MiB.";
+        const BINARY: &str = "Files containing null bytes cannot be reviewed as text.";
+        let root = project
+            .canonicalize()
+            .map_err(|_| "The project folder is unavailable.")?;
         let path = request
             .path
-            .strip_prefix(project)?
+            .strip_prefix(project)
+            .map_err(|_| PATH)?
             .to_str()
-            .ok_or(STALE)?
+            .ok_or(PATH)?
             .replace(std::path::MAIN_SEPARATOR, "/");
         // The allowed root may be a child working directory or an additional
         // project. Only shorten paths relative to the visible workspace.
         let display = match request.path.strip_prefix(workspace) {
             Ok(local) => local
                 .to_str()
-                .ok_or(STALE)?
+                .ok_or(PATH)?
                 .replace(std::path::MAIN_SEPARATOR, "/"),
-            Err(_) => request.path.to_str().ok_or(STALE)?.to_owned(),
+            Err(_) => request.path.to_str().ok_or(PATH)?.to_owned(),
         };
-        if path.is_empty()
-            || display.chars().any(char::is_control)
-            || request.content.len() > super::LIMIT
-            || request.content.contains('\0')
+        if path.is_empty() || display.chars().any(char::is_control) {
+            return Err(PATH);
+        }
+        if request.content.len() > super::LIMIT {
+            return Err(LARGE);
+        }
+        if request.content.contains('\0') {
+            return Err(BINARY);
+        }
+        let target = root.join(relative(&path).map_err(|_| PATH)?);
+        let parent = target.parent().ok_or(PATH)?;
+        let actual = parent.canonicalize().map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => "The parent folder does not exist.",
+            _ => "The parent folder is unavailable.",
+        })?;
+        if actual != parent {
+            return Err("The parent folder is reached through a link.");
+        }
+        let before = if let Some(file) = project_context::regular(&target)
+            .map_err(|_| "Choose a readable regular file without links.")?
         {
-            return Err(STALE.into());
-        }
-        let target = root.join(relative(&path)?);
-        let parent = target.parent().ok_or(STALE)?;
-        if parent.canonicalize()? != parent {
-            return Err(STALE.into());
-        }
-        let before = if let Some(file) = project_context::regular(&target)? {
-            let mut text = String::new();
+            let mut bytes = Vec::new();
             file.take(super::LIMIT as u64 + 1)
-                .read_to_string(&mut text)?;
-            if text.len() > super::LIMIT || text.contains('\0') {
-                return Err(STALE.into());
+                .read_to_end(&mut bytes)
+                .map_err(|_| "The existing file could not be read.")?;
+            if bytes.len() > super::LIMIT {
+                return Err(LARGE);
             }
-            Some(text)
+            if bytes.contains(&0) {
+                return Err(BINARY);
+            }
+            Some(String::from_utf8(bytes).map_err(|_| "The existing file is not UTF-8 text.")?)
         } else {
             None
         };
@@ -317,6 +337,29 @@ mod tests {
             additional.starts_with(&format!("Create {}\n", other.join("routes.txt").display()))
         );
         assert!(nested.starts_with("Create maps/routes.txt\n"));
+    }
+
+    #[test]
+    fn unsafe_file_reviews_explain_the_limit_without_echoing_contents() {
+        let root = std::env::temp_dir().join(uuid());
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("notes.txt");
+        for (content, reason) in [
+            ("private\0text".to_owned(), "null bytes"),
+            ("x".repeat(super::super::LIMIT + 1), "2 MiB"),
+        ] {
+            let check = |text: &str| {
+                let request = WriteTextFileRequest::new("test", file.clone(), text.to_owned());
+                let error = WriteReview::prepare(&root, &root, &request).err().unwrap();
+                assert!(error.contains(reason));
+                assert!(!error.contains("private"));
+            };
+            check(&content);
+            std::fs::write(&file, content).unwrap();
+            check("safe");
+            std::fs::remove_file(&file).unwrap();
+        }
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[tokio::test]

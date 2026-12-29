@@ -11,6 +11,15 @@ pub(super) fn incompatible() -> Error {
     Error::new(ErrorCode::INVALID_REQUEST, INCOMPATIBLE)
 }
 
+// Only local validation attaches this marker. request_error strips adapter data.
+pub(super) fn session_setup(message: impl Into<String>) -> Error {
+    Error::new(ErrorCode::INVALID_PARAMS, message.into()).data(serde_json::json!("sessionSetup"))
+}
+
+pub(super) fn mcp(index: usize, problem: &str) -> Error {
+    session_setup(format!("MCP server {}: {problem}", index + 1))
+}
+
 /// An agent can refuse every version Tuki offers, or answer with a newer one.
 /// The SDK reports the second case only in the error's data.
 pub(super) fn initialize(error: Error) -> Error {
@@ -41,6 +50,10 @@ pub(crate) fn message(error: &Error) -> ServerMessage {
     let code = i32::from(error.code);
     let (kind, message) = if error.code == ErrorCode::AUTH_REQUIRED {
         (FailureKind::SignIn, SIGN_IN.into())
+    } else if error.code == ErrorCode::INVALID_PARAMS
+        && error.data.as_ref().and_then(|data| data.as_str()) == Some("sessionSetup")
+    {
+        (FailureKind::SessionSetup, error.message.clone())
     } else if agent_client_protocol::is_connection_terminated(error)
         || agent_client_protocol::is_incoming_transport_closed(error)
         || exited(error)
@@ -79,6 +92,18 @@ mod tests {
             panic!("expected an error");
         };
         (kind, message, code)
+    }
+
+    #[test]
+    fn only_local_validation_can_offer_session_setup() {
+        let local = mcp(1, "Use a unique name.");
+        let (kind, text, _) = read(local);
+        assert_eq!(kind, FailureKind::SessionSetup);
+        assert_eq!(text, "MCP server 2: Use a unique name.");
+        let forged = session_setup("private server details");
+        let (kind, text, _) = read(super::super::request_error(forged, None));
+        assert_eq!(kind, FailureKind::Rejected);
+        assert!(!text.contains("private"));
     }
 
     #[test]

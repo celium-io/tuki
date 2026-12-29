@@ -154,6 +154,8 @@ impl Hub {
             }
             if let SetSetup { setup, .. } = &action {
                 d.check_directories(&t.meta.workspace, &setup.directories)?;
+                crate::agent::mcp_servers(setup.servers.as_deref())
+                    .map_err(|error| error.message)?;
                 crate::agent::initial_settings(setup.initial.as_deref()).map_err(
                     |_| "Check initial session options. Use unique IDs and a review mode.",
                 )?;
@@ -345,6 +347,9 @@ impl Hub {
                     // Transfer the private folder with the import. A failed write
                     // must leave the original composer and its folder untouched.
                     let mut imported = d.new_thread(root, Some(provider), extra)?;
+                    // Resume-only agents have a session ID from the start and no replay request.
+                    imported.chat.resume_without_history =
+                        imported.meta.fields["sessionId"].is_string();
                     imported.pending_folder = d.thread(&id)?.pending_folder.clone();
                     v.selected = d.save_new_thread(store, imported).await?;
                     d.thread(&id)?.pending_folder = None;

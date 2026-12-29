@@ -56,6 +56,23 @@ export const PendingSessionSetup = meta.story({
     const menu = () => canvas.getByRole("button", { name: "Thread menu" });
     const item = { name: "Session setup" };
     useChats.setState({
+      threads: {
+        demo: {
+          ...thread,
+          sessionId: undefined,
+          agentFailure: {
+            kind: "sessionSetup",
+            text: "MCP server 1: This agent does not support MCP HTTP.",
+          },
+        },
+      },
+      chats: { demo: { ...chat, status: "idle", entries: [] } },
+    });
+    await userEvent.click(await canvas.findByRole("button", item));
+    await expect(await ui.findByLabelText("Additional instructions")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(ui.queryByRole("dialog")).toBeNull());
+    useChats.setState({
       threads: { demo: pending },
       chats: { demo: { ...chat, status: "idle", entries: [] } },
     });
@@ -95,6 +112,12 @@ export const SavedSessions = meta.story({
     const row = await ui.findByRole("button", { name: /Saved thread/ });
     await expect(row).toHaveAttribute("title", "Load conversation");
     await expect(row).toHaveTextContent("D:/projects/shared");
+    useChats.setState({ threads: { demo: { ...thread, sessionId: "saved" } } });
+    await waitFor(() => expect(row).toHaveTextContent("Already in Tuki"));
+    await expect(row).toHaveAttribute("title", "Open existing thread");
+    await expect(ui.queryByRole("button", { name: "Delete" })).toBeNull();
+    useChats.setState({ threads: { demo: thread } });
+    await waitFor(() => expect(row).toHaveAttribute("title", "Load conversation"));
     await userEvent.click(ui.getByRole("button", { name: "Delete" }));
     await expect(request).not.toHaveBeenCalled();
     await userEvent.click(ui.getByRole("button", { name: "Cancel" }));

@@ -143,10 +143,13 @@ export const PhoneSignInRequired = meta.story({
   tags: ["phone"],
   beforeEach() {
     onPhone();
-    show({ agentFailure: signIn });
+    show({ agentFailure: { kind: "sessionSetup", text: "MCP server 1: Use a unique name." } });
   },
   render: () => <PhoneConversation />,
   play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/review Session setup/)).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Session setup" })).toBeNull();
+    show({ agentFailure: signIn });
     await expect(await canvas.findByText(signIn.text)).toBeVisible();
     await expect(canvas.getByText(/Sign in on the computer running Tuki/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: /^Sign in/ })).toBeNull();

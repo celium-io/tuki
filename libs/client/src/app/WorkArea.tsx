@@ -37,6 +37,7 @@ import { useHost } from "../host/host";
 interface ChatProps {
   visible?: boolean;
   onAgents?: () => void;
+  onSetup?: () => void;
   thread: Thread;
   chat: Conversation;
   onFile?: (path?: string) => void;
@@ -492,6 +493,7 @@ export function Chat({
   chat,
   onFile,
   onAgents,
+  onSetup,
   closeSearch,
   jump,
   onJumped,
@@ -556,6 +558,7 @@ export function Chat({
       chat={chat}
       onFiles={onFile}
       onAgents={onAgents}
+      onSetup={onSetup}
     />
   );
   return (

@@ -46,6 +46,53 @@ async function setup(page: Page) {
   return page.getByRole("dialog", { name: "Session setup" });
 }
 
+test("invalid MCP entries stay in setup and unsupported transports can be repaired without sending", async ({
+  workspace,
+}) => {
+  const desktop = await workspace.open("session-options.ts", { TUKI_TEST_PREVIEW: "v1-queued" });
+  const form = await setup(desktop);
+  await form.getByText("External tools and initial settings").click();
+  const servers = form.getByLabel("MCP servers");
+  const save = form.getByRole("button", { name: "Save session setup" });
+  const placeholder = await servers.getAttribute("placeholder");
+  expect(placeholder).toBeTruthy();
+  await servers.fill('[{"name":"docs","type":"http","url":"private-fixture"}]');
+  await save.click();
+  const alert = form.getByRole("alert");
+  await expect(alert).toContainText(/MCP server 1.*URL/);
+  await expect(alert).not.toContainText("private-fixture");
+  await servers.fill(placeholder!);
+  await save.click();
+  await expect(form).toHaveCount(0);
+  const message = desktop.getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("Review the trail");
+  await message.press("Enter");
+  const failure = desktop.getByRole("alert").filter({ hasText: "MCP server 1" });
+  await expect(failure).toContainText("does not support MCP HTTP");
+  await expect(failure.getByRole("button", { name: "Switch agent" })).toHaveCount(0);
+  await failure.getByRole("button", { name: "Session setup" }).click();
+  await expect(servers).toHaveValue(placeholder!);
+  await servers.fill("");
+  await save.click();
+  await expect(form).toHaveCount(0);
+  await expect(failure).toHaveCount(0);
+  await expect(desktop.getByText("Review the trail", { exact: true })).toBeVisible();
+  const resume = desktop.getByRole("button", { name: "Resume queue" });
+  await expect(resume).toBeEnabled();
+  const prompts = async () => {
+    const log = await readFile(join(workspace.dir, "requests.jsonl"), "utf8").catch(() => "");
+    return log
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((call) => call.method === "session/prompt")
+      .map((call) => call.params.prompt[0].text);
+  };
+  expect(await prompts()).toEqual([]);
+  await resume.click();
+  await expect.poll(prompts).toEqual(["Review the trail"]);
+});
+
 test("a restored setup can release a closed folder after the agent is removed", async ({
   workspace,
   page: web,

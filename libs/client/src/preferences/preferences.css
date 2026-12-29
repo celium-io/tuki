@@ -163,6 +163,7 @@
     appearance: auto;
   }
 }
+.prefs-themes + [role="alert"],
 .prefs-lab [role="alert"],
 .prefs-reset [role="alert"] {
   color: var(--orange);
