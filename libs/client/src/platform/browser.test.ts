@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressUrl, browserShortcut, webUrl } from "./browser.ts";
+import { addressUrl, browserShortcut, macMenuKey, webUrl } from "./browser.ts";
 
 test("web navigation accepts only explicit HTTP(S) without user credentials", () => {
   assert.equal(
@@ -65,9 +65,26 @@ test("tab shortcuts use the same key mapping in the native view and UI", () => {
   assert.equal(browserShortcut("Equal", false, false, true), undefined);
   assert.equal(browserShortcut("KeyW", true, false, false), "close");
   assert.equal(browserShortcut("KeyW", false, false, false), undefined);
-  assert.equal(browserShortcut("KeyW", true, false, true), undefined, "Shift closes the window");
   assert.equal(browserShortcut("Tab", true, false, true), "previous");
   assert.equal(browserShortcut("ArrowLeft", false, true, false), "back");
+});
+
+test("the Mac menu keeps its own keys and leaves the rest to the page", () => {
+  const key = (code: string, ...held: ("metaKey" | "ctrlKey" | "altKey" | "shiftKey")[]) =>
+    macMenuKey({
+      code,
+      metaKey: held.includes("metaKey"),
+      ctrlKey: held.includes("ctrlKey"),
+      altKey: held.includes("altKey"),
+      shiftKey: held.includes("shiftKey"),
+    });
+  for (const code of ["KeyQ", "KeyH", "KeyM"]) assert.ok(key(code, "metaKey"), code);
+  assert.ok(key("KeyW", "metaKey", "shiftKey"));
+  assert.ok(key("KeyF", "metaKey", "ctrlKey"));
+  assert.ok(key("KeyH", "metaKey", "altKey"));
+  for (const code of ["KeyW", "KeyR", "KeyF", "Equal"]) assert.ok(!key(code, "metaKey"), code);
+  assert.ok(!key("KeyF", "ctrlKey"));
+  assert.ok(!key("KeyW", "ctrlKey", "shiftKey"));
 });
 
 test("browser URL fuzzing only accepts canonical HTTP(S) destinations without credentials", () => {

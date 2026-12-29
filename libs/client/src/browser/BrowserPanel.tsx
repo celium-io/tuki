@@ -41,6 +41,7 @@ import {
 import {
   addressUrl,
   browserShortcut,
+  macMenuKey,
   workspaceShortcut,
   type BrowserShortcut,
   type BrowserTab,
@@ -324,7 +325,8 @@ function StreamPage({
       });
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // A page streamed from another computer must not hold the Mac menu's keys.
+      if (event.isComposing || macMenuKey(event)) return;
       const shortcut = browserShortcut(
         event.code,
         event.ctrlKey || event.metaKey,
@@ -336,8 +338,6 @@ function StreamPage({
         workspaceShortcut(event.code, event.ctrlKey || event.metaKey, event.altKey, event.shiftKey)
       )
         return;
-      // A page streamed from another computer must not hold the Mac menu's Close Window key.
-      if (event.metaKey && event.shiftKey && !event.altKey && event.code === "KeyW") return;
       if (
         (event.ctrlKey || event.metaKey) &&
         event.code === "KeyC" &&
@@ -976,7 +976,7 @@ export function BrowserPanel({
           event.altKey,
           event.shiftKey,
         );
-        if (!action || event.nativeEvent.isComposing) return;
+        if (!action || event.nativeEvent.isComposing || macMenuKey(event)) return;
         // Also claim a held key. The Mac menu acts on any key the panel leaves.
         event.preventDefault();
         event.stopPropagation();

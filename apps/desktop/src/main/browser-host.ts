@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
 import { session, WebContentsView, type BrowserWindow } from "electron";
 import { z } from "zod";
-import { browserShortcut, webUrl, workspaceShortcut } from "@tuki/client/shared/browser";
+import {
+  browserShortcut,
+  macMenuKey,
+  webUrl,
+  workspaceShortcut,
+} from "@tuki/client/shared/browser";
 
 /**
  * Hosts the server's browser tabs as native views so the desktop app shows them
@@ -231,6 +236,8 @@ export function installBrowserHost(win: BrowserWindow) {
     });
     contents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown" || input.isComposing) return;
+      const { code, meta: metaKey, control: ctrlKey, alt: altKey, shift: shiftKey } = input;
+      if (macMenuKey({ code, metaKey, ctrlKey, altKey, shiftKey })) return;
       const action = browserShortcut(
         input.code,
         input.control || input.meta,

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { test } from "../../../../e2e/fixtures/desktop.ts";
 import { macMenu } from "../../src/main/menu.ts";
 
@@ -31,29 +31,35 @@ test("the Mac menu leaves browser tab keys to the panel", async ({ desktop: { ap
     ).toBe(true);
 });
 
-test("only the plain close key belongs to browser tabs", async ({ desktop: { page } }) => {
+test("Close Window and full screen keys reach the Mac menu", async ({
+  desktop: { page, prompt, send },
+}) => {
+  await send("Garden map");
+  await expect(page.getByText("Received: Garden map")).toBeVisible();
+  // macOS offers a key to the menu only when the page leaves it unhandled.
+  const unhandled = (
+    field: Locator,
+    init: { code: string; ctrlKey?: boolean; shiftKey?: boolean },
+  ) =>
+    field.evaluate(
+      (field, init) =>
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { metaKey: true, bubbles: true, cancelable: true, ...init }),
+        ),
+      init,
+    );
+  const fullScreen = { code: "KeyF", ctrlKey: true };
+  expect(await unhandled(prompt(), fullScreen)).toBe(true);
+  expect(await unhandled(prompt(), { code: "KeyF" })).toBe(false);
+
   await page.keyboard.press("Control+t");
   const address = page.getByLabel("Browser address");
   await expect(address).toBeFocused();
-  // macOS offers a key to the menu only when the page leaves it unhandled.
-  const unhandled = (shiftKey: boolean) =>
-    address.evaluate(
-      (field, shiftKey) =>
-        field.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            code: "KeyW",
-            metaKey: true,
-            shiftKey,
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-      shiftKey,
-    );
   const tabs = page.locator(".bp-tab");
   await expect(tabs).toHaveCount(1);
-  expect(await unhandled(true)).toBe(true);
-  expect(await unhandled(false)).toBe(false);
+  expect(await unhandled(address, fullScreen)).toBe(true);
+  expect(await unhandled(address, { code: "KeyW", shiftKey: true })).toBe(true);
+  expect(await unhandled(address, { code: "KeyW" })).toBe(false);
   await expect(tabs).toHaveCount(0);
 });
 

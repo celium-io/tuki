@@ -38,8 +38,7 @@ export function browserShortcut(
     case "KeyT":
       return "new";
     case "KeyW":
-      // With Shift, this is Close Window on a Mac.
-      return shift ? undefined : "close";
+      return "close";
     case "KeyR":
       return "reload";
     case "KeyF":
@@ -59,6 +58,16 @@ export function workspaceShortcut(code: string, command: boolean, alt: boolean, 
     ) ||
       (shift && ["KeyE", "KeyG", "KeyD"].includes(code)))
   );
+}
+
+/** Keys the Mac app leaves to its menu: Close Window, Quit, Hide, Minimize and full screen. */
+export function macMenuKey(
+  event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+) {
+  if (!event.metaKey) return false;
+  if (event.ctrlKey) return event.code === "KeyF";
+  if (event.altKey) return event.code === "KeyH";
+  return event.shiftKey ? event.code === "KeyW" : ["KeyQ", "KeyH", "KeyM"].includes(event.code);
 }
 
 export interface BrowserBounds {
