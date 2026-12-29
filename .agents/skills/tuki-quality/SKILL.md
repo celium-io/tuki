@@ -87,6 +87,8 @@ Grouping all root files together once pushed an early folder outside the visible
 
 ## 2. Run the gates
 
+The [desktop handoff test](../../../apps/desktop/tests/agents/handoff.spec.ts) checks exact model order across a reload. Without the release catalog, the provider's original order put Demo above Other. Seed the release dates before opening the picker and keep downloads blocked in this test. Exercise delayed downloads and failed refreshes separately in the [session options tests](../../../e2e/conversations/session-options.spec.ts).
+
 For model scores, compare both the ID and the visible version. An unlisted version once inherited a score from a conflicting ID, and a qualified alias could borrow a score from its label. A malformed table row could also replace the last usable scores. Run the `scores` mutations to check each failure against the [catalog tests](../../../libs/client/src/chat/codingScores.test.ts).
 
 Run the focused tests from the table above, then push. GitHub Actions runs the full stages on the PR. [Before merging](../../../AGENTS.md#before-merging) lists the checks to require and the few reasons to run a full stage locally.
