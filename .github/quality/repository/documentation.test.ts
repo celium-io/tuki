@@ -156,8 +156,10 @@ test("package READMEs and shared skills have real commands and links", async () 
     const file = new URL(path, root);
     const text = await readFile(file, "utf8").catch(() => assert.fail("Missing " + path));
     if (path === "README.md" || path === "DEVELOPMENT.md") {
+      const heading = path === "README.md" ? "How it fits together" : "Architecture and storage";
+      const inventory = text.split("## " + heading)[1]?.split(/^## /m)[0];
       for (const app of packages.filter((pkg) => pkg.startsWith("apps/")))
-        assert.ok(text.includes("](" + app + ")"), path + " must list " + app);
+        assert.ok(inventory?.includes("](" + app + ")"), path + " must list " + app);
     }
     if (skills.includes(path)) {
       assert.ok(declared.includes(path), "Missing repository input " + path);
