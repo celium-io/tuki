@@ -63,7 +63,9 @@ If you have a ZIP with a newer version, stop the host and run `tuki update ARCHI
 
 ### Recover an interrupted update
 
-If an update stops halfway, Tuki won’t start until you restore the previous version. Keep the CLI folder and its hidden files.
+Each successful update keeps the latest backup and removes older backups it can verify are unused. The next update also clears marked folders left by interrupted extraction. Leave any unrecognized folders alone until you’ve checked their contents.
+
+If an update stops while replacing files, Tuki won’t start until you restore the previous version. Keep the CLI folder and its hidden files.
 
 1. In the installation folder, run `tuki update --recover`.
 2. If the executable is missing or Tuki asks for the previous one, open the hidden `.tuki-update` file and copy the ID inside. Run `./previous-ID/tuki update --recover` on macOS or Linux, or `.\previous-ID\tuki.exe update --recover` in PowerShell, with that ID in place of `ID`.

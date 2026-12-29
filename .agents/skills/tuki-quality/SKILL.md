@@ -9,6 +9,10 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 
 ## Agent changes and session setup
 
+- A short handoff hid a scrolling bug. In the [handoff journey](../../../apps/desktop/tests/agents/handoff.spec.ts), use more text than fits, check focus, caret and scroll separately, type without clicking, and check the title and the rendered task after a code fence.
+- An agent can ask for sign-in during startup, after receiving a prompt or partway through a reply. The [sign-in journeys](../../../e2e/agents/failures.spec.ts) count the warning across the whole view. Checking the alert alone missed a duplicate in the transcript.
+- In the [linked host tests](../../../apps/server/tests/integration/pairing/hosts.test.ts), revoke a grant and reuse the host ID with a new invitation. Check that old controls and late task receipts cannot affect the replacement. Keep active and offline links distinct from confirmed revocations.
+- When testing [Stop syncing](../../../apps/server/tests/integration/agents/context-unifier.test.ts), retain the original review while a background copy refreshes. A new review masks stale checks on copy hashes. Check that changing the owning folders still blocks removal.
 - A partial palette once hid its own Undo button. Check inherited colors as well as overrides. In the [theme journey](../../../e2e/conversations/themes.spec.ts), verify the notice in both viewers, reject an unreadable replacement and undo the earlier change.
 - A viewer fallback can hide a missing theme migration. In the [migration test](../../../apps/server/tests/integration/agents/agent-tools.test.ts), check the stored theme before comparing both viewers with the saved palettes. The `agent-tools` mutation skips migration and must fail on the stored theme.
 - A rejected palette once showed its error behind Settings. [Import both readable and low-contrast palettes](../../../apps/desktop/tests/settings/preferences.spec.ts), check the selected theme, then verify the visible error and recovery in Settings.

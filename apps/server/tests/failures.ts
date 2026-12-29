@@ -137,14 +137,15 @@ for await (const line of createInterface({ input: process.stdin })) {
         update({ sessionUpdate: "state_update", state: "running" });
       }
       answer(mode() === "ok" ? "Answer" : "Partial answer", version);
-      if (mode() === "partial") {
-        if (version === 1) fail(-32603);
+      if (mode() === "partial" || mode() === "signin-partial") {
+        const code = mode() === "signin-partial" ? -32000 : -32603;
+        if (version === 1) fail(code);
         else
           update({
             sessionUpdate: "state_update",
             state: "idle",
             stopReason: "error",
-            error: { code: -32603, message: "private wording" },
+            error: { code, message: "private wording" },
           });
       } else if (mode() === "crash") {
         // Let the partial answer cross the pipe before the process ends.

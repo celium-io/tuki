@@ -24,10 +24,7 @@ impl Hub {
             return Err("Select an active main thread first.".into());
         }
         let root = parent.meta.workspace.clone();
-        let draft = format!(
-            "Continue from this conversation in the same project.\n\n{}\n\nNext task: ",
-            parent.continuation_context()
-        );
+        let draft = parent.continuation_draft(false);
         self.open_thread(&mut d, v, root, Some(provider), draft, Some(parent_id))
             .await?;
         Ok(())

@@ -145,7 +145,8 @@ test("sync checks the whole bundle, protects local edits and only detaches owned
   await unlink(dest);
   await link(shared, dest);
   await writeFile(override, (await read(override)) + "\nLater user edit");
-  const ended = await stop(await review());
+  // The automatic copy changed, but the links we reviewed are still the same.
+  const ended = await stop(enabled);
   assert.equal(ended.enabled, false);
   assert.ok(ended.warnings.some((w) => w.includes("Kept")));
   assert.equal(await realpath(dest), shared);
@@ -155,6 +156,24 @@ test("sync checks the whole bundle, protects local edits and only detaches owned
   assert.equal(await read(rules), "@~/.codex/AGENTS.md\nExisting local instructions");
   assert.equal(await read(script), "changed");
   assert.ok(!JSON.stringify(primary.views).includes("Updated decision"));
+});
+
+test("a skipped skill folder is identified without following its link", async (t) => {
+  const { root } = await start();
+  const home = join(root, "Linked skills home");
+  await mkdir(home, { recursive: true });
+  await restartAfter(0, { contextHome: home, codexFlag: "--contexts" });
+  t.after(async () => {
+    await start();
+  });
+  const skills = join(home, ".codex", "skills");
+  const target = join(root, "Other skills");
+  await put(join(target, "outside", "SKILL.md"), "Unshared");
+  await mkdir(dirname(skills), { recursive: true });
+  await link(target, skills);
+  const list = await review();
+  assert.ok(list.warnings.some((warning) => warning.includes(skills)));
+  assert.ok(!list.items.some((item) => item.name === "outside"));
 });
 
 test("new library skills reach native discovery and a broken document cannot prevent stop", async () => {

@@ -206,8 +206,19 @@ export function usePromptEditor(
   // Browsers focus an existing draft at its start. Continue it instead.
   useLayoutEffect(() => {
     const input = document.getElementById(inputId) as HTMLTextAreaElement | null;
-    if (input && input === document.activeElement)
-      input.setSelectionRange(input.value.length, input.value.length);
+    if (!input) return;
+    const continuation = inputId === "prompt" && input.value.endsWith("\n\nNext task: ");
+    if (continuation && document.activeElement === document.body) input.focus();
+    if (input !== document.activeElement) return;
+    input.setSelectionRange(input.value.length, input.value.length);
+    if (continuation) {
+      // The composer measures the new draft after the selection is set.
+      const frame = requestAnimationFrame(() => {
+        if (input === document.activeElement && input.selectionStart === input.value.length)
+          input.scrollTop = input.scrollHeight;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
   }, [id, inputId]);
 
   function change(input: HTMLTextAreaElement, inputType: string) {

@@ -65,10 +65,23 @@ fn check_stopped(profile: &Path) -> Result<()> {
     Ok(())
 }
 
+fn install(profile: &Path, mut manage: impl FnMut(Action) -> Result<Value>) -> Result<Value> {
+    // Status validates the registration's owner before we trust or start it.
+    let status = manage(Action::Status)?;
+    if status["installed"] == true && status["running"] == true {
+        return Ok(status);
+    }
+    check_stopped(profile)?;
+    manage(if status["installed"] == true {
+        Action::Start
+    } else {
+        Action::Install
+    })
+}
+
 pub fn run(action: Action, profile: &Path) -> Result<Value> {
     if action == Action::Install {
         fs::create_dir_all(profile)?;
-        check_stopped(profile)?;
     }
     let profile = if profile.try_exists()? {
         dunce::canonicalize(profile)?
@@ -84,8 +97,15 @@ pub fn run(action: Action, profile: &Path) -> Result<Value> {
         profile.to_str().context("Invalid data directory")?,
         path.to_str().context("Invalid PATH")?,
     )?;
+    if action == Action::Install {
+        return install(&profile, |op| manage(&service, op));
+    }
+    manage(&service, action)
+}
+
+fn manage(service: &Service, action: Action) -> Result<Value> {
     #[cfg(windows)]
-    return windows::manage(&service, action);
+    return windows::manage(service, action);
     #[cfg(not(windows))]
     {
         let (manager, directory) = if cfg!(target_os = "macos") {
@@ -104,7 +124,7 @@ pub fn run(action: Action, profile: &Path) -> Result<Value> {
                     .join("systemd/user"),
             )
         };
-        manager.manage(&service, action, &directory, unix::invoke)
+        manager.manage(service, action, &directory, unix::invoke)
     }
 }
 

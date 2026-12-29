@@ -22,6 +22,8 @@ test("a signed-out agent keeps the message until someone signs in and resumes", 
   const signIn = button(desktop, "Sign in to Claude Code");
   await expect(signIn).toBeVisible();
   await expect(web.getByRole("alert")).toContainText("needs you to sign in");
+  for (const viewer of [desktop, web])
+    await expect(viewer.getByText(/needs you to sign in/)).toHaveCount(1);
   await expect(desktop.getByText("Check the trail map").last()).toBeVisible();
   expect(await prompts()).toBe(0);
 
@@ -47,6 +49,20 @@ test("a signed-out agent keeps the message until someone signs in and resumes", 
       viewer.getByText(/stopped unexpectedly before it finished.*Check Changes before/),
     ).toBeVisible();
 });
+
+for (const mode of ["signin-prompt", "signin-partial"])
+  test("one sign-in warning after " + mode, async ({ workspace }) => {
+    const log = join(workspace.dir, "failures.jsonl");
+    await writeFile(log + ".mode", mode);
+    const desktop = await workspace.open("failures.ts", { FAILURES_LOG: log });
+    await editor(desktop).fill("Check the trail map");
+    await editor(desktop).press("Enter");
+    await expect(desktop.getByRole("alert")).toContainText("needs you to sign in");
+    await expect(desktop.getByText(/needs you to sign in/)).toHaveCount(1);
+    await expect(
+      desktop.getByText(mode === "signin-prompt" ? /first in the paused queue/ : "Partial answer"),
+    ).toBeVisible();
+  });
 
 test("an archived conversation offers Restore and keeps its draft", async ({
   page: web,

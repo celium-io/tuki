@@ -335,6 +335,9 @@ impl Hub {
                     }),
                 )
                 .await?;
+            if matches!(reply, ExecutionReply::Unavailable) {
+                return Err(format!("Could not start the task at commit {commit:.12}. Check that you pushed this commit to origin and that the other computer has access to the branch.").into());
+            }
             let mut value = task(&link.saved.id, reply, Some(&branch))?;
             value["commit"] = json!(commit);
             let id = value["taskId"].as_str().ok_or("Invalid task.")?.to_owned();
@@ -352,7 +355,7 @@ impl Hub {
             }
             let registry = &hub.hosts.as_ref().ok_or(NONE)?.registry;
             let saved = registry
-                .track(link.saved.id.clone(), slot.owner.clone(), id.clone())
+                .track(link.saved.clone(), slot.owner.clone(), id.clone())
                 .await;
             let watcher = if let Some(caller) = caller {
                 let mut data = hub.data.lock().await;

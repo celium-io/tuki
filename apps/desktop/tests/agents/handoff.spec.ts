@@ -68,19 +68,36 @@ test("switching agents keeps one thread and sends history only on each first tur
 test("Codex quick start and cross-agent handoff preserve separate histories", async ({
   desktop: { page, button, prompt, send, threadAction },
 }) => {
-  await send("design question");
-  await expect(page.getByText("Received: design question")).toBeVisible();
+  await send("design question\n" + "Review this line.\n".repeat(45) + "\n```text\ntrail map\n```");
+  await expect(page.getByText(/^Received: design question/)).toBeVisible();
   await threadAction("Continue with Codex");
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
-  await expect(prompt()).toHaveValue(/user: design question.*agent: Received: design question/s);
+  await expect(prompt()).toHaveValue(/user:.*design question.*agent:.*Received: design question/s);
+  await expect(prompt()).toBeFocused();
+  expect(await prompt().evaluate((input: HTMLTextAreaElement) => input.selectionStart)).toBe(
+    (await prompt().inputValue()).length,
+  );
   await expect(page.locator(".message")).toHaveCount(0);
-  await send("independent answer");
-  await expect(page.getByText("Received: independent answer")).toBeVisible();
+  await expect
+    .poll(() =>
+      prompt().evaluate(
+        (input: HTMLTextAreaElement) => input.scrollHeight - input.scrollTop - input.clientHeight,
+      ),
+    )
+    .toBeLessThan(2);
+  await page.keyboard.type("independent answer");
+  await prompt().press("Enter");
+  const reply = page.locator(".message.agent").last();
+  await expect(reply).toContainText(/Received: .*Next task: independent answer/s);
+  await expect(
+    reply.locator("p").filter({ hasText: "Next task: independent answer" }),
+  ).toBeVisible();
+  await expect(button(/^independent answer/).first()).toBeVisible();
   await page.reload();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);
   await button(/^Open parent thread, .+/).click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Claude Code/);
-  await expect(page.getByText("Received: design question")).toBeVisible();
+  await expect(page.getByText(/^Received: design question/)).toBeVisible();
   await page.keyboard.press("Control+k");
   await page.getByRole("option", { name: "New Codex thread", exact: true }).click();
   await expect(button(/^Select model,/)).toHaveAccessibleName(/Codex/);

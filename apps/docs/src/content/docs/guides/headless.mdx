@@ -68,6 +68,8 @@ Use a **private proxy** with WebSockets and a trusted certificate. Forward only 
 
 Stop `tuki serve`. Run `tuki service install` to start now and at login.
 
+Running install again keeps the existing service and its settings. If `tuki status` reports that the service is stopped, run `tuki service start`. If startup reports a full disk, free up space and try again.
+
 Stay signed in on macOS and Windows. To keep running after logout on Linux, ask your administrator to enable lingering.
 
 `tuki service uninstall` stops it and keeps your data. See [all commands](/reference/cli), including updates.

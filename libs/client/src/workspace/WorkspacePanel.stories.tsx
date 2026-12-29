@@ -10,7 +10,7 @@ import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { PatchExcerpt } from "./PatchExcerpt";
 
-import { localHost } from "../host/host";
+import { HostContext, localHost } from "../host/host";
 import { reviewKey } from "./diffProgress";
 
 const root = "D:/projects/garden";
@@ -593,11 +593,19 @@ export const CommitBlocked = meta.story({
 });
 
 export const CommitConfirmation = meta.story({
+  decorators: [
+    (Story) => (
+      <HostContext value={{ ...localHost, id: "studio" }}>
+        <Story />
+      </HostContext>
+    ),
+  ],
   beforeEach() {
     page = { ...changes, changes: [{ ...working, revision: "staged" }, extra] };
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(await canvas.findByLabelText("Commit message"), "Update paths");
+    await expect(canvas.getByText(/Push the branch from there/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Commit staged" }));
     const review = within(await within(document.body).findByRole("dialog"));
     await expect(review.getByText("Update paths")).toBeVisible();
@@ -635,6 +643,7 @@ export const CommitFailed = meta.story({
     await expect(commit).toBeDisabled();
     await expect(getComputedStyle(commit).opacity).toBe("1");
     const message = canvas.getByLabelText("Commit message");
+    await expect(canvas.queryByText(/Push the branch from there/)).toBeNull();
     await userEvent.type(message, "Update paths");
     await userEvent.click(commit);
     const dialog = within(await within(document.body).findByRole("dialog"));

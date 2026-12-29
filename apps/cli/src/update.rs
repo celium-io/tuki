@@ -26,6 +26,7 @@ pub struct Options {
 const MANIFEST: &str = "tuki-cli.json";
 const LOCK: &str = "tuki-cli.lock";
 const JOURNAL: &str = ".tuki-update";
+const EXTRACTING: &str = ".extracting";
 const CLI: &str = if cfg!(windows) { "tuki.exe" } else { "tuki" };
 const CONTENT: [&str; 6] = ["server", "runtime", "web", "LICENSE", MANIFEST, CLI];
 
@@ -197,6 +198,57 @@ struct Transaction {
 }
 
 impl Transaction {
+    // Only under the exclusive install lock, with no recovery journal.
+    // An extraction can die before the release supplies its own lock file.
+    fn prune(&self, stages: bool) {
+        let Ok(entries) = fs::read_dir(&self.root) else {
+            return;
+        };
+        let prefix = if stages { ".stage-" } else { "previous-" };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|s| s.strip_prefix(prefix)) else {
+                continue;
+            };
+            let Ok(uuid) = Uuid::parse_str(id) else {
+                continue;
+            };
+            let path = entry.path();
+            if uuid == self.id || uuid.to_string() != id || !present(&path, true).unwrap_or(false) {
+                continue;
+            }
+            let marker = path.join(if stages { EXTRACTING } else { LOCK });
+            if !present(&marker, false).unwrap_or(false)
+                || fs::read_to_string(&marker).ok().as_deref() != Some(id)
+            {
+                continue;
+            }
+            let Ok(files) = fs::read_dir(&path) else {
+                continue;
+            };
+            if !files.into_iter().all(|file| {
+                file.is_ok_and(|f| {
+                    let name = f.file_name();
+                    name == LOCK
+                        || (stages && (name == EXTRACTING || name == JOURNAL))
+                        || CONTENT.iter().any(|&part| name == part)
+                })
+            }) {
+                continue;
+            }
+            // A user may still be serving from a complete stage or backup.
+            let _lock = if stages && matches!(present(&path.join(LOCK), false), Ok(false)) {
+                None
+            } else {
+                let Ok(lock) = update_lock(&path) else {
+                    continue;
+                };
+                Some(lock)
+            };
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+
     fn new(root: &Path, id: Uuid) -> Self {
         Self {
             id,
@@ -221,7 +273,12 @@ impl Transaction {
             for entry in fs::read_dir(dir)? {
                 let name = entry?.file_name();
                 ensure!(
-                    name == LOCK || CONTENT.iter().any(|&part| name == part),
+                    name == LOCK
+                        || CONTENT.iter().any(|&part| name == part)
+                        || (dir == &tx.stage
+                            && name == EXTRACTING
+                            && present(&dir.join(EXTRACTING), false)?
+                            && fs::read_to_string(dir.join(EXTRACTING))? == id.to_string()),
                     "Unexpected recovery file"
                 );
             }
@@ -382,8 +439,11 @@ fn install(root: &Path, options: &Options) -> Result<Value> {
     check_idle(root)?;
     let old = version(root)?;
     let tx = Transaction::new(root, Uuid::new_v4());
+    tx.prune(true);
     fs::create_dir(&tx.stage)?;
-    let checked = unpack(options, &tx.stage).and_then(|()| {
+    let checked = (|| -> Result<Version> {
+        fs::write(tx.stage.join(EXTRACTING), tx.id.to_string())?;
+        unpack(options, &tx.stage)?;
         let next = version(&tx.stage)?;
         ensure!(
             next.cmp_precedence(&old).is_gt(),
@@ -391,7 +451,7 @@ fn install(root: &Path, options: &Options) -> Result<Value> {
         );
         tx.begin()?;
         Ok(next)
-    });
+    })();
     let next = match checked {
         Ok(next) => next,
         Err(err) => {
@@ -400,6 +460,7 @@ fn install(root: &Path, options: &Options) -> Result<Value> {
         }
     };
     tx.replace(fs::rename)?;
+    tx.prune(false);
     Ok(json!({"previous": old.to_string(), "version": next.to_string(), "backup": tx.backup}))
 }
 

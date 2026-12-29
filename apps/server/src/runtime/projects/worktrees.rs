@@ -1093,10 +1093,7 @@ impl Hub {
                 json!({"parentId":id}),
             )?;
             if matches!(mode, WorktreeMode::Continue) {
-                child.meta.draft = format!(
-                    "Continue from this conversation in a separate checkout.\n\n{}\n\nNext task: ",
-                    source.continuation_context()
-                );
+                child.meta.draft = source.continuation_draft(true);
             }
             json!(child.meta)
         };

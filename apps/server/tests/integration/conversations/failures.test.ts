@@ -375,7 +375,7 @@ test("a reconnect that resets the approval mode says so and never restores it", 
 
 for (const [mode, expected] of [
   ["reject", /cannot clear a conversation in Tuki\. Start a new thread/],
-  ["signin-prompt", /needs you to sign in\. Your message is first in the paused queue/],
+  ["signin-prompt", /^Your message is first in the paused queue\.$/],
   ["exit", /stopped unexpectedly before it answered\. Check Changes/],
   ["silent", /did not stop when asked, so Tuki ended it/],
 ] as const)
