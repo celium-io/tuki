@@ -36,6 +36,18 @@ test("the work summary separates agent reports from current Git paths", async ({
     await viewer.keyboard.press("Escape");
   }
   expect(await readFile(join(root, "notes.txt"), "utf8")).toBe("Rosemary");
+  const summary = page.getByRole("region", { name: "Work summary" });
+  await summary.getByRole("button", { name: "Review changes (2 in Git)" }).click();
+  await expect(page.getByRole("button", { name: "Stage notes.txt" })).toBeVisible();
+  git("add", "notes.txt", "outside.txt");
+  git("-c", "user.name=Example", "-c", "user.email=author@example.org", "commit", "-qm", "Garden");
+  await page
+    .getByRole("region", { name: "Git changes" })
+    .getByRole("button", { name: "Refresh", exact: true })
+    .click();
+  await expect(page.getByText("No local changes.", { exact: true })).toBeVisible();
+  await expect(summary.getByRole("button", { name: /Review changes/ })).toHaveCount(0);
+  await expect(summary).toContainText("1 file reported");
   await workspace.close();
   const reopened = await workspace.open(peer);
   await expect(reopened.getByRole("region", { name: "Work summary" })).toContainText(

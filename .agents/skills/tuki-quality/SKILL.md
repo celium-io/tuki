@@ -9,7 +9,7 @@ Tuki proves a change with regression tests that fail for the right reason, cover
 
 ## Verify edit counts
 
-A single file can have staged and unstaged rows, and an agent may edit it repeatedly. Counting rows mixes unrelated Git changes with agent work. In the [work summary journey](../../../e2e/conversations/work-summary.spec.ts), compare unique paths from completed edits with the distinct paths in Git. Preserve an unknown count when the agent omits paths. Verify the result after restart and check which actions a chat-only phone can use.
+A single file can have staged and unstaged rows, and an agent may edit it repeatedly. Counting rows mixes unrelated Git changes with agent work. In the [work summary journey](../../../e2e/conversations/work-summary.spec.ts), compare unique paths from completed edits with the distinct paths in Git. Preserve an unknown count when the agent omits paths. Verify the result after restart and check which actions a chat-only phone can use. Refresh the Changes panel after committing and check the card too. Separate refresh state once left a stale count. An ACP tool can finish during another prompt. In the [background tool test](../../../apps/server/tests/integration/conversations/thread-actions.test.ts), check the original row and make sure the new reply receives no edit count.
 
 ## Agent changes and session setup
 
