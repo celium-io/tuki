@@ -122,7 +122,10 @@ async fn serve(mut ws: WebSocket, hub: Arc<Hub>) {
                         }
                     }
                     Err(e) if e.is::<crate::runtime::boards::Lost>() => return None,
-                    Err(e) if e.to_string() == crate::runtime::boards::STALE => {
+                    Err(e)
+                        if e.downcast_ref::<tuki_protocol::WorkspaceErrorCode>()
+                            == Some(&crate::runtime::boards::STALE) =>
+                    {
                         HostReply::BoardStale
                     }
                     Err(_) => DENIED_BOARD,
