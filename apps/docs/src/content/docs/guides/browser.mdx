@@ -56,16 +56,14 @@ Clear **This session** to take the browser away. **Stop** only interrupts the cu
 
 ## Preview HTML
 
-You don't need a server to try a page or a snippet:
+Follow an HTML file link in chat or choose **Open HTML** in [Files](/guides/files).
 
-- Open an HTML file in [Files](/guides/files) and choose **Preview HTML**.
-- Hover over trusted code and choose **Run HTML** at bottom right.
-- Press **Ctrl+T**, choose **Paste HTML** and select **Render in new tab**.
+- **View source** opens the file without running scripts. Links to a line go straight there.
+- **Offline preview** runs inline scripts, even with browser control off. Linked files, network requests and browser storage are blocked. Edit **HTML source** to try changes without saving. The limit is 2 MiB.
+- **Run project** opens a local app. Enter its port and choose **Open local app**. If it isn't running, [add a local action](/guides/project-actions) with its preview address. Review the command and folder before choosing **Trust command**, then **Run**.
 
-You can also ask an agent to show an interactive visual in the chat. It's still there when you reopen the thread.
+<GuideShot src="/images/open-html.png" width={440} height={322} alt="Open HTML offers View source, Offline preview and Run project" />
+
+For a trusted snippet, choose **Run HTML** or **Paste HTML** in a new tab. Agents can also show interactive previews in chat.
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
-
-Edit **HTML source** to try a change. The original file stays as it was. Previews run offline and hold up to 2 MiB, so open the running app if the page loads other files or submits a form.
-
-**A preview runs the scripts in the page, even with browser control off.** If you click a web link in one, check the address that appears above it before you open the site.

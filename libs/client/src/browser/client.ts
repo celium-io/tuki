@@ -27,11 +27,18 @@ type Action = "close" | "back" | "forward" | "reload" | "stop";
 type Input = Extract<BrowserCommand, { type: "mouse" | "key" | "insertText" }>;
 type Request = Exclude<BrowserCommand, Input | { type: "watch" | "captureComparison" }>;
 
+export type PreviewProject = { threadId: string; root: string };
+
 /**
  * The browser of the server this client signed in to, shared by all its clients. One
  * socket carries tab state, commands and the frames of the tab this window streams.
  */
 export class BrowserClient {
+  // A shared tab carries no authority to launch another viewer's project.
+  private projects = new Map<string, PreviewProject>();
+  projectFor(id: string) {
+    return this.projects.get(id);
+  }
   state: BrowserView | undefined;
   private nativeReady = false;
   private socket: WebSocket | undefined;
@@ -164,6 +171,8 @@ export class BrowserClient {
   }
 
   private publish(state: BrowserState) {
+    for (const id of this.projects.keys())
+      if (!state.tabs.some((tab) => tab.id === id)) this.projects.delete(id);
     for (const tab of this.challenges.keys())
       if (!state.tabs.some((t) => t.id === tab)) this.challenges.delete(tab);
     // An open panel can contain an unfinished address or HTML without a tab.
@@ -301,9 +310,13 @@ export class BrowserClient {
     };
   }
 
-  private async openTab(command: Extract<Request, { type: "open" | "render" }>) {
+  private async openTab(
+    command: Extract<Request, { type: "open" | "render" }>,
+    project?: PreviewProject,
+  ) {
     const id = await this.request(command);
     if (!id) throw new Error("The browser did not return a tab.");
+    if (project) this.projects.set(id, project);
     this.newAddress = command.type === "open" && !command.url ? id : undefined;
     this.select(id);
     for (const listener of this.shows) listener();
@@ -311,7 +324,8 @@ export class BrowserClient {
   }
 
   open = (url?: string) => this.openTab({ type: "open", url });
-  render = (html: string, title?: string) => this.openTab({ type: "render", html, title });
+  render = (html: string, title?: string, project?: PreviewProject) =>
+    this.openTab({ type: "render", html, title }, project);
   source = async (id: string) => (await this.request({ type: "source", id })) ?? "";
   capture = async (id: string) => (await this.request({ type: "capture", id })) ?? "";
   navigate = (id: string, url: string) => this.request({ type: "navigate", id, url });

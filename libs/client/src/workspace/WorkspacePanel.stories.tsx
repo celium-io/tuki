@@ -409,6 +409,24 @@ export const EmptyFolder = meta.story({
   },
 });
 
+export const HtmlLink = meta.story({
+  args: { tab: "files", initialPath: "index.html", chooseHtml: true, onRunProject: fn() },
+  tags: ["phone"],
+  play: async ({ args, canvas, userEvent }) => {
+    const dialog = within(await body().findByRole("dialog", { name: "Open HTML" }));
+    await expect(dialog.getByText("index.html")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^Offline preview/ })).toBeEnabled();
+    await expect(args.onPreview).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole("button", { name: /^View source/ }));
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
+    await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
+    await userEvent.click(body().getByRole("button", { name: /^Run project/ }));
+    await expect(args.onRunProject).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
+    await expect(await body().findByRole("dialog", { name: "Open HTML" })).toBeVisible();
+  },
+});
+
 export const PreviewFile = meta.story({
   args: { tab: "files" },
   play: async ({ args, canvas, userEvent }) => {
@@ -420,7 +438,8 @@ export const PreviewFile = meta.story({
     );
     await userEvent.click(canvas.getByRole("button", { name: "Attach file" }));
     await expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html");
-    await userEvent.click(canvas.getByRole("button", { name: "Preview HTML" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
+    await userEvent.click(within(document.body).getByRole("button", { name: /^Offline preview/ }));
     await expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html");
   },
 });

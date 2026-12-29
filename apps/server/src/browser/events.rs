@@ -25,6 +25,39 @@ impl Browser {
         let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or_default();
         let session = event.session.as_deref();
         match event.method.as_str() {
+            "Runtime.exceptionThrown" | "Log.entryAdded" => {
+                let mut tabs = self.tabs();
+                let Some(tab) = session.and_then(|s| tabs.by_session(s)) else {
+                    return;
+                };
+                if tab.kind != TabKind::Html {
+                    return;
+                }
+                // Never send guest-provided console text, stack traces or URLs to viewers.
+                let warning = if event.method == "Runtime.exceptionThrown" {
+                    let description = params["exceptionDetails"]["exception"]["description"]
+                        .as_str()
+                        .unwrap_or_default();
+                    if description.contains("localStorage")
+                        || description.contains("sessionStorage")
+                    {
+                        "A script stopped because browser storage is blocked offline."
+                    } else {
+                        "A script failed in this offline preview. Check the source or run the project."
+                    }
+                } else if params["entry"]["source"] == "security"
+                    && params["entry"]["level"] == "error"
+                    && tab.preview_warning.is_none()
+                {
+                    "Offline preview blocked a resource. Linked files and network requests are unavailable."
+                } else {
+                    return;
+                };
+                if tab.preview_warning != Some(warning) {
+                    tab.preview_warning = Some(warning);
+                    self.publish(&tabs);
+                }
+            }
             "Page.frameNavigated" => {
                 let frame = &params["frame"];
                 if frame.get("parentId").is_some() {
@@ -105,6 +138,7 @@ impl Browser {
                         }
                         if started {
                             tab.error = None;
+                            tab.preview_warning = None;
                         }
                     }
                 });
@@ -527,6 +561,57 @@ mod tests {
         assert_eq!(blocked["params"]["urls"], json!(["*"]));
         let resume = command(out.try_recv().unwrap(), "Runtime.runIfWaitingForDebugger");
         assert_eq!(resume["sessionId"], "paused");
+    }
+
+    #[tokio::test]
+    async fn preview_warnings_are_scoped_redacted_and_reset_on_reload() {
+        let (browser, cdp, _out, tab) = agent_tab().await;
+        let event = |method: &str, params| {
+            browser.handle(
+                &cdp,
+                &Event {
+                    method: method.into(),
+                    params,
+                    session: Some("session".into()),
+                },
+            )
+        };
+        let exception = |description: &str| {
+            event(
+                "Runtime.exceptionThrown",
+                json!({"exceptionDetails":{"exception":{"description":description}}}),
+            )
+        };
+        let warning = || browser.list().tabs.remove(0).preview_warning;
+        exception("private text");
+        assert_eq!(warning(), None);
+        browser.update(&tab, |t| t.kind = TabKind::Html);
+        exception("private text");
+        assert_eq!(
+            warning().as_deref(),
+            Some("A script failed in this offline preview. Check the source or run the project.")
+        );
+        exception("SecurityError: localStorage private text");
+        event(
+            "Log.entryAdded",
+            json!({"entry":{"source":"security","level":"error","text":"private url"}}),
+        );
+        assert_eq!(
+            warning().as_deref(),
+            Some("A script stopped because browser storage is blocked offline.")
+        );
+        event("Page.frameStartedLoading", json!({"frameId":"main"}));
+        assert_eq!(warning(), None);
+        event(
+            "Log.entryAdded",
+            json!({"entry":{"source":"security","level":"error","text":"private url"}}),
+        );
+        assert_eq!(
+            warning().as_deref(),
+            Some(
+                "Offline preview blocked a resource. Linked files and network requests are unavailable."
+            )
+        );
     }
 
     #[tokio::test]
