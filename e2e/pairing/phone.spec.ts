@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { shownPath, test } from "../fixtures/scripted-workspace.ts";
 import { button, openPhone } from "../fixtures/phone-browser.ts";
@@ -244,6 +244,54 @@ for (const scenario of ["pick a route", "unnamed route"])
 
 test.describe("New thread on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
+
+  test("a touch suggestion wraps and inserts an editable draft for both viewers", async ({
+    workspace,
+    page,
+  }) => {
+    const log = join(workspace.dir, "prompts");
+    const { desktop, close } = await openPhone(
+      {
+        open: (_, options) =>
+          workspace.open("suggestions.ts", { ...options, TUKI_TEST_SUGGESTIONS: log }),
+      },
+      page,
+    );
+    try {
+      await prompt(desktop).fill("subtitle");
+      await prompt(desktop).press("Enter");
+      const offer = "Regenerate demo.html with the new subtitle.";
+      const insert = button(page, "Insert suggestion: " + offer);
+      for (const width of [430, 390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(insert).toBeVisible();
+        await expect(insert).toHaveText(offer);
+        await expect(insert.locator("kbd")).toBeHidden();
+        expect(
+          await insert.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const text = el.querySelector("bdi")!;
+            return (
+              rect.height >= 44 &&
+              rect.width >= 44 &&
+              rect.left >= 0 &&
+              rect.right <= innerWidth &&
+              text.scrollWidth <= text.clientWidth &&
+              text.scrollHeight <= text.clientHeight &&
+              text.getBoundingClientRect().right <=
+                el.querySelector("svg")!.getBoundingClientRect().left
+            );
+          }),
+        ).toBe(true);
+      }
+      await insert.tap();
+      for (const viewer of [desktop, page]) await expect(prompt(viewer)).toHaveValue(offer);
+      await expect(prompt(page)).toBeFocused();
+      expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
 
   test("Previous thread follows visits on this phone", async ({ workspace, context }) => {
     const phone = await context.newPage();
