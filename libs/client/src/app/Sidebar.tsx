@@ -9,6 +9,8 @@ import { AttentionList, openWorkflowApproval, useInbox } from "./AttentionList";
 import { menuKeys } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
 import { threadUpdated } from "../model/model";
+import { useStore } from "zustand";
+import { dictationReviews } from "../chat/dictationReview";
 import { useAgents, useProviderName } from "../agents/agents";
 import { AgentIcon } from "../agents/AgentIcon";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -544,6 +546,7 @@ export const Sidebar = memo(function Sidebar({
 }: SidebarProps) {
   const host = useHost();
   const { newScratch, newThread } = useChatActions();
+  const dictations = useStore(dictationReviews(host).store);
   const selectedThread = useChats((s) => s.selected);
   const [resources, setResources] = useState<string>();
   const [projectMenu, setProjectMenu] = useState<string>();
@@ -587,7 +590,7 @@ export const Sidebar = memo(function Sidebar({
   const gates = new Map<string, WaitingWorkflow>();
   for (const item of waiting) if ("gate" in item) gates.set(item.gate.runId, item);
   const list = Object.values(threads)
-    .filter((t) => !t.transient && !t.sideChat)
+    .filter((t) => (!t.transient || dictations[t.id]) && !t.sideChat)
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || threadUpdated(b) - threadUpdated(a));
   const groups = new Map<string, { root?: string; title: string; items: Thread[] }>();
   groups.set("", { title: "No Project", items: [] });

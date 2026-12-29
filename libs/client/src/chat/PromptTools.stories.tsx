@@ -4,6 +4,9 @@ import { PromptTools } from "./PromptTools";
 import { useDictation } from "./dictation";
 import { DictationButton } from "./DictationButton";
 import { pressDictation } from "./dictationKey";
+import type { WorkspaceCommand } from "@tuki/protocol";
+import { localHost } from "../host/host";
+import { dictationReviews } from "./dictationReview";
 import { localCapabilities, type SpeechAction, type SpeechSettings } from "../platform/platform";
 import { Composer } from "./Composer";
 import { type Conversation, useChats } from "./store";
@@ -14,6 +17,7 @@ const thread: Thread = {
   workspace: "D:/projects/shop",
   provider: "claude",
   draft: "Review this",
+  draftGeneration: 0,
   updated: Date.now(),
   title: "Review",
 };
@@ -34,7 +38,16 @@ function deferred<T>() {
   const promise = new Promise<T>((finish) => (resolve = finish));
   return { resolve, promise };
 }
-const request = fn(async () => {});
+const request = fn(async (command: WorkspaceCommand) => {
+  if (command.type !== "thread" || command.action.type !== "insertDraftText") return;
+  const {
+    insertion: { draft, at },
+    text,
+  } = command.action;
+  useChats.setState({
+    threads: { [thread.id]: { ...thread, draft: draft.slice(0, at) + text + draft.slice(at) } },
+  });
+});
 const setDraft = fn();
 const close = fn();
 function Editor() {
@@ -53,7 +66,10 @@ const meta = preview.meta({
     setDraft.mockClear();
     close.mockClear();
     Object.assign(window, {
-      tuki: { capabilities: localCapabilities, remote: { request, setDraft } },
+      tuki: {
+        capabilities: localCapabilities,
+        remote: { request, setDraft, syncDraft: async () => {} },
+      },
     });
     useChats.setState({
       threads: { [thread.id]: thread },
@@ -61,6 +77,7 @@ const meta = preview.meta({
       selected: thread.id,
     });
     return () => {
+      dictationReviews(localHost).clear(thread.id);
       Object.assign(window, { tuki: previous });
       useChats.setState(state, true);
     };
@@ -681,15 +698,17 @@ export const TranscriptReady = meta.story({
     const input = canvas.getByLabelText("Message");
     await userEvent.type(input, " today");
     pending.resolve("Check the new route.");
+    await expect(await canvas.findByText("Check the new route.")).toBeVisible();
+    await expect(input).toHaveValue("Review this today");
+    await expect(canvas.getByRole("button", { name: "Add to draft" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Discard" })).toBeEnabled();
+    await expect(popup.queryByRole("dialog", { name: "Dictation" })).toBeNull();
+    await expect(request).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Add to draft" }));
     await expect(
       await canvas.findByDisplayValue("Review this today Check the new route."),
     ).toHaveFocus();
-    await expect(setDraft).toHaveBeenLastCalledWith(
-      thread.id,
-      "Review this today Check the new route.",
-    );
-    await expect(popup.queryByRole("dialog", { name: "Dictation" })).toBeNull();
-    await expect(request).not.toHaveBeenCalled();
+    await expect(canvas.queryByText("Dictation ready")).toBeNull();
   },
 });
 
@@ -714,10 +733,20 @@ export const ReviewSpeech = meta.story({
     await expect(setDraft).not.toHaveBeenCalled();
     await userEvent.click(popup.getByLabelText("Stop dictation"));
     await expect(finish).toHaveBeenCalledOnce();
-    await expect(setDraft).toHaveBeenCalledWith(thread.id, "Review all of this");
-    await expect(input).toHaveValue("Review all of this");
+    await waitFor(() => expect(input).toHaveValue("Review all of this"));
     await expect(input).toHaveFocus();
-    await expect(request).not.toHaveBeenCalled();
+    await expect(setDraft).not.toHaveBeenCalled();
+    await expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: {
+          type: "insertDraftText",
+          insertion: { draft: thread.draft, at: 6, before: undefined },
+          draftGeneration: 0,
+          draftFiles: [],
+          text: " all of",
+        },
+      }),
+    );
   },
 });
 
@@ -833,7 +862,7 @@ export const TidiedSpeech = meta.story({
     await dictate();
     await expect(await popup.findByRole("button", { name: "Use original" })).toBeEnabled();
     await expect(input).toHaveValue(tidied);
-    await expect(request).not.toHaveBeenCalled();
+    await expect(request).toHaveBeenCalledTimes(3);
   },
 });
 

@@ -4,11 +4,15 @@ export function insertText(inputId: string, text: string) {
   if (!(input instanceof HTMLTextAreaElement)) return;
   // Use the current caret and keep anything typed so far, including file markers.
   const offset = input.selectionEnd;
-  const before = /\S$/.test(input.value.slice(0, offset)) ? " " : "";
-  const after = /^\S/.test(input.value.slice(offset)) ? " " : "";
-  const data = before + text + after;
+  const { before, data } = spacedText(input.value, offset, text);
   write(input, offset, offset, data);
   return offset + before.length;
+}
+
+export function spacedText(value: string, offset: number, text: string) {
+  const before = /\S$/.test(value.slice(0, offset)) ? " " : "";
+  const after = /^\S/.test(value.slice(offset)) ? " " : "";
+  return { before, data: before + text + after };
 }
 
 // Swap text inserted earlier, unless it was edited since.

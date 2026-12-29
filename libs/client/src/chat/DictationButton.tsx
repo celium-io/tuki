@@ -9,6 +9,8 @@ import { namesIn, spellNames, spokenWords } from "./spokenWords";
 import { insertText, replaceText } from "./insertText";
 import { tidySpeech } from "./tidySpeech";
 import { registerDictation } from "./dictationKey";
+import { dictationReviews } from "./dictationReview";
+import type { usePromptEditor } from "./usePromptEditor";
 import "./dictation.css";
 
 const shortcut = keyLabel("Ctrl+Shift+D");
@@ -31,7 +33,20 @@ const transcribing = (previous: State | undefined, limit: boolean): State => ({
   text: previous?.phase === "listen" || previous?.phase === "transcribe" ? previous.text : "",
 });
 
-export function DictationButton({ inputId, threadId }: { inputId: string; threadId?: string }) {
+// Main and side conversations share the desktop recorder and its unscoped IPC controls.
+let microphone: AbortController | undefined;
+
+export function DictationButton({
+  inputId,
+  threadId,
+  addSpeech,
+  disabled,
+}: {
+  inputId: string;
+  threadId?: string;
+  addSpeech?: ReturnType<typeof usePromptEditor>["addSpeech"];
+  disabled?: boolean;
+}) {
   const [state, setState] = useState<State>();
   const active = useRef<AbortController | undefined>(undefined);
   // Only a recording that can still be finished. A download or transcription is neither.
@@ -41,10 +56,18 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
   const button = useRef<HTMLButtonElement>(null);
   const composer = useRef<Element>(null!);
   const host = useHost();
-  useLayoutEffect(() => () => active.current?.abort(), []);
+  const leave = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(
+    () => () => {
+      if (leave.current) leave.current();
+      else active.current?.abort();
+    },
+    [],
+  );
 
   function close() {
     active.current?.abort();
+    leave.current = undefined;
     active.current = undefined;
     recording.current = false;
     setState(undefined);
@@ -103,7 +126,7 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
   }
 
   async function start() {
-    if (active.current) return;
+    if (active.current || disabled) return;
     const voice = localHost.platform?.dictation;
     if (!voice) {
       setState({
@@ -113,6 +136,14 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
       return;
     }
     const job = (active.current = new AbortController());
+    const expected = threadId ? host.chats.getState().threads[threadId] : undefined;
+    const reviews = dictationReviews(host);
+    let detached = false;
+    let listening = false;
+    function message(text: string) {
+      if (detached && threadId) reviews.show(threadId, { phase: "failed", message: text });
+      else setState({ phase: "message", text });
+    }
     recording.current = true;
     setState({ phase: "starting" });
     try {
@@ -129,6 +160,44 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
         setState({ phase: "choose", settings: config });
         return;
       }
+      if (voice.local) {
+        if (microphone) throw new Error("Dictation already active");
+        microphone = job;
+        if (expected?.transient) {
+          try {
+            await reviews.hold(expected);
+          } catch {
+            if (!job.signal.aborted) message("Could not keep this draft open. Try again.");
+            return;
+          }
+          if (job.signal.aborted) return;
+        }
+        if (threadId && expected && addSpeech && voice.finish) {
+          leave.current = () => {
+            if (
+              job.signal.aborted ||
+              (!listening && recording.current) ||
+              !useDictation.getState().enabled ||
+              (!host.chats.getState().threads[threadId] &&
+                !host.chats.getState().hiddenThreadIds?.has(threadId))
+            ) {
+              job.abort();
+              return;
+            }
+            detached = true;
+            returnFocus.current = false;
+            if (recording.current) voice.finish?.();
+            recording.current = false;
+            reviews.show(threadId, {
+              phase: "transcribing",
+              cancel() {
+                job.abort();
+                reviews.clear(threadId);
+              },
+            });
+          };
+        }
+      }
       job.signal.addEventListener("abort", () => voice.cancel());
       if (!voice.local && recording.current) setState({ phase: "listen", levels: [] });
       const { tidy, words: list } = useDictation.getState();
@@ -137,7 +206,8 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
       const clean = (text: string) => (tidy ? tidySpeech(text) : text.trim());
       const write = (text: string) => spellNames(clean(text), words, names);
       const speech = voice.start((activity) => {
-        if (job.signal.aborted) return;
+        if (job.signal.aborted || detached) return;
+        listening = true;
         if (activity.type === "transcribing") {
           recording.current = false;
           setState((previous) => transcribing(previous, activity.limit));
@@ -157,9 +227,23 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
       // The message field turns Windows line endings into plain ones.
       const original = (await speech).trim().replace(/\r\n?/g, "\n");
       if (job.signal.aborted) return;
+      leave.current = undefined;
+      active.current = undefined;
+      recording.current = false;
       const text = write(original);
       if (!text) {
-        setState({ phase: "message", text: "No speech detected. Try again." });
+        message("No speech detected. Try again.");
+        return;
+      }
+      if (voice.local && expected && addSpeech) {
+        setState(undefined);
+        const at = await addSpeech(
+          { original, text },
+          expected,
+          () => !detached && !!button.current,
+        );
+        if (at !== undefined && text !== original && button.current)
+          setState({ phase: "tidied", at, text, original, names: clean(original) === original });
         return;
       }
       // Insert in two steps, so that undo in the message also brings back the exact words.
@@ -171,18 +255,21 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Could not start dictation.";
       if (!job.signal.aborted)
-        setState({
-          phase: "message",
-          text: reason.includes("already active")
+        message(
+          reason.includes("already active")
             ? "The last recording is still finishing. Try again in a moment."
             : reason.includes("Focus Tuki")
               ? "Keep Tuki in front while dictation starts, then try again."
               : voice.local
                 ? "Could not dictate. Check microphone access and your speech model."
                 : reason,
-        });
+        );
     } finally {
+      if (expected?.transient && !reviews.store.getState()[expected.id])
+        reviews.release(expected.id);
+      if (microphone === job) microphone = undefined;
       if (active.current === job) {
+        leave.current = undefined;
         active.current = undefined;
         recording.current = false;
       }
@@ -242,6 +329,7 @@ export function DictationButton({ inputId, threadId }: { inputId: string; thread
           if (element) composer.current = element.closest(".composer") ?? element;
         }}
         className="icon"
+        disabled={disabled}
         aria-keyshortcuts={ariaKeys("Ctrl+Shift+D")}
         onClick={(event) => {
           setByKeyboard(false);
