@@ -68,15 +68,11 @@ export function catalog(data: unknown) {
     if (!result.success) return [];
     const { distribution, ...info } = result.data;
     const build = binary.safeParse(distribution.binary?.[platform]).data;
-    const source = build?.archive ?? distribution.npx?.package ?? distribution.uvx?.package;
-    const kind = build
-      ? "binary"
-      : distribution.npx
-        ? "npm"
-        : distribution.uvx
-          ? "uvx"
-          : "unsupported";
-    const spec = build ?? distribution.npx ?? distribution.uvx;
+    const npm =
+      distribution.npx && npmPackage(distribution.npx.package) ? distribution.npx : undefined;
+    const source = build?.archive ?? npm?.package ?? distribution.uvx?.package;
+    const kind = build ? "binary" : npm ? "npm" : distribution.uvx ? "uvx" : "unsupported";
+    const spec = build ?? npm ?? distribution.uvx;
     // pi-acp delegates to Pi. Keep its runtime private to this install.
     const runtime =
       info.id === "pi-acp" && kind === "npm" ? "@earendil-works/pi-coding-agent@1.10.0" : undefined;
@@ -172,7 +168,7 @@ function npmPackage(spec: string) {
     !parsed ||
     parsed.version + (parsed.build.length ? "+" + parsed.build.join(".") : "") !== version
   )
-    throw new Error("Expected an npm package name and exact version.");
+    return;
   return { name, version };
 }
 
@@ -209,7 +205,8 @@ export async function npmExecutable(root: string, name: string, version: string)
 }
 
 async function npmInstall(spec: string, root: string, runtime?: string, packaged?: NpmRuntime) {
-  const { name, version } = npmPackage(spec);
+  const pin = npmPackage(spec);
+  if (!pin) throw new Error("Expected an npm package name and exact version.");
   const node = packaged?.node ?? (await executable("node"));
   const npm =
     packaged?.npm ??
@@ -237,7 +234,7 @@ async function npmInstall(spec: string, root: string, runtime?: string, packaged
       },
     },
   );
-  const path = await npmExecutable(root, name, version);
+  const path = await npmExecutable(root, pin.name, pin.version);
   // Resolve the runtime at launch so an app replacement never strands the installed script.
   return path.endsWith(".exe") ? [path] : [packaged ? "tuki:node" : node, path];
 }

@@ -1,6 +1,15 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -100,6 +109,17 @@ test("registry selects the current platform and validates IDs, packages, and sou
   assert.equal(agents[2]?.source, "@example/agent@1.2.3");
   assert.equal(agents[1]!.source, undefined);
   assert.throws(() => inside(tmpdir(), "../outside.exe"));
+  const npx = { package: "agent@latest" };
+  const [unavailable, fallback] = catalog({
+    agents: [
+      { ...sample, distribution: { npx } },
+      { ...sample, distribution: { npx, uvx: { package: "agent==1.0.0" } } },
+    ],
+  });
+  assert.equal(unavailable?.kind, "unsupported");
+  assert.equal(unavailable?.source, undefined);
+  assert.equal(fallback?.kind, "uvx");
+  assert.equal(fallback?.source, "agent==1.0.0");
 });
 
 test("binary install checks hashes, keeps ACP arguments separate and removes failed installs", async (t) => {
@@ -150,7 +170,7 @@ test("installed npm adapters match the reviewed package and resolve one executab
     const manifest = JSON.stringify({ name, version: "1.0.0", ...fields });
     await writeFile(join(folder, "package.json"), manifest);
     const result = npmExecutable(root, name, "1.0.0");
-    if (expected) assert.equal(await result, join(folder, expected), manifest);
+    if (expected) assert.equal(await result, await realpath(join(folder, expected)), manifest);
     else await assert.rejects(result, manifest);
   }
   await symlink(dirname(folder), join(folder, "outside"), "junction");
