@@ -1,5 +1,6 @@
 // Fail in one chosen way, so each conversation can show what to do next.
 import { createInterface } from "node:readline";
+import { dirname, join } from "node:path";
 import assert from "node:assert/strict";
 import {
   appendFileSync,
@@ -135,6 +136,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (version === 2) {
         reply({ messageId });
         update({ sessionUpdate: "state_update", state: "running" });
+      }
+      if (mode() === "signin-partial") {
+        const path = join(dirname(log), "trail.txt");
+        writeFileSync(path, "Lake", { flag: "wx" });
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "trail",
+          kind: "edit",
+          title: "Edit trail",
+          status: "completed",
+          content: [{ type: "diff", path, oldText: "", newText: "Lake" }],
+        });
       }
       answer(mode() === "ok" ? "Answer" : "Partial answer", version);
       if (mode() === "partial" || mode() === "signin-partial") {

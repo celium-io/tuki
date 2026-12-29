@@ -51,17 +51,26 @@ test("a signed-out agent keeps the message until someone signs in and resumes", 
 });
 
 for (const mode of ["signin-prompt", "signin-partial"])
-  test("one sign-in warning after " + mode, async ({ workspace }) => {
+  test("one sign-in warning after " + mode, async ({ workspace, page: web }) => {
     const log = join(workspace.dir, "failures.jsonl");
     await writeFile(log + ".mode", mode);
     const desktop = await workspace.open("failures.ts", { FAILURES_LOG: log });
     await editor(desktop).fill("Check the trail map");
     await editor(desktop).press("Enter");
-    await expect(desktop.getByRole("alert")).toContainText("needs you to sign in");
-    await expect(desktop.getByText(/needs you to sign in/)).toHaveCount(1);
-    await expect(
-      desktop.getByText(mode === "signin-prompt" ? /first in the paused queue/ : "Partial answer"),
-    ).toBeVisible();
+    for (const viewer of [desktop, web]) {
+      await expect(viewer.getByRole("alert")).toContainText("needs you to sign in");
+      await expect(viewer.getByText(/needs you to sign in/)).toHaveCount(1);
+      if (mode === "signin-prompt") {
+        await expect(viewer.getByText(/first in the paused queue/)).toBeVisible();
+      } else {
+        await expect(viewer.getByText("Partial answer")).toBeVisible();
+        const result = viewer.getByRole("region", { name: "Work summary" });
+        await expect(result).toContainText("Partial work");
+        await expect(result).toContainText("1 file reported");
+      }
+    }
+    if (mode === "signin-partial")
+      expect(await readFile(join(workspace.dir, "trail.txt"), "utf8")).toBe("Lake");
   });
 
 test("an archived conversation offers Restore and keeps its draft", async ({
