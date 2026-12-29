@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
+const longCommand = "echo " + "sample ".repeat(112) + "; end-marker";
 let sessionId = "test-session";
 let saved: { sessionId: string; title: string; archived: boolean } | undefined = {
   sessionId: "external",
@@ -791,8 +792,8 @@ for await (const line of createInterface({ input: process.stdin })) {
               ? {
                   toolCallId: "long",
                   kind: "execute",
-                  title: "Run",
-                  rawInput: { command: "echo " + "sample ".repeat(112) + "; end-marker" },
+                  title: longCommand,
+                  rawInput: { command: longCommand },
                 }
               : text === "approval without input"
                 ? {

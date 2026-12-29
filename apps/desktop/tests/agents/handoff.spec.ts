@@ -20,6 +20,9 @@ test("switching agents keeps one thread and sends history only on each first tur
   expect(id).toBeTruthy();
   await prompt().fill("Review the result");
   await agent.click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("tuki:model-releases:v1")))
+    .toContain("lab/other");
   await page.getByRole("option", { name: "Codex", exact: true }).click();
   await expect(agent).toHaveAccessibleName(/Codex/);
   await page.reload();

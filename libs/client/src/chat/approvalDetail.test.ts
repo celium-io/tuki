@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { patchSummary, toolDetail } from "./approvalDetail.ts";
+import { commandDetail, patchSummary, toolDetail } from "./approvalDetail.ts";
 
 const request = {
   type: "permission",
@@ -83,4 +83,23 @@ test("only redundant headers collapse, never changes, external paths or ambiguou
     "move a -> /outside/b\ncopy c -> d\ndelete /rooted/file\nmodify /root/../e\nadd x\nnew file mode 100644\n" +
       body,
   );
+});
+
+test("collapse only a repeated command and preserve the complete input", () => {
+  const title = 'echo "hello"\necho done';
+  const detail = JSON.stringify({ command: title });
+  const plain = { ...request, options: [], presentation: undefined, title, detail };
+  assert.equal(commandDetail(plain), title);
+  assert.equal(commandDetail({ ...plain, hasInput: false }), undefined);
+  assert.equal(commandDetail({ ...plain, detail: detail + "[Truncated]" }), undefined);
+  const extra = JSON.stringify({ command: title, cwd: "/work" });
+  assert.equal(commandDetail({ ...plain, detail: extra }), extra);
+  const escaped = JSON.stringify({ command: "echo \rhidden" });
+  assert.equal(commandDetail({ ...plain, title: "echo \rhidden", detail: escaped }), escaped);
+  const described = "Check the output\n\n" + title + "\ncwd: /work";
+  assert.equal(commandDetail({ ...plain, presentation: "command", detail: described }), described);
+  assert.equal(commandDetail({ ...plain, title: "Check output" }), undefined);
+  const body = "Working directory: /work\n" + title;
+  assert.equal(commandDetail({ ...plain, presentation: "command", detail: body }), body);
+  assert.equal(commandDetail({ ...plain, presentation: "patch", detail: body }), undefined);
 });

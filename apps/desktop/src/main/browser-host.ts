@@ -161,6 +161,9 @@ export function installBrowserHost(win: BrowserWindow) {
     if (preview) contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 
     let activation = 0;
+    contents.on("did-navigate", () => {
+      activation = 0;
+    });
     function activate() {
       activation = Date.now();
       if (shown === id) emit("Tuki.gesture", {}, id);
@@ -415,6 +418,9 @@ export function installBrowserHost(win: BrowserWindow) {
       scale: slot.zoom,
       dontSetVisibleSize: true,
     });
+  });
+  host.on("render-process-gone", () => {
+    if (shown) hide(shown);
   });
   host.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
     if (isMainFrame && !isSameDocument && shown) hide(shown);

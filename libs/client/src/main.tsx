@@ -1,3 +1,4 @@
+import { protect } from "./host/recovery";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
@@ -12,11 +13,7 @@ export async function mount(onConnected?: (workspace?: string) => Promise<void>)
       const { threads, selected } = localHost.chats.getState();
       await onConnected(threads[selected]?.workspace);
     }
-    root.render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
+    root.render(<StrictMode>{protect(<App />)}</StrictMode>);
   } catch (error) {
     report(error);
     root.render(<p role="alert">Could not connect to Tuki. {String(error)}</p>);

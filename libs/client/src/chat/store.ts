@@ -164,15 +164,15 @@ export const chatActions = perHost((host: Host) => {
         insertion.before = undefined;
     }
     const chat = chats[id];
-    // Enter can follow an edit before its debounced write reaches the server.
+    // Capture the previous text for crash recovery before publishing this edit.
+    if (draftFiles?.length) host.platform.remote.setDraft(id, draft, draftFiles);
+    else host.platform.remote.setDraft(id, draft);
     host.chats.setState({
       threads: { ...threads, [id]: { ...thread, draft, draftFiles } },
       chats: chat?.suggestedDraftId
         ? { ...chats, [id]: { ...chat, suggestedDraftId: undefined } }
         : chats,
     });
-    if (draftFiles?.length) host.platform.remote.setDraft(id, draft, draftFiles);
-    else host.platform.remote.setDraft(id, draft);
   }
   const setOrganization = (thread: Thread, state: import("@tuki/protocol").ThreadOrganization) =>
     action(thread, { type: "setOrganization", state, revision: thread.organizationRevision ?? "" });

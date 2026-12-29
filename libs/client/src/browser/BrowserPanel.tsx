@@ -1,7 +1,7 @@
+import { recoverable } from "../host/recovery";
 import { revealTab } from "../revealTab";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
-  lazy,
   Suspense,
   useSyncExternalStore,
   useCallback,
@@ -65,7 +65,7 @@ import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
 
-const PdfPage = lazy(() => import("./PdfPage"));
+const PdfPage = recoverable(() => import("./PdfPage"));
 interface ToolProps {
   label: string;
   icon: LucideIcon;
@@ -157,12 +157,16 @@ const BUTTONS = ["left", "middle", "right"] as const;
 /** Shows a tab running elsewhere as a stream of frames, and sends input back. */
 function StreamPage({
   locked,
+  desktopUrl,
+  desktopLoading,
   id,
   zoom,
   phone,
   onError,
 }: {
   locked: boolean;
+  desktopUrl?: string;
+  desktopLoading: boolean;
   zoom: number;
   id: string;
   phone: boolean;
@@ -172,6 +176,9 @@ function StreamPage({
   const viewport = useRef({ width: 0, height: 0 });
   const [waiting, setWaiting] = useState(true);
 
+  // The server interrupts a resize while Electron waits for a response.
+  // Measure again at commit, even if an image keeps the page loading,
+  // and on load completion for same-address reloads.
   useLayoutEffect(() => {
     const element = canvas.current!;
     if (locked) return;
@@ -218,7 +225,7 @@ function StreamPage({
       window.clearTimeout(refresh);
       observer.disconnect();
     };
-  }, [id, phone, onError, locked, zoom]);
+  }, [id, phone, onError, locked, zoom, desktopUrl, desktopLoading]);
 
   // Restarting a watch requests a first frame under the screenshot lock.
   // A width change only needs the viewport command above.
@@ -1326,6 +1333,8 @@ export function BrowserPanel({
             id={tab!.id}
             phone={phone && !locked}
             locked={locked}
+            desktopUrl={state.host === "desktop" ? tab!.url : undefined}
+            desktopLoading={state.host === "desktop" && tab!.loading}
             zoom={zoom}
             onError={report}
           />

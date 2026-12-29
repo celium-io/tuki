@@ -32,6 +32,7 @@ impl Browser {
                 }
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
+                    tab.clear_activation();
                     tab.requested = None;
                     tab.document_request = None;
                     if url != "about:blank" {
@@ -167,6 +168,7 @@ impl Browser {
             }
             "Inspector.targetCrashed" => {
                 self.on_session(session, |tab| {
+                    tab.invalidate_navigation();
                     tab.pending_dialog = None;
                     tab.loading = false;
                     tab.error = Some("This tab stopped. Reload to try again.".into());
@@ -211,10 +213,9 @@ impl Browser {
                     && tab.desktop_visible
                     && tab.owner.is_none()
                     && tab.challenge.is_none()
-                    && tab.requested.is_none()
                     && let Some(viewer) = viewer
                 {
-                    tab.viewer = Some(viewer);
+                    tab.record_gesture(viewer);
                 }
             }
             "Tuki.visibility" => {
@@ -246,6 +247,7 @@ impl Browser {
                 self.forget(text("tabId"));
             }
             "Tuki.crashed" => self.update(text("tabId"), |tab| {
+                tab.invalidate_navigation();
                 tab.pending_dialog = None;
                 tab.loading = false;
                 tab.error = Some("This tab stopped. Reload to try again.".into());
@@ -284,19 +286,16 @@ impl Browser {
             if tab.kind != TabKind::Web || target.id != opener {
                 return None;
             }
-            if tab.owner.is_none()
-                && !tab
-                    .gesture
-                    .take()
-                    .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
-            {
+            let context = target.context.clone();
+            let viewer = tab.take_popup_viewer();
+            if tab.owner.is_none() && viewer.is_none() {
                 return None;
             }
             Some((
                 tab.id.clone(),
                 tab.owner.clone(),
-                target.context.clone(),
-                tab.viewer.clone(),
+                context,
+                viewer,
                 tab.popup_url.take()?,
             ))
         });
@@ -348,9 +347,10 @@ impl Browser {
         let source = self
             .tabs()
             .tabs
-            .get(opener)
+            .get_mut(opener)
             .filter(|tab| tab.kind == TabKind::Web)
-            .map(|tab| (tab.owner.clone(), tab.viewer.clone()));
+            .map(|tab| (tab.owner.clone(), tab.take_popup_viewer()))
+            .filter(|(owner, viewer)| owner.is_some() || viewer.is_some());
         let cdp = cdp.clone();
         let browser = self.clone();
         let opener = opener.to_string();

@@ -121,6 +121,36 @@ test("a blank app supports custom fields and a narrow pane", async ({ workspace,
   ).resolves.toBe(true);
 });
 
+test("a failed view cannot reload over an unsent app chat question", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await enable(page);
+  await button(page, "New app").click();
+  await page.getByRole("button", { name: /^Shopping/ }).click();
+  await page.getByLabel("App name").fill("Hiking kit");
+  await button(page, "Save draft").click();
+  await button(page, "Publish app").click();
+  await button(page, "App chat").click();
+  const message = page.getByLabel("Message app agent");
+  await message.fill("What should I pack?");
+  await page.route("**/assets/**", (route) => route.fulfill({ status: 404 }));
+  await page
+    .getByRole("button", { name: /Project activity in / })
+    .first()
+    .click();
+  await button(page, "Reload").click();
+  await expect(page.locator(".load-failure")).toContainText("Save your edits");
+  await page.unroute("**/assets/**");
+  await apps(page).click();
+  await page.getByRole("button", { name: /Hiking kit.*Version 1/ }).click();
+  await button(page, "App chat").click();
+  await expect(message).toHaveValue("What should I pack?");
+});
+
 test("app chat reviews a selection without losing a draft across narrow layouts", async ({
   workspace,
   page,
