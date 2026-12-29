@@ -19,7 +19,7 @@ impl Hub {
     // lists registered projects without selecting a conversation.
     pub(super) async fn project_list(&self, selected: Option<&str>) -> Value {
         let d = self.data.lock().await;
-        let (mut projects, folders) = d.visible_projects(selected.unwrap_or_default());
+        let (mut projects, folders) = d.visible_projects(|id| Some(id) == selected);
         if selected.is_none() {
             let scratch: std::collections::HashSet<_> = folders
                 .into_iter()
@@ -240,10 +240,41 @@ impl Hub {
                 let graph = self.data.lock().await.task_graph(&thread_id, &root)?;
                 return Ok(serde_json::to_value(graph)?);
             }
+            Cmd::DraftTask {
+                thread_id,
+                root,
+                owner_id,
+                task_id,
+                revision,
+            } => {
+                if v.selected != thread_id {
+                    return Err("Selected conversation changed.".into());
+                }
+                self.require_thread_folder(&owner_id).await?;
+                let mut data = self.data.lock().await;
+                v.check_connected()?;
+                let graph = data.task_graph(&thread_id, &root)?;
+                if graph.revision != revision {
+                    return Err("Tasks changed. Refresh the project tasks and try again.".into());
+                }
+                let task = graph
+                    .tasks
+                    .iter()
+                    .find(|task| {
+                        task.task_id == task_id
+                            && task.parent_id == owner_id
+                            && task.source == Some(tuki_protocol::TaskSource::Manual)
+                    })
+                    .ok_or("Choose a manual task in this project.")?;
+                let id = self.draft_task(&mut data, task).await?;
+                self.notify();
+                return Ok(json!(id));
+            }
             Cmd::EditWork {
                 thread_id,
                 root,
                 owner_id,
+                expected_owner,
                 revision,
                 mut edit,
             } => {
@@ -260,6 +291,15 @@ impl Hub {
                     })
                 {
                     return Err("Tasks changed. Refresh the project tasks and try again.".into());
+                }
+                if let Some(expected) = expected_owner {
+                    let owner = data.thread(&owner_id)?;
+                    if owner.meta.fields["title"] != expected.title
+                        || owner.meta.provider != expected.provider
+                        || owner.handoff_position() != expected.handoff_position
+                    {
+                        return Err("The destination changed. Choose the thread again.".into());
+                    }
                 }
                 if let tuki_protocol::WorkEdit::Delete { task_id } = &edit
                     && data.used_as_blocker(task_id)

@@ -231,7 +231,9 @@ test("Undo after Reuse prompt restores text on both sides of a pasted file", asy
   await expect(entry).toHaveValue("left " + label + "right");
   await desktop.locator(".message.user").hover();
   await button(desktop, "Reuse prompt").click();
+  await button(desktop, "Replace text and keep files").click();
   await expect(input(web)).toHaveValue("Ready" + label);
+  await expect(entry).toHaveValue("Ready" + label);
   await entry.press("ControlOrMeta+z");
   await expect(entry).toHaveValue("left " + label + "right");
   await expect(input(web)).toHaveValue("left " + label + "right");
@@ -402,7 +404,10 @@ test("each empty thread keeps its parrot across viewers and reload until the fir
   const expectPerch = async (page: Page) => {
     const { offset, above, below } = await scene(page).evaluate((svg) => {
       const art = svg.getBoundingClientRect();
-      const title = svg.closest(".welcome")!.querySelector("h1")!.getBoundingClientRect();
+      const title = svg
+        .closest(".welcome")!
+        .querySelector(".welcome-project")!
+        .getBoundingClientRect();
       const lawn = svg.closest(".chat")!.querySelector(".prompt-grass")!.getBoundingClientRect();
       return {
         offset: art.left - lawn.left,
@@ -585,6 +590,9 @@ test("a typed first prompt sends once and both clients can inspect the next turn
     await group.click({ trial: true, position: { x: 8, y: 2 } });
     await expect(viewer.getByText("Check files", { exact: true })).toHaveCount(0);
     await expect(viewer.getByText("Compile files", { exact: true })).toBeVisible();
+    await expect(
+      viewer.locator(".tool summary").filter({ hasText: "Compile files" }),
+    ).toContainText("Failed");
     await group.click();
     await viewer.getByText("Check files", { exact: true }).click();
     await expect(viewer.getByText(/Output 1/)).toBeVisible();

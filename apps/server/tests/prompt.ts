@@ -417,6 +417,33 @@ for await (const line of createInterface({ input: process.stdin })) {
           },
         });
       }
+      if (existsSync(log + ".child")) {
+        update({
+          sessionUpdate: "subagent_update",
+          sessionId: "worker",
+          title: "Worker",
+          state: { state: "running" },
+        });
+        // Anchor it to a message in the main thread, so a leak shows there.
+        update(
+          {
+            sessionUpdate: "cursor_update",
+            cursorId: "worker-point",
+            capabilities: { fork: {}, rewind: {} },
+            anchor: { type: "agent_message", messageId: "later", position: "after" },
+          },
+          "worker",
+        );
+        update({ sessionUpdate: "session_rewound", cursorId: "c" }, "worker");
+        update(
+          {
+            sessionUpdate: "agent_message_chunk",
+            messageId: "worker-answer",
+            content: { type: "text", text: "Worker answer" },
+          },
+          "worker",
+        );
+      }
       if (sharedId)
         update({
           sessionUpdate: "plan_update",

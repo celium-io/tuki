@@ -4,8 +4,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use agent_client_protocol::v1::{Responder, schema as acp};
 use tuki_protocol::{
-    ConfigChoice, ConfigOption, Cost, PermissionOption, PlanEntry, ServerMessage, SlashCommand,
-    Usage,
+    ConfigChoice, ConfigOption, PermissionOption, PlanEntry, ServerMessage, SlashCommand,
 };
 
 use agent_client_protocol::v2;
@@ -109,7 +108,7 @@ pub(super) struct Updates {
     participants: HashMap<String, activity::Participants>,
     compactions: HashMap<String, activity::Compaction>,
     questions: HashMap<String, QuestionReply>,
-    cursors: HashMap<String, (String, bool, Option<acp::CursorCapabilities>)>,
+    cursors: HashMap<String, (String, bool, Option<v2::schema::CursorCapabilities>)>,
 }
 
 impl Updates {
@@ -124,8 +123,12 @@ impl Updates {
             .get(id)
             .is_some_and(|(_, _, c)| c.as_ref().is_some_and(|caps| caps.rewind.is_some()))
     }
-    fn cursor(&mut self, c: acp::CursorUpdate) -> Option<ServerMessage> {
-        use acp::CursorAnchor as A;
+    pub fn rewound(&mut self, cursor_id: String) -> ServerMessage {
+        self.cursors.remove(&cursor_id);
+        ServerMessage::Rewound { cursor_id }
+    }
+    pub fn cursor(&mut self, c: v2::schema::CursorUpdate) -> Option<ServerMessage> {
+        use v2::schema::{CursorAnchor as A, CursorAnchorPosition as Position};
         let key = c.cursor_id.to_string();
         let item = match self.cursors.entry(key.clone()) {
             Entry::Occupied(entry) => entry.into_mut(),
@@ -140,8 +143,8 @@ impl Updates {
                     _ => return None,
                 };
                 let before = match position {
-                    acp::CursorAnchorPosition::Before => true,
-                    acp::CursorAnchorPosition::After => false,
+                    Position::Before => true,
+                    Position::After => false,
                     _ => return None,
                 };
                 entry.insert((anchor, before, None))
@@ -160,13 +163,6 @@ impl Updates {
     pub fn message(&mut self, update: acp::SessionUpdate) -> Option<ServerMessage> {
         use acp::SessionUpdate;
         Some(match update {
-            SessionUpdate::CursorUpdate(c) => return self.cursor(c),
-            SessionUpdate::SessionRewound(r) => {
-                self.cursors.remove(r.cursor_id.0.as_ref());
-                ServerMessage::Rewound {
-                    cursor_id: r.cursor_id.to_string(),
-                }
-            }
             SessionUpdate::AgentMessageChunk(chunk) => {
                 chunk_message(chunk, tuki_protocol::MessageRole::Agent)?
             }
@@ -286,15 +282,6 @@ impl Updates {
                 confirmed_mode: None,
             },
             SessionUpdate::AvailableCommandsUpdate(update) => commands(update),
-            SessionUpdate::UsageUpdate(update) => ServerMessage::Usage(Usage {
-                used: Some(update.used),
-                size: Some(update.size),
-                cost: update.cost.map(|cost| Cost {
-                    amount: cost.amount,
-                    currency: cost.currency,
-                }),
-                ..Usage::default()
-            }),
             _ => return None,
         })
     }
@@ -347,6 +334,17 @@ impl Updates {
             }
         }
         ServerMessage::Tool {
+            changed_paths: call
+                .content
+                .iter()
+                .filter_map(|item| match item {
+                    acp::ToolCallContent::Diff(d) if d.old_text.as_ref() != Some(&d.new_text) => {
+                        Some(d.path.clone())
+                    }
+                    _ => None,
+                })
+                .take(257)
+                .collect(),
             kind: (call.kind != acp::ToolKind::Other).then(|| wire_name(call.kind)),
             id: call.tool_call_id.to_string(),
             title: call.title.clone(),

@@ -105,6 +105,26 @@ test("ACP v2 replay checkpoints expire on ordinary reconnect", async (t) => {
   assert.deepEqual(w.requests(".rewinds"), []);
 });
 
+test("ACP v2 keeps a subagent's checkpoints out of the thread that started it", async (t) => {
+  const w = await start(t);
+  w.hold("child");
+  await w.submit("checkpoint");
+  const chat = await w.wait((c) => c.status === "ready" && c.cursors?.length);
+  assert.deepEqual(
+    chat.cursors!.map((c) => c.cursorId),
+    ["c", "later"],
+  );
+  assert.deepEqual(answers(w.entries()), ["Saved answer", "Later answer"]);
+  const worker = w.entries().find((e) => e.type === "subagent");
+  assert.ok(worker?.type === "subagent");
+  assert.deepEqual(
+    worker.messages?.map((m) => m.text),
+    ["Worker answer"],
+  );
+  await assert.rejects(w.request({ ...rewind, cursorId: "worker-point" }), /unavailable/);
+  assert.deepEqual(w.requests(".rewinds"), []);
+});
+
 test("ACP v2 automatically applies a queued model after rewind", async (t) => {
   const w = await start(t);
   w.hold("models");

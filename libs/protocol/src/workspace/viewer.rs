@@ -150,6 +150,16 @@ pub enum TaskSource {
 }
 
 #[derive(Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct WorkOwner {
+    pub title: String,
+    pub provider: String,
+    #[ts(optional, type = "number")]
+    pub handoff_position: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, TS)]
 #[serde(
     rename_all = "camelCase",
     tag = "action",
@@ -247,10 +257,21 @@ pub struct ChatPatch<Row> {
     pub entries: Option<EntryPatch<Row>>,
 }
 
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub struct EditResult {
+    pub files: u32,
+    pub incomplete: bool,
+    pub partial: bool,
+}
+
 #[derive(Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts", optional_fields)]
 pub struct WorkspacePatch<Row> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub managed_projects: Option<String>,
     #[serde(flatten)]
     #[ts(flatten)]
     pub main: ChatPatch<Row>,

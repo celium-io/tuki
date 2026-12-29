@@ -236,6 +236,30 @@ test("a link carries one request and never a command", async (t) => {
   );
 });
 
+test("a fresh invitation replaces only an ended link and invalidates old controls", async (t) => {
+  const project = await folder(t);
+  const studio = await startHost(t, "studio", project);
+  const laptop = await startHost(t, "laptop", project);
+  const connect = async () => laptop.manage({ action: "link", invitation: await studio.invite() });
+  const [old] = (await connect()).links;
+  assert.ok(old);
+  const status = () => linkedHosts(laptop.owner.views)[old.id]?.status;
+  await t.waitFor(() => assert.equal(status(), "connected"), wait);
+  await assert.rejects(connect(), /already linked/);
+  const [grant] = (await studio.manage({ action: "list" })).grants;
+  await studio.manage({ action: "revoke", id: grant!.id });
+  await t.waitFor(() => assert.equal(status(), "ended"), wait);
+  const { links } = await connect();
+  assert.equal(links.length, 1);
+  assert.equal(links[0]?.id, old.id);
+  assert.notEqual(links[0]?.revision, old.revision);
+  await assert.rejects(
+    laptop.manage({ action: "unlink", id: old.id, revision: old.revision }),
+    /changed/,
+  );
+  await t.waitFor(() => assert.equal(status(), "connected"), wait);
+});
+
 test("either side ends a link at once and neighbors keep working", async (t) => {
   const project = await folder(t);
   const [studio, laptop, desk] = await Promise.all([
@@ -1309,11 +1333,26 @@ test("remote execution rolls back the worker's Git branch when registration fail
   const checkouts = () => git(studio, "worktree", "list", "--porcelain");
   const refs = () => git(studio, "for-each-ref", "--format=%(refname)", "refs/heads");
   const before = [checkouts(), refs()];
+  git(
+    desk,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.org",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "Local only",
+  );
+  const head = git(desk, "rev-parse", "HEAD");
+  await assert.rejects(launch(), new RegExp(head.slice(0, 12) + ".*pushed"));
+  assert.deepEqual([checkouts(), refs()], before);
+  git(desk, "push", "origin", "HEAD:main");
   using db = new DatabaseSync(join(worker.profile, "tuki.sqlite3"), { timeout: 5000 });
   db.exec(
     "CREATE TRIGGER reject_thread BEFORE INSERT ON threads BEGIN SELECT RAISE(FAIL, 'unavailable'); END",
   );
-  await assert.rejects(launch(), /Could not start or find the task/);
+  await assert.rejects(launch(), /Could not start the task at commit/);
   assert.deepEqual(
     [checkouts(), refs()],
     before,

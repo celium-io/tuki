@@ -10,7 +10,7 @@ import { WorkspacePanel } from "./index";
 import { CodeCheckpoints } from "./CodeCheckpoints";
 import { PatchExcerpt } from "./PatchExcerpt";
 
-import { localHost } from "../host/host";
+import { HostContext, localHost } from "../host/host";
 import { reviewKey } from "./diffProgress";
 
 const root = "D:/projects/garden";
@@ -409,6 +409,24 @@ export const EmptyFolder = meta.story({
   },
 });
 
+export const HtmlLink = meta.story({
+  args: { tab: "files", initialPath: "index.html", chooseHtml: true, onRunProject: fn() },
+  tags: ["phone"],
+  play: async ({ args, canvas, userEvent }) => {
+    const dialog = within(await body().findByRole("dialog", { name: "Open HTML" }));
+    await expect(dialog.getByText("index.html")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^Offline preview/ })).toBeEnabled();
+    await expect(args.onPreview).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole("button", { name: /^View source/ }));
+    await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
+    await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
+    await userEvent.click(body().getByRole("button", { name: /^Run project/ }));
+    await expect(args.onRunProject).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
+    await expect(await body().findByRole("dialog", { name: "Open HTML" })).toBeVisible();
+  },
+});
+
 export const PreviewFile = meta.story({
   args: { tab: "files" },
   play: async ({ args, canvas, userEvent }) => {
@@ -420,7 +438,8 @@ export const PreviewFile = meta.story({
     );
     await userEvent.click(canvas.getByRole("button", { name: "Attach file" }));
     await expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html");
-    await userEvent.click(canvas.getByRole("button", { name: "Preview HTML" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
+    await userEvent.click(within(document.body).getByRole("button", { name: /^Offline preview/ }));
     await expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html");
   },
 });
@@ -474,11 +493,25 @@ export const SaveFile = meta.story({
 export const StaleFile = meta.story({
   args: documentArgs,
   beforeEach() {
+    request.mockImplementationOnce(async () => {
+      contents = "Newer contents";
+      throw new Error("File changed.");
+    });
     request.mockRejectedValueOnce(new Error("File changed. Refresh and try again."));
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Edit file" }));
     const dialog = await insertText();
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Compare" }));
+    await expect(dialog.getByLabelText("Latest on disk")).toHaveTextContent("Newer contents");
+    await expect(dialog.getByLabelText("Edit file contents")).toHaveTextContent(savedText);
+    await expect(dialog.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("button", { name: "Reload latest" }));
+    contents = html;
+    await userEvent.click(await body().findByRole("button", { name: "Discard changes" }));
+    await expect(await dialog.findByRole("button", { name: "Save changes" })).toBeEnabled();
+    await insertText();
     await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
     await expect(await dialog.findByRole("alert")).toHaveTextContent("File changed.");
     await expect(dialog.getByLabelText("Edit file contents")).toHaveTextContent(savedText);
@@ -560,11 +593,19 @@ export const CommitBlocked = meta.story({
 });
 
 export const CommitConfirmation = meta.story({
+  decorators: [
+    (Story) => (
+      <HostContext value={{ ...localHost, id: "studio" }}>
+        <Story />
+      </HostContext>
+    ),
+  ],
   beforeEach() {
     page = { ...changes, changes: [{ ...working, revision: "staged" }, extra] };
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(await canvas.findByLabelText("Commit message"), "Update paths");
+    await expect(canvas.getByText(/Push the branch from there/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Commit staged" }));
     const review = within(await within(document.body).findByRole("dialog"));
     await expect(review.getByText("Update paths")).toBeVisible();
@@ -602,6 +643,7 @@ export const CommitFailed = meta.story({
     await expect(commit).toBeDisabled();
     await expect(getComputedStyle(commit).opacity).toBe("1");
     const message = canvas.getByLabelText("Commit message");
+    await expect(canvas.queryByText(/Push the branch from there/)).toBeNull();
     await userEvent.type(message, "Update paths");
     await userEvent.click(commit);
     const dialog = within(await within(document.body).findByRole("dialog"));
@@ -739,6 +781,7 @@ export const PhoneDiff = meta.story({
   },
   play: async ({ canvas, userEvent, id }) => {
     await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeDisabled();
+    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Repository" })).toBeNull();
     await expect(canvas.queryByRole("button", { name: "Code checkpoints" })).toBeNull();
     // File access and repository mutations must stay independent at the same width.
@@ -746,6 +789,7 @@ export const PhoneDiff = meta.story({
     window.tuki.capabilities = { browseProject: true };
     await userEvent.click(refresh);
     await expect(await canvas.findByRole("button", { name: /plan.txt/ })).toBeEnabled();
+    await expect(await canvas.findByText("0/2 reviewed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
     window.tuki.capabilities = {};
     await userEvent.click(refresh);
@@ -753,6 +797,8 @@ export const PhoneDiff = meta.story({
     await expect(canvas.queryByRole("button", { name: "Stage routes.txt" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: /routes.txt/ }));
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent("+Garden");
+    await expect(canvas.getByText("0/1 reviewed")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Next unread" })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: "Comment on removed line 1" })).toBeEnabled();
     await userEvent.click(canvas.getByRole("button", { name: "Comment on added line 1" }));
     await userEvent.type(await body().findByLabelText("Comment"), "Keep both routes.");

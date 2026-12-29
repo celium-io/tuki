@@ -1,16 +1,7 @@
+import { recoverable } from "../host/recovery";
 import stripAnsi from "strip-ansi";
 import type { ReplyList } from "./ReplySuggestions";
-import {
-  useCallback,
-  Fragment,
-  lazy,
-  memo,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, Fragment, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, preview } from "./MessageActions";
 import { PatchExcerpt } from "../workspace/PatchExcerpt";
 import { canOpenWebLinks, linkedText, WebLink } from "../WebLink";
@@ -46,6 +37,8 @@ import {
   imageUrl,
   inCurrentSession,
   promptParts,
+  documentLabel,
+  type UserPrompt,
   type Entry,
 } from "./history";
 import { useChats, useChatActions } from "./store";
@@ -55,7 +48,7 @@ import { useHost } from "../host/host";
 import { useProviderName } from "../agents/agents";
 import { steps, type Step } from "./planComments";
 
-const Answer = lazy(() => import("./Answer"));
+const Answer = recoverable(() => import("./Answer"));
 
 // Runs only in the sandboxed copy. Let local anchors work without navigating
 // the frame to a document blocked by the parent's content security policy.
@@ -364,6 +357,13 @@ export function ToolCall({
         <span dir="auto" className="tool-title" title={entry.title}>
           {title}
         </span>
+        {(entry.status === "failed" ||
+          toolStatus === "failed" ||
+          (entry.status.startsWith("Exit code ") && entry.status !== "Exit code 0")) && (
+          <strong className="danger" aria-hidden="true">
+            Failed
+          </strong>
+        )}
         {running && <Elapsed start={entry.time} />}
         <ChevronRight />
       </summary>
@@ -651,7 +651,7 @@ export const Message = memo(function Message({
   onComment?: (step: Step) => void;
   linked?: Work;
   onFile?: (path: string) => void;
-  reuse?: (text: string) => void;
+  reuse?: (entry: UserPrompt) => void;
   match?: SearchHit;
   streaming?: boolean;
 }) {
@@ -882,10 +882,7 @@ export const Message = memo(function Message({
                 ) : part.mimeType.startsWith("image/") ? (
                   <img key={i} src={imageUrl(part)} alt={part.name || "Attachment " + (i + 1)} />
                 ) : (
-                  <Fragment key={i}>
-                    <bdi>[{part.name || part.mimeType}]</bdi>
-                    {parts[i + 1] && !/^\s/.test(String(parts[i + 1])) ? " " : ""}
-                  </Fragment>
+                  <bdi key={i}>{documentLabel(part, parts[i + 1])}</bdi>
                 ),
               )}
             </div>
@@ -911,12 +908,12 @@ export const Message = memo(function Message({
               </time>
             )}
             <CopyButton getText={() => entry.text} />
-            {reuse && entry.type === "user" && (
+            {reuse && entry.type === "user" && !!entry.text.trim() && (
               <button
                 className="icon"
                 aria-label="Reuse prompt"
                 title="Reuse prompt"
-                onClick={() => reuse(entry.text)}
+                onClick={() => reuse(entry)}
               >
                 <CornerUpLeft />
               </button>

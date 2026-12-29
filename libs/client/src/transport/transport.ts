@@ -5,7 +5,7 @@ import type { HostTarget, ViewerHandshake, WorkspaceCommand } from "@tuki/protoc
 import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import { moveFile } from "../chat/promptText";
 import type { Native, Endpoint, View } from "../platform/view";
-import { patchChat } from "./snapshots";
+import { patchChat } from "../model/snapshots";
 import { localCapabilities, workspaceCapabilities, type Platform } from "../platform/platform";
 import { agentCommands } from "../agents/installation";
 import type { TerminalEvent } from "../platform/workspace";
@@ -63,12 +63,15 @@ export function platform(
   const report = (error: unknown) => reportTo(host, error);
   const limited = !!(phone || link);
   native?.onHostWarning?.((hostWarning) => host.chats.setState({ hostWarning }));
-  const capabilities: Platform["capabilities"] = limited ? {} : localCapabilities;
+  const capabilities: Platform["capabilities"] = limited
+    ? {}
+    : native && !native.dictation
+      ? { ...localCapabilities, dictation: undefined }
+      : localCapabilities;
   let grant: View["remoteAccess"];
   const linkedViewers = new Set<Platform["remote"]>();
   if (!host.id && !link) {
     host.openLink = (target, selected, ended) => {
-      const lifetime = new AbortController();
       const pairing = phone ? grant?.id : undefined;
       const child = createHost(target.id, () => api, pairing);
       const end = () => {
@@ -86,19 +89,19 @@ export function platform(
             host.chats.getState().hosts?.linked.get(target.id)?.name ?? "the linked computer",
           selected,
           ended: end,
-          signal: lifetime.signal,
+          signal: child.lifetime.signal,
         },
       );
       // The active host supplies the transcript. The device saves or shares it.
       api.exportThread = host.platform.exportThread;
       api.saveAttachment = host.platform.saveAttachment;
-      if (phone) linkedViewers.add(api.remote);
+      linkedViewers.add(api.remote);
       return {
         host: child,
         ready: api.remote.start(),
         close() {
           linkedViewers.delete(api.remote);
-          lifetime.abort();
+          child.lifetime.abort();
         },
       };
     };
@@ -183,6 +186,7 @@ export function platform(
       }
     },
     (id) => (sending.has(id) ? undefined : host.chats.getState().threads[id]?.draftGeneration),
+    native && !limited ? (id) => host.chats.getState().threads[id]?.draft : undefined,
   );
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
     if (
@@ -216,7 +220,8 @@ export function platform(
       flush();
     if (
       command.type === "thread" &&
-      command.action.type === "appendPlanComments" &&
+      (command.action.type === "appendPlanComments" ||
+        command.action.type === "appendBrowserFeedback") &&
       drafts.has(command.threadId)
     )
       return Promise.reject(new Error("Check your draft before adding comments."));
@@ -292,7 +297,7 @@ export function platform(
         setDraft(selected, typed);
       }
       const drop = (id: string) => {
-        if (phone) return recover(id);
+        if (phone || native) return recover(id);
         if (drafts.get(id)?.draft.trim())
           unsaved = "The thread closed before your text was saved. Type it again.";
         remove(id);
@@ -313,6 +318,12 @@ export function platform(
         const edit = drafts.get(id);
         const base = edit?.submitted ?? edit?.base;
         if (base !== undefined && base !== thread.draftGeneration) recover(id);
+        // A second viewer can replace text without consuming its generation.
+        // Never overwrite that edit with the previous renderer's local copy.
+        else if (native && edit?.restored) {
+          if (thread.draft === edit.draft) remove(id);
+          else if (thread.draft !== edit.expected) recover(id);
+        }
         const pending = drafts.get(id);
         if (pending) {
           // Keep the local edit but reconcile files added or removed by another viewer.
@@ -339,6 +350,8 @@ export function platform(
     if (!ready || view.taskGraphRevision !== undefined)
       changes.taskGraphRevision = view.taskGraphRevision;
     if (!ready || view.automatedWorktrees) changes.automatedWorktrees = view.automatedWorktrees;
+    if (!ready || view.managedProjects !== undefined)
+      changes.managedProjects = view.managedProjects;
     if (!ready || view.unavailableFolders)
       changes.unavailableFolders = new Set(view.unavailableFolders);
     if (view.projectFolders) {
@@ -543,6 +556,7 @@ export function platform(
                 if (grant.terminal === true) Object.assign(capabilities, { terminal: true });
               }
             }
+            if (initial && !started && native && !limited) restore("desktop");
             apply(packet.view);
             ready = true;
             if (initial) {
@@ -652,6 +666,7 @@ export function platform(
             }
             report(err);
             reject(err);
+            if (limited) host.lifetime.abort();
             return;
           }
           if (limited && !started) {
@@ -679,6 +694,7 @@ export function platform(
   }
   return {
     capabilities,
+    panelStorage: limited ? undefined : native ? "local" : "session",
     phone: !!phone,
     openExternal: link
       ? undefined
@@ -749,6 +765,11 @@ export function platform(
       return browserOrigin;
     },
     remote: {
+      canReload: () =>
+        !recovered().length &&
+        !drafts.size &&
+        !sending.size &&
+        Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false),
       // A suspended WebView can retain an apparently open socket for minutes.
       // A new view refreshes grants and selection and only retries draft edits.
       resume: limited
@@ -765,13 +786,13 @@ export function platform(
       async syncDraft(threadId) {
         const edit = drafts.get(threadId);
         if (!edit) return;
-        // A lost replacement reply could replay over a later append. Wait
-        // for this edit, then let the caller recheck the plan and selection.
+        // A lost reply could replay this edit over a later append or replacement.
+        // Wait for it before applying the reviewed change.
         const connection = socket;
         flush();
         await edit.saving;
         if (socket !== connection || drafts.has(threadId))
-          throw new Error("Check your draft before adding comments.");
+          throw new Error("Check your draft and try again.");
       },
       async start() {
         await start();

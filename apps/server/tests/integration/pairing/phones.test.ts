@@ -79,6 +79,14 @@ test("phone enrollment is owner-only, versioned, single-use and separate from lo
       root: project.root,
     },
     {
+      type: "draftTask",
+      threadId: phone.views[0].selected,
+      root: project.root,
+      ownerId: phone.views[0].selected,
+      taskId: "task",
+      revision: "old",
+    },
+    {
       type: "editWork",
       threadId: phone.views[0].selected,
       root: project.root,

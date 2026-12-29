@@ -8,7 +8,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmdirSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -30,7 +32,7 @@ import desktop from "../package.json" with { type: "json" };
 type Distribution = { app: string; resources: string; exe: string };
 const distributions: Partial<Record<NodeJS.Platform, Distribution>> = {
   win32: {
-    app: "release/win-unpacked/Tuki.exe",
+    app: "release/win-unpacked/Tuki (Beta).exe",
     resources: "resources",
     exe: ".exe",
   },
@@ -40,7 +42,7 @@ const distributions: Partial<Record<NodeJS.Platform, Distribution>> = {
     exe: "",
   },
   linux: {
-    app: "release/linux-unpacked/tuki",
+    app: "release/linux-unpacked/tuki-desktop",
     resources: "resources",
     exe: "",
   },
@@ -61,6 +63,14 @@ const node = "runtime/node" + platform.exe;
 if (process.platform === "darwin") {
   const bundle = resolve(resources, "../..");
   execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+  assert.equal(
+    execFileSync(
+      "/usr/bin/plutil",
+      ["-extract", "CFBundleDisplayName", "raw", join(bundle, "Contents/Info.plist")],
+      { encoding: "utf8" },
+    ).trim(),
+    "Tuki (Beta)",
+  );
   const info = spawnSync("/usr/bin/codesign", ["-dv", bundle], { encoding: "utf8" });
   assert.equal(info.status, 0);
   assert.match(info.stderr, /^Signature=adhoc$/m);
@@ -113,6 +123,27 @@ await using cleanup = new AsyncDisposableStack();
 const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "Tuki smoke ")));
 // Windows can briefly retain file handles after Electron and its server exit.
 cleanup.defer(() => rm(cwd, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }));
+if (process.platform === "linux" && !process.argv[2]) {
+  const deb = resolve(
+    "release",
+    "Tuki-" + (process.env.TUKI_VERSION || desktop.version) + "-linux-amd64.deb",
+  );
+  const pkg = join(cwd, "deb");
+  execFileSync("dpkg-deb", ["--raw-extract", deb, pkg]);
+  const control = readFileSync(join(pkg, "DEBIAN/control"), "utf8");
+  assert.match(control, /^Package: tuki$/m);
+  assert.match(control, /^Depends: .*libasound2t64\s*\|\s*libasound2(?:,|$)/m);
+  assert.match(control, /^Depends: .*libgtk-3-0/m);
+  const launcher = readFileSync(join(pkg, "usr/share/applications/tuki.desktop"), "utf8");
+  assert.match(launcher, /^Name=Tuki \(Beta\)$/m);
+  assert.match(launcher, /^Exec="?\/opt\/Tuki\/tuki-desktop\b/m);
+  assert.ok(existsSync(join(pkg, "opt/Tuki/tuki-desktop")));
+  assert.match(
+    readFileSync(join(pkg, "DEBIAN/preinst"), "utf8"),
+    /--remove tuki \/opt\/Tuki\/tuki/,
+  );
+  assert.match(readFileSync(join(pkg, "DEBIAN/postinst"), "utf8"), /\/usr\/bin\/tuki-desktop/);
+}
 const profile = join(cwd, "Profile");
 const project = join(cwd, "Sample project");
 const running = join(profile, "running.json");
@@ -284,6 +315,8 @@ async function launch<T>(
   let result: T;
   try {
     assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
+    assert.equal(await app.evaluate(({ app }) => app.getName()), "Tuki (Beta)");
+    assert.equal(await app.evaluate(({ app }) => app.getPath("sessionData")), profile);
     assert.equal(
       await app.evaluate(({ app }) => app.getVersion()),
       process.env.TUKI_VERSION || desktop.version,
@@ -343,12 +376,19 @@ async function launch<T>(
 const answer = (page: Page) =>
   expect(page.getByText("Before receipt", { exact: true })).toBeVisible({ timeout: 15000 });
 await launch(async (app, page) => {
-  await expect(page.getByRole("button", { name: "Select model", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Agent Providers", exact: true })).toBeVisible();
+  const picker = page.getByRole("button", { name: /^Select model\b/ });
+  // A system-wide CLI can be detected even with an empty Tuki profile.
+  const choose = page.getByRole("button", { name: /^Choose (?:an|another) agent$/ });
+  await expect(choose).toBeVisible();
+  await expect(choose).toBeEnabled();
+  await expect(picker).toHaveCount(0);
   assert.deepEqual(await page.evaluate(() => window.tuki.agents.list()), []);
   await composer(page).fill("/");
   await composer(page).fill("Waiting for setup");
   await composer(page).press("Enter");
+  await expect(page.getByRole("status").filter({ has: choose })).toContainText(
+    "Message not sent. Your draft is still here.",
+  );
   await expect(composer(page)).toHaveValue("Waiting for setup");
   await expect(page.getByRole("button", { name: "Send message" })).toBeDisabled();
   await page.evaluate(() => window.tuki.projects());
@@ -388,7 +428,7 @@ await launch(async (app, page) => {
   await dialog.getByRole("button", { name: "Trust and enable" }).click();
   await installing;
   await page.reload();
-  await page.getByRole("button", { name: /^Select model\b/ }).click({ timeout: 10000 });
+  await picker.click({ timeout: 10000 });
   await page.getByRole("option", { name: "Example peer", exact: true }).click({ timeout: 10000 });
   await expect(peer(page)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -468,6 +508,7 @@ const { scratch, selected } = await launch(async (_app, page) => {
 });
 delete env.TUKI_WORKSPACE;
 let restartBinary = executablePath;
+let installedShortcut: string | undefined;
 if (process.env.TUKI_TEST_INSTALLER === "1") {
   assert.equal(process.platform, "win32");
   assert.equal(process.env.GITHUB_ACTIONS, "true");
@@ -476,17 +517,50 @@ if (process.env.TUKI_TEST_INSTALLER === "1") {
   const installed = join(process.env.LOCALAPPDATA!, "Programs", "Tuki");
   assert.ok(!existsSync(installed));
   execFileSync(installer, ["/S"], { timeout: 120000 });
-  restartBinary = join(installed, "Tuki.exe");
+  restartBinary = join(installed, "Tuki (Beta).exe");
   assert.ok(existsSync(restartBinary));
+  const legacy = join(installed, "Tuki.exe");
+  assert.ok(!existsSync(legacy));
+  const uninstaller = join(installed, "Uninstall Tuki (Beta).exe");
+  assert.ok(existsSync(uninstaller));
+  const programs = join(process.env.APPDATA!, "Microsoft", "Windows", "Start Menu", "Programs");
+  const shortcut = join(programs, "Tuki (Beta).lnk");
+  assert.ok(existsSync(shortcut));
+  installedShortcut = shortcut;
+  assert.ok(!existsSync(join(programs, "Tuki.lnk")));
+  cleanup.defer(async () => {
+    execFileSync(uninstaller, ["/S"], { timeout: 120000 });
+    await expect
+      .poll(() => existsSync(restartBinary) || existsSync(legacy) || existsSync(shortcut), {
+        timeout: 30000,
+      })
+      .toBe(false);
+    assert.ok(existsSync(profile));
+  });
   assert.ok(existsSync(join(process.env.LOCALAPPDATA!, "tuki-updater", "installer.exe")));
   const config = join(installed, "resources", "app-update.yml");
   const expected = readFileSync(config, "utf8");
   writeFileSync(config, "stale");
   execFileSync(installer, ["--updated", "/S"], { timeout: 120000 });
   assert.equal(readFileSync(config, "utf8"), expected);
+  // Simulate the old executable path with the same installer on a disposable runner.
+  renameSync(restartBinary, legacy);
+  execFileSync(installer, ["--updated", "/S"], { timeout: 120000 });
+  assert.equal(
+    statSync(legacy, { bigint: true }).ino,
+    statSync(restartBinary, { bigint: true }).ino,
+  );
 }
 await launch(
-  async (_app, page) => {
+  async (app, page) => {
+    if (installedShortcut) {
+      const shortcut = await app.evaluate(
+        ({ shell }, path) => shell.readShortcutLink(path),
+        installedShortcut,
+      );
+      assert.equal(shortcut.target.toLowerCase(), restartBinary.toLowerCase());
+      assert.equal(shortcut.appUserModelId, "app.tuki.desktop");
+    }
     await expect(crumb(page)).toHaveText("No Project");
     await expect(crumb(page)).toHaveAttribute("title", scratch);
     await expect(projects(page).locator(".thread-name")).toHaveCount(3);

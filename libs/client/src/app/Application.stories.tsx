@@ -1,3 +1,5 @@
+import { recoverable } from "../host/recovery";
+import { Suspense } from "react";
 import { expect, fn, spyOn, within, waitFor } from "storybook/test";
 import preview from "../../.storybook/preview";
 import { workspaceCapabilities } from "../platform/platform";
@@ -44,6 +46,23 @@ export const Application = meta.story({
   },
   render: () => <App />,
   play: async ({ mount, userEvent }) => {
+    let attempts = 0;
+    const Panel = recoverable(async () => {
+      if (++attempts === 1) throw new Error("private detail");
+      return { default: () => <p>Panel loaded</p> };
+    });
+    const failed = await mount(
+      <Suspense fallback="Loading">
+        <Panel />
+      </Suspense>,
+    );
+    const warning = await failed.findByRole("alert");
+    await expect(warning).toHaveTextContent("Check your connection");
+    await expect(warning).not.toHaveTextContent("private detail");
+    await expect(failed.getByRole("button", { name: "Reload" })).toBeVisible();
+    await userEvent.click(failed.getByRole("button", { name: "Retry" }));
+    await expect(await failed.findByText("Panel loaded")).toBeVisible();
+    await expect(attempts).toBe(2);
     const manual: NonNullable<typeof window.tuki.updates> = {
       watch(listener) {
         listener({
@@ -190,6 +209,53 @@ function workspaceGrant() {
   window.tuki.pairedHost = pairedHost;
   pairedHost.forget.mockReset();
 }
+export const FirstAgent = meta.story({
+  beforeEach() {
+    setInstalled(localHost, [], []);
+    window.tuki.agents.detect = async () => [
+      { id: "claude", name: "Claude Code", cli: true, adapter: false },
+    ];
+    window.tuki.agents.useDetected = async () => [];
+    useChats.setState({ chats: { demo: { ...chat, entries: [], options: [], status: "idle" } } });
+  },
+  render: () => <App />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Set up Claude Code" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Choose another agent" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: /Select model/ })).toBeNull();
+    await expect(canvas.getByText(root)).toBeVisible();
+  },
+});
+
+export const EditSummary = meta.story({
+  beforeEach() {
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          entries: [
+            { ...entry, type: "user", text: "Update the walking route" },
+            {
+              ...entry,
+              position: 2,
+              type: "agent",
+              text: "Updated the route and trail notes.",
+              editResult: { files: 2, incomplete: false, partial: false },
+            },
+          ],
+        },
+      },
+    });
+  },
+  render: () => <App />,
+  play: async ({ canvas }) => {
+    const result = within(await canvas.findByRole("region", { name: "Work summary" }));
+    await expect(await result.findByRole("button", { name: /Review changes/ })).toBeEnabled();
+    await expect(result.getByRole("button", { name: "Open files" })).toBeEnabled();
+    await expect(result.getByRole("button", { name: "Run project" })).toBeEnabled();
+  },
+});
+
 export const PairedWorkspace = meta.story({
   beforeEach: workspaceGrant,
   render: () => <App />,
@@ -224,6 +290,7 @@ export const RestoreFileTab = meta.story({
     fileSessions(localHost).set(root, {
       folder: "",
       filter: "",
+      positions: new Map(),
       tabs: [{ path: "notes.txt" }],
       active: "notes.txt",
     });
@@ -271,6 +338,7 @@ export const ProjectFileSwitch = meta.story({
     fileSessions(localHost).set(orchard, {
       folder: "",
       filter: "",
+      positions: new Map(),
       tabs: [{ path: "fruit.txt" }],
       active: "fruit.txt",
     });

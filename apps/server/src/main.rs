@@ -70,7 +70,31 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         })?;
         return Err("Could not start the desktop server.".into());
     }
-    result
+    result.map_err(startup_message)
+}
+
+fn startup_message(error: Box<dyn Error + Send + Sync>) -> Box<dyn Error + Send + Sync> {
+    if matches!(startup_failure(error.as_ref()), StartupFailure::DiskFull) {
+        return "Not enough disk space to start Tuki. Free up space and try again.".into();
+    }
+    error
+}
+
+#[test]
+fn full_disk_has_a_recovery_step_for_the_standalone_server() {
+    let sqlite = rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+        Some("private database path".into()),
+    );
+    for error in [
+        Box::new(sqlite) as Box<dyn Error + Send + Sync>,
+        Box::new(std::io::Error::from(std::io::ErrorKind::StorageFull)),
+    ] {
+        let message = startup_message(error).to_string();
+        assert!(message.contains("Free up space"));
+        assert!(!message.contains("private"));
+    }
+    assert_eq!(startup_message("other".into()).to_string(), "other");
 }
 
 fn startup_failure(error: &(dyn Error + 'static)) -> StartupFailure {

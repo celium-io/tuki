@@ -335,9 +335,15 @@ for (const version of ["v1", "v2"]) {
         false,
       );
       assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, "Keep this draft");
+      const sendDraft = (expectedModel?: string) =>
+        thread(observer, threadId).act({ type: "submit", expectedModel, text: "Keep this draft" });
+      await assert.rejects(sendDraft("basic"), /Choose a model before sending/);
       await choose("plus");
       await t.waitFor(() => assert.equal(selected(), "plus"));
       assert.equal(chat().modelError, undefined);
+      await assert.rejects(sendDraft("basic"), /model changed/);
+      await assert.rejects(sendDraft(), /model changed/);
+      assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, "Keep this draft");
       assert.deepEqual(
         trace().map(({ method }) => method),
         [
@@ -362,7 +368,7 @@ for (const version of ["v1", "v2"]) {
   );
 
   test(
-    version + " blocks send copy from another viewer during a pending model change",
+    version + " blocks send copy from another viewer during a model change and after rejection",
     async (t) => {
       const { root, act, threadId, trace, command } = await prepare(version + "-catalog-sharing");
       await act({ type: "setDraft", draft: "destination" });
@@ -415,6 +421,8 @@ for (const version of ["v1", "v2"]) {
         unlinkSync(hold);
       }
       await t.waitFor(() => assert.match(chat().modelError ?? "", /Choose another model/));
+      await assert.rejects(sendCopy, /Choose a model/);
+      await from.act({ ...copy, text: null });
       await act({ type: "setOption", configId: "model", value: "plus" });
       await t.waitFor(() =>
         assert.equal(chat().options.find((o) => o.id === "model")?.value, "plus"),
@@ -428,7 +436,7 @@ for (const version of ["v1", "v2"]) {
       assert.deepEqual(destination.outbox.queue, []);
       assert.deepEqual(
         destination.outbox.images.map((image) => image.data),
-        ["QUJD"],
+        ["QUJD", "QUJD"],
       );
       assert.notEqual(destination.outbox.images[0]?.id, source[0]?.id);
       assert.deepEqual((await connect(from.threadId)).views[0].outbox.images, source);
@@ -456,6 +464,9 @@ for (const version of ["v1", "v2"]) {
           assert.equal(chat().modelError, undefined);
         }
       });
+      if (scenario === "mixedmodel") {
+        await assert.rejects(act({ type: "submit", text: "Before startup" }), /model changed/);
+      }
       assert.equal(chat().status, "ready");
       assert.equal(trace().length, 2);
     });

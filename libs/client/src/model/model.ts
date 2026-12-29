@@ -47,6 +47,7 @@ export interface Thread extends SavedMetadata {
   completedTurn?: string;
   organization?: import("@tuki/protocol").ThreadOrganization;
   parentId?: string;
+  manualTaskId?: string;
   worktreeBranch?: string;
   forkOrigin?: { threadId: string; checkpoint: boolean; excerpt?: string | null };
   worktreeProposal?: import("@tuki/protocol").WorktreeProposal;
@@ -60,6 +61,7 @@ export interface Thread extends SavedMetadata {
   canList?: boolean;
   canTitle?: boolean;
   customTitle?: boolean;
+  promptPreview?: string;
   title: string;
   updated: number;
   archived?: boolean;
@@ -135,6 +137,7 @@ type Content =
   | ({ type: "visual" } & Visual)
   | Extract<ServerMessage, { type: "tool" | "plan" }>;
 export type Entry = Saved<Content> & {
+  editResult?: import("@tuki/protocol").EditResult;
   messageId?: string;
   planVersion?: string;
   threadId: string;

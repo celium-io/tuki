@@ -139,9 +139,70 @@ async fn eventually(mut check: impl AsyncFnMut() -> bool) {
     panic!("condition never became true");
 }
 
+/// One test checks which browser profiles are left, so only one may run Chromium.
+static CHROMIUM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[tokio::test]
+#[ignore = "needs a real Chromium"]
+async fn refused_popups_release_their_page_without_a_request() {
+    let _only = CHROMIUM.lock().await;
+    let site = TcpListener::bind("127.0.0.1:0").await.expect("bind site");
+    let origin = format!("http://{}", site.local_addr().expect("site addr"));
+    let hits = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = hits.clone();
+    tokio::spawn(async move {
+        let app = axum::Router::new().fallback(async move |uri: axum::http::Uri| {
+            seen.lock().expect("hits").push(uri.path().to_owned());
+            let run = uri.path().rsplit('/').next().unwrap_or_default();
+            Html(format!(
+                "<title>Opener</title><script>window.open('/refused/{run}');\
+                 window.open('about:blank')?.fetch('/refused/blank-{run}').catch(() => {{}});\
+                 fetch('/released/{run}')</script>"
+            ))
+        });
+        axum::serve(site, app).await.expect("serve site");
+    });
+    let hit = |path: String| hits.lock().expect("hits").contains(&path);
+    let browser = Browser::new(BrowserHost::Headless);
+    // Nobody clicked in a personal tab. An agent may open popups without a
+    // click, but not past the tab limit.
+    for owner in [None, Some("agent".to_owned())] {
+        if owner.is_some() {
+            for _ in 0..23 {
+                browser.open(None, None).await.expect("fill the tab limit");
+            }
+        }
+        for n in 0..40 {
+            let run = format!("{}-{n}", owner.as_deref().unwrap_or("personal"));
+            let tab = browser
+                .open(Some(&format!("{origin}/opener/{run}")), owner.clone())
+                .await
+                .expect("open the page");
+            // A frozen page never recovers, so a slow machine can have more time.
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while !hit(format!("/released/{run}")) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("a refused popup froze its page");
+            browser.close(&tab).await;
+        }
+    }
+    let refused = hits
+        .lock()
+        .expect("hits")
+        .iter()
+        .filter(|path| path.starts_with("/refused/"))
+        .count();
+    browser.shutdown().await;
+    assert_eq!(refused, 0, "a refused popup reached the website");
+}
+
 #[tokio::test]
 #[ignore = "needs a real Chromium"]
 async fn agents_preview_and_drive_their_own_tabs() {
+    let _only = CHROMIUM.lock().await;
     let profiles_before = browser_profiles();
     let fixture = start().await;
     let (agent, _events) = fixture
@@ -293,6 +354,7 @@ async fn agents_preview_and_drive_their_own_tabs() {
                 BrowserEvent::Popup { .. }
                 | BrowserEvent::Challenge { .. }
                 | BrowserEvent::ChallengeClosed { .. } => panic!("unsolicited browser interaction"),
+                BrowserEvent::Element { .. } => panic!("unsolicited element"),
                 BrowserEvent::Comparison { .. } => panic!("unsolicited comparison"),
                 BrowserEvent::Picker { .. } => panic!("unsolicited page picker"),
                 BrowserEvent::State { state } => {
@@ -317,6 +379,33 @@ async fn agents_preview_and_drive_their_own_tabs() {
     );
     let matches = matches.expect("find results");
     assert_eq!((matches.current, matches.count), (1, 3));
+
+    for (id, x) in [(7, -0.1), (8, 1.0), (9, 0.5)] {
+        let request = json!({"id":id,"command":{"type":"inspectElement","id":tab,"x":x,"y":0.5}});
+        viewer
+            .send(Message::text(request.to_string()))
+            .await
+            .unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Message::Text(text) = viewer.next().await.unwrap().unwrap() {
+                    let event: Value = serde_json::from_str(&text).unwrap();
+                    if event["id"] == id {
+                        break event;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("element reply");
+        if id == 9 {
+            assert_eq!(event["type"], "element");
+            assert!(event["inspection"]["revision"].is_string());
+            assert!(event["inspection"].get("element").is_some());
+        } else {
+            assert_eq!(event["error"], "Choose a point inside the page.");
+        }
+    }
 
     let mut original = Value::Null;
     for (id, scale) in [

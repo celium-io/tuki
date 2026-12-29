@@ -138,7 +138,7 @@ export const UnavailableTasks = meta.story({
   },
 });
 
-function setupDependencies(fail = false, activity = false) {
+function setupDependencies(fail = false, activity = false, manual = false) {
   const graph: TaskGraph = {
     revision: "first",
     tasks: [
@@ -229,7 +229,31 @@ function setupDependencies(fail = false, activity = false) {
       },
     );
   }
+  if (manual)
+    graph.tasks.push({
+      taskId: "manual:1",
+      parentId: thread.id,
+      childId: thread.id,
+      title: "Review orchard map",
+      source: "manual",
+      stage: "pending",
+      status: "waiting",
+      time: 0,
+      blockers: [],
+    });
+  let restoreAttempted = false;
   const remote = fn(async (command: WorkspaceCommand) => {
+    if (manual && command.type === "thread" && command.action.type === "setArchived") {
+      const threads = useChats.getState().threads;
+      if (!restoreAttempted) {
+        restoreAttempted = true;
+        throw new Error("Could not restore the conversation.");
+      }
+      useChats.setState({ threads: { ...threads, draft: { ...threads.draft!, archived: false } } });
+      return null;
+    }
+    if (command.type === "draftTask")
+      throw new Error("Tasks changed. Refresh the project tasks and try again.");
     if (command.type === "hostResources")
       return {
         host: { cpu: 32, memory: 8 * 2 ** 30 },
@@ -543,6 +567,48 @@ export const OpenProjectActivity = meta.story({
 function Board() {
   return <ProjectActivity threadId={thread.id} root={thread.workspace} onChat={fn()} />;
 }
+export const ManualTask = meta.story({
+  render: () => <Board />,
+  beforeEach() {
+    setupDependencies(false, false, true);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: /^Review orchard map/ }));
+    const detail = within(
+      await within(document.body).findByRole("dialog", { name: "Review orchard map" }),
+    );
+    await expect(detail.getByRole("button", { name: "Create draft" })).toBeEnabled();
+    await expect(detail.getByRole("button", { name: "Pending" })).toBeDisabled();
+    await expect(detail.getByText(/You update the status/)).toBeVisible();
+  },
+});
+
+export const ManualTaskRecovery = meta.story({
+  tags: ["phone"],
+  render: () => <Board />,
+  beforeEach() {
+    setupDependencies(false, false, true);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: /^Review orchard map/ }));
+    const detail = within(
+      await within(document.body).findByRole("dialog", { name: "Review orchard map" }),
+    );
+    await userEvent.click(detail.getByRole("button", { name: "Create draft" }));
+    await expect(await detail.findByRole("alert")).toHaveTextContent("Tasks changed.");
+    const previous = useChats.getState().threads;
+    const draft = { ...thread, id: "draft", parentId: thread.id, manualTaskId: "manual:1" };
+    useChats.setState({ threads: { ...previous, draft: { ...draft, archived: true } } });
+    const restore = await detail.findByRole("button", { name: "Restore conversation" });
+    await userEvent.click(restore);
+    await expect(await detail.findByRole("alert")).toHaveTextContent("Could not restore");
+    await expect(restore).toBeEnabled();
+    await userEvent.click(restore);
+    await expect(await detail.findByRole("button", { name: "Continue" })).toBeEnabled();
+    await expect(detail.queryByRole("button", { name: "Create draft" })).toBeNull();
+  },
+});
+
 export const ProjectActivityBoard = meta.story({
   render: () => <Board />,
   beforeEach() {
@@ -614,6 +680,10 @@ export const ProjectActivityTimeline = meta.story({
       threadId: "demo",
       root: thread.workspace,
       ownerId: "routes",
+      expectedOwner: {
+        title: "Release checks",
+        provider: linked.chats.getState().threads.routes!.provider,
+      },
       revision: "first",
       edit: { action: "create", title: "Audit redirects" },
     });

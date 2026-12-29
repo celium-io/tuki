@@ -1,12 +1,7 @@
-import {
-  useImperativeHandle,
-  type Ref,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from "react";
-import { write } from "./insertText";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { spacedText, write } from "./insertText";
+import { useHost } from "../host/host";
+import { dictationReviews, sameDraft, type Words } from "./dictationReview";
 import { moveFile, promptText } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
 import type { Thread } from "./history";
@@ -47,46 +42,118 @@ export function useEditStart(inputId?: string) {
   return replacing;
 }
 
-export function usePromptEditor(
-  thread: Thread,
-  images: Conversation["images"],
-  inputId: string,
-  replacePrompt?: Ref<(text: string) => void>,
-) {
+export function usePromptEditor(thread: Thread, images: Conversation["images"], inputId: string) {
   const { removeImage, setDraft } = useChatActions();
+  const host = useHost();
   const { id, draft, draftFiles } = thread;
   const editor = useMemo(() => promptText(draft, draftFiles, images), [draft, draftFiles, images]);
   const mirror = useRef<HTMLDivElement>(null);
   const caret = useRef<{ id: string; draft: string; at: number; before?: string } | null>(null);
   const previous = useRef(editor);
   const replacing = useEditStart(inputId);
+  const applying = useRef(false);
+  const pending = useRef<
+    | {
+        id: string;
+        value: string;
+        next: string;
+        offset: number;
+        data: string;
+        original: string;
+      }
+    | undefined
+  >(undefined);
+  async function addSpeech(words: Words, expected: Thread, current?: () => boolean) {
+    const reviews = dictationReviews(host);
+    const review = (error?: string) => reviews.show(id, { phase: "review", words, error });
+    const input = document.getElementById(inputId);
+    const matches = () =>
+      (current?.() ?? true) && sameDraft(host.chats.getState().threads[id], expected);
+    if (!matches()) return review();
+    reviews.show(id, { phase: "saving" });
+    try {
+      await host.platform.remote.syncDraft(id);
+      if (
+        !matches() ||
+        !(input instanceof HTMLTextAreaElement) ||
+        !input.isConnected ||
+        input.dataset.thread !== id ||
+        input.value !== editor.value ||
+        host.chats.getState().disconnected ||
+        expected.draftGeneration === undefined
+      )
+        return review();
+      const offset = input.selectionEnd;
+      const { before, data } = spacedText(editor.value, offset, words.text);
+      const at = editor.plain(offset);
+      const beforeFile = editor.labels.find((label) => label.start === offset)?.id;
+      const next = editor.value.slice(0, offset) + data + editor.value.slice(offset);
+      pending.current = {
+        id,
+        value: editor.value,
+        next,
+        offset,
+        data,
+        original: spacedText(editor.value, offset, words.original).data,
+      };
+      await host.platform.remote.request({
+        type: "thread",
+        threadId: id,
+        handoffPosition: expected.handoffPosition,
+        action: {
+          type: "insertDraftText",
+          insertion: { draft, at, before: beforeFile },
+          draftGeneration: expected.draftGeneration,
+          draftFiles: draftFiles ?? [],
+          text: data,
+        },
+      });
+      // A new local edit can mask the server patch while the insertion is in flight.
+      const saved = host.chats.getState().threads[id];
+      if (saved?.draft !== draft.slice(0, at) + data + draft.slice(at))
+        return review("The draft changed. Check it before adding these words.");
+      reviews.clear(id);
+      return offset + before.length;
+    } catch {
+      review("Could not confirm the change. Check your draft before trying again.");
+    } finally {
+      if (pending.current?.id === id) pending.current = undefined;
+    }
+  }
   // Browser undo knows text only. For whole-prompt edits keep the exact file
   // positions on either side of the edit, never infer files from typed labels.
   const layouts = useRef(
     new Map<string, { draft: string; files: NonNullable<Thread["draftFiles"]> }>(),
   );
   const replacingPrompt = useRef(false);
-  useImperativeHandle(
-    replacePrompt,
-    () => (text: string) => {
-      const input = document.getElementById(inputId);
-      if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
-      let value = text;
-      if (draftFiles?.length) {
-        const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
-        value = promptText(text, files, images).value;
-        layouts.current.set(editor.value, { draft, files: draftFiles });
-        layouts.current.set(value, { draft: text, files });
-      }
-      replacingPrompt.current = true;
-      try {
-        write(input, 0, input.value.length, value);
-      } finally {
-        replacingPrompt.current = false;
-      }
-    },
-    [inputId, editor, draft, draftFiles, images],
-  );
+  const reviewed = useRef<
+    | { id: string; before: string; text: string; draft: string; files: Thread["draftFiles"] }
+    | undefined
+  >(undefined);
+  function expectReplacement(text: string) {
+    const pending = { id, before: editor.value, text, draft, files: draftFiles };
+    reviewed.current = pending;
+    return () => {
+      if (reviewed.current === pending) reviewed.current = undefined;
+    };
+  }
+  function replace(text: string) {
+    const input = document.getElementById(inputId);
+    if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
+    let value = text;
+    if (draftFiles?.length) {
+      const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
+      value = promptText(text, files, images).value;
+      layouts.current.set(editor.value, { draft, files: draftFiles });
+      layouts.current.set(value, { draft: text, files });
+    }
+    replacingPrompt.current = true;
+    try {
+      write(input, 0, input.value.length, value);
+    } finally {
+      replacingPrompt.current = false;
+    }
+  }
   function remember(input: HTMLTextAreaElement) {
     const offset = input.selectionStart;
     const at = editor.plain(offset);
@@ -99,6 +166,41 @@ export function usePromptEditor(
     const changed = previous.current.value !== editor.value;
     previous.current = editor;
     if (!input) return;
+    const speech = pending.current;
+    const replacement = reviewed.current;
+    if (
+      (speech && (changed || speech.id !== id)) ||
+      (replacement && (changed || replacement.id !== id))
+    ) {
+      pending.current = undefined;
+      reviewed.current = undefined;
+      // Replay only the edit published by the server. Native insertion records
+      // Undo without saving a second, unconditional draft.
+      applying.current = true;
+      try {
+        if (speech?.id === id && input.value === speech.value && editor.value === speech.next) {
+          write(input, speech.offset, speech.offset, speech.original);
+          if (speech.original !== speech.data)
+            write(input, speech.offset, speech.offset + speech.original.length, speech.data);
+        } else if (
+          replacement?.id === id &&
+          replacement.text === draft &&
+          replacement.before === input.value
+        ) {
+          if (replacement.files?.length && draftFiles) {
+            layouts.current.set(replacement.before, {
+              draft: replacement.draft,
+              files: replacement.files,
+            });
+            layouts.current.set(editor.value, { draft, files: draftFiles });
+          }
+          write(input, 0, input.value.length, editor.value);
+        }
+      } finally {
+        applying.current = false;
+        replacing.current = undefined;
+      }
+    }
     // Updating defaultValue after each keystroke splits native undo groups.
     // Only write back a remote draft or a corrected attachment projection.
     if (input.value !== editor.value) {
@@ -117,8 +219,19 @@ export function usePromptEditor(
   // Browsers focus an existing draft at its start. Continue it instead.
   useLayoutEffect(() => {
     const input = document.getElementById(inputId) as HTMLTextAreaElement | null;
-    if (input && input === document.activeElement)
-      input.setSelectionRange(input.value.length, input.value.length);
+    if (!input) return;
+    const continuation = inputId === "prompt" && input.value.endsWith("\n\nNext task: ");
+    if (continuation && document.activeElement === document.body) input.focus();
+    if (input !== document.activeElement) return;
+    input.setSelectionRange(input.value.length, input.value.length);
+    if (continuation) {
+      // The composer measures the new draft after the selection is set.
+      const frame = requestAnimationFrame(() => {
+        if (input === document.activeElement && input.selectionStart === input.value.length)
+          input.scrollTop = input.scrollHeight;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
   }, [id, inputId]);
 
   function change(input: HTMLTextAreaElement, inputType: string) {
@@ -219,7 +332,11 @@ export function usePromptEditor(
     );
   }, [editor, id, inputId, draft]);
   return {
+    addSpeech,
+    applying,
     projection: editor,
+    expectReplacement,
+    replace,
     // Native insertion can skip beforeinput. Keep the replaced range for
     // file reads that finish after the command has been completed.
     complete(input: HTMLTextAreaElement, start: number, end: number, text: string) {

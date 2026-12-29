@@ -1283,16 +1283,13 @@ for await (const line of createInterface({ input: process.stdin })) {
           usage: { totalTokens, thoughtTokens: 1 },
           model: "small",
         });
-      if (preview)
-        update("root", "state_update", {
-          state: "idle",
-          stopReason: "end_turn",
-        });
-      else
-        reply(id, {
-          stopReason: "end_turn",
-          usage: { totalTokens: 10, inputTokens: 7, outputTokens: 3 },
-        });
+      // Older agents also send the count that schema 1.26 removed.
+      const stopped = {
+        stopReason: "end_turn",
+        usage: { totalTokens: 99, inputTokens: 98, outputTokens: 1 },
+      };
+      if (preview) update("root", "state_update", { state: "idle", ...stopped });
+      else reply(id, stopped);
     } else if (preview && ["--v2-approve", "--v2-stop"].includes(flag)) {
       if (flag !== "--v2-stop") reply(id, { messageId: "user" });
       update("root", "state_update", { state: "running" });
@@ -1404,8 +1401,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           },
         ],
       });
-      reply(id, {
-        stopReason: "end_turn",
+      update("root", "token_usage", {
         usage: {
           inputTokens: 11,
           outputTokens: 9,
@@ -1415,6 +1411,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           cachedWriteTokens: 1,
         },
       });
+      reply(id, { stopReason: "end_turn" });
     }
   } else if (method === "session/cancel" && flag === "--child-state") {
     assert.equal(p.sessionId, "worker");
@@ -1446,11 +1443,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   } else if (id === "v2permission") {
     assert.equal(result.outcome.optionId, "ok");
-    update("root", "state_update", {
-      state: "idle",
-      stopReason: "end_turn",
+    update("root", "token_usage", {
       usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 },
     });
+    update("root", "state_update", { state: "idle", stopReason: "end_turn" });
   } else if (id === "wrong-server") {
     assert.equal(result.error.code, -32603);
     mcp("wrong-version", "tools/list", {

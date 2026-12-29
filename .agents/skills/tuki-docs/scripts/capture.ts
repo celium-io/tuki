@@ -105,6 +105,12 @@ const fixtures: Record<string, Fixture> = {
     margin: 8,
     width: 560,
   },
+  "manual-task": {
+    story: "workspace-client--manual-task",
+    crop: ".pa-detail",
+    width: 880,
+    margin: 0,
+  },
   "project-activity": {
     story: "workspace-client--project-activity-board",
     crop: ".project-activity",
@@ -178,6 +184,22 @@ const fixtures: Record<string, Fixture> = {
     width: 400,
     height: 650,
     margin: 0,
+  },
+  "choose-agent": {
+    story: "workspace-client--first-agent",
+    crop: ".composer-area",
+    width: 760,
+  },
+  "project-location": {
+    story: "workspace-client--project-location",
+    crop: ".dialog",
+    width: 760,
+    margin: 0,
+  },
+  "work-summary": {
+    story: "workspace-client--edit-summary",
+    crop: ".work-result",
+    width: 980,
   },
   "open-project": {
     story: "workspace-navigation--open-project-retry",
@@ -283,6 +305,30 @@ const fixtures: Record<string, Fixture> = {
     story: "workspace-prompt-tools--tidied-speech",
     crop: ".composer, .popup",
     width: 450,
+  },
+  "dictation-review": {
+    story: "workspace-prompt-tools--transcript-ready",
+    crop: ".composer, .speech-review",
+    width: 450,
+    prepare: async (page) => {
+      await page.getByLabel("Message", { exact: true }).fill("Review this today");
+      await page.evaluate(() => {
+        const voice = (
+          window as unknown as {
+            tuki: { dictation: { start: () => Promise<string> } };
+          }
+        ).tuki.dictation;
+        voice.start = () =>
+          new Promise((resolve) => {
+            document
+              .getElementById("prompt")!
+              .addEventListener("input", () => resolve("Check the new route."), { once: true });
+          });
+      });
+      await page.getByRole("button", { name: "Dictate" }).click();
+      await page.getByLabel("Message", { exact: true }).fill("Review this today.");
+      await page.getByText("Dictation ready").waitFor();
+    },
   },
   home: {
     story: "workspace-home--projects",
@@ -431,6 +477,16 @@ const fixtures: Record<string, Fixture> = {
     margin: 3,
   },
   commands: { story: "workspace-client--command-group", crop: ".transcript", width: 510 },
+  "linked-commit": {
+    story: "workspace-files-and-changes--commit-confirmation",
+    async prepare(page) {
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByLabel("Commit message").fill("Update the trail route");
+    },
+    crop: ".ws-commit",
+    width: 450,
+    margin: 4,
+  },
   "managed-jobs": {
     story: "workspace-project-actions--review",
     crop: ".dialog.project-actions",

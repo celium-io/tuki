@@ -23,6 +23,7 @@ import {
   integrationSuites,
   mutationShards,
   mutationWorkers,
+  manualDrafts,
   threadActions,
   promptRecovery,
   promptRewind,
@@ -601,8 +602,19 @@ exerciseNodeMutation({
   file: "tests/story-states.ts",
   spec: "tests/story-states.test.ts",
   name: "the diagram story must show source before switching back",
-  from: '["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"]',
-  to: '["toBeVisible", "keyboard", "toHaveFocus", "keyboard", "toBeVisible"]',
+  from: '"keyboard",\n      "toBeVisible",\n      "toHaveFocus",',
+  to: '"keyboard",\n      "toHaveFocus",',
+  message: "Missing expected exception",
+});
+
+exerciseNodeMutation({
+  group: "stories",
+  root: "apps/desktop",
+  file: "tests/story-states.ts",
+  spec: "tests/story-states.test.ts",
+  name: "the diagram story must show source before switching back",
+  from: '"toHaveTextContent",\n      "toHaveAttribute",\n      "keyboard",',
+  to: '"toHaveTextContent",\n      "keyboard",',
   message: "Missing expected exception",
 });
 
@@ -677,6 +689,71 @@ function exercise(
 
 if (selected("browser-security")) {
   for (const [file, test, label, guard, replacement, message] of [
+    [
+      "mod.rs",
+      "browser::dialogs::tests::popup_click_does_not_take_the_pending_certificate_prompt",
+      "pending certificate ownership",
+      "if self.requested.is_none() {",
+      "if true {",
+      "popup click took the pending certificate prompt",
+    ],
+    [
+      "events.rs",
+      "browser::dialogs::tests::an_unused_popup_click_expires_on_commit_or_disconnect",
+      "popup activation on navigation",
+      "tab.clear_activation();",
+      "",
+      "new document inherited a click",
+    ],
+    [
+      "events.rs",
+      "browser::events::tests::refused_popup_resumes_before_it_closes",
+      "refused popup request hold",
+      'cdp.send(Some(session), "Fetch.enable", json!({}));',
+      "",
+      "refused a popup out of order",
+    ],
+    [
+      "events.rs",
+      "browser::events::tests::refused_popup_resumes_before_it_closes",
+      "refused popup resume reply",
+      `.call(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}))
+                .await;`,
+      '.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));',
+      "refused a popup out of order",
+    ],
+    [
+      "events.rs",
+      "browser::events::tests::failed_popup_creation_resumes_before_it_closes",
+      "failed popup close order",
+      "detached: true,",
+      "detached: false,",
+      "refused a popup out of order",
+    ],
+    [
+      "mod.rs",
+      "browser::events::tests::desktop_popup_opens_before_its_site_responds",
+      "desktop popup shown before its site responds",
+      "adopted.as_ref().and_then(|popup| popup.frame.clone()),",
+      "Some(main_frame_id(&cdp, &session).await?),",
+      "popup waited for its site",
+    ],
+    [
+      "mod.rs",
+      "browser::events::tests::desktop_popup_closed_by_its_page_never_becomes_a_tab",
+      "closed desktop popup check",
+      "!tabs.popups.remove(&id)",
+      'tabs.popups.contains("")',
+      "closed popup became a tab",
+    ],
+    [
+      "socket.rs",
+      "browser::socket::tests::a_slow_desktop_popup_does_not_block_another_viewer",
+      "resize during a slow popup",
+      "|| item.popup_loading",
+      "",
+      "a slow popup blocked another viewer",
+    ],
     [
       "documents.rs",
       "browser::documents::tests::limits_website_challenges",
@@ -899,6 +976,7 @@ interface ClientMutation {
     | typeof promptRewind
     | typeof capacity
     | typeof schedules
+    | typeof manualDrafts
     | typeof threadActions
     | typeof workflowActions;
   pattern: string;
@@ -1287,6 +1365,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/workspace/terminal.rs",
+  from: "socket.and_then(|socket| socket.bind(addr))",
+  to: "socket.map(drop)",
+  suite: "project-actions",
+  pattern: "^a preview never opens an occupied port",
+  messages: ["Never open an existing listener"],
+});
+
+exerciseClientMutation({
   file: "runtime/projects/project_actions/verification.rs",
   from: "|| state != self.record.checkout",
   to: "",
@@ -1481,7 +1568,7 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/thread_commands.rs",
-  from: /generation != t\.meta\.draft_generation(?=\s+\|\|)/,
+  from: /\bgeneration != t\.meta\.draft_generation(?=\s+\|\|)/,
   to: "false",
   suite: "queue",
   pattern: "^one draft generation survives concurrent sends and identical retyping$",
@@ -1685,6 +1772,15 @@ exerciseClientMutation({
   messages: ["Show a waiting delegation after archiving its parent"],
 });
 exerciseClientMutation({
+  file: "runtime/conversations/new_thread.rs",
+  from: 't.meta.fields["manualTaskId"] == task.task_id',
+  to: "false",
+  suite: "delegation",
+  spec: manualDrafts,
+  pattern: "^two viewers and a retry after restart",
+  messages: ["Both viewers must receive the same conversation"],
+});
+exerciseClientMutation({
   file: "runtime/conversations/history.rs",
   from: "self.descendants(id, false, active, false, &jobs)",
   to: "Vec::<String>::new()",
@@ -1848,6 +1944,24 @@ exerciseClientMutation({
   suite: "reply-suggestions",
   pattern: "^separate suggestion launches keep their source",
   messages: ["A saved suggestion must not launch twice after restart"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue.rs",
+  from: "|| !self.outbox.images.iter().map(|item| &item.id).eq(ids)",
+  to: "",
+  suite: "diff-comments",
+  pattern: "^element feedback saves one marked image",
+  messages: ["Reject browser feedback when the attachment list changed"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue.rs",
+  from: "self.outbox_mut().images.pop();",
+  to: "",
+  suite: "diff-comments",
+  pattern: "^element feedback saves one marked image",
+  messages: ["A refused save must remove the uncommitted screenshot"],
 });
 
 exerciseClientMutation({

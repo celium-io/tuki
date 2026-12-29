@@ -162,6 +162,40 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) async fn append_browser_feedback(
+        &mut self,
+        store: &Store,
+        draft: &str,
+        generation: u32,
+        ids: &[String],
+        feedback: &str,
+        image: PromptImage,
+    ) -> Result<()> {
+        if generation != self.meta.draft_generation
+            || !self.outbox.images.iter().map(|item| &item.id).eq(ids)
+        {
+            return Err("The draft changed. Check the message and attachments again.".into());
+        }
+        Self::check_attachments(&self.outbox.images, std::slice::from_ref(&image))?;
+        if image.mime_type != "image/png"
+            || !base64::engine::general_purpose::STANDARD
+                .decode(&image.data)
+                .is_ok_and(|bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+        {
+            return Err("Choose a PNG screenshot.".into());
+        }
+        // Commit both pieces with the existing comment save. Late edits based
+        // on the old text must be recovered separately, never split the pair.
+        self.outbox_mut().images.push(Attachment::from(image));
+        self.meta.draft_generation = generation.wrapping_add(1);
+        if let Err(error) = self.append_comments(store, draft, feedback).await {
+            self.meta.draft_generation = generation;
+            self.outbox_mut().images.pop();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) async fn append_comments(
         &mut self,
         store: &Store,
@@ -176,16 +210,48 @@ impl Thread {
         {
             return Err("Add a comment and keep the complete draft within 32 KB.".into());
         }
-        // The server owns the attachments. Appending text never moves an existing anchor.
+        self.insert_draft_text(
+            store,
+            DraftInsertion {
+                draft: expected.to_owned(),
+                at: expected.encode_utf16().count() as u32,
+                before: None,
+            },
+            &format!("{separator}{feedback}"),
+        )
+        .await
+    }
+
+    pub(in crate::runtime) async fn insert_draft_text(
+        &mut self,
+        store: &Store,
+        insertion: DraftInsertion,
+        text: &str,
+    ) -> Result<()> {
+        if self.meta.fields["archived"] == true || self.meta.draft != insertion.draft {
+            return Err("The draft changed. Review it again.".into());
+        }
+        if text.trim().is_empty() || self.meta.draft.len() + text.len() > 32_000 {
+            return Err("Keep the complete draft within 32 KB.".into());
+        }
+        let offset =
+            file_position(&self.meta.draft, insertion.at).ok_or("Invalid draft position.")?;
+        let slot = self.insertion_slot(&insertion)?;
+        let shift = text.encode_utf16().count() as u32;
+        for file in &mut self.meta.draft_files[slot..] {
+            file.at += shift;
+        }
         let suggestion = if self.outbox.suggestion.is_some() {
             self.outbox_mut().suggestion.take()
         } else {
             None
         };
-        self.meta.draft.push_str(separator);
-        self.meta.draft.push_str(feedback);
+        self.meta.draft.insert_str(offset, text);
         if let Err(error) = self.save(store).await {
-            self.meta.draft.truncate(expected.len());
+            self.meta.draft = insertion.draft;
+            for file in &mut self.meta.draft_files[slot..] {
+                file.at -= shift;
+            }
             self.outbox.suggestion = suggestion;
             return Err(error);
         }
@@ -454,6 +520,52 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) async fn reuse_text(
+        &mut self,
+        store: &Store,
+        expected: tuki_protocol::ReviewedDraft,
+        draft: String,
+    ) -> Result<()> {
+        if self.meta.fields["archived"] == true
+            || expected.provider != self.meta.provider
+            || expected.draft != self.meta.draft
+            || expected.files != self.meta.draft_files
+            || !self
+                .outbox
+                .images
+                .iter()
+                .map(|a| &a.id)
+                .eq(&expected.attachment_ids)
+        {
+            return Err("The draft changed. Review the conversation before reusing text.".into());
+        }
+        // Unlike typing, the editor waits for this save before applying the undoable edit.
+        let suggestion = if self.outbox.suggestion.is_some() {
+            self.outbox_mut().suggestion.take()
+        } else {
+            None
+        };
+        self.edit_draft(draft, None)?;
+        if self.save(store).await.is_err() {
+            self.meta.draft = expected.draft;
+            self.meta.draft_files = expected.files;
+            self.outbox.suggestion = suggestion;
+            return Err("Could not save the replacement. Your draft is unchanged.".into());
+        }
+        Ok(())
+    }
+
+    fn insertion_slot(&self, edit: &DraftInsertion) -> Result<usize> {
+        let anchors = &self.meta.draft_files;
+        match &edit.before {
+            Some(id) => Ok(anchors
+                .iter()
+                .position(|f| &f.id == id && f.at == edit.at)
+                .ok_or("Attachments changed. Review the draft again.")?),
+            None => Ok(anchors.partition_point(|file| file.at <= edit.at)),
+        }
+    }
+
     pub(in crate::runtime) fn edit_draft(
         &mut self,
         draft: String,
@@ -489,7 +601,18 @@ impl Thread {
         if !attachments.iter().map(|item| &item.id).eq(ids) {
             return Err("Attachments changed. Review them before sending.".into());
         }
-        Ok(attachments.iter().map(|a| a.image.clone()).collect())
+        // Validate upload IDs first, then deliver files in the order shown in the editor.
+        let files = &self.meta.draft_files;
+        let mut ordered: Vec<_> = attachments.iter().collect();
+        if !files.is_empty() {
+            ordered.sort_by_key(|item| {
+                files
+                    .iter()
+                    .position(|file| file.id == item.id)
+                    .unwrap_or(files.len())
+            });
+        }
+        Ok(ordered.into_iter().map(|a| a.image.clone()).collect())
     }
 
     pub(in crate::runtime) fn check_attachments(
@@ -583,18 +706,9 @@ impl Thread {
             return Err("The draft changed. Paste the file again.".into());
         }
         let len = self.outbox.images.len();
-        let anchors = &self.meta.draft_files;
         let slot = match &insertion {
-            Some(DraftInsertion {
-                before: Some(id),
-                at,
-                ..
-            }) => anchors
-                .iter()
-                .position(|f| &f.id == id && f.at == *at)
-                .ok_or("Attachments changed. Paste the file again.")?,
-            Some(edit) => anchors.partition_point(|file| file.at <= edit.at),
-            None => anchors.len(),
+            Some(edit) => self.insertion_slot(edit)?,
+            None => self.meta.draft_files.len(),
         };
         let count = images.len();
         let suggestion = self.outbox.suggestion.take();
@@ -630,23 +744,10 @@ impl Thread {
         attachment_ids: Vec<String>,
         suggested_draft_id: Option<String>,
     ) -> Result<()> {
-        let mut images = self.draft_files(&attachment_ids)?;
-        // Validate the stable upload order first. Delivery uses the order in
-        // the editor, including adjacent files with the same offset and name.
+        let images = self.draft_files(&attachment_ids)?;
         let files = &self.meta.draft_files;
         let file_offsets = (!files.is_empty()).then(|| {
             let end = text.encode_utf16().count() as u32;
-            let mut ordered: Vec<_> = attachment_ids
-                .iter()
-                .zip(std::mem::take(&mut images))
-                .collect();
-            ordered.sort_by_key(|(id, _)| {
-                files
-                    .iter()
-                    .position(|file| &file.id == *id)
-                    .unwrap_or(files.len())
-            });
-            images = ordered.into_iter().map(|(_, image)| image).collect();
             files
                 .iter()
                 .map(|f| f.at)
@@ -723,6 +824,9 @@ impl Thread {
         // a direct selection. Queued selections have their own dispatch gate.
         if self.direct_model_pending() {
             return Err("Wait for model availability before sending.".into());
+        }
+        if self.chat.model_error.is_some() {
+            return Err("Choose a model before sending.".into());
         }
         self.outbox_mut().queue.push_back(QueuedPrompt {
             queued_at: Some(crate::runtime::now()),
@@ -875,9 +979,13 @@ impl Thread {
             .pop_front()
             .expect("checked queue front");
         if self.meta.fields["title"] == "New thread" {
-            let title: String = queued
-                .prompt
-                .text
+            let prompt = &queued.prompt.text;
+            let subject = if self.meta.fields["parentId"].is_string() {
+                super::continuation::task_text(prompt)
+            } else {
+                prompt
+            };
+            let title: String = subject
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -1153,7 +1261,7 @@ impl Thread {
         self.requeue(
             store,
             position,
-            "The agent needs you to sign in. Your message is first in the paused queue.",
+            "Your message is first in the paused queue.",
         )
         .await
     }

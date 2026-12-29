@@ -620,11 +620,22 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
   assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
   assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
-  for (const name of ["activity", "attention", "automationHistory", "home", "model"])
+  for (const name of ["attention", "automationHistory", "home"])
     assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
       ...ui,
       mutations: ["whiteboard"],
     });
+  for (const name of ["activity", "model"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["whiteboard watch"],
+    });
+  for (const name of ["projects", "snapshots", "state", "transcript"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["watch"],
+    });
+  assert.deepEqual(change("libs/client/src/platform/agentRegistry.ts").mutations, ["watch"]);
   const phone = selection("libs/client/src/phone/phoneLink.ts");
   assert.equal(phone.full, false);
   assert.deepEqual(
@@ -637,11 +648,18 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...node,
     mutations: ["project-actions"],
   });
+  assert.deepEqual(change("apps/server/src/runtime/workspace/terminal.rs").mutations, rustShards);
   assert.deepEqual(
     change("apps/server/src/runtime/projects/project_actions/verification.rs").mutations,
     ["project-actions"],
   );
-  for (const file of ["build.ts", "installer.nsh", "smoke.ts", "speech-notices/NOTICES.txt"]) {
+  for (const file of [
+    "build.ts",
+    "installer.nsh",
+    "upgrade-deb.sh",
+    "smoke.ts",
+    "speech-notices/NOTICES.txt",
+  ]) {
     assert.deepEqual(change("apps/desktop/packaging/" + file), full, file);
   }
   assert.deepEqual(change("apps/desktop/tests/visuals.ts"), {
@@ -777,7 +795,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
       ...ui,
       mutations: ["whiteboard"],
     });
-  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, [
+    "draft whiteboard watch",
+  ]);
   assert.deepEqual(change("libs/client/src/chat/diagram.ts"), {
     ...ui,
     mutations: ["diagrams"],
@@ -794,7 +814,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
-  for (const file of ["documents.rs", "dialogs.rs", "socket.rs", "mod.rs"]) {
+  for (const file of ["documents.rs", "dialogs.rs", "events.rs", "socket.rs", "mod.rs"]) {
     assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
   }
   for (const file of [
@@ -853,7 +873,13 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("apps/server/src/runtime/conversations/suggestions.rs").mutations, [
     "reply-suggestions",
   ]);
-  for (const file of ["task/graph.rs", "work.rs"]) {
+  for (const suite of ["manual-drafts", "thread-actions"]) {
+    assert.deepEqual(
+      change(`apps/server/tests/integration/conversations/${suite}.test.ts`).mutations,
+      ["delegation"],
+    );
+  }
+  for (const file of ["task/graph.rs", "work.rs", "new_thread.rs"]) {
     assert.deepEqual(change("apps/server/src/runtime/conversations/" + file).mutations, [
       "delegation",
     ]);

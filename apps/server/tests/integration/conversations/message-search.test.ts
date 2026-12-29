@@ -37,7 +37,7 @@ test("project search returns only message excerpts in the selected working folde
     return id;
   }
   using otherFolder = mkdtempDisposableSync(join(tmpdir(), "tuki-search-"));
-  await seed({ workspace: otherFolder.path }, "hidden ridge");
+  const foreign = await seed({ workspace: otherFolder.path }, "hidden ridge");
   const id = await seed({}, "South Ridge");
   const other = await seed({}, "⛰".repeat(500) + "ridge" + "界".repeat(500));
   await seed({ archived: true }, "hidden ridge");
@@ -48,6 +48,13 @@ test("project search returns only message excerpts in the selected working folde
     action: { type: "selectThread" },
   });
   await t.waitFor(() => assert.equal(client.views.at(-1)?.selected, id));
+  const viewer = await connect(id);
+  t.after(() => viewer.close());
+  const summaries = viewer.views[0].threads;
+  assert.equal(summaries[id]?.promptPreview, "South Ridge");
+  assert.equal(Array.from(summaries[other]!.promptPreview!).length, 80);
+  assert.ok(summaries[foreign]);
+  assert.equal(summaries[foreign].promptPreview, undefined);
   const search = {
     type: "searchMessages",
     threadId: id,

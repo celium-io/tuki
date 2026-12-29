@@ -504,10 +504,19 @@ pub enum WorkspaceCommand {
         thread_id: String,
         root: String,
     },
+    DraftTask {
+        thread_id: String,
+        root: String,
+        owner_id: String,
+        task_id: String,
+        revision: String,
+    },
     EditWork {
         thread_id: String,
         root: String,
         owner_id: String,
+        #[ts(optional)]
+        expected_owner: Option<WorkOwner>,
         revision: String,
         edit: WorkEdit,
     },
@@ -1310,6 +1319,16 @@ pub struct DraftFile {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ReviewedDraft {
+    pub draft: String,
+    pub files: Vec<DraftFile>,
+    pub attachment_ids: Vec<String>,
+    pub provider: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum PlanCommentSource {
@@ -1457,8 +1476,19 @@ pub enum ThreadAction {
     UseSuggestion {
         id: String,
     },
+    HoldComposer {
+        held: bool,
+    },
+    InsertDraftText {
+        insertion: DraftInsertion,
+        draft_generation: u32,
+        draft_files: Vec<DraftFile>,
+        text: String,
+    },
     SetDraft {
         draft: String,
+        #[ts(optional)]
+        reviewed: Option<ReviewedDraft>,
         // A reconnect may race a submit still being handled on the previous socket.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -1512,6 +1542,14 @@ pub enum ThreadAction {
     RemoveImage {
         id: String,
     },
+    AppendBrowserFeedback {
+        expected_provider: String,
+        draft: String,
+        draft_generation: u32,
+        attachment_ids: Vec<String>,
+        feedback: String,
+        image: PromptImage,
+    },
     AttachImages {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -1528,6 +1566,9 @@ pub enum ThreadAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         expected_provider: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        expected_model: Option<String>,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -1609,6 +1650,10 @@ pub enum ThreadAction {
     },
     SendAttachments {
         target_id: String,
+        #[ts(optional)]
+        target_title: Option<String>,
+        #[ts(optional)]
+        source_files: Option<Vec<DraftFile>>,
         target_provider: String,
         #[ts(optional, type = "number")]
         target_handoff_position: Option<i64>,

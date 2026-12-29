@@ -248,12 +248,12 @@ impl Registry {
         .await
     }
 
-    pub async fn track(&self, host: String, owner: String, task: String) -> Result<()> {
+    pub async fn track(&self, link: Saved, owner: String, task: String) -> Result<()> {
         self.run(move |links| {
             let inserted = links.db.execute(
                 "INSERT INTO remote_tasks (host, owner, task)
-                 SELECT id, ?2, ?3 FROM host_links WHERE id = ?1 AND control = 1",
-                params![host, owner, task],
+                 SELECT id, ?2, ?3 FROM host_links WHERE id = ?1 AND control = 1 AND secret = ?4",
+                params![link.id, owner, task, link.secret],
             )?;
             if inserted == 0 {
                 return Err("Link removed.".into());
@@ -274,12 +274,20 @@ impl Registry {
         .await
     }
 
-    pub async fn save_link(&self, link: Saved) -> Result<()> {
+    pub async fn save_link(&self, link: Saved, ended: Option<String>) -> Result<()> {
         self.run(move |links| {
-            links.db.execute(
+            let tx = links.db.transaction()?;
+            if let Some(secret) = ended {
+                if tx.execute("DELETE FROM host_links WHERE id=?1 AND secret=?2", params![link.id, secret])? != 1 {
+                    return Err("This link changed. Refresh the list and try again.".into());
+                }
+                tx.execute("DELETE FROM remote_tasks WHERE host=?1", [&link.id])?;
+            }
+            tx.execute(
                 "INSERT INTO host_links (id, name, origin, secret, control) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![link.id, link.name, link.origin, link.secret, link.control],
             )?;
+            tx.commit()?;
             Ok(())
         })
         .await

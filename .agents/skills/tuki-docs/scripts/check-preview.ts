@@ -369,8 +369,13 @@ const illustratedSections: Record<string, string[]> = {
     "follow-the-result",
     "continue-after-a-restart",
   ],
-  "guides/board": ["link-tasks-that-wait-for-each-other", "compare-time-and-resources"],
+  "guides/board": [
+    "add-a-task",
+    "link-tasks-that-wait-for-each-other",
+    "compare-time-and-resources",
+  ],
   "guides/browser": ["fit-a-wide-page", "read-a-pdf", "compare-two-screenshots", "preview-html"],
+  "guides/browser-feedback": ["select-an-element", "review-the-screenshot"],
   "guides/handoffs": ["switch-in-place", "fork-or-rewind"],
   "guides/projects": [
     "create-or-open-a-project",
@@ -381,7 +386,11 @@ const illustratedSections: Record<string, string[]> = {
   "guides/activity": ["read-the-totals", "follow-a-turn"],
   "guides/messages": ["add-files-pull-requests-and-skills", "follow-the-work", "read-a-reply"],
   "guides/plans": ["decline-a-proposed-plan", "if-the-plan-changed"],
-  "guides/dictation": ["choose-how-it-listens", "keep-your-exact-words"],
+  "guides/dictation": [
+    "return-to-a-recording-on-windows",
+    "choose-how-it-listens",
+    "keep-your-exact-words",
+  ],
   "guides/prompts": ["pin-phrases-you-use-often", "choose-where-suggestions-come-from"],
   "guides/attachments": ["draw-a-sketch", "share-a-board", "share-files-with-another-thread"],
   "guides/files": ["edit-a-file", "create-rename-or-delete-a-file"],

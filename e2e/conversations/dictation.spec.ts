@@ -230,6 +230,207 @@ test("the Windows app dictates with the shortcut and explains a lost window", as
   await expect(input(desktop)).toHaveValue("run the tests with Zustand and Vite");
 });
 
+test("Windows keeps delayed dictation with the original thread and respects newer drafts", async ({
+  workspace,
+  page: web,
+}) => {
+  test.skip(process.platform !== "win32", "Local dictation is Windows only");
+  const desktop = await workspace.open(peer);
+  const app = workspace.application;
+  await app.evaluate(({ BrowserWindow }) => {
+    const { ipc } = BrowserWindow.getAllWindows()[0]!.webContents;
+    ipc.removeHandler("dictation:start");
+    ipc.removeHandler("dictation:settings");
+    ipc.handle("dictation:settings", () => ({ selected: "windows", models: [] }));
+    const events: string[] = [];
+    let resolve: (text: string) => void;
+    ipc.handle("dictation:start", (event) => {
+      event.sender.send("dictation:activity", { type: "level", value: 50 });
+      return new Promise<string>((done) => (resolve = done));
+    });
+    ipc.on("dictation:finish", () => events.push("finish"));
+    ipc.on("dictation:cancel", () => events.push("cancel"));
+    Object.assign(globalThis, { events, complete: (text: string) => resolve(text) });
+  });
+  const complete = (text: string) =>
+    app.evaluate(
+      (_, value) => (globalThis as unknown as { complete(s: string): void }).complete(value),
+      text,
+    );
+  const events = () => app.evaluate(() => (globalThis as unknown as { events: string[] }).events);
+  const draft = input(desktop);
+  const row = (name: string) => desktop.locator(".thread-name").filter({ hasText: name });
+  const button = (name: string) => desktop.getByRole("button", { name, exact: true });
+  await draft.fill("Garden plan");
+  await draft.press("Enter");
+  await expect(desktop.getByText("Received: Garden plan")).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await draft.fill("First");
+  await expect(input(web)).toHaveValue("First");
+  await desktop.keyboard.press("Control+n");
+  await expect(draft).toHaveValue("");
+  await draft.fill("Second");
+  await row("Garden plan").click();
+  await expect(draft).toHaveValue("First");
+  await button("Dictate").click();
+  await button("Stop dictation").click();
+  await expect(desktop.getByText("Transcribing…")).toBeVisible();
+  await row("New thread").click();
+  await expect(draft).toHaveValue("Second");
+  await complete("Check the garden");
+  await row("Garden plan").click();
+  await expect(desktop.getByText("Check the garden", { exact: true })).toBeVisible();
+  expect(await events()).toEqual(["finish"]);
+  await expect(input(web)).toHaveValue("First");
+  await expect(web.getByText("Check the garden")).toHaveCount(0);
+  await expect(draft).toHaveValue("First");
+  // A second viewer can see the text before the recording window receives its reply.
+  const releaseReply = await desktop.evaluateHandle(() => {
+    const remote = window.tuki.remote;
+    const request = remote.request;
+    const reply = Promise.withResolvers<void>();
+    remote.request = async <T>(command: Parameters<typeof request>[0]) => {
+      const result = await request<T>(command);
+      if (command.type === "thread" && command.action.type === "insertDraftText") {
+        remote.request = request;
+        await reply.promise;
+      }
+      return result;
+    };
+    return reply.resolve;
+  });
+  await draft.press("End");
+  await button("Add to draft").click();
+  await expect(input(web)).toHaveValue("First Check the garden");
+  await expect(button("Add to draft")).toHaveCount(0);
+  await expect(desktop.getByText("Adding dictation…")).toBeVisible();
+  await expect(button("Dictate")).toBeDisabled();
+  await expect(button("Send message")).toBeDisabled();
+  await releaseReply.evaluate((release) => release());
+  await expect(draft).toHaveValue("First Check the garden");
+  await expect(button("Dictate")).toBeEnabled();
+  await expect(button("Send message")).toBeEnabled();
+
+  await desktop.keyboard.press(shortcut);
+  await expect(listening(desktop)).toBeVisible();
+  await row("New thread").click();
+  await expect(draft).toHaveValue("Second");
+  await expect.poll(events).toEqual(["finish", "finish"]);
+  await row("Garden plan").click();
+  await expect(desktop.getByText("Transcribing…")).toBeVisible();
+  await input(web).fill("Changed elsewhere");
+  await expect(draft).toHaveValue("Changed elsewhere");
+  await complete("Later words");
+  await expect(desktop.getByText("Later words", { exact: true })).toBeVisible();
+  await button("Discard").click();
+  await expect(draft).toHaveValue("Changed elsewhere");
+  await expect(button("Dictate")).toBeEnabled();
+  await desktop.keyboard.press(shortcut);
+  await expect(listening(desktop)).toBeVisible();
+  await desktop.keyboard.press(shortcut);
+  await input(web).press("Enter");
+  await expect(draft).toHaveValue("");
+  await complete("After sending");
+  await expect(desktop.getByText("After sending", { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await button("Discard").click();
+  await button("Dictate").click();
+  await button("Stop dictation").click();
+  await desktop.keyboard.press("Escape");
+  await expect.poll(events).toEqual(["finish", "finish", "finish", "finish", "cancel"]);
+  await complete("Cancelled speech");
+  await row("New thread").click();
+  await expect(draft).toHaveValue("Second");
+  await row("Garden plan").click();
+  await expect(draft).toHaveValue("");
+  await expect(desktop.getByText("Cancelled speech")).toHaveCount(0);
+  await expect(desktop.locator(".message.user")).toHaveCount(2);
+  // A send or edit while we stay in the original thread also needs review.
+  await button("Dictate").click();
+  await button("Stop dictation").click();
+  await input(web).fill("Keep my changes");
+  await expect(draft).toHaveValue("Keep my changes");
+  await complete("Extra notes");
+  await expect(desktop.getByText("Extra notes", { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue("Keep my changes");
+  await button("Discard").click();
+  await button("Dictate").click();
+  await button("Stop dictation").click();
+  await row("New thread").click();
+  await expect(draft).toHaveValue("Second");
+  await row("Garden plan").click({ button: "right" });
+  await desktop.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await button("Delete").click();
+  await expect(row("Garden plan")).toHaveCount(0);
+  await expect
+    .poll(events)
+    .toEqual(["finish", "finish", "finish", "finish", "cancel", "finish", "finish", "cancel"]);
+  await complete("Deleted words");
+  await expect(draft).toHaveValue("Second");
+  await expect(desktop.getByText("Deleted words")).toHaveCount(0);
+  // An untouched composer normally disappears on navigation. Only the
+  // recording window should be able to reopen it until the first real edit.
+  await draft.fill("Market trip");
+  await draft.press("Enter");
+  await expect(desktop.getByText("Received: Market trip")).toBeVisible();
+  await desktop.keyboard.press("Control+n");
+  await expect(desktop.locator(".center .crumb strong")).toHaveText("New thread");
+  await expect(draft).toHaveValue("");
+  async function leaveBlank() {
+    await button("Dictate").click();
+    await button("Stop dictation").click();
+    await row("Market trip").click();
+    await expect(desktop.locator(".center .crumb strong")).toHaveText("Market trip");
+  }
+  await leaveBlank();
+  await row("New thread").click();
+  await button("Cancel dictation").click();
+  await expect.poll(async () => (await events()).slice(-2)).toEqual(["finish", "cancel"]);
+  await complete("Cancelled after returning");
+  await expect(draft).toHaveValue("");
+  await leaveBlank();
+  await complete("");
+  await row("New thread").click();
+  await expect(desktop.getByText("No speech detected. Try again.")).toBeVisible();
+  await button("Dismiss").click();
+  await leaveBlank();
+  await complete("First words");
+  await expect(web.locator(".thread-name").filter({ hasText: "New thread" })).toHaveCount(0);
+  await row("New thread").click();
+  await expect(desktop.getByText("First words", { exact: true })).toBeVisible();
+  await button("Discard").click();
+  await row("Market trip").click();
+  await expect(row("New thread")).toHaveCount(0);
+
+  // Renderer recovery keeps typed edits. Words awaiting review belong only to
+  // the current window and must never enter its saved draft or recovered text.
+  await expect(desktop.locator(".center .crumb strong")).toHaveText("Market trip");
+  await button("Dictate").click();
+  await button("Stop dictation").click();
+  await draft.fill("Keep this edit");
+  await draft.evaluate((input) => window.tuki.remote.syncDraft(input.dataset.thread!));
+  await complete("Unconfirmed words");
+  await expect(desktop.getByText("Unconfirmed words", { exact: true })).toBeVisible();
+  // Inspect the pending edit in the input event, before a save can clear it.
+  const pending = await desktop.evaluateHandle(() => {
+    const snapshot = Promise.withResolvers<string | null>();
+    window.addEventListener(
+      "input",
+      () => snapshot.resolve(sessionStorage.getItem("tuki.unsavedDrafts")),
+      { once: true },
+    );
+    return { saved: snapshot.promise };
+  });
+  await draft.fill("Keep my latest edit");
+  const saved = await pending.evaluate((snapshot) => snapshot.saved);
+  expect(saved).toContain("Keep my latest edit");
+  expect(saved).not.toContain("Unconfirmed words");
+  await desktop.reload();
+  await expect(draft).toHaveValue("Keep my latest edit");
+  await expect(desktop.getByText("Unconfirmed words")).toHaveCount(0);
+  await expect(button("Dictate")).toBeEnabled();
+});
+
 // Only the sizes match a real model.
 async function pretendModel(dir: string) {
   const models = join(dir, "profile/dictation");

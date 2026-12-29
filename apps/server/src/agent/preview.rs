@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use tokio::sync::{mpsc, oneshot};
 use tuki_protocol::{AdvertisedSkill, ServerMessage as Msg, SlashCommand};
 
-pub(super) fn convert<T: serde::Serialize, U: serde::de::DeserializeOwned>(
+pub(crate) fn convert<T: serde::Serialize, U: serde::de::DeserializeOwned>(
     v: T,
 ) -> Result<U, Error> {
     serde_json::to_value(v)
@@ -198,6 +198,9 @@ async fn forward(
             ChildReport::Commands(owner, command_list(list.available_commands, None, true)),
         ),
         U::CompactionUpdate(update) => Event::Compaction(owner, Box::new(update)),
+        // Only v2 defines rewind, so converting these to v1 would lose it.
+        U::CursorUpdate(update) => Event::Cursor(owner, Box::new(update)),
+        U::SessionRewound(update) => Event::Rewound(owner, update.cursor_id.to_string()),
         U::Other(other) => Event::Message(Msg::Extension {
             owner,
             name: other.session_update,
@@ -1101,9 +1104,6 @@ async fn drive(
                             active = false;
                             stopping = false;
                             cancelled = None;
-                            if let Some(usage) = idle.usage {
-                                emit(Msg::Usage(convert(usage)?)).await?;
-                            }
                             if let Some(v::StopReason::Error(reason)) = &idle.stop_reason
                                 && let Some(error) = &reason.error
                                 && error.code == v::ErrorCode::QuotaExceeded

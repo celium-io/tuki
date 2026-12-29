@@ -70,6 +70,61 @@ fn temp() -> TestDir {
 }
 
 #[test]
+fn cleanup_skips_in_use_bundles_and_unrecognized_files() {
+    let TestDir(ref dir) = temp();
+    let active = Transaction::new(dir, Uuid::new_v4());
+    let next = Transaction::new(dir, Uuid::new_v4());
+    for (path, marker, stages) in [
+        (&active.stage, EXTRACTING, true),
+        (&active.backup, LOCK, false),
+    ] {
+        fs::create_dir(path).unwrap();
+        unpack(&release(dir, "2.0.0", None), path).unwrap();
+        fs::write(path.join(marker), active.id.to_string()).unwrap();
+        let busy = host_lock(path).unwrap().unwrap();
+        next.prune(stages);
+        assert!(path.join(CLI).exists());
+        drop(busy);
+        fs::write(path.join("notes"), "keep").unwrap();
+        next.prune(stages);
+        assert!(path.join("notes").exists());
+        fs::remove_file(path.join("notes")).unwrap();
+        next.prune(stages);
+        assert!(!path.exists());
+    }
+}
+
+#[test]
+fn updates_prune_owned_stages_and_keep_only_the_latest_backup() {
+    let TestDir(ref dir) = temp();
+    let old = install(dir, &release(dir, "1.1.0", None)).unwrap();
+    let abandoned = Transaction::new(dir, Uuid::new_v4());
+    fs::create_dir(&abandoned.stage).unwrap();
+    fs::write(
+        abandoned.stage.join(".extracting"),
+        abandoned.id.to_string(),
+    )
+    .unwrap();
+    fs::write(abandoned.stage.join(CLI), "partial").unwrap();
+    let foreign = Transaction::new(dir, Uuid::new_v4());
+    fs::create_dir(&foreign.stage).unwrap();
+    fs::write(foreign.stage.join("notes"), "keep").unwrap();
+    fs::create_dir(&foreign.backup).unwrap();
+    fs::write(foreign.backup.join(LOCK), "other").unwrap();
+    let latest = install(dir, &release(dir, "1.2.0", None)).unwrap();
+    assert!(!abandoned.stage.exists());
+    assert!(!Path::new(old["backup"].as_str().unwrap()).exists());
+    assert_eq!(
+        version(Path::new(latest["backup"].as_str().unwrap()))
+            .unwrap()
+            .to_string(),
+        "1.1.0"
+    );
+    assert!(foreign.stage.join("notes").exists());
+    assert!(foreign.backup.join(LOCK).exists());
+}
+
+#[test]
 fn update_preserves_backup_and_unrelated_files() {
     let TestDir(ref dir) = temp();
     fs::write(dir.join("keep"), "user file").unwrap();
@@ -123,6 +178,7 @@ fn running_host_and_invalid_bundles_leave_install_intact() {
 fn pending(dir: &Path) -> Transaction {
     let tx = Transaction::new(dir, Uuid::new_v4());
     fs::create_dir(&tx.stage).unwrap();
+    fs::write(tx.stage.join(EXTRACTING), tx.id.to_string()).unwrap();
     unpack(&release(dir, "2.0.0", None), &tx.stage).unwrap();
     tx.begin().unwrap();
     tx

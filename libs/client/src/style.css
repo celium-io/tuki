@@ -524,6 +524,22 @@ kbd {
 .projects-head > span {
   margin-right: auto;
 }
+.project-location,
+#git-help {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0 12px;
+  overflow-wrap: anywhere;
+}
+.project-location bdi {
+  color: var(--fg);
+  user-select: text;
+}
+.project-location button {
+  margin-top: 6px;
+  color: var(--accent);
+}
 .dialog form .project-init.row {
   justify-content: flex-start;
 }
@@ -656,6 +672,19 @@ kbd {
 }
 .thread-line[data-active="true"] {
   background: var(--hover);
+}
+@media (forced-colors: active) {
+  .thread-line button:focus-visible {
+    outline-offset: -2px;
+  }
+  .thread-line[data-active="true"]::before {
+    content: "";
+    position: absolute;
+    inset-block: 5px;
+    inset-inline-start: 2px;
+    border-inline-start: 3px solid CanvasText;
+    pointer-events: none;
+  }
 }
 .thread-line[data-active="true"] .thread-name {
   color: var(--fg);
@@ -1060,4 +1089,27 @@ svg.agent-icon {
   .agent-changes button {
     min-height: var(--touch);
   }
+}
+
+.load-failure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  align-self: center;
+  margin: 12px auto;
+  padding: 12px;
+  width: min(100%, 26rem);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  color: var(--fg);
+  white-space: normal;
+  text-align: start;
+}
+.load-failure > span {
+  flex-basis: 100%;
+}
+.load-failure button {
+  min-height: var(--touch);
 }

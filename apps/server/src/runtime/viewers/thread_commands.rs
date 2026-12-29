@@ -176,6 +176,7 @@ impl Hub {
         if matches!(
             action,
             Handoff { .. }
+                | InsertDraftText { .. }
                 | SelectModel { .. }
                 | SetNextModel { .. }
                 | ConfirmApproval { .. }
@@ -362,6 +363,31 @@ impl Hub {
                 t.stash_prompt(draft)?;
                 v.previous.invalidate_draft(&id);
             }
+            AppendBrowserFeedback {
+                expected_provider,
+                draft,
+                draft_generation,
+                attachment_ids,
+                feedback,
+                image,
+            } => {
+                if v.selected != id || expected_provider != t.meta.provider {
+                    return Err(
+                        "Select the original thread and agent before adding feedback.".into(),
+                    );
+                }
+                t.append_browser_feedback(
+                    store,
+                    &draft,
+                    draft_generation,
+                    &attachment_ids,
+                    &feedback,
+                    image,
+                )
+                .await?;
+                v.previous.invalidate_draft(&id);
+                return Ok(());
+            }
             AppendPlanComments { draft, comments } => {
                 if v.selected != id {
                     return Err("Select this thread first.".into());
@@ -383,7 +409,35 @@ impl Hub {
                 d.suggestion_used(&id);
                 return Ok(());
             }
+            HoldComposer { held } => {
+                // A blank conversation is private until the first real edit. Keep it
+                // reachable only from this viewer while it reviews dictated words.
+                if held {
+                    if v.selected != id || v.dictation_drafts.len() >= 32 {
+                        return Err("Finish reviewing your drafts before dictating.".into());
+                    }
+                    if t.composer.is_some() {
+                        v.dictation_drafts.insert(id);
+                    }
+                } else {
+                    v.dictation_drafts.remove(&id);
+                }
+                return Ok(());
+            }
+            InsertDraftText {
+                insertion,
+                draft_generation,
+                draft_files,
+                text,
+            } => {
+                if draft_generation != t.meta.draft_generation || draft_files != t.meta.draft_files
+                {
+                    return Err("The draft changed. Review it again.".into());
+                }
+                return t.insert_draft_text(store, insertion, &text).await;
+            }
             SetDraft {
+                reviewed,
                 draft,
                 draft_files,
                 draft_generation,
@@ -391,6 +445,17 @@ impl Hub {
                 if draft_generation.is_some_and(|generation| generation != t.meta.draft_generation)
                 {
                     return Err("The submitted draft was already consumed.".into());
+                }
+                if let Some(expected) = reviewed {
+                    if (v.selected != id && v.watching.as_deref() != Some(id.as_str()))
+                        || handoff_position != t.handoff_position()
+                        || draft_files.is_some()
+                    {
+                        return Err("Review the conversation before reusing text.".into());
+                    }
+                    t.reuse_text(store, expected, draft).await?;
+                    v.previous.invalidate_draft(&id);
+                    return Ok(());
                 }
                 // SetDraft records an edit, even if debouncing coalesced an undo
                 // back to the suggestion's original text.
@@ -449,6 +514,8 @@ impl Hub {
             }
             SendAttachments {
                 target_id,
+                target_title,
+                source_files,
                 target_provider,
                 target_handoff_position,
                 attachment_ids,
@@ -458,10 +525,14 @@ impl Hub {
                 {
                     return Err("Choose files and another active thread.".into());
                 }
+                if source_files.is_some_and(|files| files != t.meta.draft_files) {
+                    return Err("Attachment positions changed. Review the files again.".into());
+                }
                 let images = t.draft_files(&attachment_ids)?;
                 let root = t.meta.workspace.clone();
                 let target = d.thread(&target_id)?;
-                if target.meta.workspace != root
+                if target_title.is_some_and(|title| target.meta.fields["title"] != title)
+                    || target.meta.workspace != root
                     || target.meta.fields["archived"] == true
                     || target.meta.fields["sideChat"] == true
                     || !target.meta.fields["worktreeProposal"].is_null()
@@ -474,6 +545,7 @@ impl Hub {
             Submit {
                 draft_generation,
                 expected_provider,
+                expected_model,
                 text,
                 draft_files,
                 next_model,
@@ -492,6 +564,20 @@ impl Hub {
                     return Err(
                         "Attachment positions changed. Review the draft before sending.".into(),
                     );
+                }
+                // Startup can discover a default after typing starts. An explicit
+                // selection must be visible to the sender, even on a fresh thread.
+                let current = t
+                    .chat
+                    .options
+                    .iter()
+                    .find(|o| o.id == "model")
+                    .map(|o| &o.value);
+                if (expected_model.is_some() || t.chat.selected_model)
+                    && expected_model.as_ref() != current
+                    && !t.direct_model_pending()
+                {
+                    return Err("The model changed. Review it before sending.".into());
                 }
                 if next_model != t.chat.next_model {
                     return Err("The next model changed. Review it before sending.".into());

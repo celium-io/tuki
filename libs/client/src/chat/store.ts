@@ -164,15 +164,15 @@ export const chatActions = perHost((host: Host) => {
         insertion.before = undefined;
     }
     const chat = chats[id];
-    // Enter can follow an edit before its debounced write reaches the server.
+    // Capture the previous text for crash recovery before publishing this edit.
+    if (draftFiles?.length) host.platform.remote.setDraft(id, draft, draftFiles);
+    else host.platform.remote.setDraft(id, draft);
     host.chats.setState({
       threads: { ...threads, [id]: { ...thread, draft, draftFiles } },
       chats: chat?.suggestedDraftId
         ? { ...chats, [id]: { ...chat, suggestedDraftId: undefined } }
         : chats,
     });
-    if (draftFiles?.length) host.platform.remote.setDraft(id, draft, draftFiles);
-    else host.platform.remote.setDraft(id, draft);
   }
   const setOrganization = (thread: Thread, state: import("@tuki/protocol").ThreadOrganization) =>
     action(thread, { type: "setOrganization", state, revision: thread.organizationRevision ?? "" });
@@ -315,8 +315,8 @@ export const chatActions = perHost((host: Host) => {
     return selectThread(threadId, showMatch);
   }
 
-  const setArchived = (id: string | Thread, archived: boolean) =>
-    action(id, { type: "setArchived", archived });
+  const setArchived = (id: string | Thread, archived: boolean, onError = reportAction) =>
+    requestAction(id, { type: "setArchived", archived }).catch(onError);
   const deleteThread = (id: Thread) => action(id, { type: "deleteThread" });
   const returnToParent = (id: string, childId: string) =>
     action(id, { type: "returnToParent", childId });
@@ -355,16 +355,27 @@ export const chatActions = perHost((host: Host) => {
   function submit(
     thread: Thread,
     text: string,
-    attachmentIds: string[] = [],
-    suggestedDraftId?: string,
-    emptyDraft?: true,
+    {
+      attachmentIds = [],
+      suggestedDraftId,
+      emptyDraft,
+      shown = host.chats.getState().chats[thread.id],
+      onModelBlocked,
+    }: {
+      attachmentIds?: string[];
+      suggestedDraftId?: string;
+      emptyDraft?: true;
+      shown?: Conversation;
+      onModelBlocked?: (reason: string) => void;
+    } = {},
   ) {
     return requestAction(thread, {
       type: "submit",
       draftGeneration: thread.draftGeneration,
       emptyDraft,
       expectedProvider: thread.provider,
-      nextModel: host.chats.getState().chats[thread.id]?.nextModel,
+      expectedModel: shown?.options?.find((option) => option.id === "model")?.value,
+      nextModel: shown?.nextModel,
       text,
       suggestedDraftId,
       draftFiles: thread.draftFiles,
@@ -377,7 +388,18 @@ export const chatActions = perHost((host: Host) => {
     }).then(
       () => true,
       (error: unknown) => {
-        reportAction(error);
+        if (
+          onModelBlocked &&
+          error instanceof Error &&
+          [
+            "Wait for model availability before sending.",
+            "The model changed. Review it before sending.",
+            "Choose a model before sending.",
+            "The next model changed. Review it before sending.",
+          ].includes(error.message)
+        )
+          onModelBlocked(error.message);
+        else reportAction(error);
         return false;
       },
     );
@@ -430,7 +452,8 @@ export const chatActions = perHost((host: Host) => {
     provider: Provider,
     model: string | null,
     handoff: boolean,
-  ) => action(thread, { type: "selectModel", from: thread.provider, provider, model, handoff });
+  ) =>
+    requestAction(thread, { type: "selectModel", from: thread.provider, provider, model, handoff });
   const setNextModel = (thread: Thread, model: string, effort?: string) =>
     requestAction(thread, {
       type: "setNextModel",

@@ -6,25 +6,25 @@ description: "Install a preview on Windows, macOS or Linux, or build it from sou
 import GuideShot from "../../components/GuideShot.astro";
 import { TabItem, Tabs } from "@astrojs/starlight/components";
 
-Open [GitHub Releases](https://github.com/yuvalb/tuki/releases) and choose the newest **Nightly** with a file for your computer. Download that file and `SHA256SUMS`.
+From [GitHub Releases](https://github.com/yuvalb/tuki/releases), download the latest **Nightly** for your computer and `SHA256SUMS`.
 
-If there’s nothing for your computer, [build from source](#run-from-source). For a computer without a display, [set up a headless host](/guides/headless).
+You can also [build from source](#run-from-source) or [run without a display](/guides/headless).
 
 Previews can break, and they don’t have a verified publisher signature yet.
 
 ## Check and install
 
-Put both files in an empty folder and open a terminal there. Compare the checksum with the line for your file in `SHA256SUMS`. **Stop if they differ.**
+Open a terminal in an empty folder containing both files. Compare the checksum with `SHA256SUMS`. **Stop if they differ.**
 
 <Tabs>
   <TabItem label="Windows">
-    For Windows x64, use `Tuki-Setup-<version>-x64.exe`. Check it in PowerShell.
+    Windows x64 uses `Tuki-Setup-<version>-x64.exe`.
 
     ```powershell
     Get-FileHash .\Tuki-Setup-*.exe
     ```
 
-    Run the installer. If SmartScreen warns about an unknown publisher and you trust the file, choose **More info → Run anyway**. Then open **Tuki** from the Start menu. **Unify agent contexts** is optional and lets you [review what to share](/agents/context-unifier) on first launch.
+    Run the installer. If SmartScreen warns about an unknown publisher and you trust the file, choose **More info → Run anyway**. Open **Tuki (Beta)** from Start. If needed, point custom shortcuts at `Tuki (Beta).exe` in the same folder. **Unify agent contexts** is optional and lets you [review what to share](/agents/context-unifier) on first launch.
   </TabItem>
   <TabItem label="macOS">
     For a Mac with Apple silicon, use `Tuki-<version>-mac-arm64.dmg`.
@@ -33,7 +33,7 @@ Put both files in an empty folder and open a terminal there. Compare the checksu
     shasum -a 256 Tuki-*.dmg
     ```
 
-    Open the disk image, drag **Tuki** to **Applications** and open it from there.
+    Drag **Tuki** into **Applications**, replacing `Tuki.app`. Open **Tuki (Beta)** there. Finder may show **Tuki**.
 
     Apple hasn’t notarized Tuki. If macOS blocks it and you trust the file, open **System Settings → Privacy & Security** and choose **Open Anyway**. See [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac).
   </TabItem>
@@ -44,34 +44,40 @@ Put both files in an empty folder and open a terminal there. Compare the checksu
     sha256sum --check --ignore-missing SHA256SUMS
     ```
 
-    Your file should show **OK**. Install the `.deb`, or make the AppImage executable and run it.
+    After **OK**, install the `.deb` with
 
     ```sh
     sudo apt install ./Tuki-*.deb
     ```
 
+    Open **Tuki (Beta)** from the launcher or run `tuki-desktop`. The separate [command-line tools](#check-a-cli-zip) use `tuki`.
+
+    AppImages need [FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). Keep FUSE 3 installed. Run `sudo apt install libfuse2t64` on Ubuntu 24.04/26.04 or Debian 13, `sudo apt install libfuse2` on Ubuntu 22.04 or Debian 12.
+
     ```sh
     chmod +x Tuki-*.AppImage
     ./Tuki-*.AppImage
     ```
+
+    Without FUSE, try `./Tuki-*.AppImage --appimage-extract-and-run` and update manually.
   </TabItem>
 </Tabs>
 
-Next, [connect an agent](/agents/setup). There are no packages for Intel Macs or ARM versions of Windows and Linux yet.
+Next, [connect an agent](/agents/setup).
 
 ## Update or uninstall
 
-Select the sidebar update icon. Nightlies check at startup and every six hours. Search **Settings** for **Updates** to check now or reopen a dismissed update. Choose **Release notes** to see what changed.
+Nightlies check at startup and every six hours. Select the sidebar update icon or open **Settings → Updates** to check now or reopen a dismissed update. Choose **Release notes** to see what changed.
 
 <GuideShot src="/images/nightly-update.png" width={498} height={136} alt="Restart arrow after Usage in the sidebar footer." caption="Example nightly ready to install." />
 
-Windows and Linux AppImage builds download and verify updates automatically. Change **Automatically download updates** in **Settings**. Save edits and finish conversations, workflows, jobs and terminals. Choose **Restart to update** or **Later**. Restarting disconnects other devices.
+Windows and AppImage builds download and verify updates automatically unless disabled in **Settings**. Finish work on all devices before choosing **Restart to update**. Restarting disconnects other devices.
 
-If an older Linux build closes without restarting, run the same AppImage again. Check the installed version in **Settings** under **Updates**.
+If an older AppImage closes without restarting, reopen it.
 
 For macOS, Debian packages, standalone servers and custom profiles, choose **Download from GitHub**. Older builds need one manual upgrade. [Verify the download](#check-and-install), quit Tuki completely, stop separate servers using this profile and reinstall. Your projects and conversations stay.
 
-To uninstall on Windows, [stop sharing contexts](/agents/context-unifier#change-or-stop-sharing) if you turned that on, then remove **Tuki** under **Apps** in Windows Settings. Your conversations and files stay on the computer.
+To uninstall on Windows, [stop sharing contexts](/agents/context-unifier#change-or-stop-sharing) if you turned that on, then remove **Tuki (Beta)** under **Apps** in Windows Settings. Your conversations and files stay on the computer.
 
 ## Run from source
 
@@ -95,7 +101,7 @@ Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/i
     & (moon bin pnpm) install --frozen-lockfile
     ```
 
-    The first line allows local scripts in this terminal only. Run it again in each new terminal.
+    The first line allows local scripts. Run it again in each new terminal.
   </TabItem>
   <TabItem label="macOS and Linux">
     ```sh
@@ -111,7 +117,7 @@ Then install [rustup](https://rustup.rs/) and [moon](https://moonrepo.dev/docs/i
 
 If rustup asks for a toolchain name, run `rustup self update` and try again. If the last command stops with `fetch failed`, run it again.
 
-Start Tuki from the same terminal. The first launch takes longer while it builds.
+Start Tuki in that terminal. The first launch builds it.
 
 <Tabs>
   <TabItem label="Desktop">
@@ -130,7 +136,7 @@ Start Tuki from the same terminal. The first launch takes longer while it builds
 
 ## Check a CLI ZIP
 
-The [headless host](/guides/headless#set-up-the-host) comes as a ZIP named `Tuki-CLI-<version>` for Windows x64, Linux x64 or a Mac with Apple silicon. Put it in an empty folder with its `SHA256SUMS`, then compare the checksum. **Stop if they differ.**
+Compare the [headless host](/guides/headless#set-up-the-host) ZIP checksum with `SHA256SUMS` in an otherwise empty folder. **Stop if they differ.**
 
 <Tabs>
   <TabItem label="Windows">

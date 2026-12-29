@@ -308,6 +308,19 @@ impl Session {
                         continue;
                     }
                 }
+                Event::Cursor(owner, _) | Event::Rewound(owner, _)
+                    if self.id.as_ref().or(self.replay.as_ref()) != Some(&owner)
+                        || (self.id.is_none() && !self.importing) =>
+                {
+                    continue;
+                }
+                Event::Cursor(_, update) => {
+                    let Some(message) = self.updates.cursor(*update) else {
+                        continue;
+                    };
+                    message
+                }
+                Event::Rewound(_, cursor) => self.updates.rewound(cursor),
                 Event::SessionUsage(owner, usage) => {
                     if self.id.as_ref().or(self.replay.as_ref()) != Some(&owner) {
                         continue;
@@ -398,6 +411,9 @@ impl Session {
                             None,
                             None,
                         )),
+                        acp::SessionUpdate::CursorUpdate(update) => agent::convert(update)
+                            .ok()
+                            .and_then(|update| self.updates.cursor(update)),
                         other => self.updates.message(other),
                     };
                     let Some(message) = result else {

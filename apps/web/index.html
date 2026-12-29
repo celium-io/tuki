@@ -16,7 +16,11 @@
     <title>Tuki</title>
   </head>
   <body>
-    <div id="root"></div>
+    <style>
+      #startup { animation: reveal 0s 8s both; }
+      @keyframes reveal { from { visibility: hidden; } to { visibility: visible; } }
+    </style>
+    <div id="root"><p id="startup">If Tuki doesn’t open, check your connection and reload this page.</p></div>
     <script type="module" src="./main.tsx"></script>
   </body>
 </html>

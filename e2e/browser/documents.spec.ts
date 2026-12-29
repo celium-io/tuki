@@ -6,12 +6,19 @@ import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { proxyTo } from "../fixtures/phone-browser.ts";
 
+// The opener paints its whole page green.
+function showsControl(frame: HTMLCanvasElement) {
+  const [red, green, blue] = frame.getContext("2d")!.getImageData(50, 50, 1, 1).data;
+  return red! < 60 && green! > 150 && blue! < 120;
+}
+
 for (const mode of ["desktop", "headless"]) {
   for (const scenario of [
     "Basic",
     "certificate",
     "popup",
     "popup sign-in",
+    ...(mode === "desktop" ? ["popup sign-in during navigation"] : []),
     "delayed sign-in",
     "PDF",
   ]) {
@@ -19,6 +26,8 @@ for (const mode of ["desktop", "headless"]) {
       const hits: string[] = [];
       const sample = crypto.randomUUID();
       let pdf: Buffer | undefined;
+      let closePopup: (() => void) | undefined;
+      let finishNavigation: (() => void) | undefined;
       let release: (() => void) | undefined;
       const popup = scenario.startsWith("popup");
       if (scenario === "PDF") {
@@ -30,6 +39,19 @@ for (const mode of ["desktop", "headless"]) {
       const site = createServer((req, res) => {
         const path = req.url!;
         hits.push(path);
+        if (path === "/pending") {
+          finishNavigation = () => {
+            res.writeHead(200, { "Content-Type": "text/html" });
+            res.end(`<title>Next page</title><meta name="viewport" content="width=device-width">
+              <script>function measure(){fetch('/width/'+innerWidth)}
+              addEventListener('resize',measure);measure()</script>`);
+          };
+          return;
+        }
+        if (path === "/hold") {
+          closePopup = () => res.end("ok");
+          return;
+        }
         if (path === "/large") {
           res.writeHead(200, { "Content-Type": "application/pdf" });
           res.end(Buffer.alloc(13 * 1024 * 1024));
@@ -52,7 +74,7 @@ for (const mode of ["desktop", "headless"]) {
             });
             res.end("<title>Denied</title>");
           };
-          if (scenario === "delayed sign-in" || scenario === "popup sign-in") release = refuse;
+          if (scenario === "delayed sign-in" || popup) release = refuse;
           else refuse();
           return;
         }
@@ -63,11 +85,11 @@ for (const mode of ["desktop", "headless"]) {
         });
         res.end(
           path === "/delayed"
-            ? `<title>Parent</title><a style="position:fixed;inset:0" href="/Basic">Sign in</a>`
+            ? `<title>Parent</title><a style="position:fixed;inset:0;background:#00cc44" href="/Basic">Sign in</a>`
             : path === "/popup"
-              ? `<title>Parent</title><button style="position:fixed;inset:0" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
+              ? `<title>Parent</title><button style="position:fixed;inset:0;background:#00cc44" onclick="const w=window.open('${scenario === "popup" ? "/child" : "/Basic"}','_blank');if(w)fetch('/handle')">Open</button><script>window.open('/unsolicited');onmessage=()=>fetch('/reply')</script>`
               : path === "/child"
-                ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin)</script>`
+                ? `<title>Child</title><script>if(opener && typeof require === "undefined" && !window.tuki)opener.postMessage("done",location.origin);fetch("/hold").then(()=>window.close())</script>`
                 : "<title>Welcome</title>",
         );
       });
@@ -125,6 +147,7 @@ for (const mode of ["desktop", "headless"]) {
         if (scenario === "Basic") {
           const password = page.getByLabel("Website password");
           await expect(password).toBeVisible();
+          await expect(page.locator(".bp-dialog-site")).toHaveText(origin);
           await expect(other.getByLabel("Website password")).toHaveCount(0);
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
           await expect(page.locator(".bp-select")).toHaveText("Denied");
@@ -146,37 +169,129 @@ for (const mode of ["desktop", "headless"]) {
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
         } else if (popup || scenario === "delayed sign-in") {
           await expect(page.locator(".bp-select")).toHaveText("Parent");
+          // The title and first streamed frame can precede the parent's click handler.
+          const reload = page.getByRole("button", { name: "Reload", exact: true });
+          await expect(reload).toBeVisible();
+          if (scenario === "popup sign-in during navigation") {
+            // Keep the opener interactive while the other viewer waits for its next page.
+            const pending = other.getByLabel("Browser address");
+            await pending.fill(origin + "/pending");
+            await pending.press("Enter");
+            await expect.poll(() => hits).toContain("/pending");
+            await expect(pending).toHaveValue(origin + "/popup");
+          }
           if (delayNative) {
             await expect(page.getByText("Connecting to browser…")).toBeVisible();
             await expect(page.locator(".bp-frame")).toHaveCount(0);
             await page.evaluate(() => window.dispatchEvent(new Event("release-native")));
             await expect(page.locator(".bp-frame")).toBeVisible();
           }
-          if (mode === "desktop")
-            await workspace.application.evaluate(({ BrowserWindow, WebContentsView }) => {
-              const child = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
-                v.getVisible(),
+          if (scenario === "popup") {
+            for (const path of ["one", "popup", "two"]) {
+              if (path !== "one") {
+                await page.getByRole("button", { name: /^New browser tab/ }).click();
+                await expect(address).toHaveValue("");
+              }
+              await address.fill(origin + "/" + path);
+              await address.press("Enter");
+              await expect(page.locator('.bp-select[aria-current="page"]')).toHaveText(
+                path === "popup" ? "Parent" : "Welcome",
               );
-              if (!(child instanceof WebContentsView)) throw Error("Missing guest");
-              for (const type of ["mouseDown", "mouseUp"] as const)
-                child.webContents.sendInputEvent({
-                  type,
-                  x: 100,
-                  y: 100,
-                  button: "left",
-                  clickCount: 1,
-                });
-            });
-          else {
-            await expect(page.locator(".bp-stream-wait")).toHaveCount(0);
-            await page.locator(".bp-stream canvas").click();
+              // Finish each navigation before switching away from its tab.
+              await expect(reload).toBeVisible();
+            }
+            await page.locator(".bp-select").nth(1).click();
+            await other.locator(".bp-select").nth(1).click();
+            await expect(address).toHaveValue(origin + "/popup");
+            await expect(reload).toBeVisible();
+          }
+          // Another desktop journey keeps the usual order.
+          const delayPopup =
+            mode === "desktop" && popup && scenario !== "popup sign-in during navigation";
+          if (delayPopup) {
+            // Tell the server about the popup only once its site holds the request,
+            // or once a quick page has finished loading. Release it inside the app.
+            // Tuki forgets the click after 1.5 seconds.
+            await workspace.application.evaluate(({ app }, quick) => {
+              const { send } = WebSocket.prototype;
+              const reached = new Promise<void>((resolve) =>
+                app.once("web-contents-created", (_event, contents) => {
+                  if (quick) contents.once("did-stop-loading", () => resolve());
+                  else contents.once("did-start-navigation", () => resolve());
+                }),
+              );
+              WebSocket.prototype.send = function (data) {
+                if (typeof data === "string" && data.includes('"method":"Tuki.popup"')) {
+                  Object.assign(globalThis, { heldPopup: true });
+                  void reached.then(() => send.call(this, data));
+                } else send.call(this, data);
+              };
+            }, scenario === "popup");
+          }
+          if (mode === "desktop") {
+            // The address bar can switch before the native guest paints its control.
+            await expect
+              .poll(() =>
+                workspace.application.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+                  const view = BrowserWindow.getAllWindows()[0]!.contentView.children.find((v) =>
+                    v.getVisible(),
+                  );
+                  if (!(view instanceof WebContentsView)) return false;
+                  const point = { x: 100, y: 100 };
+                  const pixel = await view.webContents.capturePage({
+                    ...point,
+                    width: 1,
+                    height: 1,
+                  });
+                  const [blue, green, red] = pixel.toBitmap();
+                  if (!(red! < 60 && green! > 150 && blue! < 120)) return false;
+                  for (const type of ["mouseDown", "mouseUp"] as const)
+                    view.webContents.sendInputEvent({
+                      type,
+                      ...point,
+                      button: "left",
+                      clickCount: 1,
+                    });
+                  return true;
+                }),
+              )
+              .toBe(true);
+          } else {
+            const canvas = page.locator(".bp-stream canvas");
+            // A blank frame can clear the spinner before the control is painted.
+            await expect.poll(() => canvas.evaluate(showsControl)).toBe(true);
+            await canvas.click();
+          }
+          if (delayPopup) {
+            await expect
+              .poll(() => workspace.application.evaluate(() => "heldPopup" in globalThis))
+              .toBe(true);
           }
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");
             if (popup) {
+              await expect(address).toHaveValue(origin + "/Basic");
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+              await expect(
+                page.getByRole("button", { name: "Stop loading", exact: true }),
+              ).toBeVisible();
+              if (delayPopup) {
+                // A resize waits for the site only while the desktop shows another tab.
+                await page.locator(".bp-select").first().click();
+                await expect(address).toHaveValue(origin + "/popup");
+              }
               await other.locator(".bp-select").nth(1).click();
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
+              if (delayPopup) {
+                // The pending popup once blocked frames from every other tab.
+                await other.locator(".bp-select").first().click();
+                await expect
+                  .poll(() => other.locator(".bp-stream canvas").evaluate(showsControl))
+                  .toBe(true);
+                await other.locator(".bp-select").nth(1).click();
+                await page.locator(".bp-select").nth(1).click();
+                await expect(address).toHaveValue(origin + "/Basic");
+              }
             }
             await other.locator(".bp-stream canvas").press("ArrowDown");
             if (!popup) {
@@ -201,6 +316,15 @@ for (const mode of ["desktop", "headless"]) {
                 other.getByRole("button", { name: "Welcome", exact: true }),
               ).toBeVisible();
               expect(hits.filter((h) => h === "/Basic")).toHaveLength(2);
+              if (scenario === "popup sign-in during navigation") {
+                await other.locator(".bp-select").first().click();
+                await other.getByRole("button", { name: "Use phone width" }).click();
+                finishNavigation!();
+                await expect(other.locator(".bp-select").first()).toHaveText("Next page");
+                await expect.poll(() => hits).toContain("/width/390");
+                await expect(address).toHaveValue(origin + "/Basic");
+                await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/pending");
+              }
               return;
             }
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -211,10 +335,24 @@ for (const mode of ["desktop", "headless"]) {
           await expect.poll(() => hits).toContain("/reply");
           expect(hits).not.toContain("/unsolicited");
           expect(hits).toContain("/handle");
-          await expect(page.locator(".bp-select")).toHaveCount(2);
+          await expect(page.locator(".bp-select")).toHaveCount(4);
           expect(hits.filter((h) => h === "/child")).toHaveLength(1);
           await expect(address).toHaveValue(origin + "/child");
+          await expect(reload).toBeVisible();
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+          await expect.poll(() => !!closePopup).toBe(true);
+          closePopup!();
+          await expect(page.locator(".bp-select")).toHaveCount(3);
+          await expect(address).toHaveValue(origin + "/popup");
+          await other.locator(".bp-select").first().click();
+          await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
+          await page
+            .locator(".bp-tab")
+            .nth(1)
+            .getByRole("button", { name: /^Close/ })
+            .click();
+          await expect(address).toHaveValue(origin + "/two");
+          await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/one");
         } else {
           const canvas = page.getByLabel("PDF page 1");
           await expect(canvas).toBeVisible();
@@ -230,9 +368,24 @@ for (const mode of ["desktop", "headless"]) {
               ),
             )
             .toBe(204);
+
           await page.getByRole("button", { name: "Next page", exact: true }).click();
           await expect(page.getByLabel("PDF page 2")).toBeVisible();
           await expect(other.getByLabel("PDF page 1")).toBeVisible();
+          const jump = page.getByRole("spinbutton", { name: "Page number" });
+          await jump.fill("9");
+          await jump.press("Enter");
+          await expect(page.getByLabel("PDF page 2")).toBeVisible();
+          await jump.fill("1");
+          await jump.press("Enter");
+          await expect(canvas).toBeVisible();
+          const width = () => canvas.evaluate((c) => c.clientWidth);
+          const original = await width();
+          await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+          await expect.poll(width).toBeGreaterThan(original);
+          await page.getByRole("button", { name: "Reset zoom", exact: true }).click();
+          await expect.poll(width).toBe(original);
+          await page.getByRole("button", { name: "Next page", exact: true }).click();
           expect(hits.filter((h) => h === "/PDF")).toHaveLength(1);
           await address.fill(origin + "/large");
           await address.press("Enter");

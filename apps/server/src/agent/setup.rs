@@ -423,7 +423,7 @@ pub(super) async fn initialize(
     });
     let init = timeout(
         Duration::from_secs(45),
-        cx.request(tokens::advertise(
+        cx.request(
             acp::InitializeRequest::new(ProtocolVersion::V1)
                 .client_capabilities(
                     acp::ClientCapabilities::new()
@@ -445,6 +445,7 @@ pub(super) async fn initialize(
                                 .cursors(acp::SessionCursorsCapabilities::new())
                                 .prompt_suggestions(suggestions)
                                 .compaction(acp::CompactionCapabilities::new())
+                                .token_usage(acp::TokenUsageCapabilities::new())
                                 .config_options(
                                     acp::SessionConfigOptionsCapabilities::new()
                                         .boolean(acp::BooleanConfigOptionCapabilities::new()),
@@ -452,7 +453,7 @@ pub(super) async fn initialize(
                         ),
                 )
                 .client_info(acp::Implementation::new("tuki", env!("CARGO_PKG_VERSION"))),
-        )?),
+        ),
     )
     .await
     .map_err(|_| Error::new(ErrorCode::INTERNAL_ERROR, "The agent took too long to start. Try again. If it keeps happening, update the agent in Settings > Agent Providers."))??;

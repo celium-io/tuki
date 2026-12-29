@@ -112,14 +112,18 @@ async fn handle(
             scale,
             mobile,
         } => {
-            // A page can ask a question before its first paint. Chromium then
-            // stalls viewport changes until this same socket answers it. The
-            // client measures again when it returns from the question.
+            // Chromium can hold a resize until a prompt is answered or a
+            // desktop navigation commits. Keep this socket free for answers
+            // and tab switches. The stream measures again after loading.
             let mut changes = browser.changes();
             let interrupted = async {
                 loop {
                     if browser.tabs().tabs.get(&tab).is_none_or(|item| {
-                        item.pending_dialog.is_some() || item.challenge.is_some()
+                        item.pending_dialog.is_some()
+                            || item.challenge.is_some()
+                            || item.popup_loading
+                            || (browser.kind() == super::BrowserHost::Desktop
+                                && item.requested.is_some())
                     }) {
                         break;
                     }
@@ -129,6 +133,7 @@ async fn handle(
                 }
             };
             tokio::select! {
+                biased;
                 _ = interrupted => done(Ok(None)),
                 result = browser.viewport(&tab, width, height, scale, mobile) => done(result.map(|()| None)),
             }
@@ -222,6 +227,34 @@ async fn handle(
         }
         InsertText { id: tab, text } => browser.insert_text(&tab, &text),
         Source { id: tab } => done(browser.source(&tab).map(Some)),
+        InspectElement { id: tab, x, y } => {
+            if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+                return done(Err("Choose a point inside the page.".into()));
+            }
+            let browser = browser.clone();
+            let replies = replies.clone();
+            tokio::spawn(async move {
+                let query = serde_json::json!({"type":"inspect","x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
+                let result = tokio::time::timeout(
+                    std::time::Duration::from_secs(3),
+                    browser.run_current(&tab, &query),
+                )
+                .await;
+                let event = match result
+                    .ok()
+                    .and_then(Result::ok)
+                    .and_then(|value| serde_json::from_value(value).ok())
+                {
+                    Some(inspection) => BrowserEvent::Element { id, inspection },
+                    None => BrowserEvent::Reply {
+                        id,
+                        value: None,
+                        error: Some("Could not inspect this page.".into()),
+                    },
+                };
+                let _ = replies.send(event);
+            });
+        }
         CaptureComparison { id: tab } => {
             let browser = browser.clone();
             let replies = replies.clone();
@@ -330,6 +363,7 @@ async fn run(
         Capture { id } => browser.screenshot(&id).await.map(Some),
         Viewport { .. }
         | Watch { .. }
+        | InspectElement { .. }
         | CaptureComparison { .. }
         | Mouse { .. }
         | Key { .. }
@@ -438,5 +472,73 @@ mod tests {
         let result = retired.await;
         assert_eq!(owner(), None, "retired relay registered a desktop viewer");
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_slow_desktop_popup_does_not_block_another_viewer() {
+        let browser = Browser::new(tuki_protocol::BrowserHost::Desktop);
+        let (cdp, _, mut commands) = browser.attach_desktop().await.unwrap();
+        let tab = {
+            let mut open = pin!(browser.open(None, None));
+            assert!(poll!(&mut open).is_pending());
+            let create: Value = serde_json::from_str(&commands.try_recv().unwrap()).unwrap();
+            cdp.receive(&json!({"id": create["id"], "result": {}}).to_string());
+            open.await.unwrap()
+        };
+        let (clicked, mut events) = mpsc::unbounded_channel();
+        browser.bind_viewer(&tab, clicked, true);
+        let child = uuid::Uuid::new_v4().to_string();
+        let popup =
+            json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/slow"});
+        cdp.receive(&json!({"method":"Tuki.popup","params":popup}).to_string());
+        let opened = tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await;
+        assert!(matches!(opened, Ok(Some(BrowserEvent::Popup { .. }))));
+        let loading = || browser.list().tabs[1].loading;
+        assert!(loading(), "a pending popup looked finished");
+
+        // Nothing answers the resize until the site does.
+        let (other, mut replies) = mpsc::unbounded_channel();
+        let mut watching = None;
+        let resize = || BrowserRequest {
+            id: 7,
+            command: BrowserCommand::Viewport {
+                id: child.clone(),
+                width: 390,
+                height: 640,
+                scale: 1.,
+                mobile: false,
+            },
+        };
+        let blocked = poll!(pin!(handle(&browser, resize(), &mut watching, &other, 2)));
+        assert_eq!(
+            blocked,
+            std::task::Poll::Ready(()),
+            "a slow popup blocked another viewer"
+        );
+        assert!(matches!(
+            replies.try_recv(),
+            Ok(BrowserEvent::Reply {
+                id: 7,
+                error: None,
+                ..
+            })
+        ));
+
+        // The viewer measures again when loading ends. That resize must reach the page.
+        let mut changes = browser.changes();
+        cdp.receive(
+            &json!({"method":"Page.frameStoppedLoading","sessionId":child,"params":{"frameId":"main"}})
+                .to_string(),
+        );
+        changes.changed().await.unwrap();
+        assert!(!loading());
+        while commands.try_recv().is_ok() {}
+        let mut applied = pin!(handle(&browser, resize(), &mut watching, &other, 2));
+        assert!(poll!(&mut applied).is_pending());
+        let mut resized = false;
+        while let Ok(raw) = commands.try_recv() {
+            resized |= raw.contains("Tuki.streamViewport");
+        }
+        assert!(resized, "the settled popup kept its old size");
     }
 }

@@ -62,6 +62,7 @@ const confirmations = new Map([
 ]);
 
 const phoneControls = new Set([
+  "workspace-files-and-changes--html-link",
   "chat-reply-suggestions--retry",
   "chat-plan-review--add-comment",
   "chat-plan-review--changed-plan",
@@ -123,6 +124,45 @@ const welcome = [
 ];
 
 const required = new Map<string, string[]>([
+  [
+    "workspace-files-and-changes--html-link",
+    [
+      "toBeEnabled",
+      "click",
+      "toHaveTextContent",
+      "click",
+      "click",
+      "toHaveBeenCalledOnce",
+      "click",
+      "toBeVisible",
+    ],
+  ],
+  [
+    "workspace-project-actions--run-project",
+    [
+      "toBeDisabled",
+      "click",
+      "toHaveValue",
+      "type",
+      "click",
+      "toHaveTextContent",
+      "toHaveBeenCalledTimes",
+    ],
+  ],
+  [
+    "workspace-files-and-changes--preview-file",
+    [
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+      "click",
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+    ],
+  ],
+  [
+    "workspace-browser--offline-preview",
+    ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
+  ],
   [
     "workspace-client--pending-session-setup",
     ["click", "toBeVisible", "toBeNull", "click", "toHaveValue"],
@@ -506,6 +546,14 @@ const required = new Map<string, string[]>([
     ["click", "toBeDisabled", "type", "toHaveValue", "toBeEnabled"],
   ],
   [
+    "workspace-project-actions--waiting-for-benchmark",
+    ["toHaveTextContent", "click", "toHaveAttribute", "toBeVisible", "toBeVisible", "toHaveFocus"],
+  ],
+  [
+    "workspace-project-actions--preview-unavailable",
+    ["toHaveTextContent", "toHaveTextContent", "toContain"],
+  ],
+  [
     "workspace-project-actions--run-reviewed",
     [
       "click",
@@ -536,6 +584,21 @@ const required = new Map<string, string[]>([
     ],
   ],
   ["workspace-github--resolved-discussion", ["click", "toBeVisible", "click", "toBeNull"]],
+  ["workspace-client--manual-task", ["click", "toBeEnabled", "toBeDisabled", "toBeVisible"]],
+  [
+    "workspace-client--manual-task-recovery",
+    [
+      "click",
+      "click",
+      "toHaveTextContent",
+      "click",
+      "toHaveTextContent",
+      "toBeEnabled",
+      "click",
+      "toBeEnabled",
+      "toBeNull",
+    ],
+  ],
   [
     "workspace-client--project-activity-board",
     [
@@ -915,7 +978,19 @@ const required = new Map<string, string[]>([
   ],
   [
     "workspace-client--survey-diagram",
-    ["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"],
+    [
+      "toBeVisible",
+      "keyboard",
+      "toHaveTextContent",
+      "toHaveAttribute",
+      "keyboard",
+      "toHaveFocus",
+      "keyboard",
+      "toBeVisible",
+      "toHaveFocus",
+      "keyboard",
+      "toBeVisible",
+    ],
   ],
   ["workspace-client--large-draft", ["toHaveValue", "toBeNull", "toBeEnabled"]],
   [
@@ -1069,7 +1144,19 @@ const required = new Map<string, string[]>([
   ],
   [
     "workspace-browser--phone-comparison",
-    ["click", "toBeVisible", "click", "toBeNull", "toBeVisible"],
+    [
+      "click",
+      "keyboard",
+      "toBeVisible",
+      "click",
+      "toHaveFocus",
+      "toHaveBeenCalled",
+      "click",
+      "toBeVisible",
+      "click",
+      "toBeNull",
+      "toBeVisible",
+    ],
   ],
   [
     "workspace-browser--comparison-retry",
@@ -1095,6 +1182,12 @@ const required = new Map<string, string[]>([
   [
     "workspace-browser--loading",
     [
+      "toBeVisible",
+      "toBeDisabled",
+      "click",
+      "toHaveTextContent",
+      "click",
+      "toHaveTextContent",
       "toHaveTextContent",
       "click",
       "toHaveFocus",
@@ -1115,7 +1208,27 @@ const required = new Map<string, string[]>([
   ["workspace-browser--capturing", ["toBeDisabled", "toHaveBeenCalledExactlyOnceWith"]],
   [
     "workspace-browser--screenshot-attached",
-    ["toHaveBeenCalledExactlyOnceWith", "toHaveAttribute"],
+    [
+      "toHaveFocus",
+      "keyboard",
+      "toBeVisible",
+      "toBeDisabled",
+      "type",
+      "click",
+      "toHaveFocus",
+      "click",
+      "toHaveFocus",
+      "toHaveValue",
+      "toHaveBeenCalled",
+      "click",
+      "toHaveTextContent",
+      "toHaveValue",
+      "click",
+      "toHaveBeenLastCalledWith",
+      "toHaveAttribute",
+      "toHaveBeenCalledExactlyOnceWith",
+      "toHaveAttribute",
+    ],
   ],
   ["workspace-browser--capture-failed", ["toHaveTextContent", "toBeEnabled"]],
   ["workspace-browser--invalid-address", ["toBeInvalid", "toBeValid", "toBeInvalid"]],
@@ -1292,6 +1405,20 @@ const required = new Map<string, string[]>([
   [
     "workspace-prompt-tools--tidied-speech",
     ["click", "click", "toHaveValue", "type", "toBeNull", "clear", "click", "toHaveValue"],
+  ],
+  [
+    "workspace-prompt-tools--transcript-ready",
+    [
+      "click",
+      "type",
+      "toBeVisible",
+      "toHaveValue",
+      "toBeEnabled",
+      "toBeEnabled",
+      "click",
+      "toHaveFocus",
+      "toBeNull",
+    ],
   ],
   ["preferences-dictation--speech-text", ["type", "toBe", "toBeChecked", "click", "toBe"]],
   ["preferences-dictation--model-loading", ["hover", "toHaveTextContent", "toHaveTextContent"]],
@@ -1669,6 +1796,13 @@ export async function checkStoryResult(page: Page, id: string) {
       return expect(page.getByRole("textbox", { name: "Direction", exact: true })).toHaveValue(
         "Check only the changed tests.",
       );
+    case "workspace-client--manual-task":
+      await expect(button("Pending")).toBeDisabled();
+      return expect(button("Create draft")).toBeEnabled();
+    case "workspace-client--manual-task-recovery":
+      await expect(button("Create draft")).toHaveCount(0);
+      await expect(alert).toHaveCount(0);
+      return expect(button("Continue")).toBeEnabled();
     case "workspace-client--project-activity-board":
       await expect(page.getByRole("button", { name: "Trace impact" })).toBeVisible();
       return expect(
@@ -2024,22 +2158,22 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-client--empty-project":
     case "workspace-client--empty-scratch":
     case "workspace-client--empty-phone":
-      await expect(page.locator(".welcome")).toHaveText(
+      await expect(page.locator(".welcome h1")).toHaveText(
         id === "workspace-client--empty-scratch" ? "What’s on your mind?" : "trails",
       );
       if (id === "workspace-client--empty-scratch")
-        await expect(page.locator(".welcome button")).toHaveCount(0);
-      else await expect(page.locator(".welcome button")).toBeEnabled();
+        await expect(page.locator(".welcome h1 button")).toHaveCount(0);
+      else await expect(page.locator(".welcome h1 button")).toBeEnabled();
       await expect(page.locator(".composer-area > .composer ~ *")).toHaveCount(0);
       await expect(page.locator(".prompt-grass path").first()).toBeVisible();
       return expect(page.locator(".welcome .parrot-head")).toBeVisible();
     case "workspace-client--project-choice":
-      return expect(page.locator(".welcome button")).toHaveAccessibleName("Trails");
+      return expect(page.locator(".welcome h1 button")).toHaveAccessibleName("Trails");
     case "workspace-client--project-choice-failed":
       await expect(alert).toContainText("Could not open a new folder.");
       return expect(button("Remove attachment, notes.txt")).toBeVisible();
     case "workspace-client--project-choice-offline":
-      return expect(page.locator(".welcome button")).toBeDisabled();
+      return expect(page.locator(".welcome h1 button")).toBeDisabled();
     case "workspace-client--phone-project-menu": {
       const menu = page.getByRole("menu", { name: "New thread in project" });
       await expect(menu.getByRole("menuitemradio", { name: "Trails" })).toBeChecked();
@@ -2047,7 +2181,7 @@ export async function checkStoryResult(page: Page, id: string) {
     }
     case "workspace-client--attachment-read-failure":
       await expect(alert).toContainText("Could not read the attachment.");
-      return expect(page.locator(".welcome button")).toBeEnabled();
+      return expect(page.locator(".welcome h1 button")).toBeEnabled();
     case "workspace-client--unsupported-attachment":
       return expect(alert).toContainText(
         "Choose an image, audio clip, text document, JSON or PDF.",

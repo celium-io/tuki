@@ -3,6 +3,7 @@ import preview from "../../.storybook/preview";
 import { App } from "../app/App";
 import { Composer } from "./Composer";
 import { ShareAttachments } from "./PromptQueue";
+import { ThreadDestination, useDestination } from "./ThreadDestination";
 import { PromptAttachments } from "./PromptAttachments";
 import { useChats } from "./store";
 import {
@@ -25,8 +26,18 @@ const meta = preview.meta({
   decorators: [workspaceFrame],
 });
 
-export const ShareFiles = meta.story({
-  render: () => (
+function MatchingDestinations() {
+  const threads = useChats((state) => state.threads);
+  const destination = useDestination(Object.values(threads));
+  return (
+    <div className="share-panel">
+      <ThreadDestination label="Destination thread" destination={destination} disabled={false} />
+    </div>
+  );
+}
+
+function ShareComposer() {
+  return (
     <Composer
       thread={thread}
       chat={{
@@ -36,8 +47,32 @@ export const ShareFiles = meta.story({
       onFiles={noop}
       onAgents={noop}
     />
-  ),
-  play: async ({ canvas, userEvent }) => {
+  );
+}
+
+export const ShareFiles = meta.story({
+  render: () => <ShareComposer />,
+  play: async ({ mount, userEvent }) => {
+    // Both IDs start with "monthly-". The short form alone would be ambiguous.
+    const may = { ...thread, id: "monthly-may", updated: 1, promptPreview: "Check May" };
+    const june = { ...thread, id: "monthly-june", updated: 2, draft: "Check June" };
+    const threads = { [may.id]: may, [june.id]: june };
+    useChats.setState({ threads });
+    const choices = await mount(<MatchingDestinations />);
+    const picker = choices.getByRole("combobox", { name: "Destination thread" });
+    await expect(picker).toHaveValue("");
+    const options = choices.getAllByRole("option");
+    await expect(options[1]).toHaveTextContent(/#monthly-june.*Check June/);
+    await expect(options[2]).toHaveTextContent(/#monthly-may.*Check May/);
+    await userEvent.selectOptions(picker, may.id);
+    await expect(choices.getByRole("status")).toHaveTextContent(/#monthly-may.*Prompt.*Check May/);
+    useChats.setState({ threads: { ...threads, [may.id]: { ...may, updated: 3 } } });
+    await waitFor(() => expect(choices.getAllByRole("option")[1]).toHaveValue(may.id));
+    await expect(picker).toHaveValue(may.id);
+    await expect(choices.getByRole("status")).toHaveTextContent("Check May");
+
+    useChats.setState({ threads: { demo: thread } });
+    const canvas = await mount(<ShareComposer />);
     await expect(canvas.getByText("chart.png")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Share files" })).toBeNull();
     const openShare = async () => {
@@ -76,9 +111,11 @@ export const ShareFiles = meta.story({
     const action = {
       type: "sendAttachments" as const,
       targetId: "other",
+      targetTitle: "Review notes",
       targetProvider: "codex",
       targetHandoffPosition: 9,
       attachmentIds: ["img"],
+      sourceFiles: [],
     };
     await expect(request).toHaveBeenCalledWith({
       ...threadCommand({ ...action, text: null }),
@@ -150,8 +187,10 @@ export const ShareFilesFailed = meta.story({
       threadCommand({
         type: "sendAttachments",
         targetId: "other",
+        targetTitle: "Planning",
         targetProvider: "codex",
         attachmentIds: ["notes"],
+        sourceFiles: [],
         text: "Read this",
       }),
     );
@@ -282,6 +321,7 @@ export const DraftAttachments = meta.story({
     await expect(request).toHaveBeenCalledWith(
       threadCommand({
         type: "submit",
+        expectedModel: "meadow",
         expectedProvider: "codex",
         text: "Check this",
         links: [],

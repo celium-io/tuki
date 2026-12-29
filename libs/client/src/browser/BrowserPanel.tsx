@@ -1,6 +1,7 @@
+import { recoverable } from "../host/recovery";
+import { revealTab } from "../revealTab";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
-  lazy,
   Suspense,
   useSyncExternalStore,
   useCallback,
@@ -16,6 +17,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  MousePointer2,
   Columns2,
   Check,
   ChevronDown,
@@ -51,24 +53,35 @@ import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
 import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
-import { browser, type BrowserView, type Picker, type Frame } from "./client";
+import {
+  browser,
+  type BrowserSession,
+  type Shot,
+  type Zoom,
+  type BrowserView,
+  type Picker,
+  type Frame,
+} from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
+import { ElementReview, type AddFeedback } from "./ElementReview";
 import "./browser.css";
 import { localHost } from "../host/host";
 
-const PdfPage = lazy(() => import("./PdfPage"));
+const PdfPage = recoverable(() => import("./PdfPage"));
 interface ToolProps {
   label: string;
   icon: LucideIcon;
   onClick: () => void;
   disabled?: boolean;
   pressed?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
-function Tool({ label, icon: Icon, onClick, disabled, pressed }: ToolProps) {
+function Tool({ label, icon: Icon, onClick, disabled, pressed, ref }: ToolProps) {
   return (
     <button
       type="button"
+      ref={ref}
       className="bp-tool"
       title={label}
       aria-label={label}
@@ -148,12 +161,16 @@ const BUTTONS = ["left", "middle", "right"] as const;
 /** Shows a tab running elsewhere as a stream of frames, and sends input back. */
 function StreamPage({
   locked,
+  desktopUrl,
+  desktopLoading,
   id,
   zoom,
   phone,
   onError,
 }: {
   locked: boolean;
+  desktopUrl?: string;
+  desktopLoading: boolean;
   zoom: number;
   id: string;
   phone: boolean;
@@ -163,6 +180,9 @@ function StreamPage({
   const viewport = useRef({ width: 0, height: 0 });
   const [waiting, setWaiting] = useState(true);
 
+  // The server interrupts a resize while Electron waits for a response.
+  // Measure again at commit, even if an image keeps the page loading,
+  // and on load completion for same-address reloads.
   useLayoutEffect(() => {
     const element = canvas.current!;
     if (locked) return;
@@ -209,7 +229,7 @@ function StreamPage({
       window.clearTimeout(refresh);
       observer.disconnect();
     };
-  }, [id, phone, onError, locked, zoom]);
+  }, [id, phone, onError, locked, zoom, desktopUrl, desktopLoading]);
 
   // Restarting a watch requests a first frame under the screenshot lock.
   // A width change only needs the viewport command above.
@@ -419,7 +439,6 @@ function StreamPage({
 }
 
 const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-type Zoom = number | "fit";
 
 function Address({
   tab,
@@ -575,14 +594,6 @@ function FindBar({
   );
 }
 
-type Shot = BrowserShot & {
-  id: string;
-  url: string;
-  width: number;
-  height: number;
-  phone: boolean;
-};
-
 async function takeShot(id: string, url: string, phone: boolean): Promise<Shot> {
   const shot = await browser.comparison(id);
   const image = new Image();
@@ -652,13 +663,21 @@ function Comparison({
 }
 
 export function BrowserPanel({
+  project,
+  session,
+  reviewFile,
   onClose,
   onCapture,
+  onFeedback,
   attachments = [],
 }: {
+  session?: BrowserSession;
+  reviewFile?: { path: string; open: () => void };
   onClose: () => void;
+  project?: import("./client").PreviewProject & { run: () => void };
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
+  onFeedback?: AddFeedback;
 }) {
   const [state, setState] = useState<BrowserView>();
   const [source, setSource] = useState<{ id: string | null; html: string }>();
@@ -673,13 +692,25 @@ export function BrowserPanel({
   }
   const [picker, setPicker] = useState<Picker>();
   const [dismissed, setDismissed] = useState<string>();
-  const [phone, setPhone] = useState(false);
+  const [phone, setPhone] = useState(session?.phone ?? false);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [zooms, setZooms] = useState(new Map<string, Zoom>());
+  const [zooms, setZooms] = useState(() => session?.zooms ?? new Map<string, Zoom>());
   const [fitScale, setFitScale] = useState(1);
   const [finding, setFinding] = useState(false);
+  const feedbackButton = useRef<HTMLButtonElement>(null);
+  const [review, setReview] = useState<{
+    id: string;
+    shot: BrowserShot;
+    revision: string;
+    add: AddFeedback;
+    zoom: number;
+    stale?: boolean;
+  }>();
   const [capturing, setCapturing] = useState(false);
-  const [before, setBefore] = useState<Shot>();
+  const [before, setBefore] = useState<Shot | undefined>(session?.before);
+  useLayoutEffect(() => {
+    if (session) Object.assign(session, { before, phone, zooms });
+  }, [session, before, phone, zooms]);
   const [after, setAfter] = useState<Shot>();
   const [captureError, setCaptureError] = useState("");
   const [working, setWorking] = useState(false);
@@ -691,6 +722,7 @@ export function BrowserPanel({
   const tab = tabs.find((t) => t.id === activeId);
   const challenge = useSyncExternalStore(browser.onChallenge, () => browser.challenge(activeId));
   const preview = tab?.kind === "html";
+  const origin = preview && tab ? browser.projectFor(tab.id) : undefined;
   const blank = !tab?.url && !preview;
   const editing = source?.id === activeId && (preview || blank);
   const pageTools =
@@ -715,10 +747,10 @@ export function BrowserPanel({
   const smaller = zoomSteps.findLast((step) => step < zoom - 0.001);
   const larger = zoomSteps.find((step) => step > zoom + 0.001);
   useEffect(() => {
-    if ([...zooms.keys()].some((id) => !tabs.some((tab) => tab.id === id))) {
+    if (state && [...zooms.keys()].some((id) => !tabs.some((tab) => tab.id === id))) {
       setZooms(new Map([...zooms].filter(([id]) => tabs.some((tab) => tab.id === id))));
     }
-  }, [zooms, tabs]);
+  }, [zooms, tabs, state]);
 
   // Measure at normal size. Once a fixed width is known, dragging the
   // divider only changes the scale and needs no further page reads.
@@ -794,6 +826,7 @@ export function BrowserPanel({
   useLayoutEffect(() => {
     setAfter(undefined);
     setWorking(false);
+    setReview((previous) => previous && { ...previous, stale: true });
     setCapturing(false);
     setCaptureError("");
     return () => {
@@ -802,8 +835,8 @@ export function BrowserPanel({
   }, [activeId, state?.host, tab?.url, tab?.loading, tab?.error, editing, phone, zoom]);
 
   useEffect(() => {
-    if (before && !tabs.some((item) => item.id === before.id)) setBefore(undefined);
-  }, [tabs, before]);
+    if (state && before && !tabs.some((item) => item.id === before.id)) setBefore(undefined);
+  }, [tabs, before, state]);
 
   function backToPage() {
     setAfter(undefined);
@@ -870,6 +903,24 @@ export function BrowserPanel({
     }
   }
 
+  async function inspect(id: string) {
+    if (!onFeedback) return;
+    const current = generation.current;
+    setCapturing(true);
+    setError("");
+    try {
+      const { revision } = await browser.element(id, 0.5, 0.5);
+      if (current !== generation.current) return;
+      const shot = await browser.comparison(id);
+      if (current === generation.current) setReview({ id, shot, revision, add: onFeedback, zoom });
+    } catch {
+      if (current === generation.current)
+        setError("Could not capture the page. Try again after it loads.");
+    } finally {
+      if (current === generation.current) setCapturing(false);
+    }
+  }
+
   async function attachScreenshot(id: string) {
     const current = generation.current;
     setCapturing(true);
@@ -899,6 +950,7 @@ export function BrowserPanel({
     );
   }
   function perform(action: BrowserShortcut) {
+    if (review) return;
     if (action === "zoomIn" || action === "zoomOut" || action === "zoomReset") {
       if (!canZoom || locked || phone) return;
       const value = action === "zoomReset" ? 1 : action === "zoomIn" ? larger : smaller;
@@ -929,6 +981,7 @@ export function BrowserPanel({
   }
 
   const onShortcut = useEffectEvent((action: BrowserShortcut) => {
+    if (review) return;
     // The key came from a native tab. Keep the next one out of the message box.
     panel.current?.focus();
     perform(action);
@@ -953,10 +1006,15 @@ export function BrowserPanel({
     };
   }, [report]);
 
+  const tabOrder = JSON.stringify(tabs.map((t) => t.id));
+  useLayoutEffect(() => {
+    const strip = panel.current?.querySelector<HTMLElement>(".bp-tabs");
+    const current = strip?.querySelector<HTMLElement>('.bp-tab[data-active="true"]');
+    if (!strip || !current) return;
+    return revealTab(strip, current, ".bp-tab");
+  }, [activeId, tabOrder]);
+
   useEffect(() => {
-    panel.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     setError("");
     setSource(undefined);
     setFinding(false);
@@ -994,6 +1052,11 @@ export function BrowserPanel({
         <nav className="bp-tabs" aria-label="Browser tabs">
           {!tabs.length && <span className="bp-title">Browser</span>}
           {tabs.map((t) => {
+            const matches =
+              t.kind === "html"
+                ? tabs.filter((other) => other.kind === "html" && other.title === t.title)
+                : [];
+            const label = matches.length > 1 ? `${matches.indexOf(t) + 1} · ${t.title}` : t.title;
             const Icon = t.loading ? LoaderCircle : t.kind === "html" ? CodeXml : Globe;
             return (
               <div className="bp-tab" key={t.id} data-active={t.id === activeId}>
@@ -1002,7 +1065,7 @@ export function BrowserPanel({
                   data-agent={t.agentOwned}
                   aria-description={t.agentOwned ? "Agent tab" : undefined}
                   aria-current={t.id === activeId ? "page" : undefined}
-                  title={t.title}
+                  title={label}
                   onClick={() => browser.select(t.id)}
                 >
                   {t.agentOwned && t.id !== activeId ? (
@@ -1010,10 +1073,10 @@ export function BrowserPanel({
                   ) : (
                     <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
                   )}
-                  <span dir="auto">{t.title || t.url}</span>
+                  <span dir="auto">{label || t.url}</span>
                   {t.id !== activeId && <TabMessage tab={t} />}
                 </button>
-                <Tool label={`Close ${t.title}`} icon={X} onClick={() => closeTab(t.id)} />
+                <Tool label={`Close ${label}`} icon={X} onClick={() => closeTab(t.id)} />
               </div>
             );
           })}
@@ -1123,6 +1186,15 @@ export function BrowserPanel({
                   .then((html) => setSource({ id: tab.id, html }))
                   .catch(report);
               }}
+            />
+          )}
+          {tab && pageTools && onFeedback && !tab.dialog && (
+            <Tool
+              ref={feedbackButton}
+              label="Comment on element"
+              icon={MousePointer2}
+              disabled={tab.loading || working || capturing || locked}
+              onClick={() => void inspect(tab.id)}
             />
           )}
           {tab && pageTools && (
@@ -1240,6 +1312,37 @@ export function BrowserPanel({
           />
         </div>
       )}
+      {review && (
+        <ElementReview
+          tab={review.id}
+          shot={review.shot}
+          revision={review.revision}
+          stale={
+            !!review.stale ||
+            !onFeedback ||
+            tab?.id !== review.id ||
+            !pageTools ||
+            !!tab?.dialog ||
+            locked
+          }
+          zoom={review.zoom}
+          add={review.add}
+          close={() => {
+            setReview(undefined);
+            requestAnimationFrame(() => (feedbackButton.current ?? panel.current)?.focus());
+          }}
+        />
+      )}
+      {preview && tab?.previewWarning && !editing && !tab.error && (
+        <div className="bp-error" role="status">
+          <span>{tab.previewWarning}</span>
+          {project && origin?.threadId === project.threadId && origin.root === project.root && (
+            <button className="bp-render" onClick={project.run}>
+              Run project
+            </button>
+          )}
+        </div>
+      )}
       <div className="bp-stage" data-phone={phone && !locked}>
         {picker && picker.tab === activeId && !tab?.dialog && (
           <PagePicker
@@ -1291,6 +1394,11 @@ export function BrowserPanel({
             <button className="bp-render" onClick={() => setSource({ id: activeId, html: "" })}>
               <CodeXml size={15} /> Paste HTML
             </button>
+            {!tabs.length && reviewFile && (
+              <button className="bp-render" onClick={reviewFile.open}>
+                Review {reviewFile.path} in Files
+              </button>
+            )}
           </div>
         ) : state.awaitingNative ? (
           <p className="bp-empty" role="status">
@@ -1304,6 +1412,8 @@ export function BrowserPanel({
             id={tab!.id}
             phone={phone && !locked}
             locked={locked}
+            desktopUrl={state.host === "desktop" ? tab!.url : undefined}
+            desktopLoading={state.host === "desktop" && tab!.loading}
             zoom={zoom}
             onError={report}
           />

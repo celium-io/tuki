@@ -11,6 +11,8 @@ import type {
 } from "@tuki/protocol";
 import type { RpcClient } from "@tuki/testing/workspace-rpc";
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createConnection, createServer } from "node:net";
 import { test, type TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
 import {
@@ -105,6 +107,84 @@ async function outcome(t: TestContext, viewer: RpcClient, id: string) {
       .join(""),
   };
 }
+test("a preview never opens an occupied port or hides a failed start", async (t) => {
+  const { root } = project(t);
+  const other = createServer((socket) => socket.end());
+  other.listen(0, "127.0.0.1");
+  await once(other, "listening");
+  t.after(() => other.close());
+  const address = other.address();
+  assert.ok(address && typeof address !== "string");
+  const preview = "http://127.0.0.1:" + address.port + "/map";
+  writeFileSync(join(root, "fail.cjs"), "console.log('could not start');process.exitCode=7");
+  writeFileSync(
+    join(root, "tuki.json"),
+    JSON.stringify({ actions: [{ ...action, preview, command: "node fail.cjs" }] }),
+  );
+  const { viewer, actions } = await open(root);
+  const { revision } = await actions(trust((await actions(inspect)).revision));
+  for (const occupied of [true, false]) {
+    if (!occupied) {
+      other.close();
+      await once(other, "close");
+    }
+    const start = run(revision);
+    await actions(start);
+    const result = await outcome(t, viewer, start.terminalId);
+    assert.equal(result.code, 7);
+    assert.match(result.text, /could not start/);
+    const events = viewer.terminals
+      .filter((f) => f.terminal === start.terminalId)
+      .map((f) => f.event);
+    assert.ok(!events.some((event) => "preview" in event), "Never open an existing listener");
+    const warning = events.find((event) => "data" in event && event.previewError);
+    assert.ok(warning && "data" in warning);
+    assert.match(warning.data, occupied ? /already in use/ : /exited before/);
+  }
+});
+
+test("a preview opens after restarting a server on its recently closed port", async (t) => {
+  // The server closes first, leaving a connection in TIME_WAIT on Unix.
+  const previous = createServer((socket) => socket.end("done"));
+  previous.listen(0, "127.0.0.1");
+  await once(previous, "listening");
+  const address = previous.address();
+  assert.ok(address && typeof address !== "string");
+  const client = createConnection(address.port, "127.0.0.1");
+  client.resume();
+  await once(client, "close");
+  previous.close();
+  await once(previous, "close");
+  const { root } = project(t);
+  const preview = "http://127.0.0.1:" + address.port;
+  writeFileSync(
+    join(root, "restart.cjs"),
+    [
+      "const server = require('node:net').createServer(socket => socket.end());",
+      "server.listen(" + address.port + ", '127.0.0.1', () => console.log('restarted'));",
+      "server.once('connection', () => setTimeout(() => server.close(), 500));",
+      "setTimeout(() => server.close(), 6000).unref();",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(root, "tuki.json"),
+    JSON.stringify({ actions: [{ ...action, preview, command: "node restart.cjs" }] }),
+  );
+  const { viewer, actions } = await open(root);
+  const { revision } = await actions(trust((await actions(inspect)).revision));
+  const start = run(revision);
+  await actions(start);
+  const result = await outcome(t, viewer, start.terminalId);
+  assert.equal(result.code, 0);
+  assert.match(result.text, /restarted/);
+  assert.deepEqual(
+    viewer.terminals
+      .filter((f) => f.terminal === start.terminalId && "preview" in f.event)
+      .map((f) => f.event),
+    [{ preview }],
+  );
+});
+
 test("project removal waits for a running action opened through an alias", async (t) => {
   const { root } = project(t);
   const alias = [root, "..", basename(root)].join(sep);
@@ -208,6 +288,13 @@ test("a performance action fences heavy jobs across projects without blocking th
     ),
   );
   assert.ok(!JSON.stringify(jobs()).includes("proof"));
+  const queued = second.viewer.terminals.find(
+    ({ terminal, event }) => terminal === cancelled.terminalId && "queued" in event && event.queued,
+  )?.event;
+  const [benchmark, build] = jobs() ?? [];
+  assert.ok(benchmark && build);
+  assert.deepEqual(queued, { queued: true, jobId: build.id });
+  await t.waitFor(() => assert.deepEqual(jobs()?.[1]?.waiting, { job: benchmark.id }));
   const view = (await connect()).views[0];
   const projectId = view.projectFolders.find((f) => f.root === b.root)?.id;
   assert.ok(projectId);

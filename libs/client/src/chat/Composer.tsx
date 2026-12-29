@@ -1,9 +1,13 @@
 import { setInstalled, useAgents, useProviderName } from "../agents/agents";
 import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
-import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { dictationReviews, sameDraft } from "./dictationReview";
 import {
   ArrowUp,
+  ArrowUpLeft,
   LoaderCircle,
   Ellipsis,
   FilePlus2,
@@ -27,9 +31,11 @@ import { PinnedPhrases } from "./PinnedPhrases";
 import { PromptGrass } from "../parrot/ParrotScene";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import { ariaKeys, keyLabel } from "../platform/keys";
+import { modelName } from "./modelChoices";
 import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
-import { type Thread, commandText } from "./history";
+import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
@@ -79,7 +85,7 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
           <select
             aria-label="Model for next message"
             value={selectedId}
-            disabled={!!chat.applyingModel}
+            disabled={!!chat.applyingModel || !!chat.pendingModel || !!chat.modelError}
             onChange={(e) => void setNextModel(thread, e.target.value).catch(host.report)}
           >
             {!model.choices.some((choice) => choice.id === selectedId) && (
@@ -347,7 +353,7 @@ function InterruptedTask({
 
 interface Props {
   onSent?: () => void;
-  replacePrompt?: React.Ref<(text: string) => void>;
+  replacePrompt?: React.Ref<(value: string | UserPrompt) => void>;
   onComment?: (step: import("./planComments").Step) => void;
   welcome?: boolean;
   visible?: boolean;
@@ -365,7 +371,7 @@ function focusSidePrompt(input: HTMLTextAreaElement | null) {
   if (!document.activeElement?.matches(".panel-tab")) input?.focus();
 }
 
-function DetectedProviders() {
+function DetectedProviders({ choose }: { choose: () => void }) {
   const host = useHost();
   const { detect, useDetected: enable, canInstall } = host.platform.agents;
   const [found, setFound] = useState<DetectedAgent[]>([]);
@@ -391,30 +397,38 @@ function DetectedProviders() {
       active = false;
     };
   }, [host, detect, enable, canInstall]);
-  if (!enable) return null;
   return (
     <>
-      {found.map((agent) => (
-        <button
-          type="button"
-          className="text-action"
-          key={agent.id}
-          disabled={!!pending || !!installing}
-          onClick={() => {
-            setPending(agent.id);
-            void enable(agent)
-              .then((result) => setInstalled(host, result))
-              .catch(host.report)
-              .finally(() => setPending(""));
-          }}
-        >
-          {pending === agent.id
-            ? "Setting up " + agent.name + "…"
-            : agent.adapter
-              ? "Use " + agent.name
-              : "Install adapter for " + agent.name}
-        </button>
-      ))}
+      {enable &&
+        found.map((agent) => (
+          <button
+            type="button"
+            className="text-action"
+            key={agent.id}
+            disabled={!!pending || !!installing}
+            onClick={() => {
+              setPending(agent.id);
+              void enable(agent)
+                .then((result) => setInstalled(host, result))
+                .catch(host.report)
+                .finally(() => setPending(""));
+            }}
+          >
+            {pending === agent.id
+              ? "Setting up " + agent.name + "…"
+              : agent.adapter
+                ? "Use " + agent.name
+                : "Set up " + agent.name}
+          </button>
+        ))}
+      <button
+        type="button"
+        className="text-action"
+        disabled={!!pending || !!installing}
+        onClick={choose}
+      >
+        {found.length ? "Choose another agent" : "Choose an agent"}
+      </button>
     </>
   );
 }
@@ -444,10 +458,78 @@ export function Composer({
   const inputId = secondary ? "side-prompt" : "prompt";
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
-  const editor = usePromptEditor(thread, images, inputId, replacePrompt);
+  const editor = usePromptEditor(thread, images, inputId);
+  const [reuse, reviewReuse] = useState<{
+    entry: UserPrompt;
+    thread: Thread;
+    files: typeof images;
+  }>();
+  useImperativeHandle(replacePrompt, () => (value) => {
+    if (typeof value === "string") return editor.replace(value);
+    if (!images.length && !value.images?.length && !reading.length)
+      return editor.replace(value.text);
+    reviewReuse({ entry: value, thread, files: images });
+  });
+  const changed =
+    reuse &&
+    (!sameDraft(thread, reuse.thread) ||
+      reuse.thread.provider !== thread.provider ||
+      reuse.files.length !== images.length ||
+      reuse.files.some((file, i) => file.id !== images[i]?.id) ||
+      !chat.entries.includes(reuse.entry));
+  async function replaceReviewedText() {
+    if (!reuse || changed || offline || reading.length) return;
+    // Release modal focus before the server update restores native selection.
+    flushSync(() => reviewReuse(undefined));
+    if (draft === reuse.entry.text) return;
+    const cancel = editor.expectReplacement(reuse.entry.text);
+    try {
+      await host.platform.remote.syncDraft(id);
+      await host.platform.remote.request({
+        type: "thread",
+        threadId: id,
+        handoffPosition: thread.handoffPosition,
+        action: {
+          type: "setDraft",
+          draft: reuse.entry.text,
+          draftGeneration: thread.draftGeneration,
+          reviewed: {
+            draft,
+            provider: thread.provider,
+            files: thread.draftFiles ?? [],
+            attachmentIds: images.map((file) => file.id),
+          },
+        },
+      });
+    } catch (error) {
+      cancel();
+      host.report(error);
+    }
+  }
+  const reviews = dictationReviews(host);
+  const speech = useStore(reviews.store, (state) => state[id]);
+  const savingSpeech = speech?.phase === "saving";
+  useEffect(() => {
+    if (speech?.phase !== "transcribing" || !visible) return;
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        !document
+          .getElementById(inputId)
+          ?.closest(".composer-area")
+          ?.contains(document.activeElement)
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      speech.cancel();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [speech, visible, inputId]);
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
-  const [sharing, setSharing] = useState<string[]>();
+  const [sharing, setSharing] = useState<{ ids: string[]; layout: Thread["draftFiles"] }>();
   const canShare = useChats(
     (s) => !!images.length && !thread.archived && !!shareTargets(thread, s.threads).length,
   );
@@ -465,6 +547,7 @@ export function Composer({
   useEffect(() => {
     setTools((previous) => (previous?.id === id ? previous : undefined));
     setSharing(undefined);
+    reviewReuse(undefined);
     setBoard((previous) => (previous?.id === id ? previous : undefined));
     if (secondary) return;
     function reviewLink() {
@@ -491,6 +574,7 @@ export function Composer({
   const phoneInput =
     host.platform.phone &&
     (!host.platform.pairedHost || window.matchMedia("(pointer: coarse)").matches);
+  const touch = window.matchMedia("(pointer: coarse)").matches || phoneInput;
   const sendKey = useViewerPreferences((s) => s.sendKey);
   const working = busy(chat);
   const stoppable = working && !chat.applyingModel;
@@ -499,15 +583,78 @@ export function Composer({
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
   const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
-  const changingModel = !!chat.pendingModel && !chat.applyingModel;
+  const [choice, setChoice] = useState<{
+    thread: string;
+    model: string;
+    name: string;
+    state: "waiting" | "accepted" | "failed";
+  }>();
+  const [sendNotice, setSendNotice] = useState<{
+    thread: string;
+    generation: Thread["draftGeneration"];
+    reason?: string;
+    model?: string;
+  }>();
+  const local = choice?.thread === id ? choice : undefined;
+  const waiting = local?.state === "waiting";
+  const pending = waiting ? local.model : !chat.applyingModel && chat.pendingModel;
+  const modelError =
+    chat.modelError ??
+    (local?.state === "failed" && !pending
+      ? "Could not apply " + local.name + ". Choose a model before sending."
+      : undefined);
+  const model = chat.options.find((option) => option.id === "model");
+  const applying = pending && (local?.model === pending ? local.name : modelName(model, pending));
+  const hasDraft = !!draft.trim() || images.length > 0;
+  const notice =
+    sendNotice?.thread === id && sendNotice.generation === thread.draftGeneration
+      ? sendNotice
+      : undefined;
+  const retry = phoneInput
+    ? "Tap Send when ready."
+    : "Press " + (sendKey === "mod-enter" ? keyLabel("Ctrl+Enter") : "Enter") + " to send.";
+  const status = applying
+    ? "Applying " + applying + "…" + (notice ? " Message not sent." : "")
+    : notice &&
+      !offline &&
+      (notice.reason ||
+        (model && model.value === notice.model && chat.status === "ready"
+          ? modelName(model, model.value) + " ready. " + retry
+          : "Message not sent. Check the model before sending."));
+  function choosing(model: string, name: string, request: Promise<unknown>) {
+    const selection = { thread: id, model, name, state: "waiting" as const };
+    setChoice(selection);
+    setSendNotice(undefined);
+    // Rust publishes the selection before acknowledging it. Cover the interval
+    // between the click and that first update, including a very fast Done.
+    function finish(state: "accepted" | "failed") {
+      setChoice((current) => (current === selection ? { ...selection, state } : current));
+    }
+    void request.then(
+      () => finish("accepted"),
+      () => finish("failed"),
+    );
+  }
+  function modelBlocked(reason: string) {
+    setSendNotice({
+      thread: id,
+      generation: thread.draftGeneration,
+      reason:
+        reason === "Wait for model availability before sending."
+          ? "Message not sent. Check the model before sending."
+          : reason,
+    });
+  }
   const ready =
-    !changingModel &&
+    !savingSpeech &&
+    !pending &&
+    !modelError &&
     !offline &&
     hasProvider &&
     !thread.worktreeProposal &&
     !reading.length &&
     !recovery.length;
-  const canSend = ready && (!!draft.trim() || images.length > 0);
+  const canSend = ready && hasDraft;
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
@@ -525,12 +672,16 @@ export function Composer({
     void chooseSuggestion(thread, suggestionId);
     document.getElementById(inputId)?.focus();
   }
+  const moreSuggestions = (chat.suggestions?.length ?? 0) > 1;
   const request = chat.permissions[0];
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
   function send() {
     if (!hasProvider && (draft.trim() || images.length)) setBlocked(id);
+    if (pending && hasDraft && !sending)
+      setSendNotice({ thread: id, generation: thread.draftGeneration, model: pending });
     if (!canSend || sending) return;
+    setSendNotice(undefined);
     setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
@@ -539,12 +690,12 @@ export function Composer({
     const sendingPrompt =
       side && onSideChat
         ? onSideChat(draft.trim().slice(side[0].length), draft)
-        : submit(
-            thread,
-            thread.draftFiles?.length ? draft : draft.trim(),
-            images.map((image) => image.id),
-            chat.suggestedDraftId,
-          ).then((accepted) => {
+        : submit(thread, thread.draftFiles?.length ? draft : draft.trim(), {
+            attachmentIds: images.map((image) => image.id),
+            suggestedDraftId: chat.suggestedDraftId,
+            shown: chat,
+            onModelBlocked: modelBlocked,
+          }).then((accepted) => {
             if (accepted) onSent?.();
           });
     void sendingPrompt.finally(() => {
@@ -559,7 +710,7 @@ export function Composer({
     }
     if (sending) return;
     setSending(true);
-    void submit(thread, text, [], undefined, true)
+    void submit(thread, text, { emptyDraft: true, shown: chat, onModelBlocked: modelBlocked })
       .then((accepted) => {
         if (accepted) onSent?.();
       })
@@ -577,6 +728,8 @@ export function Composer({
             )}
             {!configureAgents ? (
               "Open this thread on your computer to choose or enable an agent."
+            ) : !agents.length ? (
+              <DetectedProviders choose={configureAgents} />
             ) : (
               <>
                 {agents.some((agent) => agent.id === thread.provider)
@@ -584,7 +737,6 @@ export function Composer({
                   : agents.some((agent) => agent.enabled)
                     ? "Select a model to start chatting."
                     : "Choose an agent before sending."}
-                {!agents.length && <DetectedProviders />}
                 <button type="button" className="text-action" onClick={onAgents}>
                   Agent Providers
                 </button>
@@ -669,6 +821,49 @@ export function Composer({
             </details>
           ))}
         <PromptQueue key={id} id={id} chat={chat} />
+        {speech && (
+          <div className="queued speech-review">
+            {speech.phase === "review" ? (
+              <>
+                <strong role="status">Dictation ready</strong>
+                <p dir="auto">{speech.words.text}</p>
+                {speech.error && <p role="alert">{speech.error}</p>}
+                <div className="row">
+                  <button
+                    className="soft-btn"
+                    disabled={offline || thread.archived}
+                    onClick={() => void editor.addSpeech(speech.words, thread)}
+                  >
+                    Add to draft
+                  </button>
+                  <button className="text-action" onClick={() => reviews.clear(id)}>
+                    Discard
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="row">
+                <span role="status">
+                  {speech.phase === "failed"
+                    ? speech.message
+                    : savingSpeech
+                      ? "Adding dictation…"
+                      : "Transcribing…"}
+                </span>
+                {speech.phase === "transcribing" && (
+                  <button className="text-action" onClick={speech.cancel}>
+                    Cancel dictation
+                  </button>
+                )}
+                {speech.phase === "failed" && (
+                  <button className="text-action" onClick={() => reviews.clear(id)}>
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {suggestions.popup}
         <PinnedPhrases key={"phrases-" + id} draft={draft} onUse={sendPhrase} />
       </div>
@@ -693,11 +888,66 @@ export function Composer({
             <PromptAttachments id={id} images={editor.unplaced} reading={reading} />
           )}
           {recovery}
+          {reuse && reuse.thread.id === id && (
+            <Dialog.Root open onOpenChange={() => reviewReuse(undefined)}>
+              <Dialog.Portal>
+                <Dialog.Overlay className="shade" />
+                <Dialog.Content
+                  className="dialog settle-dialog"
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onCloseAutoFocus={(event) => {
+                    if (document.activeElement?.id === inputId) event.preventDefault();
+                  }}
+                >
+                  <Dialog.Title>Reuse prompt text?</Dialog.Title>
+                  <Dialog.Description>
+                    Replace the draft text without sending a message. You can undo this edit.
+                  </Dialog.Description>
+                  {!!reuse.entry.images?.length && (
+                    <p>
+                      Original files won’t be added
+                      <br />
+                      <strong dir="auto">
+                        {reuse.entry.images.map((file) => file.name || file.mimeType).join(", ")}
+                      </strong>
+                    </p>
+                  )}
+                  {!!reuse.files.length && (
+                    <p>
+                      These files will stay attached
+                      <br />
+                      <strong dir="auto">
+                        {[
+                          ...editor.projection.labels.map((label) => label.name),
+                          ...editor.unplaced.map((file) => file.name || file.mimeType),
+                        ].join(", ")}
+                      </strong>
+                    </p>
+                  )}
+                  {changed && (
+                    <p role="alert">The conversation changed. Review the draft and try again.</p>
+                  )}
+                  {!!reading.length && <p role="status">Wait for files to finish attaching.</p>}
+                  <div className="row">
+                    <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+                    <button
+                      className="primary-btn"
+                      disabled={changed || !!reading.length || offline}
+                      onClick={replaceReviewedText}
+                    >
+                      {reuse.files.length ? "Replace text and keep files" : "Reuse text only"}
+                    </button>
+                  </div>
+                </Dialog.Content>
+              </Dialog.Portal>
+            </Dialog.Root>
+          )}
           {sharing && (
             <ShareAttachments
               thread={thread}
               images={images}
-              files={sharing}
+              files={sharing.ids}
+              layout={sharing.layout}
               reading={!!reading.length}
               close={() => setSharing(undefined)}
             />
@@ -713,20 +963,28 @@ export function Composer({
               close={() => setTools(undefined)}
             />
           )}
-          <div className="prompt-editor">
+          <div
+            className="prompt-editor"
+            data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
+          >
             <textarea
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
+              data-thread={id}
               placeholder={
-                prediction ? suggestionLabel(prediction).replace(/\s+/g, " ") : "Ask anything…"
+                prediction && !touch
+                  ? suggestionLabel(prediction).replace(/\s+/g, " ")
+                  : "Ask anything…"
               }
               aria-label={secondary ? "Side message" : "Message"}
               autoFocus={!secondary}
               ref={secondary ? focusSidePrompt : undefined}
               aria-description={
                 prediction
-                  ? "Press Tab to review the suggestion or Escape to dismiss it."
+                  ? touch
+                    ? "Tap the suggestion to insert it, or press Tab. Escape dismisses it."
+                    : "Press Tab to review the suggestion or Escape to dismiss it."
                   : undefined
               }
               onScroll={(e) => editor.scroll(e.currentTarget)}
@@ -742,6 +1000,8 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
+                if (editor.applying.current) return;
+                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const edit = editor.change(
                   event.currentTarget,
                   (event.nativeEvent as InputEvent).inputType,
@@ -817,16 +1077,26 @@ export function Composer({
             />
             {editor.decoration}
             {prediction && (
-              <div className="prompt-prediction row">
+              <div className="prompt-prediction row" data-touch={touch || undefined}>
                 <button
                   type="button"
-                  aria-label={"Tab to review " + suggestionLabel(prediction)}
-                  title="Review suggestion (Tab)"
+                  aria-keyshortcuts={ariaKeys("Tab")}
+                  aria-label={
+                    (touch ? "Insert suggestion: " : "Tab to review ") + suggestionLabel(prediction)
+                  }
+                  title={touch ? undefined : "Review suggestion (Tab)"}
                   onClick={() => accept(prediction.id)}
                 >
-                  <kbd>Tab</kbd>
+                  {touch ? (
+                    <>
+                      <bdi>{suggestionLabel(prediction)}</bdi>
+                      <ArrowUpLeft size={16} aria-hidden />
+                    </>
+                  ) : (
+                    <kbd>Tab</kbd>
+                  )}
                 </button>
-                {(chat.suggestions?.length ?? 0) > 1 && (
+                {moreSuggestions && (
                   <Menu.Root modal={false}>
                     <Menu.Trigger
                       className="icon"
@@ -849,14 +1119,14 @@ export function Composer({
               </div>
             )}
           </div>
-          {!pickerVisibility[0] && chat.modelError && (
+          {!pickerVisibility[0] && modelError && (
             <div role="alert" className="model-notice model-error">
-              {chat.modelError}
+              {configureAgents ? modelError : "Choose a model on your computer before sending."}
             </div>
           )}
-          {!pickerVisibility[0] && changingModel && (
+          {!pickerVisibility[0] && !modelError && status && (
             <div role="status" className="model-notice">
-              Applying model…
+              {status}
             </div>
           )}
           <div className="compose-tools row">
@@ -891,7 +1161,12 @@ export function Composer({
                   {capabilities.shareAttachments && !!images.length && !sharing && (
                     <Menu.Item
                       disabled={!canShare || !!reading.length}
-                      onSelect={() => setSharing(images.map((file) => file.id))}
+                      onSelect={() =>
+                        setSharing({
+                          ids: images.map((file) => file.id),
+                          layout: thread.draftFiles,
+                        })
+                      }
                     >
                       <Forward />
                       Share files
@@ -929,24 +1204,33 @@ export function Composer({
                   <MonitorPlay />
                 </button>
               )}
-            {!configureAgents ? (
-              hasProvider && <PhoneModel thread={thread} chat={chat} />
-            ) : (
-              <ModelPicker
-                key={id}
-                anchor={composer}
-                thread={thread}
-                chat={chat}
-                onAgents={configureAgents}
-                promptId={inputId}
-                visibility={pickerVisibility}
-              />
-            )}
+            {!configureAgents
+              ? hasProvider && <PhoneModel thread={thread} chat={chat} />
+              : agents.length > 0 && (
+                  <ModelPicker
+                    key={id}
+                    anchor={composer}
+                    thread={thread}
+                    chat={
+                      waiting
+                        ? { ...chat, pendingModel: local.model }
+                        : modelError
+                          ? { ...chat, modelError }
+                          : chat
+                    }
+                    onAgents={configureAgents}
+                    promptId={inputId}
+                    visibility={pickerVisibility}
+                    onChoosing={choosing}
+                  />
+                )}
             {capabilities.dictation && dictation && (
               <DictationButton
                 key={JSON.stringify([id, thread.handoffPosition, visible, tools?.hash])}
                 inputId={inputId}
                 threadId={id}
+                addSpeech={editor.addSpeech}
+                disabled={!!speech}
               />
             )}
             <Steering
@@ -985,7 +1269,9 @@ export function Composer({
                         ? "Reconnecting to the linked computer"
                         : "Reconnecting to Tuki"
                       : !hasProvider
-                        ? "Select a model before sending"
+                        ? agents.length
+                          ? "Select a model before sending"
+                          : "Choose an agent before sending"
                         : queueing
                           ? "Queue message"
                           : "Send message"

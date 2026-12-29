@@ -60,8 +60,49 @@
   shape-rendering: crispEdges;
   pointer-events: none;
 }
-.welcome h1 {
+.welcome-project {
   grid-row: 2;
+}
+.welcome-project .row {
+  justify-content: center;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.welcome-project bdi {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.work-result {
+  padding: 10px 14px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.work-result strong {
+  margin-right: 6px;
+  color: var(--fg);
+}
+.work-result .row {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.work-result button,
+.welcome-project .text-action {
+  color: var(--accent);
+  min-height: 30px;
+}
+@media (pointer: coarse) {
+  .work-result button,
+  .welcome-project button {
+    min-height: 44px;
+  }
+}
+.welcome h1 {
   font-size: clamp(22px, 3.3cqw, 30px);
   line-height: 1.22;
   font-weight: 610;
@@ -248,15 +289,15 @@
 .prompt-file button:focus-visible {
   outline-offset: -4px;
 }
-.prompt-editor:has(.prompt-prediction) textarea {
+.prompt-editor[data-hint] textarea {
   padding-right: 48px;
 }
-.prompt-editor:has(.prompt-prediction .icon) textarea {
+.prompt-editor[data-hint="more"] textarea {
   padding-right: 80px;
 }
-.prompt-editor:has(.prompt-prediction) textarea::placeholder {
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.prompt-editor[data-hint] textarea::placeholder {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .prompt-prediction {
   position: absolute;
@@ -280,6 +321,37 @@
 .prompt-prediction .icon {
   width: 24px;
   height: 24px;
+}
+.prompt-prediction[data-touch] {
+  position: static;
+  margin-bottom: 6px;
+  gap: 6px;
+}
+.prompt-prediction[data-touch] button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.prompt-prediction[data-touch] button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--hover);
+  border-radius: 8px;
+  text-align: start;
+  line-height: 1.45;
+}
+.prompt-prediction[data-touch] bdi {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-height: 4lh;
+  overflow: auto;
+}
+.prompt-prediction[data-touch] svg {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 .compose-tools.row {
   gap: 3px;
@@ -693,6 +765,68 @@ details.queued pre {
   padding: 12px;
   margin: 0 auto;
   object-fit: contain;
+}
+.dialog.diagram-viewer {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 96vw;
+  max-height: 94dvh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.diagram-viewer header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.dialog.diagram-viewer h2 {
+  margin: 0 auto 0 4px;
+  font-size: 14px;
+}
+.diagram-viewer .icon {
+  width: 34px;
+  height: 34px;
+}
+.diagram-pan {
+  flex: auto;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: var(--bg);
+  cursor: grab;
+}
+.diagram-pan:active {
+  cursor: grabbing;
+}
+.diagram-pan img {
+  margin: auto;
+  flex: none;
+  max-width: none;
+  user-select: none;
+}
+.diagram-viewer:has(.diagram-pan[data-fit]) {
+  height: 94dvh;
+}
+.diagram-pan[data-fit] img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+@media (max-width: 530px) {
+  .diagram-viewer h2 {
+    width: 100%;
+  }
+  .diagram-viewer .icon {
+    width: 44px;
+    height: 44px;
+  }
 }
 .diagram-pending {
   display: grid;
@@ -1965,4 +2099,66 @@ small + .model-score,
   gap: 8px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.approval:has(> .approval-expand) {
+  position: relative;
+}
+.approval-expand {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.approval-expand:hover {
+  color: var(--fg);
+}
+.approval-expand + .request-body {
+  padding-inline-end: 36px;
+}
+.dialog.expanded-review {
+  z-index: 31;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  width: min(900px, 96vw);
+  height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+.expanded-review > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: 12px;
+}
+.expanded-review > header button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.expanded-review > .approval:has(> .request-body) {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  border: 0;
+}
+.expanded-review .request-body {
+  flex: 1;
+  min-height: 0;
+}
+.expanded-review .row button {
+  min-height: 44px;
+}
+@media (max-height: 480px), (max-width: 600px) {
+  .dialog.expanded-review {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
 }

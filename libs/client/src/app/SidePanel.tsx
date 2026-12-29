@@ -1,6 +1,7 @@
+import { recoverable } from "../host/recovery";
+import { revealTab } from "../revealTab";
 import { AgentIcon } from "../agents/AgentIcon";
 import {
-  lazy,
   Suspense,
   memo,
   useCallback,
@@ -77,10 +78,34 @@ const layoutSchema = z.object({
 type Layout = z.infer<typeof layoutSchema>;
 const empty: Layout = { tabs: [] };
 
-function restoreLayouts(storageKey: string): Record<string, Layout> {
+// A cold launch must never start a terminal or subscribe to a side chat.
+function desktopLayouts(layouts: Record<string, Layout>, selected?: string) {
+  const saved = Object.entries(layouts).flatMap(([id, layout]) => {
+    const tabs = layout.tabs.filter((tab) =>
+      ["files", "changes", "browser", "details"].includes(tab),
+    );
+    const active = layout.active && tabs.includes(layout.active) ? layout.active : undefined;
+    return tabs.length ? [[id, { tabs, active }] as const] : [];
+  });
+  // Updating an old conversation doesn't change its insertion order.
+  const current = saved.findIndex(([id]) => id === selected);
+  if (current >= 0) saved.push(...saved.splice(current, 1));
+  return Object.fromEntries(saved.slice(-100));
+}
+
+function restoreLayouts(storageKey: string, desktop: boolean): Record<string, Layout> {
   try {
-    const raw = sessionStorage.getItem(storageKey);
-    return raw ? z.record(z.string(), layoutSchema.catch(empty)).parse(JSON.parse(raw)) : {};
+    const schema = z.record(z.string(), layoutSchema.catch(empty));
+    const session = sessionStorage.getItem(storageKey);
+    if (session) {
+      const layouts = schema.parse(JSON.parse(session));
+      // Reload loses the original shell. Require an explicit click to start another.
+      for (const layout of Object.values(layouts))
+        if (layout.active === "terminal") layout.active = undefined;
+      return layouts;
+    }
+    const raw = desktop && localStorage.getItem(storageKey);
+    return raw ? desktopLayouts(schema.parse(JSON.parse(raw))) : {};
   } catch {
     // The window can still open if its saved tabs are unreadable or storage is blocked.
     return {};
@@ -107,8 +132,9 @@ export function useSidePanel(selected: string, startInChat = false) {
   const scratch = useFolder(threads[selected]?.workspace)?.kind === "scratch";
   const profiler = usePreferences((s) => s.labThreadProfiler);
   const storageKey = hostKey(host, "panelTabs");
+  const desktop = host.platform.panelStorage === "local";
   const [savedLayouts, setLayouts] = useState(() => {
-    const restored = restoreLayouts(storageKey);
+    const restored = restoreLayouts(storageKey, desktop);
     // A linked alert can mount a compact workspace with tabs saved at full
     // width. Keep its tabs but do not cover the destination conversation.
     if (startInChat && Object.hasOwn(restored, selected)) restored[selected]!.active = undefined;
@@ -149,10 +175,12 @@ export function useSidePanel(selected: string, startInChat = false) {
   useEffect(() => {
     try {
       sessionStorage.setItem(storageKey, JSON.stringify(layouts));
+      if (desktop)
+        localStorage.setItem(storageKey, JSON.stringify(desktopLayouts(layouts, selected)));
     } catch {
       // A full or disabled session store only prevents restoring the layout on reload.
     }
-  }, [layouts, storageKey]);
+  }, [layouts, storageKey, desktop, selected]);
   const open = useCallback(
     (id?: string, threadId = selected) => {
       setLayouts((all) => {
@@ -231,7 +259,7 @@ function recentSubagents(thread: Thread, chat: Conversation | undefined) {
   return { live, history };
 }
 
-const Markdown = lazy(() => import("react-markdown"));
+const Markdown = recoverable(() => import("react-markdown"));
 const ResultPreview = memo(function ResultPreview({ text }: { text: string }) {
   // The server may cut a link destination or an inline delimiter at the preview limit.
   const preview = text.endsWith("…")
@@ -575,17 +603,7 @@ export function PanelTabs({ panel }: { panel: Panel }) {
     const container = strip.current;
     const tab = container?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!tab || !container) return;
-    const reveal = () => {
-      const bounds = container.getBoundingClientRect();
-      const rect = tab.getBoundingClientRect();
-      if (rect.left < bounds.left) container.scrollLeft += rect.left - bounds.left;
-      else if (rect.right > bounds.right) container.scrollLeft += rect.right - bounds.right;
-    };
-    reveal();
-    const resize = new ResizeObserver(reveal);
-    resize.observe(container);
-    for (const button of container.querySelectorAll(".panel-tab")) resize.observe(button);
-    return () => resize.disconnect();
+    return revealTab(container, tab, ".panel-tab");
   }, [active, tabOrder]);
   return (
     <div className="panel-head row">

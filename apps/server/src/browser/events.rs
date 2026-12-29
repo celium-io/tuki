@@ -25,6 +25,40 @@ impl Browser {
         let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or_default();
         let session = event.session.as_deref();
         match event.method.as_str() {
+            "Runtime.exceptionThrown" | "Log.entryAdded" => {
+                let mut tabs = self.tabs();
+                let Some(tab) = session.and_then(|s| tabs.by_session(s)) else {
+                    return;
+                };
+                if tab.kind != TabKind::Html {
+                    return;
+                }
+                // Never send guest-provided console text, stack traces or URLs to viewers.
+                let warning = if event.method == "Runtime.exceptionThrown" {
+                    let description = params["exceptionDetails"]["exception"]["description"]
+                        .as_str()
+                        .unwrap_or_default();
+                    if description.contains("document is sandboxed")
+                        && (description.contains("'localStorage'")
+                            || description.contains("'sessionStorage'"))
+                    {
+                        "A script stopped because browser storage is blocked offline."
+                    } else {
+                        "A script failed in this offline preview. Check the source or run the project."
+                    }
+                } else if params["entry"]["source"] == "security"
+                    && params["entry"]["level"] == "error"
+                    && tab.preview_warning.is_none()
+                {
+                    "Offline preview blocked a resource. Linked files and network requests are unavailable."
+                } else {
+                    return;
+                };
+                if tab.preview_warning != Some(warning) {
+                    tab.preview_warning = Some(warning);
+                    self.publish(&tabs);
+                }
+            }
             "Page.frameNavigated" => {
                 let frame = &params["frame"];
                 if frame.get("parentId").is_some() {
@@ -32,7 +66,9 @@ impl Browser {
                 }
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
+                    tab.clear_activation();
                     tab.requested = None;
+                    tab.popup_loading = false;
                     tab.document_request = None;
                     if url != "about:blank" {
                         tab.popup_viewer = None;
@@ -94,6 +130,7 @@ impl Browser {
                         tab.loading = started;
                         if !started {
                             tab.requested = None;
+                            tab.popup_loading = false;
                         }
                         // Electron can commit the first response before Page.enable produces a frame event.
                         if !started
@@ -105,6 +142,7 @@ impl Browser {
                         }
                         if started {
                             tab.error = None;
+                            tab.preview_warning = None;
                         }
                     }
                 });
@@ -167,6 +205,7 @@ impl Browser {
             }
             "Inspector.targetCrashed" => {
                 self.on_session(session, |tab| {
+                    tab.invalidate_navigation();
                     tab.pending_dialog = None;
                     tab.loading = false;
                     tab.error = Some("This tab stopped. Reload to try again.".into());
@@ -211,10 +250,9 @@ impl Browser {
                     && tab.desktop_visible
                     && tab.owner.is_none()
                     && tab.challenge.is_none()
-                    && tab.requested.is_none()
                     && let Some(viewer) = viewer
                 {
-                    tab.viewer = Some(viewer);
+                    tab.record_gesture(viewer);
                 }
             }
             "Tuki.visibility" => {
@@ -241,11 +279,15 @@ impl Browser {
                 }
             }
             // Desktop relay events.
-            "Tuki.popup" => self.popup(cdp, text("tabId"), text("childId"), text("url")),
+            "Tuki.popup" => {
+                let frame = params["frameId"].as_str().map(str::to_owned);
+                self.popup(cdp, text("tabId"), text("childId"), text("url"), frame);
+            }
             "Tuki.tabClosed" => {
                 self.forget(text("tabId"));
             }
             "Tuki.crashed" => self.update(text("tabId"), |tab| {
+                tab.invalidate_navigation();
                 tab.pending_dialog = None;
                 tab.loading = false;
                 tab.error = Some("This tab stopped. Reload to try again.".into());
@@ -263,19 +305,25 @@ impl Browser {
         Some(id)
     }
 
-    fn deny_popup(cdp: &Cdp, id: Option<&str>, session: &str) {
-        // Closing a paused target alone leaves window.open blocked. Deny
-        // all network access before letting Chromium finish closing it.
+    /// The page that opened a popup stays frozen until the popup resumes.
+    /// Closing it early drops the resume and releases held requests, so wait
+    /// for the reply. Fetch holds the first navigation. The URL block also
+    /// stops requests the opener makes through the popup's blank page.
+    fn deny_popup(cdp: &Cdp, id: &str, session: &str) {
+        cdp.send(Some(session), "Fetch.enable", json!({}));
         cdp.send(Some(session), "Network.enable", json!({}));
         cdp.send(
             Some(session),
             "Network.setBlockedURLs",
             json!({"urls":["*"]}),
         );
-        if let Some(id) = id {
+        let (cdp, id, session) = (cdp.clone(), id.to_owned(), session.to_owned());
+        tokio::spawn(async move {
+            let _ = cdp
+                .call(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}))
+                .await;
             cdp.send(None, "Target.closeTarget", json!({"targetId":id}));
-        }
-        cdp.send(Some(session), "Runtime.runIfWaitingForDebugger", json!({}));
+        });
     }
 
     fn adopt_popup(&self, cdp: &Cdp, opener: &str, id: &str, session: &str) {
@@ -284,31 +332,30 @@ impl Browser {
             if tab.kind != TabKind::Web || target.id != opener {
                 return None;
             }
-            if tab.owner.is_none()
-                && !tab
-                    .gesture
-                    .take()
-                    .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
-            {
+            let context = target.context.clone();
+            let viewer = tab.take_popup_viewer();
+            if tab.owner.is_none() && viewer.is_none() {
                 return None;
             }
             Some((
                 tab.id.clone(),
                 tab.owner.clone(),
-                target.context.clone(),
-                tab.viewer.clone(),
+                context,
+                viewer,
                 tab.popup_url.take()?,
             ))
         });
         let Some((opener, owner, context, viewer, url)) = source else {
-            Self::deny_popup(cdp, Some(id), session);
+            Self::deny_popup(cdp, id, session);
             return;
         };
         let target = HeadlessTarget {
             id: id.into(),
             context,
-            detached: false,
+            // Dropping this must not close the popup until it can resume.
+            detached: true,
         };
+        let popup = id.to_owned();
         let browser = self.clone();
         let session = session.to_owned();
         let cdp = cdp.clone();
@@ -324,12 +371,16 @@ impl Browser {
                 )
                 .await
             {
-                browser.popup_ready(opener, id, viewer);
-                cdp.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));
-            } else {
-                // Dropping HeadlessTarget already sent closeTarget.
-                Self::deny_popup(&cdp, None, &session);
+                browser.popup_ready(opener, id.clone(), viewer);
+                let mut tabs = browser.tabs();
+                if let Some(target) = tabs.tabs.get_mut(&id).and_then(|tab| tab.target.as_mut()) {
+                    target.detached = false;
+                    cdp.send(Some(&session), "Runtime.runIfWaitingForDebugger", json!({}));
+                    return;
+                }
             }
+            // It could not become a tab, or another viewer has already closed it.
+            Self::deny_popup(&cdp, &popup, &session);
         });
     }
 
@@ -341,16 +392,25 @@ impl Browser {
         }
     }
 
-    fn popup(&self, cdp: &Cdp, opener: &str, child: &str, url: &str) {
+    fn popup(&self, cdp: &Cdp, opener: &str, child: &str, url: &str, frame: Option<String>) {
         if self.kind() != BrowserHost::Desktop || uuid::Uuid::parse_str(child).is_err() {
             return;
         }
-        let source = self
-            .tabs()
-            .tabs
-            .get(opener)
-            .filter(|tab| tab.kind == TabKind::Web)
-            .map(|tab| (tab.owner.clone(), tab.viewer.clone()));
+        let source = {
+            let mut tabs = self.tabs();
+            let source = tabs
+                .tabs
+                .get_mut(opener)
+                .filter(|tab| tab.kind == TabKind::Web)
+                .map(|tab| (tab.owner.clone(), tab.take_popup_viewer()))
+                .filter(|(owner, viewer)| owner.is_some() || viewer.is_some());
+            // Register it under the same lock. A close that arrives next must
+            // find it, and a relay that replaces this one must not.
+            if source.is_some() {
+                tabs.popups.insert(child.to_owned());
+            }
+            source
+        };
         let cdp = cdp.clone();
         let browser = self.clone();
         let opener = opener.to_string();
@@ -365,12 +425,18 @@ impl Browser {
                         None,
                         owner,
                         None,
-                        Some((child.clone(), url, viewer.clone())),
+                        Some(DesktopPopup {
+                            id: child.clone(),
+                            url,
+                            frame,
+                            viewer: viewer.clone(),
+                        }),
                     )
                     .await
             {
                 browser.popup_ready(opener, id, viewer);
             } else {
+                browser.tabs().popups.remove(&child);
                 cdp.send(None, "Tuki.closeTab", json!({"tabId":child}));
             }
         });
@@ -460,6 +526,7 @@ impl Browser {
     /// Drop the target and its storage before viewers can observe the removal.
     pub(super) fn forget(&self, id: &str) -> bool {
         let mut tabs = self.tabs();
+        tabs.popups.remove(id);
         if tabs.tabs.remove(id).is_none() {
             return false;
         }
@@ -507,26 +574,211 @@ mod tests {
         (browser, cdp, out, tab)
     }
 
+    /// Closing the popup first makes Chromium drop the resume, which leaves the
+    /// page that opened it frozen.
+    async fn refuses_popup(browser: &Browser, cdp: &Cdp, out: &mut UnboundedReceiver<String>) {
+        let mut next = async |method: &str| {
+            let raw = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
+            let cmd: Value = serde_json::from_str(&raw.unwrap().unwrap()).unwrap();
+            assert_eq!(cmd["method"], method, "refused a popup out of order");
+            cmd
+        };
+        let hold = next("Fetch.enable").await;
+        assert_eq!(hold["sessionId"], "paused");
+        assert_eq!(hold["params"], json!({}), "left some requests unheld");
+        next("Network.enable").await;
+        let block = next("Network.setBlockedURLs").await;
+        assert_eq!(block["sessionId"], "paused");
+        assert_eq!(block["params"]["urls"], json!(["*"]));
+        let resume = next("Runtime.runIfWaitingForDebugger").await;
+        assert_eq!(resume["sessionId"], "paused");
+        browser.handle(
+            cdp,
+            &Event {
+                method: "Fetch.requestPaused".into(),
+                params: json!({"requestId":"first","request":{"url":"https://example.org/"}}),
+                session: Some("paused".into()),
+            },
+        );
+        let failed = next("Fetch.failRequest").await;
+        assert_eq!(failed["sessionId"], "paused");
+        assert_eq!(failed["params"]["requestId"], "first");
+        cdp.receive(&json!({"id":resume["id"],"result":{}}).to_string());
+        let closed = next("Target.closeTarget").await;
+        assert_eq!(closed["params"]["targetId"], "child");
+        assert_eq!(browser.list().tabs.len(), 1);
+    }
+
     #[tokio::test]
-    async fn failed_popup_creation_releases_the_opener_without_a_request() {
+    async fn refused_popup_resumes_before_it_closes() {
+        let (browser, cdp, mut out, _) = agent_tab().await;
+        // No windowOpen event, so nothing says which address the page wanted.
+        browser.adopt_popup(&cdp, "page", "child", "paused");
+        refuses_popup(&browser, &cdp, &mut out).await;
+    }
+
+    #[tokio::test]
+    async fn failed_popup_creation_resumes_before_it_closes() {
         let (browser, cdp, mut out, tab) = agent_tab().await;
         browser.update(&tab, |t| t.popup_url = Some("https://example.org/".into()));
         // The host was replaced between accepting the gesture and creating the tab.
         browser.0.host.lock().await.generation += 1;
         browser.adopt_popup(&cdp, "page", "child", "paused");
-        // Dropping the rejected target asks Chromium to close it, but a
-        // paused renderer also needs a blocked network and an explicit resume.
-        let first = tokio::time::timeout(Duration::from_secs(2), out.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        let closed = command(first, "Target.closeTarget");
+        refuses_popup(&browser, &cdp, &mut out).await;
+    }
+
+    #[tokio::test]
+    async fn accepted_popup_closes_with_its_tab() {
+        let (browser, cdp, mut out, tab) = agent_tab().await;
+        browser.update(&tab, |t| t.popup_url = Some("https://example.org/".into()));
+        browser.adopt_popup(&cdp, "page", "child", "paused");
+        let mut resumed = false;
+        while !resumed {
+            let raw = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
+            let cmd: Value = serde_json::from_str(&raw.unwrap().unwrap()).unwrap();
+            assert_ne!(cmd["method"], "Fetch.enable", "refused an accepted popup");
+            resumed = cmd["method"] == "Runtime.runIfWaitingForDebugger";
+        }
+        let popup = browser.list().tabs[1].id.clone();
+        while out.try_recv().is_ok() {}
+        browser.close(&popup).await;
+        let closed = command(out.try_recv().unwrap(), "Target.closeTarget");
         assert_eq!(closed["params"]["targetId"], "child");
-        command(out.try_recv().unwrap(), "Network.enable");
-        let blocked = command(out.try_recv().unwrap(), "Network.setBlockedURLs");
-        assert_eq!(blocked["params"]["urls"], json!(["*"]));
-        let resume = command(out.try_recv().unwrap(), "Runtime.runIfWaitingForDebugger");
-        assert_eq!(resume["sessionId"], "paused");
+    }
+
+    /// A desktop page that a viewer has just clicked. Its page never answers.
+    async fn clicked_desktop_tab() -> (
+        Browser,
+        Cdp,
+        UnboundedReceiver<String>,
+        String,
+        UnboundedReceiver<tuki_protocol::BrowserEvent>,
+    ) {
+        let browser = Browser::new(BrowserHost::Desktop);
+        let (cdp, _, mut out) = browser.attach_desktop().await.unwrap();
+        let opening = tokio::spawn({
+            let browser = browser.clone();
+            async move { browser.open(None, None).await }
+        });
+        let create = command(out.recv().await.unwrap(), "Tuki.createTab");
+        cdp.receive(&json!({"id":create["id"],"result":{}}).to_string());
+        let tab = opening.await.unwrap().unwrap();
+        let (viewer, events) = tokio::sync::mpsc::unbounded_channel();
+        browser.bind_viewer(&tab, viewer, true);
+        while out.try_recv().is_ok() {}
+        (browser, cdp, out, tab, events)
+    }
+
+    fn desktop_event(browser: &Browser, cdp: &Cdp, method: &str, params: Value) {
+        browser.handle(
+            cdp,
+            &Event {
+                method: method.into(),
+                params,
+                session: None,
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn desktop_popup_opens_before_its_site_responds() {
+        let (browser, cdp, _out, tab, mut events) = clicked_desktop_tab().await;
+        let child = uuid::Uuid::new_v4().to_string();
+        desktop_event(
+            &browser,
+            &cdp,
+            "Tuki.popup",
+            json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/slow"}),
+        );
+        let event = tokio::time::timeout(Duration::from_secs(2), events.recv()).await;
+        assert_eq!(browser.list().tabs.len(), 2, "popup waited for its site");
+        let Ok(Some(tuki_protocol::BrowserEvent::Popup { opener, tab: shown })) = event else {
+            panic!("missing popup")
+        };
+        assert_eq!((opener, shown), (tab, child.clone()));
+        assert_eq!(browser.list().tabs[1].url, "https://example.org/slow");
+        // A hash change can arrive before the first frame event.
+        browser.handle(
+            &cdp,
+            &Event {
+                method: "Page.navigatedWithinDocument".into(),
+                params: json!({"frameId":"main","url":"https://example.org/slow#next"}),
+                session: Some(child),
+            },
+        );
+        assert_eq!(browser.list().tabs[1].url, "https://example.org/slow#next");
+    }
+
+    #[tokio::test]
+    async fn desktop_popup_closed_by_its_page_never_becomes_a_tab() {
+        let (browser, cdp, mut out, tab, mut events) = clicked_desktop_tab().await;
+        let child = uuid::Uuid::new_v4().to_string();
+        desktop_event(
+            &browser,
+            &cdp,
+            "Tuki.popup",
+            json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/"}),
+        );
+        desktop_event(&browser, &cdp, "Tuki.tabClosed", json!({"tabId":child}));
+        let sent = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
+        let sent: Value = serde_json::from_str(&sent.unwrap().unwrap()).unwrap();
+        assert_eq!(browser.list().tabs.len(), 1, "closed popup became a tab");
+        assert_eq!(sent["method"], "Tuki.closeTab");
+        assert!(events.try_recv().is_err());
+        assert!(browser.tabs().popups.is_empty());
+    }
+
+    #[tokio::test]
+    async fn preview_warnings_are_scoped_redacted_and_reset_on_reload() {
+        let (browser, cdp, _out, tab) = agent_tab().await;
+        let event = |method: &str, params| {
+            browser.handle(
+                &cdp,
+                &Event {
+                    method: method.into(),
+                    params,
+                    session: Some("session".into()),
+                },
+            )
+        };
+        let exception = |description: &str| {
+            event(
+                "Runtime.exceptionThrown",
+                json!({"exceptionDetails":{"exception":{"description":description}}}),
+            )
+        };
+        let warning = || browser.list().tabs.remove(0).preview_warning;
+        exception("private text");
+        assert_eq!(warning(), None);
+        browser.update(&tab, |t| t.kind = TabKind::Html);
+        exception("TypeError: private text mentioning localStorage");
+        assert_eq!(
+            warning().as_deref(),
+            Some("A script failed in this offline preview. Check the source or run the project.")
+        );
+        exception(
+            "SecurityError: Failed to read the 'localStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag.",
+        );
+        event(
+            "Log.entryAdded",
+            json!({"entry":{"source":"security","level":"error","text":"private url"}}),
+        );
+        assert_eq!(
+            warning().as_deref(),
+            Some("A script stopped because browser storage is blocked offline.")
+        );
+        event("Page.frameStartedLoading", json!({"frameId":"main"}));
+        assert_eq!(warning(), None);
+        event(
+            "Log.entryAdded",
+            json!({"entry":{"source":"security","level":"error","text":"private url"}}),
+        );
+        assert_eq!(
+            warning().as_deref(),
+            Some(
+                "Offline preview blocked a resource. Linked files and network requests are unavailable."
+            )
+        );
     }
 
     #[tokio::test]

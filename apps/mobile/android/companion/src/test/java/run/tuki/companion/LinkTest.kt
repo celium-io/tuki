@@ -5,6 +5,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinkTest {
+    @Test fun delayedRevocationOnlyStopsTheOriginalRelay() {
+        val relay = RelaySlot<Any>()
+        val first = Any()
+        val next = Any()
+        var stops = 0
+        val stop = {
+            stops++
+            relay.current = null
+        }
+        relay.current = first
+        val late = relay.callback(first, stop)
+        val stalePublish = relay.callback(first) { fail("old relay published after replacement") }
+        relay.current = null
+        relay.current = next
+        stalePublish.run()
+        late.run()
+        assertSame(next, relay.current)
+        assertEquals(0, stops)
+        val current = relay.callback(next, stop)
+        current.run()
+        current.run()
+        assertNull(relay.current)
+        assertEquals(1, stops)
+    }
+
     @Test fun delayedCountsCannotUndoDisableAndAnOlderClearCannotEraseNewCounts() {
         val counts = Counts(1000, 2, 1, 0)
         val first = counts.encode()

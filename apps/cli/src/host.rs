@@ -46,6 +46,36 @@ impl std::fmt::Display for RejectedCommand {
     }
 }
 
+fn inactive(dir: &Path, reason: &str) -> anyhow::Error {
+    let status = super::service::run(super::service::Action::Status, dir).ok();
+    anyhow::anyhow!("{}", inactive_message(reason, status.as_ref()))
+}
+
+fn inactive_message(reason: &str, status: Option<&Value>) -> String {
+    match status {
+        Some(s) if s["installed"] == true && s["running"] == false => {
+            "The service is stopped. Run tuki service start.".into()
+        }
+        Some(s) if s["installed"] == true => {
+            "The service is running but the server is not ready. Try tuki status again.".into()
+        }
+        _ => format!("{reason} Run tuki serve first."),
+    }
+}
+
+#[test]
+fn stopped_service_points_to_its_start_command() {
+    let status = json!({"installed":true, "running":false});
+    assert_eq!(
+        inactive_message("No active server.", Some(&status)),
+        "The service is stopped. Run tuki service start."
+    );
+    assert_eq!(
+        inactive_message("No active server.", None),
+        "No active server. Run tuki serve first."
+    );
+}
+
 impl Server {
     pub async fn connect(dir: &Path) -> Result<Self> {
         let server = Self::discover(dir).await?;
@@ -59,15 +89,17 @@ impl Server {
             .write(true)
             .open(dir.join("server.lock"))
             .map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound => {
-                    anyhow::anyhow!("No active profile. Run tuki serve first.")
-                }
+                io::ErrorKind::NotFound => inactive(dir, "No active profile."),
                 _ => anyhow::Error::new(error).context("Cannot open the profile lock"),
             })?;
-        ensure!(
-            matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)),
-            "No active server. Run tuki serve first."
-        );
+        match lock.try_lock() {
+            Ok(()) => {
+                drop(lock);
+                return Err(inactive(dir, "No active server."));
+            }
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+        }
         let info: RunningServer = serde_json::from_slice(
             &fs::read(dir.join("running.json")).context("Server is starting. Try again.")?,
         )?;

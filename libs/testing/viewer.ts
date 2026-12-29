@@ -36,6 +36,7 @@ interface Replies {
   searchMessages: MessageMatch[];
   taskGraph: TaskGraph;
   threadImpact: import("@tuki/protocol").ThreadImpact;
+  draftTask: string;
   editWork: null;
   hostResources: import("@tuki/protocol").HostResources;
   setTaskBlocker: null;

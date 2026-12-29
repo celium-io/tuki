@@ -18,7 +18,7 @@ mod recording;
 pub mod socket;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -85,6 +85,7 @@ struct Tab {
     navigation: u64,
     loading: bool,
     error: Option<String>,
+    preview_warning: Option<&'static str>,
     can_go_back: bool,
     can_go_forward: bool,
     matches: Option<FindMatches>,
@@ -92,10 +93,12 @@ struct Tab {
     world: Option<i64>,
     dialog: Option<automation::DialogReply>,
     requested: Option<String>,
+    /// A desktop popup's first load. Its page may not answer until the site does.
+    popup_loading: bool,
     viewer: Option<documents::Viewer>,
     popup_url: Option<String>,
     popup_viewer: Option<documents::Viewer>,
-    gesture: Option<std::time::Instant>,
+    gesture: Option<(std::time::Instant, documents::Viewer)>,
     document_request: Option<documents::DocumentRequest>,
     challenge: Option<documents::Challenge>,
     pdf: Option<documents::Pdf>,
@@ -110,18 +113,38 @@ struct Tab {
 }
 
 impl Tab {
+    fn record_gesture(&mut self, viewer: documents::Viewer) {
+        // A click can open a popup while another viewer's navigation is
+        // pending. Keep that request and its certificate prompt with its sender.
+        self.gesture = Some((std::time::Instant::now(), viewer.clone()));
+        if self.requested.is_none() {
+            self.viewer = Some(viewer);
+        }
+    }
+
+    fn take_popup_viewer(&mut self) -> Option<documents::Viewer> {
+        let (at, viewer) = self.gesture.take()?;
+        (at.elapsed() < Duration::from_millis(1500) && !viewer.is_closed()).then_some(viewer)
+    }
+
+    fn clear_activation(&mut self) {
+        self.gesture = None;
+        self.popup_url = None;
+    }
+
     fn begin_viewer_navigation(&mut self, viewer: Option<documents::Viewer>) {
         if let Some(viewer) = viewer
             && self.owner.is_none()
         {
             self.viewer = Some(viewer);
-            self.gesture = None;
         }
-        self.requested = None;
         self.invalidate_navigation();
     }
 
     fn invalidate_navigation(&mut self) {
+        self.clear_activation();
+        self.requested = None;
+        self.popup_loading = false;
         self.document_request = None;
         self.popup_viewer = None;
         self.navigation = self.navigation.wrapping_add(1);
@@ -140,6 +163,7 @@ impl Tab {
             url: self.url.clone(),
             loading: self.loading,
             error: self.error.clone(),
+            preview_warning: self.preview_warning.map(str::to_owned),
             can_go_back: self.can_go_back,
             can_go_forward: self.can_go_forward,
             agent_owned: self.owner.is_some(),
@@ -160,6 +184,8 @@ struct Tabs {
     order: Vec<String>,
     tabs: HashMap<String, Tab>,
     watchers: HashMap<String, usize>,
+    /// Desktop popups that are still becoming tabs. A page can close one first.
+    popups: HashSet<String>,
 }
 
 impl Tabs {
@@ -189,6 +215,14 @@ impl Drop for BrowserContext {
             json!({ "browserContextId": self.id }),
         );
     }
+}
+
+/// A popup the desktop app has already opened.
+struct DesktopPopup {
+    id: String,
+    url: String,
+    frame: Option<String>,
+    viewer: Option<documents::Viewer>,
 }
 
 struct HeadlessTarget {
@@ -517,7 +551,7 @@ impl Browser {
         html: Option<String>,
         owner: Option<String>,
         popup: Option<(HeadlessTarget, String, String)>,
-        adopted: Option<(String, String, Option<documents::Viewer>)>,
+        adopted: Option<DesktopPopup>,
     ) -> Result<String, String> {
         if self.tabs().tabs.len() >= MAX_TABS {
             return Err("Close a tab before opening another one.".into());
@@ -525,7 +559,7 @@ impl Browser {
         let (cdp, generation) = self.connect().await?;
         let id = adopted
             .as_ref()
-            .map(|(id, _, _)| id.clone())
+            .map(|popup| popup.id.clone())
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         // Each preview gets fresh storage. Web tabs share the user's or the agent's.
         let context_key = match (kind, &owner) {
@@ -536,7 +570,7 @@ impl Browser {
         let opening_url = popup
             .as_ref()
             .map(|(_, url, _)| url.clone())
-            .or_else(|| adopted.as_ref().map(|(_, url, _)| url.clone()));
+            .or_else(|| adopted.as_ref().map(|popup| popup.url.clone()));
         let (session, target) = match self.0.kind {
             BrowserHost::Desktop if adopted.is_some() => (id.clone(), None),
             BrowserHost::Desktop => {
@@ -589,10 +623,11 @@ impl Browser {
         // An adopted popup may have finished navigating before Page.enable.
         // Seed its frame before publication so downloads and hash changes can
         // be attributed immediately. Later frameNavigated events replace it.
+        // Asking the page would hide the popup until its site responds.
         let frame = if opening_url.is_some() {
             match &target {
                 Some(target) => Some(target.id.clone()),
-                None => Some(main_frame_id(&cdp, &session).await?),
+                None => adopted.as_ref().and_then(|popup| popup.frame.clone()),
             }
         } else {
             None
@@ -603,6 +638,9 @@ impl Browser {
                 return Err("The browser disconnected while opening the tab.".into());
             }
             let mut tabs = self.tabs();
+            if adopted.is_some() && !tabs.popups.remove(&id) {
+                return Err("The popup has already closed.".into());
+            }
             tabs.tabs.insert(
                 id.clone(),
                 Tab {
@@ -615,8 +653,10 @@ impl Browser {
                     title,
                     url: opening_url.unwrap_or_default(),
                     navigation: 0,
-                    loading: false,
+                    // Every other tab opens blank or reports its own start.
+                    loading: adopted.is_some(),
                     error: None,
+                    preview_warning: None,
                     can_go_back: false,
                     can_go_forward: false,
                     matches: None,
@@ -624,10 +664,11 @@ impl Browser {
                     world: None,
                     dialog: None,
                     requested: None,
+                    popup_loading: adopted.is_some(),
                     viewer: None,
                     gesture: None,
                     popup_url: None,
-                    popup_viewer: adopted.and_then(|(_, _, viewer)| viewer),
+                    popup_viewer: adopted.and_then(|popup| popup.viewer),
                     document_request: None,
                     challenge: None,
                     pdf: None,
@@ -644,6 +685,12 @@ impl Browser {
             self.publish(&tabs);
         }
         let prepared = async {
+            // Chromium replays buffered diagnostics when these domains are enabled.
+            // Register the tab first so an exception during Electron's initial load is visible.
+            if kind == TabKind::Html {
+                cdp.send(Some(&session), "Runtime.enable", json!({}));
+                cdp.send(Some(&session), "Log.enable", json!({}));
+            }
             match self.0.kind {
                 // Electron holds CDP calls for a view that hasn't loaded anything until
                 // its first navigation, so a new web tab can't wait for this reply.
@@ -801,6 +848,7 @@ impl Browser {
                     if tab.navigation != navigation || tab.url != previous_url {
                         return;
                     }
+                    tab.requested = None;
                     tab.loading = false;
                     tab.url = url;
                     tab.pdf = None;
@@ -896,7 +944,6 @@ impl Browser {
         let (cdp, session) = self.session(id).await?;
         self.update(id, |tab| {
             tab.invalidate_navigation();
-            tab.requested = None;
             if let Some(challenge) = tab.challenge.take() {
                 challenge.finish(&cdp, &session, false, String::new(), String::new());
             }

@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
+const longCommand = "echo " + "sample ".repeat(112) + "; end-marker";
 let sessionId = "test-session";
 let saved: { sessionId: string; title: string; archived: boolean } | undefined = {
   sessionId: "external",
@@ -263,6 +264,30 @@ for await (const line of createInterface({ input: process.stdin })) {
         anchor: { type: "user_message", messageId, position: "after" },
         capabilities: { fork: {} },
       });
+    }
+    if (text === "Revise the garden twice" || text === "Pause garden edits") {
+      for (const [id, body] of ["Mint", "Rosemary"].entries()) {
+        const path = join(cwd, "notes.txt");
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "edit-" + id,
+          kind: "edit",
+          title: "Edit notes",
+          status: "in_progress",
+          content: [{ type: "diff", path, oldText: id ? "Mint" : "", newText: body }],
+        });
+        writeFileSync(path, body);
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "edit-" + id,
+          status: "completed",
+        });
+      }
+      say("Updated the garden notes.");
+      reply(id, {
+        stopReason: text === "Pause garden edits" ? "cancelled" : "end_turn",
+      });
+      continue;
     }
     if (text.startsWith("Update garden notes ")) {
       update({
@@ -791,8 +816,8 @@ for await (const line of createInterface({ input: process.stdin })) {
               ? {
                   toolCallId: "long",
                   kind: "execute",
-                  title: "Run",
-                  rawInput: { command: "echo " + "sample ".repeat(112) + "; end-marker" },
+                  title: longCommand,
+                  rawInput: { command: longCommand },
                 }
               : text === "approval without input"
                 ? {
@@ -937,10 +962,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       size: 8000,
       cost: { amount: 0.02, currency: "USD" },
     });
-    reply(id, {
-      stopReason: "end_turn",
+    update({
+      sessionUpdate: "token_usage",
       usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 },
     });
+    reply(id, { stopReason: "end_turn" });
   }
   if (id === "credential-command" && result?.outcome?.optionId === "once") {
     const { url, secretRef, id: prompt } = credentialCommand;

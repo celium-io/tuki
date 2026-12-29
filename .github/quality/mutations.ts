@@ -24,6 +24,7 @@ const shards = [
 const protocol = ["status", "providers", "sessions"];
 const rust = shards.flat().filter((name) => !node.includes(name));
 
+export const manualDrafts = "apps/server/tests/integration/conversations/manual-drafts.test.ts";
 export const threadActions = "apps/server/tests/integration/conversations/thread-actions.test.ts";
 export const promptRecovery = "apps/server/tests/integration/conversations/prompt-recovery.test.ts";
 export const schedules = "apps/server/tests/integration/workflows/schedules.test.ts";
@@ -67,7 +68,8 @@ const inputs = new Map<string, string[]>([
   ["libs/client/src/workspace/diffProgress.test.ts", ["diff-progress"]],
   ["libs/client/src/automation/workflows/workflowDraft.ts", ["draft"]],
   ["libs/client/src/automation/workflows/workflowDraft.test.ts", ["draft"]],
-  ["libs/client/src/platform/session.ts", ["draft", "whiteboard"]],
+  ["libs/client/src/platform/session.ts", ["draft", "whiteboard", "watch"]],
+  ["libs/client/src/platform/agentRegistry.ts", ["watch"]],
   ["libs/client/src/whiteboard/sketches.ts", ["whiteboard"]],
   ["libs/client/src/whiteboard/sketches.test.ts", ["whiteboard"]],
   ["libs/client/src/whiteboard/shapes.ts", ["whiteboard"]],
@@ -75,11 +77,15 @@ const inputs = new Map<string, string[]>([
   ["libs/client/src/whiteboard/shared.test.ts", ["whiteboard"]],
   ["libs/client/src/host/host.ts", ["whiteboard"]],
   ["libs/client/src/host/preferences.ts", ["whiteboard"]],
-  ["libs/client/src/model/activity.ts", ["whiteboard"]],
+  ["libs/client/src/model/activity.ts", ["whiteboard", "watch"]],
   ["libs/client/src/model/attention.ts", ["whiteboard"]],
   ["libs/client/src/model/automationHistory.ts", ["whiteboard"]],
   ["libs/client/src/model/home.ts", ["whiteboard"]],
-  ["libs/client/src/model/model.ts", ["whiteboard"]],
+  ["libs/client/src/model/model.ts", ["whiteboard", "watch"]],
+  ["libs/client/src/model/projects.ts", ["watch"]],
+  ["libs/client/src/model/snapshots.ts", ["watch"]],
+  ["libs/client/src/model/state.ts", ["watch"]],
+  ["libs/client/src/model/transcript.ts", ["watch"]],
   ["libs/client/src/platform/preferences.ts", ["whiteboard"]],
   ["libs/client/src/chat/diagram.ts", ["diagrams"]],
   ["libs/client/src/chat/diagram.test.ts", ["diagrams"]],
@@ -134,6 +140,8 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/agent/failure.rs", ["failures"]],
   ["apps/server/src/runtime/conversations/failure.rs", ["failures"]],
   ["apps/server/src/runtime/automation/schedules.rs", ["workflows", "predictions"]],
+  [manualDrafts, ["delegation"]],
+  ["apps/server/src/runtime/conversations/new_thread.rs", ["delegation"]],
   [threadActions, ["delegation"]],
   [promptRecovery, ["prompt"]],
   [promptRewind, ["prompt"]],
@@ -180,6 +188,7 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/storage/sqlite/profile.rs", ["prompt"]],
   ["apps/server/src/browser/documents.rs", ["browser-security"]],
   ["apps/server/src/browser/dialogs.rs", ["browser-security"]],
+  ["apps/server/src/browser/events.rs", ["browser-security"]],
   ["apps/server/src/browser/socket.rs", ["browser-security"]],
   ["apps/server/src/browser/mod.rs", ["browser-security"]],
   ["apps/server/src/mcp/apps/builder.rs", ["app-storage"]],

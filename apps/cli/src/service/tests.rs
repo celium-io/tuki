@@ -74,6 +74,14 @@ fn a_running_server_prevents_service_installation() {
     fs::create_dir(&dir).unwrap();
     let lock = fs::File::create_new(dir.join("server.lock")).unwrap();
     lock.try_lock().unwrap();
+    let active = serde_json::json!({"installed":true, "running":true});
+    let result = install(&dir, |action| {
+        assert!(action == Action::Status);
+        Ok(active.clone())
+    })
+    .unwrap();
+    assert_eq!(result, active);
+    assert!(install(&dir, |_| Ok(serde_json::json!({"installed":false}))).is_err());
     assert!(
         check_stopped(&dir)
             .unwrap_err()
@@ -86,6 +94,13 @@ fn a_running_server_prevents_service_installation() {
     #[cfg(unix)]
     lock.unlock().unwrap();
     drop(lock);
+    let mut called = Vec::new();
+    install(&dir, |action| {
+        called.push(action);
+        Ok(serde_json::json!({"installed":true, "running":false}))
+    })
+    .unwrap();
+    assert!(called == [Action::Status, Action::Start]);
     check_stopped(&dir).unwrap();
     fs::remove_dir_all(dir).unwrap();
 }

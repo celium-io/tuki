@@ -18,6 +18,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
+import { JobWaitNotice } from "../projects/ManagedJobs";
 import type { ActionTab } from "../projects/ProjectActions";
 import type { TerminalEvent } from "../platform/workspace";
 import { browser } from "../browser/client";
@@ -39,9 +40,15 @@ function TerminalSession({
   login,
   onClose,
   tabs,
+  cancel,
   onTitle,
   visible,
-}: TerminalPanelProps & { tabs: ReactNode; visible: boolean; onTitle?: (title: string) => void }) {
+}: TerminalPanelProps & {
+  tabs: ReactNode;
+  cancel?: () => void;
+  visible: boolean;
+  onTitle?: (title: string) => void;
+}) {
   const host = useHost();
   const { setDraft } = useChatActions();
   const titleChanged = useEffectEvent((title: string) =>
@@ -90,7 +97,13 @@ function TerminalSession({
   const search = useRef<SearchAddon>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [generation, setGeneration] = useState(0);
-  const [queued, setQueued] = useState(false);
+  const [queued, setQueued] = useState<Extract<TerminalEvent, { queued: boolean }>>();
+  // Include a buffered warning in the first fit. A late resize can make
+  // ConPTY redraw the old, taller screen over a short command's output.
+  const [previewError, setPreviewError] = useState(() => {
+    for (const event of action?.pending ?? [])
+      if ("data" in event && event.previewError) return event.data.trim();
+  });
   const [exited, setExited] = useState(false);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
@@ -175,7 +188,7 @@ function TerminalSession({
     const receive = (event: TerminalEvent) => {
       if ("queued" in event) {
         terminal.options.disableStdin = event.queued;
-        setQueued(event.queued);
+        setQueued(event.queued ? event : undefined);
         return;
       }
       if ("preview" in event) {
@@ -183,11 +196,12 @@ function TerminalSession({
         return;
       }
       if ("data" in event) {
-        terminal.write(event.data);
+        if (event.previewError) setPreviewError(event.data.trim());
+        else terminal.write(event.data);
       } else {
         terminal.options.disableStdin = true;
         terminal.writeln("\r\n" + (event.error || "Shell exited with code " + event.exitCode));
-        setQueued(false);
+        setQueued(undefined);
         setExited(true);
       }
     };
@@ -299,13 +313,19 @@ function TerminalSession({
           <Minus size={16} />
         </button>
       </div>
-      {queued && (
-        <div className="ws-toolbar" role="status">
-          {action
-            ? "Waiting for capacity. Choose Kill terminal to cancel."
-            : "Reconnecting to shell…"}
+      {previewError && (
+        <div className="ws-toolbar ws-preview-error" role="status">
+          {previewError}
         </div>
       )}
+      {queued &&
+        (action && cancel ? (
+          <JobWaitNotice jobId={queued.jobId} cancel={cancel} />
+        ) : (
+          <div className="ws-toolbar" role="status">
+            Reconnecting to shell…
+          </div>
+        ))}
       {finding && (
         <div className="ws-toolbar ws-term-find">
           <input
@@ -446,6 +466,7 @@ export default function TerminalPanel({ root, onClose, login, action }: Terminal
       onClose={onClose}
       visible={id === active}
       tabs={id === active && tabs}
+      cancel={() => remove(id)}
     />
   ));
 }

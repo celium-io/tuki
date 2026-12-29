@@ -3,7 +3,7 @@ import { useHost } from "../host/host";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CheckCircle2, CircleDashed, Network, Plus, RefreshCw, Unlink, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ProjectTask, TaskGraph, WorkEdit, WorkStatus } from "@tuki/protocol";
+import type { ProjectTask, TaskGraph, WorkEdit, WorkOwner, WorkStatus } from "@tuki/protocol";
 import { useChats } from "../chat/state";
 import { useProjectLabel } from "../preferences/store";
 import "./task-dependencies.css";
@@ -77,7 +77,7 @@ export function useTaskGraph({ threadId, root }: Scope) {
     };
   }, [host, threadId, root, signal, offline, refresh, saving]);
 
-  async function edit(ownerId: string, edit: WorkEdit) {
+  async function edit(ownerId: string, edit: WorkEdit, expectedOwner?: WorkOwner) {
     if (!graph || saving || offline) return false;
     setSaving(true);
     setError("");
@@ -87,6 +87,7 @@ export function useTaskGraph({ threadId, root }: Scope) {
         threadId,
         root,
         ownerId,
+        expectedOwner,
         revision: graph.revision,
         edit,
       });

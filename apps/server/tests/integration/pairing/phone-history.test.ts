@@ -28,6 +28,26 @@ test("only the requesting phone loads earlier history and stale page requests do
       usage: [],
     },
   });
+  const duplicate = crypto.randomUUID();
+  await desktop.request({
+    type: "importThread",
+    data: {
+      thread: { id: duplicate, workspace: dir, provider: "claude", title: "Weekly updates" },
+      entries: [{ threadId: duplicate, position: 0, type: "user", text: "Private preview" }],
+      usage: [],
+    },
+  });
+  await t.waitFor(() => assert.ok(phone.views.some((v) => v.threads?.[duplicate])));
+  await t.waitFor(() =>
+    assert.ok(
+      desktop.views.some((v) => v.threads?.[duplicate]?.promptPreview === "Private preview"),
+    ),
+  );
+  assert.ok(
+    phone.views.every(
+      (v) => !v.threads?.[id]?.promptPreview && !v.threads?.[duplicate]?.promptPreview,
+    ),
+  );
   const select = {
     type: "thread",
     threadId: id,

@@ -104,6 +104,7 @@ tasks:
       - "/apps/web/host.ts"
       - "$TUKI_VERSION"
       - "packaging/installer.nsh"
+      - "packaging/upgrade-deb.sh"
       - "packaging/speech-notices/*.txt"
       - "/apps/server/src/**/*"
       - "/apps/server/build.rs"

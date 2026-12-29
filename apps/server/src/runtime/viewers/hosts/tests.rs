@@ -120,8 +120,25 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
         secret: "outgoing".into(),
         control: true,
     };
-    db.save_link(link.clone()).await?;
-    assert!(db.save_link(link).await.is_err(), "One link for each host");
+    db.save_link(link.clone(), None).await?;
+    assert!(
+        db.save_link(link.clone(), Some("stale".into()))
+            .await
+            .is_err()
+    );
+    assert!(
+        db.save_link(link.clone(), None).await.is_err(),
+        "One link for each host"
+    );
+    db.track(link.clone(), "owner".into(), "pending".into())
+        .await?;
+    let replacement = Saved {
+        secret: "new link".into(),
+        ..link.clone()
+    };
+    db.save_link(replacement, Some(link.secret.clone())).await?;
+    assert!(db.track(link, "owner".into(), "late".into()).await.is_err());
+    assert!(db.pending().await?.is_empty());
     db.rename_link("other".into(), "Workshop".into()).await?;
     db.rename("Laptop".into()).await?;
     drop(db);
@@ -129,7 +146,7 @@ async fn links_share_the_device_registry_without_changing_paired_devices() -> Re
     assert_eq!((reopened, name.as_deref()), (id, Some("Laptop")));
     let saved = db.unlink("other".into()).await?.unwrap();
     assert!(saved.control);
-    assert_eq!((&*saved.name, &*saved.secret), ("Workshop", "outgoing"));
+    assert_eq!((&*saved.name, &*saved.secret), ("Workshop", "new link"));
     assert!(db.unlink("other".into()).await?.is_none());
     drop((db, devices));
     assert!(
