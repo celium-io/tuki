@@ -671,6 +671,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (text === "review nested file" || text === "review existing file") {
+      pending = id;
+      send({
+        id: "review-file",
+        method: "fs/write_text_file",
+        params: {
+          sessionId,
+          path: join(cwd, text === "review nested file" ? "drafts" : ".", "notes.txt"),
+          content: "New notes",
+        },
+      });
+      continue;
+    }
     if (text === "host") {
       pending = id;
       send({
@@ -1004,6 +1017,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     say("Report " + result.action + " " + JSON.stringify(result.content ?? null));
     reply(pending, { stopReason: "end_turn" });
   }
+  if (id === "review-file") {
+    say("File response: " + (rpcError?.message ?? "saved"));
+    reply(pending, { stopReason: "end_turn" });
+  }
   if (id === "write") {
     if (!result) {
       say("Write denied");
@@ -1012,7 +1029,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({
         id: "read",
         method: "fs/read_text_file",
-        params: { sessionId, path: cwd + "/acp.txt", line: 2, limit: 1 },
+        params: { sessionId, path: join(cwd, "acp.txt"), line: 2, limit: 1 },
       });
   }
   if (id === "read" && result?.content === "two\n")

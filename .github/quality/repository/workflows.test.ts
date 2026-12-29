@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { plan as qualityPlan } from "../plan.ts";
-import { root, readYaml, type Step, type Job, type Workflow } from "./config.ts";
+import {
+  isParentMoonSetting,
+  root,
+  readYaml,
+  type Step,
+  type Job,
+  type Workflow,
+} from "./config.ts";
 
 test("Quality checks the proposed branch's sign-offs before planning", async () => {
   const { plan } = (await readYaml<Workflow>(".github/workflows/quality.yml")).jobs;
@@ -49,7 +56,7 @@ test("Quality jobs use GitHub-hosted runners", async () => {
     assert.equal(jobs[name]["runs-on"], "windows-2025", name);
 });
 
-test("CI reuses the pinned Node and retries only its setup once", async () => {
+test("CI configures the Moon registry, reuses pinned Node and retries only Node setup", async () => {
   for (const name of ["quality", "nightly", "docs", "website"]) {
     const { jobs } = await readYaml<Workflow>(".github/workflows/" + name + ".yml");
     for (const [job, { steps }] of Object.entries(jobs)) {
@@ -66,16 +73,15 @@ test("CI reuses the pinned Node and retries only its setup once", async () => {
   );
   const action = ".github/actions/setup-node";
   assert.equal(setup.runs.steps[0]?.uses, "./" + action);
-  assert.ok(
-    setup.runs.steps.some(
-      (step) =>
-        step.shell === "bash" &&
-        step.run
-          ?.trim()
-          .split("\n")
-          .includes('echo "MOON_TOOLCHAIN_FORCE_GLOBALS=node" >> "$GITHUB_ENV"'),
-    ),
+  const commands = setup.runs.steps.flatMap((step) =>
+    step.shell === "bash" ? (step.run?.trim().split("\n") ?? []) : [],
   );
+  assert.ok(commands.includes('echo "MOON_TOOLCHAIN_FORCE_GLOBALS=node" >> "$GITHUB_ENV"'));
+  assert.ok(commands.includes('echo "MOON_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"'));
+  assert.ok(commands.includes('echo "PROTO_BUILTIN_REGISTRY_NAMESPACE=titon" >> "$GITHUB_ENV"'));
+  assert.equal(isParentMoonSetting("MOON_BUILTIN_REGISTRY_NAMESPACE"), false);
+  assert.equal(isParentMoonSetting("MOON_HOME"), false);
+  assert.equal(isParentMoonSetting("MOON_WORKSPACE_ROOT"), true);
 
   const { node } = await readYaml<{ node: { version: string } }>(".moon/toolchains.yml");
   const { runs } = await readYaml<{ runs: { steps: Step[] } }>(action + "/action.yml");

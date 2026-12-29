@@ -500,8 +500,17 @@ export const SavedPalette = meta.story({
     await expect(root).toHaveAttribute("data-theme", "tuki");
     await expect(root.style.getPropertyValue("--accent")).toBe("");
     await expect(root).not.toHaveAttribute("data-appearance");
+    const { update } = usePreferences.getState();
+    usePreferences.setState({
+      update: (_, reject) => reject?.(new Error("Increase contrast for accent on background.")),
+    });
+    await userEvent.click(saved);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("accent on background");
+    await expect(saved).not.toBeChecked();
+    usePreferences.setState({ update });
     await userEvent.click(saved);
     await expect(root.style.getPropertyValue("--bg")).toBe("#f3fcfe");
+    await expect(canvas.queryByRole("alert")).toBeNull();
   },
 });
 export const UnavailableDefault = meta.story({

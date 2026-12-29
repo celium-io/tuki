@@ -68,6 +68,8 @@ struct History {
     position: i64,
     #[serde(default)]
     time: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_unknown: Option<bool>,
     #[serde(flatten)]
     content: Content,
 }
@@ -742,6 +744,17 @@ impl Backup {
         }
         Ok(())
     }
+}
+
+#[test]
+fn portable_history_preserves_unknown_message_times() -> Result<()> {
+    let id = uuid();
+    let row = json!({"type":"agent","position":4,"threadId":id,"text":"Earlier answer",
+        "time":1000,"timeUnknown":true});
+    let saved = history(row, &id, 3)?;
+    assert_eq!(saved["time"], 1000);
+    assert_eq!(saved["timeUnknown"], true);
+    Ok(())
 }
 
 #[test]

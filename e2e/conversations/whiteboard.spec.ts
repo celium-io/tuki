@@ -1202,11 +1202,11 @@ test("moving an agent diagram in the editor keeps its label and arrow attached",
   const box = {
     type: "rectangle",
     x: 110,
-    y: 180,
-    width: 140,
-    height: 70,
+    y: 0.01,
+    width: 180,
+    height: 90,
     key: "start",
-    label: "Start",
+    label: "Collect recipes from friends",
     backgroundColor: "#bbffcc",
   };
   await expect(message).toHaveValue("");
@@ -1219,33 +1219,73 @@ test("moving an agent diagram in the editor keeps its label and arrow attached",
           revision: edit.revision,
           shapes: [
             box,
-            { ...box, x: 370, key: "end", label: "End" },
+            { ...box, type: "diamond", x: 410, key: "end" },
             { type: "arrow", from: "start", to: "end" },
+            { ...box, type: "ellipse", x: 410, y: box.y + 270, key: "below" },
+            { type: "arrow", from: "end", to: "below" },
           ],
         },
       }),
   );
   await message.press("Enter");
-  await expect.poll(async () => (await request({ type: "read" })).elements?.length).toBe(5);
+  await expect.poll(async () => (await request({ type: "read" })).elements?.length).toBe(8);
+  // Attach before making an edit. Export used to draw a single line across the arrow.
+  await openShared(desktop);
+  await attachButton(desktop).click();
+  const png = picture(desktop).locator("img");
+  await expect(png).toBeVisible();
+  const height = await png.evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    return image.naturalHeight;
+  });
+  expect(height).toBeGreaterThan((270 + box.height + 2 * 24) * 2);
   await openShared(web);
   const bounds = (await board(web).locator("canvas.interactive").boundingBox())!;
-  // The editor centers the 400 px drawing on open. Drag the first box by its fill.
+  // The editor centers the 480 px drawing on open. Drag the first box by its fill.
   const x = bounds.x + bounds.width / 2 - 180;
-  const y = bounds.y + bounds.height / 2;
+  const y = bounds.y + bounds.height / 2 - 150;
   await web.mouse.move(x, y);
   await web.mouse.down();
   await web.mouse.move(x + 40, y, { steps: 8 });
   await web.mouse.up();
   await saveBoard(web);
-  const [start, text, , , arrow] = (await request({ type: "read" })).elements as {
+  const [start, text, end, caption, below, description, arrow, down] = (
+    await request({ type: "read" })
+  ).elements as {
     x: number;
+    y: number;
+    width: number;
+    height: number;
+    text?: string;
+    originalText?: string;
     id: string;
     containerId?: string;
     startBinding?: { elementId: string };
+    endBinding?: { elementId: string };
+    points?: number[][];
   }[];
   expect(start!.x).toBeGreaterThan(140);
-  expect(text!.containerId).toBe(start!.id);
+  for (const [shape, label] of [
+    [start!, text!],
+    [end!, caption!],
+    [below!, description!],
+  ] as const) {
+    expect(label.containerId).toBe(shape.id);
+    expect(label.originalText).toBe(box.label);
+    expect(label.text).toContain("\n");
+    expect(label.text!.replace(/\s+/g, " ")).toBe(box.label);
+    expect(label.x + label.width / 2).toBeCloseTo(shape.x + shape.width / 2, 0);
+    expect(label.y + label.height / 2).toBeCloseTo(shape.y + shape.height / 2, 0);
+    const scale = shape === end ? 0.5 : shape === below ? Math.SQRT1_2 : 1;
+    expect(label.height).toBeLessThanOrEqual(shape.height * scale);
+    expect(label.width).toBeLessThanOrEqual(shape.width * scale);
+  }
   expect(text!.x).toBeGreaterThan(145);
   expect(arrow!.startBinding?.elementId).toBe(start!.id);
   expect(arrow!.x).toBeGreaterThan(280);
+  expect(arrow!.y + arrow!.points![1]![1]!).toBeCloseTo(end!.y + end!.height / 2, 0);
+  expect(down!.startBinding?.elementId).toBe(end!.id);
+  expect(down!.endBinding?.elementId).toBe(below!.id);
+  expect(down!.y).toBeCloseTo(end!.y + end!.height + 4);
+  expect(down!.y + down!.points![1]![1]!).toBeCloseTo(below!.y - 4);
 });

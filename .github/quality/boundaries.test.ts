@@ -6,6 +6,7 @@ import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 import { test } from "node:test";
 import { playwrightRuns } from "../../e2e/run.ts";
+import { isParentMoonSetting } from "./repository/config.ts";
 
 const root = new URL("../../", import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, root), "utf8");
@@ -340,9 +341,8 @@ type MoonProject = {
 };
 
 function moonProjects(cwd: string | URL): MoonProject[] {
-  // A nested Moon command must discover its own workspace, including in CI.
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("MOON_")),
+    Object.entries(process.env).filter(([key]) => !isParentMoonSetting(key)),
   );
   return JSON.parse(
     execFileSync("moon", ["query", "projects"], {

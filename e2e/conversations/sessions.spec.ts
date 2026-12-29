@@ -1,5 +1,5 @@
 import { type Page, expect } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startAgent, test } from "../fixtures/scripted-workspace.ts";
 
@@ -18,6 +18,42 @@ async function browse(page: Page) {
 }
 
 for (const version of ["v1", "v2"]) {
+  test(`ACP ${version} cancels a session import and allows a retry`, async ({ workspace }) => {
+    const log = join(workspace.dir, "import.jsonl");
+    const page = await workspace.open("capabilities.ts", {
+      TUKI_TEST_PROVIDER_ACP: version,
+      TUKI_TEST_IMPORT_LOG: log,
+    });
+    await startAgent(page);
+    await browse(page);
+    await writeFile(log + ".hold", "");
+    const history = page.getByText("Recovered transcript", { exact: true });
+    try {
+      await saved(page)
+        .getByRole("button", { name: /^Saved/ })
+        .click();
+      await expect.poll(() => readFile(log, "utf8").catch(() => "")).toContain("session/resume");
+      await page.getByRole("button", { name: "Cancel import" }).click();
+      await expect(page.getByText("Session disconnected.", { exact: true })).toBeVisible();
+      await expect(history).toHaveCount(0);
+      await startAgent(page);
+      // A resume-only agent reconnects normally. A replay agent still has a pending import.
+      await expect(
+        page.getByRole("button", {
+          name: version === "v2" ? "Cancel import" : "Stop",
+          exact: true,
+        }),
+      ).toBeVisible();
+    } finally {
+      await unlink(log + ".hold");
+    }
+    await expect(page.getByRole("button", { name: /^Select model,/ })).toHaveAccessibleName(
+      "Select model, Claude Code, Resumed",
+    );
+    await expect(history).toHaveCount(version === "v2" ? 1 : 0);
+    await expect(page.locator(".message-meta time")).toHaveCount(0);
+  });
+
   for (const client of ["Electron", "web"]) {
     test(`ACP ${version} opens the selected saved session from ${client}`, async ({
       page: web,
@@ -37,16 +73,33 @@ for (const version of ["v1", "v2"]) {
         version === "v1" ? "Resume without history" : "Load conversation",
       );
       await expect(dialog(observer)).toBeVisible();
+      await writeFile(log + ".hold", "");
       await open.click();
       for (const viewer of [page, observer]) await expect(dialog(viewer)).toHaveCount(0);
+      try {
+        await expect(page.getByText("Importing conversation…", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Cancel import" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+        await expect(page.getByText("Recovered transcript", { exact: true })).toHaveCount(0);
+      } finally {
+        await unlink(log + ".hold");
+      }
       const picker = (viewer: Page) => viewer.getByRole("button", { name: /^Select model,/ });
       await expect(picker(page)).toHaveAccessibleName("Select model, Claude Code, Resumed");
       await expect(picker(observer)).toHaveAccessibleName("Select model, Claude Code");
       const history = page.getByText("Recovered transcript", { exact: true });
       await expect(history).toHaveCount(version === "v2" ? 1 : 0);
+      await expect(page.locator(".message-meta time")).toHaveCount(0);
       await page.reload();
       await expect(page.getByRole("banner").getByText("Saved", { exact: true })).toBeVisible();
       await expect(history).toHaveCount(version === "v2" ? 1 : 0);
+      await expect(page.locator(".message-meta time")).toHaveCount(0);
+      await browse(observer);
+      await expect(saved(observer)).toContainText("Already in Tuki");
+      await saved(observer)
+        .getByRole("button", { name: /^Saved/ })
+        .click();
+      await expect(observer.getByRole("banner").getByText("Saved", { exact: true })).toBeVisible();
       expect(JSON.parse(await readFile(log, "utf8"))).toEqual({
         version,
         method: "session/resume",

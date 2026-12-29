@@ -422,6 +422,11 @@ impl Thread {
         } else {
             let remaining = redact_replacement(&mut m);
             metadata::resolve_new(&mut m);
+            // ACP replay gives us the session's last activity, not a send time.
+            // Keep the receipt time for stale checks on suggestions and comments.
+            if importing && matches!(m["type"].as_str(), Some("user" | "agent")) {
+                m["timeUnknown"] = json!(true);
+            }
             self.add(m);
             self.entries
                 .last_mut()

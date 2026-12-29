@@ -399,6 +399,10 @@ export const WaitingForAnswer = meta.story({
 export const Stopping = meta.story({
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
+    useChats.setState({ chats: { demo: { ...chat, status: "starting", importing: true } } });
+    await expect(await canvas.findByText("Importing conversation…")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Cancel import" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Stop" })).toBeNull();
     useChats.setState({ chats: { demo: { ...chat, status: "working" } } });
     await userEvent.click(await canvas.findByRole("button", { name: "Stop" }));
     await expect(request).toHaveBeenCalledExactlyOnceWith(threadCommand({ type: "stop" }));

@@ -102,7 +102,19 @@ test("session writes require the current list and cannot affect an imported thre
     assert.equal(latestChat(other.client, imported)?.status, "ready");
   });
   const imported = other.client.views.at(-1)!.selected;
-  const saved = (await connect(imported)).views[0].threads[imported];
+  const view = (await connect(imported)).views[0];
+  const saved = view.threads[imported];
+  const messages = view.entries.changed
+    .map(([, e]) => e)
+    .filter((e) => e.type === "user" || e.type === "agent");
+  assert.deepEqual(
+    messages.map((e) => e.text),
+    ["Original question", "Original answer"],
+  );
+  assert.deepEqual(
+    messages.map((e) => e.timeUnknown),
+    [true, true],
+  );
   assert.ok(saved);
   assert.equal(saved.title, "External session");
   assert.equal(saved.sessionId, sessionId);
