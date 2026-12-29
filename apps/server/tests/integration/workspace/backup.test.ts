@@ -1,4 +1,4 @@
-import type { ProjectActionCommand, ProjectActions } from "@tuki/protocol";
+import type { ProjectActionCommand } from "@tuki/protocol";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { basename, join, sep } from "node:path";
@@ -50,9 +50,7 @@ test("a live workspace exports a reviewed, isolated copy for desktop and web", a
     preview: null,
   };
   writeFileSync(join(root, "tuki.json"), JSON.stringify({ actions: [shared] }));
-  const actions = <T extends ProjectActionCommand>(
-    operation: T,
-  ): Promise<T extends { type: "run" } ? null : ProjectActions> =>
+  const actions = <T extends ProjectActionCommand>(operation: T) =>
     request({ type: "projectActions", threadId: id, root, operation });
   const catalog = await actions({ type: "inspect" });
   const saved = await actions({ type: "save", revision: catalog.revision, action: local });

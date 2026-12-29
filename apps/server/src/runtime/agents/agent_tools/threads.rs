@@ -205,11 +205,11 @@ pub(super) async fn call(
                 )
                 .await?;
             caller.check_write(&*hub.data.lock().await)?;
-            return Ok(receipt);
+            return Ok(json!(receipt));
         }
         TukiRemoteResult { host, task_id } => {
             caller.check_write(&*hub.data.lock().await)?;
-            let result = hub.remote_result(&caller.id, &host, &task_id).await?;
+            let result = json!(hub.remote_result(&caller.id, &host, &task_id).await?);
             let mut data = hub.data.lock().await;
             caller.check_write(&data)?;
             if finished(&result) {

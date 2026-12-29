@@ -554,6 +554,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await web.keyboard.press("Escape");
     await web.evaluate(async () => {
       const { root } = await window.tuki.projects();
+      if (!root) throw new Error("Missing project root");
       await window.tuki.agents.account(
         { id: crypto.randomUUID(), workspace: root, provider: "claude", browserAccess: false },
         { type: "account", method: null, logout: false },
@@ -644,6 +645,7 @@ test("Electron and web share a Rust session, survive reconnect and keep history 
     await expect(web.getByText("Received: continue here")).toHaveCount(1);
     const result = await web.evaluate(async () => {
       const { root } = await window.tuki.projects();
+      if (!root) throw new Error("Missing project root");
       return window.tuki.workspace.query(root, { type: "document", path: "example.txt" });
     });
     expect(result).toMatchObject({ type: "document", text: "a shared file" });

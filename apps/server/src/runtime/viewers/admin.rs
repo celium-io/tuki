@@ -48,7 +48,7 @@ pub(in crate::runtime) async fn request(
     let (output, _) = mpsc::channel(1);
     let mut owner = Viewer::new(ViewerRole::Owner, output, String::new(), None);
     let result = match command {
-        Cmd::Projects => Ok(hub.project_list(None).await),
+        Cmd::Projects => Ok(json!(hub.project_list(None).await)),
         Cmd::AddRoot { root, provider } => hub.register_project(root, provider).await,
         Cmd::SaveAgent {
             ref id,
@@ -69,10 +69,15 @@ pub(in crate::runtime) async fn request(
                 Ok(data.installed())
             } else {
                 drop(data);
-                hub.command(&mut owner, command).await
+                hub.command(&mut owner, command)
+                    .await
+                    .map(|reply| json!(reply))
             }
         }
-        other => hub.command(&mut owner, other).await,
+        other => hub
+            .command(&mut owner, other)
+            .await
+            .map(|reply| json!(reply)),
     };
     let result = match result {
         Ok(value) => (StatusCode::OK, Json(value)),

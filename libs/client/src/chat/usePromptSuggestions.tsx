@@ -27,7 +27,7 @@ function invalidOrigin(source: Pulls): Pulls {
 }
 
 async function projectRepo(host: Host, threadId: string) {
-  const { repo } = await host.platform.remote.request<{ repo: string }>({
+  const { repo } = await host.platform.remote.request({
     type: "github",
     threadId,
     repo: "",
@@ -74,7 +74,7 @@ export function usePromptSuggestions(
     async function load() {
       const repo = await projectRepo(host, id);
       if (!current) return;
-      const { items } = await host.platform.remote.request<{ items: GithubItem[] }>({
+      const { items } = await host.platform.remote.request({
         type: "github",
         threadId: id,
         repo,
@@ -121,13 +121,13 @@ export function usePromptSuggestions(
         const target = { source: results, number: search, title };
         async function findPulls() {
           if (title) {
-            const items = await host.platform.remote.request<GithubPullMatch[]>({
+            const items = await host.platform.remote.request({
               ...request,
               action: { type: "searchPulls", title },
             });
             if (current) setLookup({ ...target, items });
           } else {
-            const item = await host.platform.remote.request<GithubItem | null>({
+            const item = await host.platform.remote.request({
               ...request,
               action: { type: "lookupPull", id: search },
             });

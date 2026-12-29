@@ -1,7 +1,7 @@
 import { useFormDiscard } from "../host/editorDrafts";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
-import type { RemoteChoices } from "@tuki/protocol";
+import type { RemoteChoices, RemoteStart } from "@tuki/protocol";
 import { providerName } from "../agents/agents";
 import { basename, type Thread } from "../chat/history";
 import { useHost } from "./host";
@@ -16,14 +16,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
   const guard = useFormDiscard();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [receipt, show] = useState<{
-    host: string;
-    threadId: string;
-    branch: string;
-    commit: string;
-    status: string;
-    linkNotSaved?: boolean;
-  }>();
+  const [receipt, show] = useState<RemoteStart>();
   const connected = computers.some(
     ([id, row]) => row.status === "connected" && (target === "auto" || target === id),
   );
@@ -54,7 +47,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
     lookup.current = lookup.current.then(async () => {
       if (!current) return;
       try {
-        const result = await host.platform.remote.request<RemoteChoices>({
+        const result = await host.platform.remote.request({
           type: "remoteChoices",
           threadId: thread.id,
           host: target,
@@ -89,7 +82,7 @@ export function RemoteThread({ thread, close }: { thread: Thread; close: () => v
     setError("");
     try {
       show(
-        await host.platform.remote.request<NonNullable<typeof receipt>>({
+        await host.platform.remote.request({
           type: "runRemote",
           threadId: thread.id,
           run: {

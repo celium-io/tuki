@@ -170,7 +170,7 @@ pub(super) async fn verify_root(
     Ok(id)
 }
 
-pub(super) async fn resolve(node: &str) -> Result<Value> {
+pub(super) async fn resolve(node: &str) -> Result<()> {
     let response = cli::graphql(json!({
         "query":"mutation ResolveDiscussion($id:ID!) {
             resolveReviewThread(input:{threadId:$id}) { thread { id isResolved } }
@@ -184,5 +184,5 @@ pub(super) async fn resolve(node: &str) -> Result<Value> {
             "GitHub did not confirm resolution. Check the discussion before retrying.".into(),
         );
     }
-    Ok(json!({"number":null}))
+    Ok(())
 }

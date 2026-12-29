@@ -251,7 +251,7 @@ impl Hub {
         expected: &tuki_protocol::SetupTarget,
         handoff: Option<i64>,
         directories: Vec<String>,
-    ) -> Result<Value> {
+    ) -> Result<tuki_protocol::SessionPreview> {
         let provider = &expected.provider;
         let target = |d: &Data| -> Result<_> {
             let t = d.threads.get(id).ok_or("Unknown thread")?;
@@ -275,7 +275,7 @@ impl Hub {
         if target(&*self.data.lock().await)? != initial {
             return Err("Session settings changed. Request a fresh preview.".into());
         }
-        Ok(json!(result?.ok_or(crate::agent::NO_PREVIEW)?))
+        result?.ok_or_else(|| crate::agent::NO_PREVIEW.into())
     }
 
     pub(in crate::runtime) async fn delegation_model(

@@ -28,13 +28,13 @@ export function agentCommands(
       const entry = await native.install(selection, report);
       report({ stage: "Finishing" });
       return await (entry
-        ? request<InstalledAgent[]>({
+        ? request({
             type: "saveAgent",
             id: entry.id,
             agent: entry.agent,
             revision: revision ?? null,
           })
-        : request<InstalledAgent[]>({ type: "agents" }));
+        : request({ type: "agents" }));
     } finally {
       host.agents.setState({ installing: undefined });
     }
@@ -45,7 +45,7 @@ export function agentCommands(
     detect: native?.detect,
     useDetected: native?.detect
       ? async (agent) => {
-          const installed = await request<InstalledAgent[]>({ type: "agents" });
+          const installed = await request({ type: "agents" });
           if (
             host.agents.getState().builtinProviders?.includes(agent.id) ||
             !detectedAction(installed, agent.id, host.chats.getState().threads)
@@ -62,7 +62,7 @@ export function agentCommands(
     async install(id, version, revision, previous) {
       if (!native) throw new Error("Open Tuki in Electron to install agents.");
       // Check before running install scripts. Rust rechecks after the download.
-      const installed = await request<InstalledAgent[]>({ type: "agents" });
+      const installed = await request({ type: "agents" });
       const current = registryInstallation(installed, id, revision);
       if (
         current?.revision !== revision ||

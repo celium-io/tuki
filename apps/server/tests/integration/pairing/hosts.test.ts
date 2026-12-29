@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
-import type { HostReply, HostRequest, HostStatus, WorkspaceCommand } from "@tuki/protocol";
+import type { HostReply, HostRequest, HostStatus } from "@tuki/protocol";
 import { linkedHosts, startHost } from "@tuki/testing/linked-hosts";
 import { exchange } from "@tuki/testing/phone-host";
 import { backup, connectViewer, thread, latestChat } from "@tuki/testing/workspace-rpc";
@@ -1146,7 +1146,7 @@ test("workspace edits and commits stay on the linked computer", async (t) => {
   const read = { type: "query", root, query: { type: "document", path: save.path } } as const;
   assert.deepEqual(await studio.owner.request(read), { ...read.query, text: save.text });
   await viewer.request({ type: "git", root, action: { type: "stage", path: save.path } });
-  const { snapshot } = await viewer.request<WorkspaceCommand, { snapshot?: string }>({
+  const { snapshot } = await viewer.request({
     type: "query",
     root,
     query: { type: "changes" },

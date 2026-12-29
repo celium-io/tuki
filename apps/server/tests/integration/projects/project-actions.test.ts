@@ -5,7 +5,6 @@ import type {
   GithubLink,
   GithubDetail,
   ProjectActionCommand,
-  ProjectActions,
   WorktreeList,
   WorktreeTarget,
 } from "@tuki/protocol";
@@ -57,15 +56,12 @@ function project(t: TestContext) {
   git("commit", "--allow-empty", "-qm", "base");
   return { root, git };
 }
-type ActionReply<T extends ProjectActionCommand> = Promise<
-  T extends { type: "run" } ? null : ProjectActions
->;
 async function open(root: string) {
   await request({ type: "addRoot", root });
   const threadId = (await connect()).views[0].selected;
   const viewer = await connect(threadId);
   const scope = { threadId, root };
-  const actions = <T extends ProjectActionCommand>(operation: T, client = viewer): ActionReply<T> =>
+  const actions = <T extends ProjectActionCommand>(operation: T, client = viewer) =>
     client.request({ type: "projectActions", ...scope, operation });
   return { scope, viewer, actions };
 }
@@ -1032,12 +1028,10 @@ test("worktrees offer setup and cleanup in the exact checkout with independent t
   });
   const target = (await list()).checkouts.find((c) => c.branch === "isolated");
   assert.ok(target);
-  const call = <T extends ProjectActionCommand>(operation: T): ActionReply<T> =>
+  const call = <T extends ProjectActionCommand>(operation: T) =>
     viewer.request({ type: "projectActions", root: target.path, threadId: id, operation });
-  const clean = <T extends ProjectActionCommand>(
-    operation: T,
-    checkout: WorktreeTarget = target,
-  ): ActionReply<T> => parent.request({ type: "projectActions", ...scope, checkout, operation });
+  const clean = <T extends ProjectActionCommand>(operation: T, checkout: WorktreeTarget = target) =>
+    parent.request({ type: "projectActions", ...scope, checkout, operation });
   const fresh = await call(inspect);
   assert.deepEqual(fresh.trusted, []);
   assert.deepEqual(fresh.local, [cleanup]);

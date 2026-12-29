@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { History, X } from "lucide-react";
 import { PatchExcerpt } from "./PatchExcerpt";
 import { useState } from "react";
-import type { CheckpointAction, CheckpointPreview, CodeCheckpoint } from "@tuki/protocol";
+import type { CheckpointAction, CodeCheckpoint } from "@tuki/protocol";
 
 type Selection = CodeCheckpoint & { preview: string; patch: string };
 
@@ -24,8 +24,8 @@ export function CodeCheckpoints({
   const [error, setError] = useState("");
   const [items, setItems] = useState<CodeCheckpoint[]>([]);
   const [selected, setSelected] = useState<Selection>();
-  const request = <T,>(action: CheckpointAction) =>
-    host.platform.remote.request<T>({ type: "codeCheckpoints", threadId, root, action });
+  const request = <A extends CheckpointAction>(action: A) =>
+    host.platform.remote.request({ type: "codeCheckpoints", threadId, root, action });
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -44,13 +44,13 @@ export function CodeCheckpoints({
   function load() {
     setSelected(undefined);
     setItems([]);
-    void run(async () => setItems(await request<CodeCheckpoint[]>({ type: "list" })));
+    void run(async () => setItems(await request({ type: "list" })));
   }
 
   async function preview(item: CodeCheckpoint) {
     const [{ createTwoFilesPatch }, result] = await Promise.all([
       import("diff"),
-      request<CheckpointPreview>({ type: "preview", id: item.id }),
+      request({ type: "preview", id: item.id }),
     ]);
     const patch = createTwoFilesPatch(
       "Current",

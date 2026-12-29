@@ -360,8 +360,8 @@ export function watchRelay(
     selected = view.selected;
   }
 
-  function request<T = void>(command: WorkspaceCommand, limit = patience) {
-    return new Promise<T>((resolve, reject) => {
+  function request(command: WorkspaceCommand, limit = patience) {
+    return new Promise<void>((resolve, reject) => {
       if (!socket || state !== "ready") return reject(new Error("Disconnected"));
       const id = ++next;
       const timer = setTimeout(() => {
@@ -369,9 +369,9 @@ export function watchRelay(
         reject(new Error("No answer"));
       }, limit);
       pending.set(id, {
-        resolve(value) {
+        resolve() {
           clearTimeout(timer);
-          resolve(value as T);
+          resolve();
         },
         reject(error) {
           clearTimeout(timer);

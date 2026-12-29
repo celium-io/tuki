@@ -657,7 +657,7 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     root,
     query: { type: "diffVersion", path: save.path, revision: "untracked" },
   } as const;
-  const original = await viewer.request<WorkspaceCommand, { version: string }>(untracked);
+  const original = await viewer.request(untracked);
   assert.match(original.version, /^[0-9a-f]{64}$/);
   assert.deepEqual(await second.request(untracked), original);
   assert.notDeepEqual(await primary.request(untracked), original);
@@ -671,7 +671,7 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     root,
     query: { type: "diffVersion", path: save.path, revision: "staged" },
   } as const;
-  const mark = await viewer.request<WorkspaceCommand, { version: string }>(check);
+  const mark = await viewer.request(check);
   assert.match(mark.version, /^[0-9a-f]{64}$/);
   assert.deepEqual(await second.request(check), mark);
   assert.notDeepEqual(await primary.request(check), mark);
@@ -679,7 +679,7 @@ test("workspace edits require the reviewed text and Git acts on the selected pro
     viewer.request({ ...check, query: { ...check.query, revision: "untracked" } }),
   );
   await assert.rejects(viewer.request({ ...check, root: dirname(root) }));
-  const { snapshot } = await viewer.request<WorkspaceCommand, { snapshot?: string }>({
+  const { snapshot } = await viewer.request({
     type: "query",
     root,
     query: { type: "changes" },

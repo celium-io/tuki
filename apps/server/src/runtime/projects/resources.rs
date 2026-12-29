@@ -275,22 +275,22 @@ impl Hub {
         project: &str,
         offset: usize,
         dismiss: Option<String>,
-    ) -> Result<Value> {
+    ) -> Result<Option<Vec<Resource>>> {
         let (mut d, rows) = self.resources(project).await?;
         if let Some(revision) = dismiss {
             let item = by_revision(&rows, &revision)?;
             self.save_resource(&mut d, project, key(item), None, None)
                 .await?;
-            return Ok(Value::Null);
+            return Ok(None);
         }
         drop(d);
-        Ok(serde_json::to_value(
+        Ok(Some(
             rows.into_values()
                 .flatten()
                 .skip(offset)
                 .take(100)
                 .collect::<Vec<_>>(),
-        )?)
+        ))
     }
 
     pub(in crate::runtime) async fn resource_tool(

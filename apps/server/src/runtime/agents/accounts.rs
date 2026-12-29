@@ -610,7 +610,7 @@ impl Hub {
         name: String,
         folder: Option<String>,
         preview: bool,
-    ) -> Result<Value> {
+    ) -> Result<String> {
         let name = checked_name(&name)?;
         // Every account change holds this lock, so two viewers cannot claim one folder.
         let _guard = self.context_writes.lock().await;
@@ -664,7 +664,7 @@ impl Hub {
         };
         self.save_agent_account(&mut *self.data.lock().await, account)
             .await?;
-        Ok(json!(id))
+        Ok(id)
     }
 
     async fn save_agent_account(&self, d: &mut Data, account: AgentAccount) -> Result<()> {
@@ -684,7 +684,7 @@ impl Hub {
         id: String,
         revision: Option<String>,
         name: String,
-    ) -> Result<Value> {
+    ) -> Result<()> {
         let name = checked_name(&name)?;
         let _guard = self.context_writes.lock().await;
         let mut d = self.data.lock().await;
@@ -706,7 +706,7 @@ impl Hub {
             id,
         };
         self.save_agent_account(&mut d, account).await?;
-        Ok(Value::Null)
+        Ok(())
     }
 
     pub(in crate::runtime) async fn remove_agent_account(
@@ -714,7 +714,7 @@ impl Hub {
         id: String,
         revision: String,
         delete_folder: bool,
-    ) -> Result<Value> {
+    ) -> Result<()> {
         let _guard = self.context_writes.lock().await;
         let mut d = self.data.lock().await;
         let account = d
@@ -777,6 +777,6 @@ impl Hub {
                     )
                 })?;
         }
-        Ok(Value::Null)
+        Ok(())
     }
 }

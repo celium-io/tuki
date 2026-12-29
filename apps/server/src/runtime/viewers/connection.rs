@@ -277,7 +277,7 @@ pub(super) async fn session(
                 if !send(&mut ws,reply).await {break}
             }
             Some(answer) = boards.join_next() => {
-                let Ok((id, result)): Result<(Value, crate::runtime::Result<Value>), _> = answer else { break };
+                let Ok((id, result)): Result<(Value, crate::runtime::Result<tuki_protocol::WorkspaceReply>), _> = answer else { break };
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     Ok(value) => json!({"id":id,"value":value}),

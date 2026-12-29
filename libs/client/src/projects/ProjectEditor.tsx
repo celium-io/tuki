@@ -39,7 +39,7 @@ export function ProjectEditor({
     let current = true;
     setError("");
     void host.platform.remote
-      .request<ProjectContext>({ type: "projectContext", threadId, projectId })
+      .request({ type: "projectContext", threadId, projectId })
       .then((value) => {
         if (current) setContext(value);
       })
@@ -64,7 +64,7 @@ export function ProjectEditor({
     setPending(true);
     setError("");
     try {
-      const next = await host.platform.remote.request<ProjectContext>({
+      const next = await host.platform.remote.request({
         type: "saveProjectContext",
         threadId,
         projectId,

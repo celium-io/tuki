@@ -80,7 +80,7 @@ function useProfile(threadId: string, limit: number, beforeTurn?: string, turn?:
       previous.current = previous.current.then(async () => {
         if (!current()) return null;
         try {
-          const result = await host.platform.remote.request<ThreadProfile>({
+          const result = await host.platform.remote.request({
             type: "loadProfile",
             threadId,
             limit,

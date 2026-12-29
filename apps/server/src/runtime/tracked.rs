@@ -1,5 +1,5 @@
 //! Membership is a viewer convenience. It never extends an agent's session grant.
-use super::{Data, Hub, Result, Value, json, uuid, workspace};
+use super::{Data, Hub, Result, json, uuid, workspace};
 use std::path::Path;
 use tuki_protocol::{RepositoryTarget, TrackedRepository};
 
@@ -84,7 +84,7 @@ impl Hub {
         thread: &str,
         project: &str,
         change: Membership,
-    ) -> Result<Value> {
+    ) -> Result<Vec<TrackedRepository>> {
         if let Membership::Track(path) = &change {
             {
                 let d = self.data.lock().await;
@@ -121,7 +121,7 @@ impl Hub {
         *group = json!(rows);
         d.save_preferences(&self.store, prefs).await?;
         self.notify();
-        Ok(json!(rows))
+        Ok(rows)
     }
 
     pub(super) async fn validate_target(

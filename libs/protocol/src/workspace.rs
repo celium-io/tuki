@@ -10,6 +10,7 @@ mod github;
 mod hosts;
 mod profile;
 mod project;
+mod replies;
 mod viewer;
 mod workflows;
 pub use apps::*;
@@ -19,6 +20,7 @@ pub use github::*;
 pub use hosts::*;
 pub use profile::*;
 pub use project::*;
+pub use replies::*;
 pub use viewer::*;
 pub use workflows::*;
 

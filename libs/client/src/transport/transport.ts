@@ -6,7 +6,12 @@ import { PHONE_PROTOCOL_VERSION } from "@tuki/protocol/constants";
 import { moveFile } from "../chat/promptText";
 import type { Native, Endpoint, View } from "../platform/view";
 import { patchChat } from "../model/snapshots";
-import { localCapabilities, workspaceCapabilities, type Platform } from "../platform/platform";
+import {
+  localCapabilities,
+  workspaceCapabilities,
+  type Platform,
+  type Reply,
+} from "../platform/platform";
 import { agentCommands } from "../agents/installation";
 import type { TerminalEvent } from "../platform/workspace";
 import { setInstalled } from "../agents/agents";
@@ -124,13 +129,13 @@ export function platform(
   const hiddenDraft = "Reopen the removed project before closing this window to save your draft.";
   let ready = false;
   let retry = 0;
-  function send<T>(command: WorkspaceCommand): Promise<T> {
+  function send<C extends WorkspaceCommand>(command: C): Promise<Reply<C>> {
     return new Promise((resolve, reject) => {
       if (!ready || socket?.readyState !== WebSocket.OPEN)
         throw new Error("Disconnected. Wait for Tuki to reconnect.");
       const id = ++next;
       socket.send(JSON.stringify({ id, command }));
-      pending.set(id, { resolve: (value) => resolve(value as T), reject });
+      pending.set(id, { resolve: (value) => resolve(value as Reply<C>), reject });
     });
   }
   async function resumeShell(ws: WebSocket, id: string, shell: Shell) {
@@ -188,7 +193,7 @@ export function platform(
     (id) => (sending.has(id) ? undefined : host.chats.getState().threads[id]?.draftGeneration),
     native && !limited ? (id) => host.chats.getState().threads[id]?.draft : undefined,
   );
-  function request<T = void>(command: WorkspaceCommand): Promise<T> {
+  function request<C extends WorkspaceCommand>(command: C): Promise<Reply<C>> {
     if (
       ready &&
       command.type === "thread" &&
@@ -228,7 +233,7 @@ export function platform(
     if (ready && command.type === "thread" && command.action.type === "submit") {
       const id = command.threadId;
       sending.add(id);
-      return send<T>(command).finally(() => sending.delete(id));
+      return send(command).finally(() => sending.delete(id));
     }
     const terminal =
       command.type === "projectActions" && command.operation.type === "run"
@@ -238,7 +243,7 @@ export function platform(
           : undefined;
     if (native?.updates && terminal && !sessionTerminals.has(terminal)) {
       sessionTerminals.add(terminal);
-      return send<T>(command).catch((error) => {
+      return send(command).catch((error) => {
         sessionTerminals.delete(terminal);
         throw error;
       });
@@ -806,11 +811,15 @@ export function platform(
     projects: () => request({ type: "projects" }),
     chooseFolder: native?.chooseFolder,
     agents: agentCommands(host, request, native),
-    release: (id) => request<void>({ type: "release", id }).catch(() => undefined),
+    async release(id) {
+      await request({ type: "release", id }).catch(() => undefined);
+    },
     browser: { ...native?.browser, endpoint: () => request({ type: "browser" }) },
     workspace: {
       query: (root, query, target) => request({ type: "query", root, query, target }),
-      git: (root, action, target) => request({ type: "git", root, action, target }),
+      async git(root, action, target) {
+        await request({ type: "git", root, action, target });
+      },
       terminal: (cmd) => {
         if (cmd.type === "close") {
           shells.delete(cmd.id);
@@ -823,7 +832,7 @@ export function platform(
           if (!ready) return;
         }
         const receiver = terminals.get(cmd.id);
-        void request<unknown>({ type: "terminal", command: cmd }).then(
+        void request({ type: "terminal", command: cmd }).then(
           (key) => {
             if (
               cmd.type === "open" &&
@@ -852,7 +861,9 @@ export function platform(
     visual: native?.visual ?? ((html) => request({ type: "visual", html })),
     releaseVisual:
       native?.releaseVisual ??
-      ((url) => request<void>({ type: "releaseVisual", url }).catch(() => {})),
+      (async (url) => {
+        await request({ type: "releaseVisual", url }).catch(() => {});
+      }),
     saveAttachment: native?.saveAttachment,
     exportThread:
       native?.exportThread ??

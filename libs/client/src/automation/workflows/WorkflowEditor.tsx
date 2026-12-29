@@ -153,7 +153,7 @@ function ActionField({
     if (!threadId || !host.platform?.remote) return;
     let active = true;
     void host.platform.remote
-      .request<ProjectActions>({
+      .request({
         type: "projectActions",
         root,
         threadId,

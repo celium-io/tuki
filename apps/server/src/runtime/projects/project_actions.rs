@@ -1,6 +1,6 @@
 //! The profile stores definitions only. Reviews are scoped to this server and checkout.
 use crate::runtime::{
-    Arc, Data, Hub, PathBuf, Result, Store, Value, Viewer,
+    Arc, Data, Hub, PathBuf, Result, Store, Viewer,
     jobs::{self, Ticket},
     json, terminal, uuid, workflows, workspace, worktrees,
 };
@@ -723,7 +723,7 @@ impl Hub {
         viewer: &mut Viewer,
         owner: Owner<'_>,
         op: ProjectActionCommand,
-    ) -> Result<Value> {
+    ) -> Result<Option<ProjectActions>> {
         use ProjectActionCommand::*;
         let root = owner
             .checkout
@@ -772,7 +772,7 @@ impl Hub {
                     );
                 }
             }
-            return Ok(Value::Null);
+            return Ok(None);
         }
         let files = self.action_files(root).await?;
         let checkout = match owner.checkout {
@@ -796,7 +796,7 @@ impl Hub {
                 if let Some(resolved) = &checkout {
                     d.check_checkout_setup(root, resolved)?;
                 }
-                return Ok(json!(catalog));
+                return Ok(Some(catalog));
             }
             Save { revision, .. }
             | Delete { revision, .. }
@@ -897,6 +897,6 @@ impl Hub {
                 d.action_reviews.remove(root);
             }
         }
-        Ok(json!(d.catalog(root, &files)?))
+        Ok(Some(d.catalog(root, &files)?))
     }
 }

@@ -1,4 +1,4 @@
-import type { RepositoryTarget } from "@tuki/protocol";
+import type { WorkspaceCommand, RepositoryTarget } from "@tuki/protocol";
 import type {
   Account,
   AccountRequest,
@@ -17,6 +17,9 @@ import type {
   WorkspaceQuery,
 } from "./workspace";
 import type { UsageRecord } from "../model/model";
+
+export type { Reply } from "./replies";
+import type { Reply } from "./replies";
 
 declare global {
   interface Window {
@@ -111,12 +114,9 @@ export interface Platform {
     action: import("@tuki/protocol").HostAction,
   ) => Promise<import("@tuki/protocol").HostSettings>;
   webhookOrigin?: () => Promise<string>;
-  managePhones?: (action: import("@tuki/protocol").PhoneAction) => Promise<{
-    origin: string | null;
-    devices: { id: string; name: string; expires?: number }[];
-    pair?: string;
-    revoked?: boolean;
-  }>;
+  managePhones?: (
+    action: Exclude<import("@tuki/protocol").PhoneAction, { action: "forget" }>,
+  ) => Promise<import("@tuki/protocol").PhoneSettings>;
   notifications?: {
     supported(): Promise<boolean>;
     show(id: string, kind: "attention" | "completed", context?: string): Promise<void>;
@@ -198,7 +198,7 @@ export interface Platform {
     dismissRecovered?(value: string): void;
     setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
     syncDraft(threadId: string): Promise<void>;
-    request<T = void>(command: import("@tuki/protocol").WorkspaceCommand): Promise<T>;
+    request<C extends WorkspaceCommand>(command: C): Promise<Reply<C>>;
     usage(start: number): Promise<UsageRecord[]>;
   };
 }

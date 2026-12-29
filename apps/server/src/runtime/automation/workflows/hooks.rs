@@ -43,7 +43,7 @@ impl Hub {
         &self,
         target: tuki_protocol::WorkflowTarget,
         rotate: bool,
-    ) -> Result<Value> {
+    ) -> Result<String> {
         let mut flow = self.data.lock().await.workflow(&target)?;
         if !matches!(
             flow.definition.trigger,
@@ -80,7 +80,7 @@ impl Hub {
         if let Some(old) = old {
             forget_key(&target.id, &old).await;
         }
-        Ok(Value::String(secret))
+        Ok(secret)
     }
 }
 

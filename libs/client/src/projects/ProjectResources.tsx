@@ -61,7 +61,7 @@ export function ProjectResources({
     async function load() {
       const rows: ProjectResource[] = [];
       while (current) {
-        const batch = await host.platform.remote.request<ProjectResource[]>({
+        const batch = await host.platform.remote.request({
           type: "projectResources",
           projectId,
           ...(rows.length ? { offset: rows.length } : {}),

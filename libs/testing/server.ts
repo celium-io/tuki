@@ -17,7 +17,7 @@ import {
   connectViewer as openViewer,
   type ViewerSocket,
   type RpcClient,
-  type Reply,
+  type FixtureReply,
 } from "./viewer.ts";
 interface StartOptions {
   dataDir?: string;
@@ -179,10 +179,8 @@ export const serverLog = () => log;
 export function workflowEndpoint(id: string) {
   return new URL("/hooks/workflows/" + id, url.replace("ws:", "http:"));
 }
-export function request<C extends WorkspaceCommand, T extends Reply<C> = Reply<C>>(
-  command: C,
-): Promise<T> {
-  return primary.request<C, T>(command);
+export function request<C extends WorkspaceCommand>(command: C): Promise<FixtureReply<C>> {
+  return primary.request(command);
 }
 export function requestRaw(command: unknown) {
   return primary.requestRaw(command);
@@ -193,10 +191,13 @@ export async function setupTarget(threadId: string) {
   const { provider, workspace, setupRevision: revision } = target;
   return { provider, workspace, revision };
 }
-export async function run<T>(root: string, command: WorkspaceCommand): Promise<T> {
+export async function run<C extends WorkspaceCommand>(
+  root: string,
+  command: C,
+): Promise<FixtureReply<C>> {
   if (!roots.has(root)) {
     await request({ type: "addRoot", root });
     roots.add(root);
   }
-  return request<WorkspaceCommand, T>(command);
+  return request(command);
 }

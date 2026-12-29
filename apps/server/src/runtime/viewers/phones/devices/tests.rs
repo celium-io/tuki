@@ -1,6 +1,6 @@
 use super::super::{Client, Login};
 use super::*;
-use crate::runtime::string;
+use serde_json::json;
 
 const SITE: &str = "https://phone.example.org";
 
@@ -9,7 +9,10 @@ fn registry() -> Result<Registry> {
 }
 
 async fn issue(db: &Registry) -> Result<String> {
-    string(&db.manage(PhoneAction::Pair).await?["pair"])
+    db.manage(PhoneAction::Pair)
+        .await?
+        .pair
+        .ok_or_else(|| "Missing pair".into())
 }
 
 #[tokio::test]
@@ -34,7 +37,11 @@ async fn migration_never_upgrades_a_companion_and_only_browsers_can_redeem_works
         assert!(!access.workspace && !access.terminal);
     }
     for terminal in [false, true] {
-        let code = string(&db.manage(PhoneAction::PairWorkspace { terminal }).await?["pair"])?;
+        let code = db
+            .manage(PhoneAction::PairWorkspace { terminal })
+            .await?
+            .pair
+            .unwrap();
         assert!(db.pair(code.clone(), "App".into(), false).await.is_err());
         let key = db.pair(code, "Browser".into(), true).await?;
         assert!(db.login(key.clone(), false).await.is_err());
@@ -79,7 +86,7 @@ async fn one_unexpired_challenge_can_enrol_exactly_one_device() -> Result<()> {
     let list = db.manage(PhoneAction::List).await?;
     let name = if browser { "Browser" } else { "Native" };
     assert_eq!(
-        list,
+        json!(list),
         json!({"origin":SITE, "devices":[{"id":grant.id, "name":name}]})
     );
     Ok(())
@@ -106,7 +113,10 @@ async fn only_hashed_access_survives_restart_and_revocation_stops_all_viewers() 
     let id = first.id.clone();
     for _ in 0..2 {
         let reply = db.manage(PhoneAction::Revoke { id: id.clone() }).await?;
-        assert_eq!(reply["devices"], json!([{"id":neighbor.id,"name":"Other"}]));
+        assert_eq!(
+            json!(reply.devices),
+            json!([{"id":neighbor.id,"name":"Other"}])
+        );
     }
     tokio::time::timeout(Duration::from_secs(1), first.revoked()).await?;
     assert!(first.invalid() && second.invalid() && !neighbor.invalid());
@@ -160,7 +170,7 @@ async fn browser_login_expires_and_forget_uses_only_the_authenticated_cookie() -
         .execute("UPDATE phones SET expires=1 WHERE expires IS NOT NULL", [])?;
     assert!(db.login(expired, true).await.is_err());
     let list = db.manage(PhoneAction::List).await?;
-    assert_eq!(list["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(list.devices.len(), 1);
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Snapshot } from "@tuki/testing/workspace-rpc";
-import type { ThreadAction, ThreadProfile, WorkspaceCommand } from "@tuki/protocol";
+import type { ThreadAction, WorkspaceCommand } from "@tuki/protocol";
 import type { Entry } from "@tuki/client/core/model";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
@@ -28,7 +28,11 @@ export type Harness = Awaited<ReturnType<typeof start>>;
 export const answers = (entries: PromptEntry[]) =>
   entries.filter((e) => ["c", "later"].includes(e.messageId ?? "")).map((e) => e.text);
 
-export async function sendCommand(client: Socket, id: number, command: WorkspaceCommand) {
+export async function sendCommand<C extends WorkspaceCommand>(
+  client: Socket,
+  id: number,
+  command: C,
+) {
   // Keep listening while skipping patches. A new once() loses later frames
   // when the socket dispatches multiple messages before our next await.
   const messages = on(client, "message", {
@@ -39,8 +43,9 @@ export async function sendCommand(client: Socket, id: number, command: Workspace
   for await (const [event] of messages) {
     const reply = JSON.parse(event.data);
     if (reply.id !== id) continue;
-    if (reply.error) throw new Error(reply.error);
-    return reply.value as unknown;
+    if (typeof reply.error === "string")
+      throw Object.assign(new Error(reply.error), { code: reply.code });
+    return reply.value as import("@tuki/client/shared/platform").Reply<C>;
   }
   throw new Error("Socket closed before the workspace command reply");
 }
@@ -113,7 +118,7 @@ export async function start(
     const handoffPosition = view.threads?.[view.selected]?.handoffPosition;
     return command({ type: "thread", threadId: view.selected, action, handoffPosition }, client);
   }
-  const command = (payload: WorkspaceCommand, client = socket) =>
+  const command = <C extends WorkspaceCommand>(payload: C, client = socket) =>
     sendCommand(client, ++sequence, payload);
   return {
     async crash() {
@@ -170,7 +175,7 @@ export async function start(
         threadId: view.selected,
         limit: 50,
         turn,
-      }) as Promise<ThreadProfile>,
+      }),
     workspace: workspace ?? profile.path,
     provider: () => view.threads[view.selected]?.provider,
     open,

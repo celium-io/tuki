@@ -1,6 +1,6 @@
 use super::{
-    Digest, FileRevision, GitAction, Hub, Path, PathBuf, Result, Sha256, Value, Viewer, changes,
-    check_workspace, git, json, project_context, relative, repository,
+    Digest, FileRevision, GitAction, Hub, Path, PathBuf, Result, Sha256, Viewer, changes,
+    check_workspace, git, project_context, relative, repository,
 };
 use std::{fs, io::Read};
 use tuki_protocol::{FileAction, RepositoryTarget};
@@ -107,7 +107,7 @@ pub(in crate::runtime) async fn file_action(
     viewer: &mut Viewer,
     project: &str,
     action: FileAction,
-) -> Result<Value> {
+) -> Result<Option<String>> {
     hub.data.lock().await.check(project)?;
     let root = tokio::fs::canonicalize(project).await?;
     check_workspace(hub, &viewer.selected, project, &root).await?;
@@ -132,7 +132,7 @@ pub(in crate::runtime) async fn file_action(
             FileAction::Create { path } => {
                 fs::File::create_new(location(&root, &path)?).map_err(|_| exists)?;
             }
-            FileAction::Review { .. } => return Ok(json!(version(&file)?)),
+            FileAction::Review { .. } => return Ok(Some(version(&file)?)),
             FileAction::Rename {
                 path,
                 to,
@@ -147,7 +147,7 @@ pub(in crate::runtime) async fn file_action(
                 }
                 if case_alias(&file, &dest)? {
                     fs::rename(file, dest).map_err(|_| exists)?;
-                    return Ok(Value::Null);
+                    return Ok(None);
                 }
                 // A hard link reserves the new name without replacing a concurrent creation.
                 fs::hard_link(&file, &dest).map_err(|_| exists)?;
@@ -164,7 +164,7 @@ pub(in crate::runtime) async fn file_action(
                 recycle(&file)?;
             }
         }
-        Ok(Value::Null)
+        Ok(None)
     })
     .await?
 }
@@ -175,7 +175,7 @@ pub(super) async fn discard(
     target: Option<&RepositoryTarget>,
     root: &Path,
     action: GitAction,
-) -> Result<Value> {
+) -> Result<Option<tuki_protocol::DiscardReview>> {
     let (path, expected) = match action {
         GitAction::ReviewDiscard { path } => (path, None),
         GitAction::Discard { path, version } => (path, Some(version)),
@@ -214,9 +214,11 @@ pub(super) async fn discard(
         };
         let current = hex(fingerprint.chain_update(contents));
         let Some(expected) = expected else {
-            return Ok(Some(
-                json!({"version":current,"tracked":tracked,"deleted":deleted}),
-            ));
+            return Ok(Some(tuki_protocol::DiscardReview {
+                version: current,
+                tracked,
+                deleted,
+            }));
         };
         if expected != current {
             return Err(CHANGED.into());
@@ -228,12 +230,12 @@ pub(super) async fn discard(
     })
     .await??;
     if let Some(review) = result {
-        return Ok(review);
+        return Ok(Some(review));
     }
     if tracked {
         git(root, &["checkout-index", "--", &path]).await.map_err(|_| {
             "Git could not restore the staged file. Check the folder and recover any discarded copy from Trash."
         })?;
     }
-    Ok(Value::Null)
+    Ok(None)
 }

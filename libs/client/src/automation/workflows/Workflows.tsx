@@ -128,7 +128,7 @@ function WebhookSetup({ target, managed }: { target: WorkflowTarget; managed: bo
     setPending(true);
     setMessage("");
     try {
-      const key = await host.platform.remote.request<string>({
+      const key = await host.platform.remote.request({
         type: "generateWorkflowKey",
         target,
         rotate: managed,

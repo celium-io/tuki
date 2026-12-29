@@ -1,91 +1,14 @@
 import type { View } from "@tuki/client/shared/view";
 import type { Thread } from "@tuki/client/core/model";
-import type { InstalledAgent, ProjectList } from "@tuki/client/shared/session";
-import type { Platform } from "@tuki/client/shared/platform";
-import type {
-  TerminalEvent,
-  WorkspacePage,
-  AgentAccountStatus,
-  ExecutionReply,
-  HostSettings,
-  ViewerHandshake,
-  WorkspaceCommand,
-  ThreadProfile,
-  MessageMatch,
-  TaskGraph,
-  TrackedRepository,
-  Workflow,
-  WorktreeList,
-  ScheduledTask,
-  ProjectContext,
-  ProjectResource,
-  ContextCatalog,
-  ContextPreview,
-  ContextUnifier,
-} from "@tuki/protocol";
+import type { Reply } from "@tuki/client/shared/platform";
+import type { TerminalEvent, ViewerHandshake, WorkspaceCommand } from "@tuki/protocol";
 
 export type { View, Thread };
-type RemoteReceipt = Omit<Extract<ExecutionReply, { kind: "task" }>, "kind"> & { host: string };
-// Keep common replies tied to the same contracts as the clients. Other commands
-// require the caller to specify its expected result or narrow it after receipt.
-interface Replies {
-  query: WorkspacePage;
-  loadProfile: ThreadProfile;
-  searchMessages: MessageMatch[];
-  taskGraph: TaskGraph;
-  threadImpact: import("@tuki/protocol").ThreadImpact;
-  draftTask: string;
-  editWork: null;
-  hostResources: import("@tuki/protocol").HostResources;
-  setTaskBlocker: null;
-  account: Awaited<ReturnType<Platform["agents"]["account"]>>;
-  board: import("@tuki/protocol").BoardView;
-  hosts: HostSettings;
-  remoteChoices: import("@tuki/protocol").RemoteChoices;
-  runRemote: RemoteReceipt & { commit: string; branch: string };
-  remoteResult: RemoteReceipt;
-  phones: Awaited<ReturnType<NonNullable<Platform["managePhones"]>>>;
-  projects: ProjectList;
-  trackRepository: TrackedRepository[];
-  untrackRepository: TrackedRepository[];
-  agents: InstalledAgent[];
-  reviewIdleAgents: import("@tuki/protocol").IdleAgentReview;
-  disconnectIdleAgents: null;
-  saveAgent: InstalledAgent[];
-  enable: InstalledAgent[];
-  uninstallAgent: InstalledAgent[];
-  agentAccounts: AgentAccountStatus[];
-  addAgentAccount: string;
-  previewImport: ContextPreview;
-  syncContexts: ContextUnifier;
-  disableContextSync: ContextUnifier;
-  worktrees: WorktreeList;
-  createWorktree: string;
-  openWorktree: null;
-  newThread: string;
-  launchSuggestion: string;
-  draftIssue: string;
-  newScratch: string;
-  newSideChat: string;
-  createWorkflow: Workflow;
-  runWorkflow: Workflow;
-  setWorkflowEnabled: Workflow;
-  answerWorkflow: Workflow;
-  cancelWorkflow: Workflow;
-  createSchedule: ScheduledTask;
-  updateSchedule: ScheduledTask;
-  runSchedule: ScheduledTask;
-  setScheduleEnabled: ScheduledTask;
-  projectResources: ProjectResource[];
-  projectContext: ProjectContext;
-  saveProjectContext: ProjectContext;
-  contexts: ContextCatalog;
-  readContext: ContextPreview;
-  reviewContexts: ContextUnifier;
-}
-export type Reply<C extends WorkspaceCommand> = C["type"] extends keyof Replies
-  ? Replies[C["type"]]
-  : unknown;
+// A test workspace always has a root. Validate that fixture invariant before
+// narrowing the nullable field that the CLI can receive without a selection.
+export type FixtureReply<C extends WorkspaceCommand> = C extends { type: "projects" }
+  ? Reply<C> & { root: string }
+  : Reply<C>;
 export type Snapshot = Required<Omit<View, "side" | "error" | "threads">> & {
   threads: Record<string, Thread>;
 } & Pick<View, "error" | "side">;
@@ -160,9 +83,15 @@ export async function connectViewer(
       socket.close();
       await closed.promise;
     },
-    request: requestRaw as <C extends WorkspaceCommand, T extends Reply<C> = Reply<C>>(
-      command: C,
-    ) => Promise<T>,
+    async request<C extends WorkspaceCommand>(command: C): Promise<FixtureReply<C>> {
+      const reply = await requestRaw(command);
+      if (
+        command.type === "projects" &&
+        !(reply && typeof reply === "object" && "root" in reply && typeof reply.root === "string")
+      )
+        throw new Error("The test viewer has no project root.");
+      return reply as FixtureReply<C>;
+    },
     requestRaw,
   };
 }

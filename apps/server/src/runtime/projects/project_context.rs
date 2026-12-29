@@ -2,7 +2,6 @@
 //! the agent automatically. No context text is copied into the thread record.
 use crate::runtime::{Data, Hub, LabFeature, Result, Thread, agent_tools, projects, uuid};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
@@ -181,7 +180,7 @@ impl Hub {
         thread_id: &str,
         project_id: &str,
         edit: Option<ProjectEdit>,
-    ) -> Result<Value> {
+    ) -> Result<ProjectContext> {
         if selected != thread_id {
             return Err("Select this conversation first.".into());
         }
@@ -221,7 +220,7 @@ impl Hub {
         context.applied = thread.live.is_some()
             && thread.chat.fields["startingAt"].is_null()
             && thread.project_instructions == Some(Sha256::digest(&context.instructions).into());
-        Ok(json!(context))
+        Ok(context)
     }
 
     pub(in crate::runtime) async fn project_instructions(

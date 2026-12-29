@@ -866,7 +866,10 @@ impl Hub {
         }
     }
 
-    pub(in crate::runtime) async fn list_worktrees(&self, source: Source<'_>) -> Result<Value> {
+    pub(in crate::runtime) async fn list_worktrees(
+        &self,
+        source: Source<'_>,
+    ) -> Result<WorktreeList> {
         let root = source.root;
         source.validate(self).await?;
         let mut list = inventory(Path::new(root)).await?;
@@ -938,7 +941,7 @@ impl Hub {
                 None => message.to_owned(),
             });
         }
-        Ok(serde_json::to_value(list)?)
+        Ok(list)
     }
 
     pub(in crate::runtime) async fn create_worktree(

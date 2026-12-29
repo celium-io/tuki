@@ -21,7 +21,7 @@ type Edit = {
 };
 
 export function pendingDrafts(
-  send: (command: WorkspaceCommand) => Promise<void>,
+  send: (command: WorkspaceCommand) => Promise<unknown>,
   ready: (threadId: string) => boolean,
   report: (error: unknown) => void,
   reportSave: (threadId: string, error?: string) => void,

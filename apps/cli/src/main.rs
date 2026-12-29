@@ -8,12 +8,16 @@ mod update;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use qrcode::{QrCode, render::unicode};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
 };
-use tuki_protocol::{HostAction, PhoneAction, WorkspaceCommand as Cmd};
+use tuki_protocol::{
+    HostAction, HostSettings, PairedDevice, PhoneAction, PhoneSettings, ProjectList,
+    WorkspaceCommand as Cmd,
+};
 
 const VERSION: &str = match option_env!("TUKI_BUILD_VERSION") {
     Some(v) => v,
@@ -186,189 +190,287 @@ fn check_revocation(reply: &Value, group: &str) -> Result<()> {
     }
 }
 
-fn display(value: &Value, machine: bool) {
+enum Output {
+    Status,
+    Invitation,
+    Pair,
+    Hosts,
+    Devices,
+    Doctor,
+    Added,
+    Service,
+    Projects,
+    Agents,
+    Json,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Status {
+    server_version: String,
+    pid: u32,
+    origin: Option<String>,
+    warning: Option<String>,
+    browser: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct ServiceStatus {
+    service: String,
+    installed: bool,
+    running: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct Agent {
+    id: String,
+    name: String,
+    version: String,
+    enabled: bool,
+}
+
+fn display(output: Output, value: &Value, machine: bool) -> Result<()> {
+    render(&mut io::stdout().lock(), output, value, machine)
+}
+
+fn render(out: &mut impl Write, output: Output, value: &Value, machine: bool) -> Result<()> {
     if machine {
-        println!("{value}");
-    } else if let Some(invitation) = value["invitation"].as_str() {
-        println!(
-            "{} · one use · expires in five minutes\n{invitation}",
-            value["access"]
-                .as_str()
-                .unwrap_or("Check access before sharing")
-        );
-    } else if let Some(url) = value["url"].as_str() {
-        if let Ok(qr) = QrCode::new(url) {
-            println!(
-                "{}",
-                qr.render::<unicode::Dense1x2>()
-                    .light_color(unicode::Dense1x2::Light)
-                    .dark_color(unicode::Dense1x2::Dark)
-                    .build()
-            );
-        }
-        println!(
-            "{} access · one use · expires in five minutes\n{url}",
-            value["access"].as_str().unwrap_or_default()
-        );
-    } else if let Some(version) = value["serverVersion"].as_str() {
-        println!("Tuki {version} is running (PID {})", value["pid"]);
-        println!(
-            "Remote access  {}",
-            value["origin"].as_str().unwrap_or("Off")
-        );
-        if let Some(warning) = value["warning"].as_str() {
-            println!("Warning  {warning}");
-        }
-        if value["browser"] == true {
-            println!("Run tuki to open the local workspace.");
-        }
-        if !value["origin"].is_null() {
-            println!("Run tuki pair in another terminal to connect a trusted device.");
-        }
-    } else if value["links"].is_array() && value["grants"].is_array() {
-        show_hosts(value);
-    } else if let Some(devices) = value["devices"].as_array() {
-        show_devices(devices);
-    } else if value["runtime"].is_boolean() && value["server"].is_object() {
-        show_doctor(value);
-    } else if value["added"].is_string() {
-        println!("Added project {}", label(&value["added"]));
-    } else if value["service"].is_string() && value["installed"].is_boolean() {
-        let state = if value["installed"] != true {
-            "not installed"
-        } else if value["running"] == true {
-            "running"
-        } else {
-            "stopped"
-        };
-        println!("Service {}  {state}", label(&value["service"]));
-    } else if let Some(projects) = value["projects"].as_array() {
-        println!("Projects ({})", projects.len());
-        for project in projects {
-            println!("  {}", label(project));
-        }
-    } else if let Some(agents) = value.as_array() {
-        println!("Agents ({})", agents.len());
-        for agent in agents {
-            let enabled = if agent["enabled"] == true {
-                "Enabled"
-            } else {
-                "Disabled"
-            };
-            println!(
-                "  {}  {}  {}  {enabled}",
-                label(&agent["id"]),
-                label(&agent["name"]),
-                label(&agent["version"])
-            );
-        }
-    } else {
-        println!("{}", serde_json::to_string_pretty(value).unwrap());
+        writeln!(out, "{value}")?;
+        return Ok(());
     }
+    match output {
+        Output::Invitation => {
+            let invitation = value["invitation"]
+                .as_str()
+                .context("Missing host invitation")?;
+            let access = value["access"]
+                .as_str()
+                .context("Missing invitation access")?;
+            writeln!(
+                out,
+                "{access} · one use · expires in five minutes\n{invitation}"
+            )?;
+        }
+        Output::Pair => {
+            let url = value["url"].as_str().context("Missing pairing URL")?;
+            if let Ok(qr) = QrCode::new(url) {
+                writeln!(
+                    out,
+                    "{}",
+                    qr.render::<unicode::Dense1x2>()
+                        .light_color(unicode::Dense1x2::Light)
+                        .dark_color(unicode::Dense1x2::Dark)
+                        .build()
+                )?;
+            }
+            writeln!(
+                out,
+                "{} access · one use · expires in five minutes\n{url}",
+                value["access"].as_str().unwrap_or_default()
+            )?;
+        }
+        Output::Status => {
+            let status = Status::deserialize(value)?;
+            writeln!(
+                out,
+                "Tuki {} is running (PID {})",
+                status.server_version, status.pid
+            )?;
+            writeln!(
+                out,
+                "Remote access  {}",
+                status.origin.as_deref().unwrap_or("Off")
+            )?;
+            if let Some(warning) = status.warning {
+                writeln!(out, "Warning  {warning}")?;
+            }
+            if status.browser {
+                writeln!(out, "Run tuki to open the local workspace.")?;
+            }
+            if status.origin.is_some() {
+                writeln!(
+                    out,
+                    "Run tuki pair in another terminal to connect a trusted device."
+                )?;
+            }
+        }
+        Output::Hosts => show_hosts(out, HostSettings::deserialize(value)?)?,
+        Output::Devices => show_devices(out, &PhoneSettings::deserialize(value)?.devices)?,
+        Output::Doctor => show_doctor(out, value)?,
+        Output::Added => writeln!(out, "Added project {}", label(&value["added"]))?,
+        Output::Service => {
+            let service = ServiceStatus::deserialize(value)?;
+            let state = if !service.installed {
+                "not installed"
+            } else if service.running {
+                "running"
+            } else {
+                "stopped"
+            };
+            writeln!(out, "Service {}  {state}", clean(&service.service))?;
+        }
+        Output::Projects => {
+            let ProjectList { projects, .. } = ProjectList::deserialize(value)?;
+            writeln!(out, "Projects ({})", projects.len())?;
+            for project in projects {
+                writeln!(out, "  {}", clean(&project))?;
+            }
+        }
+        Output::Agents => {
+            let agents = Vec::<Agent>::deserialize(value)?;
+            writeln!(out, "Agents ({})", agents.len())?;
+            for agent in agents {
+                let enabled = if agent.enabled { "Enabled" } else { "Disabled" };
+                writeln!(
+                    out,
+                    "  {}  {}  {}  {enabled}",
+                    clean(&agent.id),
+                    clean(&agent.name),
+                    clean(&agent.version)
+                )?;
+            }
+        }
+        Output::Json => writeln!(out, "{}", serde_json::to_string_pretty(value)?)?,
+    }
+    Ok(())
+}
+
+#[test]
+fn human_output_follows_the_command_even_with_unrelated_fields() {
+    let reply = json!({"projects":["Example"],"url":"unexpected","invitation":"unexpected"});
+    let mut out = vec![];
+    render(&mut out, Output::Projects, &reply, false).unwrap();
+    assert_eq!(out, b"Projects (1)\n  Example\n");
+    out.clear();
+    assert!(render(&mut out, Output::Status, &reply, false).is_err());
+    assert!(render(&mut out, Output::Agents, &reply, false).is_err());
+    assert!(
+        render(
+            &mut out,
+            Output::Invitation,
+            &json!({"links":[],"grants":[]}),
+            false
+        )
+        .is_err()
+    );
+    for output in [Output::Hosts, Output::Devices, Output::Service] {
+        assert!(render(&mut out, output, &reply, false).is_err());
+    }
+    assert!(out.is_empty());
+    render(&mut out, Output::Projects, &reply, true).unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&out).unwrap(), reply);
 }
 
 fn label(value: &Value) -> String {
-    value.as_str().unwrap_or_default().replace(
+    clean(value.as_str().unwrap_or_default())
+}
+
+fn clean(value: &str) -> String {
+    value.replace(
         |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'),
         " ",
     )
 }
 
-fn access(row: &Value) -> &'static str {
-    if row["control"] == true {
-        "Control"
-    } else {
-        "View only"
-    }
+fn access(control: bool) -> &'static str {
+    if control { "Control" } else { "View only" }
 }
 
-fn show_hosts(value: &Value) {
-    println!(
+fn show_hosts(out: &mut impl Write, settings: HostSettings) -> Result<()> {
+    writeln!(
+        out,
         "This computer  {}",
-        if value["name"].is_null() {
-            "Unnamed".to_owned()
+        clean(settings.name.as_deref().unwrap_or("Unnamed"))
+    )?;
+    if settings.unreachable == Some(true) {
+        writeln!(
+            out,
+            "Removed here. Revoke access on the other computer when it is available."
+        )?;
+    }
+    writeln!(out, "Outgoing links ({})", settings.links.len())?;
+    for link in settings.links {
+        writeln!(
+            out,
+            "  {}  {}  {}  {}\n    ID {}  Revision {}",
+            clean(&link.name),
+            access(link.control),
+            label(&json!(link.status)),
+            clean(&link.origin),
+            clean(&link.id),
+            clean(&link.revision)
+        )?;
+    }
+    writeln!(out, "Incoming grants ({})", settings.grants.len())?;
+    for grant in settings.grants {
+        let status = if grant.connected {
+            "Connected"
         } else {
-            label(&value["name"])
-        }
-    );
-    if value["unreachable"] == true {
-        println!("Removed here. Revoke access on the other computer when it is available.");
-    }
-    for (key, title) in [("links", "Outgoing links"), ("grants", "Incoming grants")] {
-        let Some(rows) = value[key].as_array() else {
-            continue;
+            "Offline"
         };
-        println!("{title} ({})", rows.len());
-        for row in rows {
-            let name = label(&row["name"]);
-            let id = label(&row["id"]);
-            if key == "links" {
-                println!(
-                    "  {name}  {}  {}  {}\n    ID {id}  Revision {}",
-                    access(row),
-                    label(&row["status"]),
-                    label(&row["origin"]),
-                    label(&row["revision"])
-                );
-            } else {
-                let status = if row["connected"] == true {
-                    "Connected"
-                } else {
-                    "Offline"
-                };
-                println!("  {name}  {}  {status}  ID {id}", access(row));
-            }
-        }
+        writeln!(
+            out,
+            "  {}  {}  {status}  ID {}",
+            clean(&grant.name),
+            access(grant.control),
+            clean(&grant.id)
+        )?;
     }
+    Ok(())
 }
 
-fn show_devices(devices: &[Value]) {
-    println!("Paired devices ({})", devices.len());
+fn show_devices(out: &mut impl Write, devices: &[PairedDevice]) -> Result<()> {
+    writeln!(out, "Paired devices ({})", devices.len())?;
     for device in devices {
-        let access = if device["terminal"] == true {
+        let access = if device.terminal == Some(true) {
             "Workspace and terminal"
-        } else if device["workspace"] == true {
+        } else if device.workspace == Some(true) {
             "Workspace"
         } else {
             "Companion"
         };
-        println!(
+        writeln!(
+            out,
             "  {}  {access}  ID {}",
-            label(&device["name"]),
-            label(&device["id"])
-        );
-        if let Some(expires) = device["expires"].as_i64()
+            clean(&device.name),
+            clean(&device.id)
+        )?;
+        if let Some(expires) = device.expires
             && let Ok(date) = jiff::Timestamp::from_millisecond(expires)
         {
-            println!("    Browser access expires {date}");
+            writeln!(out, "    Browser access expires {date}")?;
         }
     }
+    Ok(())
 }
 
-fn show_doctor(value: &Value) {
-    println!("Tuki {}", label(&value["version"]));
-    println!("Profile  {}", label(&value["profile"]));
-    println!("Runtime  Available");
+fn show_doctor(out: &mut impl Write, value: &Value) -> Result<()> {
+    writeln!(out, "Tuki {}", label(&value["version"]))?;
+    writeln!(out, "Profile  {}", label(&value["profile"]))?;
+    writeln!(out, "Runtime  Available")?;
     if let Some(check) = value["browserLibraries"].as_str() {
-        println!("Browser  {check}");
+        writeln!(out, "Browser  {check}")?;
     }
-    println!(
+    writeln!(
+        out,
         "Web app  {}",
         if value["web"] == true {
             "Available"
         } else {
             "Missing"
         }
-    );
-    println!(
+    )?;
+    writeln!(
+        out,
         "Configured origin  {}",
         value["configuredOrigin"].as_str().unwrap_or("Off")
-    );
+    )?;
     if let Some(detail) = value["server"]["detail"].as_str() {
-        println!("Server  {detail}");
+        writeln!(out, "Server  {detail}")?;
     } else {
-        display(&value["server"], false);
+        render(out, Output::Status, &value["server"], false)?;
     }
+    Ok(())
 }
 
 fn project_root(path: &Path) -> Result<String> {
@@ -386,7 +488,7 @@ async fn add(host: &host::Server, root: String, provider: Option<String>) -> Res
     Ok(json!({"added":root}))
 }
 
-async fn setup(dir: &Path) -> Result<Value> {
+async fn setup(dir: &Path) -> Result<(Output, Value)> {
     let _lock = update::running_lock()?;
     let folder = ask("Trusted project directory (Enter to skip):")?;
     let root = (!folder.is_empty())
@@ -415,9 +517,12 @@ async fn setup(dir: &Path) -> Result<Value> {
         result?;
     }
     if install {
-        return service::run(service::Action::Install, dir);
+        return Ok((
+            Output::Service,
+            service::run(service::Action::Install, dir)?,
+        ));
     }
-    Ok(json!({"configured":true,"next":"tuki serve"}))
+    Ok((Output::Json, json!({"configured":true,"next":"tuki serve"})))
 }
 
 async fn run(cli: Cli) -> Result<()> {
@@ -432,7 +537,7 @@ async fn run(cli: Cli) -> Result<()> {
             .join(tuki_protocol::PROFILE_VENDOR)
             .join(tuki_protocol::PROFILE_NAME),
     };
-    let output = match cli.command {
+    let (output, value) = match cli.command {
         Some(Command::TailnetProxy { https }) => return network::serve_proxy(https).await,
         Some(Command::Serve(options)) => return host::run(&dir, options, false, cli.json).await,
         None => return host::run(&dir, network::Options::default(), true, cli.json).await,
@@ -443,19 +548,24 @@ async fn run(cli: Cli) -> Result<()> {
             );
             setup(&dir).await?
         }
-        Some(Command::Service(action)) => service::run(action, &dir)?,
-        Some(Command::Update(options)) => update::run(options)?,
-        Some(Command::Doctor) => host::doctor(&dir).await?,
+        Some(Command::Service(action)) => (Output::Service, service::run(action, &dir)?),
+        Some(Command::Update(options)) => (Output::Json, update::run(options)?),
+        Some(Command::Doctor) => (Output::Doctor, host::doctor(&dir).await?),
         Some(cmd) => {
             let server = host::Server::connect(&dir).await?;
             match cmd {
-                Command::Status => server.status().await?,
-                Command::Projects(Project::Add { path, agent }) => {
-                    add(&server, project_root(&path)?, agent).await?
+                Command::Status => (Output::Status, server.status().await?),
+                Command::Projects(Project::Add { path, agent }) => (
+                    Output::Added,
+                    add(&server, project_root(&path)?, agent).await?,
+                ),
+                Command::Projects(Project::List) => {
+                    (Output::Projects, server.request(Cmd::Projects).await?)
                 }
-                Command::Projects(Project::List) => server.request(Cmd::Projects).await?,
-                Command::Agents(action) => agents::run(&server, action).await?,
-                Command::Devices(Device::List) => server.devices(PhoneAction::List).await?,
+                Command::Agents(action) => (Output::Agents, agents::run(&server, action).await?),
+                Command::Devices(Device::List) => {
+                    (Output::Devices, server.devices(PhoneAction::List).await?)
+                }
                 Command::Hosts(command) => {
                     let action = command.action(cli.json)?;
                     let access = match action {
@@ -475,12 +585,19 @@ async fn run(cli: Cli) -> Result<()> {
                     if let Some(access) = access {
                         reply["access"] = json!(access);
                     }
-                    reply
+                    (
+                        if access.is_some() {
+                            Output::Invitation
+                        } else {
+                            Output::Hosts
+                        },
+                        reply,
+                    )
                 }
                 Command::Devices(Device::Revoke { id }) => {
                     let reply = server.devices(PhoneAction::Revoke { id }).await?;
                     check_revocation(&reply, "devices")?;
-                    reply
+                    (Output::Devices, reply)
                 }
                 Command::Pair {
                     workspace,
@@ -505,14 +622,16 @@ async fn run(cli: Cli) -> Result<()> {
                     } else {
                         "Companion"
                     };
-                    json!({"url":format!("{origin}/#pair={pair}"),"access":access,"expiresIn":300})
+                    (
+                        Output::Pair,
+                        json!({"url":format!("{origin}/#pair={pair}"),"access":access,"expiresIn":300}),
+                    )
                 }
                 _ => bail!("Unsupported command"),
             }
         }
     };
-    display(&output, cli.json);
-    Ok(())
+    display(output, &value, cli.json)
 }
 
 #[tokio::main]
@@ -521,7 +640,7 @@ async fn main() -> std::process::ExitCode {
     let machine = cli.json;
     if let Err(error) = run(cli).await {
         if machine {
-            eprintln!("{}", json!({"error":format!("{error:#}")}));
+            eprintln!("{}", host::machine_error(&error));
         } else {
             eprintln!("tuki: {error:#}");
         }

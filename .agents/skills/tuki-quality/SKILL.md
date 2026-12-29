@@ -198,6 +198,8 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### App permissions and storage
 
+A page effect can run again on reconnect or invalidation. Restrict it to explicit reads, including nested actions. Check [negative type cases](../../../libs/client/src/apps/requests.types.ts) with `moon run client:typecheck` and [drop a write reply](../../../e2e/settings/lab.spec.ts) after the server accepts it. Verify the refreshed list and count the writes on the wire. See the [protocol rules](../../../libs/protocol/README.md#rules-and-pitfalls) for checking the payload itself.
+
 - Read a deleted ID via the same [app queries](../../../apps/server/src/mcp/apps/query.rs) used before deletion. Lists alone miss direct access. Run the app-storage mutations for these cases.
 - Send raw duplicate keys in the [scripted app request](../../../apps/server/src/mcp/apps/tests.rs) before map conversion. Reject preview and proposal, then stage a valid draft. Revoke during upload. Expect HTTP 401 and no event.
 - For [builder proposals](../../../apps/server/src/mcp/apps/tests/builder.rs), reveal hidden fields and inspect draft and checkpoints before approval. Recover the oldest retained revision before pruning.

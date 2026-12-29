@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, FilePenLine, LayoutGrid, MessageCircle, Plus } from "lucide-react";
-import type { AppSummary, AppPage, AppCommand, AppReceipt } from "@tuki/protocol";
+import type { AppCommand, AppReceipt } from "@tuki/protocol";
 import { editorDrafts } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { NewApp, useAppSetup } from "./NewApp";
@@ -20,7 +20,7 @@ export default function PersonalApps() {
   const [setup, setSetup] = useAppSetup("new");
   function save(action: Extract<AppCommand, { type: "createDraft" | "publish" }>) {
     void write.run(async () => {
-      const result = await host.platform.remote.request<AppReceipt>({
+      const result = await host.platform.remote.request({
         type: "apps",
         action,
       });
@@ -64,7 +64,7 @@ export default function PersonalApps() {
 function Library({ open }: { open: (choice: Selection | "new") => void }) {
   const [setup] = useAppSetup("new");
   const [pages, setPages] = useState<string[]>([]);
-  const { data, notice } = usePage<AppSummary[]>({ type: "list", after: pages.at(-1) ?? null });
+  const { data, notice } = usePage({ type: "list", after: pages.at(-1) ?? null });
   return (
     <>
       <div className="apps-bar">
@@ -134,7 +134,7 @@ function Workspace({
   busy: boolean;
 }) {
   const { id, revision, draft, published } = selection;
-  const { data, notice } = usePage<AppPage>({ type: "open", app: id, revision, draft });
+  const { data, notice } = usePage({ type: "open", app: id, revision, draft });
   const [selected, select] = useState(0);
   const [chat, showChat] = useState(false);
   const button = useRef<HTMLButtonElement>(null);

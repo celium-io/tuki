@@ -26,7 +26,7 @@ test("removing and reopening a project updates Settings in both windows", async 
   await expect(name(page)).toHaveValue("Lake trails");
   const threadId = await desktop.evaluate(
     (root) =>
-      window.tuki.remote.request<string>({
+      window.tuki.remote.request({
         type: "newThread",
         root,
         provider: null,

@@ -237,7 +237,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
     state.setSaving(true);
     state.setError("");
     try {
-      const id = await host.platform.remote.request<string>({
+      const id = await host.platform.remote.request({
         type: "draftTask",
         threadId,
         root,

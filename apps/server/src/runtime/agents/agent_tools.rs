@@ -442,8 +442,10 @@ impl Session {
             Group::Github => {
                 let repo = args["repo"].as_str().unwrap_or_default();
                 let action = serde_json::from_value(args["action"].clone())?;
-                hub.github(&caller.id, repo, action, Some(&caller), None)
-                    .await
+                Ok(serde_json::to_value(
+                    hub.github(&caller.id, repo, action, Some(&caller), None)
+                        .await?,
+                )?)
             }
             Group::Resources => {
                 hub.resource_tool(&caller, serde_json::from_value(args)?)

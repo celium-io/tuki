@@ -18,7 +18,6 @@ import { useEffect, useState, useRef } from "react";
 import type {
   GithubAction,
   GithubDetail,
-  GithubConversation,
   LocalCheck,
   GithubHistory,
   GithubTrends,
@@ -54,8 +53,12 @@ const tabs = { pull: "Pull requests", issue: "Issues", run: "Actions", linked: "
 const kinds = { pull: "Pull request", issue: "Issue", run: "Run" };
 type Tab = keyof typeof tabs;
 type MessageDraft = { body: string; event: string };
-type Project = { repo: string; head: string; branch: string; links: GithubLink[] };
-type Page = { items: GithubItem[]; more: boolean };
+type Project = import("@tuki/protocol").GithubProject;
+type Page = import("@tuki/protocol").GithubPage;
+type PanelAction = Extract<
+  GithubAction,
+  { type: "conversation" | "reviewLines" | "link" | "write" | "logs" | "diff" }
+>;
 type Target = { kind: GithubKind; id: string };
 function draftKey(repo?: string, kind?: GithubKind, item?: GithubItem) {
   return JSON.stringify([repo, kind, item?.id, item?.head, item?.base, item?.state]);
@@ -221,7 +224,7 @@ function GithubPanel({
     if (!repo || tab !== "pull" || target) return;
     let current = true;
     void host.platform.remote
-      .request<string>({
+      .request({
         type: "github",
         threadId,
         trackedId,
@@ -298,7 +301,7 @@ function GithubPanel({
     setTrends(undefined);
     setDetail(undefined);
     async function load() {
-      const info = await host.platform.remote.request<Project>({
+      const info = await host.platform.remote.request({
         type: "github",
         trackedId,
         threadId,
@@ -321,7 +324,7 @@ function GithubPanel({
         return;
       }
       if (target) {
-        const data = await host.platform.remote.request<GithubDetail>({
+        const data = await host.platform.remote.request({
           type: "github",
           trackedId,
           threadId,
@@ -337,7 +340,7 @@ function GithubPanel({
       } else if (tab === "run") {
         const { workflowId, branch } = runFilter;
         if (days) {
-          const data = await host.platform.remote.request<GithubTrends>({
+          const data = await host.platform.remote.request({
             type: "github",
             trackedId,
             threadId,
@@ -347,7 +350,7 @@ function GithubPanel({
           if (current) setTrends(data);
           return;
         }
-        const data = await host.platform.remote.request<GithubHistory>({
+        const data = await host.platform.remote.request({
           type: "github",
           trackedId,
           threadId,
@@ -356,7 +359,7 @@ function GithubPanel({
         });
         if (current) setHistory(data);
       } else if (tab !== "linked") {
-        const data = await host.platform.remote.request<Page>({
+        const data = await host.platform.remote.request({
           type: "github",
           trackedId,
           threadId,
@@ -378,15 +381,15 @@ function GithubPanel({
     };
   }, [threadId, trackedId, tab, page, filter, target, refresh, runFilter, days, pullRevision]);
 
-  async function run(action: GithubAction, repository = repo) {
+  async function run(action: PanelAction, repository = repo) {
     if (!repository || running) return;
     setError("");
     setNotice("");
     setRunning(true);
     try {
-      const cmd = { type: "github", trackedId, threadId, repo: repository, action } as const;
+      const cmd = { type: "github", trackedId, threadId, repo: repository } as const;
       if (action.type === "conversation") {
-        const page = await host.platform.remote.request<GithubConversation>(cmd);
+        const page = await host.platform.remote.request({ ...cmd, action });
         setDetail((current) => {
           if (
             current?.item.id !== action.id ||
@@ -407,12 +410,12 @@ function GithubPanel({
           };
         });
       } else if (action.type === "reviewLines") {
-        setChanges(await host.platform.remote.request<GithubReviewLines>(cmd));
+        setChanges(await host.platform.remote.request({ ...cmd, action }));
         setExtra(undefined);
       } else if (action.type === "link") {
-        await host.platform.remote.request(cmd);
+        await host.platform.remote.request({ ...cmd, action });
       } else if (action.type === "write") {
-        const result = await host.platform.remote.request<{ number: number | null }>(cmd);
+        const result = await host.platform.remote.request({ ...cmd, action });
         setReview(undefined);
         setEdit(false);
         const kind = action.change.type;
@@ -429,7 +432,7 @@ function GithubPanel({
         setNotice("GitHub accepted the action.");
         setRefresh((n) => n + 1);
       } else {
-        setExtra(await host.platform.remote.request<string>(cmd));
+        setExtra(await host.platform.remote.request({ ...cmd, action }));
         setChanges(undefined);
       }
     } catch (e) {
@@ -1283,7 +1286,7 @@ function Details({
   edit: () => void;
   link?: GithubLink;
   changeLink: (mode: GithubLinkMode) => void;
-  run: (action: GithubAction) => Promise<void>;
+  run: (action: PanelAction) => Promise<void>;
   extra?: string;
   review: (change: GithubWrite) => void;
   replies: ReturnType<typeof useReviewReplies>;

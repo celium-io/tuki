@@ -89,3 +89,16 @@ test("closing one viewer rejects only its outstanding requests", { timeout: 5000
   await assert.rejects(a.client.requestRaw({ type: "projects" }), /closed/i);
   await b.client.close();
 });
+
+test("typed requests validate fixture roots and accept false results", async () => {
+  const { client, emit, id } = await viewer();
+  const projects = client.request({ type: "projects" });
+  emit({ id: id(), value: { root: null, projects: [] } });
+  await assert.rejects(projects, /no project root/);
+  const imported = client.request({ type: "imported", source: "fixture" });
+  emit({ id: id(), value: false });
+  assert.equal(await imported, false);
+  await client.close();
+  // @ts-expect-error A test cannot provide a second, invented response type.
+  await assert.rejects(client.request<{ type: "ping" }, string>({ type: "ping" }), /closed/i);
+});

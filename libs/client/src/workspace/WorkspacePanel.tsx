@@ -825,11 +825,7 @@ function WorkspaceContents({
     setBusy(true);
     try {
       if (type === "discard") {
-        const review = await host.platform.remote.request<{
-          version: string;
-          tracked: boolean;
-          deleted: boolean;
-        }>({
+        const review = await host.platform.remote.request({
           type: "git",
           root,
           target: repository,
@@ -837,7 +833,7 @@ function WorkspaceContents({
         });
         setOperation({ type, path: file, ...review });
       } else if (type === "delete" || type === "rename") {
-        const version = await host.platform.remote.request<string>({
+        const version = await host.platform.remote.request({
           type: "file",
           root,
           action: { type: "review", path: file },

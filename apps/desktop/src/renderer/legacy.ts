@@ -6,7 +6,7 @@ import { legacyPreferences } from "@tuki/client/shared/preferences";
 // Read-only bridge for pre-server desktop profiles. A retry skips committed threads.
 export async function importDesktop(request: Platform["remote"]["request"], workspace?: string) {
   const source = "desktop-" + location.protocol;
-  if (await request<boolean>({ type: "imported", source })) return;
+  if (await request({ type: "imported", source })) return;
   const prefs = localStorage.getItem("tuki.preferences");
   const history = await Dexie.exists("tuki");
   if (!history && !prefs) return;

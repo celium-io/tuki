@@ -54,7 +54,7 @@ export function Agents({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     // Show what each agent reported last. Opening settings must not start them all.
     let current = true;
-    host.platform.remote.request<AgentAccountStatus[]>({ type: "agentAccounts" }).then(
+    host.platform.remote.request({ type: "agentAccounts" }).then(
       (list) => current && setStatuses(list),
       () => current && setStatuses([]),
     );

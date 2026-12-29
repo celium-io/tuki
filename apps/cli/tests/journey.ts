@@ -30,7 +30,7 @@ async function pairedPrompt(
 ) {
   const signal = AbortSignal.timeout(20000);
   const views: View[] = [];
-  const replies = new Map<number, { error?: string }>();
+  const replies = new Map<number, { error?: string; code?: string }>();
   // Keep observing patches while a command is pending. An answer and an
   // acknowledgement can arrive in either order, even in the same read.
   socket.onmessage = ({ data }) => {
@@ -50,7 +50,8 @@ async function pairedPrompt(
     socket.send(JSON.stringify({ id, command }));
     await waitFor(() => replies.has(id));
     const reply = replies.get(id)!;
-    if (reply.error) throw new Error(reply.error);
+    if (typeof reply.error === "string")
+      throw Object.assign(new Error(reply.error), { code: reply.code });
   }
   try {
     await once(socket, "open", { signal });

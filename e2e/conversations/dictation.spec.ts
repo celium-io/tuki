@@ -289,8 +289,8 @@ test("Windows keeps delayed dictation with the original thread and respects newe
     const remote = window.tuki.remote;
     const request = remote.request;
     const reply = Promise.withResolvers<void>();
-    remote.request = async <T>(command: Parameters<typeof request>[0]) => {
-      const result = await request<T>(command);
+    remote.request = async (command) => {
+      const result = await request(command);
       if (command.type === "thread" && command.action.type === "insertDraftText") {
         remote.request = request;
         await reply.promise;

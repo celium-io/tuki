@@ -938,8 +938,8 @@ function ConnectedWorkspace({
                       onFeedback={
                         thread.archived || thread.draftGeneration === undefined
                           ? undefined
-                          : (feedback, image) =>
-                              host.platform.remote.request<void>({
+                          : async (feedback, image) => {
+                              await host.platform.remote.request({
                                 type: "thread",
                                 threadId: thread.id,
                                 handoffPosition: thread.handoffPosition,
@@ -952,7 +952,8 @@ function ConnectedWorkspace({
                                   feedback,
                                   image,
                                 },
-                              })
+                              });
+                            }
                       }
                       onClose={() => setSide(undefined)}
                     />

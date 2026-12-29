@@ -26,7 +26,7 @@ function IdleAgents() {
         const count = confirmed.threads.length;
         setNotice(count === 1 ? "Disconnected 1 agent." : "Disconnected " + count + " agents.");
       } else {
-        const result = await platform.remote.request<IdleAgentReview>({ type: "reviewIdleAgents" });
+        const result = await platform.remote.request({ type: "reviewIdleAgents" });
         if (result.threads.length) setReview(result);
         else setNotice("No idle agents are available to disconnect.");
       }

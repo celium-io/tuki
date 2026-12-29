@@ -1,15 +1,4 @@
-import type {
-  GithubAction,
-  GithubDetail,
-  GithubConversation,
-  GithubHistory,
-  GithubTrends,
-  GithubItem,
-  GithubLink,
-  GithubPullMatch,
-  GithubReviewLines,
-  GithubWrite,
-} from "@tuki/protocol";
+import type { GithubAction, GithubDetail, GithubConversation, GithubWrite } from "@tuki/protocol";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -40,27 +29,7 @@ const writes = () =>
 const repo = "example/project";
 const git = (root: string, ...args: string[]) =>
   execFileSync("git", ["-C", root, ...args], { windowsHide: true });
-interface GithubReplies {
-  defaultBranch: string;
-  project: { repo: string; links: GithubLink[]; branch: string; head: string };
-  list: { items: GithubItem[]; more: boolean };
-  history: GithubHistory;
-  trends: GithubTrends;
-  lookupPull: GithubItem | null;
-  searchPulls: GithubPullMatch[];
-  reviewLines: GithubReviewLines;
-  read: GithubDetail;
-  conversation: GithubConversation;
-  diff: string;
-  logs: string;
-  link: GithubLink[];
-  write: { number: number | null };
-}
-const github = <A extends GithubAction>(
-  threadId: string,
-  action: A,
-  repository = repo,
-): Promise<GithubReplies[A["type"]]> =>
+const github = <A extends GithubAction>(threadId: string, action: A, repository = repo) =>
   request({ type: "github", threadId, repo: repository, action });
 
 beforeEach(async () => {
@@ -989,7 +958,7 @@ test("pull request watches survive restart and reject stale changes from a secon
   assert.equal((await refs()).length, 1);
   await restartAfter(Date.now(), { githubChecksPass: true });
   const reopened = await connect(id);
-  const project = (): Promise<GithubReplies["project"]> =>
+  const project = () =>
     reopened.request({
       type: "github",
       threadId: id,

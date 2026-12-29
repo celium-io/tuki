@@ -38,7 +38,7 @@ export function BranchHistory({
     setResult(undefined);
     setError("");
     void host.platform.remote
-      .request<RepositoryHistory>({
+      .request({
         type: "repository",
         root,
         target,

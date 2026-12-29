@@ -15,15 +15,7 @@ import {
   Sun,
   Trash2,
 } from "lucide-react";
-import type {
-  AppField,
-  AppRecords,
-  AppRow,
-  AppRowKey,
-  AppRows,
-  AppValue,
-  AppView,
-} from "@tuki/protocol";
+import type { AppField, AppRecords, AppRow, AppRowKey, AppValue, AppView } from "@tuki/protocol";
 import type { Picked } from "./AppChatPanel";
 import { useHost } from "../host/host";
 import { usePage, useWrite } from "./requests";
@@ -56,7 +48,7 @@ export function Records({ app, published, view, unavailable, selection }: Props)
   const [editing, setEditing] = useState<AppRow | "new">();
   const target = { app, published, view: view.id };
   const host = useHost();
-  const { data, notice } = usePage<AppRows>({
+  const { data, notice } = usePage({
     type: "records",
     target,
     change: { type: "list", trash, after: pages.at(-1) ?? null },

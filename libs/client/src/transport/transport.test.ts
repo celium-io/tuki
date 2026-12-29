@@ -1712,6 +1712,7 @@ test("offline draft edits retain live file positions and never restore removed a
 test("workflow commands, queue actions, stash changes and shared attachments never replay on reconnect", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { remote } = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: { remote } });
   const pending = remote.start();
   await tick();
   const view = {
@@ -1745,7 +1746,7 @@ test("workflow commands, queue actions, stash changes and shared attachments nev
     { type: "restoreStashedPrompt", id: "stash", draft: "" },
     { type: "deleteStashedPrompt", id: "stash" },
   ];
-  const responses = actions.map(send);
+  const responses: Promise<unknown>[] = actions.map(send);
   assert.deepEqual(
     socket.sent.slice(1).map((packet) => packet.command?.action),
     actions,
@@ -1961,9 +1962,31 @@ test("reconnect restores only the current side tab and independent transcript pa
   assert.equal(fresh.sent[0]?.watching, null);
 });
 
+test("out-of-order replies keep false and null results separate from rejections", async () => {
+  const { remote } = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: { remote } });
+  const start = remote.start();
+  await tick();
+  const socket = currentSocket();
+  socket.open();
+  socket.receive({ view: { selected: "id", chat: {}, outbox: { images: [], queue: [] } } });
+  await start;
+  const failure = remote.request({ type: "apps", action: { type: "list", after: null } });
+  const id = socket.last.id;
+  const imported = remote.request({ type: "imported", source: "fixture" });
+  socket.receive({ id: socket.last.id, value: false });
+  socket.receive({ id, error: "", code: "futureFailure" });
+  await assert.rejects(failure, { message: "", code: "futureFailure" });
+  assert.equal(await imported, false);
+  const ping = remote.request({ type: "ping" });
+  socket.receive({ id: socket.last.id, value: null });
+  assert.equal(await ping, null);
+});
+
 test("lost trust and run requests are never replayed after reconnect", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const remote = platform(async () => ({ url: "mock", token: "test" })).remote;
+  setWindow({ tuki: { remote } });
   const start = remote.start();
   await tick();
   const ws = currentSocket();

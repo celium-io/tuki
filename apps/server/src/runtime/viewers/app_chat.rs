@@ -2,7 +2,7 @@
 //! consumes a review. A provider never sees a review ID or a previous session.
 use crate::{
     mcp::apps::{self, ChatTurn, Outcome, Review, Role},
-    runtime::{Arc, Hub, LabFeature, Result, Value, agent_tools, json, now, uuid},
+    runtime::{Arc, Hub, LabFeature, Result, agent_tools, json, now, uuid},
     storage::{Operation, RecordOperation},
 };
 use std::collections::{BTreeMap, HashSet};
@@ -101,7 +101,7 @@ impl Hub {
         self: &Arc<Self>,
         target: AppTarget,
         action: AppChatAction,
-    ) -> Result<Value> {
+    ) -> Result<tuki_protocol::ChatReply> {
         let app = target.app.clone();
         let published = target.published;
         // Stop targets the live turn, not a record view. Reading the definition
@@ -147,7 +147,7 @@ impl Hub {
                     .filter(|t| matches!(t.state, State::Failed(_)))
                     .map(|t| t.question.clone());
                 drop(data);
-                return Ok(serde_json::to_value(AppChat {
+                return Ok(tuki_protocol::ChatReply::Read(Box::new(AppChat {
                     failed_question,
                     agents: agents(),
                     settings,
@@ -155,7 +155,7 @@ impl Hub {
                     older,
                     pending,
                     error,
-                })?);
+                })));
             }
             AppChatAction::Configure { revision, policy } => {
                 self.data.lock().await.require_lab(LabFeature::Apps)?;
@@ -403,7 +403,7 @@ impl Hub {
         }
         self.data.lock().await.apps_revision = uuid();
         self.notify();
-        Ok(Value::Null)
+        Ok(tuki_protocol::ChatReply::Changed)
     }
 
     async fn finish_app_turn(self: &Arc<Self>, app: &str, id: &str, next: Option<State>) {

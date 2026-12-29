@@ -77,7 +77,7 @@ function CheckoutDialog({
     setRemove(undefined);
     setList(undefined);
     void host.platform.remote
-      .request<WorktreeList>({ type: "worktrees", root, threadId, trackedId })
+      .request({ type: "worktrees", root, threadId, trackedId })
       .then((data) => {
         if (!active) return;
         const hint = proposal?.base;
@@ -96,12 +96,19 @@ function CheckoutDialog({
     };
   }, [root, threadId, proposal?.base, proposed, refresh, trackedId]);
 
-  async function perform(command: WorkspaceCommand) {
+  async function perform(
+    command: Extract<
+      WorkspaceCommand,
+      { type: "createWorktree" | "openWorktree" | "removeWorktree" }
+    >,
+  ) {
     setPending(true);
     setError("");
     try {
-      const id = await host.platform.remote.request<string>(command);
-      if (command.type === "createWorktree") created?.(id);
+      if (command.type === "createWorktree") {
+        const id = await host.platform.remote.request(command);
+        created?.(id);
+      } else await host.platform.remote.request(command);
       if (command.type === "removeWorktree") setRefresh((n) => n + 1);
       else close();
     } catch (err) {

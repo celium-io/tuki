@@ -1,10 +1,13 @@
 //! Host-only, on-demand app pages. Never include records or drafts in chat patches.
 use crate::app_definition::Definition;
-use crate::runtime::{Hub, LabFeature, Result, Value, uuid};
+use crate::runtime::{Hub, LabFeature, Result, uuid};
 use crate::storage::{
     AppChange, Operation, RecordChange, RecordCursor, RecordOperation, RecordQuery,
 };
-use tuki_protocol::{AppCommand, AppPage, AppReceipt, AppRecords, AppRowKey, AppRows, AppSummary};
+use tuki_protocol::{
+    AppCommand, AppPage, AppReceipt, AppRecords, AppReply, AppRowKey, AppRows, AppSummary,
+    RecordReply,
+};
 
 fn records(change: AppRecords) -> Result<RecordOperation> {
     let update = |row: AppRowKey, change| RecordOperation::Change {
@@ -45,14 +48,17 @@ impl Hub {
     pub(super) async fn personal_apps(
         self: &std::sync::Arc<Self>,
         action: AppCommand,
-    ) -> Result<Value> {
+    ) -> Result<AppReply> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
+        let publish = matches!(action, AppCommand::Publish { .. });
         let write = match action {
-            AppCommand::Chat { target, action } => return self.app_chat(target, action).await,
+            AppCommand::Chat { target, action } => {
+                return self.app_chat(target, action).await.map(AppReply::Chat);
+            }
             AppCommand::List { after } => {
                 let apps: Vec<AppSummary> =
                     serde_json::from_value(self.store.run(Operation::Apps { after }).await?)?;
-                return Ok(serde_json::to_value(apps)?);
+                return Ok(AppReply::List(apps));
             }
             AppCommand::Open {
                 app,
@@ -68,10 +74,10 @@ impl Hub {
                     return Err("This version is unavailable.".into());
                 }
                 let definition = Definition::parse(&serde_json::to_vec(document)?)?;
-                return Ok(serde_json::to_value(AppPage {
+                return Ok(AppReply::Open(AppPage {
                     name: definition.name().into(),
                     views: definition.visible_views(),
-                })?);
+                }));
             }
             AppCommand::CreateDraft {
                 name,
@@ -96,7 +102,7 @@ impl Hub {
                 };
                 if list {
                     let page: AppRows = serde_json::from_value(self.store.run(op).await?)?;
-                    return Ok(serde_json::to_value(page)?);
+                    return Ok(AppReply::Records(RecordReply::List(page)));
                 }
                 op
             }
@@ -106,9 +112,13 @@ impl Hub {
         self.data.lock().await.apps_revision = uuid();
         self.notify();
         if record {
-            return Ok(Value::Null);
+            return Ok(AppReply::Records(RecordReply::Changed));
         }
         let receipt: AppReceipt = serde_json::from_value(receipt)?;
-        Ok(serde_json::to_value(receipt)?)
+        Ok(if publish {
+            AppReply::Publish(receipt)
+        } else {
+            AppReply::CreateDraft(receipt)
+        })
     }
 }

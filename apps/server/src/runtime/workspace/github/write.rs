@@ -1,6 +1,6 @@
 use super::{CHANGED, Issue, Pull, Result, Run, Value, cli, json, lines, read, reviews};
 use read::{current, path, verify_head};
-use tuki_protocol::GithubWrite;
+use tuki_protocol::{GithubReceipt, GithubWrite};
 
 pub(super) enum Mutation {
     Rest {
@@ -17,9 +17,12 @@ pub(super) enum Mutation {
 }
 
 impl Mutation {
-    pub(super) async fn send(self, repo: &str) -> Result<Value> {
+    pub(super) async fn send(self, repo: &str) -> Result<GithubReceipt> {
         let (method, path, body, reply_to) = match self {
-            Self::Resolve(node) => return reviews::resolve(&node).await,
+            Self::Resolve(node) => {
+                reviews::resolve(&node).await?;
+                return Ok(GithubReceipt::default());
+            }
             Self::Start { pull, payload } => {
                 let response = cli::api(
                     repo,
@@ -37,7 +40,7 @@ impl Mutation {
                 {
                     return Err("GitHub did not confirm the line comment. Check the discussion before retrying.".into());
                 }
-                return Ok(json!({"number":null}));
+                return Ok(GithubReceipt::default());
             }
             Self::Rest {
                 method,
@@ -60,9 +63,11 @@ impl Mutation {
                 "GitHub did not confirm the reply. Check the thread before retrying.".into(),
             );
         }
-        Ok(
-            json!({"number":response["number"],"state":response["state"],"merged":response["merged"]}),
-        )
+        Ok(GithubReceipt {
+            number: response["number"].as_u64(),
+            state: Some(response["state"].as_str().map(str::to_owned)),
+            merged: Some(response["merged"].as_bool()),
+        })
     }
 }
 

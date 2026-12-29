@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, SlidersHorizontal, X } from "lucide-react";
 import type {
-  AppChat,
   AppChatAction,
   AppExchange,
   AppPolicy,
@@ -203,7 +202,7 @@ export function AppChatPanel({
   const target = { app, published, view };
   const stale = picked.some((item) => item.published !== published);
 
-  const { data, notice } = usePage<AppChat>({
+  const { data, notice } = usePage({
     type: "chat",
     target,
     action: { type: "read", before: pages.at(-1) ?? null },

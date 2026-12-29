@@ -61,7 +61,7 @@ export function useTaskGraph({ threadId, root }: Scope) {
   useEffect(() => {
     if (offline || saving) return;
     let current = true;
-    void host.platform.remote.request<TaskGraph>({ type: "taskGraph", threadId, root }).then(
+    void host.platform.remote.request({ type: "taskGraph", threadId, root }).then(
       (result) => {
         if (current) {
           setGraph(result);

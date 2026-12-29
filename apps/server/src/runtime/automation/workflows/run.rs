@@ -1,9 +1,9 @@
 //! The host timer advances only durable checkpoints. Children use ordinary delegated receipts.
 use super::{
     ActionRun, Arc, Cancelled, Data, Failed, Hub, Interrupted, LabFeature, Result, Running,
-    Skipped, Store, Succeeded, Thread, Value, Waiting, Workflow, WorkflowAction,
-    WorkflowCheckpoint, WorkflowCondition, WorkflowRun, WorkflowTask, WorkflowTrigger, active,
-    delegation, github, now, pause, schedules, uuid, validate,
+    Skipped, Store, Succeeded, Thread, Waiting, Workflow, WorkflowAction, WorkflowCheckpoint,
+    WorkflowCondition, WorkflowRun, WorkflowTask, WorkflowTrigger, active, delegation, github, now,
+    pause, schedules, uuid, validate,
 };
 use crate::runtime::conversations::TaskState;
 use delegation::{Launch, Owner};
@@ -278,7 +278,7 @@ impl Hub {
         data: &mut Data,
         mut flow: Workflow,
         run_id: &str,
-    ) -> Result<Value> {
+    ) -> Result<Workflow> {
         if !active(&flow) || flow.runs[0].id != run_id {
             return Err("This run is no longer active.".into());
         }

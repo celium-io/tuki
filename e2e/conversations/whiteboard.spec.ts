@@ -286,8 +286,7 @@ test.describe("Linked boards", () => {
         TUKI_REMOTE_ORIGIN: "https://desk.example.org",
       });
       await addThreads(workspace, desktop, [desktop, web]);
-      const request = <T>(command: import("@tuki/protocol").WorkspaceCommand) =>
-        desktop.evaluate((command) => window.tuki.remote.request(command), command) as Promise<T>;
+
       const owner = (action: import("@tuki/protocol").BoardAction) =>
         desktop.evaluate(([threadId, action]) => window.tuki.board!(threadId, action), [
           ids.map,
@@ -298,10 +297,9 @@ test.describe("Linked boards", () => {
         elements: [{ id: "start", type: "rectangle", x: 90, y: 120, width: 100, height: 50 }],
       });
       await openThread(desktop, "Trail guide");
-      const { invitation } = await request<import("@tuki/protocol").HostSettings>({
-        type: "hosts",
-        action: "inviteControl",
-      });
+      const { invitation } = await desktop.evaluate(() =>
+        window.tuki.remote.request({ type: "hosts", action: "inviteControl" }),
+      );
       const { links } = await studio.manage({
         action: "link",
         invitation: invitation!.replace("https://desk.example.org", "http://127.0.0.1:" + port),
@@ -469,7 +467,7 @@ test("two viewers keep their zoom, undo and edits when the other one saves", asy
   const read = () =>
     desktop.evaluate(
       (threadId) =>
-        window.tuki.remote.request<import("@tuki/protocol").BoardView>({
+        window.tuki.remote.request({
           type: "board",
           threadId,
           action: { type: "read" },

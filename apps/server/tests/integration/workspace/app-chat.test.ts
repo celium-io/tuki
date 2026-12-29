@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { writeFileSync, unlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { AppChat, AppChatAction, AppCommand, AppRows, AppReceipt } from "@tuki/protocol";
+import type { AppChatAction, AppCommand } from "@tuki/protocol";
 import { appPeer } from "@tuki/testing/paths";
 import {
   useServer,
@@ -18,10 +18,11 @@ import {
 useServer();
 
 test("app chat pins the selection, commits a reviewed batch once and keeps the conversation private", async (t) => {
-  const app = (action: AppCommand, viewer = primary) => viewer.request({ type: "apps", action });
+  const app = <A extends AppCommand>(action: A, viewer = primary) =>
+    viewer.request({ type: "apps", action });
   await request({ type: "preferences", changes: { labApps: true } });
   const create = async (name: string) => {
-    const { id } = (await app({
+    const { id } = await app({
       type: "createDraft",
       name,
       layout: "list",
@@ -29,23 +30,22 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
         { id: "title", label: "Title", required: true, kind: { type: "text" } },
         { id: "star", label: "Favorite", required: false, kind: { type: "boolean" } },
       ],
-    })) as AppReceipt;
+    });
     await app({ type: "publish", app: id, revision: 1 });
     return { app: id, published: 1, view: "List" };
   };
   const target = await create("Notebook");
   const second = await create("Private shelf");
-  const chat = (action: AppChatAction, viewer = primary) =>
+  const chat = <A extends AppChatAction>(action: A, viewer = primary) =>
     app({ type: "chat", target, action }, viewer);
-  const read = async (viewer = primary) =>
-    (await chat({ type: "read", before: null }, viewer)) as AppChat;
+  const read = async (viewer = primary) => await chat({ type: "read", before: null }, viewer);
   const rows = async () =>
     (
-      (await app({
+      await app({
         type: "records",
         target,
         change: { type: "list", trash: false, after: null },
-      })) as AppRows
+      })
     ).items;
   for (const title of ["A", "B"])
     await app({ type: "records", target, change: { type: "create", fields: { title } } });
@@ -186,17 +186,17 @@ test("app chat pins the selection, commits a reviewed batch once and keeps the c
   const recent = await read();
   assert.equal(recent.history.length, 10);
   assert.equal(recent.older, true);
-  const older = (await chat({ type: "read", before: recent.history[0]!.id })) as AppChat;
+  const older = await chat({ type: "read", before: recent.history[0]!.id });
   assert.equal(older.older, false);
   assert.deepEqual(older.history, count.history);
   await assert.rejects(
     app({ type: "chat", target: second, action: { type: "read", before: recent.history[0]!.id } }),
   );
-  const separate = (await app({
+  const separate = await app({
     type: "chat",
     target: second,
     action: { type: "read", before: null },
-  })) as AppChat;
+  });
   assert.deepEqual(separate.history, []);
   assert.equal(separate.settings.policy.mode, "readOnly");
 });

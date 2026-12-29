@@ -305,8 +305,8 @@ for (const version of ["v1", "v2"]) {
           const remote = window.tuki.remote;
           const request = remote.request;
           const done = Promise.withResolvers();
-          remote.request = <T>(command: Parameters<typeof request>[0]) => {
-            const result = request<T>(command);
+          remote.request = (command) => {
+            const result = request(command);
             if (command.type === "thread" && command.action.type === "submit") {
               remote.request = request;
               done.resolve(result);

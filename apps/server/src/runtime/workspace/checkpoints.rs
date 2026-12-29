@@ -1,8 +1,8 @@
 //! Undo only a confirmed host file write. Never infer ownership from a Git diff.
 //! Contents stay in the thread's live memory and out of viewer snapshots and backups.
 use super::{
-    Arc, Hub, Mutex, Path, PathBuf, Result, Value, Viewer, check_workspace, document, git,
-    git_lock, project_context, relative, repository, uuid,
+    Arc, Hub, Mutex, Path, PathBuf, Result, Viewer, check_workspace, document, git, git_lock,
+    project_context, relative, repository, uuid,
 };
 use agent_client_protocol::v1::schema::WriteTextFileRequest;
 use std::{
@@ -240,7 +240,8 @@ pub(in crate::runtime) async fn command(
     id: &str,
     project: String,
     action: CheckpointAction,
-) -> Result<Value> {
+) -> Result<tuki_protocol::CheckpointReply> {
+    use tuki_protocol::CheckpointReply;
     let checkpoints = {
         let data = hub.data.lock().await;
         data.check(&project)?;
@@ -264,7 +265,7 @@ pub(in crate::runtime) async fn command(
                     path: e.path.clone(),
                 })
                 .collect::<Vec<_>>();
-            return Ok(serde_json::to_value(items)?);
+            return Ok(CheckpointReply::List(items));
         }
         CheckpointAction::Preview { id } => (id, None),
         CheckpointAction::Restore { id, preview } => (id, Some(preview)),
@@ -290,11 +291,11 @@ pub(in crate::runtime) async fn command(
     check_workspace(hub, &viewer.selected, &project, &root).await?;
     viewer.check_connected()?;
     let Some(preview) = preview else {
-        return Ok(serde_json::to_value(CheckpointPreview {
+        return Ok(CheckpointReply::Preview(CheckpointPreview {
             preview: edit.preview.clone(),
             current: edit.after.clone(),
             restored: edit.before.clone(),
-        })?);
+        }));
     };
     if preview != edit.preview {
         return Err("Preview this checkpoint before restoring.".into());
@@ -309,7 +310,7 @@ pub(in crate::runtime) async fn command(
     )
     .await?;
     checkpoints.0.lock().await.retain(|e| e.id != id);
-    Ok(Value::Null)
+    Ok(CheckpointReply::Restore(()))
 }
 
 #[cfg(test)]

@@ -194,12 +194,11 @@ impl Hub {
         mut flow: Workflow,
         delivery: Option<String>,
         children: &[Thread],
-    ) -> Result<Value> {
+    ) -> Result<Workflow> {
         flow.revision = uuid();
-        let value = json!(flow);
         self.store
             .run(SaveWorkflow {
-                workflow: value.clone(),
+                workflow: json!(flow),
                 delivery,
                 children: children
                     .iter()
@@ -213,9 +212,9 @@ impl Hub {
                     .collect(),
             })
             .await?;
-        data.workflows.insert(flow.id.clone(), flow);
+        data.workflows.insert(flow.id.clone(), flow.clone());
         self.notify();
-        Ok(value)
+        Ok(flow)
     }
 
     pub(in crate::runtime) async fn save_workflow(
@@ -223,7 +222,7 @@ impl Hub {
         root: String,
         definition: WorkflowDefinition,
         target: Option<WorkflowTarget>,
-    ) -> Result<Value> {
+    ) -> Result<Workflow> {
         {
             let data = self.data.lock().await;
             validate(&data, &root, &definition)?;
@@ -299,7 +298,7 @@ impl Hub {
         self: &Arc<Self>,
         target: WorkflowTarget,
         change: Change,
-    ) -> Result<Value> {
+    ) -> Result<Option<Workflow>> {
         if matches!(change, Change::Enable(true)) {
             let flow = self.data.lock().await.workflow(&target)?;
             match &flow.definition.trigger {
@@ -344,12 +343,12 @@ impl Hub {
                 if let Some(slot) = flow.signing_key_id {
                     hooks::forget_key(&flow.id, &slot).await;
                 }
-                return Ok(Value::Null);
+                return Ok(None);
             }
             Change::Enable(enabled) => {
                 // Keeping a paused trigger off is a decision too. It clears the reason.
                 if enabled == flow.enabled && flow.paused.is_none() {
-                    return Ok(json!(flow));
+                    return Ok(Some(flow));
                 }
                 flow.paused = None;
                 flow.enabled = enabled;
@@ -393,9 +392,12 @@ impl Hub {
                 run.status = if approve { Running } else { Rejected };
             }
             Change::Cancel(run_id) => {
-                return self.cancel_workflow(&mut data, flow, &run_id).await;
+                return self
+                    .cancel_workflow(&mut data, flow, &run_id)
+                    .await
+                    .map(Some);
             }
         }
-        self.checkpoint(&mut data, flow, None, &[]).await
+        self.checkpoint(&mut data, flow, None, &[]).await.map(Some)
     }
 }

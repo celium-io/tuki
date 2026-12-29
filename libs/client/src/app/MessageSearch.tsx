@@ -31,7 +31,7 @@ export function MessageSearch({
     let current = true;
     const timer = setTimeout(() => {
       void host.platform.remote
-        .request<MessageMatch[]>({
+        .request({
           type: "searchMessages",
           threadId,
           root,

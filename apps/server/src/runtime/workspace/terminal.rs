@@ -617,7 +617,7 @@ impl Viewer {
         hub: &Hub,
         cmd: TerminalCommand,
         owner: Option<String>,
-    ) -> Result<Value> {
+    ) -> Result<Option<String>> {
         use TerminalCommand::*;
         let id = match &cmd {
             Open { id, .. }
@@ -710,9 +710,9 @@ impl Viewer {
                         output: watch::channel(self.output.clone()).0,
                     });
                     // Sent only to the opener, never in terminal frames or snapshots.
-                    Value::String(key)
+                    Some(key)
                 } else {
-                    Value::Null
+                    None
                 };
                 self.attach_terminal(id, run);
                 return Ok(receipt);
@@ -741,7 +741,7 @@ impl Viewer {
                 }
             }
         }
-        Ok(Value::Null)
+        Ok(None)
     }
 }
 // A login can pause for a form or URL. Only the initiating viewer may answer.

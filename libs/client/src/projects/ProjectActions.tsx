@@ -70,7 +70,7 @@ export function ProjectActions({
     setError("");
     setEdit(undefined);
     void host.platform.remote
-      .request<Catalog>({
+      .request({
         type: "projectActions",
         root,
         threadId,
@@ -93,12 +93,18 @@ export function ProjectActions({
     };
   }, [root, threadId, checkout, trackedId, refresh, hook]);
 
-  async function submit(command: WorkspaceCommand) {
+  async function submit(
+    command:
+      | Extract<WorkspaceCommand, { type: "trackRepository" | "untrackRepository" }>
+      | (Extract<WorkspaceCommand, { type: "projectActions" }> & {
+          operation: Exclude<ProjectActionCommand, { type: "run" }>;
+        }),
+  ) {
     setBusy(true);
     setError("");
     try {
       if (command.type === "projectActions") {
-        setCatalog(await host.platform.remote.request<Catalog>(command));
+        setCatalog(await host.platform.remote.request(command));
         setEdit(undefined);
         setAllowing(undefined);
       } else await host.platform.remote.request(command);
@@ -108,7 +114,7 @@ export function ProjectActions({
       setBusy(false);
     }
   }
-  function change(operation: ProjectActionCommand) {
+  function change(operation: Exclude<ProjectActionCommand, { type: "run" }>) {
     void submit({ ...scope, operation });
   }
   async function run(action: ProjectAction, revision: string) {
