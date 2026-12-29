@@ -344,8 +344,10 @@ export function installBrowserHost(win: BrowserWindow) {
       tab.popupLogin?.start();
     }
     // Chromium reports the end of a load only if Page was enabled before it.
-    if (method === "Page.enable" && tab.popupLoaded) {
-      const frameId = tab.view.webContents.getOrCreateDevToolsTargetId();
+    // A quick page can already be opening another one, which it will report.
+    const contents = tab.view.webContents;
+    if (method === "Page.enable" && tab.popupLoaded && !contents.isLoadingMainFrame()) {
+      const frameId = contents.getOrCreateDevToolsTargetId();
       emit("Page.frameStoppedLoading", { frameId }, sessionId);
     }
     if (method === "Tuki.answerPopupLogin") {

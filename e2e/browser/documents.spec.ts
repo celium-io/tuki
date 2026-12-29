@@ -222,6 +222,7 @@ for (const mode of ["desktop", "headless"]) {
               );
               WebSocket.prototype.send = function (data) {
                 if (typeof data === "string" && data.includes('"method":"Tuki.popup"')) {
+                  Object.assign(globalThis, { heldPopup: true });
                   void reached.then(() => send.call(this, data));
                 } else send.call(this, data);
               };
@@ -260,6 +261,11 @@ for (const mode of ["desktop", "headless"]) {
             // A blank frame can clear the spinner before the control is painted.
             await expect.poll(() => canvas.evaluate(showsControl)).toBe(true);
             await canvas.click();
+          }
+          if (delayPopup) {
+            await expect
+              .poll(() => workspace.application.evaluate(() => "heldPopup" in globalThis))
+              .toBe(true);
           }
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");
