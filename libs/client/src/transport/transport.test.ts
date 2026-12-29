@@ -642,6 +642,7 @@ test("foreground refresh drops a suspended phone socket and only resends the lat
   remote.setDraft("log", "superseded edit");
   remote.setDraft("log", "offline edit");
   const lateClose = first.onclose;
+  const lateMessage = first.onmessage;
   assert.ok(lateClose);
   // A suspended network may not acknowledge close until long after resume.
   first.close = () => {
@@ -666,6 +667,12 @@ test("foreground refresh drops a suspended phone socket and only resends the lat
     [{ type: "thread", threadId: "log", action: { type: "setDraft", draft: "offline edit" } }],
   );
   lateClose({ code: 1006 });
+  const ping = remote.request({ type: "ping" });
+  lateMessage({ data: JSON.stringify({ id: next.last.id, value: "obsolete" }) });
+  lateMessage({ data: JSON.stringify({ view: { selected: "obsolete" } }) });
+  next.receive({ id: next.last.id, value: "current" });
+  assert.equal(await ping, "current");
+  assert.equal(useChats.getState().selected, "log");
   assert.equal(useChats.getState().disconnected, false);
   assert.ok(next.onclose);
   next.onclose({ code: 4401 });
@@ -1792,9 +1799,82 @@ test("an outdated host fails at startup without reconnecting", async (t) => {
   socket.receive({ view: { selected: "id", chat: { images: [], queue: [] } } });
   await assert.rejects(start, /restart the Tuki host/);
   assert.equal(socket.readyState, 3);
+  assert.equal(socket.onmessage, null);
   t.mock.timers.tick(5000);
   await tick();
   assert.equal(currentSocket(), socket);
+});
+
+test("closing a linked viewer during endpoint lookup cancels startup and ignores a late failure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let fail!: (error: Error) => void;
+  const lookup = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  const owner = createHost("", (): Platform => api);
+  const api = platform(() => lookup, undefined, undefined, owner);
+  setWindow({ tuki: api });
+  const ended = t.mock.fn();
+  const before = sockets.length;
+  const link = owner.openLink!({ id: "studio", revision: "one" }, "id", ended);
+  link.close();
+  await assert.rejects(link.ready, /Closed linked host/);
+  fail(new Error("offline"));
+  await tick();
+  t.mock.timers.tick(20000);
+  await tick();
+  assert.equal(sockets.length, before);
+  assert.equal(ended.mock.callCount(), 0);
+  assert.equal(link.host.chats.getState().error, undefined);
+});
+
+test("a closed link releases its page listener and ignores a failing reconnect lookup", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let fail!: (error: Error) => void;
+  const retry = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  let attempts = 0;
+  const owner = createHost("", (): Platform => api);
+  const api = platform(
+    async () => (++attempts === 1 ? { url: "mock", token: "test" } : retry),
+    undefined,
+    undefined,
+    owner,
+  );
+  const page = new EventTarget();
+  setWindow(Object.assign(page, { tuki: api }));
+  const add = t.mock.method(page, "addEventListener");
+  const remove = t.mock.method(page, "removeEventListener");
+  const link = owner.openLink!({ id: "studio", revision: "one" }, "id", () =>
+    assert.fail("unexpected revocation"),
+  );
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  ws.receive({
+    view: {
+      selected: "id",
+      chat: {},
+      outbox: { images: [], queue: [] },
+      remoteAccess: { id: "grant", host: "studio", workspace: true, terminal: false },
+    },
+  });
+  await link.ready;
+  assert.equal(add.mock.calls[0]?.arguments[0], "pagehide");
+  ws.close();
+  t.mock.timers.tick(250);
+  await tick();
+  assert.equal(attempts, 2);
+  link.close();
+  assert.deepEqual(remove.mock.calls[0]?.arguments, add.mock.calls[0]?.arguments);
+  const state = link.host.chats.getState();
+  fail(new Error("offline"));
+  await tick();
+  t.mock.timers.tick(20000);
+  await tick();
+  assert.equal(attempts, 2);
+  assert.equal(link.host.chats.getState(), state);
 });
 
 test("desktop restart needs an acknowledged draft, idle work and a live connection", async (t) => {
@@ -1831,6 +1911,10 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
     await assert.rejects(restart(), /project jobs/);
   }
   ws.receive({ view: { jobs: [] } });
+  const pending = client.remote.request({ type: "ping" });
+  await assert.rejects(restart(), /syncing/);
+  ws.receive({ id: ws.last.id, value: null });
+  await pending;
   const runAction = () =>
     client.remote.request({
       type: "projectActions",
@@ -1866,13 +1950,15 @@ test("desktop restart needs an acknowledged draft, idle work and a live connecti
 test("manual backup waits for its own draft acknowledgement and never exports offline", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const save = t.mock.fn(async () => "saved.tuki");
+  const daily = t.mock.fn(async (enabled = true) => ({ enabled, directory: "copies" }));
+  const restore = t.mock.fn(async (id: string) => "restored-" + id);
   const unexpected = () => assert.fail("Unexpected backup operation");
   const desktop: Partial<Native> = {
     backups: {
       export: save,
-      daily: unexpected,
+      daily,
       review: unexpected,
-      restore: unexpected,
+      restore,
       restored: unexpected,
       open: unexpected,
     },
@@ -1901,6 +1987,19 @@ test("manual backup waits for its own draft acknowledgement and never exports of
   assert.equal(save.mock.callCount(), 0);
   ws.receive({ id: ws.last.id, value: null });
   assert.equal(await current, "saved.tuki");
+  client.remote.setDraft("id", "daily edit");
+  const before = ws.sent.length;
+  assert.equal((await client.backups.daily(false)).enabled, false);
+  assert.equal(ws.sent.length, before);
+  const automatic = client.backups.daily();
+  assert.equal(ws.last.command?.action?.draft, "daily edit");
+  assert.equal(daily.mock.callCount(), 1);
+  ws.receive({ id: ws.last.id, value: null });
+  assert.equal((await automatic).enabled, true);
+  assert.equal(daily.mock.callCount(), 2);
+  assert.equal(restore.mock.callCount(), 0);
+  assert.equal(await client.backups.restore("reviewed"), "restored-reviewed");
+  assert.equal(restore.mock.callCount(), 1);
   ws.close();
   await assert.rejects(client.backups.export(), /Wait for your drafts/);
   assert.equal(save.mock.callCount(), 1);
