@@ -772,6 +772,15 @@ if (selected("app-storage")) {
   exercise(batch, review, "unapproved batch changed records", ["--lib"]);
   writeFileSync(writes, rules);
 
+  const scope = 'return Err("Change outside the selection".into());';
+  const scopeTest = "mcp::apps::tests::writes::full_auto_cannot_expand_a_selection";
+  const scopeLabel = "app selection boundary";
+  assert.equal(rules.split(scope).length, 2, "Update mutation target for " + scopeLabel);
+  exercise(scopeTest, scopeLabel, undefined, ["--lib"]);
+  writeFileSync(writes, rules.replace(scope, ""));
+  exercise(scopeTest, scopeLabel, "selection allowed an unrelated creation", ["--lib"]);
+  writeFileSync(writes, rules);
+
   const draftReview = "let review = before.needs_review(&definition);";
   const builderTest =
     "mcp::apps::tests::builder::consequential_changes_hold_the_draft_and_its_history";

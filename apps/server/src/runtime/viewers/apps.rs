@@ -42,9 +42,13 @@ fn records(change: AppRecords) -> Result<RecordOperation> {
 }
 
 impl Hub {
-    pub(super) async fn personal_apps(&self, action: AppCommand) -> Result<Value> {
+    pub(super) async fn personal_apps(
+        self: &std::sync::Arc<Self>,
+        action: AppCommand,
+    ) -> Result<Value> {
         self.data.lock().await.require_lab(LabFeature::Apps)?;
         let write = match action {
+            AppCommand::Chat { target, action } => return self.app_chat(target, action).await,
             AppCommand::List { after } => {
                 let apps: Vec<AppSummary> =
                     serde_json::from_value(self.store.run(Operation::Apps { after }).await?)?;

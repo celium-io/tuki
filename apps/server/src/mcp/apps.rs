@@ -1,4 +1,4 @@
-//! A server-owned app request. No viewer command or ordinary chat issues these grants.
+//! Only a trusted app request may issue a grant. Ordinary conversations never receive one.
 use super::{Scope, Tools, json_block};
 use crate::{
     AppState, agent,
@@ -226,6 +226,15 @@ impl Tools {
     }
 }
 
+/// Viewer choices fixed before starting the app session.
+pub(crate) struct ChatTurn {
+    pub exchange: tuki_protocol::AppExchange,
+    pub revision: i64,
+    pub view: String,
+    pub selection: Vec<tuki_protocol::AppRowKey>,
+    pub command: Vec<String>,
+}
+
 /// Run one fresh provider session. The trusted caller chooses the app and role.
 /// Dropping this future cancels the request. No provider session ID is returned.
 pub async fn ask(
@@ -234,9 +243,31 @@ pub async fn ask(
     role: Role,
     prompt: String,
 ) -> Result<Answer, &'static str> {
+    run(state, provider, role, prompt, None)
+        .await?
+        .finish()
+        .await
+}
+
+pub(crate) async fn chat(
+    state: &AppState,
+    role: Role,
+    prompt: String,
+    turn: ChatTurn,
+) -> Result<Prepared, &'static str> {
+    run(state, "scripted", role, prompt, Some(turn)).await
+}
+
+async fn run(
+    state: &AppState,
+    provider: &str,
+    role: Role,
+    prompt: String,
+    mut turn: Option<ChatTurn>,
+) -> Result<Prepared, &'static str> {
     if prompt.trim().is_empty()
         || prompt.len() > 32_000
-        || !matches!(tuki_protocol::agent_of(provider), "claude" | "codex")
+        || (turn.is_none() && !matches!(tuki_protocol::agent_of(provider), "claude" | "codex"))
     {
         return Err(DENIED);
     }
@@ -249,10 +280,20 @@ pub async fn ask(
         grant.load_settings().await?;
         grant.read().await?;
         let folder = Folder::new()?;
-        let mut launch = crate::adapter_launch(state, provider, folder.0.clone())
-            .await
-            .map_err(|_| DENIED)?
-            .ok_or(DENIED)?;
+        let mut launch = if let Some(turn) = turn.as_mut() {
+            if !cfg!(debug_assertions)
+                || grant.settings.get().ok_or(DENIED)?.revision != turn.revision
+            {
+                return Err(DENIED);
+            }
+            // Only the explicit test command. Never fall through to a configured account.
+            crate::base_launch(state, folder.0.clone(), std::mem::take(&mut turn.command))
+        } else {
+            crate::adapter_launch(state, provider, folder.0.clone())
+                .await
+                .map_err(|_| DENIED)?
+                .ok_or(DENIED)?
+        };
         launch.mcp = Some((url, access.token.clone()));
         let ready = async move {
             access.grant.read().await?;
@@ -276,9 +317,45 @@ pub async fn ask(
         _ = shutdown.wait_for(|stop| *stop) => Err(DENIED),
         result = tokio::time::timeout(Duration::from_secs(120), request) => result.unwrap_or(Err(DENIED)),
     }?;
-    // Once submitted, the writer decides whether cancellation preceded commit.
-    let changes = grant.finish(shutdown, deadline).await?;
-    Ok(Answer { text, changes })
+    if let Some(mut turn) = turn {
+        let mut filtered = json!(text);
+        crate::runtime::agent_tools::secrets::redact(&mut filtered);
+        if filtered != text || text.len() > 32_000 {
+            return Err(DENIED);
+        }
+        turn.exchange.answer = text.clone();
+        if let Some(Plan::Records(batch)) = grant.pending.lock().expect("proposal").as_mut() {
+            if turn.exchange.scope == tuki_protocol::AppScope::Selected {
+                batch.selection = Some((turn.view, turn.selection));
+            }
+            batch.exchange = Some(Box::new(turn.exchange));
+        }
+    }
+    Ok(Prepared {
+        grant,
+        shutdown,
+        deadline,
+        text,
+    })
+}
+
+// The viewer can stop the provider until the request enters Saving. After
+// that point the caller must await the transaction, even on disconnect.
+pub(crate) struct Prepared {
+    grant: Arc<Grant>,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+    deadline: std::time::Instant,
+    text: String,
+}
+
+impl Prepared {
+    pub(crate) async fn finish(self) -> Result<Answer, &'static str> {
+        let changes = self.grant.finish(self.shutdown, self.deadline).await?;
+        Ok(Answer {
+            text: self.text,
+            changes,
+        })
+    }
 }
 
 // Never point a provider at a project or at a preceding request's directory.

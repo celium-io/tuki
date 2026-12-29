@@ -2,35 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum Rule {
-    Deny,
-    Ask,
-    AgentDecides,
-    Automatic,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
-pub enum Policy {
-    ReadOnly {},
-    AskFirst {},
-    AgentDecides {},
-    FullAuto {},
-    Custom {
-        create: Rule,
-        edit: Rule,
-        toggle: Rule,
-        delete: Rule,
-    },
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct Settings {
-    pub revision: i64,
-    pub policy: Policy,
-}
+pub use tuki_protocol::{AppPolicy as Policy, AppRule as Rule, AppWriteSettings as Settings};
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,30 +44,30 @@ pub enum Change {
     },
 }
 
-impl Policy {
-    pub(crate) fn rule(self, action: &Change) -> Rule {
-        match self {
-            Policy::ReadOnly {} => Rule::Deny,
-            Policy::AskFirst {} => Rule::Ask,
-            Policy::AgentDecides {} => Rule::AgentDecides,
-            Policy::FullAuto {} => Rule::Automatic,
-            Policy::Custom {
-                create,
-                edit,
-                toggle,
-                delete,
-            } => match action {
-                Change::Create { .. } => create,
-                Change::Edit { .. } => edit,
-                Change::Toggle { .. } => toggle,
-                Change::Delete { .. } => delete,
-            },
-        }
+pub(crate) fn rule(policy: Policy, action: &Change) -> Rule {
+    match policy {
+        Policy::ReadOnly {} => Rule::Deny,
+        Policy::AskFirst {} => Rule::Ask,
+        Policy::AgentDecides {} => Rule::AgentDecides,
+        Policy::FullAuto {} => Rule::Automatic,
+        Policy::Custom {
+            create,
+            edit,
+            toggle,
+            delete,
+        } => match action {
+            Change::Create { .. } => create,
+            Change::Edit { .. } => edit,
+            Change::Toggle { .. } => toggle,
+            Change::Delete { .. } => delete,
+        },
     }
 }
 
 #[derive(Clone)]
 pub struct Batch {
+    pub(crate) exchange: Option<Box<tuki_protocol::AppExchange>>,
+    pub(crate) selection: Option<(String, Vec<tuki_protocol::AppRowKey>)>,
     pub(crate) app: String,
     pub(crate) published: i64,
     pub(crate) settings: Settings,
