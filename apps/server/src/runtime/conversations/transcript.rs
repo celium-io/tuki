@@ -138,7 +138,16 @@ impl Thread {
         }
     }
 
-    pub(super) fn content(&mut self, mut m: Value, importing: bool) {
+    pub(super) fn content(&mut self, m: Value, importing: bool) {
+        self.record_content(m, importing, None);
+    }
+
+    pub(super) fn record_content(
+        &mut self,
+        mut m: Value,
+        importing: bool,
+        event: Option<&tuki_protocol::ServerMessage>,
+    ) {
         if importing {
             cancel_unfinished(&mut m, true);
         }
@@ -358,6 +367,10 @@ impl Thread {
         }
         if !importing && (kind != "snapshot" || m["contentChanged"] != false) {
             let position = index.map_or_else(|| self.next_position(), |i| self.entries[i].position);
+            if let Some(event) = event {
+                self.profile
+                    .observe_edits(position, event, &self.meta.workspace);
+            }
             // Root approvals have no owner. Normalize the v2 root tool for the
             // recorder only, preserving the original session on its work card.
             if kind == "work" && m["owner"] == self.meta.fields["sessionId"] {

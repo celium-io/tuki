@@ -89,6 +89,7 @@ export interface State {
   appsRevision?: string;
   resourceRevision?: string;
   taskGraphRevision?: string;
+  managedProjects?: string;
   projectFolders?: import("@tuki/protocol").ProjectFolder[];
   automatedWorktrees?: string[];
   unavailableFolders?: ReadonlySet<string>;

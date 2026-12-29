@@ -135,6 +135,7 @@ type Content =
   | ({ type: "visual" } & Visual)
   | Extract<ServerMessage, { type: "tool" | "plan" }>;
 export type Entry = Saved<Content> & {
+  editResult?: import("@tuki/protocol").EditResult;
   messageId?: string;
   planVersion?: string;
   threadId: string;

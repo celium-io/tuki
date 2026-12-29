@@ -118,6 +118,10 @@ test("recording requires the selected scope, launch payload and stale result aft
       "workspace-browser--offline-preview",
       ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
     ],
+    [
+      "workspace-project-actions--preview-unavailable",
+      ["toHaveTextContent", "toHaveTextContent", "toContain"],
+    ],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {

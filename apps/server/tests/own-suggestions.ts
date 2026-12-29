@@ -128,7 +128,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (existsSync(log + ".tool")) {
       update("tool_call_update", {
         toolCallId: "build",
-        title: "Build",
+        title: "Edit garden notes",
+        kind: "edit",
+        content: [{ type: "diff", changes: [{ operation: "modify", path: "notes.txt" }] }],
         status: text === "Finish tool" ? "completed" : "in_progress",
       });
     }
