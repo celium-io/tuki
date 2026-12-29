@@ -49,7 +49,22 @@ test("Android and iOS pair through the web host and retain only phone permission
   assert.equal((await fetch("http://" + address + "/admin", { method: "POST" })).status, 404);
   const page = await fetch("http://" + address);
   assert.equal(page.headers.get("x-tuki-host"), String(host.pid));
-  assert.match(await page.text(), /data-paired="true"/);
+  const html = await page.text();
+  assert.match(html, /data-paired="true"/);
+  const entry = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  assert.ok(entry, "missing built module");
+  const asset = new URL(entry, page.url);
+  const plain = await fetch(asset, { headers: { "Accept-Encoding": "identity" } });
+  const script = await plain.text();
+  assert.ok(script.length > 512);
+  for (const encoding of ["gzip", "br"]) {
+    const encoded = await fetch(asset, { headers: { "Accept-Encoding": encoding } });
+    assert.equal(encoded.headers.get("content-encoding"), encoding);
+    assert.equal(encoded.headers.get("vary"), "Accept-Encoding");
+    assert.equal(encoded.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    assert.ok(Number(encoded.headers.get("content-length")) < Buffer.byteLength(script));
+    assert.equal(await encoded.text(), script);
+  }
   const url = "ws://" + address + "/client";
   const threadId = primary.views[0].selected;
   for (const origin of ["https://localhost", "capacitor://localhost"]) {
