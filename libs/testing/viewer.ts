@@ -122,7 +122,7 @@ export async function connectViewer(
     closed.resolve();
   };
   socket.onmessage = ({ data }: { data: unknown }) => {
-    const { id, value, error, view, terminal, event } = JSON.parse(String(data));
+    const { id, value, error, code, view, terminal, event } = JSON.parse(String(data));
     if (terminal) terminals.push({ terminal, event });
     if (view) {
       views.push(view);
@@ -131,8 +131,11 @@ export async function connectViewer(
     const call = pending.get(id);
     if (!call) return;
     pending.delete(id);
-    if (error) call.reject(new Error(error));
-    else call.resolve(value);
+    if (typeof error === "string") {
+      const failure = new Error(error);
+      if (code !== undefined) Object.assign(failure, { code });
+      call.reject(failure);
+    } else call.resolve(value);
   };
   await first.promise;
   function requestRaw(command: unknown) {
