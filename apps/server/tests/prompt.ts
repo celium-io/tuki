@@ -11,8 +11,7 @@ async function waitForRelease(method: string) {
   const signal = AbortSignal.timeout(15000);
   while (existsSync(log + "." + method)) await wait(10, undefined, { signal });
 }
-const send = (message: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 const update = (update: object, sessionId = "root") =>
   send({ method: "session/update", params: { sessionId, update } });
 const models = (currentValue: string) => [
@@ -36,10 +35,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     version = params.protocolVersion;
     if (existsSync(log + ".v1")) {
       if (version === 1)
-        appendFileSync(
-          log + ".init",
-          JSON.stringify(params.clientCapabilities.session) + "\n",
-        );
+        appendFileSync(log + ".init", JSON.stringify(params.clientCapabilities.session) + "\n");
       reply({
         protocolVersion: 1,
         agentCapabilities: {
@@ -68,21 +64,15 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   } else if (method === "session/new" && existsSync(log + ".models")) {
     reply({ sessionId: "root", configOptions: models("basic") });
-  } else if (
-    method === "session/set_config_option" &&
-    existsSync(log + ".models")
-  ) {
+  } else if (method === "session/set_config_option" && existsSync(log + ".models")) {
     appendFileSync(log + ".settings", JSON.stringify(params) + "\n");
     await waitForRelease("settings-hold");
     reply({ configOptions: models(params.value) });
   } else if (method === "session/new") reply({ sessionId: "root" });
   else if (method === "session/list") {
-    if (existsSync(log + ".remote"))
-      update({ sessionUpdate: "session_rewound", cursorId: "c" });
+    if (existsSync(log + ".remote")) update({ sessionUpdate: "session_rewound", cursorId: "c" });
     reply({
-      sessions: [
-        { sessionId: "other", cwd: params.cwd, title: "Other session" },
-      ],
+      sessions: [{ sessionId: "other", cwd: params.cwd, title: "Other session" }],
     });
   } else if (method === "session/status") {
     assert.equal(params.sessionId, "other");
@@ -173,10 +163,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
     }
   } else if (method === "session/rewind") {
-    appendFileSync(
-      log + ".rewinds",
-      JSON.stringify({ version, params }) + "\n",
-    );
+    appendFileSync(log + ".rewinds", JSON.stringify({ version, params }) + "\n");
     await waitForRelease("rewind");
     if (existsSync(log + ".deny")) {
       send({
@@ -206,8 +193,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     reply({});
   } else if (id === "review-command") {
-    assert.deepEqual(result.outcome, {outcome:"selected",optionId:"deny"});
-    update({sessionUpdate:"state_update",state:"idle",stopReason:"end_turn"});
+    assert.deepEqual(result.outcome, { outcome: "selected", optionId: "deny" });
+    update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
   } else if (id === "profile-permission") {
     assert.deepEqual(result.outcome, { outcome: "selected", optionId: "yes" });
     await waitForRelease("tool-result");
@@ -222,8 +209,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       status: "completed",
       rawOutput: "private result",
     });
-    if (version === 1)
-      send({ id: profiledPrompt, result: { stopReason: "end_turn" } });
+    if (version === 1) send({ id: profiledPrompt, result: { stopReason: "end_turn" } });
     else
       update({
         sessionUpdate: "state_update",
@@ -238,24 +224,40 @@ for await (const line of createInterface({ input: process.stdin })) {
       .split("\n")
       .map((line) => JSON.parse(line));
     const n = requests.length;
-    const text = params.prompt.findLast(
-      (block: { type: string }) => block.type === "text",
-    ).text;
+    const text = params.prompt.findLast((block: { type: string }) => block.type === "text").text;
     if (text.includes("Side question:\nExplain the result")) {
-      reply({messageId:"side-echo"});
-      update({sessionUpdate:"user_message",messageId:"side-echo",content:params.prompt});
-      update({sessionUpdate:"state_update",state:"idle",stopReason:"end_turn"});
+      reply({ messageId: "side-echo" });
+      update({ sessionUpdate: "user_message", messageId: "side-echo", content: params.prompt });
+      update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
       continue;
     }
-    if(text.startsWith("review-command ")){
-      reply({messageId:"review"});
-      const command = text.endsWith("long")?"x".repeat(34000):"\u200b";
-      const subject = text.endsWith("direct")?{type:"command",command,cwd:process.cwd()}:
-        {type:"tool_call",toolCall:{toolCallId:"check",kind:"execute",rawInput:{command,description:"Run checks"}}};
-      send({id:"review-command",method:"session/request_permission",params:{sessionId:"root",title:"Review",description:"Check output",subject,options:[
-        {optionId:"once",name:"Allow",kind:"allow_once"},
-        {optionId:"deny",name:"Deny",kind:"reject_once"},
-      ]}});
+    if (text.startsWith("review-command ")) {
+      reply({ messageId: "review" });
+      const command = text.endsWith("long") ? "x".repeat(34000) : "\u200b";
+      const subject = text.endsWith("direct")
+        ? { type: "command", command, cwd: process.cwd() }
+        : {
+            type: "tool_call",
+            toolCall: {
+              toolCallId: "check",
+              kind: "execute",
+              rawInput: { command, description: "Run checks" },
+            },
+          };
+      send({
+        id: "review-command",
+        method: "session/request_permission",
+        params: {
+          sessionId: "root",
+          title: "Review",
+          description: "Check output",
+          subject,
+          options: [
+            { optionId: "once", name: "Allow", kind: "allow_once" },
+            { optionId: "deny", name: "Deny", kind: "reject_once" },
+          ],
+        },
+      });
       continue;
     }
     if (text.startsWith("quota ") && n === 1) {
@@ -266,9 +268,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           resetsAt:
             text === "quota unknown"
               ? "invalid"
-              : new Date(
-                  Date.now() + (text === "quota switch" ? 60000 : 3500),
-                ).toISOString(),
+              : new Date(Date.now() + (text === "quota switch" ? 60000 : 3500)).toISOString(),
         },
       };
       if (text === "quota started") {
@@ -371,9 +371,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           ...(version === 1
             ? { toolCall }
             : { title: "Review", subject: { type: "tool_call", toolCall } }),
-          options: [
-            { optionId: "yes", name: "Allow once", kind: "allow_once" },
-          ],
+          options: [{ optionId: "yes", name: "Allow once", kind: "allow_once" }],
         },
       });
       continue;
@@ -407,9 +405,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         update({
           sessionUpdate: "cursor_update",
           cursorId,
-          capabilities: existsSync(log + ".fork-only")
-            ? { fork: {} }
-            : { fork: {}, rewind: {} },
+          capabilities: existsSync(log + ".fork-only") ? { fork: {} } : { fork: {}, rewind: {} },
           anchor: {
             type: "agent_message",
             messageId: cursorId,
@@ -466,8 +462,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         });
       continue;
     }
-    if (["lose", "downgrade", "retry"].includes(text) && n === 1)
-      process.exit(0);
+    if (["lose", "downgrade", "retry"].includes(text) && n === 1) process.exit(0);
     if (text === "uncertain") process.exit(0);
     if (text === "reject") {
       send({
@@ -480,9 +475,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({});
       continue;
     }
-    const original = requests.findIndex(
-      (p) => p.idempotencyKey === params.idempotencyKey,
-    );
+    const original = requests.findIndex((p) => p.idempotencyKey === params.idempotencyKey);
     if (text === "cancel before receipt") {
       // Keep the request pending, but keep reading so session/cancel can arrive.
       update({
