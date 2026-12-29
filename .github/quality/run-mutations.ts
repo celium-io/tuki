@@ -1481,7 +1481,7 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/viewers/thread_commands.rs",
-  from: /generation != t\.meta\.draft_generation(?=\s+\|\|)/,
+  from: /\bgeneration != t\.meta\.draft_generation(?=\s+\|\|)/,
   to: "false",
   suite: "queue",
   pattern: "^one draft generation survives concurrent sends and identical retyping$",
