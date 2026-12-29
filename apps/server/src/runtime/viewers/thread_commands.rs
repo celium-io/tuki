@@ -51,6 +51,9 @@ impl Hub {
     ) -> Result<()> {
         use ThreadAction::*;
         let store = &self.store;
+        if matches!(action, SetDraft { .. }) {
+            v.saved_drafts.remove(&id);
+        }
         if matches!(
             action,
             Connect
@@ -437,6 +440,7 @@ impl Hub {
                 return t.insert_draft_text(store, insertion, &text).await;
             }
             SetDraft {
+                draft_revision,
                 reviewed,
                 draft,
                 draft_files,
@@ -457,13 +461,15 @@ impl Hub {
                     v.previous.invalidate_draft(&id);
                     return Ok(());
                 }
-                // SetDraft records an edit, even if debouncing coalesced an undo
-                // back to the suggestion's original text.
-                t.edit_draft(draft, draft_files)?;
+                if draft_revision != Some(t.meta.draft_revision) {
+                    return Err(
+                        "The draft changed. Check the shared text before editing again.".into(),
+                    );
+                }
+                t.replace_draft(store, draft, draft_files).await?;
                 v.previous.invalidate_draft(&id);
-                return t.save(store).await.map_err(|_| {
-                    "Could not save your draft. Keep this window open and edit the draft to try again.".into()
-                });
+                v.saved_drafts.insert(id, t.meta.draft_revision);
+                return Ok(());
             }
             Pin { pinned } => return t.set_flag(store, "pinned", pinned).await,
             SetOrganization {
@@ -543,6 +549,7 @@ impl Hub {
                 return target.receive_files(self, images, text, None).await;
             }
             Submit {
+                after_draft,
                 draft_generation,
                 expected_provider,
                 expected_model,
@@ -597,6 +604,15 @@ impl Hub {
                     && (!t.meta.draft.trim().is_empty() || !t.outbox.images.is_empty())
                 {
                     return Err("The draft changed. Review it before sending a phrase.".into());
+                }
+                if let Some(base) = after_draft
+                    && (t.meta.draft_revision != base.wrapping_add(1)
+                        || v.saved_drafts.remove(&id) != Some(t.meta.draft_revision))
+                {
+                    return Err(
+                        "This draft changed or could not be saved. Review it before sending."
+                            .into(),
+                    );
                 }
                 // submit checks a suggested draft's text alongside its ID and layout.
                 if draft_generation.is_some_and(|generation| {

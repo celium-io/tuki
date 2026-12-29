@@ -358,12 +358,20 @@ pub(super) async fn session(
                     }
                     _ => {}
                 }
-                let publish_first = matches!(command, Ok(Cmd::DraftTask { .. } | Cmd::Thread {
+                let editing_draft = matches!(command, Ok(Cmd::Thread {
+                    action: tuki_protocol::ThreadAction::SetDraft { .. }, ..
+                }));
+                let publish_first = editing_draft || matches!(command, Ok(Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::InsertDraftText { .. }
                         | tuki_protocol::ThreadAction::SelectModel { .. }
-                        | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
+                        | tuki_protocol::ThreadAction::Submit { .. }
+                        | tuki_protocol::ThreadAction::UseSuggestion { .. }
+                        | tuki_protocol::ThreadAction::StashPrompt { .. }
+                        | tuki_protocol::ThreadAction::RestoreStashedPrompt { .. }
+                        | tuki_protocol::ThreadAction::ReturnToParent { .. }
+                        | tuki_protocol::ThreadAction::AppendDiffComments { .. }, ..
                 }));
                 let result = match command {
                     Ok(command) => tokio::select! {
@@ -409,6 +417,11 @@ pub(super) async fn session(
                         continue;
                     }
                     Ok(value) => json!({"id":req["id"],"value":value}),
+                    Err(e) if editing_draft => {
+                        reply_after_view = Some(json!({"id":req["id"],"error":e.to_string()}));
+                        refresh = true;
+                        continue;
+                    }
                     Err(e) => json!({"id":req["id"],"error":e.to_string()}),
                 };
                 if !send(&mut ws, reply).await { break }

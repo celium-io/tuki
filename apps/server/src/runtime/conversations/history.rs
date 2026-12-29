@@ -503,6 +503,7 @@ impl Data {
         );
         let parent = self.thread(parent_id)?;
         parent.discard_layout();
+        parent.advance_draft();
         let draft = &mut parent.meta.draft;
         if !draft.is_empty() {
             draft.push_str("\n\n");

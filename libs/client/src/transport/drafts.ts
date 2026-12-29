@@ -1,4 +1,5 @@
 import type { DraftFile, WorkspaceCommand } from "@tuki/protocol";
+import type { Thread } from "../model/model";
 
 const storageKey = "tuki.unsavedDrafts";
 
@@ -12,11 +13,15 @@ export function clearPhoneDrafts() {
 
 type Edit = {
   base?: number;
+  revision?: number;
+  afterSend?: number;
   expected?: string;
   restored?: boolean;
   draft: string;
   draftFiles?: DraftFile[];
   saving?: Promise<void>;
+  echo?: Thread;
+  confirmed?: boolean;
   submitted?: number;
 };
 
@@ -25,16 +30,25 @@ export function pendingDrafts(
   ready: (threadId: string) => boolean,
   report: (error: unknown) => void,
   reportSave: (threadId: string, error?: string) => void,
-  generation: (threadId: string) => number | undefined,
+  thread: (threadId: string) => Thread | undefined,
+  sending: (threadId: string) => boolean,
+  restoreShared: (id: string, current: Thread, recovered: string[]) => void,
   previousText?: (threadId: string) => string | undefined,
 ) {
   const drafts = new Map<string, Edit>();
+  const saving = new Map<string, Edit>();
   let pairing: string | undefined;
   let recovered: string[] = [];
+  function keepCopy(value: string) {
+    if (value.trim() && !recovered.includes(value)) recovered = [...recovered, value];
+    persist();
+    return recovered;
+  }
   function recover(id: string) {
-    const value = drafts.get(id)?.draft;
-    if (value?.trim() && !recovered.includes(value)) recovered = [...recovered, value];
-    remove(id);
+    const edit = drafts.get(id);
+    if (!edit) return;
+    drafts.delete(id);
+    keepCopy(edit.draft);
   }
   function dismissRecovered(value: string) {
     recovered = recovered.filter((text) => text !== value);
@@ -47,13 +61,19 @@ export function pendingDrafts(
     if (!pairing) return;
     if (!drafts.size && !recovered.length) return clearPhoneDrafts();
     try {
-      const edits = Array.from(drafts, ([id, { draft, base, submitted, expected }]) => ({
-        id,
-        draft,
-        base,
-        submitted,
-        expected,
-      }));
+      const edits = Array.from(
+        drafts,
+        ([id, { draft, draftFiles, base, revision, afterSend, submitted, expected }]) => ({
+          id,
+          draft,
+          draftFiles,
+          revision,
+          afterSend,
+          base,
+          submitted,
+          expected,
+        }),
+      );
       sessionStorage.setItem(storageKey, JSON.stringify({ pairing, edits, recovered }));
     } catch {
       clearPhoneDrafts();
@@ -78,6 +98,14 @@ export function pendingDrafts(
         )
           drafts.set(edit.id, {
             draft: edit.draft,
+            draftFiles: Array.isArray(edit.draftFiles)
+              ? edit.draftFiles.filter(
+                  (file: DraftFile) =>
+                    typeof file?.id === "string" && Number.isSafeInteger(file.at),
+                )
+              : undefined,
+            revision: Number.isSafeInteger(edit.revision) ? edit.revision : undefined,
+            afterSend: Number.isSafeInteger(edit.afterSend) ? edit.afterSend : undefined,
             base: edit.base,
             submitted: edit.submitted,
             expected: typeof edit.expected === "string" ? edit.expected : undefined,
@@ -99,50 +127,126 @@ export function pendingDrafts(
     }
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // Keep the latest edit until its own acknowledgement. A lost connection
-  // may retry a draft replacement, never a prompt or another side effect.
+  // A save publishes the authoritative thread before its reply. Keep a
+  // successor local until that reply confirms which viewer wrote the patch.
+  function reconcile(id: string, current: Thread) {
+    const edit = drafts.get(id);
+    if (!edit) return;
+    const revision = current.draftRevision;
+    const base = edit.submitted ?? edit.base;
+    if (base !== undefined && base !== current.draftGeneration) {
+      // A new composer may have opened while Send was in flight. Only an
+      // untouched, empty successor can accept typing from that interval.
+      if (
+        edit.afterSend !== undefined &&
+        current.draftGeneration === (base + 1) >>> 0 &&
+        current.draft === "" &&
+        edit.revision !== undefined &&
+        revision === edit.afterSend
+      ) {
+        edit.base = current.draftGeneration;
+        edit.revision = revision;
+        edit.afterSend = undefined;
+        edit.expected = "";
+        persist();
+      } else recover(id);
+      return;
+    }
+    if (edit.revision !== revision || edit.revision === undefined) {
+      const active = saving.get(id);
+      if (
+        active &&
+        active.revision !== undefined &&
+        revision === (active.revision + 1) >>> 0 &&
+        current.draft === active.draft
+      ) {
+        // A second viewer can type the same text. Only the reply proves
+        // whether this was our write, so keep the unmodified patch until then.
+        active.echo = current;
+        return;
+      }
+      if (current.draft === edit.draft) remove(id);
+      else recover(id);
+      return;
+    }
+    if (previousText && edit.restored) {
+      if (current.draft === edit.draft) remove(id);
+      else if (current.draft !== edit.expected) recover(id);
+    }
+  }
+
   function flush() {
     clearTimeout(timer);
-    for (const [threadId, edit] of drafts) {
-      if (edit.saving || !ready(threadId)) continue;
+    for (const [id, edit] of drafts) {
+      if (!ready(id) || saving.has(id) || (sending(id) && edit.afterSend !== undefined)) continue;
+      if (edit.revision === undefined) {
+        reportSave(id, "Update the Tuki host before saving this draft. Keep this window open.");
+        continue;
+      }
+      const revision = edit.revision;
+      saving.set(id, edit);
       edit.saving = send({
         type: "thread",
-        threadId,
+        threadId: id,
         action: {
           type: "setDraft",
           draft: edit.draft,
           draftFiles: edit.draftFiles,
           draftGeneration: edit.submitted ?? edit.base,
+          draftRevision: revision,
         },
       })
         .then(() => {
-          if (drafts.get(threadId) !== edit) return;
-          remove(threadId);
-          reportSave(threadId);
+          const next = drafts.get(id);
+          if (next === edit) {
+            edit.confirmed = true;
+            remove(id);
+            reportSave(id);
+          } else if (next && next.revision === revision && next.base === edit.base) {
+            next.revision = (revision + 1) >>> 0;
+            next.expected = edit.draft;
+            persist();
+          }
         })
         .catch((error) => {
+          const next = drafts.get(id);
+          if (!ready(id) || !next) return;
+          if (edit.echo && next.revision === revision && next.base === edit.base) {
+            if (next.draft === edit.echo.draft) remove(id);
+            else recover(id);
+            restoreShared(id, edit.echo, recovered);
+          } else if (next === edit) {
+            reportSave(id, error instanceof Error ? error.message : String(error));
+          }
+        })
+        .finally(() => {
+          edit.echo = undefined;
           edit.saving = undefined;
-          // A newer edit, or a discarded composer, no longer needs this save.
-          if (ready(threadId) && drafts.get(threadId) === edit)
-            reportSave(threadId, error instanceof Error ? error.message : String(error));
+          saving.delete(id);
+          if (drafts.has(id) && drafts.get(id) !== edit && ready(id)) flush();
         });
     }
   }
   async function syncDrafts() {
     flush();
-    await Promise.all([...drafts.values()].map((edit) => edit.saving));
+    await Promise.all([...saving.values()].map((edit) => edit.saving));
   }
-  function setDraft(threadId: string, draft: string, draftFiles?: DraftFile[]) {
-    // Typing while Send is in flight belongs to the next composer. The
-    // previous generation may be consumed before this edit reaches the host.
+  function setDraft(
+    threadId: string,
+    draft: string,
+    draftFiles?: DraftFile[],
+    source = thread(threadId),
+  ) {
     const previous = drafts.get(threadId);
-    const base = previous
-      ? previous.submitted === undefined
-        ? previous.base
-        : undefined
-      : generation(threadId);
+    const base = previous ? previous.base : source?.draftGeneration;
+    const revision = previous ? previous.revision : source?.draftRevision;
     const expected = previous ? previous.expected : previousText?.(threadId);
-    drafts.set(threadId, { draft, draftFiles, base, expected });
+    const afterSend =
+      previous?.afterSend ??
+      (sending(threadId) && revision !== undefined
+        ? (revision + (previous?.submitted === undefined ? 1 : 2)) >>> 0
+        : undefined);
+    drafts.set(threadId, { draft, draftFiles, base, revision, expected, afterSend });
     persist();
     clearTimeout(timer);
     timer = setTimeout(flush, 200);
@@ -156,7 +260,10 @@ export function pendingDrafts(
   }
   return {
     drafts,
+    saving,
+    reconcile,
     recover,
+    keepCopy,
     recovered: () => recovered,
     dismissRecovered,
     markSubmitted,

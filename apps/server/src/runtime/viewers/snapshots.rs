@@ -358,6 +358,7 @@ impl Hub {
             summary["provider"] = json!(meta.provider);
             summary["draft"] = json!(meta.draft);
             summary["draftGeneration"] = json!(meta.draft_generation);
+            summary["draftRevision"] = json!(meta.draft_revision);
             if thread.outbox.plan_revision != 0 {
                 summary["planRevision"] = json!(thread.outbox.plan_revision);
             }
@@ -465,6 +466,7 @@ impl Hub {
                 updates.insert(id.clone(), Some(summary));
             }
         }
+        v.saved_drafts.retain(|id, _| d.threads.contains_key(id));
         prev.threads.retain(|id, _| {
             if d.threads
                 .get(id)

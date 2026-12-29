@@ -162,7 +162,10 @@ export function platform(
   const sending = new Set<string>();
   const {
     drafts,
+    saving,
+    reconcile,
     recover,
+    keepCopy,
     recovered,
     dismissRecovered,
     markSubmitted,
@@ -185,7 +188,13 @@ export function platform(
         draftWarning = undefined;
       }
     },
-    (id) => (sending.has(id) ? undefined : host.chats.getState().threads[id]?.draftGeneration),
+    (id) => host.chats.getState().threads[id],
+    (id) => sending.has(id),
+    (id, current, recoveredDrafts) =>
+      host.chats.setState((state) => ({
+        threads: { ...state.threads, [id]: current },
+        recoveredDrafts,
+      })),
     native && !limited ? (id) => host.chats.getState().threads[id]?.draft : undefined,
   );
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
@@ -227,8 +236,27 @@ export function platform(
       return Promise.reject(new Error("Check your draft before adding comments."));
     if (ready && command.type === "thread" && command.action.type === "submit") {
       const id = command.threadId;
+      const edit = drafts.get(id);
+      const active = saving.get(id);
+      if (edit && !active) return Promise.reject(new Error("Check your draft before sending."));
+      if (active && active !== edit) {
+        const connection = socket;
+        return active.saving!.then(() => {
+          if (socket !== connection || !edit || drafts.get(id) !== edit) {
+            if (edit && drafts.get(id) !== edit && (socket === connection || drafts.has(id)))
+              host.chats.setState({ recoveredDrafts: keepCopy(edit.draft) });
+            throw new Error("Message not sent. Check your draft before sending.");
+          }
+          return request<T>(command);
+        });
+      }
       sending.add(id);
-      return send<T>(command).finally(() => sending.delete(id));
+      return send<T>(
+        edit ? { ...command, action: { ...command.action, afterDraft: edit.revision } } : command,
+      ).finally(() => {
+        sending.delete(id);
+        if (drafts.has(id)) flush();
+      });
     }
     const terminal =
       command.type === "projectActions" && command.operation.type === "run"
@@ -294,7 +322,7 @@ export function platform(
         !opened.draft
       ) {
         remove(state.selected);
-        setDraft(selected, typed);
+        setDraft(selected, typed, undefined, opened);
       }
       const drop = (id: string) => {
         if (phone || native) return recover(id);
@@ -313,17 +341,7 @@ export function platform(
         }
         if (ready && !limited && host === localHost)
           notifyThread(native?.notifications, state.threads[id], thread, selected, label);
-        // Another viewer may have sent an older version while our last
-        // edit was in flight. Keep a separate copy, never a sendable draft.
-        const edit = drafts.get(id);
-        const base = edit?.submitted ?? edit?.base;
-        if (base !== undefined && base !== thread.draftGeneration) recover(id);
-        // A second viewer can replace text without consuming its generation.
-        // Never overwrite that edit with the previous renderer's local copy.
-        else if (native && edit?.restored) {
-          if (thread.draft === edit.draft) remove(id);
-          else if (thread.draft !== edit.expected) recover(id);
-        }
+        reconcile(id, thread);
         const pending = drafts.get(id);
         if (pending) {
           // Keep the local edit but reconcile files added or removed by another viewer.
@@ -588,7 +606,7 @@ export function platform(
           if (!job) return;
           pending.delete(packet.id);
           heard();
-          if (packet.error) job.reject(new Error(packet.error));
+          if (typeof packet.error === "string") job.reject(new Error(packet.error));
           else job.resolve(packet.value);
         };
         ws.onclose = (event) =>
@@ -692,6 +710,11 @@ export function platform(
       void connect().catch(reject);
     });
   }
+  const canReload = () =>
+    !recovered().length &&
+    !drafts.size &&
+    !sending.size &&
+    Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false);
   return {
     capabilities,
     panelStorage: limited ? undefined : native ? "local" : "session",
@@ -722,7 +745,7 @@ export function platform(
               if (action === "restart") {
                 await syncDrafts();
                 const state = host.chats.getState();
-                if (!ready || drafts.size || sending.size || pending.size)
+                if (!ready || !canReload() || pending.size)
                   throw Error("Wait for pending changes to finish syncing.");
                 if (
                   shells.size ||
@@ -765,11 +788,7 @@ export function platform(
       return browserOrigin;
     },
     remote: {
-      canReload: () =>
-        !recovered().length &&
-        !drafts.size &&
-        !sending.size &&
-        Array.from(linkedViewers).every((viewer) => viewer.canReload?.() !== false),
+      canReload,
       // A suspended WebView can retain an apparently open socket for minutes.
       // A new view refreshes grants and selection and only retries draft edits.
       resume: limited
@@ -790,8 +809,10 @@ export function platform(
         // Wait for it before applying the reviewed change.
         const connection = socket;
         flush();
-        await edit.saving;
-        if (socket !== connection || drafts.has(threadId))
+        const active = saving.get(threadId);
+        await active?.saving;
+        if (active !== edit && socket === connection) await edit.saving;
+        if (socket !== connection || !edit.confirmed || drafts.has(threadId))
           throw new Error("Check your draft and try again.");
       },
       async start() {

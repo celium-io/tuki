@@ -18,14 +18,28 @@ test(
     const original = viewers[0]!.views[0].outbox.images;
     assert.equal(original[0]?.data, image.data);
     const start = performance.now();
+    let conflicts = 0;
+    // Each synthetic writer deliberately chooses to replace the latest
+    // revision after a conflict. Keep the same 240 successful writes.
+    async function write(viewer: RpcClient, draft: string) {
+      for (;;) {
+        try {
+          await act(viewer, { type: "setDraft", draft });
+          return;
+        } catch (error) {
+          assert.match(String(error), /The draft changed/);
+          conflicts++;
+        }
+      }
+    }
     await Promise.all(
       viewers.map(async (viewer, index) => {
-        for (let i = 0; i < 20; i++)
-          await act(viewer, { type: "setDraft", draft: "writer " + index + " revision " + i });
+        for (let i = 0; i < 20; i++) await write(viewer, "writer " + index + " revision " + i);
       }),
     );
     const draft = "All writers finished";
-    await act(primary, { type: "setDraft", draft });
+    await write(primary, draft);
+    t.diagnostic(conflicts + " conflicting attempts");
     // Later patches can omit an unchanged thread. A null deletion still counts.
     await t.waitFor(
       () => {

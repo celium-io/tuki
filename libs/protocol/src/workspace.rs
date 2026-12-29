@@ -1487,6 +1487,10 @@ pub enum ThreadAction {
     },
     SetDraft {
         draft: String,
+        // Required for typing. Reviewed replacements carry a complete precondition instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        draft_revision: Option<u32>,
         #[ts(optional)]
         reviewed: Option<ReviewedDraft>,
         // A reconnect may race a submit still being handled on the previous socket.
@@ -1560,6 +1564,10 @@ pub enum ThreadAction {
         insertion: Option<DraftInsertion>,
     },
     Submit {
+        // A viewer can send immediately behind its draft save on the same socket.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        after_draft: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         draft_generation: Option<u32>,

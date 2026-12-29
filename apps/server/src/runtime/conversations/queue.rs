@@ -162,6 +162,12 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) fn advance_draft(&mut self) -> u32 {
+        let revision = self.meta.draft_revision;
+        self.meta.draft_revision = revision.wrapping_add(1);
+        revision
+    }
+
     pub(in crate::runtime) async fn append_browser_feedback(
         &mut self,
         store: &Store,
@@ -246,8 +252,10 @@ impl Thread {
         } else {
             None
         };
+        let revision = self.advance_draft();
         self.meta.draft.insert_str(offset, text);
         if let Err(error) = self.save(store).await {
+            self.meta.draft_revision = revision;
             self.meta.draft = insertion.draft;
             for file in &mut self.meta.draft_files[slot..] {
                 file.at -= shift;
@@ -279,6 +287,7 @@ impl Thread {
         self.outbox.suggestion = None;
         self.meta.draft.clear();
         self.meta.draft_files.clear();
+        self.advance_draft();
         Ok(())
     }
     fn stash_index(&self, id: &str) -> Result<usize> {
@@ -297,6 +306,7 @@ impl Thread {
             self.meta.draft.push_str("\n\n");
         }
         self.meta.draft.push_str(&item.text);
+        self.advance_draft();
         self.discard_layout();
         self.touch_draft();
         Ok(())
@@ -388,12 +398,14 @@ impl Thread {
             .ok_or("This suggestion is no longer available.")?;
         Self::check_attachments(&[], &prompt.images)?;
         let prompt = prompt.clone();
+        let revision = self.advance_draft();
         self.meta.draft = prompt.text;
         self.outbox_mut().images = prompt.images.into_iter().map(Attachment::from).collect();
         self.remember_layout(prompt.layout);
         if let Err(error) = self.save(store).await {
             // Choosing a suggestion requires an empty draft. A failed write
             // must leave the same choice available in every window.
+            self.meta.draft_revision = revision;
             self.meta.draft.clear();
             self.outbox.images.clear();
             self.outbox.suggestion = None;
@@ -539,20 +551,13 @@ impl Thread {
         {
             return Err("The draft changed. Review the conversation before reusing text.".into());
         }
-        // Unlike typing, the editor waits for this save before applying the undoable edit.
-        let suggestion = if self.outbox.suggestion.is_some() {
-            self.outbox_mut().suggestion.take()
-        } else {
-            None
-        };
-        self.edit_draft(draft, None)?;
-        if self.save(store).await.is_err() {
-            self.meta.draft = expected.draft;
-            self.meta.draft_files = expected.files;
-            self.outbox.suggestion = suggestion;
-            return Err("Could not save the replacement. Your draft is unchanged.".into());
-        }
-        Ok(())
+        self.save_edit(
+            store,
+            draft,
+            None,
+            "Could not save the replacement. Your draft is unchanged.",
+        )
+        .await
     }
 
     fn insertion_slot(&self, edit: &DraftInsertion) -> Result<usize> {
@@ -566,10 +571,27 @@ impl Thread {
         }
     }
 
-    pub(in crate::runtime) fn edit_draft(
+    pub(in crate::runtime) async fn replace_draft(
         &mut self,
+        store: &Store,
         draft: String,
         files: Option<Vec<DraftFile>>,
+    ) -> Result<()> {
+        self.save_edit(
+            store,
+            draft,
+            files,
+            "Could not save your draft. Keep this window open and edit the draft to try again.",
+        )
+        .await
+    }
+
+    async fn save_edit(
+        &mut self,
+        store: &Store,
+        draft: String,
+        files: Option<Vec<DraftFile>>,
+        failure: &'static str,
     ) -> Result<()> {
         // A text edit can move existing anchors. Only RemoveImage can drop a
         // file, and an out-of-date viewer cannot reintroduce an old upload.
@@ -589,9 +611,22 @@ impl Thread {
             return Err("Attachments changed. Review the draft again.".into());
         }
         current.sort_by_key(|file| file.at);
-        self.discard_layout();
-        self.meta.draft = draft;
-        self.meta.draft_files = current;
+        // Even an undo to the same text dismisses a suggestion and counts as an edit.
+        let revision = self.advance_draft();
+        let previous = std::mem::replace(&mut self.meta.draft, draft);
+        let positions = std::mem::replace(&mut self.meta.draft_files, current);
+        let suggestion = if self.outbox.suggestion.is_some() {
+            self.outbox_mut().suggestion.take()
+        } else {
+            None
+        };
+        if self.save(store).await.is_err() {
+            self.meta.draft_revision = revision;
+            self.meta.draft = previous;
+            self.meta.draft_files = positions;
+            self.outbox.suggestion = suggestion;
+            return Err(failure.into());
+        }
         self.touch_draft();
         Ok(())
     }
@@ -794,6 +829,7 @@ impl Thread {
         let suggestion = self.outbox.suggestion.take();
         let draft = std::mem::take(&mut self.meta.draft);
         let draft_files = std::mem::take(&mut self.meta.draft_files);
+        let revision = self.advance_draft();
         let generation = self.meta.draft_generation;
         self.meta.draft_generation = generation.wrapping_add(1);
         if let Err(error) = self.save(&hub.store).await {
@@ -807,6 +843,7 @@ impl Thread {
                 self.meta.draft = draft;
                 self.meta.draft_files = draft_files;
                 self.meta.draft_generation = generation;
+                self.meta.draft_revision = revision;
             }
             return Err(error);
         }
@@ -1184,6 +1221,7 @@ impl Thread {
             && self.outbox.images.is_empty()
         {
             self.remember_layout(prompt.layout);
+            self.advance_draft();
             self.meta.draft = prompt.text;
             self.outbox_mut().images = prompt.images.into_iter().map(Attachment::from).collect();
             if let Some(offsets) = prompt.file_offsets {

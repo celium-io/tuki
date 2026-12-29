@@ -70,7 +70,16 @@ async function pairedPrompt(
     assert.equal(threads![threadId]!.workspace, root);
     assert.equal(threads![threadId]!.provider, provider);
     async function prompt(threadId: string, count: number) {
-      await send({ type: "thread", threadId, action: { type: "setDraft", draft: text } });
+      await send({
+        type: "thread",
+        threadId,
+        action: {
+          type: "setDraft",
+          draft: text,
+          draftRevision: views.findLast((view) => view.threads?.[threadId])?.threads?.[threadId]
+            ?.draftRevision,
+        },
+      });
       const start = views.length;
       await send({
         type: "thread",
