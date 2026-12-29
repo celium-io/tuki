@@ -21,6 +21,12 @@ pub(crate) enum AppEntry {
         records: i64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         checkpoints: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exchanges: Option<i64>,
+    },
+    Exchange {
+        app: String,
+        exchange: tuki_protocol::AppExchange,
     },
     Checkpoint {
         app: String,

@@ -372,13 +372,22 @@ async fn adapter_launch(
     // Set last, so an account can never start in another account's folder.
     runtime::accounts::apply_profile(state.storage.as_ref(), provider, &mut env).await?;
     Ok(config.map(|command| agent::Launch {
-        checkpoints: Default::default(),
-        processes: host::Processes::managed(state.jobs.clone(), None),
         claude: matches!(agent_id, "claude" | "registry-claude-acp"),
-        suggestions: agent::Suggestions::On,
-        command,
         proxies: state.proxy_chains.for_provider(agent_id),
         env,
+        ..base_launch(state, cwd, command)
+    }))
+}
+
+fn base_launch(state: &AppState, cwd: PathBuf, command: Vec<String>) -> agent::Launch {
+    agent::Launch {
+        checkpoints: Default::default(),
+        processes: host::Processes::managed(state.jobs.clone(), None),
+        claude: false,
+        suggestions: agent::Suggestions::On,
+        command,
+        proxies: Vec::new(),
+        env: Default::default(),
         cwd,
         idle_settings: None,
         resume: None,
@@ -390,7 +399,7 @@ async fn adapter_launch(
         cursor: None,
         import: false,
         mcp: None,
-    }))
+    }
 }
 
 async fn next_tool_event(

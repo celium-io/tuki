@@ -578,6 +578,9 @@ impl Data {
                 t.clear_message_request();
             }
         }
+        if value["labApps"] != true {
+            self.app_chats.clear();
+        }
         self.preferences = value;
         if suggestions {
             self.reset_suggestions();

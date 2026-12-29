@@ -1,4 +1,5 @@
 pub(in crate::runtime) mod admin;
+pub(super) mod app_chat;
 mod apps;
 pub(in crate::runtime) mod commands;
 pub(super) mod connection;

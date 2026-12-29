@@ -133,6 +133,25 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
     let mut seen = HashSet::new();
     let mut preview = Vec::new();
     let mut items = Vec::new();
+    // The trusted viewer fixes the write boundary before the provider starts.
+    // Recheck every selected revision under the same lock as the batch.
+    if let Some((view, rows)) = &batch.selection {
+        if rows.is_empty() || rows.len() > 50 {
+            return Err("Invalid selection".into());
+        }
+        for row in rows {
+            let current = records::run(
+                tx,
+                app,
+                &definition,
+                view,
+                RecordOperation::Read { id: row.id.clone() },
+            )?;
+            if current["trashed"] != false || current["revision"] != row.revision {
+                return Err("Selection changed".into());
+            }
+        }
+    }
     for Proposal {
         view,
         action,
@@ -140,7 +159,10 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
     } in batch.changes
     {
         let collection = &definition.view(&view)?.collection;
-        review |= needs_review(current.policy.rule(&action), decision)?;
+        review |= needs_review(
+            crate::storage::app_writes::rule(current.policy, &action),
+            decision,
+        )?;
         if let Policy::Custom { toggle, .. } = current.policy {
             let is_flag = |key: &String| definition.is_toggle(collection, key);
             let changes_flag = match &action {
@@ -190,6 +212,11 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
                 },
             ),
         };
+        if let Some((selected_view, rows)) = &batch.selection
+            && (selected_view != &view || !rows.iter().any(|row| Some(&row.id) == id.as_ref()))
+        {
+            return Err("Change outside the selection".into());
+        }
         let before = if let Some(id) = id {
             if !seen.insert((collection, id.clone())) {
                 return Err("Duplicate app record".into());
@@ -207,6 +234,12 @@ fn records_batch(tx: &Connection, batch: Batch) -> Result<(bool, Value, Value)> 
         };
         preview.push(json!({"view":view,"before":before,"after":after}));
         items.push(result);
+    }
+    if let Some(mut exchange) = batch.exchange {
+        exchange.result = tuki_protocol::AppChatResult::Saved {
+            count: items.len() as u32,
+        };
+        super::save_exchange(tx, app, &exchange)?;
     }
     let preview = json!({"app":app,"published":batch.published,"changes":preview});
     Ok((review, preview, Value::Array(items)))

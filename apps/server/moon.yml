@@ -127,6 +127,7 @@ tasks:
     inputs:
       - "@group(integration)"
       - "tests/integration/workspace/*.test.ts"
+      - "/libs/testing/peers/app.ts"
       - "src/runtime/viewers/phones/devices.rs"
       - "src/runtime/automation/workflows/run.rs"
       - "/libs/testing/phone-host.ts"

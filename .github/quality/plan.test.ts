@@ -708,6 +708,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
   ] as const) {
     assert.deepEqual(change("apps/server/tests/integration/" + file), { ...node, mutations }, file);
   }
+  const appPeer = selection("libs/testing/peers/app.ts");
+  assert.ok(appPeer.groups.some((group) => group.targets.includes("server:integration-workspace")));
+  for (const name of e2e) assert.ok(appPeer.groups.some((group) => group.name === name));
   const rpc = ["workspace-rpc", "server", "viewer", "threads", "workspace"];
   for (const name of [...rpc, "paths", "server-environment", "peers/agent", "peers/github"]) {
     const result = selection("libs/testing/" + name + ".ts");
