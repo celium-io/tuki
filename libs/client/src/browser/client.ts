@@ -18,6 +18,20 @@ export type Challenge = Extract<BrowserEvent, { type: "challenge" }>;
 export type Picker = Extract<BrowserEvent, { type: "picker" }>;
 export type BrowserView = BrowserState & { awaitingNative?: boolean };
 
+export type Shot = BrowserShot & {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  phone: boolean;
+};
+export type Zoom = number | "fit";
+export interface BrowserSession {
+  before?: Shot;
+  phone?: boolean;
+  zooms?: Map<string, Zoom>;
+}
+
 type Pending = {
   resolve: (event: Exclude<BrowserEvent, { type: "state" | "picker" }>) => void;
   reject: (error: Error) => void;
@@ -33,6 +47,10 @@ type Request = Exclude<BrowserCommand, Input | { type: "watch" | "captureCompari
  */
 export class BrowserClient {
   state: BrowserView | undefined;
+  // The panel can unmount while its viewer still owns the comparison.
+  session?: BrowserSession;
+  private previews = new Map<string, string>();
+  private rendering = new Map<string, { html: string; result: Promise<string> }>();
   private nativeReady = false;
   private socket: WebSocket | undefined;
   private connecting = false;
@@ -164,6 +182,12 @@ export class BrowserClient {
   }
 
   private publish(state: BrowserState) {
+    const before = this.session?.before;
+    if (this.session && before && !state.tabs.some((t) => t.id === before.id))
+      this.session.before = undefined;
+    for (const [key, id] of this.previews)
+      if (!state.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned))
+        this.previews.delete(key);
     for (const tab of this.challenges.keys())
       if (!state.tabs.some((t) => t.id === tab)) this.challenges.delete(tab);
     // An open panel can contain an unfinished address or HTML without a tab.
@@ -305,9 +329,34 @@ export class BrowserClient {
     const id = await this.request(command);
     if (!id) throw new Error("The browser did not return a tab.");
     this.newAddress = command.type === "open" && !command.url ? id : undefined;
+    return this.reveal(id);
+  }
+
+  private reveal(id: string) {
     this.select(id);
     for (const listener of this.shows) listener();
     return id;
+  }
+
+  preview(key: string, html: string, title: string) {
+    const pending = this.rendering.get(key);
+    if (pending?.html === html) return pending.result;
+    const result = this.previewSource(key, html, title).finally(() => {
+      if (this.rendering.get(key)?.result === result) this.rendering.delete(key);
+    });
+    this.rendering.set(key, { html, result });
+    return result;
+  }
+
+  private async previewSource(key: string, html: string, title: string) {
+    const id = this.previews.get(key);
+    if (id && this.state?.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned)) {
+      const source = await this.source(id);
+      if (source === html && this.previews.get(key) === id) return this.reveal(id);
+    }
+    const opened = await this.render(html, title);
+    this.previews.set(key, opened);
+    return opened;
   }
 
   open = (url?: string) => this.openTab({ type: "open", url });

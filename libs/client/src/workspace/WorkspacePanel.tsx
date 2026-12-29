@@ -49,19 +49,27 @@ import { Github } from "./Github";
 import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "../preferences/store";
 import type { RepositoryTarget } from "@tuki/protocol";
-import { closeFile, fileLocation, fileSessions, openFile } from "./fileTabs";
+import {
+  closeFile,
+  fileLocation,
+  fileSessions,
+  openFile,
+  restoreFiles,
+  saveFiles,
+} from "./fileTabs";
 import { patchView, useDiffReview } from "./DiffReview";
 import { groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { compactPatch } from "./diffComments";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
+import { revealTab } from "../revealTab";
 import { useHost } from "../host/host";
 
 export interface WorkspacePanelProps {
   root: string;
   tab: "files" | "changes";
   initialPath?: string;
-  onPreview?: (html: string, title: string) => void;
+  onPreview?: (html: string, path: string) => void;
   onAttach?: (path: string) => void;
 }
 
@@ -77,6 +85,7 @@ function errorText(reason: unknown) {
 function CodeView({
   text,
   filename,
+  root,
   line,
   editor,
   editable = false,
@@ -86,6 +95,7 @@ function CodeView({
 }: {
   text: string;
   filename: string;
+  root?: string;
   line?: number;
   editor: RefObject<EditorView | null>;
   editable?: boolean;
@@ -93,6 +103,7 @@ function CodeView({
   patch?: boolean;
   comment?: ReturnType<typeof useDiffReview>["comment"];
 }) {
+  const owner = useHost();
   const host = useRef<HTMLDivElement>(null);
   const location = useRef<{
     file: string;
@@ -102,7 +113,7 @@ function CodeView({
     head: number;
     focused: boolean;
   }>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const doc = patch ? Text.of(text.split(/\r?\n/)) : undefined;
     const initial = doc ?? Text.of(text.split(/\r?\n/));
     const view = new EditorView({
@@ -129,6 +140,7 @@ function CodeView({
     });
     editor.current = view;
     if (editable) view.focus();
+    const top = root ? fileSessions(owner).get(root)?.positions.get(filename) : undefined;
     const previous = location.current;
     if (previous?.file === filename && !editable) {
       const limit = view.state.doc.length;
@@ -140,6 +152,8 @@ function CodeView({
       });
       if (previous.focused) view.focus();
       view.scrollDOM.scrollTo(previous.left, previous.top);
+    } else if (top !== undefined) {
+      view.scrollDOM.scrollTop = top;
     } else if (line && line <= view.state.doc.lines) {
       const position = view.state.doc.line(line).from;
       view.dispatch({
@@ -155,7 +169,18 @@ function CodeView({
           view.dispatch({ effects: StateEffect.appendConfig.of(support) });
       })
       .catch((error) => console.warn("Syntax highlighting unavailable", error));
+    function remember() {
+      const session = root && fileSessions(owner).get(root);
+      if (!root || !session || !session.tabs.some((t) => t.path === filename)) return;
+      session.positions.set(filename, view.scrollDOM.scrollTop);
+      saveFiles(owner, root, session);
+    }
+    if (root) window.addEventListener("pagehide", remember);
     return () => {
+      if (root) {
+        window.removeEventListener("pagehide", remember);
+        remember();
+      }
       location.current = {
         file: filename,
         top: view.scrollDOM.scrollTop,
@@ -167,7 +192,7 @@ function CodeView({
       editor.current = null;
       view.destroy();
     };
-  }, [filename, line, text, editor, editable, comment, patch, changed]);
+  }, [filename, line, text, editor, editable, comment, patch, changed, owner, root]);
 
   return <div className="ws-editor" ref={host} />;
 }
@@ -303,7 +328,7 @@ export default function WorkspacePanel(props: WorkspacePanelProps) {
       key={
         props.tab === "changes"
           ? JSON.stringify([threadId, repo?.id, repo?.path ?? props.root])
-          : undefined
+          : props.root
       }
       root={repo?.path ?? props.root}
       repository={repo ? target : undefined}
@@ -345,7 +370,8 @@ function WorkspaceContents({
   const { editRepository, browseProject, editDocument, manageHost, previewHtml } =
     host.platform.capabilities;
   const threadId = useChats((s) => s.selected);
-  const saved = tab === "files" ? fileSessions(host).get(root) : undefined;
+  const [saved] = useState(() => (tab === "files" ? restoreFiles(host, root) : undefined));
+  const [positions] = useState(() => saved?.positions ?? new Map<string, number>());
   const target = initialPath ? fileLocation(initialPath) : undefined;
   const [tabs, setTabs] = useState(saved?.tabs ?? []);
   const [folder, setFolder] = useState(saved?.folder);
@@ -414,6 +440,7 @@ function WorkspaceContents({
         }
         if (result.type === "document" && requested.type === "document") {
           const line = requested.path === target?.path ? target.line : undefined;
+          if (line) positions.delete(result.path);
           setTabs((previous) => openFile(previous, result.path, line));
           setFolder((previous) => previous ?? result.path.split("/").slice(0, -1).join("/"));
         }
@@ -424,7 +451,17 @@ function WorkspaceContents({
     return () => {
       current = false;
     };
-  }, [root, requested, tab, target?.path, target?.line, repository, refresh, browseProject]);
+  }, [
+    root,
+    requested,
+    tab,
+    target?.path,
+    target?.line,
+    repository,
+    refresh,
+    browseProject,
+    positions,
+  ]);
 
   // A project link already returned the folder listing. Use it without a second read.
   const query: WorkspaceQuery =
@@ -434,17 +471,21 @@ function WorkspaceContents({
   const active =
     query.type === "document" ? (page?.type === "document" ? page.path : query.path) : undefined;
   const selected = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (tab !== "files" || folder === undefined) return;
-    fileSessions(host).set(root, {
+    for (const file of positions.keys())
+      if (!tabs.some((t) => t.path === file)) positions.delete(file);
+    saveFiles(host, root, {
+      positions,
       folder,
       tabs,
       filter,
       active: tabs.find((item) => item.path === active)?.path,
     });
-  }, [tab, root, folder, tabs, filter, active]);
-  useEffect(() => {
-    selected.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [host, tab, root, folder, tabs, filter, active, positions]);
+  useLayoutEffect(() => {
+    const current = selected.current;
+    if (current?.parentElement) return revealTab(current.parentElement, current, ".ws-file-tab");
   }, [active, tabs]);
 
   function navigate(next: WorkspaceQuery) {
@@ -1022,7 +1063,7 @@ function WorkspaceContents({
                 className="ws-action"
                 aria-label="Preview HTML"
                 title="Preview HTML"
-                onClick={() => onPreview(page.text, path.split("/").at(-1) ?? path)}
+                onClick={() => onPreview(page.text, path)}
               >
                 <Play size={15} />
               </button>
@@ -1175,6 +1216,7 @@ function WorkspaceContents({
           <CodeView
             text={showHeaders ? page.text : (folded ?? page.text)}
             filename={path}
+            root={tab === "files" ? root : undefined}
             patch={patch}
             comment={review.comment}
             editor={editor}

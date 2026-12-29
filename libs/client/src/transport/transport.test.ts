@@ -1067,6 +1067,54 @@ test("desktop pages wait for this socket's registration and keep the latest sele
   stop();
 });
 
+test("preview reuse is private to the viewer and expires when the shared tab closes", async () => {
+  setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
+  const client = new BrowserClient();
+  const html = "<p>Flowers</p>";
+  const render = () => client.preview("garden", html, "index.html");
+  const first = render();
+  assert.equal(render(), first);
+  await tick();
+  const ws = currentSocket();
+  ws.open();
+  assert.equal(ws.sent.length, 1);
+  assert.equal(ws.last.command?.type, "render");
+  const tab = { id: "mine", kind: "html", agentOwned: false };
+  const other = { id: "theirs", kind: "html", agentOwned: true };
+  const publish = (tabs: (typeof tab)[]) =>
+    ws.receive({ type: "state", state: { tabs, activeId: other.id } });
+  publish([tab, other]);
+  ws.receive({ type: "reply", id: ws.last.id, value: tab.id });
+  assert.equal(await first, tab.id);
+  client.select(other.id);
+  const again = render();
+  assert.deepEqual(ws.last.command, { type: "source", id: tab.id });
+  ws.receive({ type: "reply", id: ws.last.id, value: html });
+  assert.equal(await again, tab.id);
+  assert.equal(client.state?.activeId, tab.id);
+  assert.equal(ws.sent.length, 2);
+  client.session = {
+    before: {
+      id: tab.id,
+      data: "private",
+      view: "one",
+      width: 20,
+      height: 30,
+      url: "",
+      phone: false,
+    },
+  };
+  publish([other]);
+  assert.equal(client.session.before, undefined);
+  const next = render();
+  assert.equal(ws.last.command?.type, "render");
+  ws.receive({ type: "reply", id: ws.last.id, error: "full" });
+  await assert.rejects(next, /full/);
+  const retry = render();
+  ws.receive({ type: "reply", id: ws.last.id, value: "new" });
+  assert.equal(await retry, "new");
+});
+
 test("a rejected browser request cannot execute on reconnect", async () => {
   let retry: (() => void) | undefined;
   setWindow({
