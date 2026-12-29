@@ -1,5 +1,5 @@
 import { agentOf, type InstalledAgent, type RegistryEntry } from "../platform/session.ts";
-import { providerIdForRelease } from "../platform/agentRegistry.ts";
+import { newerRelease, providerIdForRelease, stableVersion } from "../platform/agentRegistry.ts";
 import { hostStore, type Host } from "../host/host.ts";
 
 const builtins: InstalledAgent[] = [
@@ -144,7 +144,7 @@ export function availableUpdate(agent: InstalledAgent, releases: RegistryEntry[]
       ("registry-" + release.id === agent.id ||
         (agent.installId && providerIdForRelease(release.id) === agent.id)) &&
       release.source &&
-      agent.version.localeCompare(release.version, "en", { numeric: true }) < 0,
+      newerRelease(agent.version, release.version),
   );
 }
 
@@ -167,12 +167,19 @@ export async function checkAgentUpdates(
       const update = availableUpdate(agent, releases);
       if (!agent.enabled || agent.inUse || !update || !agent.revision || !agent.installId) continue;
       try {
-        if (await api.automatic?.(agent.installId)) {
+        if (
+          stableVersion(agent.version) &&
+          stableVersion(update.version) &&
+          (await api.automatic?.(agent.installId))
+        ) {
           // Both the grant and the server revision are checked again at installation.
-          setInstalled(
-            host,
-            await api.install(update.id, update.version, agent.revision, agent.installId),
+          const result = await api.install(
+            update.id,
+            update.version,
+            agent.revision,
+            agent.installId,
           );
+          if (result !== "cancelled") setInstalled(host, result);
         }
       } catch (e) {
         failed.push(agent.name + " – " + String(e));

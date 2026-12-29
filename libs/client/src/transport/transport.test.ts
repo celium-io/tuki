@@ -2863,6 +2863,7 @@ test("history, message jumps and agent installs follow their own host", async (t
   const native = {
     async install() {
       installing = [localHost, other].map((host) => host.agents.getState().installing?.id);
+      return null;
     },
   } as unknown as Native;
   const api = platform(async () => ({ url: "other", token: "b" }), native, undefined, other);
@@ -2898,13 +2899,56 @@ test("history, message jumps and agent installs follow their own host", async (t
   assert.equal(jump.mock.callCount(), 1);
 
   const install = api.agents.install("example", "1");
-  for (let i = 0; i < 2; i++) {
-    socket.receive({ id: socket.last.id, value: [] });
-    await tick();
-  }
-  await install;
+  const sent = socket.sent.length;
+  socket.receive({ id: socket.last.id, value: [] });
+  assert.equal(await install, "cancelled");
+  assert.equal(socket.sent.length, sent);
   assert.deepEqual(installing, [undefined, "registry-example"]);
   assert.equal(other.agents.getState().installing, undefined);
+});
+
+test("registry installs require the saved version and installation ID, even on a manual update", async () => {
+  const previous = {
+    id: "registry-example",
+    name: "Example",
+    version: "1.0.0",
+    revision: "old",
+    installId: "old-key",
+    enabled: false,
+  };
+  const next = { ...previous, version: "1.1.0", revision: "new", installId: "new-key" };
+  let cancel = true;
+  const native = {
+    async install() {
+      return cancel ? null : { id: next.id, agent: next };
+    },
+  } as unknown as Native;
+  const api = platform(async () => ({ url: "local", token: "a" }), native);
+  setWindow({ tuki: api });
+  const socket = await openHost(api.remote, "Local");
+  const update = async (saved?: typeof next) => {
+    const result = api.agents.install("example", next.version, previous.revision);
+    assert.equal(socket.last.command?.type, "agents");
+    const sent = socket.sent.length;
+    socket.receive({ id: socket.last.id, value: [previous] });
+    await tick();
+    if (saved) {
+      assert.deepEqual(socket.last.command, {
+        type: "saveAgent",
+        id: next.id,
+        agent: next,
+        revision: previous.revision,
+      });
+      socket.receive({ id: socket.last.id, value: [saved] });
+    } else assert.equal(socket.sent.length, sent);
+    return result;
+  };
+  assert.equal(await update(), "cancelled");
+  cancel = false;
+  await assert.rejects(update({ ...next, version: previous.version }), /confirm/);
+  await assert.rejects(update({ ...next, installId: previous.installId }), /confirm/);
+  assert.deepEqual(await update(next), [next]);
+  assert.equal(useAgents.getState().installing, undefined);
 });
 
 test("losing access to one host clears only that host", async () => {

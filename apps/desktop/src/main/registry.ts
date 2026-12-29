@@ -16,8 +16,13 @@ import {
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { parse } from "semver";
 import { z } from "zod";
-import { providerIdForRelease } from "@tuki/client/shared/agentRegistry";
+import {
+  newerRelease,
+  providerIdForRelease,
+  stableVersion,
+} from "@tuki/client/shared/agentRegistry";
 
 const exec = promisify(execFile);
 const windows = process.platform === "win32";
@@ -156,7 +161,55 @@ async function download(build: z.infer<typeof binary>, root: string, report?: Re
 
 export type NpmRuntime = { node: string; npm: string };
 
+function npmPackage(spec: string) {
+  const at = spec.lastIndexOf("@");
+  const name = spec.slice(0, at);
+  const version = spec.slice(at + 1);
+  const parsed = parse(version);
+  if (
+    at < 1 ||
+    !/^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) ||
+    !parsed ||
+    parsed.version + (parsed.build.length ? "+" + parsed.build.join(".") : "") !== version
+  )
+    throw new Error("Expected an npm package name and exact version.");
+  return { name, version };
+}
+
+export async function npmExecutable(root: string, name: string, version: string) {
+  const folder = join(await realpath(root), "node_modules", name);
+  if ((await realpath(folder)) !== folder) throw new Error("Invalid npm package directory.");
+  const manifest = join(folder, "package.json");
+  if (!(await lstat(manifest)).isFile()) throw new Error("Invalid npm manifest.");
+  const pkg = JSON.parse(await readFile(manifest, "utf8"));
+  if (pkg.name !== name || pkg.version !== version)
+    throw new Error("Installed package identity mismatch.");
+  const { bin } = pkg;
+  let target: unknown = bin;
+  if (bin && typeof bin === "object" && !Array.isArray(bin)) {
+    const command = name.split("/").at(-1)!;
+    const files = new Set(Object.values(bin));
+    target = Object.hasOwn(bin, command)
+      ? bin[command]
+      : files.size === 1
+        ? [...files][0]
+        : undefined;
+  }
+  if (
+    typeof target !== "string" ||
+    isAbsolute(target) ||
+    target.includes("\\") ||
+    target.includes(":") ||
+    target.split("/").includes("..")
+  )
+    throw new Error("Expected a single adapter executable inside the package.");
+  const path = inside(folder, await realpath(inside(folder, target)));
+  if (!(await stat(path)).isFile()) throw new Error("Invalid adapter executable.");
+  return path;
+}
+
 async function npmInstall(spec: string, root: string, runtime?: string, packaged?: NpmRuntime) {
+  const { name, version } = npmPackage(spec);
   const node = packaged?.node ?? (await executable("node"));
   const npm =
     packaged?.npm ??
@@ -184,12 +237,7 @@ async function npmInstall(spec: string, root: string, runtime?: string, packaged
       },
     },
   );
-  const folder = inside(join(root, "node_modules"), spec.slice(0, spec.lastIndexOf("@")));
-  const { bin, name } = JSON.parse(await readFile(join(folder, "package.json"), "utf8"));
-  const target =
-    typeof bin === "string" ? bin : (bin?.[name.split("/").at(-1)] ?? Object.values(bin ?? {})[0]);
-  if (typeof target !== "string") throw new Error("The npm package has no executable.");
-  const path = inside(await realpath(folder), await realpath(inside(folder, target)));
+  const path = await npmExecutable(root, name, version);
   // Resolve the runtime at launch so an app replacement never strands the installed script.
   return path.endsWith(".exe") ? [path] : [packaged ? "tuki:node" : node, path];
 }
@@ -225,7 +273,7 @@ export async function install(
 // publisher URL, launch flag, environment override or runtime needs review.
 export function updateScope(agent: Agent) {
   const { source, version, spec, kind, build, name, id, runtime } = agent;
-  if (!source || !spec || !/^\d+\.\d+\.\d+$/.test(version)) return;
+  if (!source || !spec || !stableVersion(version)) return;
   let origin;
   if (build) {
     const url = new URL(source);
@@ -307,7 +355,8 @@ export async function managedInstall(
       prior.cli !== cli ||
       !scope ||
       prior.scope !== scope ||
-      prior.version.localeCompare(version, "en", { numeric: true }) >= 0
+      !stableVersion(prior.version) ||
+      !newerRelease(prior.version, version)
     ) {
       throw new Error("This release needs manual review.");
     }
