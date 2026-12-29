@@ -121,7 +121,8 @@ test("quality jobs own their checks and install only the tools they use", async 
   assert.equal(plan.steps.at(-1)!.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
   assert.equal(plan.steps.at(-1)!.run, "node .github/quality/plan.ts");
   assert.ok(repository.steps.some((step) => step.run === "moon run root:test-repository --force"));
-  assert.ok(repository.steps.some((step) => step.run?.includes("--filter 'tuki>js-yaml'")));
+  for (const pkg of ["js-yaml", "oxlint"])
+    assert.ok(repository.steps.some((step) => step.run?.includes(`--filter 'tuki>${pkg}'`)));
   assert.ok(repository.steps.some((step) => step.run === "moon run root:test-quality --force"));
   const sites = workflow.jobs.sites;
   assert.equal(sites.needs, "plan");
