@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BrowserElement, BrowserShot, PromptImage } from "@tuki/protocol";
+import { useUnsavedEdits } from "../host/editorDrafts";
 import { browser } from "./client";
 
 type Point = { x: number; y: number };
@@ -71,6 +72,7 @@ export function ElementReview({
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  useUnsavedEdits(note.length > 0);
   const outdated = stale || invalid;
   const currentReview = useRef(true);
   useLayoutEffect(() => {

@@ -61,13 +61,17 @@ export function editorDrafts<T>() {
   };
 }
 
-export function useDiscard(dirty: boolean, retained = false) {
-  const [action, setAction] = useState<() => void>();
+export function useUnsavedEdits(dirty: boolean) {
   useLayoutEffect(() => {
-    if (!dirty || retained) return;
+    if (!dirty) return;
     track(true);
     return () => track(false);
-  }, [dirty, retained]);
+  }, [dirty]);
+}
+
+export function useDiscard(dirty: boolean, retained = false) {
+  const [action, setAction] = useState<() => void>();
+  useUnsavedEdits(dirty && !retained);
   function confirm(discard: () => void, changed = dirty) {
     if (changed) setAction(() => discard);
     else discard();

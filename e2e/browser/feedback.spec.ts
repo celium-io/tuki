@@ -154,12 +154,27 @@ for (const client of ["desktop", "web"]) {
         await pick.click(target);
         await expect(note).toBeVisible();
         await note.fill("Keep this note.");
+        if (client === "web") {
+          const warning = page.waitForEvent("dialog", { timeout: 3500 }).then(async (dialog) => {
+            await dialog.dismiss();
+            return dialog.type();
+          });
+          void page.reload().catch(() => {});
+          expect(await warning).toBe("beforeunload");
+          await expect(note).toHaveValue("Keep this note.");
+        }
         await composer(other).fill("An edit in the other window");
         await expect(composer(page)).toHaveValue("An edit in the other window");
         await button(page, "Add to shared draft").click();
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText("draft changed");
         await expect(note).toHaveValue("Keep this note.");
         await button(page, "Cancel").click();
+        if (client === "web")
+          expect(
+            await page.evaluate(() =>
+              window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+            ),
+          ).toBe(true);
         await start.click();
         await pick.click(target);
         await expect(note).toBeVisible();
