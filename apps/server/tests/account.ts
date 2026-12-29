@@ -21,8 +21,7 @@ const preview = version === 2;
 const external = process.env.TUKI_TEST_EXTERNAL_AUTH === "1";
 for await (const line of lines) {
   const { id, method, params } = JSON.parse(line);
-  const reply = (result: unknown) =>
-    console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  const reply = (result: unknown) => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
   if (method === "initialize") {
     if (!preview && params.protocolVersion === 2) {
       reply({ protocolVersion: 1, agentCapabilities: {} });
@@ -30,9 +29,7 @@ for await (const line of lines) {
     }
     assert.equal(params.protocolVersion, version);
     const key = preview ? "methodId" : "id";
-    assert.ok(
-      (preview ? params.capabilities : params.clientCapabilities).auth.terminal,
-    );
+    assert.ok((preview ? params.capabilities : params.clientCapabilities).auth.terminal);
     if (external) {
       const supported = readFileSync(log, "utf8") !== "status_unavailable";
       const capabilities = supported ? { auth: { status: {} } } : {};

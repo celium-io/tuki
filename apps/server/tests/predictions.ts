@@ -7,16 +7,13 @@ import { createInterface } from "node:readline";
 
 const log = process.env.TUKI_TEST_SUGGESTIONS ?? process.argv[2];
 assert.ok(log, "Missing prediction trace path");
-const config = process.env.CODEX_CONFIG
-  ? JSON.parse(process.env.CODEX_CONFIG)
-  : {};
+const config = process.env.CODEX_CONFIG ? JSON.parse(process.env.CODEX_CONFIG) : {};
 // Servers from the user's own Codex settings. This client cannot see them.
 const servers: string[] = existsSync(log + ".servers")
   ? JSON.parse(readFileSync(log + ".servers", "utf8"))
   : [];
 const named = Object.keys(config.mcp_servers ?? {});
-const send = (data: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...data }));
+const send = (data: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...data }));
 const record = (event: string, fields: object = {}) =>
   appendFileSync(log, JSON.stringify({ event, ...fields }) + "\n");
 const update = (sessionUpdate: string, fields: object) =>
@@ -24,8 +21,7 @@ const update = (sessionUpdate: string, fields: object) =>
     method: "session/update",
     params: { sessionId: "root", update: { sessionUpdate, ...fields } },
   });
-const say = (text: string) =>
-  update("agent_message_chunk", { content: { type: "text", text } });
+const say = (text: string) => update("agent_message_chunk", { content: { type: "text", text } });
 
 const models = [
   "large",
@@ -64,18 +60,10 @@ function report() {
   if (!servers.length) return "No MCP servers are configured.";
   const on = servers.filter((name) => !named.includes(name));
   const off = servers.length - on.length;
-  const states = [
-    on.length && on.length + " connected",
-    off && off + " disabled",
-  ].filter(Boolean);
+  const states = [on.length && on.length + " connected", off && off + " disabled"].filter(Boolean);
   const list = on.map((name) => "- `" + name + "`: 2 tools").join("\n");
   return (
-    "**MCP servers:** " +
-    servers.length +
-    " (" +
-    states.join(", ") +
-    ")\n\n**Connected**\n" +
-    list
+    "**MCP servers:** " + servers.length + " (" + states.join(", ") + ")\n\n**Connected**\n" + list
   );
 }
 
@@ -97,8 +85,7 @@ let slow: number | undefined;
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   const reply = (result: unknown) => send({ id, result });
-  const fail = (message: string) =>
-    send({ id, error: { code: -32603, message } });
+  const fail = (message: string) => send({ id, error: { code: -32603, message } });
   if (method === "initialize") {
     record("initialize", { capabilities: params.clientCapabilities });
     reply({
@@ -116,8 +103,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "session/new") {
     record("new", { params, config });
     if (existsSync(log + ".hold")) await released(log + ".ready");
-    if (named.some((name) => !servers.includes(name)))
-      fail("invalid transport");
+    if (named.some((name) => !servers.includes(name))) fail("invalid transport");
     else
       reply({
         sessionId: "root",
@@ -133,13 +119,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     settings.mode = params.modeId;
     reply({});
   } else if (method === "session/set_config_option") {
-    settings[params.configId] =
-      params.value === "substitute" ? "large" : params.value;
+    settings[params.configId] = params.value === "substitute" ? "large" : params.value;
     reply({ configOptions: configOptions() });
   } else if (method === "session/prompt") {
-    const text = params.prompt
-      .map((block: { text?: string }) => block.text ?? "")
-      .join("\n");
+    const text = params.prompt.map((block: { text?: string }) => block.text ?? "").join("\n");
     if (text === "/mcp") {
       record("check");
       say(report());
@@ -152,8 +135,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       fail("Rejected with example-secret");
       continue;
     }
-    if (model === "tool")
-      update("tool_call", { toolCallId: "call", title: "Read a file" });
+    if (model === "tool") update("tool_call", { toolCallId: "call", title: "Read a file" });
     if (model === "permission") {
       pendingPrompt = id;
       send({

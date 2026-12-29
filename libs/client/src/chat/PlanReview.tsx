@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { useHost } from "../host/host";
+import { hasWorkspaceCode, useHost } from "../host/host";
 import { usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
 import { CommentForm, useCommentForm } from "./CommentForm";
 import { inCurrentSession, type Entry, type Thread } from "./history";
@@ -142,14 +142,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       finish(empty);
       close();
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "";
       finish({
         notes,
-        error: message.startsWith("Plan review expired.")
+        error: hasWorkspaceCode(cause, "planReviewExpired")
           ? "This review expired. Check your draft and add any missing comments again."
-          : message.startsWith("The plan changed.")
+          : hasWorkspaceCode(cause, "planChanged")
             ? "The plan changed. Review the original steps again."
-            : message.includes("32 KB")
+            : hasWorkspaceCode(cause, "commentDraftLimit")
               ? "Shorten the draft or remove a comment to fit the message."
               : "Could not confirm the update. Check your draft before trying again. Your comments are still here.",
       });

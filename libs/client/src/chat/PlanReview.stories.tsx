@@ -99,34 +99,40 @@ function UnfinishedComment() {
   );
 }
 
-export const AddComment = meta.story({
+export const RecoverComment = meta.story({
   tags: ["phone"],
   play: async ({ mount, userEvent }) => {
-    await mount(
-      <HostContext value={host}>
-        <UnfinishedComment />
-      </HostContext>,
-    );
-    await userEvent.type(ui().getByRole("textbox", { name: "Comment" }), "Check the report");
-    await mount(
-      <HostContext value={host}>
-        <ViewerEdits />
-      </HostContext>,
-    );
-    await userEvent.click(await ui().findByRole("button", { name: "Unsaved edits" }));
-    const copy = ui().getByRole("textbox", { name: /Unfinished comment/ });
-    await expect(copy).toHaveValue("Check the report");
-    await userEvent.click(button("Discard local copy"));
-    await userEvent.click(button("Keep editing"));
-    await expect(copy).toHaveValue("Check the report");
+    async function recover(text: string) {
+      await mount(
+        <HostContext value={host}>
+          <UnfinishedComment />
+        </HostContext>,
+      );
+      await userEvent.type(ui().getByRole("textbox", { name: "Comment" }), text);
+      await mount(
+        <HostContext value={host}>
+          <ViewerEdits />
+        </HostContext>,
+      );
+      await userEvent.click(await ui().findByRole("button", { name: "Unsaved edits" }));
+    }
+    await recover("Remove this copy");
     await userEvent.click(button("Discard local copy"));
     await userEvent.click(button("Discard changes"));
     await expect(ui().queryByRole("button", { name: "Unsaved edits" })).toBeNull();
-    await mount(
-      <HostContext value={host}>
-        <Conversation />
-      </HostContext>,
-    );
+    await recover("Check the report");
+    const copy = ui().getByRole("textbox", { name: /Unfinished comment/ });
+    await expect(copy).toHaveAttribute("readonly");
+    await userEvent.click(button("Discard local copy"));
+    await userEvent.click(button("Keep editing"));
+    await expect(copy).toHaveValue("Check the report");
+    await expect(button("Discard local copy")).toBeEnabled();
+  },
+});
+
+export const AddComment = meta.story({
+  tags: ["phone"],
+  play: async ({ userEvent }) => {
     await userEvent.click(await ui().findByRole("button", { name: "Comment on step 2" }));
     const input = ui().getByRole("textbox", { name: "Comment" });
     await expect(input).toHaveFocus();
@@ -179,6 +185,26 @@ export const Adding = meta.story({
 export const Retry = meta.story({
   play: async ({ userEvent }) => {
     await review(userEvent);
+    for (const [error, notice] of [
+      [new Error("Plan review expired."), "This review expired"],
+      [new Error("Keep the draft within 32 KB."), "Shorten the draft"],
+      [new Error("The plan changed."), "Review the original steps"],
+      [
+        Object.assign(new Error("Updated steps."), { code: "planChanged" }),
+        "Review the original steps",
+      ],
+      [
+        Object.assign(new Error("The plan changed."), { code: "planReviewExpired" }),
+        "This review expired",
+      ],
+      [Object.assign(new Error("Too long."), { code: "commentDraftLimit" }), "Shorten the draft"],
+      [Object.assign(new Error("The plan changed."), { code: "futureError" }), "Could not confirm"],
+    ] as const) {
+      request.mockRejectedValueOnce(error);
+      await userEvent.click(button("Add to draft"));
+      await expect(await ui().findByRole("alert")).toHaveTextContent(notice);
+      await expect(button("Add to draft")).toBeEnabled();
+    }
     request.mockRejectedValueOnce(new Error("Draft changed"));
     await userEvent.click(button("Add to draft"));
     await expect(await ui().findByRole("alert")).toHaveTextContent("Check your draft");
