@@ -108,11 +108,7 @@ impl Browser {
         let Some(tab) = tabs.tabs.get_mut(id) else {
             return;
         };
-        if tab.owner.is_some()
-            || tab.kind != TabKind::Web
-            || tab.challenge.is_some()
-            || tab.requested.is_some()
-        {
+        if tab.owner.is_some() || tab.kind != TabKind::Web || tab.challenge.is_some() {
             return;
         }
         if tab.viewer.is_none() {
@@ -134,8 +130,12 @@ impl Browser {
                 json!({"override":true}),
             );
         }
-        tab.viewer = Some(viewer);
-        tab.gesture = gesture.then(std::time::Instant::now);
+        if gesture {
+            tab.record_gesture(viewer);
+        } else if tab.requested.is_none() {
+            tab.viewer = Some(viewer);
+            tab.gesture = None;
+        }
     }
 
     pub(super) fn disconnect_viewer(&self, viewer: &Viewer) {
@@ -384,6 +384,7 @@ impl Browser {
                 tab.url = url;
                 tab.document_request = None;
                 tab.error = Some("Could not read PDF. Open a document up to 12 MiB.".into());
+                tab.requested = None;
                 tab.loading = false;
                 browser.publish(&tabs);
                 cdp.send(

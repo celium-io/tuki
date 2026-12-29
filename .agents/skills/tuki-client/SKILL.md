@@ -163,6 +163,8 @@ Check the visible agent report before opening Message details for the original r
 
 Folded HTML notes once displayed decoded text that Find missed. Decode character references once in the worker when HTML formatting is enabled. Test a named and numeric reference, the same phrase in prose and the literal source in fenced code.
 
+The browser server advertises the first personal tab as its default. Using it after every close once lost the opener of a sign-in popup. Keep selection per viewer. In [document tests](../../../e2e/browser/documents.spec.ts), open a popup from the middle tab, let it close itself and then close the middle tab. Check the other viewer independently. Jump pages and zoom a real PDF while the other viewer stays on page one.
+
 Render diagrams automatically once the reply finishes and the block is visible. Use a bounded worker and display the result as an image. Check cancellation when a row leaves the viewport, malformed input and the source fallback in the [diagram tests](../../../libs/client/src/chat/diagram.test.ts) and [reply journey](../../../e2e/conversations/readability.spec.ts).
 
 Keep virtual list padding in [WorkArea.tsx](../../../libs/client/src/app/WorkArea.tsx) in sync with the static transcript. Virtual rows are absolutely positioned, so changing only the stylesheet leaves the live top inset unchanged. Check reading position with a streaming reply, a focused message action and a long queue expanding above the composer.

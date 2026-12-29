@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "tuki desktop shell: launches the Rust server and shows the React UI.",
+  "description": "Work with coding agents, review changes and manage projects.",
   "main": "./out/main/index.js",
   "files": [
     "out"

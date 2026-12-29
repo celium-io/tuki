@@ -112,14 +112,17 @@ async fn handle(
             scale,
             mobile,
         } => {
-            // A page can ask a question before its first paint. Chromium then
-            // stalls viewport changes until this same socket answers it. The
-            // client measures again when it returns from the question.
+            // Chromium can hold a resize until a prompt is answered or a
+            // desktop navigation commits. Keep this socket free for answers
+            // and tab switches. The stream measures again after loading.
             let mut changes = browser.changes();
             let interrupted = async {
                 loop {
                     if browser.tabs().tabs.get(&tab).is_none_or(|item| {
-                        item.pending_dialog.is_some() || item.challenge.is_some()
+                        item.pending_dialog.is_some()
+                            || item.challenge.is_some()
+                            || (browser.kind() == super::BrowserHost::Desktop
+                                && item.requested.is_some())
                     }) {
                         break;
                     }
@@ -129,6 +132,7 @@ async fn handle(
                 }
             };
             tokio::select! {
+                biased;
                 _ = interrupted => done(Ok(None)),
                 result = browser.viewport(&tab, width, height, scale, mobile) => done(result.map(|()| None)),
             }
