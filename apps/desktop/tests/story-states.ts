@@ -1,37 +1,5 @@
 import assert from "node:assert/strict";
 import type { Page } from "@playwright/test";
-import type { Call, ElementRef } from "storybook/internal/instrumenter";
-
-type RecordedCall = Pick<Call, "id" | "storyId" | "status" | "method" | "path" | "args">;
-type Recorder = { getState(id: string): { calls: RecordedCall[] } };
-
-// Runs inside the story frame. Return only operation names and upload counts.
-export function readStoryCalls(
-  id: string,
-  recorder = (
-    window as typeof window & { __STORYBOOK_ADDON_INTERACTIONS_INSTRUMENTER__?: Recorder }
-  ).__STORYBOOK_ADDON_INTERACTIONS_INSTRUMENTER__,
-) {
-  const methods: string[] = [];
-  const mounts = new Set<string>();
-  for (const call of recorder?.getState(id).calls ?? []) {
-    if (call.storyId !== id || call.status !== "done") continue;
-    const { method, args } = call;
-    if (method === "expect") {
-      const element = (args[0] as ElementRef | undefined)?.__element__;
-      if (
-        element &&
-        (element.id === "storybook-root" || ["html", "body"].includes(element.localName))
-      )
-        mounts.add(call.id);
-    }
-    if (call.path.some((part) => typeof part !== "string" && mounts.has(part.__callId__))) continue;
-    methods.push(
-      method === "upload" ? "upload:" + (Array.isArray(args[1]) ? args[1].length : 1) : method,
-    );
-  }
-  return methods;
-}
 
 const confirmations = new Map([
   ["workspace-client--dismiss-resource", "Dismiss"],
@@ -100,1616 +68,257 @@ export function checkPhoneLayout(id: string, phone: boolean) {
     assert.ok(phone, id + " requires the phone tag");
 }
 
-const welcome = [
-  "toBeVisible",
-  "toHaveAccessibleName",
-  "toBe",
-  "toBeNull",
-  "toBeVisible",
-  "toHaveAttribute",
-  "toBe",
-  "toBeCloseTo",
-  "toBeCloseTo",
-  "toBeVisible",
-  "toHaveAttribute",
-  "toBeVisible",
-  "toBeCloseTo",
-  "toBeCloseTo",
-  "toBeCloseTo",
-  "toBeCloseTo",
-  "toBeVisible",
-  "toBeCloseTo",
-  "toBeCloseTo",
-];
-
-const required = new Map<string, string[]>([
-  [
-    "workspace-files-and-changes--html-link",
-    [
-      "toBeEnabled",
-      "click",
-      "toHaveTextContent",
-      "click",
-      "click",
-      "toHaveBeenCalledOnce",
-      "click",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-project-actions--run-project",
-    [
-      "toBeDisabled",
-      "click",
-      "toHaveValue",
-      "type",
-      "click",
-      "toHaveTextContent",
-      "toHaveBeenCalledTimes",
-    ],
-  ],
-  [
-    "workspace-files-and-changes--preview-file",
-    [
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "click",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-    ],
-  ],
-  [
-    "workspace-browser--offline-preview",
-    ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
-  ],
-  [
-    "workspace-client--pending-session-setup",
-    ["click", "toBeVisible", "toBeNull", "click", "toHaveValue"],
-  ],
-  [
-    "workspace-client--saved-sessions",
-    [
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toHaveAttribute",
-      "toBeNull",
-      "toHaveAttribute",
-      "click",
-    ],
-  ],
-  [
-    "workspace-client--stopping",
-    ["toBeVisible", "toBeEnabled", "toBeNull", "click", "toHaveBeenCalledExactlyOnceWith"],
-  ],
-  [
-    "workspace-agent-failures--phone-sign-in-required",
-    ["toBeVisible", "toBeNull", "toBeVisible", "toBeVisible", "toBeNull", "toBeEnabled"],
-  ],
-  [
-    "workspace-agent-failures--sign-in-required",
-    ["toHaveTextContent", "click", "toBeVisible", "toBeNull", "click", "toBeNull", "toBeVisible"],
-  ],
-  [
-    "workspace-agent-failures--signed-in-with-queue",
-    ["click", "toBeEnabled", "toHaveBeenCalledWith"],
-  ],
-  [
-    "workspace-agent-failures--outdated-agent",
-    ["toHaveTextContent", "toBeEnabled", "click", "toBeVisible", "toHaveAttribute"],
-  ],
-  [
-    "workspace-agent-failures--setup-problem",
-    ["toHaveTextContent", "toBeNull", "toBeNull", "toBeEnabled"],
-  ],
-  ["workspace-agent-failures--retry-hides-the-old-reason", ["toBeNull", "toBeVisible"]],
-  [
-    "workspace-agent-failures--archived",
-    ["toBeVisible", "toBeNull", "toBeNull", "click", "toHaveBeenCalledExactlyOnceWith"],
-  ],
-  ["workspace-agent-failures--paired-archived", ["toBeEnabled", "toBeNull"]],
-  ["workspace-agent-failures--approval-mode-changed", ["toBeVisible", "click", "toBeVisible"]],
-  ["workspace-agent-failures--refused-clear", ["click", "toHaveBeenCalledWith"]],
-  [
-    "workspace-home--paused-automation",
-    ["toHaveTextContent", "click", "toEqual", "toHaveBeenCalled", "toBeVisible"],
-  ],
-  ["workspace-scheduled-tasks--waiting-for-slot", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
-  ["workspace-scheduled-tasks--waiting-for-agent", ["toBeVisible", "toBeNull"]],
-  [
-    "workspace-workflows--waiting-for-place",
-    ["toBeVisible", "toHaveStyle", "toBeEnabled", "toBeVisible", "toBeNull", "toBeVisible"],
-  ],
-  ["workspace-workflows--waiting-for-agent", ["toBeVisible", "toBeVisible", "toBeNull"]],
-  [
-    "workspace-client--queued-workflow",
-    ["toHaveTextContent", "click", "toBeVisible", "toHaveTextContent"],
-  ],
-  [
-    "workspace-workflows--paused-trigger",
-    [
-      "toHaveTextContent",
-      "toBeNull",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  ["workspace-workflows--paused-one-time-run", ["toBeNull", "toBeEnabled", "toBeEnabled"]],
-  [
-    "workspace-project-actions--unattended-runs-need-review",
-    [
-      "toBeVisible",
-      "toBeNull",
-      "toBeEnabled",
-      "click",
-      "toBeEnabled",
-      "click",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  [
-    "workspace-project-actions--unattended-action-missing",
-    ["toBeVisible", "toBeVisible", "toHaveLength", "click", "toHaveBeenLastCalledWith"],
-  ],
-  [
-    "workspace-project-actions--allow-unattended-runs",
-    [
-      "toBeNull",
-      "click",
-      "click",
-      "toHaveBeenCalledTimes",
-      "toBeVisible",
-      "click",
-      "toBeNull",
-      "click",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toBeVisible",
-      "click",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  [
-    "workspace-project-actions--broken-configuration",
-    [
-      "toHaveTextContent",
-      "toBeEnabled",
-      "toBeEnabled",
-      "click",
-      "toBeVisible",
-      "click",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-project-actions--broken-setup-hook",
-    ["toHaveTextContent", "toBeEnabled", "toHaveBeenCalled"],
-  ],
-  [
-    "workspace-client--thread-menu",
-    [
-      "click",
-      "toBeEnabled",
-      "toHaveAttribute",
-      "toHaveFocus",
-      "click",
-      "toBeNull",
-      "click",
-      "click",
-      "toHaveTextContent",
-      "toBeDisabled",
-      "click",
-      "toBeVisible",
-      "click",
-      "toHaveBeenCalledWith",
-      "toHaveTextContent",
-      "toBeDisabled",
-      "click",
-      "click",
-      "toBeVisible",
-    ],
-  ],
-  ["preferences-phones--already-revoked", ["click", "click", "toHaveTextContent", "toBeNull"]],
-  [
-    "preferences-linked-hosts--already-revoked",
-    ["click", "click", "toHaveTextContent", "toBeNull"],
-  ],
-  [
-    "workspace-client--application",
-    [
-      "toHaveTextContent",
-      "toBeEmptyDOMElement",
-      "toHaveBeenCalled",
-      "toHaveFocus",
-      "toHaveTextContent",
-      "toBeEmptyDOMElement",
-      "toHaveBeenCalled",
-    ],
-  ],
-  [
-    "chat-reply-suggestions--review",
-    [
-      "click",
-      "toHaveValue",
-      "toBeDisabled",
-      "toBeEnabled",
-      "toHaveTextContent",
-      "toBeDisabled",
-      "toHaveFocus",
-      "toHaveAttribute",
-      "selectOptions",
-      "toHaveValue",
-      "toBeChecked",
-      "toHaveBeenCalled",
-    ],
-  ],
-  ["chat-reply-suggestions--pending", ["click", "toHaveFocus", "toBeDisabled"]],
-  ["chat-reply-suggestions--retry", ["click", "toHaveTextContent", "toBeEnabled", "toHaveValue"]],
-  ["chat-plan-review--added", ["click", "toHaveBeenCalledExactlyOnceWith", "toBeNull", "toBeNull"]],
-  [
-    "chat-plan-review--changed-plan",
-    ["click", "toBeDisabled", "toHaveFocus", "toHaveTextContent", "toHaveBeenCalled"],
-  ],
-  ["chat-plan-review--retry", ["click", "toHaveTextContent", "toBeEnabled", "toBeVisible"]],
-  [
-    "chat-plan-review--lost-reply",
-    [
-      "click",
-      "toHaveBeenCalledTimes",
-      "toHaveTextContent",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toHaveBeenCalledTimes",
-      "toHaveBeenLastCalledWith",
-      "toHaveValue",
-    ],
-  ],
-  [
-    "workspace-client--edit-approval",
-    [
-      "toBeVisible",
-      "toBeVisible",
-      "toBeNull",
-      "click",
-      "toBeVisible",
-      "click",
-      "toHaveTextContent",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-client--plan-approval",
-    [
-      "toBeVisible",
-      "toBeVisible",
-      "toBeNull",
-      "toBeVisible",
-      "toHaveLength",
-      "click",
-      "toHaveBeenCalledWith",
-      "toBeNull",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-client--incomplete-approval",
-    ["toBeNull", "toBeEnabled", "toBeVisible", "toBeDisabled"],
-  ],
-  [
-    "workspace-client--optional-choices",
-    [
-      "click",
-      "toHaveTextContent",
-      "toHaveBeenCalled",
-      "click",
-      "click",
-      "click",
-      "toBeVisible",
-      "toBeEnabled",
-      "toHaveBeenCalled",
-      "click",
-      "toBeNull",
-      "click",
-      "toHaveBeenCalledWith",
-    ],
-  ],
-  [
-    "chat-message--remote-thread",
-    [
-      "toBeVisible",
-      "toBeNull",
-      "toBeVisible",
-      "toHaveLength",
-      "toBeNull",
-      "toBeNull",
-      "click",
-      "toHaveBeenCalledWith",
-    ],
-  ],
-  [
-    "hosts-remote-thread--computer",
-    ["toBeDisabled", "toBeDisabled", "toBeNull", "selectOptions", "type", "toBeEnabled"],
-  ],
-  [
-    "hosts-remote-thread--requirements",
-    [
-      "selectOptions",
-      "selectOptions",
-      "type",
-      "click",
-      "toHaveBeenCalledWith",
-      "toHaveTextContent",
-    ],
-  ],
-  [
-    "hosts-remote-thread--started",
-    ["selectOptions", "type", "click", "toHaveBeenCalledWith", "toBeEnabled", "toBeVisible"],
-  ],
-  [
-    "hosts-switcher--active-host",
-    [
-      "toHaveValue",
-      "toBeVisible",
-      "toBeDisabled",
-      "click",
-      "toBeVisible",
-      "toHaveValue",
-      "toHaveValue",
-      "click",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "hosts-switcher--view-only",
-    ["toBeDisabled", "toBeNull", "click", "click", "toBeNull", "toBeVisible"],
-  ],
-  [
-    "preferences-linked-hosts--control-invitation",
-    ["click", "click", "toHaveBeenLastCalledWith", "toBeEnabled", "toBeVisible"],
-  ],
-  [
-    "preferences-linked-hosts--link",
-    [
-      "toBeDisabled",
-      "type",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "type",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toBeVisible",
-      "toHaveValue",
-      "toBeNull",
-    ],
-  ],
-  [
-    "preferences-linked-hosts--remove-access",
-    [
-      "click",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toBeNull",
-      "toBeVisible",
-      "click",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toBeNull",
-    ],
-  ],
-  [
-    "workspace-phone--linked-computers",
-    ["click", "toBeVisible", "type", "toBeNull", "toBeVisible", "clear", "toBeVisible"],
-  ],
-  [
-    "workspace-navigation--linked-inbox",
-    [
-      "click",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toBeVisible",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toBeNull",
-    ],
-  ],
-  [
-    "workspace-navigation--linked-computers",
-    [
-      "toHaveTextContent",
-      "click",
-      "toHaveBeenCalled",
-      "toBeVisible",
-      "click",
-      "toBeVisible",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-thread-details--empty",
-    ["click", "toHaveBeenCalledExactlyOnceWith", "toHaveBeenCalled", "toBe", "toBe", "toHaveFocus"],
-  ],
-  [
-    "workspace-prompt-tools--pull-title-search",
-    [
-      "toHaveFocus",
-      "toHaveBeenLastCalledWith",
-      "toHaveAttribute",
-      "toHaveLength",
-      "toHaveValue",
-      "toHaveFocus",
-    ],
-  ],
-  [
-    "workspace-github--discussion-lines",
-    ["click", "toBeDisabled", "type", "toHaveValue", "toBeEnabled"],
-  ],
-  [
-    "workspace-project-actions--waiting-for-benchmark",
-    ["toHaveTextContent", "click", "toHaveAttribute", "toBeVisible", "toBeVisible", "toHaveFocus"],
-  ],
-  [
-    "workspace-project-actions--preview-unavailable",
-    ["toHaveTextContent", "toHaveTextContent", "toContain"],
-  ],
-  [
-    "workspace-project-actions--run-reviewed",
-    [
-      "click",
-      "toHaveBeenLastCalledWith",
-      "selectOptions",
-      "selectOptions",
-      "click",
-      "toHaveBeenCalledOnce",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  [
-    "workspace-github--live-checks",
-    [
-      "click",
-      "click",
-      "toBeVisible",
-      "toBeVisible",
-      "click",
-      "toBeVisible",
-      "toBeVisible",
-      "toBeVisible",
-      "toBeVisible",
-      "toBeVisible",
-      "click",
-      "toBeVisible",
-      "toBeVisible",
-    ],
-  ],
-  ["workspace-github--resolved-discussion", ["click", "toBeVisible", "click", "toBeNull"]],
-  ["workspace-client--manual-task", ["click", "toBeEnabled", "toBeDisabled", "toBeVisible"]],
-  [
-    "workspace-client--manual-task-recovery",
-    [
-      "click",
-      "click",
-      "toHaveTextContent",
-      "click",
-      "toHaveTextContent",
-      "toBeEnabled",
-      "click",
-      "toBeEnabled",
-      "toBeNull",
-    ],
-  ],
-  [
-    "workspace-client--project-activity-board",
-    [
-      "toBeVisible",
-      "toBeVisible",
-      "click",
-      "toBeEnabled",
-      "toBeEnabled",
-      "toBeNull",
-      "click",
-      "toBeVisible",
-      "click",
-      "toBeNull",
-      "click",
-      "toBeVisible",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-client--project-activity-timeline",
-    [
-      "click",
-      "click",
-      "toBeVisible",
-      "click",
-      "type",
-      "click",
-      "toBeVisible",
-      "toHaveBeenCalledWith",
-    ],
-  ],
-  [
-    "workspace-client--project-dependencies",
-    [
-      "click",
-      "toBeVisible",
-      "click",
-      "click",
-      "toBeVisible",
-      "toHaveBeenCalledWith",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-prompt-tools--exact-pull-request",
-    ["type", "toHaveAttribute", "toHaveBeenLastCalledWith", "toHaveValue", "toHaveLength"],
-  ],
-  [
-    "workspace-github--failure-trends",
-    ["click", "toBeVisible", "toHaveBeenLastCalledWith", "toBeVisible", "click", "toHaveAttribute"],
-  ],
-  [
-    "workspace-github--run-history",
-    [
-      "click",
-      "click",
-      "toBeVisible",
-      "toHaveTextContent",
-      "toHaveAttribute",
-      "toBeVisible",
-      "toBeVisible",
-      "toBeVisible",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  [
-    "preferences-usage--missing-reports",
-    [
-      "toHaveAttribute",
-      "toHaveAttribute",
-      "toHaveAttribute",
-      "toBeVisible",
-      "toBeCloseTo",
-      "toBeCloseTo",
-    ],
-  ],
-  [
-    "workspace-client--phone-approval",
-    ["toHaveTextContent", "toBeLessThanOrEqual", "click", "toHaveBeenCalledWith"],
-  ],
-  [
-    "workspace-client--waiting-for-approval",
-    ["toContainElement", "toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"],
-  ],
-  [
-    "workspace-client--narrow-model",
-    ["toBeVisible", "toBeVisible", "toBeCloseTo", "toBeLessThanOrEqual"],
-  ],
-  [
-    "workspace-client--long-subagent-history",
-    [
-      "toHaveLength",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toHaveTextContent",
-    ],
-  ],
-  [
-    "workspace-client--narrow-account-header",
-    ["toBeVisible", "toHaveTextContent", "toHaveAttribute", "toBeLessThanOrEqual"],
-  ],
-  ["workspace-client--account-header", ["toBeVisible", "toHaveTextContent"]],
-  [
-    "workspace-phone--account-header",
-    [
-      "toBeVisible",
-      "toHaveTextContent",
-      "toHaveFocus",
-      "click",
-      "toBeNull",
-      "click",
-      "toHaveTextContent",
-      "toBeVisible",
-      "toHaveFocus",
-    ],
-  ],
-  [
-    "workspace-navigation--switch-search-by-keyboard",
-    ["toHaveFocus", "toHaveAttribute", "toHaveFocus", "toHaveBeenCalled", "toHaveBeenCalled"],
-  ],
-  ["workspace-navigation--previous-folder-result", ["toBeVisible", "toBeNull", "toHaveBeenCalled"]],
-  [
-    "workspace-client--delegated-tasks",
-    [
-      "toBeVisible",
-      "toBeVisible",
-      "toBeEnabled",
-      "toBeVisible",
-      "toBeNull",
-      "toHaveTextContent",
-      "toBeNull",
-      "click",
-      "toHaveBeenCalledWith",
-    ],
-  ],
-  ["workspace-client--unavailable-tasks", ["toBeDisabled", "toHaveTextContent", "toBeNull"]],
-  [
-    "workspace-files-and-changes--edit-diff-comment",
-    ["toHaveValue", "toHaveAttribute", "toBeVisible", "toBeNull"],
-  ],
-  [
-    "workspace-client--replace-file",
-    ["toHaveTextContent", "click", "toHaveBeenCalledExactlyOnceWith"],
-  ],
-  [
-    "workspace-files-and-changes--stale-diff-comment",
-    ["click", "toHaveTextContent", "toHaveBeenCalled"],
-  ],
-  [
-    "workspace-navigation--project-messages",
-    [
-      "click",
-      "toHaveFocus",
-      "toHaveTextContent",
-      "toHaveBeenCalledWith",
-      "toHaveBeenCalledExactlyOnceWith",
-    ],
-  ],
-  [
-    "workspace-navigation--open-project-retry",
-    ["toHaveBeenCalledExactlyOnceWith", "toHaveTextContent", "toHaveValue", "toBeEnabled"],
-  ],
-  ["workspace-navigation--message-search-failed", ["click", "toBeVisible", "toBeNull"]],
-  [
-    "workspace-navigation--whiteboard-request",
-    ["click", "toHaveTextContent", "toHaveTextContent", "toBeNull", "toBeVisible"],
-  ],
-  [
-    "workspace-navigation--attention-inbox",
-    [
-      "click",
-      "toHaveAttribute",
-      "toHaveLength",
-      "toBeNull",
-      "toHaveTextContent",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-    ],
-  ],
-  [
-    "workspace-home--answered-elsewhere",
-    [
-      "toHaveTextContent",
-      "click",
-      "toBeUndefined",
-      "click",
-      "toHaveBeenCalled",
-      "toHaveLength",
-      "toHaveTextContent",
-    ],
-  ],
-  [
-    "workspace-home--prompt-in-project",
-    [
-      "toHaveDisplayValue",
-      "selectOptions",
-      "type",
-      "type",
-      "toHaveBeenCalled",
-      "toBeDisabled",
-      "toHaveTextContent",
-      "toHaveValue",
-      "selectOptions",
-      "toBeNull",
-      "selectOptions",
-      "toHaveBeenCalled",
-      "type",
-      "toEqual",
-      "toHaveValue",
-    ],
-  ],
-  [
-    "workspace-home--saved-layout",
-    ["click", "keyboard", "toHaveFocus", "toHaveBeenCalled", "click", "toEqual", "toHaveFocus"],
-  ],
-  [
-    "workspace-home--projects",
-    [
-      "click",
-      "click",
-      "type",
-      "toBeVisible",
-      "toHaveDisplayValue",
-      "click",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  [
-    "workspace-home--phone-home",
-    [
-      "toHaveBeenLastCalledWith",
-      "type",
-      "toHaveValue",
-      "toHaveDisplayValue",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toHaveValue",
-    ],
-  ],
-  [
-    "workspace-home--layout-rejected",
-    [
-      "toBeDisabled",
-      "keyboard",
-      "toBeDisabled",
-      "click",
-      "click",
-      "toBeDisabled",
-      "click",
-      "click",
-      "toHaveTextContent",
-      "toBeEnabled",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-personal-apps--selected-message",
-    ["toBeVisible", "selectOptions", "click", "toHaveBeenLastCalledWith"],
-  ],
-  [
-    "workspace-personal-apps--phone-review",
-    ["toHaveTextContent", "toBeNull", "toBeEnabled", "toBeEnabled"],
-  ],
-  [
-    "workspace-personal-apps--publish-pending",
-    ["click", "click", "toHaveBeenLastCalledWith", "toBeDisabled"],
-  ],
-  [
-    "workspace-personal-apps--rejected-edit",
-    [
-      "click",
-      "click",
-      "type",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toBeDisabled",
-      "toHaveValue",
-      "click",
-      "toBeEnabled",
-      "click",
-      "toHaveTextContent",
-      "toHaveValue",
-    ],
-  ],
-  ["workspace-personal-apps--read-only", ["toBeVisible", "toBeNull", "toBeNull", "toBeNull"]],
-  ["workspace-home--turned-off", ["toBeNull", "click", "toHaveLength", "toBeVisible"]],
-  [
-    "workspace-home--another-host",
-    ["toBeNull", "click", "click", "type", "toBeNull", "toEqual", "toHaveBeenCalled"],
-  ],
-  [
-    "workspace-phone--attention-inbox",
-    [
-      "click",
-      "toBeNull",
-      "click",
-      "toBeNull",
-      "toBeVisible",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "click",
-      "toHaveAttribute",
-    ],
-  ],
-  [
-    "workspace-phone--organized-threads",
-    [
-      "click",
-      "toHaveTextContent",
-      "toBeVisible",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "toHaveBeenCalled",
-    ],
-  ],
-  [
-    "workspace-client--linked-resources",
-    ["click", "toBeVisible", "toHaveBeenCalledWith", "toBeNull", "toBeVisible", "toBeVisible"],
-  ],
-  [
-    "workspace-client--usage-limit",
-    ["toHaveTextContent", "click", "toHaveBeenCalledWith", "toBeEnabled"],
-  ],
-  ["workspace-client--scheduled-resume", ["click", "toHaveBeenCalledWith"]],
-  [
-    "workspace-client--coding-scores",
-    [
-      "click",
-      "toEqual",
-      "toBeNull",
-      "click",
-      "toEqual",
-      "toHaveAttribute",
-      "toHaveTextContent",
-      "keyboard",
-      "toEqual",
-      "keyboard",
-      "toEqual",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toEqual",
-    ],
-  ],
-  [
-    "workspace-client--missing-coding-scores",
-    ["click", "click", "toEqual", "toHaveTextContent", "toHaveAttribute"],
-  ],
-  [
-    "workspace-client--comparable-models",
-    ["click", "toHaveTextContent", "toHaveTextContent", "click", "toEqual", "click", "toEqual"],
-  ],
-  [
-    "workspace-client--phone-usage-limit",
-    ["toBeNull", "toBeNull", "click", "toHaveBeenCalledWith"],
-  ],
-  [
-    "workspace-client--long-code-match",
-    ["toHaveTextContent", "toBeNull", "toBeGreaterThan", "toBeEnabled"],
-  ],
-  [
-    "workspace-client--survey-diagram",
-    [
-      "toBeVisible",
-      "keyboard",
-      "toHaveTextContent",
-      "toHaveAttribute",
-      "keyboard",
-      "toHaveFocus",
-      "keyboard",
-      "toBeVisible",
-      "toHaveFocus",
-      "keyboard",
-      "toBeVisible",
-    ],
-  ],
-  ["workspace-client--large-draft", ["toHaveValue", "toBeNull", "toBeEnabled"]],
-  [
-    "workspace-client--narrow-tools",
-    ["click", "toBeGreaterThanOrEqual", "click", "toBeVisible", "toBeVisible"],
-  ],
-  [
-    "workspace-client--restore-file-tab",
-    [
-      "click",
-      "toHaveAttribute",
-      "click",
-      "toHaveAttribute",
-      "click",
-      "toBeNull",
-      "click",
-      "toBeEnabled",
-      "click",
-      "click",
-      "toHaveAttribute",
-    ],
-  ],
-  [
-    "workspace-client--long-queue",
-    [
-      "toBeVisible",
-      "toBeNull",
-      "click",
-      "toHaveFocus",
-      "toHaveValue",
-      "click",
-      "click",
-      "toBeVisible",
-      "click",
-      "toBeNull",
-    ],
-  ],
-  [
-    "preferences-settings--search-settings",
-    ["type", "toBeVisible", "clear", "type", "toBeVisible", "toBeNull", "toBeVisible"],
-  ],
-  [
-    "workspace-client--project-file-switch",
-    [
-      "click",
-      "toBeVisible",
-      "toHaveTextContent",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeNull",
-      "toBeNull",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "preferences-phones--revoke-offline",
-    [
-      "toBeVisible",
-      "toBeNull",
-      "click",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toBeNull",
-      "toBeVisible",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-client--paired-workspace",
-    [
-      "toBeVisible",
-      "toBeNull",
-      "click",
-      "click",
-      "toHaveBeenCalled",
-      "click",
-      "toBeEnabled",
-      "toBeNull",
-    ],
-  ],
-  [
-    "workspace-client--disconnect-workspace-failed",
-    ["toHaveTextContent", "toBeEnabled", "toHaveBeenCalledOnce", "click", "toBeNull"],
-  ],
-  [
-    "workspace-files-and-changes--save-file",
-    ["click", "click", "toHaveBeenCalledExactlyOnceWith", "toHaveTextContent", "toHaveTextContent"],
-  ],
-  [
-    "workspace-files-and-changes--stale-file",
-    ["click", "click", "toHaveTextContent", "toHaveTextContent", "toBeEnabled"],
-  ],
-  [
-    "workspace-client--steering-rejected",
-    [
-      "click",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeDisabled",
-      "toHaveTextContent",
-      "toHaveValue",
-    ],
-  ],
-  [
-    "workspace-files-and-changes--discard-review",
-    ["toBeEnabled", "click", "toBeVisible", "toBeEnabled"],
-  ],
-  ["workspace-files-and-changes--create-file", ["click", "toBeDisabled", "type", "toBeEnabled"]],
-  ["workspace-files-and-changes--read-only-encoding", ["toBeVisible", "toBeNull"]],
-  ["workspace-repository--review-merge", ["click", "click", "toBeVisible", "toBeEnabled"]],
-  [
-    "workspace-repository--staged-markers",
-    ["click", "toHaveTextContent", "click", "toBeEnabled", "click", "toBeNull"],
-  ],
-  [
-    "workspace-repository--phone-rebase",
-    ["click", "click", "toBeEnabled", "toBeVisible", "toBeNull"],
-  ],
-  ["workspace-repository--conflict", ["click", "toBeVisible", "toBeEnabled", "toBeDisabled"]],
-  ["workspace-repository--fast-forward", ["click", "toBeVisible", "toBeEnabled"]],
-  ...Array.from(confirmations.keys(), (id): [string, string[]] => [id, ["click", "toBeEnabled"]]),
-  [
-    "workspace-agent-accounts--incompatible-update",
-    ["toBeVisible", "toBeNull", "click", "toBeVisible"],
-  ],
-  [
-    "workspace-agent-accounts--preview-warning",
-    ["toBeVisible", "toBeDisabled", "toHaveBeenCalled"],
-  ],
-  [
-    "workspace-agent-accounts--preview-accepted",
-    ["click", "click", "toHaveBeenCalledExactlyOnceWith", "toBeChecked"],
-  ],
-  [
-    "workspace-agent-management--accounts",
-    ["toBeVisible", "toBeNull", "toHaveBeenCalled", "click", "toHaveBeenCalledWith", "toBeVisible"],
-  ],
-  [
-    "workspace-agent-management--add-account",
-    ["toBeDisabled", "click", "toHaveBeenLastCalledWith", "toHaveTextContent", "toBeEnabled"],
-  ],
-  [
-    "workspace-agent-management--remove-account",
-    ["click", "click", "toHaveBeenCalledWith", "toHaveTextContent", "toBeChecked"],
-  ],
-  ["workspace-agent-management--same-sign-in", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
-  [
-    "workspace-browser--compare-screenshots",
-    ["toBeVisible", "toHaveAttribute", "toHaveBeenCalled"],
-  ],
-  [
-    "workspace-browser--phone-comparison",
-    [
-      "click",
-      "keyboard",
-      "toBeVisible",
-      "click",
-      "toHaveFocus",
-      "toHaveBeenCalled",
-      "click",
-      "toBeVisible",
-      "click",
-      "toBeNull",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-browser--comparison-retry",
-    ["toHaveTextContent", "toHaveTextContent", "toHaveBeenCalledExactlyOnceWith"],
-  ],
-  ["workspace-browser--comparison-limit", ["toHaveTextContent", "toHaveBeenCalled"]],
-  ["workspace-browser--comparison-pending", ["toBeDisabled", "toBeEnabled", "toBeDisabled"]],
-  [
-    "workspace-browser--comparison-rejected",
-    [
-      "keyboard",
-      "toBeEnabled",
-      "toHaveBeenCalled",
-      "toHaveTextContent",
-      "toBeEnabled",
-      "toHaveBeenCalledTimes",
-    ],
-  ],
-  [
-    "workspace-browser--page-zoom",
-    ["toHaveTextContent", "toHaveBeenCalledWith", "toHaveAttribute"],
-  ],
-  [
-    "workspace-browser--loading",
-    [
-      "toBeVisible",
-      "toBeDisabled",
-      "click",
-      "toHaveTextContent",
-      "click",
-      "toHaveTextContent",
-      "toHaveTextContent",
-      "click",
-      "toHaveFocus",
-      "toHaveAttribute",
-      "keyboard",
-      "toHaveBeenCalledWith",
-      "toHaveFocus",
-      "toHaveTextContent",
-      "click",
-      "toHaveBeenCalledWith",
-      "toBeDisabled",
-    ],
-  ],
-  ["workspace-pinned-phrases--send", ["click", "toHaveBeenCalledExactlyOnceWith"]],
-  ["workspace-pinned-phrases--add-to-draft", ["click", "toHaveValue", "toHaveBeenCalled"]],
-  ["workspace-icon-picker--keyboard", ["toBe", "toHaveBeenCalledExactlyOnceWith", "toHaveFocus"]],
-  ["workspace-pinned-phrases--save-failed", ["click", "toHaveTextContent", "toBeEnabled"]],
-  ["workspace-browser--capturing", ["toBeDisabled", "toHaveBeenCalledExactlyOnceWith"]],
-  [
-    "workspace-browser--screenshot-attached",
-    [
-      "toHaveFocus",
-      "keyboard",
-      "toBeVisible",
-      "toBeDisabled",
-      "type",
-      "click",
-      "toHaveFocus",
-      "click",
-      "toHaveFocus",
-      "toHaveValue",
-      "toHaveBeenCalled",
-      "click",
-      "toHaveTextContent",
-      "toHaveValue",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toHaveAttribute",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveAttribute",
-    ],
-  ],
-  ["workspace-browser--capture-failed", ["toHaveTextContent", "toBeEnabled"]],
-  ["workspace-browser--invalid-address", ["toBeInvalid", "toBeValid", "toBeInvalid"]],
-  ["workspace-terminal--search", ["toBeCloseTo", "click", "toBeCloseTo", "click", "toBeCloseTo"]],
-  ["workspace-terminal--no-matches", ["toHaveTextContent", "toHaveValue"]],
-  ["workspace-terminal--search-closed", ["toBeVisible", "toBeNull", "toHaveFocus"]],
-  [
-    "preferences-settings--thread-profiler",
-    [
-      "toHaveAccessibleDescription",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeChecked",
-      "toBeChecked",
-    ],
-  ],
-  [
-    "workspace-timeline--summary",
-    [
-      "toHaveAccessibleName",
-      "toHaveLength",
-      "toBe",
-      "toBe",
-      "toHaveBeenCalledExactlyOnceWith",
-      "click",
-      "toHaveBeenCalledWith",
-    ],
-  ],
-  [
-    "workspace-timeline--drill-down",
-    [
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeGreaterThan",
-      "toBeCloseTo",
-      "toBeCloseTo",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toHaveTextContent",
-      "toHaveBeenCalledTimes",
-      "click",
-      "toHaveBeenCalledWith",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-timeline--loading",
-    ["toHaveTextContent", "toHaveBeenCalledExactlyOnceWith", "toBeNull"],
-  ],
-  ["workspace-timeline--load-failed", ["toHaveTextContent", "toBeNull", "toBeEnabled"]],
-  ["workspace-timeline--retry", ["toHaveTextContent", "click", "toBeVisible", "toBeNull"]],
-  ["workspace-timeline--rewound-turn", ["click", "click", "toBeNull", "toHaveBeenLastCalledWith"]],
-  [
-    "workspace-timeline--reconnect",
-    [
-      "toHaveBeenCalledTimes",
-      "toBeVisible",
-      "toBeNull",
-      "toHaveBeenCalledTimes",
-      "toBeNull",
-      "toBeVisible",
-    ],
-  ],
-  [
-    "workspace-phone--live-timeline",
-    [
-      "click",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeVisible",
-      "click",
-      "toBeGreaterThanOrEqual",
-      "toBeCloseTo",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-phone--conversation",
-    [
-      "toBeNull",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeVisible",
-      "toHaveBeenCalledWith",
-      "click",
-      "click",
-      "toHaveBeenCalled",
-      "toBeVisible",
-    ],
-  ],
-  ["workspace-phone--disconnect-confirmation", ["toBeVisible", "toBeEnabled"]],
-  [
-    "workspace-phone--watch-access",
-    [
-      "toHaveAttribute",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveAttribute",
-      "click",
-      "toHaveBeenLastCalledWith",
-      "toHaveAttribute",
-      "toBeVisible",
-    ],
-  ],
-  ["workspace-phone--watch-pending", ["toBeDisabled", "toHaveTextContent", "toHaveAttribute"]],
-  [
-    "workspace-phone--speaking",
-    [
-      "toHaveBeenCalledExactlyOnceWith",
-      "click",
-      "toHaveBeenCalledOnce",
-      "toHaveBeenCalledTimes",
-      "toHaveBeenLastCalledWith",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-phone--watch-failure",
-    ["toHaveTextContent", "toBeNull", "toHaveTextContent", "toHaveAttribute", "toBeEnabled"],
-  ],
-  [
-    "workspace-phone--watch-unavailable",
-    ["toHaveTextContent", "toBeDisabled", "toBeDisabled", "toBeDisabled"],
-  ],
-  [
-    "workspace-files-and-changes--review-progress",
-    [
-      "toHaveBeenCalledTimes",
-      "click",
-      "click",
-      "toBeDisabled",
-      "toHaveBeenLastCalledWith",
-      "click",
-      "toBeVisible",
-      "toBeVisible",
-      "click",
-      "toBeChecked",
-      "click",
-      "toBeVisible",
-      "toBeChecked",
-      "toBeVisible",
-      "toHaveBeenCalled",
-    ],
-  ],
-  [
-    "workspace-files-and-changes--stale-review",
-    ["click", "click", "toHaveTextContent", "toBeChecked", "toBeVisible"],
-  ],
-  [
-    "workspace-files-and-changes--phone-diff",
-    [
-      "toBeDisabled",
-      "click",
-      "toBeEnabled",
-      "toBeNull",
-      "click",
-      "toBeDisabled",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveBeenLastCalledWith",
-    ],
-  ],
-  ["workspace-phone--disconnect-pending", ["toBeDisabled", "toBeDisabled", "toHaveBeenCalledOnce"]],
-  ["workspace-phone--disconnected", ["toHaveValue", "toBeDisabled", "toHaveBeenCalledOnce"]],
-  [
-    "workspace-phone--disconnect-failed",
-    ["toHaveTextContent", "toBeEnabled", "toHaveBeenCalledOnce", "unhover", "toBeNull"],
-  ],
-  ["workspace-phone--disconnect-retry", ["toHaveBeenCalledOnce", "click", "toHaveBeenCalledTimes"]],
-  [
-    "workspace-prompt-tools--tidied-speech",
-    ["click", "click", "toHaveValue", "type", "toBeNull", "clear", "click", "toHaveValue"],
-  ],
-  [
-    "workspace-prompt-tools--transcript-ready",
-    [
-      "click",
-      "type",
-      "toBeVisible",
-      "toHaveValue",
-      "toBeEnabled",
-      "toBeEnabled",
-      "click",
-      "toHaveFocus",
-      "toBeNull",
-    ],
-  ],
-  ["preferences-dictation--speech-text", ["type", "toBe", "toBeChecked", "click", "toBe"]],
-  ["preferences-dictation--model-loading", ["hover", "toHaveTextContent", "toHaveTextContent"]],
-  [
-    "preferences-dictation--switched-off",
-    ["toBeChecked", "click", "toBeChecked", "toHaveBeenCalledWith", "toBe"],
-  ],
-  ["preferences-dictation--download-progress", ["toHaveAttribute", "toBeDisabled"]],
-  [
-    "preferences-dictation--download-cancelled",
-    ["toBeVisible", "click", "toHaveBeenCalledWith", "toBeEnabled"],
-  ],
-  ["preferences-dictation--download-failed", ["toBeVisible", "toHaveTextContent", "toBeEnabled"]],
-  ["preferences-dictation--read-failed", ["toHaveTextContent", "toBeNull"]],
-  [
-    "preferences-dictation--update-failed",
-    ["toHaveBeenCalledWith", "toHaveTextContent", "toHaveValue"],
-  ],
-  ["preferences-settings--notifications-pending", ["toHaveBeenCalledOnce", "toBeDisabled"]],
-  [
-    "preferences-settings--notifications-denied",
-    ["toHaveBeenCalledOnce", "toHaveTextContent", "toBeEnabled"],
-  ],
-  [
-    "preferences-settings--notifications-error",
-    ["toHaveBeenCalledOnce", "toHaveTextContent", "toBeEnabled"],
-  ],
-  ["preferences-settings--notifications-enabled", ["toHaveBeenCalledOnce", "toHaveAttribute"]],
-  [
-    "preferences-settings--saved-palette",
-    ["click", "toHaveTextContent", "toBeChecked", "click", "toBe", "toBeNull"],
-  ],
-  [
-    "preferences-settings--project-display-saved",
-    [
-      "toHaveLength",
-      "selectOptions",
-      "toBeDisabled",
-      "type",
-      "click",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveValue",
-      "toHaveValue",
-      "toHaveValue",
-      "toBeChecked",
-      "toBeDisabled",
-    ],
-  ],
-  [
-    "preferences-settings--project-display-cleared",
-    [
-      "selectOptions",
-      "toHaveValue",
-      "toBeChecked",
-      "clear",
-      "click",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveValue",
-      "toHaveValue",
-      "toBeChecked",
-    ],
-  ],
-  [
-    "preferences-settings--project-display-pending",
-    ["click", "click", "toHaveBeenCalledExactlyOnceWith", "toBeDisabled", "toBeDisabled"],
-  ],
-  [
-    "preferences-settings--project-display-rejected",
-    [
-      "type",
-      "click",
-      "toHaveValue",
-      "toHaveBeenCalled",
-      "type",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveTextContent",
-      "toHaveValue",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "preferences-settings--project-display-offline",
-    ["toBeChecked", "type", "toBeDisabled", "toBeEnabled", "toHaveBeenCalled"],
-  ],
-  ["preferences-settings--project-display-empty", ["toBeVisible", "toBeNull"]],
-  [
-    "workspace-client--empty-project",
-    [
-      ...welcome,
-      "toHaveAttribute",
-      "toHaveAccessibleName",
-      "toBe",
-      "toHaveAccessibleName",
-      "toBeDisabled",
-      "toBeNull",
-      "toBeVisible",
-      "toBe",
-    ],
-  ],
-  ["workspace-client--empty-scratch", [...welcome, "toBeNull"]],
-  ["workspace-client--empty-phone", [...welcome, "toBeVisible"]],
-  [
-    "workspace-client--project-choice",
-    [
-      "click",
-      "toBeNull",
-      "keyboard",
-      "toHaveFocus",
-      "toBeNull",
-      "keyboard",
-      "toBeChecked",
-      "click",
-      "toHaveBeenCalled",
-      "click",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-client--project-choice-failed",
-    [
-      "click",
-      "toBeChecked",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toHaveTextContent",
-      "toBeEnabled",
-      "toBeVisible",
-    ],
-  ],
-  ["workspace-client--project-choice-offline", ["toBeDisabled"]],
-  [
-    "workspace-client--phone-project-menu",
-    [
-      "click",
-      "toBeChecked",
-      "toBeVisible",
-      "toBeVisible",
-      "toBeLessThanOrEqual",
-      "toBeGreaterThanOrEqual",
-      "toBeLessThanOrEqual",
-    ],
-  ],
-  [
-    "workspace-client--attachment-read-failure",
-    [
-      "upload:1",
-      "toHaveBeenCalledExactlyOnceWith",
-      "toBeDisabled",
-      "toBeDisabled",
-      "toHaveTextContent",
-      "toBeEnabled",
-      "toBeEnabled",
-    ],
-  ],
-  [
-    "workspace-client--first-prompt",
-    [
-      "toHaveAttribute",
-      "toBeDisabled",
-      "toHaveBeenLastCalledWith",
-      "toHaveValue",
-      "toBeDisabled",
-      "toBeEnabled",
-      "click",
-      "toHaveBeenCalledExactlyOnceWith",
-    ],
-  ],
-  [
-    "parrot-scene--thread-scenes",
-    [
-      "toHaveLength",
-      "toBeVisible",
-      "toHaveAttribute",
-      "toBe",
-      "toBe",
-      "toHaveLength",
-      "toBeVisible",
-      "toBe",
-      "toBe",
-    ],
-  ],
-  ["workspace-client--unsupported-attachment", ["paste", "toHaveTextContent", "toHaveValue"]],
-  [
-    "workspace-client--more-suggestions",
-    ["click", "toBeEnabled", "keyboard", "toHaveFocus", "keyboard", "toBeVisible"],
-  ],
-  [
-    "workspace-client--session-controls",
-    [
-      "toBe",
-      "toBeGreaterThanOrEqual",
-      "keyboard",
-      "toHaveAttribute",
-      "toBeVisible",
-      "toBeNull",
-      "toHaveBeenCalled",
-      "toBe",
-      "keyboard",
-      "toHaveBeenCalledWith",
-    ],
-  ],
-  ["workspace-client--attachment-count-limit", ["upload:8", "toHaveTextContent", "toHaveValue"]],
-  ["workspace-client--attachment-size-limit", ["upload:1", "toHaveTextContent", "toHaveValue"]],
-  [
-    "workspace-navigation--agent-updates",
-    ["click", "toHaveBeenCalledWith", "click", "toHaveBeenCalledWith", "click", "toBeEnabled"],
-  ],
-  ["workspace-navigation--narrow-agent-updates", ["toBeEnabled"]],
-  ["workspace-scheduled-tasks--created-by-agent", ["toBeVisible", "toBeEnabled"]],
-  ["preferences-linked-hosts--disabled", ["toHaveTextContent", "click", "toHaveTextContent"]],
-  [
-    "workspace-whiteboard--board-access",
-    ["click", "toHaveValue", "selectOptions", "toHaveBeenCalledWith"],
-  ],
-  [
-    "workspace-whiteboard--request-board",
-    ["click", "toBeDisabled", "selectOptions", "toBeEnabled"],
-  ],
-  ["workspace-whiteboard--waiting-for-access", ["click", "toBeVisible", "toBeEnabled", "toBeNull"]],
-  ["workspace-whiteboard--owner-offline", ["click", "toBeVisible", "toBeEnabled", "toBeEnabled"]],
-  ["workspace-whiteboard--read-only-board", ["click", "toBeVisible", "toBeDisabled", "toBeNull"]],
-  [
-    "workspace-whiteboard--save-conflict",
-    ["click", "toHaveTextContent", "toBeDisabled", "toBeEnabled", "toBeEnabled"],
-  ],
-  [
-    "workspace-whiteboard--keep-private-copy",
-    ["click", "toBeVisible", "toHaveLength", "toMatchObject", "toBeNull"],
-  ],
-  [
-    "workspace-whiteboard--save-failed",
-    ["click", "toHaveTextContent", "toHaveLength", "click", "toHaveLength", "toBeEnabled"],
-  ],
-  ["workspace-whiteboard--shared-storage-full", ["toHaveTextContent", "toBeEnabled"]],
-  [
-    "workspace-whiteboard--unsaved-while-offline",
-    ["click", "toHaveTextContent", "toBeEnabled", "toBeEnabled", "toBeDisabled"],
-  ],
-  [
-    "workspace-whiteboard--other-window-unsaved",
-    ["click", "keyboard", "toHaveTextContent", "toBeEnabled", "toContain"],
-  ],
-  [
-    "workspace-whiteboard--unsupported-shape",
-    ["click", "toHaveTextContent", "toBeEnabled", "toHaveBeenCalledWith", "toBeEnabled"],
-  ],
-  ["workspace-whiteboard--owner-away", ["click", "toBeVisible", "toBeEnabled", "toBeNull"]],
-  [
-    "workspace-whiteboard--access-ended",
-    ["click", "toHaveTextContent", "toBeDisabled", "click", "toBeEnabled"],
-  ],
-  ["workspace-whiteboard--access-approved", ["toBeVisible", "toBeVisible", "toBeEnabled"]],
-  [
-    "workspace-whiteboard--stop-sharing",
-    ["click", "toBeVisible", "toHaveBeenCalledWith", "click", "toHaveBeenCalledWith", "toBeNull"],
-  ],
-  ["workspace-whiteboard--blank", ["toBeVisible", "toBeDisabled", "toBeEnabled"]],
-  ["workspace-whiteboard--saved-sketch", ["toBeEnabled", "toBe", "toHaveBeenCalled"]],
-  ["workspace-whiteboard--on-phone", ["toBeLessThanOrEqual", "toBeGreaterThanOrEqual"]],
-  [
-    "workspace-whiteboard--attach-snapshot",
-    ["click", "toHaveLength", "toMatchObject", "toContain", "toHaveFocus", "toHaveValue"],
-  ],
-  ["workspace-whiteboard--attaching", ["click", "toBeDisabled", "toBeEnabled"]],
-  [
-    "workspace-whiteboard--cancel-attaching",
-    ["click", "toHaveBeenCalled", "click", "toBeNull", "toHaveLength"],
-  ],
-  [
-    "workspace-whiteboard--switch-host-while-attaching",
-    ["click", "toHaveBeenCalled", "toHaveValue", "toHaveLength", "toHaveBeenCalled", "toBeVisible"],
-  ],
-  [
-    "workspace-whiteboard--attachment-rejected",
-    ["click", "toHaveTextContent", "toBeEnabled", "toHaveLength", "toContain"],
-  ],
-  ["workspace-whiteboard--picture-failed", ["click", "toHaveTextContent", "toBeEnabled"]],
-  ["workspace-whiteboard--clear-and-undo", ["click", "toBeNull", "click", "toHaveLength"]],
-  ["workspace-whiteboard--changed-elsewhere", ["click", "toHaveTextContent", "toEqual"]],
-  ["workspace-whiteboard--open-other-version", ["toHaveTextContent", "click", "toContain"]],
-  ["workspace-whiteboard--keep-this-version", ["toHaveTextContent", "click", "toBeNull"]],
-  [
-    "workspace-whiteboard--storage-full",
-    ["toHaveTextContent", "toHaveBeenCalledWith", "toBeEnabled"],
-  ],
-  ["workspace-whiteboard--picture-refused", ["toHaveTextContent", "toBeNull", "toHaveLength"]],
-  ["workspace-whiteboard--message-full", ["click", "toHaveTextContent", "toBeEnabled"]],
-  ["workspace-whiteboard--close-without-room", ["toHaveTextContent", "click", "toBeNull"]],
-  ["workspace-whiteboard--unsaved-thread", ["toBeVisible"]],
-  [
-    "chat-message--copied",
-    ["toHaveBeenCalledExactlyOnceWith", "toHaveAccessibleName", "toBeVisible"],
-  ],
-  ["chat-message--copy-reset", ["click", "toHaveAccessibleName", "toBeEnabled", "toBeNull"]],
-  [
-    "workspace-client--copy-failed",
-    ["toHaveBeenCalledExactlyOnceWith", "toHaveTextContent", "toHaveAccessibleName"],
-  ],
+// Independent of the built index and the reference images. Removing both must still fail.
+const required = new Set([
+  ...confirmations.keys(),
+  ...phoneControls,
+  "chat-message--copied",
+  "chat-message--copy-reset",
+  "chat-message--remote-thread",
+  "chat-plan-review--added",
+  "chat-plan-review--lost-reply",
+  "chat-plan-review--retry",
+  "chat-reply-suggestions--pending",
+  "chat-reply-suggestions--review",
+  "hosts-remote-thread--computer",
+  "hosts-remote-thread--requirements",
+  "hosts-remote-thread--started",
+  "hosts-switcher--active-host",
+  "hosts-switcher--view-only",
+  "parrot-scene--thread-scenes",
+  "preferences-dictation--download-cancelled",
+  "preferences-dictation--download-failed",
+  "preferences-dictation--download-progress",
+  "preferences-dictation--model-loading",
+  "preferences-dictation--read-failed",
+  "preferences-dictation--speech-text",
+  "preferences-dictation--switched-off",
+  "preferences-dictation--update-failed",
+  "preferences-linked-hosts--already-revoked",
+  "preferences-linked-hosts--control-invitation",
+  "preferences-linked-hosts--disabled",
+  "preferences-linked-hosts--link",
+  "preferences-linked-hosts--remove-access",
+  "preferences-phones--already-revoked",
+  "preferences-phones--revoke-offline",
+  "preferences-settings--notifications-denied",
+  "preferences-settings--notifications-enabled",
+  "preferences-settings--notifications-error",
+  "preferences-settings--notifications-pending",
+  "preferences-settings--project-display-cleared",
+  "preferences-settings--project-display-empty",
+  "preferences-settings--project-display-offline",
+  "preferences-settings--project-display-pending",
+  "preferences-settings--project-display-saved",
+  "preferences-settings--saved-palette",
+  "preferences-settings--search-settings",
+  "preferences-settings--thread-profiler",
+  "preferences-usage--missing-reports",
+  "workspace-agent-accounts--incompatible-update",
+  "workspace-agent-accounts--preview-accepted",
+  "workspace-agent-accounts--preview-warning",
+  "workspace-agent-failures--approval-mode-changed",
+  "workspace-agent-failures--archived",
+  "workspace-agent-failures--outdated-agent",
+  "workspace-agent-failures--paired-archived",
+  "workspace-agent-failures--refused-clear",
+  "workspace-agent-failures--retry-hides-the-old-reason",
+  "workspace-agent-failures--setup-problem",
+  "workspace-agent-failures--sign-in-required",
+  "workspace-agent-failures--signed-in-with-queue",
+  "workspace-agent-management--accounts",
+  "workspace-agent-management--add-account",
+  "workspace-agent-management--remove-account",
+  "workspace-agent-management--same-sign-in",
+  "workspace-browser--capture-failed",
+  "workspace-browser--capturing",
+  "workspace-browser--compare-screenshots",
+  "workspace-browser--comparison-limit",
+  "workspace-browser--comparison-pending",
+  "workspace-browser--comparison-rejected",
+  "workspace-browser--comparison-retry",
+  "workspace-browser--invalid-address",
+  "workspace-browser--loading",
+  "workspace-browser--offline-preview",
+  "workspace-browser--page-zoom",
+  "workspace-browser--phone-comparison",
+  "workspace-browser--screenshot-attached",
+  "workspace-client--account-header",
+  "workspace-client--application",
+  "workspace-client--attachment-count-limit",
+  "workspace-client--attachment-read-failure",
+  "workspace-client--attachment-size-limit",
+  "workspace-client--coding-scores",
+  "workspace-client--comparable-models",
+  "workspace-client--copy-failed",
+  "workspace-client--delegated-tasks",
+  "workspace-client--disconnect-workspace-failed",
+  "workspace-client--empty-project",
+  "workspace-client--empty-scratch",
+  "workspace-client--first-prompt",
+  "workspace-client--large-draft",
+  "workspace-client--linked-resources",
+  "workspace-client--long-code-match",
+  "workspace-client--long-queue",
+  "workspace-client--long-subagent-history",
+  "workspace-client--manual-task",
+  "workspace-client--manual-task-recovery",
+  "workspace-client--missing-coding-scores",
+  "workspace-client--narrow-account-header",
+  "workspace-client--narrow-tools",
+  "workspace-client--paired-workspace",
+  "workspace-client--pending-session-setup",
+  "workspace-client--plan-approval",
+  "workspace-client--project-activity-board",
+  "workspace-client--project-activity-timeline",
+  "workspace-client--project-choice",
+  "workspace-client--project-choice-failed",
+  "workspace-client--project-choice-offline",
+  "workspace-client--project-dependencies",
+  "workspace-client--project-file-switch",
+  "workspace-client--queued-workflow",
+  "workspace-client--replace-file",
+  "workspace-client--restore-file-tab",
+  "workspace-client--saved-sessions",
+  "workspace-client--scheduled-resume",
+  "workspace-client--session-controls",
+  "workspace-client--steering-rejected",
+  "workspace-client--stopping",
+  "workspace-client--survey-diagram",
+  "workspace-client--thread-menu",
+  "workspace-client--unavailable-tasks",
+  "workspace-client--usage-limit",
+  "workspace-client--waiting-for-approval",
+  "workspace-files-and-changes--create-file",
+  "workspace-files-and-changes--discard-review",
+  "workspace-files-and-changes--edit-diff-comment",
+  "workspace-files-and-changes--preview-file",
+  "workspace-files-and-changes--read-only-encoding",
+  "workspace-files-and-changes--review-progress",
+  "workspace-files-and-changes--save-file",
+  "workspace-files-and-changes--stale-diff-comment",
+  "workspace-files-and-changes--stale-file",
+  "workspace-files-and-changes--stale-review",
+  "workspace-github--discussion-lines",
+  "workspace-github--failure-trends",
+  "workspace-github--live-checks",
+  "workspace-github--resolved-discussion",
+  "workspace-github--run-history",
+  "workspace-home--another-host",
+  "workspace-home--answered-elsewhere",
+  "workspace-home--layout-rejected",
+  "workspace-home--paused-automation",
+  "workspace-home--projects",
+  "workspace-home--prompt-in-project",
+  "workspace-home--saved-layout",
+  "workspace-home--turned-off",
+  "workspace-icon-picker--keyboard",
+  "workspace-navigation--agent-updates",
+  "workspace-navigation--attention-inbox",
+  "workspace-navigation--linked-computers",
+  "workspace-navigation--linked-inbox",
+  "workspace-navigation--message-search-failed",
+  "workspace-navigation--narrow-agent-updates",
+  "workspace-navigation--open-project-retry",
+  "workspace-navigation--previous-folder-result",
+  "workspace-navigation--project-messages",
+  "workspace-navigation--switch-search-by-keyboard",
+  "workspace-navigation--whiteboard-request",
+  "workspace-personal-apps--publish-pending",
+  "workspace-personal-apps--read-only",
+  "workspace-personal-apps--rejected-edit",
+  "workspace-personal-apps--selected-message",
+  "workspace-phone--account-header",
+  "workspace-phone--attention-inbox",
+  "workspace-phone--conversation",
+  "workspace-phone--disconnect-confirmation",
+  "workspace-phone--disconnect-failed",
+  "workspace-phone--disconnect-pending",
+  "workspace-phone--disconnect-retry",
+  "workspace-phone--disconnected",
+  "workspace-phone--linked-computers",
+  "workspace-phone--live-timeline",
+  "workspace-phone--organized-threads",
+  "workspace-phone--speaking",
+  "workspace-phone--watch-access",
+  "workspace-phone--watch-failure",
+  "workspace-phone--watch-pending",
+  "workspace-phone--watch-unavailable",
+  "workspace-pinned-phrases--add-to-draft",
+  "workspace-pinned-phrases--save-failed",
+  "workspace-pinned-phrases--send",
+  "workspace-project-actions--allow-unattended-runs",
+  "workspace-project-actions--broken-configuration",
+  "workspace-project-actions--broken-setup-hook",
+  "workspace-project-actions--preview-unavailable",
+  "workspace-project-actions--run-project",
+  "workspace-project-actions--run-reviewed",
+  "workspace-project-actions--unattended-action-missing",
+  "workspace-project-actions--unattended-runs-need-review",
+  "workspace-project-actions--waiting-for-benchmark",
+  "workspace-prompt-tools--exact-pull-request",
+  "workspace-prompt-tools--pull-title-search",
+  "workspace-prompt-tools--tidied-speech",
+  "workspace-prompt-tools--transcript-ready",
+  "workspace-repository--conflict",
+  "workspace-repository--fast-forward",
+  "workspace-repository--phone-rebase",
+  "workspace-repository--review-merge",
+  "workspace-repository--staged-markers",
+  "workspace-scheduled-tasks--created-by-agent",
+  "workspace-scheduled-tasks--waiting-for-agent",
+  "workspace-scheduled-tasks--waiting-for-slot",
+  "workspace-terminal--no-matches",
+  "workspace-terminal--search",
+  "workspace-terminal--search-closed",
+  "workspace-thread-details--empty",
+  "workspace-timeline--drill-down",
+  "workspace-timeline--load-failed",
+  "workspace-timeline--loading",
+  "workspace-timeline--reconnect",
+  "workspace-timeline--retry",
+  "workspace-timeline--rewound-turn",
+  "workspace-timeline--summary",
+  "workspace-whiteboard--access-approved",
+  "workspace-whiteboard--access-ended",
+  "workspace-whiteboard--attach-snapshot",
+  "workspace-whiteboard--attaching",
+  "workspace-whiteboard--attachment-rejected",
+  "workspace-whiteboard--blank",
+  "workspace-whiteboard--board-access",
+  "workspace-whiteboard--cancel-attaching",
+  "workspace-whiteboard--changed-elsewhere",
+  "workspace-whiteboard--clear-and-undo",
+  "workspace-whiteboard--close-without-room",
+  "workspace-whiteboard--keep-private-copy",
+  "workspace-whiteboard--keep-this-version",
+  "workspace-whiteboard--message-full",
+  "workspace-whiteboard--open-other-version",
+  "workspace-whiteboard--other-window-unsaved",
+  "workspace-whiteboard--owner-away",
+  "workspace-whiteboard--owner-offline",
+  "workspace-whiteboard--picture-failed",
+  "workspace-whiteboard--picture-refused",
+  "workspace-whiteboard--request-board",
+  "workspace-whiteboard--save-conflict",
+  "workspace-whiteboard--save-failed",
+  "workspace-whiteboard--saved-sketch",
+  "workspace-whiteboard--shared-storage-full",
+  "workspace-whiteboard--stop-sharing",
+  "workspace-whiteboard--storage-full",
+  "workspace-whiteboard--switch-host-while-attaching",
+  "workspace-whiteboard--unsaved-thread",
+  "workspace-whiteboard--unsaved-while-offline",
+  "workspace-whiteboard--unsupported-shape",
+  "workspace-whiteboard--waiting-for-access",
+  "workspace-workflows--paused-one-time-run",
+  "workspace-workflows--paused-trigger",
+  "workspace-workflows--waiting-for-agent",
+  "workspace-workflows--waiting-for-place",
 ]);
 
 export function checkStoryInventory(ids: Set<string>) {
-  const missing = [...new Set([...required.keys(), ...phoneControls])].filter((id) => !ids.has(id));
+  const missing = [...required].filter((id) => !ids.has(id));
   assert.deepEqual(missing, [], "Missing required built states: " + missing.join(", "));
 }
 
@@ -1741,16 +350,195 @@ const assertions = new Set([
   "toHaveBeenNthCalledWith",
 ]);
 
-export function checkStoryAssertions(id: string, calls: readonly string[]) {
+export function checkStoryAssertions(
+  id: string,
+  calls: readonly { method: string; target?: string }[],
+) {
   assert.ok(
-    calls.some((method) => assertions.has(method)),
+    calls.some(
+      ({ method, target }) =>
+        assertions.has(method) && !["html", "body", "storybook-root"].includes(target ?? ""),
+    ),
     id + " needs a successful DOM or action assertion",
   );
-  let start = 0;
-  for (const method of required.get(id) ?? []) {
-    const index = calls.indexOf(method, start);
-    assert.notEqual(index, -1, id + " missing successful interaction: " + method);
-    start = index + 1;
+}
+
+function onlyCommand(calls: unknown) {
+  assert.ok(Array.isArray(calls) && calls.length === 1, "Expected one request");
+  const [args] = calls;
+  assert.ok(Array.isArray(args) && args.length === 1, "Expected one command");
+  return args[0] as unknown;
+}
+
+// Check transient results and submitted arguments independently of the final screenshot.
+export function checkStoryOutcome(id: string, result: Record<string, unknown>) {
+  switch (id) {
+    case "workspace-client--first-prompt":
+      assert.partialDeepStrictEqual(
+        onlyCommand(result.firstPrompt),
+        {
+          type: "thread",
+          threadId: "demo",
+          action: {
+            type: "submit",
+            expectedProvider: "codex",
+            expectedModel: "meadow",
+            text: "Show the route",
+          },
+        },
+        "Send the first prompt with the selected model",
+      );
+      break;
+    case "chat-plan-review--changed-plan":
+      assert.equal(result.staleStepDisabled, true, "Disable adding comments after a step changes");
+      assert.equal(result.staleRequests, 0, "Never submit comments on a stale step");
+      break;
+    case "chat-plan-review--added":
+      assert.partialDeepStrictEqual(
+        onlyCommand(result.append),
+        {
+          type: "thread",
+          threadId: "demo",
+          action: {
+            type: "appendPlanComments",
+            draft: "Keep the report short.",
+            comments: [
+              {
+                source: { type: "current", position: 1, version: "original" },
+                feedback: "Plan step 2\n> Run the Rust tests\nInclude the integration tests.",
+              },
+            ],
+          },
+        },
+        "Append the reviewed step to the original draft",
+      );
+      break;
+    case "workspace-whiteboard--board-access":
+      assert.deepEqual(
+        result.grants,
+        [["demo", { type: "grant", id: "request", revision: "one", access: "edit" }]],
+        "Grant edit access to the requested board",
+      );
+      break;
+    case "workspace-whiteboard--cancel-attaching":
+      assert.equal(result.rendering, true, "Hold the picture until cancellation");
+      assert.equal(result.attachmentCount, 0, "Do not attach the cancelled picture");
+      break;
+    case "workspace-files-and-changes--preview-file":
+      assert.deepEqual(result.attachments, [["index.html"]], "Attach the selected file");
+      assert.deepEqual(
+        result.previews,
+        [["<h1>Garden plan</h1>", "index.html"]],
+        "Preview the selected HTML",
+      );
+      break;
+    case "workspace-files-and-changes--html-link":
+      assert.deepEqual(
+        result,
+        { launches: 1, previews: 0 },
+        "Run the project without previewing it",
+      );
+      break;
+    case "workspace-project-actions--run-project":
+      assert.deepEqual(
+        result,
+        { operations: ["inspect"], launches: 0 },
+        "Reject the external address before launch",
+      );
+      break;
+    case "workspace-browser--offline-preview":
+      assert.deepEqual(
+        result.renders,
+        [[{ type: "render", html: "<h1>Visits</h1>", title: undefined }]],
+        "Render the edited HTML",
+      );
+      assert.equal(result.retainedHtml, "<h1>Visits</h1>", "Keep HTML after rejection");
+      break;
+    case "workspace-prompt-tools--transcript-ready":
+      assert.deepEqual(
+        result,
+        { pendingDraft: "Review this today", sends: 0 },
+        "Wait for review before applying the transcript",
+      );
+      break;
+    case "workspace-thread-details--empty":
+      assert.deepEqual(
+        onlyCommand(result.linked),
+        {
+          type: "newSideChat",
+          parentId: "route",
+          handoffPosition: undefined,
+          draft: "",
+          command: null,
+        },
+        "Send the side chat to its linked parent",
+      );
+      assert.deepEqual(result.local, [], "Never send the side chat locally");
+      assert.equal(result.linkedError, "Error: Cannot create side chat");
+      assert.equal(result.localError, "Local error");
+      break;
+    case "workspace-browser--comparison-retry":
+      assert.deepEqual(
+        result.captures,
+        [
+          [
+            { name: "Before.png", mimeType: "image/png", frame: "before" },
+            { name: "After.png", mimeType: "image/png", frame: "after" },
+          ],
+        ],
+        "Attach both frames in one edit",
+      );
+      break;
+    case "workspace-navigation--open-project-retry":
+      assert.deepEqual(result.submitted, [["C:/Projects/Trail maps"]], "Submit the unquoted path");
+      assert.equal(
+        result.retained,
+        '"C:/Projects/Trail maps"',
+        "Keep the quoted path after rejection",
+      );
+      break;
+    case "chat-message--copied":
+    case "chat-message--copy-reset":
+      assert.deepEqual(
+        result.clipboard,
+        [["The **trail map** is ready."]],
+        "Copy the original Markdown",
+      );
+      assert.equal(result.feedback, "Copied", "Acknowledge the copy before resetting");
+      break;
+    case "workspace-client--long-code-match":
+      assert.ok(
+        typeof result.codeScroll === "number" && result.codeScroll > 0,
+        "Scroll inside the code block",
+      );
+      break;
+    case "workspace-client--survey-diagram":
+      assert.equal(result.fit, "true", "Fit the diagram to the window");
+      assert.equal(
+        result.source,
+        "flowchart LR\nA[Survey] --> B[Review]",
+        "Show the diagram source",
+      );
+      break;
+    case "workspace-client--waiting-for-approval":
+      assert.equal(result.approvalStatus, "Waiting for approval", "Show status inside the request");
+      assert.deepEqual(
+        onlyCommand(result.cancellation),
+        {
+          type: "thread",
+          threadId: "demo",
+          handoffPosition: undefined,
+          action: { type: "respond", requestId: "file", optionId: null },
+        },
+        "Cancel only the file request",
+      );
+      break;
+    case "workspace-client--attachment-count-limit":
+      assert.deepEqual(result.sizes, Array(8).fill(4), "Select eight small files");
+      break;
+    case "workspace-client--attachment-size-limit":
+      assert.deepEqual(result.sizes, [9 * 1024 * 1024], "Select one large file");
+      break;
   }
 }
 

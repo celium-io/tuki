@@ -1,5 +1,5 @@
 import { expect, waitFor, within } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { Chat } from "../app/WorkArea";
 import { Checkpoints } from "./SessionDialogs";
 import { useChats } from "./store";
@@ -315,7 +315,9 @@ export const WaitingForApproval = meta.story({
   play: async ({ canvas, userEvent }) => {
     const approval = canvas.getByRole("group", { name: "Approval required" });
     const status = await canvas.findByRole("status");
-    await expect(approval).toContainElement(status);
+    await checked(expect(approval).toContainElement(status), {
+      approvalStatus: approval.contains(status) ? status.textContent : null,
+    });
     await expect(status).toHaveTextContent("Waiting for approval");
     await expect(approval).toHaveTextContent("routes.md");
     await expect(getComputedStyle(approval.querySelector("pre")!).fontVariantLigatures).toBe(
@@ -323,8 +325,11 @@ export const WaitingForApproval = meta.story({
     );
     await expect(approval).toHaveTextContent("Main agent");
     await userEvent.click(canvas.getByText("Cancel request"));
-    await expect(request).toHaveBeenCalledExactlyOnceWith(
-      threadCommand({ type: "respond", requestId: "file", optionId: null }),
+    await checked(
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        threadCommand({ type: "respond", requestId: "file", optionId: null }),
+      ),
+      { cancellation: request.mock.calls },
     );
   },
 });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { expect, fn, spyOn, waitFor, within } from "storybook/test";
+import { expect, fn, mocked, spyOn, waitFor, within } from "storybook/test";
 import type { BrowserState, PromptImage, WorkspaceCommand } from "@tuki/protocol";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { PromptAttachments } from "../chat/PromptAttachments";
 import PdfPage from "./PdfPage";
 import { WebsiteChallenge } from "./WebsiteChallenge";
@@ -315,7 +315,10 @@ export const OfflinePreview = meta.story({
     await userEvent.click(render);
     await expect(request).toHaveBeenCalledWith({ type: "render", html: "<h1>Visits</h1>" });
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not open a new tab.");
-    await expect(source).toHaveValue("<h1>Visits</h1>");
+    await checked(expect(source).toHaveValue("<h1>Visits</h1>"), {
+      retainedHtml: (source as HTMLTextAreaElement).value,
+      renders: request.mock.calls.filter(([command]) => command.type === "render"),
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
     await expect(canvas.queryByRole("alert")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Show preview" }));
@@ -829,9 +832,22 @@ export const ComparisonRetry = meta.story({
     compare.mockResolvedValueOnce(checkout(true));
     await userEvent.click(canvas.getByRole("button", { name: "Compare with current" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Attach both" }));
-    await expect(args.onCapture).toHaveBeenCalledExactlyOnceWith(
-      { mimeType: "image/png", name: "Before.png", data: checkout(false).data },
-      { mimeType: "image/png", name: "After.png", data: checkout(true).data },
+    const before = checkout(false).data;
+    const after = checkout(true).data;
+    await checked(
+      expect(args.onCapture).toHaveBeenCalledExactlyOnceWith(
+        { mimeType: "image/png", name: "Before.png", data: before },
+        { mimeType: "image/png", name: "After.png", data: after },
+      ),
+      {
+        captures: mocked(args.onCapture).mock.calls.map((images) =>
+          images.map(({ name, mimeType, data }) => ({
+            name,
+            mimeType,
+            frame: data === before ? "before" : data === after ? "after" : "unknown",
+          })),
+        ),
+      },
     );
     await expect(await canvas.findByRole("button", { name: "Compare with current" })).toBeEnabled();
     await checkFrame(await canvas.findByLabelText("Page"));

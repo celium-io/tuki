@@ -1,5 +1,5 @@
-import { expect, fn, within, type userEvent } from "storybook/test";
-import preview from "../../.storybook/preview";
+import { expect, fn, mocked, within, type userEvent } from "storybook/test";
+import preview, { checked } from "../../.storybook/preview";
 import { localCapabilities, workspaceCapabilities } from "../platform/platform";
 import type { GitAction, WorkspacePage, WorkspaceQuery } from "../platform/workspace";
 import { FilePicker } from "../FilePicker";
@@ -421,7 +421,10 @@ export const HtmlLink = meta.story({
     await expect(await canvas.findByLabelText("File contents")).toHaveTextContent(html);
     await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
     await userEvent.click(body().getByRole("button", { name: /^Run project/ }));
-    await expect(args.onRunProject).toHaveBeenCalledOnce();
+    await checked(expect(args.onRunProject).toHaveBeenCalledOnce(), {
+      launches: mocked(args.onRunProject!).mock.calls.length,
+      previews: mocked(args.onPreview!).mock.calls.length,
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
     await expect(await body().findByRole("dialog", { name: "Open HTML" })).toBeVisible();
   },
@@ -437,10 +440,14 @@ export const PreviewFile = meta.story({
       "true",
     );
     await userEvent.click(canvas.getByRole("button", { name: "Attach file" }));
-    await expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html");
+    await checked(expect(args.onAttach).toHaveBeenCalledExactlyOnceWith("index.html"), {
+      attachments: mocked(args.onAttach!).mock.calls,
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Open HTML" }));
     await userEvent.click(within(document.body).getByRole("button", { name: /^Offline preview/ }));
-    await expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html");
+    await checked(expect(args.onPreview).toHaveBeenCalledExactlyOnceWith(html, "index.html"), {
+      previews: mocked(args.onPreview!).mock.calls,
+    });
   },
 });
 

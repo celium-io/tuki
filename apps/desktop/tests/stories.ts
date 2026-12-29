@@ -12,21 +12,34 @@ import {
   checkPhoneLayout,
   checkStoryAssertions,
   checkStoryInventory,
+  checkStoryOutcome,
   checkStoryResult,
-  readStoryCalls,
 } from "./story-states.ts";
 
-type StoryWindow = typeof window & {
-  __STORYBOOK_PREVIEW__: {
-    currentRender: {
-      phase: string;
-      channel: {
-        last(event: "storyFinished"): [{ storyId: string; status: string }] | undefined;
-        last(event: "playFunctionThrewException"): [Error] | undefined;
-      };
-    };
-  };
-};
+async function completedStory(page: Page, id: string) {
+  const result = await page.waitForFunction(
+    () =>
+      (
+        window as Window & {
+          storyResult?: {
+            id: string;
+            status: string;
+            error?: string;
+            assertions: Parameters<typeof checkStoryAssertions>[1];
+            outcome: Record<string, unknown>;
+          };
+        }
+      ).storyResult,
+    undefined,
+    { timeout: 30000 },
+  );
+  const report = await result.jsonValue();
+  assert.ok(report, id + " did not publish a result");
+  const { assertions, outcome, ...finish } = report;
+  expect(finish, id).toEqual({ id, status: "success", error: undefined });
+  checkStoryAssertions(id, assertions);
+  checkStoryOutcome(id, outcome);
+}
 
 const require = createRequire(import.meta.url);
 const axe = require.resolve("axe-core/axe.min.js");
@@ -216,25 +229,7 @@ async function runStories(first: boolean) {
           phone = narrow;
         }
         await page.goto(url + "/iframe.html?instrument=true&viewMode=story&id=" + id);
-        // Wait in the renderer. A populated DOM can still be in Storybook's preparation phase.
-        await page.waitForFunction(
-          () => (window as StoryWindow).__STORYBOOK_PREVIEW__?.currentRender?.phase === "finished",
-          undefined,
-          { timeout: 30000 },
-        );
-        const result = await page.evaluate(() => {
-          const channel = (window as StoryWindow).__STORYBOOK_PREVIEW__.currentRender.channel;
-          const finish = channel.last("storyFinished")?.[0];
-          const error = channel.last("playFunctionThrewException")?.[0];
-          return {
-            id: finish?.storyId,
-            status: finish?.status,
-            error: error?.message ?? (error ? String(error) : undefined),
-          };
-        });
-        expect(result, id).toEqual({ id, status: "success", error: undefined });
-        const calls = await page.evaluate(readStoryCalls, id);
-        checkStoryAssertions(id, calls);
+        await completedStory(page, id);
         await checkStoryResult(page, id);
         if (phone) {
           expect(
@@ -352,11 +347,7 @@ async function checkRunner(page: Page) {
     ]);
     await expect(page.locator(".xterm")).toHaveCount(0);
     releaseFont.resolve();
-    await page.waitForFunction(
-      () => (window as StoryWindow).__STORYBOOK_PREVIEW__?.currentRender?.phase === "finished",
-      undefined,
-      { timeout: 30000 },
-    );
+    await completedStory(page, terminalStory);
     await checkStoryResult(page, terminalStory);
     await checkVisual(page, terminalStory);
   } finally {

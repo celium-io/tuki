@@ -1,5 +1,5 @@
 import { expect, fn, spyOn, waitFor, within } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { PromptTools } from "./PromptTools";
 import { useDictation } from "./dictation";
 import { DictationButton } from "./DictationButton";
@@ -699,11 +699,13 @@ export const TranscriptReady = meta.story({
     await userEvent.type(input, " today");
     pending.resolve("Check the new route.");
     await expect(await canvas.findByText("Check the new route.")).toBeVisible();
-    await expect(input).toHaveValue("Review this today");
+    await checked(expect(input).toHaveValue("Review this today"), {
+      pendingDraft: (input as HTMLTextAreaElement).value,
+    });
     await expect(canvas.getByRole("button", { name: "Add to draft" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Discard" })).toBeEnabled();
     await expect(popup.queryByRole("dialog", { name: "Dictation" })).toBeNull();
-    await expect(request).not.toHaveBeenCalled();
+    await checked(expect(request).not.toHaveBeenCalled(), { sends: request.mock.calls.length });
     await userEvent.click(canvas.getByRole("button", { name: "Add to draft" }));
     await expect(
       await canvas.findByDisplayValue("Review this today Check the new route."),

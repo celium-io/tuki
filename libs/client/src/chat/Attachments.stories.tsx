@@ -1,5 +1,5 @@
 import { expect, spyOn, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import { App } from "../app/App";
 import { Composer } from "./Composer";
 import { ShareAttachments } from "./PromptQueue";
@@ -203,6 +203,18 @@ export const ShareFilesFailed = meta.story({
     await expect(canvas.getByText("notes.txt")).toBeVisible();
   },
 });
+function selectedFiles(picker: HTMLInputElement) {
+  const sizes: number[] = [];
+  picker.addEventListener(
+    "change",
+    () => {
+      for (const file of picker.files ?? []) sizes.push(file.size);
+    },
+    { capture: true, once: true },
+  );
+  return sizes;
+}
+
 async function checkRejectedFiles(canvas: ReturnType<typeof within>, message: string) {
   await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
   await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue("Review the notes");
@@ -252,7 +264,9 @@ export const AttachmentCountLimit = meta.story({
       { length: 8 },
       (_, i) => new File(["page"], `page-${i}.txt`, { type: "text/plain" }),
     );
+    const sizes = selectedFiles(picker);
     await userEvent.upload(picker, files);
+    await checked(expect(sizes).toEqual(Array(8).fill(4)), { sizes });
     await checkRejectedFiles(canvas, "Attach up to eight files totaling 9 MiB.");
   },
 });
@@ -263,7 +277,9 @@ export const AttachmentSizeLimit = meta.story({
     await canvas.findByText("notes.txt");
     const picker = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!;
     const pdf = new File([new Uint8Array(9 * 1024 * 1024)], "map.pdf", { type: "application/pdf" });
+    const sizes = selectedFiles(picker);
     await userEvent.upload(picker, pdf);
+    await checked(expect(sizes).toEqual([9 * 1024 * 1024]), { sizes });
     await checkRejectedFiles(canvas, "Attach up to eight files totaling 9 MiB.");
   },
 });

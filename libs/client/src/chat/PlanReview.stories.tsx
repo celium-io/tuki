@@ -1,6 +1,6 @@
 import { expect, waitFor, within, type userEvent } from "storybook/test";
 import type { PlanComment } from "@tuki/protocol";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import {
   chat,
   entry,
@@ -109,11 +109,17 @@ export const ChangedPlan = meta.story({
       chats: { demo: { ...chat, entries: [{ ...plan, entries: [...plan.entries].reverse() }] } },
     });
     release();
-    await waitFor(() => expect(button("Add to draft")).toBeDisabled());
+    await waitFor(() =>
+      checked(expect(button("Add to draft")).toBeDisabled(), {
+        staleStepDisabled: button("Add to draft").hasAttribute("disabled"),
+      }),
+    );
     await expect(ui().getByRole("heading", { name: "Review comments" })).toHaveFocus();
     await expect(ui().getByRole("checkbox").getBoundingClientRect().width).toBe(16);
     await expect(ui().getByRole("dialog")).toHaveTextContent("Run the Rust tests");
-    await expect(request).not.toHaveBeenCalled();
+    await checked(expect(request).not.toHaveBeenCalled(), {
+      staleRequests: request.mock.calls.length,
+    });
   },
 });
 export const Adding = meta.story({
@@ -170,23 +176,26 @@ export const Added = meta.story({
     host.chats.setState({ chats: { demo: { ...chat, entries: [plan] } } });
     release();
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-    await expect(request).toHaveBeenCalledExactlyOnceWith({
-      type: "thread",
-      threadId: original.id,
-      handoffPosition: undefined,
-      action: {
-        type: "appendPlanComments",
-        draft: original.draft,
-        comments: [
-          {
-            id: expect.any(String),
-            revision: 0,
-            source: { type: "current", position: plan.position, version: plan.planVersion },
-            feedback: "Plan step 2\n> Run the Rust tests\nInclude the integration tests.",
-          },
-        ],
-      },
-    });
+    await checked(
+      expect(request).toHaveBeenCalledExactlyOnceWith({
+        type: "thread",
+        threadId: original.id,
+        handoffPosition: undefined,
+        action: {
+          type: "appendPlanComments",
+          draft: original.draft,
+          comments: [
+            {
+              id: expect.any(String),
+              revision: 0,
+              source: { type: "current", position: plan.position, version: plan.planVersion },
+              feedback: "Plan step 2\n> Run the Rust tests\nInclude the integration tests.",
+            },
+          ],
+        },
+      }),
+      { append: request.mock.calls },
+    );
     await expect(ui().queryByRole("dialog")).toBeNull();
     await expect(ui().queryByRole("button", { name: /Review comments/ })).toBeNull();
     await expect(ui().getByRole("textbox", { name: "Message" })).toHaveValue(draft);

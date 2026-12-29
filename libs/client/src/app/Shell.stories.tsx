@@ -1,6 +1,6 @@
 import { Command } from "cmdk";
 import { expect, fn, within, waitFor } from "storybook/test";
-import preview from "../../.storybook/preview";
+import preview, { checked } from "../../.storybook/preview";
 import type { Thread } from "../model/model";
 import { localCapabilities } from "../platform/platform";
 import { useChats } from "../chat/store";
@@ -461,7 +461,10 @@ export const OpenProjectRetry = meta.story({
     await userEvent.type(path, '"C:/Projects/Trail maps"{Enter}');
     await expect(request).toHaveBeenCalledExactlyOnceWith("C:/Projects/Trail maps");
     await expect(await ui.findByRole("alert")).toHaveTextContent("existing absolute directory");
-    await expect(path).toHaveValue('"C:/Projects/Trail maps"');
+    await checked(expect(path).toHaveValue('"C:/Projects/Trail maps"'), {
+      submitted: request.mock.calls,
+      retained: (path as HTMLInputElement).value,
+    });
     await expect(submit).toBeEnabled();
     await expect(close).not.toHaveBeenCalled();
   },
