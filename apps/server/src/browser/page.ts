@@ -16,6 +16,8 @@ type PageAction =
   | { type: "upload"; ref: string; data: string; name: string }
   | { type: "fill"; ref: string; value: string };
 
+// Chromium calls this expression after build.rs strips the types.
+// oxlint-disable-next-line no-unused-expressions
 (action: PageAction) => {
   type Layer = { box: DOMRect; zIndex: string; pointerEvents: string };
   const world = window as Window & {
@@ -42,14 +44,7 @@ type PageAction =
       height = innerHeight;
     // The desktop guest has no compositor surface behind the review dialog.
     // Invalidate the frozen image on the first change, without copying DOM content.
-    const view = JSON.stringify([
-      location.href,
-      width,
-      height,
-      scrollX,
-      scrollY,
-      devicePixelRatio,
-    ]);
+    const view = JSON.stringify([location.href, width, height, scrollX, scrollY, devicePixelRatio]);
     if (world.tukiReview?.view !== view) {
       world.tukiReview?.release();
       // A property change can trigger CSS layout without a DOM mutation.
@@ -124,10 +119,7 @@ type PageAction =
     // Check the original layers at this point, including one that may have
     // moved behind the new target without changing either rectangle.
     for (const [layer, { box, zIndex, pointerEvents }] of layers) {
-      if (
-        layer !== node &&
-        (x < box.left || x >= box.right || y < box.top || y >= box.bottom)
-      )
+      if (layer !== node && (x < box.left || x >= box.right || y < box.top || y >= box.bottom))
         continue;
       const current = layer.getBoundingClientRect();
       const style = getComputedStyle(layer);
@@ -171,16 +163,9 @@ type PageAction =
     const root = document.scrollingElement ?? document.documentElement;
     // Content clipped to the left of a right-to-left layout can be absent
     // from scrollWidth. A fixed viewport declaration still gives its width.
-    const viewport = document.querySelector<HTMLMetaElement>(
-      'meta[name="viewport" i]',
-    );
-    const declared = Number(
-      viewport?.content.match(/(?:^|[,;\s])width\s*=\s*(\d+)\b/i)?.[1] ?? 0,
-    );
-    let width = Math.max(
-      root.scrollWidth,
-      Number.isFinite(declared) ? declared : 0,
-    );
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport" i]');
+    const declared = Number(viewport?.content.match(/(?:^|[,;\s])width\s*=\s*(\d+)\b/i)?.[1] ?? 0);
+    let width = Math.max(root.scrollWidth, Number.isFinite(declared) ? declared : 0);
     // A nested RTL block can overflow to the left even with device-width.
     // Look through visible layout boxes, skipping clipped carousels and
     // independent scroll areas. Bound the work on very large pages.
@@ -208,19 +193,10 @@ type PageAction =
   }
   if (action.type === "selection") {
     const field = document.activeElement;
-    if (
-      field instanceof HTMLInputElement ||
-      field instanceof HTMLTextAreaElement
-    ) {
-      if (
-        field.type === "password" ||
-        field.selectionStart === null ||
-        field.selectionEnd === null
-      )
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+      if (field.type === "password" || field.selectionStart === null || field.selectionEnd === null)
         return "";
-      return field.value
-        .slice(field.selectionStart, field.selectionEnd)
-        .slice(0, 65536);
+      return field.value.slice(field.selectionStart, field.selectionEnd).slice(0, 65536);
     }
     return String(getSelection() ?? "").slice(0, 65536);
   }
@@ -233,8 +209,7 @@ type PageAction =
     )
       return;
     if (field instanceof HTMLSelectElement) {
-      if (field.multiple || field.size > 1 || field.options.length > 2000)
-        return;
+      if (field.multiple || field.size > 1 || field.options.length > 2000) return;
       return {
         kind: "select",
         selected: field.selectedIndex,
@@ -262,10 +237,7 @@ type PageAction =
         ? document.activeElement
         : document.elementFromPoint(action.x, action.y);
     const field = hit?.closest("label")?.control ?? hit;
-    if (!(
-      field instanceof HTMLSelectElement || field instanceof HTMLInputElement
-    ))
-      return null;
+    if (!(field instanceof HTMLSelectElement || field instanceof HTMLInputElement)) return null;
     const control = describe(field);
     if (!control) return null;
     field.focus({ preventScroll: true });
@@ -307,12 +279,10 @@ type PageAction =
     if (field instanceof HTMLSelectElement) {
       const index = Number(action.value);
       const option = field.options[index];
-      if (!option || option.matches(":disabled"))
-        throw Error("Choose an available option.");
+      if (!option || option.matches(":disabled")) throw Error("Choose an available option.");
       field.selectedIndex = index;
     } else {
-      if (field.type !== "date" && field.type !== "color")
-        throw Error("Choose a date or color.");
+      if (field.type !== "date" && field.type !== "color") throw Error("Choose a date or color.");
       const previous = field.value;
       field.value = action.value;
       if (field.value !== action.value || !field.validity.valid) {
@@ -324,8 +294,7 @@ type PageAction =
     field.dispatchEvent(new Event("change", { bubbles: true }));
     return null;
   }
-  if (action.type === "contains")
-    return (document.body?.innerText ?? "").includes(action.text);
+  if (action.type === "contains") return (document.body?.innerText ?? "").includes(action.text);
   if (action.type === "snapshot") {
     const elements = document.querySelectorAll<HTMLElement>(
       'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [draggable=true], [tabindex], [role="option"]',
@@ -334,14 +303,9 @@ type PageAction =
     const refs = (world.tukiControls = new Map<string, HTMLElement>());
     for (const element of elements) {
       if (controls.length === 120) break;
-      if (
-        !element.checkVisibility({ visibilityProperty: true }) ||
-        element.matches(blocked)
-      )
+      if (!element.checkVisibility({ visibilityProperty: true }) || element.matches(blocked))
         continue;
-      const field =
-        element instanceof HTMLInputElement ||
-        element instanceof HTMLTextAreaElement;
+      const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
       const label = field
         ? element.labels?.[0]?.innerText || element.placeholder
         : element.innerText;
@@ -354,8 +318,7 @@ type PageAction =
             : field
               ? element.type
               : "button");
-      const name =
-        element.getAttribute("aria-label") || label || element.title || "";
+      const name = element.getAttribute("aria-label") || label || element.title || "";
       const ref = action.prefix + "-" + (refs.size + 1);
       refs.set(ref, element);
       controls.push({
@@ -375,10 +338,7 @@ type PageAction =
       world.tukiFindStyle.replaceSync(
         "::highlight(tuki-find){background:#ffe36e;color:#000}::highlight(tuki-find-current){background:#ff9632;color:#000}",
       );
-      document.adoptedStyleSheets = [
-        ...document.adoptedStyleSheets,
-        world.tukiFindStyle,
-      ];
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, world.tukiFindStyle];
     }
     if (!action.text) {
       highlights.delete("tuki-find");
@@ -387,11 +347,7 @@ type PageAction =
       return { current: 0, count: 0 };
     }
     let search = world.tukiFind;
-    if (
-      !search ||
-      search.text !== action.text ||
-      action.forward === undefined
-    ) {
+    if (!search || search.text !== action.text || action.forward === undefined) {
       const needle = action.text.toLocaleLowerCase();
       const ranges = [];
       const walker = document.createTreeWalker(
@@ -402,17 +358,11 @@ type PageAction =
             const parent = node.parentElement;
             if (!parent || parent.closest("script, style, noscript, template"))
               return NodeFilter.FILTER_REJECT;
-            return parent.checkVisibility()
-              ? NodeFilter.FILTER_ACCEPT
-              : NodeFilter.FILTER_REJECT;
+            return parent.checkVisibility() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
           },
         },
       );
-      for (
-        let node = walker.nextNode();
-        node && ranges.length < 1000;
-        node = walker.nextNode()
-      ) {
+      for (let node = walker.nextNode(); node && ranges.length < 1000; node = walker.nextNode()) {
         const haystack = (node as Text).data.toLocaleLowerCase();
         for (
           let at = haystack.indexOf(needle);
@@ -434,9 +384,7 @@ type PageAction =
       return { current: 0, count: 0 };
     }
     search.index =
-      action.forward === false
-        ? (search.index - 1 + count) % count
-        : (search.index + 1) % count;
+      action.forward === false ? (search.index - 1 + count) % count : (search.index + 1) % count;
     const current = search.ranges[search.index]!;
     highlights.set("tuki-find", new Highlight(...search.ranges));
     highlights.set("tuki-find-current", new Highlight(current));
@@ -454,9 +402,7 @@ type PageAction =
       !element.checkVisibility({ visibilityProperty: true }) ||
       element.matches(blocked)
     ) {
-      throw new Error(
-        "The control is no longer available. Take a new snapshot.",
-      );
+      throw new Error("The control is no longer available. Take a new snapshot.");
     }
     return element;
   }
@@ -480,16 +426,13 @@ type PageAction =
       throw new Error("Choose a single file input.");
     }
     const files = new DataTransfer();
-    files.items.add(
-      new File([Uint8Array.fromBase64(action.data)], action.name),
-    );
+    files.items.add(new File([Uint8Array.fromBase64(action.data)], action.name));
     element.files = files.files;
     element.dispatchEvent(new Event("input", { bubbles: true }));
     element.dispatchEvent(new Event("change", { bubbles: true }));
     return null;
   }
-  if (element.matches('input[type="file"]'))
-    throw new Error("Use upload for a file input.");
+  if (element.matches('input[type="file"]')) throw new Error("Use upload for a file input.");
   if (action.type === "focus") {
     element.focus();
     if (document.activeElement !== element)
@@ -506,10 +449,7 @@ type PageAction =
       }
       return [x, y];
     };
-    return [
-      center(element),
-      action.toRef == null ? null : center(control(action.toRef)),
-    ];
+    return [center(element), action.toRef == null ? null : center(control(action.toRef))];
   }
   if (action.type === "click") {
     element.click();
@@ -524,9 +464,7 @@ type PageAction =
   } else if (
     (element instanceof HTMLTextAreaElement ||
       (element instanceof HTMLInputElement &&
-        ["text", "email", "search", "tel", "url", "number"].includes(
-          element.type,
-        ))) &&
+        ["text", "email", "search", "tel", "url", "number"].includes(element.type))) &&
     !element.readOnly
   ) {
     element.focus();

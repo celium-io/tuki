@@ -849,7 +849,6 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     ...backend,
     groups: ["verify-backend", "verify-static", "verify-node", "verify-integration", ...e2e],
   };
-  assert.deepEqual(change("libs/testing/peers/capabilities.ts"), serverTs);
   for (const fixture of ["account", "display", "question"])
     assert.deepEqual(change("e2e/fixtures/" + fixture + ".ts"), browser);
   for (const [peer, mutations] of Object.entries({
@@ -876,6 +875,35 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     groups: [...node.groups, "verify-integration"],
     mutations: ["delegation predictions projects"],
   });
+  for (const [path, groups, checks] of [
+    [
+      "apps/server/src/browser/page.ts",
+      serverTs.groups,
+      "server:typecheck server:format-ts server:lint-ts",
+    ],
+    [
+      "apps/server/tests/agent.ts",
+      ["verify-backend", "verify-static"],
+      "server:typecheck server:format-ts server:lint-ts",
+    ],
+    [
+      "libs/testing/peers/capabilities.ts",
+      serverTs.groups,
+      "desktop:typecheck testing:format testing:lint testing:typecheck",
+    ],
+  ] as const) {
+    const result = selection(path);
+    assert.deepEqual(
+      { ...result, groups: result.groups.map((group) => group.name) },
+      { ...serverTs, groups },
+      path,
+    );
+    assert.equal(
+      result.groups.find((group) => group.name === "verify-static")?.targets,
+      checks,
+      path,
+    );
+  }
   for (const path of ["libs/testing/peers/prompt.ts", "apps/server/src/runtime/viewers/admin.rs"]) {
     const result = selection(path);
     assert.equal(result.full, false, path);
@@ -884,7 +912,6 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       path,
     );
   }
-  assert.deepEqual(change("apps/server/src/browser/page.ts"), serverTs);
   for (const file of [
     "runtime/conversations/queue.rs",
     "runtime/conversations/mod.rs",
@@ -1108,6 +1135,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     ["e2e", "/apps/desktop/tests/**/*.spec.ts", "apps/desktop/tests/browser/stream.spec.ts"],
     ["libs/client", "src/**/*", "libs/client/src/chat/modelReleases.test.ts"],
     ["apps/server", "src/**/*.ts", "apps/server/src/browser/page.ts"],
+    ["apps/server", "**/*.ts", "apps/server/tests/agent.ts"],
     ["apps/web", "tests/launcher.test.ts", "apps/web/tests/launcher.test.ts"],
     ["apps/web", "host.test.ts", "apps/web/host.test.ts"],
     ["apps/web", "/libs/testing/paths.ts", "libs/testing/paths.ts"],
