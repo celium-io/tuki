@@ -294,12 +294,12 @@ export const PendingModel = meta.story({
   },
   render: () => <CurrentConversation />,
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.getByRole("status")).toHaveTextContent("Applying model…");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Applying Fern 2.1…");
     await userEvent.click(canvas.getByRole("button", { name: /^Select model,/ }));
     const picker = within(
       await within(document.body).findByRole("dialog", { name: "Select model" }),
     );
-    await expect(canvas.queryByText("Applying model…")).toBeNull();
+    await expect(canvas.queryByText("Applying Fern 2.1…")).toBeNull();
     const pending = picker.getByRole("option", { name: /Fern 2.1/ });
     await expect(pending).toHaveAttribute("aria-busy", "true");
     await expect(pending).toHaveTextContent("Applying…");

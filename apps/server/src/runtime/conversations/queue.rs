@@ -825,6 +825,9 @@ impl Thread {
         if self.direct_model_pending() {
             return Err("Wait for model availability before sending.".into());
         }
+        if self.chat.model_error.is_some() {
+            return Err("Choose a model before sending.".into());
+        }
         self.outbox_mut().queue.push_back(QueuedPrompt {
             queued_at: Some(crate::runtime::now()),
             next_model,

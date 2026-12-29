@@ -209,6 +209,7 @@ export const FirstPrompt = meta.story({
     await expect(request).toHaveBeenCalledExactlyOnceWith(
       threadCommand({
         type: "submit",
+        expectedModel: "meadow",
         text: "Show the route",
         expectedProvider: "codex",
         links: [],

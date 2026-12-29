@@ -103,6 +103,7 @@ export const ApplyingModel = meta.story({
     await expect(request).toHaveBeenCalledExactlyOnceWith(
       threadCommand({
         type: "submit",
+        expectedModel: "meadow",
         expectedProvider: "codex",
         links: [],
         attachmentIds: [],

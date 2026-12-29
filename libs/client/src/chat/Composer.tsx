@@ -7,6 +7,7 @@ import { useStore } from "zustand";
 import { dictationReviews, sameDraft } from "./dictationReview";
 import {
   ArrowUp,
+  ArrowUpLeft,
   LoaderCircle,
   Ellipsis,
   FilePlus2,
@@ -30,6 +31,8 @@ import { PinnedPhrases } from "./PinnedPhrases";
 import { PromptGrass } from "../parrot/ParrotScene";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import { ariaKeys, keyLabel } from "../platform/keys";
+import { modelName } from "./modelChoices";
 import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
 import { type Thread, type UserPrompt, commandText } from "./history";
@@ -82,7 +85,7 @@ function PhoneModel({ thread, chat }: { thread: Thread; chat: Conversation }) {
           <select
             aria-label="Model for next message"
             value={selectedId}
-            disabled={!!chat.applyingModel}
+            disabled={!!chat.applyingModel || !!chat.pendingModel || !!chat.modelError}
             onChange={(e) => void setNextModel(thread, e.target.value).catch(host.report)}
           >
             {!model.choices.some((choice) => choice.id === selectedId) && (
@@ -563,6 +566,7 @@ export function Composer({
   const phoneInput =
     host.platform.phone &&
     (!host.platform.pairedHost || window.matchMedia("(pointer: coarse)").matches);
+  const touch = window.matchMedia("(pointer: coarse)").matches || phoneInput;
   const sendKey = useViewerPreferences((s) => s.sendKey);
   const working = busy(chat);
   const stoppable = working && !chat.applyingModel;
@@ -571,16 +575,78 @@ export function Composer({
   const hasProvider = agents.some((agent) => agent.enabled && agent.id === thread.provider);
   const recovered = useChats((s) => s.recoveredDrafts);
   const offline = useChats((s) => s.disconnected);
-  const changingModel = !!chat.pendingModel && !chat.applyingModel;
+  const [choice, setChoice] = useState<{
+    thread: string;
+    model: string;
+    name: string;
+    state: "waiting" | "accepted" | "failed";
+  }>();
+  const [sendNotice, setSendNotice] = useState<{
+    thread: string;
+    generation: Thread["draftGeneration"];
+    reason?: string;
+    model?: string;
+  }>();
+  const local = choice?.thread === id ? choice : undefined;
+  const waiting = local?.state === "waiting";
+  const pending = waiting ? local.model : !chat.applyingModel && chat.pendingModel;
+  const modelError =
+    chat.modelError ??
+    (local?.state === "failed" && !pending
+      ? "Could not apply " + local.name + ". Choose a model before sending."
+      : undefined);
+  const model = chat.options.find((option) => option.id === "model");
+  const applying = pending && (local?.model === pending ? local.name : modelName(model, pending));
+  const hasDraft = !!draft.trim() || images.length > 0;
+  const notice =
+    sendNotice?.thread === id && sendNotice.generation === thread.draftGeneration
+      ? sendNotice
+      : undefined;
+  const retry = phoneInput
+    ? "Tap Send when ready."
+    : "Press " + (sendKey === "mod-enter" ? keyLabel("Ctrl+Enter") : "Enter") + " to send.";
+  const status = applying
+    ? "Applying " + applying + "…" + (notice ? " Message not sent." : "")
+    : notice &&
+      !offline &&
+      (notice.reason ||
+        (model && model.value === notice.model && chat.status === "ready"
+          ? modelName(model, model.value) + " ready. " + retry
+          : "Message not sent. Check the model before sending."));
+  function choosing(model: string, name: string, request: Promise<unknown>) {
+    const selection = { thread: id, model, name, state: "waiting" as const };
+    setChoice(selection);
+    setSendNotice(undefined);
+    // Rust publishes the selection before acknowledging it. Cover the interval
+    // between the click and that first update, including a very fast Done.
+    function finish(state: "accepted" | "failed") {
+      setChoice((current) => (current === selection ? { ...selection, state } : current));
+    }
+    void request.then(
+      () => finish("accepted"),
+      () => finish("failed"),
+    );
+  }
+  function modelBlocked(reason: string) {
+    setSendNotice({
+      thread: id,
+      generation: thread.draftGeneration,
+      reason:
+        reason === "Wait for model availability before sending."
+          ? "Message not sent. Check the model before sending."
+          : reason,
+    });
+  }
   const ready =
     !savingSpeech &&
-    !changingModel &&
+    !pending &&
+    !modelError &&
     !offline &&
     hasProvider &&
     !thread.worktreeProposal &&
     !reading.length &&
     !recovery.length;
-  const canSend = ready && (!!draft.trim() || images.length > 0);
+  const canSend = ready && hasDraft;
   const queueing = !!chat.applyingModel || (working && !preparing(chat)) || chat.paused || !!ticket;
   const canSuggest = ready && !draft && !images.length && !queueing && !chat.queue.length;
   const [dismissed, setDismissed] = useState<string>();
@@ -598,12 +664,16 @@ export function Composer({
     void chooseSuggestion(thread, suggestionId);
     document.getElementById(inputId)?.focus();
   }
+  const moreSuggestions = (chat.suggestions?.length ?? 0) > 1;
   const request = chat.permissions[0];
   const [sending, setSending] = useState(false);
   const [blocked, setBlocked] = useState<string>();
   function send() {
     if (!hasProvider && (draft.trim() || images.length)) setBlocked(id);
+    if (pending && hasDraft && !sending)
+      setSendNotice({ thread: id, generation: thread.draftGeneration, model: pending });
     if (!canSend || sending) return;
+    setSendNotice(undefined);
     setBlocked(undefined);
     setSending(true);
     suggestions.dismiss();
@@ -612,12 +682,12 @@ export function Composer({
     const sendingPrompt =
       side && onSideChat
         ? onSideChat(draft.trim().slice(side[0].length), draft)
-        : submit(
-            thread,
-            thread.draftFiles?.length ? draft : draft.trim(),
-            images.map((image) => image.id),
-            chat.suggestedDraftId,
-          ).then((accepted) => {
+        : submit(thread, thread.draftFiles?.length ? draft : draft.trim(), {
+            attachmentIds: images.map((image) => image.id),
+            suggestedDraftId: chat.suggestedDraftId,
+            shown: chat,
+            onModelBlocked: modelBlocked,
+          }).then((accepted) => {
             if (accepted) onSent?.();
           });
     void sendingPrompt.finally(() => {
@@ -632,7 +702,7 @@ export function Composer({
     }
     if (sending) return;
     setSending(true);
-    void submit(thread, text, [], undefined, true)
+    void submit(thread, text, { emptyDraft: true, shown: chat, onModelBlocked: modelBlocked })
       .then((accepted) => {
         if (accepted) onSent?.();
       })
@@ -884,21 +954,28 @@ export function Composer({
               close={() => setTools(undefined)}
             />
           )}
-          <div className="prompt-editor">
+          <div
+            className="prompt-editor"
+            data-hint={prediction && !touch ? (moreSuggestions ? "more" : "tab") : undefined}
+          >
             <textarea
               dir="auto"
               enterKeyHint={phoneInput ? "enter" : undefined}
               id={inputId}
               data-thread={id}
               placeholder={
-                prediction ? suggestionLabel(prediction).replace(/\s+/g, " ") : "Ask anything…"
+                prediction && !touch
+                  ? suggestionLabel(prediction).replace(/\s+/g, " ")
+                  : "Ask anything…"
               }
               aria-label={secondary ? "Side message" : "Message"}
               autoFocus={!secondary}
               ref={secondary ? focusSidePrompt : undefined}
               aria-description={
                 prediction
-                  ? "Press Tab to review the suggestion or Escape to dismiss it."
+                  ? touch
+                    ? "Tap the suggestion to insert it, or press Tab. Escape dismisses it."
+                    : "Press Tab to review the suggestion or Escape to dismiss it."
                   : undefined
               }
               onScroll={(e) => editor.scroll(e.currentTarget)}
@@ -915,6 +992,7 @@ export function Composer({
               }}
               onChange={(event) => {
                 if (editor.applying.current) return;
+                if (sendNotice && !event.currentTarget.value) setSendNotice(undefined);
                 const edit = editor.change(
                   event.currentTarget,
                   (event.nativeEvent as InputEvent).inputType,
@@ -990,16 +1068,26 @@ export function Composer({
             />
             {editor.decoration}
             {prediction && (
-              <div className="prompt-prediction row">
+              <div className="prompt-prediction row" data-touch={touch || undefined}>
                 <button
                   type="button"
-                  aria-label={"Tab to review " + suggestionLabel(prediction)}
-                  title="Review suggestion (Tab)"
+                  aria-keyshortcuts={ariaKeys("Tab")}
+                  aria-label={
+                    (touch ? "Insert suggestion: " : "Tab to review ") + suggestionLabel(prediction)
+                  }
+                  title={touch ? undefined : "Review suggestion (Tab)"}
                   onClick={() => accept(prediction.id)}
                 >
-                  <kbd>Tab</kbd>
+                  {touch ? (
+                    <>
+                      <bdi>{suggestionLabel(prediction)}</bdi>
+                      <ArrowUpLeft size={16} aria-hidden />
+                    </>
+                  ) : (
+                    <kbd>Tab</kbd>
+                  )}
                 </button>
-                {(chat.suggestions?.length ?? 0) > 1 && (
+                {moreSuggestions && (
                   <Menu.Root modal={false}>
                     <Menu.Trigger
                       className="icon"
@@ -1022,14 +1110,14 @@ export function Composer({
               </div>
             )}
           </div>
-          {!pickerVisibility[0] && chat.modelError && (
+          {!pickerVisibility[0] && modelError && (
             <div role="alert" className="model-notice model-error">
-              {chat.modelError}
+              {configureAgents ? modelError : "Choose a model on your computer before sending."}
             </div>
           )}
-          {!pickerVisibility[0] && changingModel && (
+          {!pickerVisibility[0] && !modelError && status && (
             <div role="status" className="model-notice">
-              Applying model…
+              {status}
             </div>
           )}
           <div className="compose-tools row">
@@ -1114,10 +1202,17 @@ export function Composer({
                 key={id}
                 anchor={composer}
                 thread={thread}
-                chat={chat}
+                chat={
+                  waiting
+                    ? { ...chat, pendingModel: local.model }
+                    : modelError
+                      ? { ...chat, modelError }
+                      : chat
+                }
                 onAgents={configureAgents}
                 promptId={inputId}
                 visibility={pickerVisibility}
+                onChoosing={choosing}
               />
             )}
             {capabilities.dictation && dictation && (
