@@ -124,10 +124,11 @@ for await (const line of createInterface({ input: process.stdin })) {
         size: 8000,
         cost: { amount: 0.25, currency: "USD" },
       });
-      reply(id, {
-        stopReason: "end_turn",
+      update({
+        sessionUpdate: "token_usage",
         usage: { totalTokens: 50, inputTokens: 30, outputTokens: 20 },
       });
+      reply(id, { stopReason: "end_turn" });
       continue;
     }
     update({
