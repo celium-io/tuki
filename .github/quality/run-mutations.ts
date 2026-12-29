@@ -79,7 +79,8 @@ writeFileSync(join(copy.path, "running.json"), JSON.stringify({ pid: process.pid
 function expectedAssertions(lines: string[], messages: string[]) {
   const errors: string[] = [];
   for (const [i, line] of lines.entries()) {
-    if (line.startsWith("  error: "))
+    // doesNotReject can also print the rejected Error under "actual".
+    if (line.startsWith("  error: ") && lines[i - 1]?.startsWith("  failureType: "))
       errors.push(line.startsWith("  error: |") ? (lines[i + 1] ?? "") : line);
   }
   if (
