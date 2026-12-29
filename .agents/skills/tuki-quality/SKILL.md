@@ -13,6 +13,8 @@ A single file can have staged and unstaged rows, and an agent may edit it repeat
 
 ## Agent changes and session setup
 
+Preparing a new thread assigns a session ID and dismisses an account dialog opened against the old state. In the [browser visibility journey](../../../e2e/browser/interaction.spec.ts), wait for the scripted model to appear before opening the account. Check the dialog itself alongside the native view so a transient menu cannot satisfy the assertion.
+
 - A partial palette once hid its own Undo button. Check inherited colors as well as overrides. In the [theme journey](../../../e2e/conversations/themes.spec.ts), verify the notice in both viewers, reject an unreadable replacement and undo the earlier change.
 - A viewer fallback can hide a missing theme migration. In the [migration test](../../../apps/server/tests/integration/agents/agent-tools.test.ts), check the stored theme before comparing both viewers with the saved palettes. The `agent-tools` mutation skips migration and must fail on the stored theme.
 - A rejected palette once showed its error behind Settings. [Import both readable and low-contrast palettes](../../../apps/desktop/tests/settings/preferences.spec.ts), check the selected theme, then verify the visible error and recovery in Settings.
