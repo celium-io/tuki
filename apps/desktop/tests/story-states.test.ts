@@ -58,6 +58,45 @@ test("recording requires the selected scope, launch payload and stale result aft
         "toHaveValue",
       ],
     ],
+    [
+      "workspace-files-and-changes--html-link",
+      [
+        "toBeEnabled",
+        "click",
+        "toHaveTextContent",
+        "click",
+        "click",
+        "toHaveBeenCalledOnce",
+        "click",
+        "toBeVisible",
+      ],
+    ],
+    [
+      "workspace-project-actions--run-project",
+      [
+        "toBeDisabled",
+        "click",
+        "toHaveValue",
+        "type",
+        "click",
+        "toHaveTextContent",
+        "toHaveBeenCalledTimes",
+      ],
+    ],
+    [
+      "workspace-files-and-changes--preview-file",
+      [
+        "click",
+        "toHaveBeenCalledExactlyOnceWith",
+        "click",
+        "click",
+        "toHaveBeenCalledExactlyOnceWith",
+      ],
+    ],
+    [
+      "workspace-browser--offline-preview",
+      ["toHaveTextContent", "toBeNull", "click", "toBeDisabled"],
+    ],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {
@@ -72,6 +111,41 @@ test("recording requires the selected scope, launch payload and stale result aft
         /missing successful interaction/,
       );
   }
+});
+
+test("a camera attachment alone cannot cover element review or a cancelled phone selection", () => {
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--screenshot-attached", [
+        "toHaveBeenCalledExactlyOnceWith",
+        "toHaveAttribute",
+      ]),
+    /missing successful interaction: toHaveFocus/,
+  );
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--screenshot-attached", [
+        "toHaveFocus",
+        "keyboard",
+        "toBeVisible",
+        "toBeDisabled",
+        "type",
+        "click",
+        "toHaveBeenCalled",
+      ]),
+    /missing successful interaction: toHaveFocus/,
+  );
+  assert.throws(
+    () =>
+      checkStoryAssertions("workspace-browser--phone-comparison", [
+        "click",
+        "toBeVisible",
+        "click",
+        "toBeNull",
+        "toBeVisible",
+      ]),
+    /missing successful interaction: keyboard/,
+  );
 });
 
 test("a read-only app must show the record and check all three missing controls", () => {
@@ -483,9 +557,28 @@ test("the long code story must prove that search scrolled inside the block", () 
 
 test("the diagram story must show source before switching back", () => {
   const id = "workspace-client--survey-diagram";
-  const open = ["click", "toBeVisible", "toBeVisible", "keyboard"];
+  const open = [
+    "click",
+    "toBeVisible",
+    "toBeVisible",
+    "keyboard",
+    "toHaveTextContent",
+    "toHaveAttribute",
+    "keyboard",
+    "toHaveFocus",
+    "keyboard",
+  ];
   const close = ["toHaveFocus", "keyboard", "toBeVisible"];
   checkStoryAssertions(id, [...open, "toBeVisible", ...close]);
+  assert.throws(
+    () =>
+      checkStoryAssertions(id, [
+        ...open.filter((call) => call !== "toHaveAttribute"),
+        "toBeVisible",
+        ...close,
+      ]),
+    /missing successful interaction/,
+  );
   assert.throws(
     () => checkStoryAssertions(id, [...open, ...close]),
     /missing successful interaction/,

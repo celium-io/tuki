@@ -1,5 +1,5 @@
 import { useFormDiscard } from "../host/editorDrafts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Play, RefreshCw, X } from "lucide-react";
 import type {
@@ -17,6 +17,8 @@ import { usePreferences } from "../preferences/store";
 import { ManagedJobs } from "./ManagedJobs";
 import "./worktrees.css";
 import "./project-actions.css";
+import { browser } from "../browser/client";
+import { projectUrl } from "../platform/browser";
 import { useHost } from "../host/host";
 
 export type ActionTab = { id: string; root: string; label: string; pending: TerminalEvent[] };
@@ -26,6 +28,7 @@ export type ActionContext = {
   checkout?: WorktreeTarget;
   trackedId?: string;
   hook?: WorktreeHook;
+  launch?: boolean;
 };
 
 export function ProjectActions({
@@ -39,6 +42,9 @@ export function ProjectActions({
 }) {
   const host = useHost();
   const { root, threadId, checkout, trackedId, hook } = context;
+  const [address, setAddress] = useState("");
+  const localAddress = useRef<HTMLInputElement>(null);
+  const [addressError, setAddressError] = useState("");
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,7 +55,7 @@ export function ProjectActions({
   const projects = useChats((s) => s.projects);
   const links = useChats((s) => s.threads[threadId]?.githubLinks);
   const pulls =
-    hook || checkout || trackedId
+    context.launch || hook || checkout || trackedId
       ? []
       : (links ?? []).filter((l) => l.kind === "pull" && !l.trackedId);
   const [linkRevision, setLinkRevision] = useState("");
@@ -167,7 +173,9 @@ export function ProjectActions({
         >
           <div className="row">
             <Play />
-            <Dialog.Title>{hook ? "Worktree " + hook : "Project actions"}</Dialog.Title>
+            <Dialog.Title>
+              {context.launch ? "Run project" : hook ? "Worktree " + hook : "Project actions"}
+            </Dialog.Title>
             <span className="spacer" />
             <button
               className="icon"
@@ -182,6 +190,57 @@ export function ProjectActions({
             </Dialog.Close>
           </div>
           <Dialog.Description>{checkout?.path ?? root}</Dialog.Description>
+          {context.launch && !edit && (
+            <>
+              <form
+                className="project-address"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const url = projectUrl(address);
+                  if (!url)
+                    return setAddressError(
+                      "Enter a port or a local address like localhost:3000. Leave out credentials, queries and fragments.",
+                    );
+                  setAddressError("");
+                  setBusy(true);
+                  void browser
+                    .open(url)
+                    .then(close)
+                    .catch((reason: Error) => {
+                      setBusy(false);
+                      setAddressError(reason.message);
+                    });
+                }}
+              >
+                <label>
+                  Already running? Enter a local address or port
+                  <input
+                    ref={localAddress}
+                    placeholder="localhost:3000"
+                    required
+                    value={address}
+                    onChange={(event) => {
+                      setAddress(event.target.value);
+                      setAddressError("");
+                    }}
+                  />
+                </label>
+                <button className="soft-btn" disabled={busy}>
+                  Open local app
+                </button>
+              </form>
+              {addressError && (
+                <div role="alert" className="error-strip">
+                  {addressError}
+                </div>
+              )}
+              <h3>Start a server</h3>
+              <p>
+                Choose a command or add a local action. Set Optional preview to open the app when
+                ready. If it fails, check the terminal.
+              </p>
+            </>
+          )}
           <ManagedJobs />
           {error && (
             <div className="error-strip" role="alert">
@@ -209,7 +268,7 @@ export function ProjectActions({
                   until the server restarts or the configuration or checkout changes.
                 </p>
               )}
-              {actions?.length === 0 && !catalog.problem && (
+              {actions?.length === 0 && !catalog.problem && !context.launch && (
                 <p>
                   {hook
                     ? "No " + hook + " hooks configured."
@@ -280,6 +339,19 @@ export function ProjectActions({
                         <small>ID · {action.id}</small>
                         <code dir="ltr">{action.command}</code>
                         {action.preview && <small>Open {action.preview} when ready</small>}
+                        {context.launch && action.preview && !edit && (
+                          <button
+                            className="soft-btn"
+                            disabled={busy}
+                            onClick={() => {
+                              setAddress(action.preview ?? "");
+                              setAddressError("");
+                              localAddress.current?.focus();
+                            }}
+                          >
+                            Use this address
+                          </button>
+                        )}
                         <div className="row">
                           <button
                             className="soft-btn"
@@ -290,7 +362,7 @@ export function ProjectActions({
                           >
                             {trusted ? "Revoke trust" : "Trust command"}
                           </button>
-                          {!checkout && trusted && !unattended && (
+                          {!context.launch && !checkout && trusted && !unattended && (
                             <button
                               className="soft-btn"
                               aria-expanded={allowing === action.id}
@@ -512,7 +584,7 @@ export function ProjectActions({
                 ))}
             </>
           )}
-          {!hook && (
+          {!hook && !context.launch && (
             <>
               <h3>Tracked repositories</h3>
               <p>

@@ -601,8 +601,19 @@ exerciseNodeMutation({
   file: "tests/story-states.ts",
   spec: "tests/story-states.test.ts",
   name: "the diagram story must show source before switching back",
-  from: '["toBeVisible", "keyboard", "toBeVisible", "toHaveFocus", "keyboard", "toBeVisible"]',
-  to: '["toBeVisible", "keyboard", "toHaveFocus", "keyboard", "toBeVisible"]',
+  from: '"keyboard",\n      "toBeVisible",\n      "toHaveFocus",',
+  to: '"keyboard",\n      "toHaveFocus",',
+  message: "Missing expected exception",
+});
+
+exerciseNodeMutation({
+  group: "stories",
+  root: "apps/desktop",
+  file: "tests/story-states.ts",
+  spec: "tests/story-states.test.ts",
+  name: "the diagram story must show source before switching back",
+  from: '"toHaveTextContent",\n      "toHaveAttribute",\n      "keyboard",',
+  to: '"toHaveTextContent",\n      "keyboard",',
   message: "Missing expected exception",
 });
 
@@ -677,6 +688,22 @@ function exercise(
 
 if (selected("browser-security")) {
   for (const [file, test, label, guard, replacement, message] of [
+    [
+      "mod.rs",
+      "browser::dialogs::tests::popup_click_does_not_take_the_pending_certificate_prompt",
+      "pending certificate ownership",
+      "if self.requested.is_none() {",
+      "if true {",
+      "popup click took the pending certificate prompt",
+    ],
+    [
+      "events.rs",
+      "browser::dialogs::tests::an_unused_popup_click_expires_on_commit_or_disconnect",
+      "popup activation on navigation",
+      "tab.clear_activation();",
+      "",
+      "new document inherited a click",
+    ],
     [
       "documents.rs",
       "browser::documents::tests::limits_website_challenges",
@@ -1287,6 +1314,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/workspace/terminal.rs",
+  from: "socket.and_then(|socket| socket.bind(addr))",
+  to: "socket.map(drop)",
+  suite: "project-actions",
+  pattern: "^a preview never opens an occupied port",
+  messages: ["Never open an existing listener"],
+});
+
+exerciseClientMutation({
   file: "runtime/projects/project_actions/verification.rs",
   from: "|| state != self.record.checkout",
   to: "",
@@ -1848,6 +1884,24 @@ exerciseClientMutation({
   suite: "reply-suggestions",
   pattern: "^separate suggestion launches keep their source",
   messages: ["A saved suggestion must not launch twice after restart"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue.rs",
+  from: "|| !self.outbox.images.iter().map(|item| &item.id).eq(ids)",
+  to: "",
+  suite: "diff-comments",
+  pattern: "^element feedback saves one marked image",
+  messages: ["Reject browser feedback when the attachment list changed"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue.rs",
+  from: "self.outbox_mut().images.pop();",
+  to: "",
+  suite: "diff-comments",
+  pattern: "^element feedback saves one marked image",
+  messages: ["A refused save must remove the uncommitted screenshot"],
 });
 
 exerciseClientMutation({

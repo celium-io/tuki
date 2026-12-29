@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { createServer, request, type OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { gzipSync, brotliCompressSync } from "node:zlib";
 import { serve } from "./host.ts";
 
 test("a competing command cannot claim an address while the launcher is starting", async () => {
@@ -266,6 +267,95 @@ test("a linked host reaches only its own address and a web page never does", asy
       assert.equal(await upgrade(address, path, headers), 403, path + JSON.stringify(headers));
     assert.equal((await fetch(paired + "/host")).status, 404);
     assert.equal(upgrades.length, 2);
+  } finally {
+    await close();
+  }
+});
+
+test("both listeners only serve public filenames and single asset names", async (t) => {
+  const { path, close, local, paired } = await site(t);
+  try {
+    await mkdir(join(path, "assets"));
+    for (const file of ["assets/.hidden-Abcd1234.js", "assets/js", "assets/app.js", "other.js"])
+      await writeFile(join(path, file), "fixture");
+    for (const origin of [local, paired]) {
+      for (const route of [
+        "/assets/.hidden-Abcd1234.js",
+        "/assets/js",
+        "/other.js",
+        "/assets/../other.js",
+        "/assets/%2e%2e%2fother.js",
+        "/assets/sub/app.js",
+        "/assets/sub\\app.js",
+        "/unknown/app.js",
+      ]) {
+        // Send the raw path so URL normalization cannot hide a routing error.
+        const req = request(origin, { path: route }).end();
+        const [response] = await once(req, "response");
+        response.resume();
+        assert.equal(response.statusCode, 404, route);
+        assert.equal(response.headers["cache-control"], "no-store");
+      }
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("both listeners negotiate only built assets and never cache private or missing responses", async (t) => {
+  const { path, close, local, paired } = await site(t);
+  try {
+    const asset = "/assets/app-Abcd1234.js";
+    const source = "console.log(1);".repeat(100);
+    await mkdir(join(path, "assets"));
+    for (const file of [asset, "/assets/app.js", "/sw.js"])
+      await writeFile(join(path, file), source);
+    await writeFile(join(path, asset + ".br"), brotliCompressSync(source));
+    await writeFile(join(path, asset + ".gz"), gzipSync(source));
+    for (const origin of [local, paired]) {
+      for (const [offer, choice] of [
+        ["gzip, br", "br"],
+        ["gzip ; q=0.7, br ; q=0.5", "gzip"],
+        ["br" + " ".repeat(4096) + "invalid, gzip", "gzip"],
+        ["br;1, gzip;q=0.5", "gzip"],
+        ["br;q=1;extra, gzip;q=0.5", "gzip"],
+        ["br;q=0, gzip", "gzip"],
+        ["br;q=0.3, gzip;q=0.9", "gzip"],
+        ["gzip;q=0, *;q=0.5", "br"],
+        ["identity", null],
+      ] as const) {
+        const headers = { "accept-encoding": offer };
+        const response = await fetch(origin + asset + "?retry", { headers });
+        assert.equal(response.headers.get("content-encoding"), choice);
+        assert.equal(response.headers.get("vary"), "Accept-Encoding");
+        assert.equal(response.headers.get("cache-control"), "public, max-age=31536000, immutable");
+        assert.equal(await response.text(), source);
+        const head = await fetch(origin + asset, { method: "HEAD", headers });
+        for (const key of ["content-encoding", "vary", "cache-control", "content-length"])
+          assert.equal(head.headers.get(key), response.headers.get(key));
+        assert.equal(await head.text(), "");
+      }
+      assert.equal(
+        (await fetch(origin + asset, { headers: { "accept-encoding": "*;q=0" } })).status,
+        406,
+      );
+      for (const file of [
+        "/",
+        "/sw.js",
+        "/assets/app.js",
+        "/assets/missing-Abcd1234.js",
+        asset + ".br",
+      ]) {
+        const response = await fetch(origin + file);
+        assert.equal(response.headers.get("cache-control"), "no-store", file);
+        if (file.endsWith(".br") || file.includes("missing")) assert.equal(response.status, 404);
+      }
+    }
+    for (const response of [
+      await fetch(local + "/visual/abc"),
+      await fetch(paired + "/pair", { method: "POST" }),
+    ])
+      assert.equal(response.headers.get("cache-control"), "no-store");
   } finally {
     await close();
   }

@@ -25,6 +25,40 @@ impl Browser {
         let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or_default();
         let session = event.session.as_deref();
         match event.method.as_str() {
+            "Runtime.exceptionThrown" | "Log.entryAdded" => {
+                let mut tabs = self.tabs();
+                let Some(tab) = session.and_then(|s| tabs.by_session(s)) else {
+                    return;
+                };
+                if tab.kind != TabKind::Html {
+                    return;
+                }
+                // Never send guest-provided console text, stack traces or URLs to viewers.
+                let warning = if event.method == "Runtime.exceptionThrown" {
+                    let description = params["exceptionDetails"]["exception"]["description"]
+                        .as_str()
+                        .unwrap_or_default();
+                    if description.contains("document is sandboxed")
+                        && (description.contains("'localStorage'")
+                            || description.contains("'sessionStorage'"))
+                    {
+                        "A script stopped because browser storage is blocked offline."
+                    } else {
+                        "A script failed in this offline preview. Check the source or run the project."
+                    }
+                } else if params["entry"]["source"] == "security"
+                    && params["entry"]["level"] == "error"
+                    && tab.preview_warning.is_none()
+                {
+                    "Offline preview blocked a resource. Linked files and network requests are unavailable."
+                } else {
+                    return;
+                };
+                if tab.preview_warning != Some(warning) {
+                    tab.preview_warning = Some(warning);
+                    self.publish(&tabs);
+                }
+            }
             "Page.frameNavigated" => {
                 let frame = &params["frame"];
                 if frame.get("parentId").is_some() {
@@ -32,6 +66,7 @@ impl Browser {
                 }
                 let url = frame["url"].as_str().unwrap_or_default().to_owned();
                 let id = self.on_session(session, |tab| {
+                    tab.clear_activation();
                     tab.requested = None;
                     tab.document_request = None;
                     if url != "about:blank" {
@@ -105,6 +140,7 @@ impl Browser {
                         }
                         if started {
                             tab.error = None;
+                            tab.preview_warning = None;
                         }
                     }
                 });
@@ -167,6 +203,7 @@ impl Browser {
             }
             "Inspector.targetCrashed" => {
                 self.on_session(session, |tab| {
+                    tab.invalidate_navigation();
                     tab.pending_dialog = None;
                     tab.loading = false;
                     tab.error = Some("This tab stopped. Reload to try again.".into());
@@ -211,10 +248,9 @@ impl Browser {
                     && tab.desktop_visible
                     && tab.owner.is_none()
                     && tab.challenge.is_none()
-                    && tab.requested.is_none()
                     && let Some(viewer) = viewer
                 {
-                    tab.viewer = Some(viewer);
+                    tab.record_gesture(viewer);
                 }
             }
             "Tuki.visibility" => {
@@ -246,6 +282,7 @@ impl Browser {
                 self.forget(text("tabId"));
             }
             "Tuki.crashed" => self.update(text("tabId"), |tab| {
+                tab.invalidate_navigation();
                 tab.pending_dialog = None;
                 tab.loading = false;
                 tab.error = Some("This tab stopped. Reload to try again.".into());
@@ -284,19 +321,16 @@ impl Browser {
             if tab.kind != TabKind::Web || target.id != opener {
                 return None;
             }
-            if tab.owner.is_none()
-                && !tab
-                    .gesture
-                    .take()
-                    .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
-            {
+            let context = target.context.clone();
+            let viewer = tab.take_popup_viewer();
+            if tab.owner.is_none() && viewer.is_none() {
                 return None;
             }
             Some((
                 tab.id.clone(),
                 tab.owner.clone(),
-                target.context.clone(),
-                tab.viewer.clone(),
+                context,
+                viewer,
                 tab.popup_url.take()?,
             ))
         });
@@ -348,9 +382,10 @@ impl Browser {
         let source = self
             .tabs()
             .tabs
-            .get(opener)
+            .get_mut(opener)
             .filter(|tab| tab.kind == TabKind::Web)
-            .map(|tab| (tab.owner.clone(), tab.viewer.clone()));
+            .map(|tab| (tab.owner.clone(), tab.take_popup_viewer()))
+            .filter(|(owner, viewer)| owner.is_some() || viewer.is_some());
         let cdp = cdp.clone();
         let browser = self.clone();
         let opener = opener.to_string();
@@ -527,6 +562,59 @@ mod tests {
         assert_eq!(blocked["params"]["urls"], json!(["*"]));
         let resume = command(out.try_recv().unwrap(), "Runtime.runIfWaitingForDebugger");
         assert_eq!(resume["sessionId"], "paused");
+    }
+
+    #[tokio::test]
+    async fn preview_warnings_are_scoped_redacted_and_reset_on_reload() {
+        let (browser, cdp, _out, tab) = agent_tab().await;
+        let event = |method: &str, params| {
+            browser.handle(
+                &cdp,
+                &Event {
+                    method: method.into(),
+                    params,
+                    session: Some("session".into()),
+                },
+            )
+        };
+        let exception = |description: &str| {
+            event(
+                "Runtime.exceptionThrown",
+                json!({"exceptionDetails":{"exception":{"description":description}}}),
+            )
+        };
+        let warning = || browser.list().tabs.remove(0).preview_warning;
+        exception("private text");
+        assert_eq!(warning(), None);
+        browser.update(&tab, |t| t.kind = TabKind::Html);
+        exception("TypeError: private text mentioning localStorage");
+        assert_eq!(
+            warning().as_deref(),
+            Some("A script failed in this offline preview. Check the source or run the project.")
+        );
+        exception(
+            "SecurityError: Failed to read the 'localStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag.",
+        );
+        event(
+            "Log.entryAdded",
+            json!({"entry":{"source":"security","level":"error","text":"private url"}}),
+        );
+        assert_eq!(
+            warning().as_deref(),
+            Some("A script stopped because browser storage is blocked offline.")
+        );
+        event("Page.frameStartedLoading", json!({"frameId":"main"}));
+        assert_eq!(warning(), None);
+        event(
+            "Log.entryAdded",
+            json!({"entry":{"source":"security","level":"error","text":"private url"}}),
+        );
+        assert_eq!(
+            warning().as_deref(),
+            Some(
+                "Offline preview blocked a resource. Linked files and network requests are unavailable."
+            )
+        );
     }
 
     #[tokio::test]

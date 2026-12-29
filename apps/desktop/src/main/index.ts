@@ -26,6 +26,7 @@ import { agents } from "./agents";
 import { agentReviewer } from "./agent-review";
 import { installed, setAutomatic } from "./registry";
 
+import { recoverRenderer } from "./renderer-recovery";
 import { installBrowserHost } from "./browser-host";
 import { configureProfile, devUrl, runtime, startServer, takeContextReview } from "./server";
 import { ProfileError } from "./launcher";
@@ -91,6 +92,10 @@ function installPhoneTray(win: BrowserWindow, showWindow: () => void) {
 }
 
 async function main() {
+  if (app.isPackaged) {
+    app.setName("Tuki (Beta)");
+    if (process.platform === "win32") app.setAppUserModelId("app.tuki.desktop");
+  }
   const dataDir = configureProfile();
   if (!app.requestSingleInstanceLock()) return app.quit();
   let reveal: (() => void) | undefined;
@@ -245,6 +250,7 @@ async function main() {
       );
       installDictation(win, models, run, openRecorder);
     }
+    recoverRenderer(win);
     const trusted = (event: Electron.IpcMainInvokeEvent) => {
       if (event.senderFrame !== host.mainFrame) throw new Error("Invalid frame");
     };
@@ -449,8 +455,18 @@ async function main() {
       else show();
       requested = false;
     });
-    if (devUrl) void win.loadURL(devUrl);
-    else void win.loadFile(join(__dirname, "../renderer/index.html"), { hash });
+    const load = () => {
+      if (win.isDestroyed() || quitting) return;
+      if (devUrl) void win.loadURL(devUrl);
+      else void win.loadFile(join(__dirname, "../renderer/index.html"), { hash });
+    };
+    // On Windows the first renderer can die without Electron noticing. A
+    // separate, opaque initial document puts the workspace in a fresh process.
+    if (process.platform === "win32") {
+      void win
+        .loadURL("data:text/html,<title>Tuki</title><body style='background:%23080b16'>")
+        .then(load, load);
+    } else load();
   }
   reopen = () => {
     if (!quitting && !currentWindow) createWindow();

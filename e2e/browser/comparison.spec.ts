@@ -44,6 +44,12 @@ for (const client of ["desktop", "web"]) {
         await button(page, "Save before").click();
         const compare = button(page, "Compare with current");
         await expect(compare).toBeEnabled();
+        for (const panel of ["Files", "Changes"]) {
+          await button(page, panel).click();
+          await expect(page.locator(".ws-panel")).toBeVisible();
+          await button(page, "Browser").click();
+          await expect(compare).toBeEnabled();
+        }
         // A second streamed viewer can take over the shared tab's viewport.
         // Save the first viewer's size before opening the other panel.
         await other.keyboard.press("Control+Shift+b");
@@ -61,6 +67,15 @@ for (const client of ["desktop", "web"]) {
         await expect(button(page, "Attach both")).toHaveCount(0);
         expect(await stage.evaluate((node) => node.clientHeight)).toBe(height);
         await button(page, "Use full width").click();
+        if (client === "web") {
+          // The toolbar can switch before the stream paints the restored viewport.
+          // Navigating during that resize can stall the next screenshot.
+          const canvas = page.locator(".bp-stream canvas");
+          const width = await canvas.evaluate((node) =>
+            Math.round(node.clientWidth * devicePixelRatio),
+          );
+          await expect(canvas).toHaveJSProperty("width", width);
+        }
         await address.fill(url + "other");
         await address.press("Enter");
         await expect(button(page, "Checkout other")).toBeVisible();

@@ -489,6 +489,48 @@ test("full history waits for a view and never shares after the viewer switches t
   assert.equal(shared.length, 2);
 });
 
+test("a new desktop renderer restores unacknowledged text without replaying a prompt", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  async function open(draft = "earlier") {
+    const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
+    setWindow({ tuki: client });
+    const started = client.remote.start();
+    await tick();
+    const ws = currentSocket();
+    ws.open();
+    ws.receive({
+      view: {
+        selected: "id",
+        threads: { id: { draft, draftGeneration: 2 } },
+        chat: {},
+        outbox: { queue: [], images: [] },
+      },
+    });
+    await started;
+    return { client, ws };
+  }
+  const first = await open();
+  first.client.remote.setDraft("id", "Latest text");
+  assert.equal(first.client.remote.canReload?.(), false);
+  const { client, ws } = await open();
+  assert.deepEqual(
+    ws.sent.slice(1).map((p) => p.command?.action),
+    [{ type: "setDraft", draft: "Latest text", draftGeneration: 2 }],
+  );
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.equal(client.remote.canReload?.(), true);
+  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+  chatActions(localHost).setDraft("id", "Unsynced edit");
+  const conflict = await open("Another viewer");
+  assert.equal(conflict.ws.sent.length, 1);
+  assert.equal(displayedThread().draft, "Another viewer");
+  assert.deepEqual(localHost.chats.getState().recoveredDrafts, ["Unsynced edit"]);
+  assert.equal(conflict.client.remote.canReload?.(), false);
+  conflict.client.remote.dismissRecovered?.("Unsynced edit");
+  assert.equal(conflict.client.remote.canReload?.(), true);
+});
+
 test("desktop restores its selection without replacing the legacy import key", async (t) => {
   const client = platform(async () => ({ url: "mock", token: "test" }), {} as Native);
   const localStorage = storage();
@@ -1008,6 +1050,51 @@ test("local web suggests a fresh link only after repeated failures and recovers"
   assert.equal(useChats.getState().disconnected, false);
 });
 
+test("desktop dictation requires a native recognizer", () => {
+  const endpoint = async () => ({ url: "mock", token: "test" });
+  const silent = platform(endpoint, {} as Native);
+  assert.ok(!silent.capabilities.dictation);
+  const dictation = { local: true, start: async () => "", cancel: () => {} };
+  const speaking = platform(endpoint, { dictation } as Native);
+  assert.equal(speaking.capabilities.dictation, true);
+  assert.equal(speaking.dictation, dictation);
+});
+
+test("closing a browser tab selects a neighbour or its surviving opener in this viewer", async () => {
+  setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
+  const client = new BrowserClient();
+  const stop = client.onChange(() => {});
+  await tick();
+  const socket = currentSocket();
+  socket.open();
+  function show(ids: string, expected: string | null) {
+    socket.receive({
+      type: "state",
+      state: { host: "headless", activeId: ids[0] ?? null, tabs: [...ids].map((id) => ({ id })) },
+    });
+    assert.equal(client.state?.activeId, expected);
+  }
+  show("abcd", "a");
+  client.select("b");
+  show("acd", "c");
+  client.select("d");
+  show("ac", "c");
+  show("acx", "c");
+  socket.receive({ type: "popup", opener: "c", tab: "short" });
+  show("acx", "c");
+  socket.receive({ type: "popup", opener: "c", tab: "p" });
+  show("acxp", "p");
+  show("acx", "c");
+  socket.receive({ type: "popup", opener: "c", tab: "q" });
+  show("acxq", "q");
+  show("axq", "q");
+  show("ax", "x");
+  show("x", "x");
+  show("", null);
+  show("a", null);
+  stop();
+});
+
 test("desktop pages wait for this socket's registration and keep the latest selection", async () => {
   let retry: (() => void) | undefined;
   setWindow({
@@ -1065,6 +1152,65 @@ test("desktop pages wait for this socket's registration and keep the latest sele
   assert.deepEqual(progress, [startup, undefined]);
   stopProgress();
   stop();
+});
+
+test("preview reuse is private to the viewer and expires when the shared tab closes", async (t) => {
+  setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
+  const client = new BrowserClient();
+  const html = "<p>Flowers</p>";
+  const project = { threadId: "garden", root: "/garden" };
+  const render = () => client.preview("garden", html, "index.html", project);
+  const count = sockets.length;
+  const first = render();
+  const concurrent = render();
+  await t.waitFor(() => assert.equal(sockets.length, count + 1));
+  const ws = currentSocket();
+  ws.open();
+  assert.equal(ws.sent.length, 1);
+  assert.equal(ws.last.command?.type, "render");
+  const tab = { id: "mine", kind: "html", agentOwned: false };
+  const other = { id: "theirs", kind: "html", agentOwned: true };
+  const publish = (tabs: (typeof tab)[]) =>
+    ws.receive({ type: "state", state: { tabs, activeId: other.id } });
+  publish([tab, other]);
+  ws.receive({ type: "reply", id: ws.last.id, value: tab.id });
+  assert.equal(await first, tab.id);
+  assert.equal(await concurrent, tab.id);
+  assert.deepEqual(client.projectFor(tab.id), project);
+  assert.equal(client.projectFor(other.id), undefined);
+  const changed = client.preview("garden", "<p>Herbs</p>", "index.html");
+  await t.waitFor(() => assert.equal(ws.sent.length, 2));
+  const second = { ...tab, id: "herbs" };
+  publish([tab, second, other]);
+  ws.receive({ type: "reply", id: ws.last.id, value: second.id });
+  assert.equal(await changed, second.id);
+  client.select(other.id);
+  assert.equal(await render(), tab.id);
+  assert.equal(client.state?.activeId, tab.id);
+  assert.equal(ws.sent.length, 2);
+  client.session = {
+    before: {
+      id: tab.id,
+      data: "private",
+      view: "one",
+      width: 20,
+      height: 30,
+      url: "",
+      phone: false,
+    },
+  };
+  publish([other]);
+  assert.equal(client.session.before, undefined);
+  assert.equal(client.projectFor(tab.id), undefined);
+  const next = render();
+  await t.waitFor(() => assert.equal(ws.sent.length, 3));
+  assert.equal(ws.last.command?.type, "render");
+  ws.receive({ type: "reply", id: ws.last.id, error: "full" });
+  await assert.rejects(next, /full/);
+  const retry = render();
+  await t.waitFor(() => assert.equal(ws.sent.length, 4));
+  ws.receive({ type: "reply", id: ws.last.id, value: "new" });
+  assert.equal(await retry, "new");
 });
 
 test("a rejected browser request cannot execute on reconnect", async () => {
@@ -1470,6 +1616,22 @@ test("a lost draft receipt cannot replay typing over saved plan feedback", async
   };
   setDraft("id", draft);
   await assert.rejects(send(), /Check your draft/);
+  await assert.rejects(
+    remote.request({
+      type: "thread",
+      threadId: "id",
+      action: {
+        type: "appendBrowserFeedback",
+        draft,
+        draftGeneration: 0,
+        attachmentIds: [],
+        expectedProvider: "demo",
+        feedback: "Adjust the button.",
+        image: { mimeType: "image/png", data: "AA==" },
+      },
+    }),
+    /Check your draft/,
+  );
   const interrupted = append();
   assert.equal(first.last.command?.action?.type, "setDraft", "wait for typing before appending");
   first.close();
@@ -3015,7 +3177,14 @@ test("a linked viewer checks the target before showing data and never inherits l
   assert.equal(retry.sent.length, 1, "An interrupted approval must never replay");
   assert.equal(home.sent.length, before);
   assert.equal(child.chats.getState().disconnected, false);
+  retry.close();
+  assert.equal(child.lifetime.signal.aborted, false);
+  assert.equal(api.remote.canReload?.(), true, "an offline link has no pending edits");
+  child.platform.remote.setDraft("id", "unsynced");
+  assert.equal(api.remote.canReload?.(), false, "an offline draft still belongs to this window");
   session.close();
+  assert.equal(child.lifetime.signal.aborted, true);
+  assert.equal(api.remote.canReload?.(), true);
   assert.equal(retry.readyState, 3);
   assert.equal(peer.readyState, 3);
   assert.equal(ended.mock.callCount(), 0);
@@ -3030,6 +3199,7 @@ test("a linked viewer checks the target before showing data and never inherits l
     wrong.open();
     wrong.receive({ view: { ...view, remoteAccess: access } });
     await assert.rejects(refused.ready, /Access denied/);
+    assert.equal(refused.host.lifetime.signal.aborted, true);
     assert.deepEqual(refused.host.chats.getState().threads, {});
     assert.equal(wrong.readyState, 3);
   }

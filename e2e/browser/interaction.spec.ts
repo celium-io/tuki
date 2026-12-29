@@ -92,11 +92,19 @@ test("menus and settings hide only the native view", async ({ workspace, site })
   await expect.poll(visible).toBe(false);
   await d.keyboard.press("Escape");
   await expect.poll(visible).toBe(true);
-  for (const name of ["Session setup", "Agent account"]) {
+  // Assigning the prepared session invalidates an account dialog opened for the old session.
+  await expect(button(d, "Select model, Claude Code, Demo")).toBeVisible();
+  for (const [name, title] of [
+    ["Session setup", "Session setup"],
+    ["Agent account", "Claude Code account"],
+  ] as const) {
     await button(d, "Thread menu").click();
     await d.getByRole("menuitem", { name, exact: true }).click();
+    const dialog = d.getByRole("dialog", { name: title, exact: true });
+    await expect(dialog).toBeVisible();
     await expect.poll(visible).toBe(false);
     await d.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
     await expect.poll(visible).toBe(true);
   }
   await button(d, "Use phone width").click();

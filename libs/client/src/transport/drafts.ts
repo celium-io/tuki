@@ -12,6 +12,8 @@ export function clearPhoneDrafts() {
 
 type Edit = {
   base?: number;
+  expected?: string;
+  restored?: boolean;
   draft: string;
   draftFiles?: DraftFile[];
   saving?: Promise<void>;
@@ -24,6 +26,7 @@ export function pendingDrafts(
   report: (error: unknown) => void,
   reportSave: (threadId: string, error?: string) => void,
   generation: (threadId: string) => number | undefined,
+  previousText?: (threadId: string) => string | undefined,
 ) {
   const drafts = new Map<string, Edit>();
   let pairing: string | undefined;
@@ -38,17 +41,18 @@ export function pendingDrafts(
     persist();
     return recovered;
   }
-  // Keep only unacknowledged text in this tab. Authenticate the pairing before
-  // loading it, and never persist uploads, commands or connection credentials.
+  // Keep unsynced text in this window through a renderer reload. Restore only
+  // after the desktop handshake or matching phone grant. Never store commands or credentials.
   function persist() {
     if (!pairing) return;
     if (!drafts.size && !recovered.length) return clearPhoneDrafts();
     try {
-      const edits = Array.from(drafts, ([id, { draft, base, submitted }]) => ({
+      const edits = Array.from(drafts, ([id, { draft, base, submitted, expected }]) => ({
         id,
         draft,
         base,
         submitted,
+        expected,
       }));
       sessionStorage.setItem(storageKey, JSON.stringify({ pairing, edits, recovered }));
     } catch {
@@ -72,7 +76,13 @@ export function pendingDrafts(
           (edit.base === undefined || Number.isSafeInteger(edit.base)) &&
           (edit.submitted === undefined || Number.isSafeInteger(edit.submitted))
         )
-          drafts.set(edit.id, { draft: edit.draft, base: edit.base, submitted: edit.submitted });
+          drafts.set(edit.id, {
+            draft: edit.draft,
+            base: edit.base,
+            submitted: edit.submitted,
+            expected: typeof edit.expected === "string" ? edit.expected : undefined,
+            restored: true,
+          });
       }
     } catch {
       clearPhoneDrafts();
@@ -131,7 +141,8 @@ export function pendingDrafts(
         ? previous.base
         : undefined
       : generation(threadId);
-    drafts.set(threadId, { draft, draftFiles, base });
+    const expected = previous ? previous.expected : previousText?.(threadId);
+    drafts.set(threadId, { draft, draftFiles, base, expected });
     persist();
     clearTimeout(timer);
     timer = setTimeout(flush, 200);

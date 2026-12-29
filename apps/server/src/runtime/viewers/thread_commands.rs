@@ -362,6 +362,31 @@ impl Hub {
                 t.stash_prompt(draft)?;
                 v.previous.invalidate_draft(&id);
             }
+            AppendBrowserFeedback {
+                expected_provider,
+                draft,
+                draft_generation,
+                attachment_ids,
+                feedback,
+                image,
+            } => {
+                if v.selected != id || expected_provider != t.meta.provider {
+                    return Err(
+                        "Select the original thread and agent before adding feedback.".into(),
+                    );
+                }
+                t.append_browser_feedback(
+                    store,
+                    &draft,
+                    draft_generation,
+                    &attachment_ids,
+                    &feedback,
+                    image,
+                )
+                .await?;
+                v.previous.invalidate_draft(&id);
+                return Ok(());
+            }
             AppendPlanComments { draft, comments } => {
                 if v.selected != id {
                     return Err("Select this thread first.".into());

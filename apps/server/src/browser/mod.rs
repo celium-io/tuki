@@ -85,6 +85,7 @@ struct Tab {
     navigation: u64,
     loading: bool,
     error: Option<String>,
+    preview_warning: Option<&'static str>,
     can_go_back: bool,
     can_go_forward: bool,
     matches: Option<FindMatches>,
@@ -95,7 +96,7 @@ struct Tab {
     viewer: Option<documents::Viewer>,
     popup_url: Option<String>,
     popup_viewer: Option<documents::Viewer>,
-    gesture: Option<std::time::Instant>,
+    gesture: Option<(std::time::Instant, documents::Viewer)>,
     document_request: Option<documents::DocumentRequest>,
     challenge: Option<documents::Challenge>,
     pdf: Option<documents::Pdf>,
@@ -110,18 +111,37 @@ struct Tab {
 }
 
 impl Tab {
+    fn record_gesture(&mut self, viewer: documents::Viewer) {
+        // A click can open a popup while another viewer's navigation is
+        // pending. Keep that request and its certificate prompt with its sender.
+        self.gesture = Some((std::time::Instant::now(), viewer.clone()));
+        if self.requested.is_none() {
+            self.viewer = Some(viewer);
+        }
+    }
+
+    fn take_popup_viewer(&mut self) -> Option<documents::Viewer> {
+        let (at, viewer) = self.gesture.take()?;
+        (at.elapsed() < Duration::from_millis(1500) && !viewer.is_closed()).then_some(viewer)
+    }
+
+    fn clear_activation(&mut self) {
+        self.gesture = None;
+        self.popup_url = None;
+    }
+
     fn begin_viewer_navigation(&mut self, viewer: Option<documents::Viewer>) {
         if let Some(viewer) = viewer
             && self.owner.is_none()
         {
             self.viewer = Some(viewer);
-            self.gesture = None;
         }
-        self.requested = None;
         self.invalidate_navigation();
     }
 
     fn invalidate_navigation(&mut self) {
+        self.clear_activation();
+        self.requested = None;
         self.document_request = None;
         self.popup_viewer = None;
         self.navigation = self.navigation.wrapping_add(1);
@@ -140,6 +160,7 @@ impl Tab {
             url: self.url.clone(),
             loading: self.loading,
             error: self.error.clone(),
+            preview_warning: self.preview_warning.map(str::to_owned),
             can_go_back: self.can_go_back,
             can_go_forward: self.can_go_forward,
             agent_owned: self.owner.is_some(),
@@ -617,6 +638,7 @@ impl Browser {
                     navigation: 0,
                     loading: false,
                     error: None,
+                    preview_warning: None,
                     can_go_back: false,
                     can_go_forward: false,
                     matches: None,
@@ -644,6 +666,12 @@ impl Browser {
             self.publish(&tabs);
         }
         let prepared = async {
+            // Chromium replays buffered diagnostics when these domains are enabled.
+            // Register the tab first so an exception during Electron's initial load is visible.
+            if kind == TabKind::Html {
+                cdp.send(Some(&session), "Runtime.enable", json!({}));
+                cdp.send(Some(&session), "Log.enable", json!({}));
+            }
             match self.0.kind {
                 // Electron holds CDP calls for a view that hasn't loaded anything until
                 // its first navigation, so a new web tab can't wait for this reply.
@@ -801,6 +829,7 @@ impl Browser {
                     if tab.navigation != navigation || tab.url != previous_url {
                         return;
                     }
+                    tab.requested = None;
                     tab.loading = false;
                     tab.url = url;
                     tab.pdf = None;
@@ -896,7 +925,6 @@ impl Browser {
         let (cdp, session) = self.session(id).await?;
         self.update(id, |tab| {
             tab.invalidate_navigation();
-            tab.requested = None;
             if let Some(challenge) = tab.challenge.take() {
                 challenge.finish(&cdp, &session, false, String::new(), String::new());
             }

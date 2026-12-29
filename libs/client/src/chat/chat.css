@@ -725,6 +725,68 @@ details.queued pre {
   margin: 0 auto;
   object-fit: contain;
 }
+.dialog.diagram-viewer {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 96vw;
+  max-height: 94dvh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.diagram-viewer header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.dialog.diagram-viewer h2 {
+  margin: 0 auto 0 4px;
+  font-size: 14px;
+}
+.diagram-viewer .icon {
+  width: 34px;
+  height: 34px;
+}
+.diagram-pan {
+  flex: auto;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: var(--bg);
+  cursor: grab;
+}
+.diagram-pan:active {
+  cursor: grabbing;
+}
+.diagram-pan img {
+  margin: auto;
+  flex: none;
+  max-width: none;
+  user-select: none;
+}
+.diagram-viewer:has(.diagram-pan[data-fit]) {
+  height: 94dvh;
+}
+.diagram-pan[data-fit] img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+@media (max-width: 530px) {
+  .diagram-viewer h2 {
+    width: 100%;
+  }
+  .diagram-viewer .icon {
+    width: 44px;
+    height: 44px;
+  }
+}
 .diagram-pending {
   display: grid;
   place-items: center;
@@ -1996,4 +2058,66 @@ small + .model-score,
   gap: 8px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.approval:has(> .approval-expand) {
+  position: relative;
+}
+.approval-expand {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.approval-expand:hover {
+  color: var(--fg);
+}
+.approval-expand + .request-body {
+  padding-inline-end: 36px;
+}
+.dialog.expanded-review {
+  z-index: 31;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  width: min(900px, 96vw);
+  height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+.expanded-review > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: 12px;
+}
+.expanded-review > header button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.expanded-review > .approval:has(> .request-body) {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  border: 0;
+}
+.expanded-review .request-body {
+  flex: 1;
+  min-height: 0;
+}
+.expanded-review .row button {
+  min-height: 44px;
+}
+@media (max-height: 480px), (max-width: 600px) {
+  .dialog.expanded-review {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
 }

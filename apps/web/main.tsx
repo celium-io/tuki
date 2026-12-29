@@ -1,4 +1,5 @@
 import {
+  loadEntry,
   PairedWorkspace,
   platform,
   promptPrefix,
@@ -44,17 +45,19 @@ if (document.documentElement.dataset.paired === "true") {
     void navigator.serviceWorker.register("/sw.js").catch(() => {
       /* Online access still works. */
     });
-  void import("@tuki/client/phone").then(({ startPhone, resumePhone, openPhoneUrl }) => {
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) resumePhone();
-    });
-    window.addEventListener("hashchange", () => {
-      const url = location.href;
-      history.replaceState(null, "", "/");
-      openPhoneUrl(url);
-    });
-    return startPhone({ cookie: true, initialUrl, workspace: PairedWorkspace });
-  });
+  void loadEntry(() => import("@tuki/client/phone")).then(
+    ({ startPhone, resumePhone, openPhoneUrl }) => {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) resumePhone();
+      });
+      window.addEventListener("hashchange", () => {
+        const url = location.href;
+        history.replaceState(null, "", "/");
+        openPhoneUrl(url);
+      });
+      return startPhone({ cookie: true, initialUrl, workspace: PairedWorkspace });
+    },
+  );
 } else {
   window.addEventListener("hashchange", onHash);
   openHost();

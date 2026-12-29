@@ -341,8 +341,12 @@ for (const version of ["v1", "v2"]) {
       // Nothing is downloaded until someone asks for the scores.
       expect(requests).toEqual([]);
       await sort(editor).click();
-      await expect(rows(editor)).toHaveText(original.map((row) => row + "No score"));
-      release.resolve();
+      try {
+        await expect.poll(() => requests).toHaveLength(1);
+        await expect(rows(editor)).toHaveText(original.map((row) => row + "No score"));
+      } finally {
+        release.resolve();
+      }
       const unscored = original.filter((row) => !/^(Plus|Basic)/.test(row));
       await expect(rows(editor)).toHaveText([
         ...Array<RegExp>(4).fill(/^Plus.*90\.5$/),

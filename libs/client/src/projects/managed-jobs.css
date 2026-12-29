@@ -40,3 +40,52 @@
   font-size: 12px;
   color: var(--muted);
 }
+
+.managed-job[aria-current] {
+  background: var(--hover);
+}
+
+.job-wait {
+  container-type: inline-size;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  max-height: 68%;
+  overflow: auto;
+  background: var(--surface);
+}
+
+.job-wait-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.job-wait-row span {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.job-wait-row button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 28px;
+  padding-inline: 8px;
+}
+
+@container (min-width: 480px) {
+  .job-wait-row span {
+    flex-basis: 200px;
+  }
+}
+
+.job-wait-row button:hover {
+  background: var(--hover);
+}
+
+@media (pointer: coarse) {
+  .job-wait-row button {
+    min-height: 44px;
+  }
+}

@@ -6,6 +6,7 @@ import { PromptAttachments } from "../chat/PromptAttachments";
 import PdfPage from "./PdfPage";
 import { WebsiteChallenge } from "./WebsiteChallenge";
 import { BrowserPanel } from "./BrowserPanel";
+import { ElementReview, type AddFeedback } from "./ElementReview";
 import { browser } from "./client";
 
 const tab = {
@@ -116,9 +117,27 @@ async function checkFrame(page: HTMLCanvasElement) {
   ]);
 }
 
+function twoPages() {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] /Resources << >> >>",
+    "<< /Type /Page /Parent 2 0 R >>",
+    "<< /Type /Page /Parent 2 0 R >>",
+  ];
+  let body = "%PDF-1.4\n";
+  let index = "xref\n0 5\n0000000000 65535 f \n";
+  for (const [i, object] of objects.entries()) {
+    index += String(body.length).padStart(10, "0") + " 00000 n \n";
+    body += i + 1 + " 0 obj\n" + object + "\nendobj\n";
+  }
+  return btoa(
+    body + index + "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + body.length + "\n%%EOF",
+  );
+}
+
 // Exercise each private interstitial before returning to the loading page.
 function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(-1);
   useEffect(() => {
     const challenge = spyOn(browser, "challenge");
     request.mockImplementation(async (command) => {
@@ -145,6 +164,13 @@ function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
       challenge.mockRestore();
     };
   }, []);
+  if (step === -1)
+    return (
+      <div className="tuki-browser" style={{ width: 300, height: 350 }}>
+        <PdfPage id={tab.id} document="sample" />
+        <button onClick={() => setStep(0)}>Open expired document</button>
+      </div>
+    );
   if (step === 0)
     return (
       <>
@@ -172,13 +198,30 @@ function LoadingDocument(props: Parameters<typeof BrowserPanel>[0]) {
 export const Loading = meta.story({
   render: (args) => <LoadingDocument {...args} />,
   beforeEach() {
+    request.mockImplementation(async (command) =>
+      command.type === "readPdf" && command.document === "sample" ? twoPages() : undefined,
+    );
     browser.list = async () => ({ ...state, tabs: [{ ...tab, loading: true }] });
   },
   play: async ({ canvas, userEvent }) => {
+    const field = await canvas.findByRole("spinbutton", { name: "Page number" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "2");
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByLabelText("PDF page 2")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Next page" })).toBeDisabled();
+    await userEvent.click(canvas.getByLabelText("Zoom in"));
+    await expect(canvas.getByLabelText("Reset zoom")).toHaveTextContent("125%");
+    await userEvent.click(canvas.getByLabelText("Zoom out"));
+    await expect(canvas.getByLabelText("Reset zoom")).toHaveTextContent("100%");
+    await userEvent.click(canvas.getByText("Open expired document"));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Could not display this PDF");
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(await canvas.findByLabelText("Website username")).toHaveFocus();
     await expect(canvas.getByLabelText("Website password")).toHaveAttribute("type", "password");
+    await expect(
+      canvas.getByText("https://example.org").getBoundingClientRect().top,
+    ).toBeGreaterThanOrEqual(canvas.getByText("Sign in to website").getBoundingClientRect().bottom);
     await userEvent.keyboard("{Escape}");
     await expect(request).toHaveBeenCalledWith({
       type: "answerChallenge",
@@ -225,14 +268,42 @@ export const Blank = meta.story({
   },
 });
 
+export const ReviewFile = meta.story({
+  args: { reviewFile: { path: "spring.html", open: fn() } },
+  beforeEach() {
+    browser.list = async () => ({ ...state, tabs: [], activeId: null });
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const review = await canvas.findByRole("button", { name: "Review spring.html in Files" });
+    await expect(args.reviewFile!.open).not.toHaveBeenCalled();
+    await userEvent.click(review);
+    await expect(args.reviewFile!.open).toHaveBeenCalledTimes(1);
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
 function offlinePreview() {
   browser.list = async () => ({ ...state, tabs: [{ ...tab, kind: "html", url: "" }] });
 }
 
 export const OfflinePreview = meta.story({
-  beforeEach: offlinePreview,
+  beforeEach() {
+    browser.list = async () => ({
+      ...state,
+      tabs: [
+        {
+          ...tab,
+          kind: "html",
+          url: "",
+          previewWarning: "A script stopped because browser storage is blocked offline.",
+        },
+      ],
+    });
+  },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("Offline preview")).toBeVisible();
+    await expect(await canvas.findByRole("status")).toHaveTextContent("storage is blocked");
+    await expect(canvas.queryByRole("button", { name: "Run project" })).toBeNull();
     await expect(canvas.queryByRole("textbox", { name: "Browser address" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "HTML source" }));
     const source = await canvas.findByRole("textbox", { name: "HTML source" });
@@ -440,7 +511,27 @@ export const CaptureFailed = meta.story({
   },
 });
 
+const addFeedback = fn<AddFeedback>();
+function inspectChart() {
+  const inspect = spyOn(browser, "element").mockResolvedValue({
+    revision: "visits",
+    element: {
+      key: "thursday",
+      kind: "Element",
+      width: 390,
+      height: 200,
+      left: 174,
+      top: 88,
+      right: 210,
+      bottom: 170,
+    },
+  });
+  addFeedback.mockReset();
+  return () => inspect.mockRestore();
+}
+
 function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
+  const [reviewing, setReviewing] = useState(true);
   const [image, setImage] = useState<PromptImage>();
   useEffect(() => {
     const previous = window.tuki;
@@ -467,14 +558,69 @@ function CaptureDraft(props: React.ComponentProps<typeof BrowserPanel>) {
           setImage(next);
         }}
       />
+      {reviewing && (
+        <ElementReview
+          tab={tab.id}
+          shot={{ data: chart().toDataURL().split(",")[1]!, view: "visits" }}
+          revision="visits"
+          stale={false}
+          zoom={1}
+          add={async (text, crop) => {
+            await addFeedback(text, crop);
+            setImage(crop);
+          }}
+          close={() => setReviewing(false)}
+        />
+      )}
       {image && <PromptAttachments id="draft" images={[{ ...image, id: "chart" }]} reading={[]} />}
     </div>
   );
 }
 
 export const ScreenshotAttached = meta.story({
+  beforeEach: inspectChart,
   render: (args) => <CaptureDraft {...args} />,
   play: async ({ args, canvas, userEvent }) => {
+    const pick = await canvas.findByRole("button", { name: "Select an element" });
+    await expect(pick).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const crop = await canvas.findByRole<HTMLImageElement>("img", { name: "Marked screenshot" });
+    await expect(crop).toBeVisible();
+    const src = crop.src;
+    await expect(src).not.toBe(chart().toDataURL());
+    const add = canvas.getByRole("button", { name: "Add to shared draft" });
+    await expect(add).toBeDisabled();
+    const note = canvas.getByLabelText("What should change?");
+    await userEvent.type(note, "Label Thursday.");
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    const keep = await canvas.findByRole("button", { name: "Keep editing" });
+    await waitFor(() => expect(keep).toHaveFocus());
+    await userEvent.click(keep);
+    await waitFor(() => expect(note).toHaveFocus());
+    await expect(note).toHaveValue("Label Thursday.");
+    await expect(addFeedback).not.toHaveBeenCalled();
+    let reject!: (error: Error) => void;
+    addFeedback.mockReturnValueOnce(
+      new Promise<void>((_, fail) => {
+        reject = fail;
+      }),
+    );
+    await userEvent.click(add);
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Cancel" })).toBeDisabled());
+    reject(new Error("The draft changed."));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("The draft changed.");
+    await expect(note).toHaveValue("Label Thursday.");
+    await userEvent.click(add);
+    const marked = await canvas.findByRole("button", { name: "Remove image, Element.png" });
+    await expect(addFeedback).toHaveBeenCalledTimes(2);
+    await expect(addFeedback).toHaveBeenLastCalledWith(
+      "Element · Viewport 390 × 200 CSS px · 100% zoom\nLabel Thursday.",
+      { name: "Element.png", mimeType: "image/png", data: src.split(",")[1] },
+    );
+    await expect(marked.querySelector("img")).toHaveAttribute("src", src);
+    await userEvent.click(marked);
+    await expect(canvas.queryByRole("dialog")).toBeNull();
+
     const attach = await canvas.findByRole("button", { name: "Attach screenshot to draft" });
     const page = canvas.getByLabelText<HTMLCanvasElement>("Page");
     await checkFrame(page);
@@ -624,7 +770,11 @@ export const CompareScreenshots = meta.story({
 });
 
 export const PhoneComparison = meta.story({
-  beforeEach: checkoutPage,
+  beforeEach() {
+    checkoutPage();
+    return inspectChart();
+  },
+  args: { onFeedback: addFeedback },
   tags: ["phone"],
   render: (args) => (
     <div style={{ width: 320, height: 440 }}>
@@ -632,6 +782,16 @@ export const PhoneComparison = meta.story({
     </div>
   ),
   play: async ({ canvas, userEvent }) => {
+    const comment = await canvas.findByRole("button", { name: "Comment on element" });
+    compare.mockResolvedValueOnce({ data: chart().toDataURL().split(",")[1]!, view: "visits" });
+    await userEvent.click(comment);
+    const dialog = await canvas.findByRole("dialog", { name: "Comment on element" });
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await userEvent.keyboard("{Enter}");
+    await expect(await canvas.findByRole("img", { name: "Marked screenshot" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(comment).toHaveFocus());
+    await expect(addFeedback).not.toHaveBeenCalled();
     compare.mockRejectedValueOnce(new Error("Unavailable"));
     const page = await canvas.findByLabelText("Page");
     const height = page.clientHeight;

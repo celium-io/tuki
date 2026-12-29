@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { githubPeer, peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
@@ -156,7 +156,8 @@ test("HTML source survives preview, Files and a second browser tab", async ({ wo
   const click = (name: string) => (name === "New tab" ? newTab : button(p, name)).click();
   await click("Files");
   await p.getByTitle("index.html", { exact: true }).click();
-  await click("Preview HTML");
+  await click("Open HTML");
+  await p.getByRole("button", { name: /^Offline preview/ }).click();
   await click("HTML source");
   const source = field(p, "HTML source");
   for (const action of ["Show preview", "Files", "New tab"]) {
@@ -235,3 +236,82 @@ for (const name of ["Description", "Message", "Line comment"])
       await expect(box).toHaveValue("New message");
     }
   });
+
+test("A rejected save compares the latest file without discarding the draft", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  await button(desktop, "New project").click();
+  await field(desktop, "Project name").fill("Trails");
+  await button(desktop, "Create project").click();
+  const project = desktop.locator(".center .crumb span");
+  await expect(project).toHaveText("Trails");
+  const root = await project.getAttribute("title");
+  if (!root) throw new Error("Missing project");
+  await button(web, "New thread in Trails").click();
+  await expect(web.locator(".center .crumb span")).toHaveText("Trails");
+  const file = join(root, "notes.md");
+  writeFileSync(file, "Fictional untracked notes\n");
+  for (const [p, text] of [
+    [desktop, "Desktop draft"],
+    [web, "Web saved"],
+  ] as const) {
+    await button(p, "Files").click();
+    await button(p, "notes.md").click();
+    await button(p, "Edit file").click();
+    await p.getByLabel("Edit file contents").focus();
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.type(text);
+    await p.keyboard.press("Enter");
+    await expect(p.getByLabel("Edit file contents")).toContainText(text);
+  }
+  await button(web, "Save changes").click();
+  await expect(web.getByRole("dialog")).toHaveCount(0);
+  await expect(web.getByLabel("File contents", { exact: true })).toContainText("Web saved");
+  await button(desktop, "Save changes").click();
+  const dialog = desktop.getByRole("dialog");
+  const draft = desktop.getByLabel("Edit file contents");
+  await expect(dialog.getByRole("alert")).toContainText("changed");
+  expect(readFileSync(file, "utf8")).toBe("Web saved\n");
+  await expect(button(desktop, "Save changes")).toBeDisabled();
+  await button(desktop, "Compare").click();
+  await expect(dialog.getByLabel("Latest on disk")).toContainText("Web saved");
+  await expect(draft).toContainText("Desktop draft");
+  const copied = await desktop.evaluateHandle(() => {
+    const data = { text: "" };
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          data.text = text;
+        },
+      },
+    });
+    return data;
+  });
+  await button(desktop, "Copy my changes").click();
+  await expect.poll(async () => (await copied.jsonValue()).text).toBe("Desktop draft\n");
+  const receipt = dialog.getByText("Copied your changes.");
+  await expect(receipt).toBeVisible();
+  await draft.press("x");
+  await expect(receipt).toHaveCount(0);
+  await expect(draft).toContainText("x");
+  await button(desktop, "Reload latest").click();
+  await keep(desktop);
+  await expect(draft).toContainText("Desktop draft");
+  unlinkSync(file);
+  await button(desktop, "Reload latest").click();
+  await button(desktop, "Discard changes").click();
+  await expect(button(desktop, "Compare")).toHaveCount(0);
+  await expect(button(desktop, "Copy my changes")).toBeEnabled();
+  await expect(draft).toContainText("Desktop draft");
+  await expect(button(desktop, "Save changes")).toBeDisabled();
+  writeFileSync(file, "Another save\n");
+  await button(desktop, "Reload latest").click();
+  await button(desktop, "Discard changes").click();
+  await expect(draft).toHaveText("Another save");
+  await button(desktop, "Cancel").click();
+  await button(desktop, "Edit file").click();
+  await expect(draft).toHaveText("Another save");
+  expect(readFileSync(file, "utf8")).toBe("Another save\n");
+});

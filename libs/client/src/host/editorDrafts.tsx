@@ -24,7 +24,23 @@ function track(add: boolean) {
 // One store per kind of draft. The caller supplies the identity of the edited item.
 // Keep values in this viewer only, including while its panel is unmounted.
 export function editorDrafts<T>() {
-  const storeFor = perHost(() => createStore(() => new Map<string, T>()));
+  const storeFor = perHost(({ lifetime }) => {
+    const store = createStore(() => new Map<string, T>());
+    // An ended viewer can never show these edits again. Ignore late saves too.
+    if (lifetime.signal.aborted) return store;
+    const unsubscribe = store.subscribe((next, current) => {
+      if ((next.size === 0) !== (current.size === 0)) track(!!next.size);
+    });
+    lifetime.signal.addEventListener(
+      "abort",
+      () => {
+        unsubscribe();
+        if (store.getState().size) track(false);
+      },
+      { once: true },
+    );
+    return store;
+  });
   return function useDraft(key: string) {
     const store = storeFor(useHost());
     const saved = useStore(store, (s) => s.get(key));
@@ -37,7 +53,6 @@ export function editorDrafts<T>() {
         const next = new Map(current);
         if (value === undefined) next.delete(key);
         else next.set(key, value);
-        if ((next.size === 0) !== (current.size === 0)) track(!!next.size);
         store.setState(next, true);
       },
       [key, store],
@@ -46,7 +61,14 @@ export function editorDrafts<T>() {
   };
 }
 
-export function useDiscard(dirty: boolean, retained = false) {
+export function useDiscard(
+  dirty: boolean,
+  retained = false,
+  modal?: {
+    container: React.RefObject<HTMLDialogElement | null>;
+    returnFocus: React.RefObject<HTMLElement | null>;
+  },
+) {
   const [action, setAction] = useState<() => void>();
   useLayoutEffect(() => {
     if (!dirty || retained) return;
@@ -60,9 +82,13 @@ export function useDiscard(dirty: boolean, retained = false) {
   const cancel = () => setAction(undefined);
   const dialog = action && (
     <Dialog.Root open onOpenChange={cancel}>
-      <Dialog.Portal>
+      <Dialog.Portal container={modal?.container.current}>
         <Dialog.Overlay className="shade discard-shade" />
-        <Dialog.Content className="dialog discard-changes" onKeyDown={(e) => e.stopPropagation()}>
+        <Dialog.Content
+          className="dialog discard-changes"
+          onKeyDown={(e) => e.stopPropagation()}
+          onCloseAutoFocus={() => modal?.returnFocus.current?.focus()}
+        >
           <Dialog.Title>Discard changes?</Dialog.Title>
           <Dialog.Description>Your unsaved changes will be lost.</Dialog.Description>
           <div className="row">

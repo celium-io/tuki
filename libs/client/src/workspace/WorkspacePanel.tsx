@@ -1,7 +1,16 @@
 import { useWorkspaceRefresh } from "./useWorkspaceRefresh";
 import { useGitJob } from "./useGitJob";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffectEvent,
+  useLayoutEffect,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   ArrowLeft,
   Check,
@@ -49,19 +58,29 @@ import { Github } from "./Github";
 import { useChats, useChatActions } from "../chat/store";
 import { usePreferences } from "../preferences/store";
 import type { RepositoryTarget } from "@tuki/protocol";
-import { closeFile, fileLocation, fileSessions, openFile } from "./fileTabs";
+import {
+  closeFile,
+  fileLocation,
+  fileSessions,
+  openFile,
+  restoreFiles,
+  saveFiles,
+} from "./fileTabs";
 import { patchView, useDiffReview } from "./DiffReview";
-import { groupChanges, reviewOrder } from "./diffProgress";
+import { canReview, groupChanges, reviewOrder } from "./diffProgress";
 import { useDiffProgress } from "./useDiffProgress";
 import { compactPatch } from "./diffComments";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
+import { revealTab } from "../revealTab";
 import { useHost } from "../host/host";
 
 export interface WorkspacePanelProps {
   root: string;
   tab: "files" | "changes";
   initialPath?: string;
-  onPreview?: (html: string, title: string) => void;
+  chooseHtml?: boolean;
+  onRunProject?: () => void;
+  onPreview?: (html: string, path: string) => void;
   onAttach?: (path: string) => void;
 }
 
@@ -77,6 +96,7 @@ function errorText(reason: unknown) {
 function CodeView({
   text,
   filename,
+  root,
   line,
   editor,
   editable = false,
@@ -86,6 +106,7 @@ function CodeView({
 }: {
   text: string;
   filename: string;
+  root?: string;
   line?: number;
   editor: RefObject<EditorView | null>;
   editable?: boolean;
@@ -93,6 +114,7 @@ function CodeView({
   patch?: boolean;
   comment?: ReturnType<typeof useDiffReview>["comment"];
 }) {
+  const owner = useHost();
   const host = useRef<HTMLDivElement>(null);
   const location = useRef<{
     file: string;
@@ -102,7 +124,7 @@ function CodeView({
     head: number;
     focused: boolean;
   }>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const doc = patch ? Text.of(text.split(/\r?\n/)) : undefined;
     const initial = doc ?? Text.of(text.split(/\r?\n/));
     const view = new EditorView({
@@ -129,6 +151,7 @@ function CodeView({
     });
     editor.current = view;
     if (editable) view.focus();
+    const top = root ? fileSessions(owner).get(root)?.positions.get(filename) : undefined;
     const previous = location.current;
     if (previous?.file === filename && !editable) {
       const limit = view.state.doc.length;
@@ -140,6 +163,15 @@ function CodeView({
       });
       if (previous.focused) view.focus();
       view.scrollDOM.scrollTo(previous.left, previous.top);
+    } else if (top !== undefined) {
+      // CodeMirror adjusts the scroll anchor when it measures the real line height.
+      // Apply the saved offset after that first layout.
+      view.requestMeasure({
+        read: () => top,
+        write: (offset) => {
+          view.scrollDOM.scrollTop = offset;
+        },
+      });
     } else if (line && line <= view.state.doc.lines) {
       const position = view.state.doc.line(line).from;
       view.dispatch({
@@ -155,7 +187,18 @@ function CodeView({
           view.dispatch({ effects: StateEffect.appendConfig.of(support) });
       })
       .catch((error) => console.warn("Syntax highlighting unavailable", error));
+    function remember() {
+      const session = root && fileSessions(owner).get(root);
+      if (!root || !session || !session.tabs.some((t) => t.path === filename)) return;
+      session.positions.set(filename, view.scrollDOM.scrollTop);
+      saveFiles(owner, root, session);
+    }
+    if (root) window.addEventListener("pagehide", remember);
     return () => {
+      if (root) {
+        window.removeEventListener("pagehide", remember);
+        remember();
+      }
       location.current = {
         file: filename,
         top: view.scrollDOM.scrollTop,
@@ -167,21 +210,29 @@ function CodeView({
       editor.current = null;
       view.destroy();
     };
-  }, [filename, line, text, editor, editable, comment, patch, changed]);
+  }, [filename, line, text, editor, editable, comment, patch, changed, owner, root]);
 
   return <div className="ws-editor" ref={host} />;
+}
+
+// CodeMirror uses one separator. Keep mixed or bare CR endings read-only.
+function lineSeparator(text: string) {
+  if (!text.includes("\r")) return "\n";
+  return /\r(?!\n)|(?<!\r)\n/.test(text) ? undefined : "\r\n";
 }
 
 function EditDocument({
   root,
   path,
   text: latest,
+  reread,
   saved,
   warning,
 }: {
   root: string;
   path: string;
   text: string;
+  reread: () => Promise<string>;
   saved: () => void;
   warning?: string;
 }) {
@@ -195,14 +246,47 @@ function EditDocument({
   const guard = useDiscard(open && dirty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const separator = useMemo(() => {
-    // CodeMirror uses one separator. Keep mixed or bare CR endings read-only.
-    if (!text.includes("\r")) return "\n";
-    return /\r(?!\n)|(?<!\r)\n/.test(text) ? undefined : "\r\n";
-  }, [text]);
+  const [compare, setCompare] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+  const changed = useCallback((dirty: boolean) => {
+    setDirty(dirty);
+    setCopyStatus("");
+  }, []);
+  const [reloadId, setReloadId] = useState(0);
+  const [reloading, setReloading] = useState(false);
+  const busy = saving || reloading;
+  const separator = useMemo(() => lineSeparator(text), [text]);
   if (!separator || (!open && warning)) return null;
+  async function copy() {
+    const doc = editor.current?.state.doc;
+    if (!doc) return;
+    let status = "Copied your changes.";
+    try {
+      await navigator.clipboard.writeText(doc.sliceString(0, doc.length, separator));
+    } catch {
+      status = "Could not copy. Select and copy your changes manually.";
+    }
+    if (editor.current?.state.doc === doc) setCopyStatus(status);
+  }
+  async function reloadLatest() {
+    setReloading(true);
+    setError("");
+    try {
+      const current = await reread();
+      if (!lineSeparator(current)) throw new Error("This file now has unsupported line endings.");
+      setDirty(false);
+      setCompare(false);
+      setCopyStatus("");
+      setReloadId((id) => id + 1);
+      setBase(current);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setReloading(false);
+    }
+  }
   async function save() {
-    if (!editor.current || saving || stale) return;
+    if (!editor.current || busy || stale) return;
     const doc = editor.current.state.doc;
     const next = doc.sliceString(0, doc.length, separator);
     if (next === text) return setBase(undefined);
@@ -220,7 +304,13 @@ function EditDocument({
       setBase(undefined);
       saved();
     } catch (reason) {
-      setError(errorText(reason));
+      // A rejection may be the first signal another viewer saved this file.
+      try {
+        const current = await reread();
+        setError(current === text ? errorText(reason) : "");
+      } catch (failure) {
+        setError(errorText(failure));
+      }
     } finally {
       setSaving(false);
     }
@@ -229,10 +319,13 @@ function EditDocument({
     <Dialog.Root
       open={open}
       onOpenChange={(value) => {
-        if (saving) return;
-        setError("");
-        if (value) setBase(latest);
-        else
+        if (busy) return;
+        if (value) {
+          setError("");
+          setCopyStatus("");
+          setCompare(false);
+          setBase(latest);
+        } else
           guard.confirm(() => {
             setDirty(false);
             setBase(undefined);
@@ -246,6 +339,7 @@ function EditDocument({
         <Dialog.Overlay className="shade" />
         <Dialog.Content
           className="dialog ws-edit"
+          data-conflict={stale || undefined}
           onEscapeKeyDown={(event) => {
             const view = editor.current;
             if (view && searchPanelOpen(view.state)) {
@@ -266,19 +360,62 @@ function EditDocument({
           {guard.dialog}
           <Dialog.Title>Edit file</Dialog.Title>
           <Dialog.Description>{path}</Dialog.Description>
-          <div className="ws-edit-body" inert={saving}>
-            <CodeView text={text} filename={path} editor={editor} editable changed={setDirty} />
+          <div className="ws-edit-body" inert={busy}>
+            <div className="ws-draft">
+              {stale && compare && !warning && <strong>Your changes</strong>}
+              <CodeView
+                key={reloadId}
+                text={text}
+                filename={path}
+                editor={editor}
+                editable
+                changed={changed}
+              />
+            </div>
+            {stale && compare && !warning && (
+              <section className="ws-latest" aria-label="Latest on disk" tabIndex={0}>
+                <strong>Latest on disk</strong>
+                <pre dir="ltr">{latest}</pre>
+              </section>
+            )}
           </div>
           {stale ? (
-            <p role="alert">The file changed on disk. Copy your draft before reopening the file.</p>
+            <>
+              <p role="alert">
+                {warning || error || "The file changed on disk. Your edits are still here."}
+              </p>
+              <div className="row ws-recovery">
+                {!warning && (
+                  <button
+                    className="soft-btn"
+                    disabled={busy}
+                    aria-pressed={compare}
+                    onClick={() => setCompare(!compare)}
+                  >
+                    {compare ? "Hide comparison" : "Compare"}
+                  </button>
+                )}
+                <button className="soft-btn" disabled={busy} onClick={() => void copy()}>
+                  Copy my changes
+                </button>
+                <button
+                  className="soft-btn"
+                  disabled={busy}
+                  onClick={() => guard.confirm(() => void reloadLatest())}
+                >
+                  {reloading ? "Reloading..." : "Reload latest"}
+                </button>
+              </div>
+              {copyStatus && <small role="status">{copyStatus}</small>}
+            </>
           ) : (
             error && <p role="alert">{error}</p>
           )}
           <div className="row">
-            <Dialog.Close className="soft-btn" disabled={saving}>
+            <Dialog.Close className="soft-btn" disabled={busy}>
               Cancel
             </Dialog.Close>
-            <button className="primary-btn" disabled={saving || stale} onClick={() => void save()}>
+            <button className="primary-btn" disabled={busy || stale} onClick={() => void save()}>
               {saving ? "Saving…" : "Save changes"}
             </button>
           </div>
@@ -303,7 +440,7 @@ export default function WorkspacePanel(props: WorkspacePanelProps) {
       key={
         props.tab === "changes"
           ? JSON.stringify([threadId, repo?.id, repo?.path ?? props.root])
-          : undefined
+          : props.root
       }
       root={repo?.path ?? props.root}
       repository={repo ? target : undefined}
@@ -337,6 +474,8 @@ function WorkspaceContents({
   root,
   tab,
   initialPath,
+  chooseHtml,
+  onRunProject,
   onAttach,
   onPreview,
 }: WorkspacePanelProps & { repository?: RepositoryTarget; picker: React.ReactNode }) {
@@ -345,18 +484,21 @@ function WorkspaceContents({
   const { editRepository, browseProject, editDocument, manageHost, previewHtml } =
     host.platform.capabilities;
   const threadId = useChats((s) => s.selected);
-  const saved = tab === "files" ? fileSessions(host).get(root) : undefined;
-  const target = initialPath ? fileLocation(initialPath) : undefined;
+  const [saved] = useState(() => (tab === "files" ? restoreFiles(host, root) : undefined));
+  const [positions] = useState(() => saved?.positions ?? new Map<string, number>());
+  const target = useRef(initialPath ? fileLocation(initialPath) : undefined);
+  const [choosing, setChoosing] = useState(!!chooseHtml && target.current?.line === undefined);
   const [tabs, setTabs] = useState(saved?.tabs ?? []);
   const [folder, setFolder] = useState(saved?.folder);
   const [requested, setQuery] = useState<WorkspaceQuery>(() => {
     if (tab === "changes") return { type: "changes" };
-    if (target) return { type: "document", path: target.path, allowFolder: true };
+    if (target.current) return { type: "document", path: target.current.path, allowFolder: true };
     const path = saved?.active;
     return path ? { type: "document", path } : { type: "files", path: folder ?? "" };
   });
   const [page, setPage] = useState<WorkspacePage>();
-  const [reviewFiles, setReviewFiles] = useState<Change[]>([]);
+  const [changes, setChanges] = useState<Change[]>([]);
+  const reviewFiles = useMemo(() => reviewOrder(changes, browseProject), [changes, browseProject]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(saved?.filter ?? "");
   const linkedFolder = useRef<string | undefined>(undefined);
@@ -365,6 +507,7 @@ function WorkspaceContents({
   const setMessage = (text: string) => writeMessage(text || undefined);
   const [working, setBusy] = useState(false);
   const [refresh, reload] = useWorkspaceRefresh(root);
+  const readId = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const focusRow = useRef<{ top: number; index: number } | undefined>(undefined);
   const [operation, setOperation] = useState<{
@@ -388,16 +531,23 @@ function WorkspaceContents({
   });
   const busy = working || (tab === "changes" && job.running);
   const editor = useRef<EditorView>(null);
+  // A project link may initially resolve to a folder. Once editing a file,
+  // refreshing it must never replace the editor with a directory listing.
+  const readQuery = useEffectEvent((): WorkspaceQuery =>
+    requested.type === "document" && requested.allowFolder && page?.type === "document"
+      ? { type: "document", path: page.path }
+      : requested,
+  );
   useEffect(() => {
-    let current = true;
+    const id = ++readId.current;
     void host.platform.workspace
-      .query(root, requested, repository)
+      .query(root, readQuery(), repository)
       .then((result) => {
-        if (!current) return;
+        if (id !== readId.current) return;
         setError("");
         setPage(result);
         if (result.type === "changes") {
-          setReviewFiles(reviewOrder(result.changes, browseProject));
+          setChanges(result.changes);
           setNotice((last) =>
             last?.staging && !result.changes.some((c) => c.revision === "staged")
               ? undefined
@@ -413,18 +563,22 @@ function WorkspaceContents({
           }
         }
         if (result.type === "document" && requested.type === "document") {
-          const line = requested.path === target?.path ? target.line : undefined;
+          const line = requested.path === target.current?.path ? target.current.line : undefined;
+          target.current = undefined;
+          if (line) positions.delete(result.path);
           setTabs((previous) => openFile(previous, result.path, line));
           setFolder((previous) => previous ?? result.path.split("/").slice(0, -1).join("/"));
         }
       })
       .catch((reason: unknown) => {
-        if (current) setError(errorText(reason));
+        if (id !== readId.current) return;
+        setChoosing(false);
+        setError(errorText(reason));
       });
     return () => {
-      current = false;
+      readId.current++;
     };
-  }, [root, requested, tab, target?.path, target?.line, repository, refresh, browseProject]);
+  }, [root, requested, tab, repository, refresh, positions]);
 
   // A project link already returned the folder listing. Use it without a second read.
   const query: WorkspaceQuery =
@@ -434,20 +588,26 @@ function WorkspaceContents({
   const active =
     query.type === "document" ? (page?.type === "document" ? page.path : query.path) : undefined;
   const selected = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (tab !== "files" || folder === undefined) return;
-    fileSessions(host).set(root, {
+    for (const file of positions.keys())
+      if (!tabs.some((t) => t.path === file)) positions.delete(file);
+    saveFiles(host, root, {
+      positions,
       folder,
       tabs,
       filter,
       active: tabs.find((item) => item.path === active)?.path,
     });
-  }, [tab, root, folder, tabs, filter, active]);
-  useEffect(() => {
-    selected.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [host, tab, root, folder, tabs, filter, active, positions]);
+  useLayoutEffect(() => {
+    const current = selected.current;
+    if (current?.parentElement) return revealTab(current.parentElement, current, ".ws-file-tab");
   }, [active, tabs]);
 
   function navigate(next: WorkspaceQuery) {
+    setChoosing(false);
+    target.current = undefined;
     setNotice(undefined);
     if (next.type === "files" && next.path !== folder) setFilter("");
     if (query.type === "changes" && next.type === "document" && list.current) {
@@ -522,23 +682,36 @@ function WorkspaceContents({
     [page, patch],
   );
   const headersLabel = showHeaders ? "Hide Git headers" : "Show Git headers";
-  const progress = useDiffProgress(root, repository, reviewFiles, page, revision, busy, (file) =>
-    navigate({ type: "document", path: file.path, revision: file.revision }),
+  const needle = filter.trim().toLowerCase();
+  const matches = useCallback((name: string) => name.toLowerCase().includes(needle), [needle]);
+  const filteredChanges = useMemo(
+    () => (needle ? changes.filter((file) => matches(file.path)) : changes),
+    [changes, matches, needle],
+  );
+  const filteredReview = useMemo(
+    () => (needle ? reviewOrder(filteredChanges, browseProject) : reviewFiles),
+    [browseProject, filteredChanges, needle, reviewFiles],
+  );
+  const progress = useDiffProgress(
+    root,
+    repository,
+    reviewFiles,
+    filteredReview,
+    page,
+    revision,
+    busy,
+    (file) => navigate({ type: "document", path: file.path, revision: file.revision }),
   );
   const review = useDiffReview(threadId, root, repository, path, patch ? revision : undefined, () =>
     setNotice({ text: "Added comments to your draft. Review the message before sending." }),
   );
-  const matches = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
   const entries = page?.type === "files" ? page.entries.filter((entry) => matches(entry.name)) : [];
 
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const rows = useMemo(() => {
-    const items = page?.type === "changes" ? page.changes : [];
-    const needle = filter.trim().toLowerCase();
+    if (page?.type !== "changes") return [];
     return (["working", "staged", "untracked"] as const).flatMap((group) => {
-      const filtered = items.filter(
-        (item) => item.revision === group && item.path.toLowerCase().includes(needle),
-      );
+      const filtered = filteredChanges.filter((item) => item.revision === group);
       if (!filtered.length) return [];
       const rows: (
         { group: typeof group; count: number; folder?: string } | (typeof filtered)[number]
@@ -557,7 +730,7 @@ function WorkspaceContents({
       }
       return rows;
     });
-  }, [page, filter, collapsed]);
+  }, [page, filteredChanges, needle, collapsed]);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,
@@ -608,11 +781,12 @@ function WorkspaceContents({
         </h3>
       );
     const { revision: group, path: file, status } = item;
+    const readable = canReview(group, browseProject);
     const split = file.lastIndexOf("/") + 1;
     return (
       <div className="ws-change" data-index={index} key={group + ":" + file}>
         <button
-          disabled={busy || (!browseProject && group === "untracked")}
+          disabled={busy || !readable}
           className="ws-row"
           title={file}
           onClick={() => navigate({ type: "document", path: file, revision: group })}
@@ -626,7 +800,7 @@ function WorkspaceContents({
             )}
             <bdi>{file.slice(split)}</bdi>
           </span>
-          {progress.viewed(item) && <Check size={14} role="img" aria-label="Viewed" />}
+          {readable && progress.viewed(item) && <Check size={14} role="img" aria-label="Viewed" />}
         </button>
         {manageHost && group !== "staged" && status !== "U" && (
           <button
@@ -774,6 +948,66 @@ function WorkspaceContents({
   return (
     <section className="ws-panel" aria-label={tab === "changes" ? "Git changes" : "Project files"}>
       {picker}
+      {choosing &&
+        !error &&
+        previewHtml &&
+        onPreview &&
+        page?.type === "document" &&
+        htmlFile.test(page.path) && (
+          <Dialog.Root open onOpenChange={setChoosing}>
+            <Dialog.Portal>
+              <Dialog.Overlay className="shade" />
+              <Dialog.Content
+                className="dialog html-options"
+                onKeyDown={(event) => event.stopPropagation()}
+              >
+                <div className="row">
+                  <Dialog.Title>Open HTML</Dialog.Title>
+                  <span className="spacer" />
+                  <Dialog.Close className="icon" aria-label="Close HTML options">
+                    <X size={16} />
+                  </Dialog.Close>
+                </div>
+                <Dialog.Description dir="auto">{page.path}</Dialog.Description>
+                <Dialog.Close className="soft-btn">
+                  <CodeXml size={17} />
+                  <span>
+                    View source<small>Inspect the file without running scripts.</small>
+                  </span>
+                </Dialog.Close>
+                <button
+                  className="soft-btn"
+                  onClick={() => {
+                    setChoosing(false);
+                    onPreview(page.text, page.path);
+                  }}
+                >
+                  <FileCode2 size={17} />
+                  <span>
+                    Offline preview
+                    <small>
+                      Run inline scripts only. Linked files, network and storage are blocked.
+                    </small>
+                  </span>
+                </button>
+                {onRunProject && (
+                  <button
+                    className="soft-btn"
+                    onClick={() => {
+                      setChoosing(false);
+                      onRunProject();
+                    }}
+                  >
+                    <Play size={17} />
+                    <span>
+                      Run project<small>Open a local app or review a command to start it.</small>
+                    </span>
+                  </button>
+                )}
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        )}
       {operation && (
         <Dialog.Root
           open
@@ -957,6 +1191,28 @@ function WorkspaceContents({
             root={root}
             path={page.path}
             text={page.text}
+            reread={async () => {
+              const id = ++readId.current;
+              try {
+                const result = await host.platform.workspace.query(root, {
+                  type: "document",
+                  path: page.path,
+                });
+                if (
+                  id !== readId.current ||
+                  result.type !== "document" ||
+                  result.path !== page.path
+                )
+                  throw new Error("The file changed again. Try reloading it.");
+                if (result.warning) throw new Error(result.warning);
+                setError("");
+                setPage(result);
+                return result.text;
+              } catch (reason) {
+                if (id === readId.current) setError(errorText(reason));
+                throw reason;
+              }
+            }}
             saved={() => {
               reload();
               setNotice({ text: "Saved " + page.path });
@@ -1020,9 +1276,10 @@ function WorkspaceContents({
             {previewHtml && onPreview && htmlFile.test(path) && (
               <button
                 className="ws-action"
-                aria-label="Preview HTML"
-                title="Preview HTML"
-                onClick={() => onPreview(page.text, path.split("/").at(-1) ?? path)}
+                aria-label="Open HTML"
+                title="Open HTML"
+                disabled={!!error}
+                onClick={() => setChoosing(true)}
               >
                 <Play size={15} />
               </button>
@@ -1111,6 +1368,11 @@ function WorkspaceContents({
           {page.warning}
         </p>
       )}
+      {page?.type === "changes" && rows.length > 0 && !filteredReview.length && (
+        <p className="ws-message" role="status">
+          Review untracked files on your computer.
+        </p>
+      )}
       {progress.controls}
       {tab === "changes" && review.controls}
       {notice && (
@@ -1175,6 +1437,7 @@ function WorkspaceContents({
           <CodeView
             text={showHeaders ? page.text : (folded ?? page.text)}
             filename={path}
+            root={tab === "files" ? root : undefined}
             patch={patch}
             comment={review.comment}
             editor={editor}

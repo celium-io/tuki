@@ -112,14 +112,17 @@ async fn handle(
             scale,
             mobile,
         } => {
-            // A page can ask a question before its first paint. Chromium then
-            // stalls viewport changes until this same socket answers it. The
-            // client measures again when it returns from the question.
+            // Chromium can hold a resize until a prompt is answered or a
+            // desktop navigation commits. Keep this socket free for answers
+            // and tab switches. The stream measures again after loading.
             let mut changes = browser.changes();
             let interrupted = async {
                 loop {
                     if browser.tabs().tabs.get(&tab).is_none_or(|item| {
-                        item.pending_dialog.is_some() || item.challenge.is_some()
+                        item.pending_dialog.is_some()
+                            || item.challenge.is_some()
+                            || (browser.kind() == super::BrowserHost::Desktop
+                                && item.requested.is_some())
                     }) {
                         break;
                     }
@@ -129,6 +132,7 @@ async fn handle(
                 }
             };
             tokio::select! {
+                biased;
                 _ = interrupted => done(Ok(None)),
                 result = browser.viewport(&tab, width, height, scale, mobile) => done(result.map(|()| None)),
             }
@@ -222,6 +226,34 @@ async fn handle(
         }
         InsertText { id: tab, text } => browser.insert_text(&tab, &text),
         Source { id: tab } => done(browser.source(&tab).map(Some)),
+        InspectElement { id: tab, x, y } => {
+            if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+                return done(Err("Choose a point inside the page.".into()));
+            }
+            let browser = browser.clone();
+            let replies = replies.clone();
+            tokio::spawn(async move {
+                let query = serde_json::json!({"type":"inspect","x":x,"y":y,"key":uuid::Uuid::new_v4().to_string()});
+                let result = tokio::time::timeout(
+                    std::time::Duration::from_secs(3),
+                    browser.run_current(&tab, &query),
+                )
+                .await;
+                let event = match result
+                    .ok()
+                    .and_then(Result::ok)
+                    .and_then(|value| serde_json::from_value(value).ok())
+                {
+                    Some(inspection) => BrowserEvent::Element { id, inspection },
+                    None => BrowserEvent::Reply {
+                        id,
+                        value: None,
+                        error: Some("Could not inspect this page.".into()),
+                    },
+                };
+                let _ = replies.send(event);
+            });
+        }
         CaptureComparison { id: tab } => {
             let browser = browser.clone();
             let replies = replies.clone();
@@ -330,6 +362,7 @@ async fn run(
         Capture { id } => browser.screenshot(&id).await.map(Some),
         Viewport { .. }
         | Watch { .. }
+        | InspectElement { .. }
         | CaptureComparison { .. }
         | Mouse { .. }
         | Key { .. }

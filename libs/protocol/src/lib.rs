@@ -914,6 +914,9 @@ pub struct BrowserTab {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pdf: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preview_warning: Option<String>,
     pub id: String,
     pub kind: TabKind,
     pub title: String,
@@ -1088,6 +1091,12 @@ pub enum BrowserCommand {
     Capture {
         id: String,
     },
+    /// Hit-test a point in the visible screenshot, without dispatching input.
+    InspectElement {
+        id: String,
+        x: f64,
+        y: f64,
+    },
     /// Capture a PNG and its matching key for this viewer only.
     CaptureComparison {
         id: String,
@@ -1155,6 +1164,28 @@ pub struct BrowserShot {
     pub view: String,
 }
 
+/// Opaque page revision plus an optional visible hit. Never include page text or attributes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserInspection {
+    pub revision: String,
+    pub element: Option<BrowserElement>,
+}
+
+/// Only geometry, an opaque document-local identity and a generic element kind leave the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct BrowserElement {
+    pub key: String,
+    pub kind: String,
+    pub width: u32,
+    pub height: u32,
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
 /// A text message from the server on the browser WebSocket.
 ///
 /// Streamed frames arrive as binary messages instead: a big-endian `u16` header
@@ -1184,6 +1215,10 @@ pub enum BrowserEvent {
         tab: String,
         picker: String,
         control: PagePicker,
+    },
+    Element {
+        id: u32,
+        inspection: BrowserInspection,
     },
     Comparison {
         id: u32,

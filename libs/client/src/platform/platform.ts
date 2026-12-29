@@ -95,6 +95,7 @@ export interface DesktopUpdate {
 export type UpdateAction =
   "check" | "download" | "dismiss" | "notes" | "restart" | "enable" | "disable";
 export interface Platform {
+  panelStorage?: "session" | "local";
   updates?: {
     watch(listener: (value: DesktopUpdate) => void): () => void;
     run(action: UpdateAction, version?: string): Promise<void>;
@@ -193,6 +194,7 @@ export interface Platform {
   remote: {
     start(): Promise<void>;
     resume?(): void;
+    canReload?(): boolean;
     dismissRecovered?(value: string): void;
     setDraft(threadId: string, draft: string, files?: import("@tuki/protocol").DraftFile[]): void;
     syncDraft(threadId: string): Promise<void>;

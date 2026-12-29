@@ -186,7 +186,10 @@ pub(super) async fn session(
                     let packet = crate::runtime::terminal::Frame {
                         terminal: id.clone(),
                         generation: String::new(),
-                        event: tuki_protocol::TerminalEvent::Queued { queued: true },
+                        event: tuki_protocol::TerminalEvent::Queued {
+                            queued: true,
+                            job_id: Some(pending.ticket.id().to_owned()),
+                        },
                     };
                     if !send(&mut ws, packet).await {
                         break 'session;
@@ -356,7 +359,8 @@ pub(super) async fn session(
                     _ => {}
                 }
                 let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
-                    action: tuki_protocol::ThreadAction::AppendPlanComments { .. }
+                    action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
+                        | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::SelectModel { .. }
                         | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
                 }));
