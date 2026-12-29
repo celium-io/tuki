@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { compactPatch, patchRows, changedLines, diffFeedback, sameChange } from "./diffComments.ts";
 
 const patch = [
@@ -69,8 +69,8 @@ test("multiple comments append in review order, with file, revision, line, excer
   );
 });
 
-test("insertions and deletions preserve source numbering for generated zero-context hunks", () => {
-  fc.assert(
+test("insertions and deletions preserve source numbering for generated zero-context hunks", async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: 1, max: 10000 }),
       fc.array(fc.constantFrom("+", "-"), { minLength: 1 }),

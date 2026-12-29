@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { useServer, connect, primary } from "@tuki/testing/workspace-rpc";
 
 useServer();
@@ -14,7 +14,7 @@ test(
     const draft = "Preserve a viewer edit";
     await primary.request({ type: "thread", threadId, action: { type: "setDraft", draft } });
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc
           .jsonValue({ maxDepth: 3 })
           .filter(

@@ -140,6 +140,20 @@ test("Playwright specs wait for rows instead of counting them once", () => {
     assert.doesNotMatch(read(file), once, file + " must poll until the rows arrive");
 });
 
+test("generated tests await fast-check, so a failure belongs to its test", () => {
+  // These return promises even when the property itself is synchronous.
+  const loose = /(?<!\b(?:await|return)\s+)\bfc\s*\.\s*(?:assert|check|sample|statistics)\s*\(/;
+  for (const sample of ["fc.assert(property);", "void fc.check(property);", "() => fc.sample(url)"])
+    assert.match(sample, loose);
+  for (const sample of ["await fc.assert(property);", "return fc.check(property);", "fc.string()"])
+    assert.doesNotMatch(sample, loose);
+  const generated = files.filter(
+    (file) => /\.test\.tsx?$/.test(file) && /from "fast-check"/.test(read(file)),
+  );
+  assert.ok(generated.length, "Expected generated tests");
+  for (const file of generated) assert.ok(!loose.test(read(file)), file + " must await fast-check");
+});
+
 test("Playwright specs that depend on timing or host load run without a second worker", () => {
   // Frame and latency budgets, limits below two seconds and jobs that wait for a quiet host.
   const measures =

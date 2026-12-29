@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { formAnswer, parseSchema, questionProgress } from "./questionForm.ts";
 
 test("a custom answer or a note belongs to its choice, other optional fields stay separate", () => {
@@ -54,8 +54,8 @@ function formError(...args: Parameters<typeof formAnswer>) {
 const min = -(1n << 63n);
 const max = (1n << 63n) - 1n;
 
-test("ACP integer defaults, inclusive bounds and submitted JSON round-trip exactly", () => {
-  fc.assert(
+test("ACP integer defaults, inclusive bounds and submitted JSON round-trip exactly", async () => {
+  await fc.assert(
     fc.property(fc.bigInt({ min, max }), (value) => {
       const number = value.toString();
       assert.ok("rawJSON" in JSON && typeof JSON.rawJSON === "function");
