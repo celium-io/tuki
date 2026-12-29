@@ -8,7 +8,12 @@ import { dateLabel, defaultTiming, timingDescription, TimingFields } from "../ti
 import { useDueRefresh } from "../timing/useDueRefresh";
 import type { Thread } from "../../model/model";
 import { useChats, useChatActions } from "../../chat/store";
-import { useDefaultProject, useProjectLabel, useProjectProvider } from "../../preferences/store";
+import {
+  useDefaultProject,
+  useProjectChoices,
+  useProjectLabel,
+  useProjectProvider,
+} from "../../preferences/store";
 import "../automation.css";
 import { useHost } from "../../host/host";
 
@@ -25,7 +30,7 @@ type EditorProps = {
 function Editor({ task, root, pending, cancel, save }: EditorProps) {
   const preferredProvider = useProjectProvider();
   const projectLabel = useProjectLabel();
-  const projects = useChats((s) => s.projects);
+  const projects = useProjectChoices();
   const agents = useAgents((s) => s.all);
   const [saved, write] = useTaskDraft("editor");
   const [initial] = useState<ScheduleSpec>(
@@ -66,7 +71,9 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
       live?.find((o) => o.id === "model") ??
       previewFor(previews, agent).find((o) => o.id === "model")
     )?.choices ?? [];
+  const available = projects.includes(spec.root);
   const valid =
+    available &&
     spec.prompt.trim() &&
     spec.name.trim() &&
     agent &&
@@ -126,6 +133,11 @@ function Editor({ task, root, pending, cancel, save }: EditorProps) {
               })
             }
           >
+            {!available && (
+              <option disabled value={spec.root}>
+                {spec.root} (unavailable)
+              </option>
+            )}
             {projects.map((p) => (
               <option key={p} value={p}>
                 {projectLabel(p)} — {p}
@@ -244,8 +256,8 @@ export function Schedules({
   const tasks = useChats((s) => s.schedules);
   const threads = useChats((s) => s.threads);
   const [saved, write] = useTaskDraft("editor");
-  const [edit, setEdit] = useState<ScheduledTask | "new" | undefined>(
-    () => saved && (saved.task ?? "new"),
+  const [edit, setEdit] = useState<Pick<EditorProps, "root" | "task"> | undefined>(
+    () => saved && { task: saved.task, root: saved.initial.root },
   );
   const [deleting, setDeleting] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -303,7 +315,7 @@ export function Schedules({
             disabled={!root || pending}
             onClick={() => {
               clear();
-              setEdit("new");
+              if (root) setEdit({ root });
             }}
           >
             <Plus />
@@ -311,11 +323,11 @@ export function Schedules({
           </button>
         )}
       </div>
-      {edit && root ? (
+      {edit ? (
         <Editor
-          key={edit === "new" ? "new" : edit.id}
-          root={root}
-          task={edit === "new" ? undefined : edit}
+          key={edit.task?.id ?? "new"}
+          root={edit.root}
+          task={edit.task}
           pending={pending}
           cancel={clear}
           save={submit}
@@ -451,7 +463,7 @@ export function Schedules({
                         disabled={pending}
                         onClick={() => {
                           clear();
-                          setEdit(task);
+                          setEdit({ task, root: task.spec.root });
                         }}
                       >
                         <Pencil />
