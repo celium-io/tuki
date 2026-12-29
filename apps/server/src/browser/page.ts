@@ -17,12 +17,13 @@ type PageAction =
   | { type: "fill"; ref: string; value: string };
 
 (action: PageAction) => {
+  type Layer = { box: DOMRect; zIndex: string; pointerEvents: string };
   const world = window as Window & {
     tukiReview?: {
       revision: string;
       view: string;
       release: () => void;
-      boxes: WeakMap<Element, DOMRect>;
+      layers: Map<Element, Layer>;
       keys: WeakMap<Element, string>;
     };
     tukiPicker?: {
@@ -53,7 +54,7 @@ type PageAction =
       world.tukiReview?.release();
       // A property change can trigger CSS layout without a DOM mutation.
       // Bound the initial layout read and refuse hits we could not verify.
-      const boxes = new WeakMap<Element, DOMRect>();
+      const layers = new Map<Element, Layer>();
       const nodes = document.getElementsByTagName("*");
       for (let i = 0; i < Math.min(4096, nodes.length); i++) {
         const node = nodes[i]!;
@@ -65,9 +66,14 @@ type PageAction =
           box.bottom > 0 &&
           box.left < width &&
           box.top < height &&
-          node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-        )
-          boxes.set(node, box);
+          node.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          })
+        ) {
+          const { zIndex, pointerEvents } = getComputedStyle(node);
+          layers.set(node, { box, zIndex, pointerEvents });
+        }
       }
       const observer = new MutationObserver(release);
       const expiry = setTimeout(release, 5 * 60_000);
@@ -88,13 +94,15 @@ type PageAction =
         revision: action.key,
         view,
         release,
-        boxes,
+        layers,
         keys: new WeakMap<Element, string>(),
       };
     }
-    const { revision, keys, boxes } = world.tukiReview;
+    const { revision, keys, layers } = world.tukiReview;
     const miss = { revision, element: null };
-    const hit = document.elementFromPoint(action.x * width, action.y * height);
+    const x = action.x * width;
+    const y = action.y * height;
+    const hit = document.elementFromPoint(x, y);
     if (
       !hit ||
       hit.closest(
@@ -108,18 +116,36 @@ type PageAction =
       !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
     )
       return miss;
-    const box = node.getBoundingClientRect();
-    const original = boxes.get(node);
-    if (
-      !original ||
-      original.x !== box.x ||
-      original.y !== box.y ||
-      original.width !== box.width ||
-      original.height !== box.height
-    ) {
-      world.tukiReview.release();
+    const changed = () => {
+      world.tukiReview?.release();
       return { revision: action.key, element: null };
+    };
+    if (!layers.has(node)) return changed();
+    // Check the original layers at this point, including one that may have
+    // moved behind the new target without changing either rectangle.
+    for (const [layer, { box, zIndex, pointerEvents }] of layers) {
+      if (
+        layer !== node &&
+        (x < box.left || x >= box.right || y < box.top || y >= box.bottom)
+      )
+        continue;
+      const current = layer.getBoundingClientRect();
+      const style = getComputedStyle(layer);
+      if (
+        current.x !== box.x ||
+        current.y !== box.y ||
+        current.width !== box.width ||
+        current.height !== box.height ||
+        style.zIndex !== zIndex ||
+        style.pointerEvents !== pointerEvents ||
+        !layer.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+        })
+      )
+        return changed();
     }
+    const box = node.getBoundingClientRect();
     const left = Math.max(0, Math.floor(box.left));
     const top = Math.max(0, Math.floor(box.top));
     const right = Math.min(width, Math.ceil(box.right));

@@ -17,6 +17,8 @@ for (const client of ["desktop", "web"]) {
       const replaced = Promise.withResolvers<void>();
       const shift = Promise.withResolvers<void>();
       const shifted = Promise.withResolvers<void>();
+      const stack = Promise.withResolvers<void>();
+      const stacked = Promise.withResolvers<void>();
       const site = createServer((req, res) => {
         if (req.url === "/clicked") clicks++;
         if (req.url === "/replaced") {
@@ -24,12 +26,12 @@ for (const client of ["desktop", "web"]) {
           res.end();
           return;
         }
-        if (req.url === "/shift") {
-          void shift.promise.then(() => res.end());
+        if (req.url === "/shift" || req.url === "/stack") {
+          void (req.url === "/shift" ? shift : stack).promise.then(() => res.end());
           return;
         }
-        if (req.url === "/shifted") {
-          shifted.resolve();
+        if (req.url === "/shifted" || req.url === "/stacked") {
+          (req.url === "/shifted" ? shifted : stacked).resolve();
           res.end();
           return;
         }
@@ -42,13 +44,16 @@ for (const client of ["desktop", "web"]) {
       body{margin:0;background:#f6f5ed;color:#173b33;font:15px system-ui;padding:26px}
       header{font-weight:650;border-bottom:1px solid #ddd;padding-bottom:18px}
       article{margin-top:32px;background:white;border:1px solid #e4e2d9;border-radius:12px;padding:20px}
-      article a,#swap:checked~article button{display:none}
-      #swap:checked~article a{display:inline-block;width:106px;height:44px}
+      section{display:grid;width:max-content}section>*{grid-area:1/1}
+      article a{display:none;background:white;z-index:1}
+      #swap:checked~article a{display:block}
+      #stack:checked~article button{z-index:2}
       h2{margin:0}button{background:#175846;color:white;padding:10px 14px;border:0;border-radius:7px;font-weight:600}</style>
       <script>addEventListener("load",()=>fetch("/change").then(()=>{const button=document.querySelector("button");button.replaceWith(button.cloneNode(true));fetch("/replaced")}))</script>
       <script>addEventListener("load",()=>fetch("/shift").then(()=>{document.querySelector("#swap").checked=true;fetch("/shifted")}))</script>
-      <header>Field Notes</header><input id="swap" type="checkbox" hidden><article><h2>Sunday hike</h2><p>Lake trail &middot; 6 km</p>
-      <button onclick="fetch('/clicked')" data-private="private-marker">Save trip</button><a href="/clicked">Delete trip</a></article>
+      <script>addEventListener("load",()=>fetch("/stack").then(()=>{document.querySelector("#stack").checked=true;fetch("/stacked")}))</script>
+      <header>Field Notes</header><input id="stack" type="checkbox" hidden><input id="swap" type="checkbox" hidden><article><h2>Sunday hike</h2><p>Lake trail &middot; 6 km</p>
+      <section><button onclick="fetch('/clicked')" data-private="private-marker">Save trip</button><a href="/clicked">Delete trip</a></section></article>
       <input type="password" style="position:absolute;top:370px;left:42px" value="private-field">`);
       });
       site.listen(0, "127.0.0.1");
@@ -170,6 +175,15 @@ for (const client of ["desktop", "web"]) {
         await expect(pick).toBeVisible();
         shift.resolve();
         await shifted.promise;
+        await pick.click(target);
+        await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
+        await button(page, "Cancel").click();
+
+        // Both controls occupy the same grid cell. Only the stacking order changes.
+        await start.click();
+        await expect(pick).toBeVisible();
+        stack.resolve();
+        await stacked.promise;
         await pick.click(target);
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
         await button(page, "Cancel").click();
