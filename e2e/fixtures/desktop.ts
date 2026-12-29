@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPeer, peer } from "@tuki/testing/paths";
-import { desktopOptions } from "./scripted-workspace.ts";
+import { blockDesktopCatalog, desktopOptions } from "./scripted-workspace.ts";
 
 interface Desktop {
   root: string;
@@ -102,8 +102,8 @@ export const test = base.extend<{ desktop: Desktop; registryAgent: boolean }>({
             console.error(data.toString().replace(/token=[^&\s]+/g, "token=\u2026"));
         });
         page = await app.firstWindow();
-        await page.route("https://models.dev/**", (route) => route.abort());
         page.on("pageerror", (error) => errors.push(error.message));
+        await blockDesktopCatalog(page);
         return page;
       }
       await launch();

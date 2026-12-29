@@ -57,6 +57,7 @@ try {
     env,
   });
   const page = await app.firstWindow();
+  await page.waitForURL((url) => url.protocol === "file:");
   await page.route("https://models.dev/**", (route) => route.abort());
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
   for (const provider of ["Claude Code", "Codex"]) {

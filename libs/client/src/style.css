@@ -1077,3 +1077,26 @@ svg.agent-icon {
     min-height: var(--touch);
   }
 }
+
+.load-failure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  align-self: center;
+  margin: 12px auto;
+  padding: 12px;
+  width: min(100%, 26rem);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  color: var(--fg);
+  white-space: normal;
+  text-align: start;
+}
+.load-failure > span {
+  flex-basis: 100%;
+}
+.load-failure button {
+  min-height: var(--touch);
+}
