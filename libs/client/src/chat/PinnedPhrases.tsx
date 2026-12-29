@@ -7,6 +7,7 @@ import { AppIcon } from "../iconPicker/AppIcon";
 import { IconPicker } from "../iconPicker/IconPicker";
 import { usePreferences } from "../preferences/store";
 import { ariaKeys, keyLabel } from "../platform/keys";
+import { ShortcutLabel } from "../ShortcutLabel";
 import "./pinned-phrases.css";
 import { useHost } from "../host/host";
 
@@ -203,7 +204,7 @@ function PhraseManager({
                 </>
               ) : (
                 <>
-                  <kbd>{keyLabel("Alt+" + phrase.content.slot)}</kbd>
+                  <ShortcutLabel>{keyLabel("Alt+" + phrase.content.slot)}</ShortcutLabel>
                   <button
                     className="icon"
                     aria-label={"Edit " + title(phrase.content)}

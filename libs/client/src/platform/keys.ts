@@ -12,6 +12,8 @@ const here: Keyboard =
         browser: !navigator.userAgent.includes("Electron/"),
       };
 
+export const onMac = here.mac;
+
 /** The key held for shortcuts that use Control on every system. */
 export const controlKey = here.mac ? "⌃" : "Ctrl";
 
