@@ -731,6 +731,22 @@ if (selected("browser-security")) {
       "refused a popup out of order",
     ],
     [
+      "mod.rs",
+      "browser::events::tests::desktop_popup_opens_before_its_site_responds",
+      "desktop popup shown before its site responds",
+      "adopted.as_ref().and_then(|popup| popup.frame.clone()),",
+      "Some(main_frame_id(&cdp, &session).await?),",
+      "popup waited for its site",
+    ],
+    [
+      "mod.rs",
+      "browser::events::tests::desktop_popup_closed_by_its_page_never_becomes_a_tab",
+      "closed desktop popup check",
+      "!tabs.popups.remove(&id)",
+      'tabs.popups.contains("")',
+      "closed popup became a tab",
+    ],
+    [
       "documents.rs",
       "browser::documents::tests::limits_website_challenges",
       "loopback certificate check",

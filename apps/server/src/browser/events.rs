@@ -277,7 +277,10 @@ impl Browser {
                 }
             }
             // Desktop relay events.
-            "Tuki.popup" => self.popup(cdp, text("tabId"), text("childId"), text("url")),
+            "Tuki.popup" => {
+                let frame = params["frameId"].as_str().map(str::to_owned);
+                self.popup(cdp, text("tabId"), text("childId"), text("url"), frame);
+            }
             "Tuki.tabClosed" => {
                 self.forget(text("tabId"));
             }
@@ -387,7 +390,7 @@ impl Browser {
         }
     }
 
-    fn popup(&self, cdp: &Cdp, opener: &str, child: &str, url: &str) {
+    fn popup(&self, cdp: &Cdp, opener: &str, child: &str, url: &str, frame: Option<String>) {
         if self.kind() != BrowserHost::Desktop || uuid::Uuid::parse_str(child).is_err() {
             return;
         }
@@ -403,6 +406,8 @@ impl Browser {
         let opener = opener.to_string();
         let child = child.to_string();
         let url = web_url(url);
+        // Register it here, so a close that arrives next is never missed.
+        self.tabs().popups.insert(child.clone());
         tokio::spawn(async move {
             if let (Some((owner, viewer)), Some(url)) = (source, url)
                 && let Ok(id) = browser
@@ -412,12 +417,18 @@ impl Browser {
                         None,
                         owner,
                         None,
-                        Some((child.clone(), url, viewer.clone())),
+                        Some(DesktopPopup {
+                            id: child.clone(),
+                            url,
+                            frame,
+                            viewer: viewer.clone(),
+                        }),
                     )
                     .await
             {
                 browser.popup_ready(opener, id, viewer);
             } else {
+                browser.tabs().popups.remove(&child);
                 cdp.send(None, "Tuki.closeTab", json!({"tabId":child}));
             }
         });
@@ -507,6 +518,7 @@ impl Browser {
     /// Drop the target and its storage before viewers can observe the removal.
     pub(super) fn forget(&self, id: &str) -> bool {
         let mut tabs = self.tabs();
+        tabs.popups.remove(id);
         if tabs.tabs.remove(id).is_none() {
             return false;
         }
@@ -624,6 +636,88 @@ mod tests {
         browser.close(&popup).await;
         let closed = command(out.try_recv().unwrap(), "Target.closeTarget");
         assert_eq!(closed["params"]["targetId"], "child");
+    }
+
+    /// A desktop page that a viewer has just clicked. Its page never answers.
+    async fn clicked_desktop_tab() -> (
+        Browser,
+        Cdp,
+        UnboundedReceiver<String>,
+        String,
+        UnboundedReceiver<tuki_protocol::BrowserEvent>,
+    ) {
+        let browser = Browser::new(BrowserHost::Desktop);
+        let (cdp, _, mut out) = browser.attach_desktop().await.unwrap();
+        let opening = tokio::spawn({
+            let browser = browser.clone();
+            async move { browser.open(None, None).await }
+        });
+        let create = command(out.recv().await.unwrap(), "Tuki.createTab");
+        cdp.receive(&json!({"id":create["id"],"result":{}}).to_string());
+        let tab = opening.await.unwrap().unwrap();
+        let (viewer, events) = tokio::sync::mpsc::unbounded_channel();
+        browser.bind_viewer(&tab, viewer, true);
+        while out.try_recv().is_ok() {}
+        (browser, cdp, out, tab, events)
+    }
+
+    fn desktop_event(browser: &Browser, cdp: &Cdp, method: &str, params: Value) {
+        browser.handle(
+            cdp,
+            &Event {
+                method: method.into(),
+                params,
+                session: None,
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn desktop_popup_opens_before_its_site_responds() {
+        let (browser, cdp, _out, tab, mut events) = clicked_desktop_tab().await;
+        let child = uuid::Uuid::new_v4().to_string();
+        desktop_event(
+            &browser,
+            &cdp,
+            "Tuki.popup",
+            json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/slow"}),
+        );
+        let event = tokio::time::timeout(Duration::from_secs(2), events.recv()).await;
+        assert_eq!(browser.list().tabs.len(), 2, "popup waited for its site");
+        let Ok(Some(tuki_protocol::BrowserEvent::Popup { opener, tab: shown })) = event else {
+            panic!("missing popup")
+        };
+        assert_eq!((opener, shown), (tab, child.clone()));
+        assert_eq!(browser.list().tabs[1].url, "https://example.org/slow");
+        // A hash change can arrive before the first frame event.
+        browser.handle(
+            &cdp,
+            &Event {
+                method: "Page.navigatedWithinDocument".into(),
+                params: json!({"frameId":"main","url":"https://example.org/slow#next"}),
+                session: Some(child),
+            },
+        );
+        assert_eq!(browser.list().tabs[1].url, "https://example.org/slow#next");
+    }
+
+    #[tokio::test]
+    async fn desktop_popup_closed_by_its_page_never_becomes_a_tab() {
+        let (browser, cdp, mut out, tab, mut events) = clicked_desktop_tab().await;
+        let child = uuid::Uuid::new_v4().to_string();
+        desktop_event(
+            &browser,
+            &cdp,
+            "Tuki.popup",
+            json!({"tabId":tab,"childId":child,"frameId":"main","url":"https://example.org/"}),
+        );
+        desktop_event(&browser, &cdp, "Tuki.tabClosed", json!({"tabId":child}));
+        let sent = tokio::time::timeout(Duration::from_secs(2), out.recv()).await;
+        let sent: Value = serde_json::from_str(&sent.unwrap().unwrap()).unwrap();
+        assert_eq!(browser.list().tabs.len(), 1, "closed popup became a tab");
+        assert_eq!(sent["method"], "Tuki.closeTab");
+        assert!(events.try_recv().is_err());
+        assert!(browser.tabs().popups.is_empty());
     }
 
     #[tokio::test]

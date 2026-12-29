@@ -224,7 +224,11 @@ export function installBrowserHost(win: BrowserWindow) {
             guest.once("destroyed", () => tab.popupLogin?.reply());
           }
           setImmediate(() => {
-            if (!guest.isDestroyed()) emit("Tuki.popup", { tabId: id, childId, url });
+            if (guest.isDestroyed()) return;
+            // A page target shares its ID with its main frame. The server can't ask
+            // the page, because Chromium holds that reply until the site responds.
+            const frameId = guest.getOrCreateDevToolsTargetId();
+            emit("Tuki.popup", { tabId: id, childId, frameId, url });
           });
           return guest;
         },

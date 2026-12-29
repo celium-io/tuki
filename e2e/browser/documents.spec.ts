@@ -199,6 +199,21 @@ for (const mode of ["desktop", "headless"]) {
             await expect(address).toHaveValue(origin + "/popup");
             await expect(reload).toBeVisible();
           }
+          const delayPopup = mode === "desktop" && scenario === "popup sign-in";
+          if (delayPopup) {
+            // Tell the server about the popup only after its site is holding the request.
+            await workspace.application.evaluate(() => {
+              const send = WebSocket.prototype.send;
+              const released = new Promise<void>((resolve) =>
+                process.once("tuki-release-popup" as never, () => resolve()),
+              );
+              WebSocket.prototype.send = function (data) {
+                if (typeof data === "string" && data.includes('"method":"Tuki.popup"')) {
+                  void released.then(() => send.call(this, data));
+                } else send.call(this, data);
+              };
+            });
+          }
           if (mode === "desktop") {
             // The address bar can switch before the native guest paints its control.
             await expect
@@ -244,6 +259,11 @@ for (const mode of ["desktop", "headless"]) {
           }
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");
+            if (delayPopup) {
+              await workspace.application.evaluate(() => {
+                process.emit("tuki-release-popup" as never);
+              });
+            }
             if (popup) {
               await expect(address).toHaveValue(origin + "/Basic");
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
