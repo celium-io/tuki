@@ -318,7 +318,7 @@ test("documentation tooling and contributor guidance keep their checks in mixed 
   assert.deepEqual(change("CONTRIBUTING.md"), plan());
 });
 
-test("Moon selects the required checks from the actual PR diff", () => {
+test("Moon selects the required checks from the actual PR diff", (t) => {
   using repo = mkdtempDisposableSync(join(tmpdir(), "quality-plan-"));
   const { git, file, commit, initial } = workspace(repo.path);
   let base = initial;
@@ -1064,6 +1064,12 @@ test("Moon selects the required checks from the actual PR diff", () => {
   for (const path of missing) assert.deepEqual(change(path), full, path);
   assert.deepEqual(change("apps/docs/src/content/docs/another.mdx"), docs);
 
+  t.mock.property(process, "env", {
+    ...process.env,
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "github-hosted",
+    TUKI_TEST_INSTALLER: "1",
+  });
   const suiteInputs = [
     ["apps/desktop", "/libs/testing/peers/prompt.ts", "libs/testing/peers/prompt.ts"],
     [
