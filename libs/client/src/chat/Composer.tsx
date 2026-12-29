@@ -15,6 +15,7 @@ import {
   Paperclip,
   ShieldCheck,
   Square,
+  X,
   Archive,
   Link2,
   TriangleAlert,
@@ -357,6 +358,7 @@ interface Props {
   secondary?: boolean;
   onSideChat?: (draft: string, command?: string) => Promise<void>;
   onAgents?: () => void;
+  onSetup?: () => void;
 }
 function focusSidePrompt(input: HTMLTextAreaElement | null) {
   // The chat can arrive after keyboard navigation has already focused its tab.
@@ -428,6 +430,7 @@ export function Composer({
   chat,
   onFiles,
   onAgents,
+  onSetup,
   secondary,
   onSideChat,
 }: Props) {
@@ -595,6 +598,7 @@ export function Composer({
             chat={chat}
             signIn={() => setAccount(true)}
             onAgents={onAgents}
+            onSetup={onSetup}
             switchAgent={configureAgents ? () => pickerVisibility[1](true) : undefined}
           />
         )}
@@ -957,11 +961,17 @@ export function Composer({
             {stoppable && (
               <button
                 className="icon stop"
-                aria-label="Stop"
-                title={chat.status === "stopping" ? "Disconnect" : "Stop (Esc)"}
+                aria-label={chat.importing ? "Cancel import" : "Stop"}
+                title={
+                  chat.importing
+                    ? "Cancel import (Esc)"
+                    : chat.status === "stopping"
+                      ? "Disconnect"
+                      : "Stop (Esc)"
+                }
                 onClick={() => stop(id)}
               >
-                <Square fill="currentColor" />
+                {chat.importing ? <X /> : <Square fill="currentColor" />}
               </button>
             )}
             {(!stoppable || canSend || preparing(chat)) && (

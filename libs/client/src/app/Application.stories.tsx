@@ -224,6 +224,7 @@ export const RestoreFileTab = meta.story({
     fileSessions(localHost).set(root, {
       folder: "",
       filter: "",
+      positions: new Map(),
       tabs: [{ path: "notes.txt" }],
       active: "notes.txt",
     });
@@ -271,6 +272,7 @@ export const ProjectFileSwitch = meta.story({
     fileSessions(localHost).set(orchard, {
       folder: "",
       filter: "",
+      positions: new Map(),
       tabs: [{ path: "fruit.txt" }],
       active: "fruit.txt",
     });

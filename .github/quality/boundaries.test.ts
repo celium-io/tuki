@@ -6,6 +6,7 @@ import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 import { test } from "node:test";
 import { playwrightRuns } from "../../e2e/run.ts";
+import { isParentMoonSetting } from "./repository/config.ts";
 
 const root = new URL("../../", import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, root), "utf8");
@@ -95,12 +96,13 @@ test("shortcut labels come from the shared helper, so a Mac never shows Ctrl", (
       .replace(/\/\*[\s\S]*?\*\/|(?:^|\s)\/\/.*$/gm, "")
       .replace(/\b(?:keyLabel|menuKeys|ariaKeys)\(\s*"[^"]*"/g, "");
     if (tables.test(file)) rest = rest.replace(/"Ctrl\+[^" ]+"/g, "");
-    const fixed = /navigator\.platform|\bCtrl\b|\bAlt ?[+\d]|[⌃⌥⇧⌘]|aria-keyshortcuts="/;
+    const fixed = /navigator\.platform|\bCtrl\b|\bAlt ?[+\d]|[⌃⌥⇧⌘]|aria-keyshortcuts="|<kbd>\{/;
     assert.ok(!fixed.test(rest), file + " writes its own shortcut label");
   }
   for (const sample of [
     "<kbd>Ctrl N</kbd>",
     '<kbd>{"Ctrl+N"}</kbd>',
+    '<kbd>{menuKeys("Ctrl+N")}</kbd>',
     "<small>Release Ctrl to open</small>",
     'title="Find in file (Ctrl+F)"',
     'const shortcut = "Ctrl+Shift+D";',
@@ -116,7 +118,8 @@ test("shortcut labels come from the shared helper, so a Mac never shows Ctrl", (
     if (
       /^libs\/client\/src\/.*\.tsx?$/.test(file) &&
       !/\.(?:test|stories)\.tsx?$/.test(file) &&
-      file !== "libs/client/src/platform/keys.ts"
+      file !== "libs/client/src/platform/keys.ts" &&
+      file !== "libs/client/src/ShortcutLabel.tsx"
     )
       check(file, read(file));
 });
@@ -338,9 +341,8 @@ type MoonProject = {
 };
 
 function moonProjects(cwd: string | URL): MoonProject[] {
-  // A nested Moon command must discover its own workspace, including in CI.
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("MOON_")),
+    Object.entries(process.env).filter(([key]) => !isParentMoonSetting(key)),
   );
   return JSON.parse(
     execFileSync("moon", ["query", "projects"], {

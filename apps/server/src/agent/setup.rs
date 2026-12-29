@@ -1,5 +1,7 @@
 use super::*;
 use agent_client_protocol::JsonRpcMessage;
+use agent_client_protocol::schema::MaybeUndefined;
+use serde_json::value::RawValue;
 
 pub(super) async fn open(
     cx: &Connection,
@@ -458,41 +460,137 @@ pub(super) async fn initialize(
     Ok(init)
 }
 
+// Parse entries directly from raw JSON. A Value map would silently keep the
+// last repeated field, including a second executable or header value.
+#[derive(serde::Deserialize)]
+struct ExternalServer<'a> {
+    #[serde(default)]
+    name: String,
+    #[serde(default = "stdio", rename = "type")]
+    transport: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    command: String,
+    #[serde(default, borrow)]
+    headers: MaybeUndefined<&'a RawValue>,
+    #[serde(default, borrow)]
+    args: MaybeUndefined<&'a RawValue>,
+    #[serde(default, borrow)]
+    env: MaybeUndefined<&'a RawValue>,
+    #[serde(rename = "_meta")]
+    meta: Option<acp::Meta>,
+}
+
+fn stdio() -> String {
+    "stdio".into()
+}
+
+fn server_list<T: serde::de::DeserializeOwned>(raw: MaybeUndefined<&RawValue>) -> Option<Vec<T>> {
+    match raw {
+        MaybeUndefined::Undefined => Some(Vec::new()),
+        MaybeUndefined::Null => None,
+        MaybeUndefined::Value(value) => serde_json::from_str(value.get()).ok(),
+    }
+}
+
+// Never echo a name, value or parser error. Even a name may contain private text.
+pub(crate) fn mcp_servers(input: Option<&str>) -> Result<Vec<acp::McpServer>, Error> {
+    let rows: Vec<&RawValue> = serde_json::from_str(input.unwrap_or("[]"))
+        .map_err(|_| failure::session_setup("Use a JSON array for MCP servers."))?;
+    let mut names = std::collections::HashSet::new();
+    let mut servers = Vec::with_capacity(rows.len());
+    for (index, row) in rows.into_iter().enumerate() {
+        let invalid = |problem| failure::mcp(index, problem);
+        if !row.get().starts_with('{') {
+            return Err(invalid("Use an object."));
+        }
+        let entry: ExternalServer = serde_json::from_str(row.get())
+            .map_err(|_| invalid("Use an object with text fields and no repeated keys."))?;
+        let name = entry.name.trim();
+        if name.is_empty() {
+            return Err(invalid("Give the server a name."));
+        }
+        if name == "tuki" {
+            return Err(invalid("The name tuki is reserved."));
+        }
+        if !names.insert(name.to_owned()) {
+            return Err(invalid("Use a unique name."));
+        }
+        let server = match entry.transport.as_str() {
+            "http" | "sse" => {
+                if !reqwest::Url::parse(&entry.url).is_ok_and(|u| {
+                    matches!(u.scheme(), "http" | "https")
+                        && u.username().is_empty()
+                        && u.password().is_none()
+                }) {
+                    return Err(invalid("Use an HTTP or HTTPS URL without credentials."));
+                }
+                let headers = server_list(entry.headers).ok_or_else(|| {
+                    invalid("Use a headers list with a name and value for each header.")
+                })?;
+                if entry.transport == "http" {
+                    acp::McpServer::Http(
+                        acp::McpServerHttp::new(entry.name, entry.url)
+                            .headers(headers)
+                            .meta(entry.meta),
+                    )
+                } else {
+                    acp::McpServer::Sse(
+                        acp::McpServerSse::new(entry.name, entry.url)
+                            .headers(headers)
+                            .meta(entry.meta),
+                    )
+                }
+            }
+            "stdio" => {
+                if entry.command.trim().is_empty() {
+                    return Err(invalid(
+                        "Supply a command for stdio or specify type http or sse.",
+                    ));
+                }
+                let args = server_list(entry.args)
+                    .ok_or_else(|| invalid("Use a list of strings for args."))?;
+                let env = server_list(entry.env).ok_or_else(|| {
+                    invalid("Use an env list with a name and value for each variable.")
+                })?;
+                acp::McpServer::Stdio(
+                    acp::McpServerStdio::new(entry.name, entry.command)
+                        .args(args)
+                        .env(env)
+                        .meta(entry.meta),
+                )
+            }
+            _ => return Err(invalid("Use type http, sse or stdio.")),
+        };
+        servers.push(server);
+    }
+    Ok(servers)
+}
+
 pub(super) fn session_settings(
     servers: Option<&str>,
     initial: Option<&str>,
     caps: &acp::AgentCapabilities,
 ) -> Result<(Vec<acp::McpServer>, Vec<acp::InitialSessionConfigOption>), Error> {
-    let invalid = || {
-        Error::new(
-            ErrorCode::INVALID_PARAMS,
-            "Check the MCP servers and initial settings in Session setup.",
-        )
-    };
-    let servers: Vec<acp::McpServer> =
-        serde_json::from_str(servers.unwrap_or("[]")).map_err(|_| invalid())?;
-    let initial = initial_settings(initial).map_err(|_| invalid())?;
-    let mut names = std::collections::HashSet::from(["tuki"]);
-    let web = |url: &str| {
-        reqwest::Url::parse(url).is_ok_and(|u| {
-            matches!(u.scheme(), "http" | "https")
-                && u.username().is_empty()
-                && u.password().is_none()
-        })
-    };
-    for server in &servers {
-        let name = match server {
-            acp::McpServer::Http(h) if caps.mcp_capabilities.http && web(&h.url) => &h.name,
-            acp::McpServer::Sse(h) if caps.mcp_capabilities.sse && web(&h.url) => &h.name,
-            acp::McpServer::Stdio(s) if !s.command.as_os_str().is_empty() => &s.name,
-            _ => return Err(invalid()),
-        };
-        if name.trim().is_empty() || !names.insert(name) {
-            return Err(invalid());
+    let servers = mcp_servers(servers)?;
+    let initial = initial_settings(initial)
+        .map_err(|_| failure::session_setup("Check the initial session options."))?;
+    for (index, server) in servers.iter().enumerate() {
+        match server {
+            acp::McpServer::Http(_) if !caps.mcp_capabilities.http => {
+                return Err(failure::mcp(index, "This agent does not support MCP HTTP."));
+            }
+            acp::McpServer::Sse(_) if !caps.mcp_capabilities.sse => {
+                return Err(failure::mcp(index, "This agent does not support MCP SSE."));
+            }
+            _ => {}
         }
     }
     if !initial.is_empty() && caps.session_capabilities.options.is_none() {
-        return Err(invalid());
+        return Err(failure::session_setup(
+            "This agent does not support initial session options.",
+        ));
     }
     Ok((servers, initial))
 }

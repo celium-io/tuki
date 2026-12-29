@@ -1,3 +1,4 @@
+import { revealTab } from "../revealTab";
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import {
   lazy,
@@ -11,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { BrowserShot, PromptImage } from "@tuki/protocol";
+import type { PromptImage } from "@tuki/protocol";
 import {
   ArrowLeft,
   ArrowRight,
@@ -41,6 +42,7 @@ import {
 import {
   addressUrl,
   browserShortcut,
+  macMenuKey,
   workspaceShortcut,
   type BrowserShortcut,
   type BrowserTab,
@@ -50,7 +52,15 @@ import { WebsiteChallenge } from "./WebsiteChallenge";
 import { PageDialog } from "./PageDialog";
 import { PagePicker } from "./PagePicker";
 import { openWebLink } from "../WebLink";
-import { browser, type BrowserView, type Picker, type Frame } from "./client";
+import {
+  browser,
+  type BrowserSession,
+  type Shot,
+  type Zoom,
+  type BrowserView,
+  type Picker,
+  type Frame,
+} from "./client";
 import { AgentIcon } from "../agents/AgentIcon";
 import "./browser.css";
 import { localHost } from "../host/host";
@@ -331,7 +341,8 @@ function StreamPage({
       });
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // A page streamed from another computer must not hold the Mac menu's keys.
+      if (event.isComposing || macMenuKey(event)) return;
       const shortcut = browserShortcut(
         event.code,
         event.ctrlKey || event.metaKey,
@@ -424,7 +435,6 @@ function StreamPage({
 }
 
 const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-type Zoom = number | "fit";
 
 function Address({
   tab,
@@ -580,14 +590,6 @@ function FindBar({
   );
 }
 
-type Shot = BrowserShot & {
-  id: string;
-  url: string;
-  width: number;
-  height: number;
-  phone: boolean;
-};
-
 async function takeShot(id: string, url: string, phone: boolean): Promise<Shot> {
   const shot = await browser.comparison(id);
   const image = new Image();
@@ -657,10 +659,14 @@ function Comparison({
 }
 
 export function BrowserPanel({
+  session,
+  reviewFile,
   onClose,
   onCapture,
   attachments = [],
 }: {
+  session?: BrowserSession;
+  reviewFile?: { path: string; open: () => void };
   onClose: () => void;
   onCapture: (...images: PromptImage[]) => void | Promise<boolean>;
   attachments?: readonly PromptImage[];
@@ -678,13 +684,16 @@ export function BrowserPanel({
   }
   const [picker, setPicker] = useState<Picker>();
   const [dismissed, setDismissed] = useState<string>();
-  const [phone, setPhone] = useState(false);
+  const [phone, setPhone] = useState(session?.phone ?? false);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [zooms, setZooms] = useState(new Map<string, Zoom>());
+  const [zooms, setZooms] = useState(() => session?.zooms ?? new Map<string, Zoom>());
   const [fitScale, setFitScale] = useState(1);
   const [finding, setFinding] = useState(false);
   const [capturing, setCapturing] = useState(false);
-  const [before, setBefore] = useState<Shot>();
+  const [before, setBefore] = useState<Shot | undefined>(session?.before);
+  useLayoutEffect(() => {
+    if (session) Object.assign(session, { before, phone, zooms });
+  }, [session, before, phone, zooms]);
   const [after, setAfter] = useState<Shot>();
   const [captureError, setCaptureError] = useState("");
   const [working, setWorking] = useState(false);
@@ -720,10 +729,10 @@ export function BrowserPanel({
   const smaller = zoomSteps.findLast((step) => step < zoom - 0.001);
   const larger = zoomSteps.find((step) => step > zoom + 0.001);
   useEffect(() => {
-    if ([...zooms.keys()].some((id) => !tabs.some((tab) => tab.id === id))) {
+    if (state && [...zooms.keys()].some((id) => !tabs.some((tab) => tab.id === id))) {
       setZooms(new Map([...zooms].filter(([id]) => tabs.some((tab) => tab.id === id))));
     }
-  }, [zooms, tabs]);
+  }, [zooms, tabs, state]);
 
   // Measure at normal size. Once a fixed width is known, dragging the
   // divider only changes the scale and needs no further page reads.
@@ -807,8 +816,8 @@ export function BrowserPanel({
   }, [activeId, state?.host, tab?.url, tab?.loading, tab?.error, editing, phone, zoom]);
 
   useEffect(() => {
-    if (before && !tabs.some((item) => item.id === before.id)) setBefore(undefined);
-  }, [tabs, before]);
+    if (state && before && !tabs.some((item) => item.id === before.id)) setBefore(undefined);
+  }, [tabs, before, state]);
 
   function backToPage() {
     setAfter(undefined);
@@ -933,7 +942,11 @@ export function BrowserPanel({
     }
   }
 
-  const onShortcut = useEffectEvent(perform);
+  const onShortcut = useEffectEvent((action: BrowserShortcut) => {
+    // The key came from a native tab. Keep the next one out of the message box.
+    panel.current?.focus();
+    perform(action);
+  });
   useEffect(() => {
     let changed = false;
     const unsubscribe = browser.onChange((next) => {
@@ -954,10 +967,15 @@ export function BrowserPanel({
     };
   }, [report]);
 
+  const tabOrder = JSON.stringify(tabs.map((t) => t.id));
+  useLayoutEffect(() => {
+    const strip = panel.current?.querySelector<HTMLElement>(".bp-tabs");
+    const current = strip?.querySelector<HTMLElement>('.bp-tab[data-active="true"]');
+    if (!strip || !current) return;
+    return revealTab(strip, current, ".bp-tab");
+  }, [activeId, tabOrder]);
+
   useEffect(() => {
-    panel.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     setError("");
     setSource(undefined);
     setFinding(false);
@@ -977,10 +995,11 @@ export function BrowserPanel({
           event.altKey,
           event.shiftKey,
         );
-        if (!action || event.repeat || event.nativeEvent.isComposing) return;
+        if (!action || event.nativeEvent.isComposing || macMenuKey(event)) return;
+        // Also claim a held key. The Mac menu acts on any key the panel leaves.
         event.preventDefault();
         event.stopPropagation();
-        perform(action);
+        if (!event.repeat) perform(action);
       }}
     >
       {guard.dialog}
@@ -994,6 +1013,11 @@ export function BrowserPanel({
         <nav className="bp-tabs" aria-label="Browser tabs">
           {!tabs.length && <span className="bp-title">Browser</span>}
           {tabs.map((t) => {
+            const matches =
+              t.kind === "html"
+                ? tabs.filter((other) => other.kind === "html" && other.title === t.title)
+                : [];
+            const label = matches.length > 1 ? `${matches.indexOf(t) + 1} · ${t.title}` : t.title;
             const Icon = t.loading ? LoaderCircle : t.kind === "html" ? CodeXml : Globe;
             return (
               <div className="bp-tab" key={t.id} data-active={t.id === activeId}>
@@ -1002,7 +1026,7 @@ export function BrowserPanel({
                   data-agent={t.agentOwned}
                   aria-description={t.agentOwned ? "Agent tab" : undefined}
                   aria-current={t.id === activeId ? "page" : undefined}
-                  title={t.title}
+                  title={label}
                   onClick={() => browser.select(t.id)}
                 >
                   {t.agentOwned && t.id !== activeId ? (
@@ -1010,10 +1034,10 @@ export function BrowserPanel({
                   ) : (
                     <Icon size={14} className={t.loading ? "bp-spin" : undefined} />
                   )}
-                  <span dir="auto">{t.title || t.url}</span>
+                  <span dir="auto">{label || t.url}</span>
                   {t.id !== activeId && <TabMessage tab={t} />}
                 </button>
-                <Tool label={`Close ${t.title}`} icon={X} onClick={() => closeTab(t.id)} />
+                <Tool label={`Close ${label}`} icon={X} onClick={() => closeTab(t.id)} />
               </div>
             );
           })}
@@ -1291,6 +1315,11 @@ export function BrowserPanel({
             <button className="bp-render" onClick={() => setSource({ id: activeId, html: "" })}>
               <CodeXml size={15} /> Paste HTML
             </button>
+            {!tabs.length && reviewFile && (
+              <button className="bp-render" onClick={reviewFile.open}>
+                Review {reviewFile.path} in Files
+              </button>
+            )}
           </div>
         ) : state.awaitingNative ? (
           <p className="bp-empty" role="status">

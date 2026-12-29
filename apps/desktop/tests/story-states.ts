@@ -123,6 +123,29 @@ const welcome = [
 
 const required = new Map<string, string[]>([
   [
+    "workspace-client--pending-session-setup",
+    ["click", "toBeVisible", "toBeNull", "click", "toHaveValue"],
+  ],
+  [
+    "workspace-client--saved-sessions",
+    [
+      "toHaveTextContent",
+      "toHaveTextContent",
+      "toHaveAttribute",
+      "toBeNull",
+      "toHaveAttribute",
+      "click",
+    ],
+  ],
+  [
+    "workspace-client--stopping",
+    ["toBeVisible", "toBeEnabled", "toBeNull", "click", "toHaveBeenCalledExactlyOnceWith"],
+  ],
+  [
+    "workspace-agent-failures--phone-sign-in-required",
+    ["toBeVisible", "toBeNull", "toBeVisible", "toBeVisible", "toBeNull", "toBeEnabled"],
+  ],
+  [
     "workspace-agent-failures--sign-in-required",
     ["toHaveTextContent", "click", "toBeVisible", "toBeNull", "click", "toBeNull", "toBeVisible"],
   ],
@@ -1299,6 +1322,10 @@ const required = new Map<string, string[]>([
     ["toHaveBeenCalledOnce", "toHaveTextContent", "toBeEnabled"],
   ],
   ["preferences-settings--notifications-enabled", ["toHaveBeenCalledOnce", "toHaveAttribute"]],
+  [
+    "preferences-settings--saved-palette",
+    ["click", "toHaveTextContent", "toBeChecked", "click", "toBe", "toBeNull"],
+  ],
   [
     "preferences-settings--project-display-saved",
     [

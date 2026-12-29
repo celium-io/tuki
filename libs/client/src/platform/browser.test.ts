@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressUrl, browserShortcut, webUrl } from "./browser.ts";
+import { addressUrl, browserShortcut, macMenuKey, webUrl } from "./browser.ts";
 
 test("web navigation accepts only explicit HTTP(S) without user credentials", () => {
   assert.equal(
@@ -64,9 +64,45 @@ test("tab shortcuts use the same key mapping in the native view and UI", () => {
   assert.equal(browserShortcut("Digit0", true, false, false), "zoomReset");
   assert.equal(browserShortcut("Equal", false, false, true), undefined);
   assert.equal(browserShortcut("KeyW", true, false, false), "close");
+  assert.equal(browserShortcut("KeyW", true, false, true), "close");
   assert.equal(browserShortcut("KeyW", false, false, false), undefined);
   assert.equal(browserShortcut("Tab", true, false, true), "previous");
   assert.equal(browserShortcut("ArrowLeft", false, true, false), "back");
+});
+
+test("the Mac menu keeps its own keys and leaves the rest to the page", () => {
+  const press = (key: string, code: string, held: string) =>
+    macMenuKey({
+      key,
+      code,
+      metaKey: held.includes("⌘"),
+      ctrlKey: held.includes("⌃"),
+      altKey: held.includes("⌥"),
+      shiftKey: held.includes("⇧"),
+    });
+  for (const [key, code, held] of [
+    ["q", "KeyQ", "⌘"],
+    ["h", "KeyH", "⌘"],
+    ["m", "KeyM", "⌘"],
+    ["W", "KeyW", "⇧⌘"],
+    ["f", "KeyF", "⌃⌘"],
+    ["˙", "KeyH", "⌥⌘"],
+    // On a French keyboard, Q, W and M sit elsewhere.
+    ["q", "KeyA", "⌘"],
+    ["W", "KeyZ", "⇧⌘"],
+    ["m", "Semicolon", "⌘"],
+  ] as const)
+    assert.ok(press(key, code, held), held + key);
+  for (const [key, code, held] of [
+    ["w", "KeyW", "⌘"],
+    ["r", "KeyR", "⌘"],
+    ["f", "KeyF", "⌘"],
+    ["=", "Equal", "⌘"],
+    ["a", "KeyQ", "⌘"],
+    ["f", "KeyF", "⌃"],
+    ["W", "KeyW", "⌃⇧"],
+  ] as const)
+    assert.ok(!press(key, code, held), held + key);
 });
 
 test("browser URL fuzzing only accepts canonical HTTP(S) destinations without credentials", () => {

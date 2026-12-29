@@ -140,7 +140,9 @@ const caps = {
     ? undefined
     : {},
   additionalDirectories: scenario === "single" ? undefined : {},
-  ...(v2 && scenario !== "nostdio" ? { mcp: { stdio: {} } } : {}),
+  ...(v2 && scenario !== "nostdio"
+    ? { mcp: { stdio: {}, ...(scenario === "mcplists" && { http: {} }) } }
+    : {}),
 };
 let session:
   | undefined
@@ -195,6 +197,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         : {
             protocolVersion: 1,
             agentCapabilities: {
+              ...(scenario === "mcplists" && { mcpCapabilities: { http: true } }),
               ...(feature === "plans" ? { promptCapabilities: { embeddedContext: true } } : {}),
               sessionCapabilities: caps,
               loadSession: scenario === "pending" || scenario === "legacy",
@@ -229,6 +232,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           ({
             type,
             name,
+            headers,
             command,
             args,
             env,
@@ -236,6 +240,9 @@ for await (const line of createInterface({ input: process.stdin })) {
           }: Record<string, unknown>) => ({
             type,
             name,
+            ...(type === "http" && {
+              headerCount: Array.isArray(headers) ? headers.length : undefined,
+            }),
             command,
             args,
             env,

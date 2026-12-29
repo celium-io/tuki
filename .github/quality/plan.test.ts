@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { integrationSuites } from "./mutations.ts";
 import { plan, localMutations, localPlan } from "./plan.ts";
 import { shouldPublish } from "./nightly.ts";
+import { isParentMoonSetting } from "./repository/config.ts";
 
 const e2e = ["verify-e2e-1", "verify-e2e-2", "verify-e2e-3"];
 const frontend = ["verify-static", "verify-storybook"];
@@ -44,8 +45,7 @@ const full = {
 };
 
 function workspace(root: string) {
-  // Nested Moon invocations must discover the fixture, not the parent task's workspace.
-  for (const key of Object.keys(process.env)) if (key.startsWith("MOON_")) delete process.env[key];
+  for (const key of Object.keys(process.env)) if (isParentMoonSetting(key)) delete process.env[key];
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "core.autocrlf=false", ...args], {
       cwd: root,

@@ -27,6 +27,7 @@ export interface Conversation {
   steeringTurn?: string;
   canHandoff?: boolean;
   preparing?: boolean;
+  importing?: boolean;
   startingAt?: number | null;
   cursors?: Cursor[];
   toolRevision?: number;
@@ -123,6 +124,7 @@ export function progressText(chat: Conversation) {
   if (request?.type === "question") return "Waiting for your answer";
   if (chat.githubRequest || chat.agentMessageRequest) return "Waiting for approval";
   if (chat.secretRequest) return "Waiting for your answer";
+  if (chat.importing) return "Importing conversation…";
   if (chat.applyingModel) return "Applying model…";
   if (workState?.state === "requires_action") return "Agent needs your attention";
   if (workState?.state === "unknown") return "Waiting for the agent to report its status";

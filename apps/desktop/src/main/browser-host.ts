@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { websiteDialogs } from "./browser-dialogs";
 import { session, WebContentsView, type BrowserWindow } from "electron";
 import { z } from "zod";
-import { browserShortcut, webUrl, workspaceShortcut } from "@tuki/client/shared/browser";
+import {
+  browserShortcut,
+  macMenuKey,
+  webUrl,
+  workspaceShortcut,
+} from "@tuki/client/shared/browser";
 
 /**
  * Hosts the server's browser tabs as native views so the desktop app shows them
@@ -233,14 +238,21 @@ export function installBrowserHost(win: BrowserWindow) {
       if (preview || !webUrl(event.url)) event.preventDefault();
     });
     contents.on("before-input-event", (event, input) => {
-      if (input.type !== "keyDown" || input.isComposing || input.isAutoRepeat) return;
-      if (input.key === "Enter" || input.key === " ") activate();
+      if (input.type !== "keyDown" || input.isComposing) return;
+      const { key, code, meta: metaKey, control: ctrlKey, alt: altKey, shift: shiftKey } = input;
+      if (macMenuKey({ key, code, metaKey, ctrlKey, altKey, shiftKey })) return;
       const action = browserShortcut(
         input.code,
         input.control || input.meta,
         input.alt,
         input.shift,
       );
+      if (input.isAutoRepeat) {
+        // The Mac menu acts on a held key unless the panel claims it.
+        if (action) event.preventDefault();
+        return;
+      }
+      if (input.key === "Enter" || input.key === " ") activate();
       if (shown !== id) return;
       if (!action) {
         if (!workspaceShortcut(input.code, input.control || input.meta, input.alt, input.shift))

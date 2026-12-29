@@ -648,6 +648,15 @@ test("reply links stay in their message or open a project file or folder", async
   await expect(link("unsafe")).toHaveCount(0);
   await link("single").click();
   await expect(page.locator(".cm-content")).toContainText("// unit 73");
+  const scroller = page.locator(".ws-editor .cm-scroller");
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
+  await scroller.evaluate((el) => (el.scrollTop = 120));
+  await page.getByRole("button", { name: "Browse files", exact: true }).click();
+  await expect(scroller).toHaveCount(0);
+  await page.getByRole("button", { name: "File tab main.js", exact: true }).click();
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeCloseTo(120, 0);
+  await link("single").click();
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
   await link("heading").click();
   await expect(prose.getByText("Map", { exact: true })).toBeFocused();
   await link("1").click();

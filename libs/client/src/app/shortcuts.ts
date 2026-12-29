@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from "react";
+import { macMenuKey } from "../platform/browser";
 
 export function useWorkspaceShortcuts(
   blocked: boolean,
@@ -10,6 +11,7 @@ export function useWorkspaceShortcuts(
   const markSide = () => (lastChat.current = "side-prompt");
   const hotkey = useEffectEvent((event: KeyboardEvent) => {
     if (blocked || event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (macMenuKey(event)) return;
     handle(event, lastChat.current);
   });
   useEffect(() => {

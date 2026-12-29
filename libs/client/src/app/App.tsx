@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -30,7 +31,8 @@ import {
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
-import { browser } from "../browser/client";
+import { browser, type BrowserSession } from "../browser/client";
+import { restoreFiles } from "../workspace/fileTabs";
 import { WorkspacePanel } from "../workspace";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
@@ -215,6 +217,26 @@ function ConnectedWorkspace({
   const panel = useSidePanel(selected, compact && !!host.id);
   const { open: setSide, watching } = panel;
   const side = view ? undefined : panel.active;
+  const hasBrowser = panel.tabs.includes("browser");
+  const browserSession = useMemo<BrowserSession>(
+    () => ({}),
+    [host, selected, thread?.provider, thread?.handoffPosition, hasBrowser],
+  );
+  useLayoutEffect(() => {
+    if (!hasBrowser) return;
+    browser.session = browserSession;
+    return () => {
+      browser.session = undefined;
+    };
+  }, [browserSession, hasBrowser]);
+  const reviewRoot =
+    side === "browser" && panel.tabs.includes("files") ? thread?.workspace : undefined;
+  const previewFile = useMemo(() => {
+    if (!reviewRoot) return;
+    const saved = restoreFiles(host, reviewRoot);
+    if (saved?.active && /\.html?$/i.test(saved.active)) return saved.active;
+    return saved?.tabs.findLast((file) => /\.html?$/i.test(file.path))?.path;
+  }, [host, reviewRoot]);
   function returnToChat() {
     // A panel saved at full width can cover the conversation when Home closes.
     if (view?.id === "home" && compact && panel.active) setSide(undefined);
@@ -861,6 +883,7 @@ function ConnectedWorkspace({
                 visible={mainVisible}
                 key={selected}
                 onAgents={() => setPage("agents")}
+                onSetup={manageHost ? () => setDialog({ kind: "setup", thread }) : undefined}
                 onSideChat={canCreate ? panel.create : undefined}
                 jump={jump}
                 onJumped={clearJump}
@@ -884,6 +907,12 @@ function ConnectedWorkspace({
                   <Suspense fallback={<p className="ws-message">Opening browser…</p>}>
                     <BrowserPanel
                       key={JSON.stringify([selected, thread.provider, thread.handoffPosition])}
+                      session={browserSession}
+                      reviewFile={
+                        previewFile
+                          ? { path: previewFile, open: () => onFile(previewFile) }
+                          : undefined
+                      }
                       attachments={chat.images}
                       onCapture={(...images) => attachImages(thread, images)}
                       onClose={() => setSide(undefined)}
@@ -902,7 +931,9 @@ function ConnectedWorkspace({
                     root={thread.workspace}
                     tab={side}
                     initialPath={fileRequest?.path}
-                    onPreview={(html, title) => preview(host, html, title)}
+                    onPreview={(html, path) =>
+                      preview(host, html, path.split("/").at(-1) ?? path, path)
+                    }
                     onAttach={referenceFile}
                   />
                 ) : sideThread && sideChat ? (
