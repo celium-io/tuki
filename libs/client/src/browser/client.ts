@@ -18,6 +18,20 @@ export type Challenge = Extract<BrowserEvent, { type: "challenge" }>;
 export type Picker = Extract<BrowserEvent, { type: "picker" }>;
 export type BrowserView = BrowserState & { awaitingNative?: boolean };
 
+export type Shot = BrowserShot & {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  phone: boolean;
+};
+export type Zoom = number | "fit";
+export interface BrowserSession {
+  before?: Shot;
+  phone?: boolean;
+  zooms?: Map<string, Zoom>;
+}
+
 type Pending = {
   resolve: (event: Exclude<BrowserEvent, { type: "state" | "picker" }>) => void;
   reject: (error: Error) => void;
@@ -40,6 +54,10 @@ export class BrowserClient {
     return this.projects.get(id);
   }
   state: BrowserView | undefined;
+  // The panel can unmount while its viewer still owns the comparison.
+  session?: BrowserSession;
+  private previews = new Map<string, string>();
+  private rendering = new Map<string, Promise<string>>();
   private nativeReady = false;
   private socket: WebSocket | undefined;
   private connecting = false;
@@ -173,6 +191,12 @@ export class BrowserClient {
   private publish(state: BrowserState) {
     for (const id of this.projects.keys())
       if (!state.tabs.some((tab) => tab.id === id)) this.projects.delete(id);
+    const before = this.session?.before;
+    if (this.session && before && !state.tabs.some((t) => t.id === before.id))
+      this.session.before = undefined;
+    for (const [key, id] of this.previews)
+      if (!state.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned))
+        this.previews.delete(key);
     for (const tab of this.challenges.keys())
       if (!state.tabs.some((t) => t.id === tab)) this.challenges.delete(tab);
     // An open panel can contain an unfinished address or HTML without a tab.
@@ -316,16 +340,40 @@ export class BrowserClient {
   ) {
     const id = await this.request(command);
     if (!id) throw new Error("The browser did not return a tab.");
-    if (project) this.projects.set(id, project);
     this.newAddress = command.type === "open" && !command.url ? id : undefined;
+    return this.reveal(id, project);
+  }
+
+  private reveal(id: string, project?: PreviewProject) {
+    if (project) this.projects.set(id, project);
     this.select(id);
     for (const listener of this.shows) listener();
     return id;
   }
 
+  async preview(source: string, html: string, title: string, project?: PreviewProject) {
+    // Offline tabs have immutable source. Index each edition without retaining or
+    // downloading up to 2 MiB of HTML for every open tab.
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html));
+    const key = source + ":" + new Uint8Array(digest).join(".");
+    const id = this.previews.get(key);
+    if (id && this.state?.tabs.some((t) => t.id === id && t.kind === "html" && !t.agentOwned))
+      return this.reveal(id, project);
+    const pending = this.rendering.get(key);
+    if (pending) return pending;
+    const result = this.openTab({ type: "render", html, title }, project);
+    this.rendering.set(key, result);
+    try {
+      const opened = await result;
+      this.previews.set(key, opened);
+      return opened;
+    } finally {
+      this.rendering.delete(key);
+    }
+  }
+
   open = (url?: string) => this.openTab({ type: "open", url });
-  render = (html: string, title?: string, project?: PreviewProject) =>
-    this.openTab({ type: "render", html, title }, project);
+  render = (html: string, title?: string) => this.openTab({ type: "render", html, title });
   source = async (id: string) => (await this.request({ type: "source", id })) ?? "";
   capture = async (id: string) => (await this.request({ type: "capture", id })) ?? "";
   navigate = (id: string, url: string) => this.request({ type: "navigate", id, url });

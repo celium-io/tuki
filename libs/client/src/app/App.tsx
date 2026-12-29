@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -30,7 +31,8 @@ import {
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { FilePicker } from "../FilePicker";
-import { browser } from "../browser/client";
+import { browser, type BrowserSession } from "../browser/client";
+import { restoreFiles } from "../workspace/fileTabs";
 import { WorkspacePanel } from "../workspace";
 import { AgentMessageApproval } from "../workspace/AgentMessageApproval";
 import { GithubApproval } from "../workspace/GithubApproval";
@@ -46,6 +48,7 @@ import { useButtonTooltips } from "./useButtonTooltips";
 import { usePreloadModels } from "../chat/modelPreviews";
 import { useAgents } from "../agents/agents";
 import { ThreadAccount } from "../agents/ThreadAccount";
+import { preview } from "../chat/MessageActions";
 import { basename, threadMarkdown } from "../chat/history";
 import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
@@ -214,6 +217,26 @@ function ConnectedWorkspace({
   const panel = useSidePanel(selected, compact && !!host.id);
   const { open: setSide, watching } = panel;
   const side = view ? undefined : panel.active;
+  const hasBrowser = panel.tabs.includes("browser");
+  const browserSession = useMemo<BrowserSession>(
+    () => ({}),
+    [host, selected, thread?.provider, thread?.handoffPosition, hasBrowser],
+  );
+  useLayoutEffect(() => {
+    if (!hasBrowser) return;
+    browser.session = browserSession;
+    return () => {
+      browser.session = undefined;
+    };
+  }, [browserSession, hasBrowser]);
+  const reviewRoot =
+    side === "browser" && panel.tabs.includes("files") ? thread?.workspace : undefined;
+  const previewFile = useMemo(() => {
+    if (!reviewRoot) return;
+    const saved = restoreFiles(host, reviewRoot);
+    if (saved?.active && /\.html?$/i.test(saved.active)) return saved.active;
+    return saved?.tabs.findLast((file) => /\.html?$/i.test(file.path))?.path;
+  }, [host, reviewRoot]);
   function returnToChat() {
     // A panel saved at full width can cover the conversation when Home closes.
     if (view?.id === "home" && compact && panel.active) setSide(undefined);
@@ -898,6 +921,12 @@ function ConnectedWorkspace({
                           ? { threadId: selected, root: thread.workspace, run: onRunProject }
                           : undefined
                       }
+                      session={browserSession}
+                      reviewFile={
+                        previewFile
+                          ? { path: previewFile, open: () => onFile(previewFile, undefined, false) }
+                          : undefined
+                      }
                       attachments={chat.images}
                       onCapture={(...images) => attachImages(thread, images)}
                       onClose={() => setSide(undefined)}
@@ -918,10 +947,8 @@ function ConnectedWorkspace({
                     initialPath={fileRequest?.path}
                     chooseHtml={fileRequest?.chooseHtml}
                     onRunProject={onRunProject}
-                    onPreview={(html, title) =>
-                      void browser
-                        .render(html, title, { threadId: selected, root: thread.workspace })
-                        .catch(host.report)
+                    onPreview={(html, path) =>
+                      preview(host, html, path.split("/").at(-1) ?? path, path)
                     }
                     onAttach={referenceFile}
                   />

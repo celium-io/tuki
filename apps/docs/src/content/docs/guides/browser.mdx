@@ -5,25 +5,25 @@ description: "Open your running app beside the chat, test it at phone width or s
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-1. Click a web link in a chat or [terminal](/guides/terminal), or press **Ctrl+T** and enter an address. For a local site, the port is enough. `3000` opens `http://localhost:3000/`.
-2. Choose **Use phone width** to test a small screen and **Use full width** to go back.
-3. Choose **Attach screenshot to draft** to show the agent what you see. Check the page for private details before you send it.
+1. Click a chat or [terminal](/guides/terminal) link, or press **Ctrl+T** and enter an address. `3000` opens `http://localhost:3000/`.
+2. Switch between **Use phone width** and **Use full width**.
+3. Choose **Attach screenshot to draft**. Check for private details before sending.
 
 <GuideShot src="/images/browser.png" width={1236} height={740} alt="A narrow page inside a wider Browser panel. The camera and screen width buttons sit beside the address bar." caption="The width button changes the page inside Tuki. Use the camera to add the visible area to your draft." />
 
-**Everyone connected to this server shares your tabs.** They see the same page and edits. Paired phones can't open the browser.
+**Connected viewers share tabs and edits.** Paired phones can’t open Browser.
 
 For downloads, choose **Open in external browser**. You may have to sign in again. You can also [open every link there](/guides/settings#choose-where-links-open).
 
 ## Fit a wide page
 
-Choose **Page zoom → Fit to width**. Tuki shrinks the page as you resize the panel, down to 25%. If it still scrolls sideways, widen the panel.
+**Page zoom → Fit to width** shrinks the page to 25% if needed. Still scrolling sideways? Widen the panel.
 
 <GuideShot src="/images/browser-zoom.png" width={1236} height={248} alt="Page zoom controls with Fit to width selected and the page at 50%." caption="Select the percentage to return to 100%." />
 
 ## Read a PDF
 
-Open a link to a PDF and use **Next page** and **Previous page**. Other windows keep their own page. Files over 12 MiB, with a password or that start a download need **Open in external browser**.
+Use **Next page** and **Previous page** independently in each window. Choose **Open in external browser** for downloads, password-protected PDFs or files over 12 MiB.
 
 <GuideShot src="/images/garden-document.png" width={536} height={470} alt="A garden club PDF open on page one of two with Next page enabled." />
 
@@ -44,7 +44,7 @@ Only the window that started the request can answer. Agents can't.
 
 <GuideShot src="/images/browser-comparison.png" width={1236} height={916} alt="Before and After show a checkout button that now fits the panel but has changed from green to blue." caption="The button fits after the change. Compare the color too." />
 
-If the views don't line up, go back to the same address, width, zoom and scroll position. Closing the tab or switching threads clears the **Before** image.
+Match the address, width, zoom and scroll position. **Before** stays private to this window through switches to **Files** or **Changes**. Closing the tab, switching threads or reloading Tuki clears it.
 
 ## Let an agent use a site
 
@@ -64,6 +64,12 @@ Follow an HTML file link in chat or choose **Open HTML** in [Files](/guides/file
 
 <GuideShot src="/images/open-html.png" width={440} height={322} alt="Open HTML offers View source, Offline preview and Run project" />
 
-For trusted code, hover and choose **Run HTML**, or use **Paste HTML** in a new tab. Check link addresses before leaving a preview. Agents can also show interactive previews in chat.
+For trusted code, hover and choose **Run HTML**, or use **Paste HTML** in a new tab. Check link addresses before leaving a preview. Interactive visuals from agents stay in chat when you reopen it.
 
 <GuideShot src="/images/html.png" width={1160} height={658} alt="A slider you can try directly in chat" />
+
+**Offline preview** reuses unchanged previews in this window. Edits open numbered tabs. **Render in new tab** always creates a copy.
+
+Browser starts empty after a desktop restart. Choose **Review** for an open HTML file, then **Open HTML** to choose how to open it.
+
+<GuideShot src="/images/review-preview.png" width={600} height={440} alt="Empty Browser with a Review spring.html in Files button below Paste HTML." caption="Review opens the file without running its scripts." />
