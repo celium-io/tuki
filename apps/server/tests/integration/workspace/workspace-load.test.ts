@@ -22,7 +22,7 @@ test(
     // Each synthetic writer deliberately chooses to replace the latest
     // revision after a conflict. Keep the same 240 successful writes.
     async function write(viewer: RpcClient, draft: string) {
-      for (;;) {
+      for (let attempt = 0; attempt <= 240; attempt++) {
         try {
           await act(viewer, { type: "setDraft", draft });
           return;
@@ -31,6 +31,7 @@ test(
           conflicts++;
         }
       }
+      assert.fail("Every retry should observe a newer draft revision");
     }
     await Promise.all(
       viewers.map(async (viewer, index) => {

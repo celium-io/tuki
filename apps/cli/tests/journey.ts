@@ -50,7 +50,7 @@ async function pairedPrompt(
     socket.send(JSON.stringify({ id, command }));
     await waitFor(() => replies.has(id));
     const reply = replies.get(id)!;
-    if (reply.error) throw new Error(reply.error);
+    if (typeof reply.error === "string") throw new Error(reply.error);
   }
   try {
     await once(socket, "open", { signal });

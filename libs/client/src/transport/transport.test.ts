@@ -3780,3 +3780,132 @@ for (const offline of [true, false])
     if (!offline) assert.equal(ws.last.command?.action?.draft, "Newer");
     assert.ok(!ws.sent.some((p) => p.command?.action?.type === "submit"));
   });
+
+for (const outcome of ["conflict", "failed save", "saved", "revoked"] as const)
+  test(
+    "a superseded immediate Send preserves both edits except on revocation: " + outcome,
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const { owner, ws, api } = await openDraftPhone();
+      const actions = chatActions(owner);
+      actions.setDraft("id", "Intended");
+      if (outcome === "saved") {
+        t.mock.timers.tick(200);
+        ws.receive({
+          view: {
+            selected: "id",
+            threads: { id: { id: "id", draft: "Intended", draftGeneration: 3, draftRevision: 1 } },
+          },
+        });
+        ws.receive({ id: ws.last.id, value: null });
+        await tick();
+      }
+      const pending = actions.submit(owner.chats.getState().threads.id!, "Intended");
+      const save = ws.sent.at(-2)!;
+      const submit = ws.last;
+      assert.equal(submit.command?.action?.type, "submit");
+      actions.setDraft("id", "Newer");
+      if (outcome === "revoked") ws.onclose?.({ code: 4401 });
+      else {
+        if (outcome === "conflict")
+          ws.receive({
+            view: {
+              selected: "id",
+              threads: { id: { id: "id", draft: "Shared", draftGeneration: 3, draftRevision: 1 } },
+            },
+          });
+        if (outcome !== "saved") ws.receive({ id: save.id, error: "Save failed" });
+        ws.receive({ id: submit.id, error: "Message not sent" });
+      }
+      assert.equal(await pending, false);
+      const key = "tuki.unsavedDrafts";
+      const state = owner.chats.getState();
+      if (outcome === "revoked") {
+        assert.equal(sessionStorage.getItem(key), null);
+        assert.equal(state.recoveredDrafts, undefined);
+        return;
+      }
+      assert.equal(state.threads.id?.draft, outcome === "conflict" ? "Shared" : "Newer");
+      assert.deepEqual(
+        state.recoveredDrafts,
+        outcome === "conflict" ? ["Newer", "Intended"] : ["Intended"],
+      );
+      assert.match(sessionStorage.getItem(key)!, /Intended/);
+      assert.match(sessionStorage.getItem(key)!, /Newer/);
+      assert.equal(api.remote.canReload?.(), false);
+      api.remote.dismissRecovered?.("Intended");
+      assert.equal(api.remote.canReload?.(), false);
+      if (outcome === "conflict") {
+        api.remote.dismissRecovered?.("Newer");
+        assert.equal(api.remote.canReload?.(), true);
+        assert.equal(sessionStorage.getItem(key), null);
+      }
+    },
+  );
+
+for (const action of [
+  "newSideChat",
+  "stashPrompt",
+  "restoreStashedPrompt",
+  "attachImages",
+] as const)
+  test(action + " waits for the latest edit even behind another save", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { owner, ws, api } = await openDraftPhone();
+    const actions = chatActions(owner);
+    actions.setDraft("id", "/side A");
+    t.mock.timers.tick(200);
+    const first = ws.last;
+    const draft = "/side AB";
+    actions.setDraft("id", draft);
+    const pending =
+      action === "newSideChat"
+        ? actions.newSideChat("id", undefined, "AB", draft)
+        : action === "attachImages"
+          ? actions.attachImages(owner.chats.getState().threads.id!, [], { draft, at: 0 })
+          : api.remote.request({
+              type: "thread",
+              threadId: "id",
+              action:
+                action === "stashPrompt"
+                  ? { type: action, draft }
+                  : { type: action, draft, id: "stashed" },
+            });
+    assert.equal(ws.last, first);
+    function confirm(draft: string, draftRevision: number) {
+      ws.receive({
+        view: {
+          selected: "id",
+          threads: { id: { id: "id", draft, draftGeneration: 3, draftRevision } },
+        },
+      });
+      ws.receive({ id: ws.last.id, value: null });
+    }
+    confirm("/side A", 1);
+    await tick();
+    assert.equal(ws.last.command?.action?.draft, draft);
+    assert.equal(ws.last.command?.action?.type, "setDraft");
+    confirm(draft, 2);
+    await tick();
+    assert.equal(ws.last.command?.action?.type ?? ws.last.command?.type, action);
+    ws.receive({ id: ws.last.id, value: "child" });
+    await pending;
+  });
+
+test("a side chat cannot consume a matching command after a competing edit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws } = await openDraftPhone();
+  const actions = chatActions(owner);
+  const draft = "/side Garden";
+  actions.setDraft("id", draft);
+  const pending = actions.newSideChat("id", undefined, "Garden", draft);
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: { id: { id: "id", draft, draftGeneration: 3, draftRevision: 1 } },
+    },
+  });
+  ws.receive({ id: ws.last.id, error: "Stale draft" });
+  await assert.rejects(pending, /Check your draft/);
+  assert.ok(!ws.sent.some((packet) => packet.command?.type === "newSideChat"));
+});

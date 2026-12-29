@@ -197,6 +197,19 @@ export function platform(
       })),
     native && !limited ? (id) => host.chats.getState().threads[id]?.draft : undefined,
   );
+  async function syncDraft(threadId: string) {
+    const edit = drafts.get(threadId);
+    if (!edit) return;
+    // A lost reply could replay this edit over a later append or replacement.
+    // Wait for it before applying the reviewed change.
+    const connection = socket;
+    flush();
+    const active = saving.get(threadId);
+    await active?.saving;
+    if (active !== edit && socket === connection) await edit.saving;
+    if (socket !== connection || !edit.confirmed || drafts.has(threadId))
+      throw new Error("Check your draft and try again.");
+  }
   function request<T = void>(command: WorkspaceCommand): Promise<T> {
     if (
       ready &&
@@ -206,6 +219,19 @@ export function platform(
       drafts.get(command.threadId)?.draft.trim() === command.action.text.trim()
     )
       markSubmitted(command.threadId, command.action.draftGeneration);
+    // A command that consumes the displayed text cannot overtake a coalesced edit.
+    const dependency =
+      command.type === "newSideChat" && command.command != null
+        ? command.parentId
+        : command.type === "thread" &&
+            (command.action.type === "stashPrompt" ||
+              command.action.type === "restoreStashedPrompt" ||
+              command.action.type === "appendDiffComments" ||
+              (command.action.type === "attachImages" && command.action.insertion))
+          ? command.threadId
+          : undefined;
+    if (dependency && drafts.has(dependency))
+      return syncDraft(dependency).then(() => send<T>(command));
     if (command.type === "watchThread") watching = command.threadId;
     if (
       [
@@ -239,12 +265,22 @@ export function platform(
       const edit = drafts.get(id);
       const active = saving.get(id);
       if (edit && !active) return Promise.reject(new Error("Check your draft before sending."));
+      const attempted = edit?.draft ?? host.chats.getState().threads[id]?.draft;
+      const sentText = command.action.text;
+      function keepAttempt() {
+        if (
+          attempted &&
+          attempted.trim() === sentText.trim() &&
+          !host.lifetime.signal.aborted &&
+          host.chats.getState().threads[id]?.draft !== attempted
+        )
+          host.chats.setState({ recoveredDrafts: keepCopy(attempted) });
+      }
       if (active && active !== edit) {
         const connection = socket;
         return active.saving!.then(() => {
           if (socket !== connection || !edit || drafts.get(id) !== edit) {
-            if (edit && drafts.get(id) !== edit && (socket === connection || drafts.has(id)))
-              host.chats.setState({ recoveredDrafts: keepCopy(edit.draft) });
+            keepAttempt();
             throw new Error("Message not sent. Check your draft before sending.");
           }
           return request<T>(command);
@@ -253,10 +289,15 @@ export function platform(
       sending.add(id);
       return send<T>(
         edit ? { ...command, action: { ...command.action, afterDraft: edit.revision } } : command,
-      ).finally(() => {
-        sending.delete(id);
-        if (drafts.has(id)) flush();
-      });
+      )
+        .catch((error) => {
+          keepAttempt();
+          throw error;
+        })
+        .finally(() => {
+          sending.delete(id);
+          if (drafts.has(id)) flush();
+        });
     }
     const terminal =
       command.type === "projectActions" && command.operation.type === "run"
@@ -802,19 +843,7 @@ export function platform(
         host.chats.setState({ recoveredDrafts: dismissRecovered(value) });
       },
       setDraft,
-      async syncDraft(threadId) {
-        const edit = drafts.get(threadId);
-        if (!edit) return;
-        // A lost reply could replay this edit over a later append or replacement.
-        // Wait for it before applying the reviewed change.
-        const connection = socket;
-        flush();
-        const active = saving.get(threadId);
-        await active?.saving;
-        if (active !== edit && socket === connection) await edit.saving;
-        if (socket !== connection || !edit.confirmed || drafts.has(threadId))
-          throw new Error("Check your draft and try again.");
-      },
+      syncDraft,
       async start() {
         await start();
         if (!link?.signal.aborted) window.addEventListener?.("pagehide", flush);
