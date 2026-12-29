@@ -51,18 +51,45 @@ pub(in crate::runtime) struct Previous {
     agents: Option<Value>,
     preferences: Option<Value>,
     model_previews: Option<Value>,
-    threads: HashMap<String, Value>,
+    #[cfg(test)]
+    builds: usize,
+    threads: HashMap<String, SentSummary>,
     workflow_revisions: Option<Vec<String>>,
     model_generation: u64,
 }
+
+struct SentSummary {
+    revision: SummaryRevision,
+    value: Value,
+}
+
+// Only metadata has a single writer interface. Derive the rest from live
+// state, including status changes that don't touch the saved thread.
+#[derive(PartialEq)]
+struct SummaryRevision {
+    metadata: u64,
+    busy: bool,
+    waiting: bool,
+    background: bool,
+    transient: bool,
+    no_history: bool,
+    attachments: bool,
+    plan: u32,
+    preview: bool,
+    history: Option<(u64, usize)>,
+}
+
 #[derive(Default)]
 struct Transcript {
     // Parent link row to last known child receipt row, never cached content.
     links: std::collections::BTreeMap<usize, Option<usize>>,
+    instance: u64,
     selected: String,
     chat: Value,
     start: usize,
     entries: Vec<Option<(i64, u64)>>,
+    #[cfg(test)]
+    scans: usize,
     transcript_revision: u64,
     outbox: Option<u64>,
 }
@@ -93,7 +120,7 @@ impl Previous {
     pub(in crate::runtime) fn invalidate_draft(&mut self, id: &str) {
         // Keep membership so a concurrent deletion still emits a tombstone.
         if let Some(summary) = self.threads.get_mut(id) {
-            *summary = Value::Null;
+            summary.value["draft"] = Value::Null;
         }
     }
 }
@@ -169,7 +196,7 @@ impl Hub {
                 .previous
                 .threads
                 .get(&v.selected)
-                .and_then(|t| t["workspace"].as_str())
+                .and_then(|t| t.value["workspace"].as_str())
                 .unwrap_or_default();
             v.selected = d.after_removal(previous).unwrap_or_default();
         }
@@ -326,13 +353,31 @@ impl Hub {
                 continue;
             }
             let meta = &thread.meta;
-            let mut summary = meta.fields.clone();
-            if let Some(fields) = summary.as_object_mut() {
-                fields.remove("promptPreview");
-                fields.remove("organizedWith");
-                fields.remove("archivedWith");
+            let busy = thread.busy_including_scheduled_work();
+            let waiting = thread.needs_attention(phone);
+            // Task graph changes can be independent of the visible summary.
+            if !phone {
+                if thread.meta.fields["archived"] == true {
+                    id.hash(&mut task_signal);
+                }
+                if thread.busy() || !thread.meta.work.is_empty() {
+                    id.hash(&mut task_signal);
+                    thread.turn.hash(&mut task_signal);
+                    thread.profile.activity_label().hash(&mut task_signal);
+                    busy.hash(&mut task_signal);
+                    waiting.hash(&mut task_signal);
+                }
+                if let Some(revision) = &thread.task_revision {
+                    revision.hash(&mut task_signal);
+                    thread.meta.fields["title"].as_str().hash(&mut task_signal);
+                    thread.meta.workspace.hash(&mut task_signal);
+                    if thread.has_active_task() {
+                        std::mem::discriminant(&thread.chat.status).hash(&mut task_signal);
+                        waiting.hash(&mut task_signal);
+                    }
+                }
             }
-            if !phone
+            let preview = !phone
                 && thread.searchable_in(&meta.workspace)
                 && meta.fields["title"].as_str().is_some_and(|title| {
                     titles
@@ -340,7 +385,53 @@ impl Hub {
                         .copied()
                         .unwrap_or_default()
                         > 1
-                })
+                });
+            let revision = SummaryRevision {
+                metadata: meta.revision(),
+                busy,
+                waiting,
+                background: !phone && thread.background_work(),
+                transient: thread.composer.is_some(),
+                no_history: thread.entries.is_empty()
+                    && thread.outbox.queue.is_empty()
+                    && thread.outbox.stash.is_empty()
+                    && thread.outbox.pending.is_none()
+                    && !meta.fields["pendingSession"].is_object(),
+                attachments: !thread.outbox.images.is_empty(),
+                plan: thread.outbox.plan_revision,
+                preview,
+                history: (preview || meta.fields["sideChat"] == true)
+                    .then_some((thread.transcript_revision, thread.entries.len())),
+            };
+            let branch = d.worktree_branches.get(&meta.workspace);
+            let previous = prev.threads.get_mut(id);
+            // Quota deadlines and fork excerpts depend on other threads and
+            // the viewer's current selection. Always project those afresh.
+            if let Some(sent) = &previous
+                && sent.revision == revision
+                && !sent.value["draft"].is_null()
+                && (revision.history.is_none() || !thread.has_unsaved_entries())
+                && meta.fields["quotaPause"].is_null()
+                && !meta.fields["forkOrigin"].is_object()
+                && (phone || sent.value["worktreeBranch"].as_str() == branch.map(String::as_str))
+                && ((phone && !workspace)
+                    || sent.value["organizationRevision"] == thread.organization_revision)
+                && (workspace
+                    || sent.value["completedTurn"].as_str() == thread.completed_turn.as_deref())
+            {
+                continue;
+            }
+            #[cfg(test)]
+            {
+                prev.builds += 1;
+            }
+            let mut summary = meta.fields.clone();
+            if let Some(fields) = summary.as_object_mut() {
+                fields.remove("promptPreview");
+                fields.remove("organizedWith");
+                fields.remove("archivedWith");
+            }
+            if preview
                 && let Some(text) = thread.entries.iter().rev().take(12).find_map(|e| {
                     let ("user", text) = e.visible_message()? else {
                         return None;
@@ -352,7 +443,7 @@ impl Hub {
             }
             summary["id"] = json!(meta.id);
             summary["workspace"] = json!(meta.workspace);
-            if let Some(branch) = d.worktree_branches.get(&meta.workspace) {
+            if let Some(branch) = branch {
                 summary["worktreeBranch"] = json!(branch);
             }
             summary["provider"] = json!(meta.provider);
@@ -401,19 +492,13 @@ impl Hub {
             if phone {
                 phones::filter_thread(&mut summary);
             }
-            // Summaries must also cover unselected conversations and files without inline anchors.
-            if thread.entries.is_empty()
-                && thread.outbox.queue.is_empty()
-                && thread.outbox.stash.is_empty()
-                && thread.outbox.pending.is_none()
-                && !meta.fields["pendingSession"].is_object()
-            {
+            if revision.no_history {
                 summary["noHistory"] = json!(true);
             }
-            if !thread.outbox.images.is_empty() {
+            if revision.attachments {
                 summary["hasAttachments"] = json!(true);
             }
-            if thread.composer.is_some() {
+            if revision.transient {
                 summary["transient"] = json!(true);
             }
             summary.as_object_mut().unwrap().remove("sideContext");
@@ -426,33 +511,10 @@ impl Hub {
                         .any(|e| e.fields["type"] == "agent")
                 );
             }
-            summary["busy"] = json!(thread.busy_including_scheduled_work());
-            summary["waiting"] = json!(thread.needs_attention(phone));
-            // Invalidate only. Never scan task history on typing or streaming.
-            // The actual edit revision is checked separately for the project.
-            if !phone {
-                if thread.background_work() {
-                    summary["backgroundWork"] = json!(true);
-                }
-                if thread.meta.fields["archived"] == true {
-                    id.hash(&mut task_signal);
-                }
-                if thread.busy() || !thread.meta.work.is_empty() {
-                    id.hash(&mut task_signal);
-                    thread.turn.hash(&mut task_signal);
-                    thread.profile.activity_label().hash(&mut task_signal);
-                    (summary["busy"] == true).hash(&mut task_signal);
-                    (summary["waiting"] == true).hash(&mut task_signal);
-                }
-                if let Some(revision) = &thread.task_revision {
-                    revision.hash(&mut task_signal);
-                    thread.meta.fields["title"].as_str().hash(&mut task_signal);
-                    thread.meta.workspace.hash(&mut task_signal);
-                    if thread.has_active_task() {
-                        std::mem::discriminant(&thread.chat.status).hash(&mut task_signal);
-                        (summary["waiting"] == true).hash(&mut task_signal);
-                    }
-                }
+            summary["busy"] = json!(busy);
+            summary["waiting"] = json!(waiting);
+            if revision.background {
+                summary["backgroundWork"] = json!(true);
             }
             if !phone || workspace {
                 summary["organizationRevision"] = json!(thread.organization_revision);
@@ -460,10 +522,20 @@ impl Hub {
             if !workspace && let Some(marker) = &thread.completed_turn {
                 summary["completedTurn"] = json!(marker);
             }
-            if prev.threads.get(id) != Some(&summary) {
-                prev.threads.insert(id.clone(), summary.clone());
-                updates.insert(id.clone(), Some(summary));
+            if let Some(sent) = previous
+                && sent.value == summary
+            {
+                sent.revision = revision;
+                continue;
             }
+            prev.threads.insert(
+                id.clone(),
+                SentSummary {
+                    revision,
+                    value: summary.clone(),
+                },
+            );
+            updates.insert(id.clone(), Some(summary));
         }
         prev.threads.retain(|id, _| {
             if d.threads
@@ -537,7 +609,8 @@ impl Transcript {
             selected: t.meta.id.clone(),
             ..Default::default()
         };
-        let reset = self.selected != t.meta.id;
+        let reset = self.selected != t.meta.id || self.instance != t.instance;
+        self.instance = t.instance;
         let latest = if phone {
             t.entries.len().saturating_sub(HISTORY_PAGE)
         } else {
@@ -672,9 +745,23 @@ impl Transcript {
         {
             return;
         }
+        // The hint covers one publication only. A delayed viewer may have
+        // missed earlier edits, and prepended pages still need every new row.
+        let first = if !reset
+            && self.entries.first() != Some(&None)
+            && t.transcript_revision == self.transcript_revision + 1
+        {
+            t.changed_from.saturating_sub(self.start).min(old_len)
+        } else {
+            0
+        };
         self.transcript_revision = t.transcript_revision;
         let mut changed = vec![];
-        for (i, e) in rows.iter().enumerate() {
+        for (i, e) in rows.iter().enumerate().skip(first) {
+            #[cfg(test)]
+            {
+                self.scans += 1;
+            }
             let version = Some((e.position, e.revision));
             if self.entries.get(i) == Some(&version) {
                 continue;
@@ -713,6 +800,9 @@ impl Transcript {
         }
     }
 }
+
+#[cfg(test)]
+mod delivery;
 
 #[cfg(test)]
 mod tests {

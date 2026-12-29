@@ -1178,6 +1178,7 @@ impl Thread {
         }
         let prompt: Prompt = serde_json::from_value(self.entries[index].fields.clone())?;
         let position = self.entries.remove(index).position;
+        self.rows_removed();
         self.profile.detach(&[position]);
         if self.meta.draft.is_empty()
             && self.outbox.queue.is_empty()
@@ -1277,6 +1278,7 @@ impl Thread {
         };
         let prompt = serde_json::from_value(self.entries[index].fields.clone())?;
         self.entries.remove(index);
+        self.rows_removed();
         self.profile.detach(&[position]);
         self.outbox_mut().queue.push_front(QueuedPrompt {
             queued_at: Some(now()),
