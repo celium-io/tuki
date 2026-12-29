@@ -225,6 +225,20 @@ export const Blank = meta.story({
   },
 });
 
+export const ReviewFile = meta.story({
+  args: { reviewFile: { path: "spring.html", open: fn() } },
+  beforeEach() {
+    browser.list = async () => ({ ...state, tabs: [], activeId: null });
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const review = await canvas.findByRole("button", { name: "Review spring.html in Files" });
+    await expect(args.reviewFile!.open).not.toHaveBeenCalled();
+    await userEvent.click(review);
+    await expect(args.reviewFile!.open).toHaveBeenCalledTimes(1);
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
+
 function offlinePreview() {
   browser.list = async () => ({ ...state, tabs: [{ ...tab, kind: "html", url: "" }] });
 }
