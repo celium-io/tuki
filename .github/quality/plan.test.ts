@@ -642,7 +642,13 @@ test("Moon selects the required checks from the actual PR diff", () => {
     change("apps/server/src/runtime/projects/project_actions/verification.rs").mutations,
     ["project-actions"],
   );
-  for (const file of ["build.ts", "installer.nsh", "smoke.ts", "speech-notices/NOTICES.txt"]) {
+  for (const file of [
+    "build.ts",
+    "installer.nsh",
+    "upgrade-deb.sh",
+    "smoke.ts",
+    "speech-notices/NOTICES.txt",
+  ]) {
     assert.deepEqual(change("apps/desktop/packaging/" + file), full, file);
   }
   assert.deepEqual(change("apps/desktop/tests/visuals.ts"), {
@@ -795,7 +801,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     mutations: rustShards,
   };
   assert.deepEqual(change("apps/server/src/main.rs"), backend);
-  for (const file of ["documents.rs", "dialogs.rs", "socket.rs", "mod.rs"]) {
+  for (const file of ["documents.rs", "dialogs.rs", "events.rs", "socket.rs", "mod.rs"]) {
     assert.deepEqual(change("apps/server/src/browser/" + file).mutations, ["browser-security"]);
   }
   for (const file of [

@@ -44,6 +44,17 @@ export const SurveyDiagram = meta.story({
     await expect(
       await canvas.findByRole("img", { name: "Mermaid diagram" }, { timeout: 6000 }),
     ).toBeVisible();
+    canvas.getByLabelText("Expand diagram").focus();
+    await userEvent.keyboard("{Enter}");
+    const viewer = within(
+      await within(document.body).findByRole("dialog", { name: "Mermaid diagram" }),
+    );
+    await userEvent.click(viewer.getByLabelText("Zoom in"));
+    await expect(viewer.getByLabelText("Reset zoom")).toHaveTextContent("125%");
+    await userEvent.click(viewer.getByText("Fit to window"));
+    await expect(viewer.getByText("Fit to window")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvas.getByLabelText("Expand diagram")).toHaveFocus());
     canvas.getByRole("button", { name: "Show source" }).focus();
     await userEvent.keyboard("{Enter}");
     await expect(canvas.getByText(/flowchart LR/)).toBeVisible();

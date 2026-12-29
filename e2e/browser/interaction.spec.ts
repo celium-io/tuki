@@ -73,8 +73,6 @@ test("menus and settings hide only the native view", async ({ workspace, site })
   await expect(d.locator(".message.agent").last()).toContainText("Received: Visit the garden");
   await d.getByRole("button", { name: "New thread in No Project" }).click();
   await expect(d.locator(".crumb strong")).toHaveText("New thread");
-  // The account dialog closes when preparation assigns the new session its ID.
-  await expect(button(d, "Select model, Claude Code, Demo")).toBeVisible();
   await visit(d, site.url);
   const visible = () =>
     workspace.application.evaluate(({ BrowserWindow }) =>
@@ -94,6 +92,8 @@ test("menus and settings hide only the native view", async ({ workspace, site })
   await expect.poll(visible).toBe(false);
   await d.keyboard.press("Escape");
   await expect.poll(visible).toBe(true);
+  // Assigning the prepared session invalidates an account dialog opened for the old session.
+  await expect(button(d, "Select model, Claude Code, Demo")).toBeVisible();
   for (const [name, title] of [
     ["Session setup", "Session setup"],
     ["Agent account", "Claude Code account"],
