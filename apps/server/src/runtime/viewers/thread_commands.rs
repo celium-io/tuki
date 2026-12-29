@@ -462,9 +462,7 @@ impl Hub {
                     return Ok(());
                 }
                 if draft_revision != Some(t.meta.draft_revision) {
-                    return Err(
-                        "The draft changed. Check the shared text before editing again.".into(),
-                    );
+                    return Err(tuki_protocol::WorkspaceErrorCode::DraftChanged.into());
                 }
                 t.replace_draft(store, draft, draft_files).await?;
                 v.previous.invalidate_draft(&id);
@@ -584,10 +582,10 @@ impl Hub {
                     && expected_model.as_ref() != current
                     && !t.direct_model_pending()
                 {
-                    return Err("The model changed. Review it before sending.".into());
+                    return Err(tuki_protocol::WorkspaceErrorCode::ModelChanged.into());
                 }
                 if next_model != t.chat.next_model {
-                    return Err("The next model changed. Review it before sending.".into());
+                    return Err(tuki_protocol::WorkspaceErrorCode::NextModelChanged.into());
                 }
                 if let Some(provider) = starter_provider
                     && (provider != t.meta.provider

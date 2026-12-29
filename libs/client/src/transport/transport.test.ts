@@ -2342,7 +2342,37 @@ test("a late pending-model rejection preserves the draft and unrelated warnings"
   assert.equal(await sent, false);
   assert.equal(useChats.getState().error, "Unsaved draft");
   assert.equal(useChats.getState().threads.id?.draft, "Keep this");
-  const other = submit(useChats.getState().threads.next!, "Test");
+  const next = useChats.getState().threads.next!;
+  const late = submit(next, "Test");
+  ws.receive({ id: ws.last.id, error: "Selection is underway.", code: "modelPending" });
+  assert.equal(await late, false);
+  assert.equal(useChats.getState().error, "Unsaved draft", "A coded pending selection stays local");
+
+  const notices: string[] = [];
+  for (const reply of [
+    { code: "modelPending", error: "" },
+    { code: "modelPending", error: "Checking availability." },
+    { error: "Wait for model availability before sending." },
+    { code: "modelChanged", error: "Review the selection." },
+    { code: "nextModelChanged", error: "Review the queued selection." },
+    { code: "modelRequired", error: "Select another model." },
+    { code: "futureError", error: "" },
+    { code: "futureError", error: "Wait for model availability before sending." },
+  ]) {
+    const attempt = submit(next, "Test", { onModelBlocked: (reason) => notices.push(reason) });
+    ws.receive({ id: ws.last.id, ...reply });
+    assert.equal(await attempt, false);
+  }
+  assert.deepEqual(notices, [
+    "Message not sent. Check the model before sending.",
+    "Message not sent. Check the model before sending.",
+    "Message not sent. Check the model before sending.",
+    "Review the selection.",
+    "Review the queued selection.",
+    "Select another model.",
+  ]);
+  assert.match(useChats.getState().error ?? "", /Wait for model availability/);
+  const other = submit(next, "Test");
   ws.receive({ id: ws.last.id, error: "Another failure" });
   assert.equal(await other, false);
   assert.match(useChats.getState().error ?? "", /Another failure/);

@@ -4,6 +4,14 @@ use crate::runtime::{
     Response, StartupThread, State, StatusCode, Value, Viewer, ViewerHandshake, ViewerRole,
     WebSocket, WebSocketUpgrade, WorkspaceUpdate, available, json, mpsc, phones,
 };
+fn failure(id: &Value, error: &(dyn std::error::Error + 'static)) -> Value {
+    json!(tuki_protocol::WorkspaceFailure {
+        id: id.clone(),
+        error: error.to_string(),
+        code: error.downcast_ref().copied(),
+    })
+}
+
 pub(in crate::runtime) async fn visual(
     State(h): State<Arc<Hub>>,
     Path(id): Path<String>,
@@ -273,7 +281,7 @@ pub(super) async fn session(
                 if viewer.check_connected().is_err() { continue; }
                 let reply = match result {
                     Ok(value) => json!({"id":id,"value":value}),
-                    Err(error) => json!({"id":id,"error":error.to_string()}),
+                    Err(error) => failure(&id, error.as_ref()),
                 };
                 if !send(&mut ws, reply).await { break }
             }
@@ -418,11 +426,11 @@ pub(super) async fn session(
                     }
                     Ok(value) => json!({"id":req["id"],"value":value}),
                     Err(e) if editing_draft => {
-                        reply_after_view = Some(json!({"id":req["id"],"error":e.to_string()}));
+                        reply_after_view = Some(failure(&req["id"], e.as_ref()));
                         refresh = true;
                         continue;
                     }
-                    Err(e) => json!({"id":req["id"],"error":e.to_string()}),
+                    Err(e) => failure(&req["id"], e.as_ref()),
                 };
                 if !send(&mut ws, reply).await { break }
             }

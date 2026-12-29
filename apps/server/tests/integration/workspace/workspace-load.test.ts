@@ -27,7 +27,7 @@ test(
           await act(viewer, { type: "setDraft", draft });
           return;
         } catch (error) {
-          assert.match(String(error), /The draft changed/);
+          assert.ok(error instanceof Error && "code" in error && error.code === "draftChanged");
           conflicts++;
         }
       }

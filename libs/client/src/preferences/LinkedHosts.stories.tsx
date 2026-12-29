@@ -184,13 +184,16 @@ export const Rejected = meta.story({
 });
 
 export const Disabled = meta.story({
-  args: {
-    manage: async () => {
-      throw new Error("Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1.");
-    },
+  beforeEach() {
+    manage.mockRejectedValue(
+      Object.assign(new Error("Enable links on both hosts."), { code: "linkedHostsDisabled" }),
+    );
   },
   play: async ({ canvas, userEvent }) => {
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("TUKI_LINKED_HOSTS=1");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Enable links on both hosts.");
+    manage.mockRejectedValueOnce(
+      new Error("Linked hosts are off. Start both servers with TUKI_LINKED_HOSTS=1."),
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Refresh hosts" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("TUKI_LINKED_HOSTS=1");
   },

@@ -202,7 +202,10 @@ test("one ordinary edit wins a shared revision and survives restart", async () =
     other.actRaw({ ...edit, draft: "Malformed", draftRevision: "0" }),
     /Invalid workspace command/,
   );
-  await assert.rejects(other.act({ ...edit, draft: saved.draft }), /draft changed/i);
+  await assert.rejects(other.act({ ...edit, draft: saved.draft }), {
+    code: "draftChanged",
+    message: "The draft changed. Check the shared text before editing again.",
+  });
   await assert.rejects(
     other.act({
       type: "submit",

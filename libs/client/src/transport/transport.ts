@@ -654,8 +654,11 @@ export function platform(
           if (!job) return;
           pending.delete(packet.id);
           heard();
-          if (typeof packet.error === "string") job.reject(new Error(packet.error));
-          else job.resolve(packet.value);
+          if (typeof packet.error === "string") {
+            const error = new Error(packet.error);
+            if ("code" in packet) Object.assign(error, { code: packet.code });
+            job.reject(error);
+          } else job.resolve(packet.value);
         };
         ws.onclose = (event) =>
           disconnected(event.code, true, event.reason === "Browser access expired");
