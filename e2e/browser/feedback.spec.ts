@@ -154,6 +154,14 @@ for (const client of ["desktop", "web"]) {
         await pick.click(target);
         await expect(note).toBeVisible();
         await note.fill("Keep this note.");
+        await note.press("Escape");
+        await expect(button(page, "Keep editing")).toBeFocused();
+        await button(page, "Keep editing").click();
+        await expect(note).toBeFocused();
+        await note.press("Escape");
+        await button(page, "Keep editing").press("Escape");
+        await expect(note).toBeFocused();
+        await expect(note).toHaveValue("Keep this note.");
         if (client === "web") {
           const warning = page.waitForEvent("dialog", { timeout: 3500 }).then(async (dialog) => {
             await dialog.dismiss();
@@ -169,6 +177,7 @@ for (const client of ["desktop", "web"]) {
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText("draft changed");
         await expect(note).toHaveValue("Keep this note.");
         await button(page, "Cancel").click();
+        await button(page, "Discard changes").click();
         if (client === "web")
           expect(
             await page.evaluate(() =>
@@ -184,6 +193,7 @@ for (const client of ["desktop", "web"]) {
         await button(page, "Add to shared draft").click();
         await expect(page.getByRole("dialog").getByRole("alert")).toContainText("page changed");
         await expect(note).toHaveValue("Select again.");
+        await note.clear();
         await button(page, "Cancel").click();
         // A checked property can swap controls via CSS without a DOM mutation.
         await start.click();
@@ -212,6 +222,7 @@ for (const client of ["desktop", "web"]) {
         await expect(note).toHaveValue("Keep this if the tab closes.");
         await expect(button(page, "Add to shared draft")).toBeDisabled();
         await button(page, "Cancel").click();
+        await button(page, "Discard changes").click();
         await expect(composer(other)).toHaveValue("An edit in the other window");
         await expect(other.locator(".attachment")).toHaveCount(2);
         await expect(other.locator(".message.user")).toHaveCount(1);

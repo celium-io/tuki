@@ -578,6 +578,12 @@ export const ScreenshotAttached = meta.story({
     await expect(add).toBeDisabled();
     const note = canvas.getByLabelText("What should change?");
     await userEvent.type(note, "Label Thursday.");
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    const keep = await canvas.findByRole("button", { name: "Keep editing" });
+    await waitFor(() => expect(keep).toHaveFocus());
+    await userEvent.click(keep);
+    await waitFor(() => expect(note).toHaveFocus());
+    await expect(note).toHaveValue("Label Thursday.");
     await expect(addFeedback).not.toHaveBeenCalled();
     let reject!: (error: Error) => void;
     addFeedback.mockReturnValueOnce(

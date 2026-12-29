@@ -61,17 +61,20 @@ export function editorDrafts<T>() {
   };
 }
 
-export function useUnsavedEdits(dirty: boolean) {
+export function useDiscard(
+  dirty: boolean,
+  retained = false,
+  modal?: {
+    container: React.RefObject<HTMLDialogElement | null>;
+    returnFocus: React.RefObject<HTMLElement | null>;
+  },
+) {
+  const [action, setAction] = useState<() => void>();
   useLayoutEffect(() => {
-    if (!dirty) return;
+    if (!dirty || retained) return;
     track(true);
     return () => track(false);
-  }, [dirty]);
-}
-
-export function useDiscard(dirty: boolean, retained = false) {
-  const [action, setAction] = useState<() => void>();
-  useUnsavedEdits(dirty && !retained);
+  }, [dirty, retained]);
   function confirm(discard: () => void, changed = dirty) {
     if (changed) setAction(() => discard);
     else discard();
@@ -79,9 +82,13 @@ export function useDiscard(dirty: boolean, retained = false) {
   const cancel = () => setAction(undefined);
   const dialog = action && (
     <Dialog.Root open onOpenChange={cancel}>
-      <Dialog.Portal>
+      <Dialog.Portal container={modal?.container.current}>
         <Dialog.Overlay className="shade discard-shade" />
-        <Dialog.Content className="dialog discard-changes" onKeyDown={(e) => e.stopPropagation()}>
+        <Dialog.Content
+          className="dialog discard-changes"
+          onKeyDown={(e) => e.stopPropagation()}
+          onCloseAutoFocus={() => modal?.returnFocus.current?.focus()}
+        >
           <Dialog.Title>Discard changes?</Dialog.Title>
           <Dialog.Description>Your unsaved changes will be lost.</Dialog.Description>
           <div className="row">

@@ -85,6 +85,19 @@ test("a camera attachment alone cannot cover element review or a cancelled phone
   );
   assert.throws(
     () =>
+      checkStoryAssertions("workspace-browser--screenshot-attached", [
+        "toHaveFocus",
+        "keyboard",
+        "toBeVisible",
+        "toBeDisabled",
+        "type",
+        "click",
+        "toHaveBeenCalled",
+      ]),
+    /missing successful interaction: toHaveFocus/,
+  );
+  assert.throws(
+    () =>
       checkStoryAssertions("workspace-browser--phone-comparison", [
         "click",
         "toBeVisible",

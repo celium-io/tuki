@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BrowserElement, BrowserShot, PromptImage } from "@tuki/protocol";
-import { useUnsavedEdits } from "../host/editorDrafts";
+import { useDiscard } from "../host/editorDrafts";
 import { browser } from "./client";
 
 type Point = { x: number; y: number };
@@ -72,7 +72,9 @@ export function ElementReview({
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [invalid, setInvalid] = useState(false);
-  useUnsavedEdits(note.length > 0);
+  const input = useRef<HTMLTextAreaElement>(null);
+  // A native modal makes portals outside it inert.
+  const guard = useDiscard(note.length > 0, false, { container: dialog, returnFocus: input });
   const outdated = stale || invalid;
   const currentReview = useRef(true);
   useLayoutEffect(() => {
@@ -169,7 +171,7 @@ export function ElementReview({
       onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => {
         event.preventDefault();
-        if (!saving) close();
+        if (!saving) guard.confirm(close);
       }}
     >
       <header>
@@ -183,6 +185,7 @@ export function ElementReview({
           <label>
             What should change?
             <textarea
+              ref={input}
               autoFocus
               rows={3}
               value={note}
@@ -260,7 +263,7 @@ export function ElementReview({
         error && <p role="alert">{error}</p>
       )}
       <footer>
-        <button disabled={saving} onClick={close}>
+        <button disabled={saving} onClick={() => guard.confirm(close)}>
           Cancel
         </button>
         {choice && (
@@ -273,6 +276,7 @@ export function ElementReview({
           </button>
         )}
       </footer>
+      {guard.dialog}
     </dialog>
   );
 }

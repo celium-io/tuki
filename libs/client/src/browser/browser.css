@@ -11,7 +11,7 @@
   font-size: 12px;
 }
 
-.tuki-browser :is(button, input, textarea) {
+.tuki-browser :is(button, input, textarea):not(:where(.soft-btn, .primary-btn)) {
   color: inherit;
   background: transparent;
   font: inherit;
@@ -32,7 +32,7 @@
   opacity: 0.35;
   cursor: default;
 }
-.tuki-browser button:enabled:hover {
+.tuki-browser button:enabled:hover:not(:where(.soft-btn, .primary-btn)) {
   background: var(--hover);
   color: var(--fg);
 }
