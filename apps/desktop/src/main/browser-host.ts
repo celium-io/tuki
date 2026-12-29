@@ -230,14 +230,19 @@ export function installBrowserHost(win: BrowserWindow) {
       if (preview || !webUrl(event.url)) event.preventDefault();
     });
     contents.on("before-input-event", (event, input) => {
-      if (input.type !== "keyDown" || input.isComposing || input.isAutoRepeat) return;
-      if (input.key === "Enter" || input.key === " ") activate();
+      if (input.type !== "keyDown" || input.isComposing) return;
       const action = browserShortcut(
         input.code,
         input.control || input.meta,
         input.alt,
         input.shift,
       );
+      if (input.isAutoRepeat) {
+        // The Mac menu acts on a held key unless the panel claims it.
+        if (action) event.preventDefault();
+        return;
+      }
+      if (input.key === "Enter" || input.key === " ") activate();
       if (shown !== id) return;
       if (!action) {
         if (!workspaceShortcut(input.code, input.control || input.meta, input.alt, input.shift))

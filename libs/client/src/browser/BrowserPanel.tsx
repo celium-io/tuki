@@ -928,7 +928,11 @@ export function BrowserPanel({
     }
   }
 
-  const onShortcut = useEffectEvent(perform);
+  const onShortcut = useEffectEvent((action: BrowserShortcut) => {
+    // The key came from a native tab. Keep the next one out of the message box.
+    panel.current?.focus();
+    perform(action);
+  });
   useEffect(() => {
     let changed = false;
     const unsubscribe = browser.onChange((next) => {
@@ -972,10 +976,11 @@ export function BrowserPanel({
           event.altKey,
           event.shiftKey,
         );
-        if (!action || event.repeat || event.nativeEvent.isComposing) return;
+        if (!action || event.nativeEvent.isComposing) return;
+        // Also claim a held key. The Mac menu acts on any key the panel leaves.
         event.preventDefault();
         event.stopPropagation();
-        perform(action);
+        if (!event.repeat) perform(action);
       }}
     >
       {guard.dialog}

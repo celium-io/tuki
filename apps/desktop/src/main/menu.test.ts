@@ -5,29 +5,24 @@ import { macMenu } from "./menu.ts";
 
 const items = macMenu.flatMap(({ submenu }) => (submenu ?? []) as MenuItemConstructorOptions[]);
 
-test("the zoom items tell the window whether a browser page has focus", () => {
-  for (const [accelerator, action] of [
-    ["Command+0", "zoomReset"],
-    ["Command+Plus", "zoomIn"],
-    ["Command+-", "zoomOut"],
-  ])
-    for (const focused of [true, false]) {
-      const sent: unknown[] = [];
-      const window = {
-        webContents: {
-          isFocused: () => focused,
-          send: (...message: unknown[]) => sent.push(message),
-        },
-      };
-      const item = items.find((item) => item.accelerator === accelerator);
-      item!.click!({} as MenuItem, window as unknown as BaseWindow, {} as never);
-      assert.deepEqual(sent, [["menu:zoom", action, !focused]]);
-    }
+test("the zoom items change and reset the level Electron saves for the window", () => {
+  const webContents = { zoomLevel: 1 };
+  const zoom = (accelerator: string) => {
+    const item = items.find((item) => item.accelerator === accelerator)!;
+    item.click!({} as MenuItem, { webContents } as unknown as BaseWindow, {} as never);
+    return webContents.zoomLevel;
+  };
+  assert.equal(zoom("Command+Plus"), 1.5);
+  assert.equal(zoom("Command+-"), 1);
+  assert.equal(zoom("Command+0"), 0);
 });
 
-test("no item closes or reloads the window with a browser tab's key", () => {
+test("no item claims a browser tab's key", () => {
   assert.deepEqual(
-    items.filter(({ role }) => /close|reload/i.test(role ?? "")),
+    items.filter(
+      ({ role, accelerator }) =>
+        /close|reload/i.test(role ?? "") || /[+](?:w|r)$/i.test(String(accelerator)),
+    ),
     [{ role: "close", accelerator: "Shift+Command+W" }],
   );
 });

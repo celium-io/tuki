@@ -1,21 +1,20 @@
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
-import type { BrowserShortcut } from "@tuki/client/shared/browser";
 
-function zoom(label: string, accelerator: string, action: BrowserShortcut) {
+function zoom(label: string, accelerator: string, change: (level: number) => number) {
   return {
     label,
     accelerator,
     click(_item, window) {
+      // Electron's own items zoom whatever has focus, which can be a browser page.
       const host = (window as BrowserWindow | undefined)?.webContents;
-      // The menu takes these keys before a browser page can, so say where the focus is.
-      host?.send("menu:zoom", action, !host.isFocused());
+      if (host) host.zoomLevel = change(host.zoomLevel);
     },
   } satisfies MenuItemConstructorOptions;
 }
 
 /**
  * The Mac menu bar. macOS keeps Electron's default menu when an app sets none.
- * Its items take ⌘W, ⌘R and the zoom keys before the Browser panel sees them.
+ * That menu closes or reloads the workspace when a page leaves ⌘W or ⌘R unhandled.
  */
 export const macMenu: MenuItemConstructorOptions[] = [
   { role: "appMenu" },
@@ -24,9 +23,9 @@ export const macMenu: MenuItemConstructorOptions[] = [
   {
     label: "View",
     submenu: [
-      zoom("Actual Size", "Command+0", "zoomReset"),
-      zoom("Zoom In", "Command+Plus", "zoomIn"),
-      zoom("Zoom Out", "Command+-", "zoomOut"),
+      zoom("Actual Size", "Command+0", () => 0),
+      zoom("Zoom In", "Command+Plus", (level) => level + 0.5),
+      zoom("Zoom Out", "Command+-", (level) => level - 0.5),
       { type: "separator" },
       { role: "togglefullscreen" },
     ],

@@ -10,7 +10,7 @@ test("the Mac menu leaves browser tab keys to the panel", async ({ desktop: { ap
     ({ Menu }, template) => {
       const read = (menu: Electron.Menu | null): string[] =>
         (menu?.items ?? []).flatMap(({ role, accelerator, submenu }) => [
-          ...(role ? [`${role}: ${accelerator ?? ""}`.toLowerCase()] : []),
+          `${role ?? ""}: ${accelerator ?? ""}`.toLowerCase(),
           ...read(submenu ?? null),
         ]);
       return {
@@ -59,29 +59,21 @@ test("only the plain close key belongs to browser tabs", async ({ desktop: { pag
 
 const server = createServer((_request, response) => {
   response.setHeader("Content-Type", "text/html");
-  response.end("<!doctype html><title>Trail map</title><h1>River trail</h1>");
+  response.end(
+    "<!doctype html><title>Trail map</title><h1>River trail</h1><script>keys=[];onkeydown=e=>keys.push(e.code)</script>",
+  );
 });
 test.afterAll(() => {
   server.close();
   server.closeAllConnections();
 });
 
-test("menu zoom changes the page while the Browser panel has focus", async ({
+test("the panel claims its keys again after a native page passes them on", async ({
   desktop: { page, app, button, prompt },
 }) => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
-  const zoom = (action: string, pageFocused = false) =>
-    app.evaluate(
-      ({ BrowserWindow }, message) =>
-        BrowserWindow.getAllWindows()[0]!.webContents.send("menu:zoom", ...message),
-      [action, pageFocused] as const,
-    );
-  const tuki = () =>
-    app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel(),
-    );
   await page.keyboard.press("Control+t");
   const address = page.getByLabel("Browser address");
   await address.fill(origin);
@@ -89,20 +81,71 @@ test("menu zoom changes the page while the Browser panel has focus", async ({
   await expect(button("Trail map")).toBeVisible();
   await button("Page zoom").click();
   const percent = page.locator(".bp-percent");
-  await address.focus();
-  await zoom("zoomIn");
-  await expect(percent).toHaveText("110%");
-  await zoom("zoomReset");
-  await expect(percent).toHaveText("100%");
-  expect(await tuki()).toBe(0);
+  const native = (action: "zoom" | "hold" | "keys") =>
+    app.evaluate(({ BrowserWindow, WebContentsView }, action) => {
+      const tab = BrowserWindow.getAllWindows()[0]!.contentView.children.find((child) =>
+        child.getVisible(),
+      );
+      if (!(tab instanceof WebContentsView)) throw new Error("Open a page first.");
+      const contents = tab.webContents;
+      if (action === "keys") return contents.executeJavaScript("window.keys");
+      contents.sendInputEvent({
+        type: "keyDown",
+        keyCode: "=",
+        modifiers: action === "hold" ? ["control", "isautorepeat"] : ["control"],
+      });
+    }, action);
 
+  // The message box had focus before the page did, so it once took the second press.
   await prompt().focus();
-  await zoom("zoomOut", true);
-  await expect(percent).toHaveText("90%");
-  expect(await tuki()).toBe(0);
-  await zoom("zoomIn");
-  await expect.poll(tuki).toBe(0.5);
-  await expect(percent).toHaveText("90%");
-  await zoom("zoomReset");
-  await expect.poll(tuki).toBe(0);
+  await native("zoom");
+  await expect(percent).toHaveText("110%");
+  await expect(page.locator(".tuki-browser")).toBeFocused();
+  await page.keyboard.press("Control+=");
+  await expect(percent).toHaveText("125%");
+
+  // A held key changes nothing, but neither the page nor the Mac menu may act on it.
+  await native("hold");
+  await native("zoom");
+  await expect(percent).toHaveText("150%");
+  expect(await native("keys")).toEqual([]);
+  const claimed = await address.evaluate(
+    (field) =>
+      !field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: "Equal",
+          ctrlKey: true,
+          repeat: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+  );
+  expect(claimed).toBe(true);
+  await expect(percent).toHaveText("150%");
+});
+
+test("the Mac menu keeps and clears the zoom level across a reload", async ({
+  desktop: { page, app, prompt },
+}) => {
+  test.skip(process.platform !== "darwin", "Only a Mac has a menu bar");
+  const zoom = (label: string) =>
+    app.evaluate(({ BrowserWindow, Menu }, label) => {
+      const view = Menu.getApplicationMenu()!.items.find((item) => item.label === "View")!;
+      const item = view.submenu!.items.find((item) => item.label === label)!;
+      item.click(undefined, BrowserWindow.getAllWindows()[0], undefined);
+    }, label);
+  const level = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel(),
+    );
+  for (const [label, expected] of [
+    ["Zoom In", 0.5],
+    ["Actual Size", 0],
+  ] as const) {
+    await zoom(label);
+    await page.reload();
+    await expect(prompt()).toBeVisible();
+    expect(await level()).toBe(expected);
+  }
 });
