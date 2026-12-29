@@ -404,7 +404,10 @@ test("each empty thread keeps its parrot across viewers and reload until the fir
   const expectPerch = async (page: Page) => {
     const { offset, above, below } = await scene(page).evaluate((svg) => {
       const art = svg.getBoundingClientRect();
-      const title = svg.closest(".welcome")!.querySelector("h1")!.getBoundingClientRect();
+      const title = svg
+        .closest(".welcome")!
+        .querySelector(".welcome-project")!
+        .getBoundingClientRect();
       const lawn = svg.closest(".chat")!.querySelector(".prompt-grass")!.getBoundingClientRect();
       return {
         offset: art.left - lawn.left,

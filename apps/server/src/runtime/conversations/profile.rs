@@ -45,6 +45,7 @@ struct Wait {
 
 #[derive(Clone)]
 struct Turn {
+    edits: super::edits::TurnEdits,
     clock: Instant,
     summary: ProfileTurn,
     model: (Kind, Option<i64>),
@@ -104,6 +105,7 @@ impl Tool {
 impl Turn {
     fn new(entry: i64, started: u64, queued_ms: u64) -> Self {
         let mut turn = Self {
+            edits: Default::default(),
             clock: Instant::now(),
             summary: ProfileTurn {
                 id: uuid(),
@@ -485,6 +487,24 @@ impl Recorder {
             started,
             started.saturating_sub(queued_at.unwrap_or(started)),
         ));
+    }
+
+    pub(super) fn observe_edits(
+        &mut self,
+        position: i64,
+        event: &tuki_protocol::ServerMessage,
+        root: &str,
+    ) {
+        // An ACP tool can finish during a later prompt. Use the original row's turn.
+        if let Some(turn) = &mut self.current
+            && position >= turn.summary.entry
+        {
+            turn.edits.observe(event, root);
+        }
+    }
+
+    pub(super) fn edit_result(&self, interrupted: bool) -> Option<tuki_protocol::EditResult> {
+        self.current.as_ref()?.edits.result(interrupted)
     }
 
     pub(super) fn observe(&mut self, event: &Value, entry: i64) {

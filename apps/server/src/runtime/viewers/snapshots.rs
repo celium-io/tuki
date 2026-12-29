@@ -199,6 +199,14 @@ impl Hub {
             }
         }
         let mut view = WorkspacePatch {
+            managed_projects: if !phone && prev.projects.is_none() {
+                crate::paths::get()
+                    .managed
+                    .as_ref()
+                    .and_then(|p| p.join("projects").to_str().map(str::to_owned))
+            } else {
+                None
+            },
             unavailable_folders: changed(
                 &mut prev.unavailable_folders,
                 projects

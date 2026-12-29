@@ -98,7 +98,12 @@ function TerminalSession({
   const searchInput = useRef<HTMLInputElement>(null);
   const [generation, setGeneration] = useState(0);
   const [queued, setQueued] = useState<Extract<TerminalEvent, { queued: boolean }>>();
-  const [previewError, setPreviewError] = useState<string>();
+  // Include a buffered warning in the first fit. A late resize can make
+  // ConPTY redraw the old, taller screen over a short command's output.
+  const [previewError, setPreviewError] = useState(() => {
+    for (const event of action?.pending ?? [])
+      if ("data" in event && event.previewError) return event.data.trim();
+  });
   const [exited, setExited] = useState(false);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");

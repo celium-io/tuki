@@ -240,6 +240,8 @@ export type DraftFile = { id: string, at: number, };
 
 export type DraftInsertion = { draft: string, at: number, before?: string, };
 
+export type EditResult = { files: number, incomplete: boolean, partial: boolean, };
+
 /**
  * Changed indices are relative to the new window. Local viewers omit start.
  */
@@ -805,7 +807,7 @@ export type WorkspaceCommand = { "type": "reviewIdleAgents" } | { "type": "disco
 
 export type WorkspacePage = { "type": "paths", paths: Array<string>, truncated: boolean, } | { "type": "files", path: string, entries: Array<FileEntry>, } | { "type": "changes" } & WorkspaceChanges | { "type": "diffVersion", path: string, version: string, } | { "type": "document", path: string, text: string, version?: string, warning?: string, comparison?: FileComparison, };
 
-export type WorkspacePatch<Row> = { remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, appsRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
+export type WorkspacePatch<Row> = { managedProjects?: string, remoteAccess?: RemoteAccess, hosts?: HostsPatch, side?: ChatPatch<Row>, projects?: Array<string>, projectFolders?: Array<ProjectFolder>, unavailableFolders?: Array<string>, automatedWorktrees?: Array<string>, resourceRevision?: string, appsRevision?: string, jobs?: Array<ManagedJob>, taskGraphRevision?: string, workflows?: Array<Workflow>, schedules?: Array<ScheduledTask>, pendingBoards?: Array<PendingBoard>, builtinProviders?: Array<string>, supportsVisibility?: boolean, modelPreviews?: unknown, preferences?: unknown, agents?: unknown, hiddenThreadIds?: Array<string>, threads?: Record<string, unknown>, selected: string, chat?: unknown, outbox?: unknown, entries?: EntryPatch<Row>, };
 
 export type WorkspaceQuery = { "type": "paths", search?: string, } | { "type": "files", path: string, } | { "type": "changes" } | { "type": "diffVersion", path: string, revision: FileRevision, } | { "type": "document", path: string, allowFolder?: boolean, revision?: FileRevision, };
 

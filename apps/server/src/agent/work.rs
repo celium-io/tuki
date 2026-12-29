@@ -11,6 +11,7 @@ struct Item {
     terminal_id: Option<String>,
     multiple_terminals: bool,
     has_diff: bool,
+    changed_paths: Vec<std::path::PathBuf>,
     tool_kind: Option<String>,
     title: Option<String>,
     status: Option<String>,
@@ -85,6 +86,21 @@ impl Item {
             C::Session(s) => format!("Session {}", s.session_id),
             C::Diff(d) => {
                 self.has_diff = true;
+                for change in &d.changes {
+                    use v::DiffChangeOperation as Op;
+                    let path = match &change.operation {
+                        Op::Add(c) => &c.path,
+                        Op::Delete(c) => &c.path,
+                        Op::Modify(c) => &c.path,
+                        Op::Move(c) => &c.path,
+                        Op::Copy(c) => &c.path,
+                        _ => continue,
+                    };
+                    if self.changed_paths.len() >= 257 {
+                        break;
+                    }
+                    self.changed_paths.push(path.0.clone());
+                }
                 diff_text(&d)
             }
             _ => "Unsupported tool content".into(),
@@ -169,6 +185,7 @@ impl Work {
                     item.terminal_id = None;
                     item.multiple_terminals = false;
                     item.has_diff = false;
+                    item.changed_paths.clear();
                     for c in t.content.take().unwrap_or_default() {
                         item.content(c)?;
                     }
@@ -212,6 +229,7 @@ impl Work {
             status.clone_from(&item.detail);
         }
         Ok(Msg::Work {
+            changed_paths: item.changed_paths.clone(),
             terminal_id: if item.multiple_terminals {
                 None
             } else {
@@ -258,6 +276,16 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        assert_eq!(
+            item.changed_paths,
+            [
+                new.clone(),
+                old.clone(),
+                new.clone(),
+                new.clone(),
+                old.clone()
+            ]
+        );
         let (old, new) = (old.display(), new.display());
         assert_eq!(
             String::from_utf8(item.output).unwrap(),

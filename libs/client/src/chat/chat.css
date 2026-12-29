@@ -60,8 +60,49 @@
   shape-rendering: crispEdges;
   pointer-events: none;
 }
-.welcome h1 {
+.welcome-project {
   grid-row: 2;
+}
+.welcome-project .row {
+  justify-content: center;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.welcome-project bdi {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.work-result {
+  padding: 10px 14px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.work-result strong {
+  margin-right: 6px;
+  color: var(--fg);
+}
+.work-result .row {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.work-result button,
+.welcome-project .text-action {
+  color: var(--accent);
+  min-height: 30px;
+}
+@media (pointer: coarse) {
+  .work-result button,
+  .welcome-project button {
+    min-height: 44px;
+  }
+}
+.welcome h1 {
   font-size: clamp(22px, 3.3cqw, 30px);
   line-height: 1.22;
   font-weight: 610;
