@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { GitCommitHorizontal, Minus, Plus } from "lucide-react";
+import { useHost } from "../host/host";
 import type { Change, GitAction, WorkspacePage } from "../platform/workspace";
 
 interface Actions {
@@ -37,6 +38,7 @@ interface CommitProps extends Actions {
 }
 
 export function Commit({ page, message, setMessage, busy, run }: CommitProps) {
+  const host = useHost();
   const { snapshot, branch, blocked } = page;
   const tooLong = Array.from(message).length > 8000;
   const staged = page.changes.filter((file) => file.revision === "staged");
@@ -49,6 +51,11 @@ export function Commit({ page, message, setMessage, busy, run }: CommitProps) {
   if (!staged.length || !snapshot) return null;
   return (
     <div className="ws-commit">
+      {host.id && (
+        <p className="ws-message">
+          This commit stays on the linked computer. Push the branch from there.
+        </p>
+      )}
       <label>
         Commit message
         <textarea

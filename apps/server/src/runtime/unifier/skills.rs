@@ -135,7 +135,10 @@ pub(super) fn scan(roots: &[PathBuf], warnings: &mut Vec<String>) -> Vec<Skill> 
             if !local(root)
                 || !matches!(fs::symlink_metadata(root), Err(e) if e.kind() == ErrorKind::NotFound)
             {
-                warnings.push("Skipped a linked or unavailable skill root.".into());
+                warnings.push(format!(
+                    "Skipped a linked or unavailable skill folder: {}",
+                    root.display()
+                ));
             }
             continue;
         }

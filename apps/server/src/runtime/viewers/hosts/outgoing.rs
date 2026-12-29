@@ -298,9 +298,13 @@ pub(super) async fn redeem(hosts: &Hosts, invitation: &str, name: String) -> Res
     if hello.id == hosts.id {
         return Err("This link belongs to this host. Open it on the other one.".into());
     }
-    if hosts.live().links.contains_key(&hello.id) {
-        return Err("This host is already linked. Unlink it before linking again.".into());
-    }
+    let ended = match hosts.live().links.get(&hello.id) {
+        None => None,
+        Some(link) if link.view.status == HostStatus::Ended => Some(link.saved.secret.clone()),
+        Some(_) => {
+            return Err("This host is already linked. Unlink it before linking again.".into());
+        }
+    };
     let reply = request(&mut ws, &HostRequest::Link { code, name })
         .await
         .map_err(|status| match status {
@@ -321,7 +325,7 @@ pub(super) async fn redeem(hosts: &Hosts, invitation: &str, name: String) -> Res
         },
         _ => return Err(UNCERTAIN.into()),
     };
-    if hosts.registry.save_link(link.clone()).await.is_err() {
+    if hosts.registry.save_link(link.clone(), ended).await.is_err() {
         return match timeout(CLEANUP, forget(&link)).await {
             Ok(Ok(()) | Err(HostStatus::Ended)) => {
                 Err("Could not save this host. Create a new link and try again.".into())

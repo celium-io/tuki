@@ -48,8 +48,14 @@ Send a task to another computer's checkout of the same repository. You need a co
 
 **If the connection drops during launch, check the other computer before you try again.** The task may already be running.
 
-To bring the work back, commit and [push the branch](/guides/remotes#publish-or-push-a-branch) there, then fetch it here. Tuki never pushes or merges it for you.
+If Studio can’t start the thread, check that the commit shown in the error has been pushed to the shared origin and Studio can fetch it.
+
+You can commit on Studio through the control link from Desk. To bring the work back, open Tuki on Studio and [push the branch](/guides/remotes#publish-or-push-a-branch), then fetch it on Desk. The control link does not grant permission to push.
+
+<GuideShot src="/images/linked-commit.png" width={848} height={428} alt="The commit form says to push from the linked computer." />
 
 ## Remove a link
 
 On the computer you shared, choose **Refresh hosts → Revoke → Confirm revoke**. On the other one, choose **Unlink → Confirm unlink**. If the shared computer was offline when you unlinked, **the link still works until you revoke it there**. Hiding a computer under **Show hosts** silences its alerts but keeps the link. Tasks that already started keep running.
+
+Once access shows as ended, you can paste a fresh invitation from that computer without unlinking first. An offline computer keeps its existing link.

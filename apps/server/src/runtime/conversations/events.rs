@@ -543,7 +543,13 @@ impl Thread {
                         if starting || sign_in {
                             self.set_failure(kind, &outcome);
                         }
-                        if !starting {
+                        if !starting && sign_in {
+                            self.notice(if stage == Stage::Partial {
+                                "The agent stopped before it finished. Review any changes before continuing."
+                            } else {
+                                "The agent stopped before it answered."
+                            });
+                        } else if !starting {
                             self.recover_or_notice(store, &outcome).await?;
                         }
                     }

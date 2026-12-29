@@ -477,6 +477,16 @@ const fixtures: Record<string, Fixture> = {
     margin: 3,
   },
   commands: { story: "workspace-client--command-group", crop: ".transcript", width: 510 },
+  "linked-commit": {
+    story: "workspace-files-and-changes--commit-confirmation",
+    async prepare(page) {
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByLabel("Commit message").fill("Update the trail route");
+    },
+    crop: ".ws-commit",
+    width: 450,
+    margin: 4,
+  },
   "managed-jobs": {
     story: "workspace-project-actions--review",
     crop: ".dialog.project-actions",

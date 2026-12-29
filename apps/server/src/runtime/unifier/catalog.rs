@@ -89,10 +89,15 @@ impl Review {
 
     pub fn load(mut homes: Homes) -> Result<Self> {
         let previous = text(&homes.manifest())?;
-        let state = State::parse(previous.as_deref())?;
+        let mut state = State::parse(previous.as_deref())?;
         state.check_owner(&homes)?;
         homes.keep_positions(&state.accounts);
-        let revision = digest(previous.as_deref().unwrap_or_default());
+        // Stop detaches links and instruction blocks. Refreshing an approved
+        // copy changes only its output hash, not what the user agreed to detach.
+        // Preview and Sync still check the full manifest in scan().
+        let outputs = std::mem::take(&mut state.outputs);
+        let revision = digest(&serde_json::to_string(&state)?);
+        state.outputs = outputs;
         Ok(Self {
             homes,
             previous,

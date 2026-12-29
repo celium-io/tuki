@@ -979,9 +979,13 @@ impl Thread {
             .pop_front()
             .expect("checked queue front");
         if self.meta.fields["title"] == "New thread" {
-            let title: String = queued
-                .prompt
-                .text
+            let prompt = &queued.prompt.text;
+            let subject = if self.meta.fields["parentId"].is_string() {
+                super::continuation::task_text(prompt)
+            } else {
+                prompt
+            };
+            let title: String = subject
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -1257,7 +1261,7 @@ impl Thread {
         self.requeue(
             store,
             position,
-            "The agent needs you to sign in. Your message is first in the paused queue.",
+            "Your message is first in the paused queue.",
         )
         .await
     }
