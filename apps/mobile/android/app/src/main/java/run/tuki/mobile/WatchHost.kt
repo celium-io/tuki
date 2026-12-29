@@ -19,6 +19,7 @@ import run.tuki.companion.COUNTS
 import run.tuki.companion.Counts
 import run.tuki.companion.MAX_BYTES
 import run.tuki.companion.REQUEST
+import run.tuki.companion.RelaySlot
 import run.tuki.companion.VIEW
 
 // Google Play services starts this for a watch request, even while the phone is
@@ -40,7 +41,7 @@ object WatchHost {
     private val main = Handler(Looper.getMainLooper())
     private val answers = mutableMapOf<String, TaskCompletionSource<ByteArray>>()
     private val waiting = mutableListOf<String>()
-    private var web: WebView? = null
+    private val relay = RelaySlot<WebView>()
     private var loaded = false
     private var watch: String? = null
     var opened: (() -> Unit)? = null
@@ -69,48 +70,50 @@ object WatchHost {
         watch = node
         answers[id] = answer
         val script = "tukiReceive(${JSONObject.quote(pairing)},${JSONObject.quote(json)})"
-        val view = web ?: start(context).also { web = it }
+        val view = relay.current ?: start(context).also { relay.current = it }
         if (loaded) view.evaluateJavascript(script, null) else waiting.add(script)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun start(context: Context) = WebView(context).apply {
         settings.javaScriptEnabled = true
-        addJavascriptInterface(Bridge(context), "tukiHost")
+        addJavascriptInterface(Bridge(context, this), "tukiHost")
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             // Without this, Android ends the whole app when it needs the memory.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (view === web) stop()
+                if (view === relay.current) stop()
                 return true
             }
             override fun onPageFinished(view: WebView, url: String) {
-                if (view !== web || loaded) return
+                if (view !== relay.current || loaded) return
                 loaded = true
                 for (script in waiting) view.evaluateJavascript(script, null)
                 waiting.clear()
             }
         }
-        val relay = context.assets.open("public/watch.js").bufferedReader().readText()
+        val script = context.assets.open("public/watch.js").bufferedReader().readText()
         val page = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; " +
-            "script-src 'unsafe-inline'; connect-src wss:\"><script>$relay</script>"
+            "script-src 'unsafe-inline'; connect-src wss:\"><script>$script</script>"
         loadDataWithBaseURL("https://localhost/", page, "text/html", "utf-8", null)
     }
 
     fun stop() {
-        web?.destroy()
-        web = null
+        val previous = relay.current
+        relay.current = null
+        previous?.destroy()
+        watch = null
         loaded = false
         waiting.clear()
         for (answer in answers.values) answer.trySetException(IllegalStateException("Watch access ended."))
         answers.clear()
     }
 
-    private class Bridge(private val context: Context) {
+    private class Bridge(private val context: Context, private val owner: WebView) {
         @JavascriptInterface
         fun publish(json: String) {
-            main.post {
-                val view = runCatching { JSONObject(json) }.getOrNull() ?: return@post
+            main.post(relay.callback(owner) {
+                val view = runCatching { JSONObject(json) }.getOrNull() ?: return@callback
                 if (view.optString("state") == "ready") {
                     runCatching { Counts.from(view) }.getOrNull()?.let { PhoneStatus.update(context, it) }
                 }
@@ -118,19 +121,22 @@ object WatchHost {
                 val answer = answers.remove(view.optString("reply"))
                 if (answer != null) answer.trySetResult(data)
                 else watch?.let { Wearable.getMessageClient(context).sendMessage(it, VIEW, data) }
-            }
+            })
         }
 
         @JavascriptInterface
         fun closed(reason: String) {
-            main.post {
+            main.post(relay.callback(owner) {
                 // A phone that slept can report a quiet watch just as its next request arrives.
-                if (reason != "revoked") return@post if (answers.isEmpty()) stop() else Unit
+                if (reason != "revoked") {
+                    if (answers.isEmpty()) stop()
+                    return@callback
+                }
                 // Let the relay tell the watch why before the view goes away.
                 WatchAccess.clear(context)
                 PhoneStatus.update(context, null)
-                main.postDelayed(::stop, 2000)
-            }
+                main.postDelayed(relay.callback(owner, ::stop), 2000)
+            })
         }
     }
 }

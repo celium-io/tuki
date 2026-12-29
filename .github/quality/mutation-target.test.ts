@@ -148,10 +148,6 @@ test("every feature suite runs in one shard and its cases still target one opera
     const cases = [...(suite.node ?? []), ...(suite.rust ?? []), ...(suite.client ?? [])];
     assert.ok(cases.length, suite.name);
     for (const change of cases) {
-      if ("root" in change) {
-        for (const input of [change.spec, ...(change.imports ?? [])])
-          assert.ok(existsSync(join(change.root, input)), input);
-      } else assert.ok(existsSync(change.spec), change.spec);
       const file = ("root" in change ? change.root : "apps/server/src") + "/" + change.file;
       const source = readFileSync(file, "utf8");
       assert.equal(
@@ -179,6 +175,7 @@ test("Moon covers every mutation source, spec and fixture independently of other
   const globs = Object.keys(task.inputGlobs);
   for (const suite of mutationSuites) {
     for (const file of mutationInputs(suite)) {
+      assert.ok(existsSync(file), suite.name + " references a missing input " + file);
       assert.ok(
         Object.hasOwn(task.inputFiles, file) ||
           globs.some((pattern) => posix.matchesGlob(file, pattern)),

@@ -1,6 +1,6 @@
 import type { ChatView } from "../platform/view";
-import type { Conversation } from "../model/state";
-import { groupCommands, patchEntries } from "../model/transcript";
+import type { Conversation } from "./state";
+import { groupCommands, patchEntries } from "./transcript.ts";
 
 export function patchChat(
   previous: Conversation | undefined,

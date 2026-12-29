@@ -12,15 +12,20 @@ function watch(t: TestContext, { url, device }: Pick<Host, "url" | "device">) {
   const views: WatchView[] = [];
   const closed: string[] = [];
   let sockets = 0;
+  let pings = 0;
   const relay = watchRelay(
     { url, device },
     (json) => views.push(JSON.parse(json)),
     (reason) => closed.push(reason),
     (address) => {
       sockets++;
-      return nativeSocket(address) as unknown as ReturnType<
-        NonNullable<Parameters<typeof watchRelay>[3]>
-      >;
+      const socket = nativeSocket(address);
+      const send = socket.send.bind(socket);
+      t.mock.method(socket, "send", (data: string) => {
+        if (JSON.parse(data).command?.type === "ping") pings++;
+        send(data);
+      });
+      return socket as unknown as ReturnType<NonNullable<Parameters<typeof watchRelay>[3]>>;
     },
   );
   t.after(relay.close);
@@ -28,6 +33,7 @@ function watch(t: TestContext, { url, device }: Pick<Host, "url" | "device">) {
     views,
     closed,
     connections: () => sockets,
+    pings: () => pings,
     async ask(action: WatchRequest["action"], fields: Partial<WatchRequest> = {}) {
       const id = crypto.randomUUID();
       await relay.receive({ id, action, ...fields });
@@ -98,8 +104,15 @@ test("a watch reads, replies and follows the answer without touching the phone o
   assert.equal(host.phone.views.at(-1)?.selected, selected, "the phone keeps its conversation");
   assert.equal((await connect(open)).views[0].threads[open]?.draft, draft);
 
+  const before = wrist.pings();
+  const later = Date.now() + 6000;
+  const clock = t.mock.method(Date, "now", () => later);
   const back = await wrist.ask("sync");
+  clock.mock.restore();
   assert.equal(back.detail, undefined);
+  assert.equal(back.state, "ready");
+  assert.equal(wrist.pings(), before + 1);
+  assert.equal(wrist.connections(), 1, "the paired server answered the probe");
 });
 
 test("a watch may deny but never approve output and locations without tool input", async (t) => {

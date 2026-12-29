@@ -1,5 +1,18 @@
 import Foundation
 
+// A queued callback belongs to the context that requested it. Check the
+// identity when the callback runs, after any intervening pairing change.
+final class RelaySlot<Relay: AnyObject> {
+    var current: Relay?
+
+    func callback(for owner: Relay, _ action: @escaping () -> Void) -> () -> Void {
+        { [weak self, weak owner] in
+            guard let owner, self?.current === owner else { return }
+            action()
+        }
+    }
+}
+
 // Only this aggregate may cross the app-group boundary.
 struct StatusCounts: Codable, Hashable {
     let updatedAt: Int64
