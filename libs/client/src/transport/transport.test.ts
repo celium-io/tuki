@@ -2058,6 +2058,74 @@ test("reconnect restores only the current side tab and independent transcript pa
   const fresh = currentSocket();
   fresh.open();
   assert.equal(fresh.sent[0]?.watching, null);
+  await assert.rejects(remote.request({ type: "watchThread", threadId: "new" }), /Disconnected/);
+  fresh.receive({ view: main });
+  assert.deepEqual(fresh.last.command, { type: "watchThread", threadId: "new" });
+  fresh.close();
+  await tick();
+  assert.equal(useChats.getState().error, "Disconnected. Reconnecting to Tuki…");
+  t.mock.timers.tick(250);
+  await tick();
+  const replacement = currentSocket();
+  replacement.open();
+  assert.equal(replacement.sent[0]?.watching, "new");
+  replacement.receive({ view: main });
+  assert.equal(replacement.sent.length, 1);
+  assert.equal(useChats.getState().error, undefined);
+
+  for (const superseded of [false, true]) {
+    currentSocket().close();
+    t.mock.timers.tick(250);
+    await tick();
+    const ws = currentSocket();
+    ws.open();
+    const threadId = superseded ? "side" : null;
+    await assert.rejects(remote.request({ type: "watchThread", threadId }), /Disconnected/);
+    ws.receive({ view: main });
+    assert.deepEqual(ws.last.command, { type: "watchThread", threadId });
+    const correction = ws.last.id;
+    if (superseded) {
+      for (const id of ["another", threadId]) {
+        const next = remote.request({ type: "watchThread", threadId: id });
+        ws.receive({ id: ws.last.id, value: null });
+        await next;
+      }
+    }
+    ws.receive({ id: correction, error: "Watch refused" });
+    await tick();
+    assert.equal(useChats.getState().error, superseded ? undefined : "Error: Watch refused");
+  }
+});
+
+test("a replacement socket distinguishes empty errors from falsey replies and preserves future codes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const api = platform(async () => ({ url: "mock", token: "test" }));
+  setWindow({ tuki: api });
+  const start = api.remote.start();
+  const view = { selected: "id", chat: {}, outbox: { images: [], queue: [] } };
+  await tick();
+  const first = currentSocket();
+  first.open();
+  first.receive({ view });
+  await start;
+  first.close();
+  t.mock.timers.tick(250);
+  await tick();
+  const next = currentSocket();
+  next.open();
+  next.receive({ view });
+  const request = () => api.remote.request({ type: "ping" });
+  const denied = request();
+  next.receive({ id: next.last.id, error: "", code: "futureFailure" });
+  await assert.rejects(denied, { message: "", code: "futureFailure" });
+  const legacy = request();
+  next.receive({ id: next.last.id, error: "" });
+  await assert.rejects(legacy, { message: "" });
+  for (const value of [false, 0, "", null]) {
+    const pending = request();
+    next.receive({ id: next.last.id, value });
+    assert.equal(await pending, value);
+  }
 });
 
 test("lost trust and run requests are never replayed after reconnect", async (t) => {

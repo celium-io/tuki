@@ -116,7 +116,10 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
   let next = 0;
   let socket: WebSocket | undefined;
   let refresh: (() => void) | undefined;
-  let watching: string | null = null;
+  let watch: Extract<WorkspaceCommand, { type: "watchThread" }> = {
+    type: "watchThread",
+    threadId: null,
+  };
   let ready = false;
   function send<T>(command: WorkspaceCommand): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -240,12 +243,12 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
         let announcedWatch: string | null = null;
         ws.onopen = () => {
           if (socket !== ws) return;
-          announcedWatch = watching;
+          announcedWatch = watch.threadId;
           const saved = desktop ? savedSelection(host, "localStorage") : undefined;
           const selected = savedSelection(host, "sessionStorage") ?? saved ?? null;
           const lastSaved = saved && saved !== selected ? saved : undefined;
           const selection = {
-            watching,
+            watching: announcedWatch,
             selected: (!started && link?.selected) || selected,
             lastSaved,
             target: link?.target,
@@ -281,12 +284,10 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
               reject(error);
               return;
             }
-            if (initial && limited) {
-              if (!acceptGrant(packet.view)) {
-                disconnected(4401);
-                ws.close();
-                return;
-              }
+            if (initial && limited && !acceptGrant(packet.view)) {
+              disconnected(4401);
+              ws.close();
+              return;
             }
             if (initial && !started && desktop && !limited) restore("desktop");
             apply(packet.view, initial);
@@ -298,8 +299,13 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
                 probe = heartbeat(send, refreshSocket);
               }
               // A side chat can close between the greeting and the first snapshot.
-              if (watching !== announcedWatch)
-                void send({ type: "watchThread", threadId: watching }).catch(report);
+              if (watch.threadId !== announcedWatch) {
+                // Returning to the same tab creates a new subscription.
+                const correction = watch;
+                void send(correction).catch((error) => {
+                  if (socket === ws && watch === correction) host.report(error);
+                });
+              }
               flush();
               phone?.connected?.(phone.cookie && grant?.workspace === true, grant?.expires);
             }
@@ -319,8 +325,11 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
           if (!job) return;
           pending.delete(packet.id);
           probe?.heard();
-          if (packet.error) job.reject(new Error(packet.error));
-          else job.resolve(packet.value);
+          if (typeof packet.error === "string") {
+            const error = new Error(packet.error);
+            if ("code" in packet) Object.assign(error, { code: packet.code });
+            job.reject(error);
+          } else job.resolve(packet.value);
         };
         ws.onclose = (event) =>
           disconnected(event.code, true, event.reason === "Browser access expired");
@@ -343,7 +352,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
             if (!limited && !desktop && started) {
               const { threads, selected } = host.chats.getState();
               const ids = new Set([selected, ...drafts.keys()]);
-              if (watching) ids.add(watching);
+              if (watch.threadId) ids.add(watch.threadId);
               host.chats.setState({
                 expiredDrafts: [...ids].map((id) => ({
                   id,
@@ -387,7 +396,7 @@ export function viewerConnection({ host, endpoint, desktop, capabilities, phone,
       return phone ? grant?.id : undefined;
     },
     set watching(id: string | null) {
-      watching = id;
+      watch = { type: "watchThread", threadId: id };
     },
     resume() {
       refresh?.();
