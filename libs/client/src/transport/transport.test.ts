@@ -1050,6 +1050,51 @@ test("local web suggests a fresh link only after repeated failures and recovers"
   assert.equal(useChats.getState().disconnected, false);
 });
 
+test("desktop dictation requires a native recognizer", () => {
+  const endpoint = async () => ({ url: "mock", token: "test" });
+  const silent = platform(endpoint, {} as Native);
+  assert.ok(!silent.capabilities.dictation);
+  const dictation = { local: true, start: async () => "", cancel: () => {} };
+  const speaking = platform(endpoint, { dictation } as Native);
+  assert.equal(speaking.capabilities.dictation, true);
+  assert.equal(speaking.dictation, dictation);
+});
+
+test("closing a browser tab selects a neighbour or its surviving opener in this viewer", async () => {
+  setWindow({ tuki: { browser: { endpoint: async () => "mock" } } });
+  const client = new BrowserClient();
+  const stop = client.onChange(() => {});
+  await tick();
+  const socket = currentSocket();
+  socket.open();
+  function show(ids: string, expected: string | null) {
+    socket.receive({
+      type: "state",
+      state: { host: "headless", activeId: ids[0] ?? null, tabs: [...ids].map((id) => ({ id })) },
+    });
+    assert.equal(client.state?.activeId, expected);
+  }
+  show("abcd", "a");
+  client.select("b");
+  show("acd", "c");
+  client.select("d");
+  show("ac", "c");
+  show("acx", "c");
+  socket.receive({ type: "popup", opener: "c", tab: "short" });
+  show("acx", "c");
+  socket.receive({ type: "popup", opener: "c", tab: "p" });
+  show("acxp", "p");
+  show("acx", "c");
+  socket.receive({ type: "popup", opener: "c", tab: "q" });
+  show("acxq", "q");
+  show("axq", "q");
+  show("ax", "x");
+  show("x", "x");
+  show("", null);
+  show("a", null);
+  stop();
+});
+
 test("desktop pages wait for this socket's registration and keep the latest selection", async () => {
   let retry: (() => void) | undefined;
   setWindow({

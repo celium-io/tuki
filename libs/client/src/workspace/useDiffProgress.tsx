@@ -9,6 +9,7 @@ export function useDiffProgress(
   root: string,
   repository: RepositoryTarget | undefined,
   files: Diff[],
+  visible: Diff[],
   page: WorkspacePage | undefined,
   revision: Diff["revision"] | undefined,
   busy: boolean,
@@ -89,7 +90,7 @@ export function useDiffProgress(
   const current = page?.type === "document" && revision ? { path: page.path, revision } : undefined;
   const version = page?.type === "document" ? page.version : undefined;
   const viewed = (file: Diff) => verified.has(reviewKey(scope, file));
-  const next = nextUnread(files, current, viewed);
+  const next = nextUnread(visible, current, viewed);
 
   async function toggle(file: Diff, displayed: string) {
     const key = reviewKey(scope, file);
@@ -133,7 +134,7 @@ export function useDiffProgress(
     }
   }
 
-  const controls = files.length > 0 && (page?.type === "changes" || current) && (
+  const controls = visible.length > 0 && (page?.type === "changes" || current) && (
     <>
       <div className="ws-progress">
         {current && version && (
@@ -148,7 +149,8 @@ export function useDiffProgress(
           </label>
         )}
         <span aria-live="polite">
-          {verified.size}/{files.length} reviewed
+          {visible === files ? verified.size : visible.filter(viewed).length}/{visible.length}{" "}
+          reviewed
         </span>
         <button disabled={busy || checking || !next} onClick={() => next && open(next)}>
           Next unread <ArrowRight size={14} />
