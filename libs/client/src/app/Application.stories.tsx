@@ -209,6 +209,53 @@ function workspaceGrant() {
   window.tuki.pairedHost = pairedHost;
   pairedHost.forget.mockReset();
 }
+export const FirstAgent = meta.story({
+  beforeEach() {
+    setInstalled(localHost, [], []);
+    window.tuki.agents.detect = async () => [
+      { id: "claude", name: "Claude Code", cli: true, adapter: false },
+    ];
+    window.tuki.agents.useDetected = async () => [];
+    useChats.setState({ chats: { demo: { ...chat, entries: [], options: [], status: "idle" } } });
+  },
+  render: () => <App />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Set up Claude Code" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Choose another agent" })).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: /Select model/ })).toBeNull();
+    await expect(canvas.getByText(root)).toBeVisible();
+  },
+});
+
+export const EditSummary = meta.story({
+  beforeEach() {
+    useChats.setState({
+      chats: {
+        demo: {
+          ...chat,
+          entries: [
+            { ...entry, type: "user", text: "Update the walking route" },
+            {
+              ...entry,
+              position: 2,
+              type: "agent",
+              text: "Updated the route and trail notes.",
+              editResult: { files: 2, incomplete: false, partial: false },
+            },
+          ],
+        },
+      },
+    });
+  },
+  render: () => <App />,
+  play: async ({ canvas }) => {
+    const result = within(await canvas.findByRole("region", { name: "Work summary" }));
+    await expect(await result.findByRole("button", { name: /Review changes/ })).toBeEnabled();
+    await expect(result.getByRole("button", { name: "Open files" })).toBeEnabled();
+    await expect(result.getByRole("button", { name: "Run project" })).toBeEnabled();
+  },
+});
+
 export const PairedWorkspace = meta.story({
   beforeEach: workspaceGrant,
   render: () => <App />,

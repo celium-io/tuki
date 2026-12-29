@@ -265,6 +265,30 @@ for await (const line of createInterface({ input: process.stdin })) {
         capabilities: { fork: {} },
       });
     }
+    if (text === "Revise the garden twice" || text === "Pause garden edits") {
+      for (const [id, body] of ["Mint", "Rosemary"].entries()) {
+        const path = join(cwd, "notes.txt");
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "edit-" + id,
+          kind: "edit",
+          title: "Edit notes",
+          status: "in_progress",
+          content: [{ type: "diff", path, oldText: id ? "Mint" : "", newText: body }],
+        });
+        writeFileSync(path, body);
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "edit-" + id,
+          status: "completed",
+        });
+      }
+      say("Updated the garden notes.");
+      reply(id, {
+        stopReason: text === "Pause garden edits" ? "cancelled" : "end_turn",
+      });
+      continue;
+    }
     if (text.startsWith("Update garden notes ")) {
       update({
         sessionUpdate: "tool_call",

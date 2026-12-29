@@ -133,6 +133,10 @@ test("recording requires the selected scope, launch payload and stale result aft
         "toBeNull",
       ],
     ],
+    [
+      "workspace-project-actions--preview-unavailable",
+      ["toHaveTextContent", "toHaveTextContent", "toContain"],
+    ],
     ["workspace-project-actions--run-reviewed", actions],
     ["workspace-github--live-checks", pull],
   ] as const) {

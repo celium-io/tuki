@@ -7,7 +7,7 @@ use agent_tools::secrets::{redact, redact_event, redact_text};
 use tuki_protocol::{FailureKind, ServerMessage as Event};
 
 // Transcript entries and viewer fields are JSON. Keep all other routing typed.
-fn project(event: Event) -> Value {
+fn project(event: &Event) -> Value {
     let mut value = json!(event);
     redact_event(&mut value);
     value
@@ -56,7 +56,7 @@ impl Thread {
         self.idle_since = None;
         let importing = self.meta.fields["pendingSession"]["type"] == "import";
         if matches!(&event, Event::Usage(_)) {
-            self.update_usage(project(event), importing);
+            self.update_usage(project(&event), importing);
             return Ok(None);
         }
         if importing
@@ -69,7 +69,7 @@ impl Thread {
                     | Event::Withdraw { .. }
             )
         {
-            let m = project(event);
+            let m = project(&event);
             self.replay_size += m.to_string().len();
             if self.replay_size > 64 * 1024 * 1024 {
                 self.disconnect();
@@ -179,7 +179,7 @@ impl Thread {
                     self.drain_queue(true)?;
                 }
             }
-            Event::Delegation { .. } => return Ok(Some(project(event))),
+            Event::Delegation { .. } => return Ok(Some(project(&event))),
             Event::RewindComplete if self.chat.status == ThreadStatus::Rewinding => {
                 self.chat.status = ThreadStatus::Ready;
             }
@@ -277,14 +277,14 @@ impl Thread {
             }
             Event::SessionDetails { ref session_id, .. } => {
                 if self.listed_session(session_id).is_some() {
-                    self.chat.fields["details"] = project(event);
+                    self.chat.fields["details"] = project(&event);
                 }
             }
             Event::Sessions { ref request_id, .. } => {
                 // Closing or refreshing the dialog invalidates any older in-flight page.
                 if request_id.is_some() && request_id == &self.chat.pending_listing {
                     self.chat.pending_listing = None;
-                    self.chat.fields["listing"] = project(event);
+                    self.chat.fields["listing"] = project(&event);
                 }
             }
             Event::Commands {
@@ -419,7 +419,7 @@ impl Thread {
                 }
             }
             Event::Question { .. } | Event::Permission { .. } => {
-                let mut m = project(event);
+                let mut m = project(&event);
                 self.profile.observe(&m, 0);
                 m.as_object_mut().unwrap().remove("toolId");
                 self.chat.permissions.push(serde_json::from_value(m)?);
@@ -435,7 +435,7 @@ impl Thread {
                     self.meta.fields["running"] = json!(true);
                     self.withdraw_prediction();
                 }
-                let m = project(event);
+                let m = project(&event);
                 self.profile.observe(&m, 0);
                 self.chat.fields["workState"] = m;
             }
@@ -454,6 +454,7 @@ impl Thread {
                 self.settle_repeats();
                 self.cancel_open_tools(false);
                 self.reconcile_work(failed || outcome != "end_turn");
+                let result = self.profile.edit_result(failed || outcome != "end_turn");
                 self.profile.finish(failed || self.outbox.pending.is_some());
                 self.message_approval = None;
                 self.github_approval = None;
@@ -561,14 +562,22 @@ impl Thread {
                         self.notice(&ended(&outcome, stage == Stage::Partial));
                     }
                     self.chat.paused = !self.outbox.queue.is_empty();
-                } else if working {
+                }
+                // Include any failure notice, but never attach the result to the next queued prompt.
+                if let Some(result) = result
+                    && let Some((index, last)) = self.entries.iter_mut().enumerate().next_back()
+                {
+                    last.fields["editResult"] = json!(result);
+                    self.dirty.push(index);
+                }
+                if normal && working {
                     self.drain_queue(true)?
                 }
             }
             Event::ProviderList {
                 request_id: None, ..
             } => {}
-            _ => self.content(project(event), false),
+            _ => self.record_content(project(&event), false, Some(&event)),
         }
         if self.release_after_run
             && !self.schedule_active()

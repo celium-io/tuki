@@ -28,14 +28,22 @@ export function useWorkspaceRefresh(root: string) {
         }
       }
     });
+    function reload(event: Event) {
+      if (event instanceof CustomEvent && event.detail === root) setRevision((n) => n + 1);
+    }
+    window.addEventListener("tuki:workspace-refresh", reload);
     window.addEventListener("focus", schedule);
     window.addEventListener("tuki:git-changed", schedule);
     return () => {
       stop();
       clearTimeout(timer);
+      window.removeEventListener("tuki:workspace-refresh", reload);
       window.removeEventListener("focus", schedule);
       window.removeEventListener("tuki:git-changed", schedule);
     };
   }, [root, host]);
-  return [revision, () => setRevision((n) => n + 1)] as const;
+  return [
+    revision,
+    () => window.dispatchEvent(new CustomEvent("tuki:workspace-refresh", { detail: root })),
+  ] as const;
 }

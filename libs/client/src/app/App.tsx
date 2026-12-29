@@ -891,6 +891,12 @@ function ConnectedWorkspace({
               <Chat
                 visible={mainVisible}
                 key={selected}
+                onNewProject={manageHost ? createProject : undefined}
+                onReview={scratch ? undefined : () => setSide("changes")}
+                onOpenFiles={
+                  host.platform.capabilities.browseProject ? () => setSide("files") : undefined
+                }
+                onRunProject={onRunProject}
                 onAgents={() => setPage("agents")}
                 onSetup={manageHost ? () => setDialog({ kind: "setup", thread }) : undefined}
                 onSideChat={canCreate ? panel.create : undefined}
@@ -1035,6 +1041,10 @@ function ConnectedWorkspace({
       ) : (
         projectDialog && (
           <ProjectDialog
+            openFolder={() => {
+              setProjectDialog(undefined);
+              openProject();
+            }}
             threadId={projectDialog.threadId}
             close={() => setProjectDialog(undefined)}
           />

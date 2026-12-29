@@ -79,6 +79,7 @@ const query = fn(async (folder: string) => ({
   branch: folder === root ? "main" : "fix/trails",
 }));
 let emit: ((event: import("@tuki/protocol").TerminalEvent) => void) | undefined;
+let previewNoticeAtAttach = "";
 const started = fn<(tab: ActionTab) => void>();
 const meta = preview.meta({
   title: "Workspace/Project actions",
@@ -106,7 +107,10 @@ const meta = preview.meta({
         remote: { request },
         workspace: {
           query,
-          onTerminal: (_: string, receive: typeof emit) => {
+          onTerminal: (id: string, receive: typeof emit) => {
+            if (id === "preview")
+              previewNoticeAtAttach =
+                document.querySelector(".ws-preview-error")?.textContent ?? "";
             emit = receive;
             return () => {
               emit = undefined;
@@ -603,6 +607,9 @@ export const WaitingForBenchmark = meta.story({
 });
 
 export const PreviewUnavailable = meta.story({
+  beforeEach() {
+    previewNoticeAtAttach = "";
+  },
   render: () => (
     <TerminalPanel
       root={root}
@@ -631,5 +638,6 @@ export const PreviewUnavailable = meta.story({
         /EADDRINUSE.*Shell exited with code 1/,
       ),
     );
+    await expect(previewNoticeAtAttach).toContain("Port 3000 was already in use");
   },
 });
