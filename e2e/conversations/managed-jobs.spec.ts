@@ -1,4 +1,6 @@
 import { expect, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
@@ -9,12 +11,20 @@ test("a desktop benchmark holds a web build until the process exits", async ({
   page: web,
 }) => {
   const file = (name: string) => join(workspace.dir, name);
+  const reservation = createServer();
+  reservation.listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const address = reservation.address();
+  if (!address || typeof address === "string") throw new Error("Missing preview port");
+  reservation.close();
+  await once(reservation, "close");
+  const preview = "http://127.0.0.1:" + address.port;
   await writeFile(
     file("tuki.json"),
     JSON.stringify({
       actions: [
         { id: "measure", label: "Measure", resource: "performance", command: "node measure.cjs" },
-        { id: "build", label: "Build", resource: "heavy", command: "node build.cjs" },
+        { id: "build", label: "Build", resource: "heavy", command: "node build.cjs", preview },
       ],
     }),
   );
@@ -47,7 +57,19 @@ test("a desktop benchmark holds a web build until the process exits", async ({
     timeout: 15000,
   });
   await button(web, "Run Build").click();
-  const waiting = web.getByText(/Waiting for capacity/);
+  const waiting = web.getByRole("status").filter({ hasText: /Waiting for Measure to finish/ });
+  await expect(waiting).toBeVisible();
+  await button(web, "View jobs").click();
+  await expect(
+    web.getByRole("region", { name: "Jobs on this host" }).getByRole("listitem"),
+  ).toHaveText([/Measure.*Running/, /Build.*Waiting/]);
+  await button(web, "Cancel").click();
+  await expect(waiting).toHaveCount(0);
+  await button(web, "Project actions").click();
+  await expect(
+    web.getByRole("region", { name: "Jobs on this host" }).getByRole("listitem"),
+  ).toHaveCount(1);
+  await button(web, "Run Build").click();
   await expect(waiting).toBeVisible();
   await button(desktop, "Project actions").click();
   const jobs = desktop.getByRole("region", { name: "Jobs on this host" });
@@ -64,9 +86,20 @@ test("a desktop benchmark holds a web build until the process exits", async ({
   ).toHaveText([/Measure.*Running/, /Build.*Waiting/]);
   const recent = board.getByRole("region", { name: "Recently finished" });
   await expect(recent).toContainText("Review trails");
+  let visits = 0;
+  await using other = createServer((_, res) => {
+    visits++;
+    res.end("Other app");
+  });
+  other.listen(address.port, "127.0.0.1");
+  await once(other, "listening");
   await writeFile(file("release"), "");
   await expect(waiting).toHaveCount(0, { timeout: 15000 });
   await expect(jobs).toHaveCount(0);
   await expect(recent).toContainText("Review trails");
   expect(await readFile(file("proof"), "utf8")).toBe("built");
+  await expect(web.getByRole("status").filter({ hasText: "already in use" })).toBeVisible();
+  await expect(web.locator(".xterm-rows:visible")).toContainText("Shell exited with code 0");
+  await expect(web.getByLabel("Browser address")).toHaveCount(0);
+  expect(visits).toBe(0);
 });

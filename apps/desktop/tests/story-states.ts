@@ -505,6 +505,11 @@ const required = new Map<string, string[]>([
     ["click", "toBeDisabled", "type", "toHaveValue", "toBeEnabled"],
   ],
   [
+    "workspace-project-actions--waiting-for-benchmark",
+    ["toHaveTextContent", "click", "toHaveAttribute", "toBeVisible", "toBeVisible"],
+  ],
+  ["workspace-project-actions--preview-unavailable", ["toHaveTextContent", "toHaveTextContent"]],
+  [
     "workspace-project-actions--run-reviewed",
     [
       "click",

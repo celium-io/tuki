@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, oneshot, watch};
-use tuki_protocol::{JobResource, ManagedJob};
+use tuki_protocol::{JobResource, JobWait, ManagedJob};
 
 use JobResource::{Heavy, Light, Performance};
 
@@ -109,6 +109,10 @@ pub(crate) struct Ticket {
 }
 
 impl Ticket {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
     pub(crate) fn started(&self) {
         let mut state = self.jobs.state.lock().unwrap();
         if let Some(entry) = state.entries.iter_mut().find(|e| e.job.id == self.id) {
@@ -137,14 +141,22 @@ impl Drop for Ticket {
 
 struct Capacity {
     limit: usize,
-    busy: bool,
+    pressure: Option<JobWait>,
 }
 
 impl Capacity {
-    fn measured(cpus: usize, cpu: f32, available: u64, total: u64) -> Self {
+    fn measured(cpus: usize, cpu: Option<f32>, available: u64, total: u64) -> Self {
         Self {
             limit: cpus.max(1),
-            busy: cpu >= 85. || available < (total / 10).max(1024 * 1024 * 1024),
+            pressure: if available < (total / 10).max(1024 * 1024 * 1024) {
+                Some(JobWait::Memory)
+            } else {
+                match cpu {
+                    None => Some(JobWait::Capacity),
+                    Some(load) if load >= 85. => Some(JobWait::Cpu),
+                    _ => None,
+                }
+            },
         }
     }
 }
@@ -152,28 +164,41 @@ impl Capacity {
 impl State {
     fn admit(&mut self, capacity: Capacity) -> bool {
         let mut active = 0;
-        let mut exclusive = false;
+        let mut exclusive = None;
+        let mut only_active: Option<&str> = None;
+        let mut first_waiting = None;
         let mut changed = false;
         for entry in &mut self.entries {
-            if entry.ready.is_none() {
-                active += 1;
-                exclusive |= entry.job.resource == Performance;
-                continue;
+            if entry.ready.is_some() {
+                // Explain the same decision that admits the job. Later jobs cannot
+                // pass the first waiter, even when capacity remains.
+                let waiting = if let Some(id) = exclusive.or(first_waiting) {
+                    Some(JobWait::Job(String::from(id)))
+                } else if entry.job.resource == Performance && active != 0 {
+                    Some(only_active.map_or(JobWait::EarlierJobs, |id| JobWait::Job(id.to_owned())))
+                } else if active >= capacity.limit {
+                    Some(JobWait::Slots)
+                } else if active != 0 || entry.queued.elapsed() < Duration::from_secs(10) {
+                    capacity.pressure.clone()
+                } else {
+                    None
+                };
+                if entry.job.waiting != waiting {
+                    entry.job.waiting = waiting;
+                    changed = true;
+                }
+                if entry.job.waiting.is_some() {
+                    first_waiting.get_or_insert(entry.job.id.as_str());
+                    continue;
+                }
+                changed = true;
+                let _ = entry.ready.take().unwrap().send(());
             }
-            // Never let later builds jump a benchmark. Persistent outside load
-            // may delay the oldest job, but cannot leave an idle queue stuck.
-            if exclusive
-                || active >= capacity.limit
-                || (entry.job.resource == Performance && active != 0)
-                || (capacity.busy
-                    && (active != 0 || entry.queued.elapsed() < Duration::from_secs(10)))
-            {
-                break;
-            }
+            only_active = (active == 0).then_some(entry.job.id.as_str());
             active += 1;
-            exclusive = entry.job.resource == Performance;
-            changed = true;
-            let _ = entry.ready.take().unwrap().send(());
+            if entry.job.resource == Performance {
+                exclusive = Some(entry.job.id.as_str());
+            }
         }
         changed
     }
@@ -245,6 +270,7 @@ impl Jobs {
                 thread_id,
                 workflow_id,
                 running: false,
+                waiting: None,
             },
             ready: Some(tx),
             queued: Instant::now(),
@@ -266,13 +292,13 @@ impl Jobs {
             let capacity = match resources::capacity().await {
                 Ok(report) => Capacity::measured(
                     std::thread::available_parallelism().map_or(1, usize::from),
-                    report.host.cpu.unwrap_or(100.),
+                    report.host.cpu,
                     report.total_memory.saturating_sub(report.host.memory),
                     report.total_memory,
                 ),
                 Err(_) => Capacity {
                     limit: 1,
-                    busy: false,
+                    pressure: None,
                 },
             };
             {
@@ -341,24 +367,43 @@ mod tests {
                     label: "Check".into(),
                     resource,
                     running: false,
+                    waiting: None,
                 },
                 ready: Some(oneshot::channel().0),
                 queued: Instant::now(),
             });
         }
         let gib = 1 << 30;
-        let idle = || Capacity::measured(2, 12., 6 * gib, 8 * gib);
-        let busy = || Capacity::measured(8, 95., 6 * gib, 8 * gib);
+        let idle = || Capacity::measured(2, Some(12.), 6 * gib, 8 * gib);
+        let busy = || Capacity::measured(8, Some(95.), 6 * gib, 8 * gib);
         let running = |s: &State| s.entries.iter().filter(|e| e.ready.is_none()).count();
+        assert!(state.admit(busy()));
+        assert_eq!(running(&state), 0);
+        assert_eq!(state.entries[0].job.waiting, Some(JobWait::Cpu));
+        assert_eq!(
+            state.entries[1].job.waiting,
+            Some(JobWait::Job(state.entries[0].job.id.clone()))
+        );
         assert!(!state.admit(busy()));
-        assert!(!state.admit(Capacity::measured(8, 1., gib, 32 * gib)));
+        assert!(state.admit(Capacity::measured(8, Some(1.), gib, 32 * gib)));
+        assert_eq!(state.entries[0].job.waiting, Some(JobWait::Memory));
+        assert_eq!(running(&state), 0);
         assert!(state.admit(idle()));
         assert_eq!(running(&state), 2);
+        assert_eq!(state.entries[2].job.waiting, Some(JobWait::Slots));
         state.entries.remove(0);
-        assert!(!state.admit(busy()));
+        assert!(state.admit(busy()));
+        assert_eq!(running(&state), 1);
+        assert_eq!(state.entries[1].job.waiting, Some(JobWait::Cpu));
         assert!(state.admit(idle()));
+        assert_eq!(state.entries[2].job.waiting, Some(JobWait::EarlierJobs));
         state.entries.remove(0);
-        assert!(!state.admit(idle()));
+        assert!(state.admit(idle()));
+        assert_eq!(running(&state), 1);
+        assert_eq!(
+            state.entries[1].job.waiting,
+            Some(JobWait::Job(state.entries[0].job.id.clone()))
+        );
         state.entries.remove(0);
         assert!(state.admit(idle()));
         assert_eq!(running(&state), 1);

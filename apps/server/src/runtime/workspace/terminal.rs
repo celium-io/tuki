@@ -185,6 +185,7 @@ impl Login {
 
 pub(in crate::runtime) struct Run {
     pub terminal: Terminal,
+    preview: Option<Preview>,
     pub output: mpsc::Receiver<String>,
     pub exit: tokio::sync::oneshot::Receiver<i64>,
 }
@@ -302,6 +303,7 @@ fn start(
         }
     });
     Ok(Run {
+        preview: None,
         terminal: Terminal {
             pid,
             verification_interrupted: None,
@@ -327,6 +329,7 @@ fn powershell() -> CommandBuilder {
 pub(in crate::runtime) fn action(
     root: Arc<Path>,
     command: &str,
+    preview: Option<&str>,
     ticket: Option<crate::runtime::jobs::Ticket>,
 ) -> Result<Run> {
     let program = if cfg!(windows) {
@@ -349,7 +352,11 @@ pub(in crate::runtime) fn action(
         shell.args(["-c", command]);
         shell
     };
+    // Check at dispatch, after queue admission and renewed approval, without
+    // making a request to an existing service or changing the reviewed command.
+    let preview = preview.map(Preview::check);
     let mut run = start(root, program, HashMap::new(), PtySize::default(), ticket)?;
+    run.preview = preview;
     // ConPTY asks for the initial cursor position. A workflow has no xterm
     // attached to answer that query, so start each action at the top left.
     if cfg!(windows) {
@@ -358,29 +365,103 @@ pub(in crate::runtime) fn action(
     Ok(run)
 }
 
-async fn wait_for_preview(preview: Option<&str>) -> bool {
-    let Some(url) = preview.and_then(|s| reqwest::Url::parse(s).ok()) else {
-        return false;
-    };
-    let Some(port) = url.port() else { return false };
-    let addresses: &[&str] = match url.host_str() {
-        Some("localhost") => &["127.0.0.1", "::1"],
-        Some("127.0.0.1") => &["127.0.0.1"],
-        Some("[::1]") => &["::1"],
-        _ => return false,
-    };
-    tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            for &host in addresses {
-                if tokio::net::TcpStream::connect((host, port)).await.is_ok() {
-                    return;
+enum Preview {
+    Blocked(String),
+    Waiting {
+        url: String,
+        addresses: Vec<std::net::SocketAddr>,
+    },
+}
+
+impl Preview {
+    fn check(raw: &str) -> Self {
+        use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+        use tokio::net::TcpSocket;
+
+        let unavailable = || {
+            Self::Blocked(
+                "Could not check the preview port. Check the address in Project actions.".into(),
+            )
+        };
+        let Ok(url) = reqwest::Url::parse(raw) else {
+            return unavailable();
+        };
+        let Some(port) = url.port() else {
+            return unavailable();
+        };
+        let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+        let addresses = match url.host_str() {
+            Some("localhost") => vec![v4, v6],
+            Some("127.0.0.1") => vec![v4],
+            Some("[::1]") => vec![v6],
+            _ => return unavailable(),
+        };
+        for &addr in &addresses {
+            let socket = if addr.is_ipv4() {
+                TcpSocket::new_v4()
+            } else {
+                TcpSocket::new_v6()
+            };
+            if let Err(error) = socket.and_then(|socket| socket.bind(addr)) {
+                match error.kind() {
+                    std::io::ErrorKind::AddrInUse => {
+                        return Self::Blocked(format!(
+                            "Preview skipped. Port {port} was already in use. Stop the other server or choose a different port."
+                        ));
+                    }
+                    std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+                        if addresses.len() > 1 =>
+                    {
+                        continue;
+                    }
+                    _ => return unavailable(),
                 }
             }
-            tokio::time::sleep(Duration::from_millis(300)).await;
         }
-    })
-    .await
-    .is_ok()
+        Self::Waiting {
+            url: raw.to_owned(),
+            addresses,
+        }
+    }
+
+    async fn ready(self) -> TerminalEvent {
+        let (url, addresses) = match self {
+            Self::Blocked(message) => return preview_error(&message),
+            Self::Waiting { url, addresses } => (url, addresses),
+        };
+        let listen = async {
+            loop {
+                if tokio::net::TcpStream::connect(addresses.as_slice())
+                    .await
+                    .is_ok()
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        };
+        if tokio::time::timeout(Duration::from_secs(60), listen)
+            .await
+            .is_ok()
+        {
+            TerminalEvent::Preview { preview: url }
+        } else {
+            preview_error(
+                "Preview timed out after 60 seconds. Check the port in the terminal and open it manually.",
+            )
+        }
+    }
+}
+
+const PREVIEW_EXITED: &str =
+    "The command exited before the preview was ready. Check the terminal output.";
+
+fn preview_error(message: &str) -> TerminalEvent {
+    TerminalEvent::Data {
+        data: format!("\r\n{message}\r\n"),
+        preview_error: Some(true),
+    }
 }
 
 pub(in crate::runtime) struct PendingAction {
@@ -402,21 +483,24 @@ impl Viewer {
         id: String,
         thread: String,
         size: Option<PtySize>,
-        result: Result<(Run, Option<String>)>,
+        result: Result<Run>,
     ) -> Frame {
         match result {
-            Ok((mut run, preview)) => {
+            Ok(mut run) => {
                 run.terminal.thread = Some(thread);
                 if let Some(size) = size
                     && let Some(master) = run.terminal.master.lock().unwrap().as_ref()
                 {
                     let _ = master.resize(size);
                 }
-                self.attach_terminal(id.clone(), run, preview);
+                self.attach_terminal(id.clone(), run);
                 Frame {
                     terminal: id,
                     generation: String::new(),
-                    event: TerminalEvent::Queued { queued: false },
+                    event: TerminalEvent::Queued {
+                        queued: false,
+                        job_id: None,
+                    },
                 }
             }
             Err(error) => Frame {
@@ -440,12 +524,8 @@ impl Viewer {
         }
         Ok(())
     }
-    pub(in crate::runtime) fn attach_terminal(
-        &mut self,
-        id: String,
-        mut run: Run,
-        preview: Option<String>,
-    ) {
+    pub(in crate::runtime) fn attach_terminal(&mut self, id: String, mut run: Run) {
+        let master = run.terminal.master.clone();
         let generation = run.terminal.generation.clone();
         let mut route = run.terminal.shell.as_ref().map(|s| s.output.subscribe());
         self.terminals.insert(id.clone(), run.terminal);
@@ -456,35 +536,45 @@ impl Viewer {
                 generation: generation.clone(),
                 event,
             };
-            let ready = wait_for_preview(preview.as_deref());
+            let mut waiting = run.preview.is_some();
+            let ready = async {
+                match run.preview {
+                    Some(preview) => preview.ready().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::pin!(ready);
-            let mut waiting = preview.is_some();
             loop {
                 let event = tokio::select! {
-                    text = run.output.recv() => match text {
-                        Some(data) => TerminalEvent::Data{data},
-                        None => break,
-                    },
-                    opened = &mut ready, if waiting => {
+                    biased;
+                    event = &mut ready, if waiting => {
                         waiting = false;
-                        if let Some(url) = preview.as_ref().filter(|_| opened) {
-                            TerminalEvent::Preview { preview: url.clone() }
+                        // The process waiter takes the PTY before draining its last output.
+                        // A verification result can keep the exit channel pending even longer.
+                        if matches!(event, TerminalEvent::Preview { .. }) && master.lock().unwrap().is_none() {
+                            preview_error(PREVIEW_EXITED)
                         } else {
-                            TerminalEvent::Data {
-                                data: "\r\nPreview unavailable. Check the port and open it manually.\r\n".into(),
-                            }
+                            event
                         }
                     }
+                    text = run.output.recv() => match text {
+                        Some(data) => TerminalEvent::Data{data, preview_error: None},
+                        None => break,
+                    },
                 };
                 if !deliver(&tx, &mut route, frame(event)).await {
                     return;
                 }
             }
+            let exit_code = run.exit.await.unwrap_or(-1);
+            if waiting {
+                deliver(&tx, &mut route, frame(preview_error(PREVIEW_EXITED))).await;
+            }
             deliver(
                 &tx,
                 &mut route,
                 frame(TerminalEvent::Exit {
-                    exit_code: run.exit.await.unwrap_or(-1),
+                    exit_code,
                     error: None,
                 }),
             )
@@ -593,7 +683,7 @@ impl Viewer {
                 } else {
                     Value::Null
                 };
-                self.attach_terminal(id, run, None);
+                self.attach_terminal(id, run);
                 return Ok(receipt);
             }
             Close { id } => {
