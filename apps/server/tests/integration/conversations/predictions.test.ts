@@ -104,13 +104,18 @@ async function conversation(t: TestContext, viewer?: RpcClient, provider = "clau
   const shared = thread(client, client.views.at(-1)!.selected);
   stopAfter(t, shared.threadId);
   const chat = () => requiredChat(client, shared.threadId);
+  const submission = (text: string): ThreadAction => ({
+    type: "submit",
+    expectedModel: chat().options.find((option) => option.id === "model")?.value,
+    text,
+  });
   return {
     ...shared,
     client,
     chat,
     suggestions: () => chat().suggestions?.map((s) => s.text),
-    submit: (text: string) => shared.act({ type: "submit", text }),
-    async finish(text: string, action: ThreadAction = { type: "submit", text }) {
+    submit: (text: string) => shared.act(submission(text)),
+    async finish(text: string, action: ThreadAction = submission(text)) {
       const start = client.views.length;
       await shared.act(action);
       await t.waitFor(() => {

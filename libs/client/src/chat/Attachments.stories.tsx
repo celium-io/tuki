@@ -282,6 +282,7 @@ export const DraftAttachments = meta.story({
     await expect(request).toHaveBeenCalledWith(
       threadCommand({
         type: "submit",
+        expectedModel: "meadow",
         expectedProvider: "codex",
         text: "Check this",
         links: [],
