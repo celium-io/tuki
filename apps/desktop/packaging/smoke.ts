@@ -289,6 +289,22 @@ async function launch<T>(
       process.env.TUKI_VERSION || desktop.version,
     );
     assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
+    // Without its own menu, a Mac closes or reloads the workspace with ⌘W or ⌘R.
+    const menu = await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()?.items.flatMap(({ submenu }) =>
+        (submenu?.items ?? []).map(({ role, accelerator }) => [role?.toLowerCase(), accelerator]),
+      ),
+    );
+    if (process.platform === "darwin") {
+      assert.deepEqual(
+        menu?.find(([role]) => role === "close"),
+        ["close", "Shift+Command+W"],
+      );
+      assert.equal(
+        menu?.some(([role]) => role?.includes("reload")),
+        false,
+      );
+    } else assert.equal(menu, undefined);
     const page = await app.firstWindow({ timeout: 20000 });
     const review = page.getByRole("dialog", { name: "Context Unifier" });
     if (expectReview) {

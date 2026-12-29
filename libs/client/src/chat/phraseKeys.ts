@@ -1,3 +1,5 @@
+import { onMac } from "../platform/keys.ts";
+
 type Key = Pick<KeyboardEvent, "code" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"> & {
   target: EventTarget | null;
   getModifierState(key: string): boolean;
@@ -5,9 +7,10 @@ type Key = Pick<KeyboardEvent, "code" | "altKey" | "ctrlKey" | "metaKey" | "shif
 
 // Match the physical number row. The character differs between layouts, and
 // AltGr plus a number types symbols such as @ and €. The numpad enters Alt codes.
-export function phraseSlot(event: Key) {
+// A Mac has no AltGr, but Firefox reports Option as both Alt and AltGr there.
+export function phraseSlot(event: Key, mac = onMac) {
   if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.getModifierState("AltGraph")) return;
+  if (!mac && event.getModifierState("AltGraph")) return;
   // A dialog, menu or web page keeps its own keys.
   if ((event.target as Element | null)?.closest?.("dialog,[role=dialog],[role=menu],.tuki-browser"))
     return;

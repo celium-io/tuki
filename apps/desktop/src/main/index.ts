@@ -29,6 +29,7 @@ import { installed, setAutomatic } from "./registry";
 import { installBrowserHost } from "./browser-host";
 import { configureProfile, devUrl, runtime, startServer, takeContextReview } from "./server";
 import { ProfileError } from "./launcher";
+import { macMenu } from "./menu";
 import { installVisuals } from "./visuals";
 import { run, speechModels } from "./speech-models";
 import type { SpeechProcess } from "./speech-engine";
@@ -101,7 +102,7 @@ async function main() {
     else requested = true;
   });
   await app.whenReady();
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate(macMenu) : null);
   session.defaultSession.on("will-download", (event) => event.preventDefault());
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>

@@ -228,6 +228,18 @@ kbd {
     sans-serif;
   white-space: nowrap;
 }
+.mac-keys {
+  font:
+    12px BlinkMacSystemFont,
+    -apple-system,
+    "Inter Variable",
+    sans-serif;
+}
+.mac-keys span {
+  font-size: 17px;
+  line-height: 0;
+  vertical-align: -4px;
+}
 .split {
   width: 1px;
   background: var(--panel-line);

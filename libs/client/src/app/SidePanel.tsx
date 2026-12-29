@@ -35,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { ariaKeys, menuKeys } from "../platform/keys";
+import { ShortcutLabel } from "../ShortcutLabel";
 import { IconButton } from "./IconButton";
 import { TaskDependencies, taskLabels } from "./TaskDependencies";
 import { Activity } from "../chat/Timeline";
@@ -506,7 +507,7 @@ export function SideMenu({
             onSelect={() => void create()}
           >
             <MessagesSquare />
-            New side chat<kbd>{menuKeys("Ctrl+Shift+N")}</kbd>
+            New side chat<ShortcutLabel>{menuKeys("Ctrl+Shift+N")}</ShortcutLabel>
           </Menu.Item>
           {onActions && (
             <Menu.Item onSelect={onActions}>
@@ -529,7 +530,7 @@ export function SideMenu({
                 >
                   <Icon />
                   {tools[id]}
-                  {keys && <kbd>{menuKeys(keys)}</kbd>}
+                  {keys && <ShortcutLabel>{menuKeys(keys)}</ShortcutLabel>}
                 </Menu.Item>
               );
             })}
