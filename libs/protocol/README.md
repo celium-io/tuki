@@ -33,6 +33,7 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Keep the `WorkspaceCommand` enum in [workspace.rs](src/workspace.rs). Define payloads and nested actions in the [domain modules](src/workspace/) and re-export them through the same facade. A check limited to the facade missed untyped payloads after a move. The [boundary tests](../../.github/quality/boundaries.test.ts) check both locations. For a move, run `moon run protocol:check-bindings` and expect no generated diff.
 - Define file queries, Git actions and terminal commands in [commands.rs](src/workspace/commands.rs). Use the generated types in viewers and exercise malformed payloads through the server socket.
 
 - The server derives each viewer's role from its credentials. Paired devices negotiate `PHONE_PROTOCOL_VERSION` on a separate listener. Only the owner can issue a `pairWorkspace` invitation. A regular `pair` invitation always grants companion access. Test both [companion](../../apps/server/tests/integration/pairing/phones.test.ts) and [workspace](../../apps/server/tests/integration/pairing/phones-workspace.test.ts) connections.
