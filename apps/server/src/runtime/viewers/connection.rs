@@ -357,6 +357,7 @@ pub(super) async fn session(
                 }
                 let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
                     action: tuki_protocol::ThreadAction::AppendPlanComments { .. }
+                        | tuki_protocol::ThreadAction::SelectModel { .. }
                         | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
                 }));
                 let result = match command {
@@ -395,8 +396,7 @@ pub(super) async fn session(
                     continue;
                 }
                 let reply = match result {
-                    // Publish the updated draft before enabling typing after review
-                    // or unlocking Send for the next generation.
+                    // Publish the selected model or draft before unlocking Send.
                     Ok(value) if publish_first => {
                         reply_after_view = Some(json!({"id":req["id"],"value":value}));
                         refresh = true;

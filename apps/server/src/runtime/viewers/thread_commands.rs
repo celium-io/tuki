@@ -474,6 +474,7 @@ impl Hub {
             Submit {
                 draft_generation,
                 expected_provider,
+                expected_model,
                 text,
                 draft_files,
                 next_model,
@@ -492,6 +493,23 @@ impl Hub {
                     return Err(
                         "Attachment positions changed. Review the draft before sending.".into(),
                     );
+                }
+                if t.chat.model_error.is_some() {
+                    return Err("Choose a model before sending.".into());
+                }
+                // Startup can discover a default after typing starts. An explicit
+                // selection must be visible to the sender, even on a fresh thread.
+                let current = t
+                    .chat
+                    .options
+                    .iter()
+                    .find(|o| o.id == "model")
+                    .map(|o| &o.value);
+                if (expected_model.is_some() || t.chat.selected_model)
+                    && expected_model.as_ref() != current
+                    && !t.direct_model_pending()
+                {
+                    return Err("The model changed. Review it before sending.".into());
                 }
                 if next_model != t.chat.next_model {
                     return Err("The next model changed. Review it before sending.".into());

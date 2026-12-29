@@ -76,6 +76,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({ messageId: params.idempotencyKey });
       update("state_update", { state: "running" });
     }
+    if (params.prompt[0]?.text === "subtitle") {
+      update("prompt_suggestions_update", {
+        suggestions: [
+          {
+            prompt: [
+              {
+                type: "text",
+                text: "Regenerate demo.html with the new subtitle.",
+              },
+            ],
+          },
+        ],
+      });
+    }
     if (params.prompt[0]?.text === "offer") {
       update("prompt_suggestions_update", {
         suggestions: [

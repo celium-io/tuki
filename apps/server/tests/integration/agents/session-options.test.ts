@@ -335,9 +335,15 @@ for (const version of ["v1", "v2"]) {
         false,
       );
       assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, "Keep this draft");
+      const sendDraft = (expectedModel?: string) =>
+        thread(observer, threadId).act({ type: "submit", expectedModel, text: "Keep this draft" });
+      await assert.rejects(sendDraft("basic"), /Choose a model before sending/);
       await choose("plus");
       await t.waitFor(() => assert.equal(selected(), "plus"));
       assert.equal(chat().modelError, undefined);
+      await assert.rejects(sendDraft("basic"), /model changed/);
+      await assert.rejects(sendDraft(), /model changed/);
+      assert.equal((await connect(threadId)).views[0].threads[threadId]?.draft, "Keep this draft");
       assert.deepEqual(
         trace().map(({ method }) => method),
         [
@@ -456,6 +462,9 @@ for (const version of ["v1", "v2"]) {
           assert.equal(chat().modelError, undefined);
         }
       });
+      if (scenario === "mixedmodel") {
+        await assert.rejects(act({ type: "submit", text: "Before startup" }), /model changed/);
+      }
       assert.equal(chat().status, "ready");
       assert.equal(trace().length, 2);
     });

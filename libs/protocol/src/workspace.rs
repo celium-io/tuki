@@ -1528,6 +1528,9 @@ pub enum ThreadAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         expected_provider: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        expected_model: Option<String>,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
