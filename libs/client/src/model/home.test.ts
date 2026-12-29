@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { arrangeHome, homeSections, homeThreads, moveSection } from "./home.ts";
 import type { Thread } from "./model.ts";
 
@@ -15,12 +15,12 @@ const thread = (id: string, changes: Partial<Thread> = {}): Thread => ({
 });
 const ids = (threads: Thread[]) => threads.map(({ id }) => id);
 
-test("any saved layout shows every known section once and keeps the saved order", () => {
+test("any saved layout shows every known section once and keeps the saved order", async () => {
   const names = fc.oneof(
     fc.constantFrom(...Object.keys(homeSections)),
     fc.constantFrom("toString", "usage", ""),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.record({ section: names, hidden: fc.boolean() }, { noNullPrototype: true })),
       (saved) => {

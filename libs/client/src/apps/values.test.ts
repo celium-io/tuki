@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { AppField } from "@tuki/protocol";
 import { edit, formatAmount } from "./values.ts";
 
@@ -10,8 +10,8 @@ const price: AppField = {
   kind: { type: "money", currency: "USD" },
   required: false,
 };
-test("editing a price preserves every cent including negative amounts and large values", () => {
-  fc.assert(
+test("editing a price preserves every cent including negative amounts and large values", async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: Number.MIN_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER }),
       (value) => {

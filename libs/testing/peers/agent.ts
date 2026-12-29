@@ -962,10 +962,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       size: 8000,
       cost: { amount: 0.02, currency: "USD" },
     });
-    reply(id, {
-      stopReason: "end_turn",
+    update({
+      sessionUpdate: "token_usage",
       usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 },
     });
+    reply(id, { stopReason: "end_turn" });
   }
   if (id === "credential-command" && result?.outcome?.optionId === "once") {
     const { url, secretRef, id: prompt } = credentialCommand;
