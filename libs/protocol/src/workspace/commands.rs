@@ -248,9 +248,15 @@ pub enum WorkspacePage {
 pub enum TerminalEvent {
     Queued {
         queued: bool,
+        #[serde(rename = "jobId", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        job_id: Option<String>,
     },
     Data {
         data: String,
+        #[serde(rename = "previewError", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        preview_error: Option<bool>,
     },
     Preview {
         preview: String,
@@ -284,6 +290,8 @@ mod tests {
         for event in [
             json!({"data":"ok"}),
             json!({"queued":true}),
+            json!({"queued":true,"jobId":"build"}),
+            json!({"data":"Port in use.","previewError":true}),
             json!({"preview":"page"}),
             json!({"exitCode":0}),
         ] {
