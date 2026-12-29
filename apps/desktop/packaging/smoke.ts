@@ -376,12 +376,19 @@ async function launch<T>(
 const answer = (page: Page) =>
   expect(page.getByText("Before receipt", { exact: true })).toBeVisible({ timeout: 15000 });
 await launch(async (app, page) => {
-  await expect(page.getByRole("button", { name: "Select model", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Agent Providers", exact: true })).toBeVisible();
+  const picker = page.getByRole("button", { name: /^Select model\b/ });
+  // A system-wide CLI can be detected even with an empty Tuki profile.
+  const choose = page.getByRole("button", { name: /^Choose (?:an|another) agent$/ });
+  await expect(choose).toBeVisible();
+  await expect(choose).toBeEnabled();
+  await expect(picker).toHaveCount(0);
   assert.deepEqual(await page.evaluate(() => window.tuki.agents.list()), []);
   await composer(page).fill("/");
   await composer(page).fill("Waiting for setup");
   await composer(page).press("Enter");
+  await expect(page.getByRole("status").filter({ has: choose })).toContainText(
+    "Message not sent. Your draft is still here.",
+  );
   await expect(composer(page)).toHaveValue("Waiting for setup");
   await expect(page.getByRole("button", { name: "Send message" })).toBeDisabled();
   await page.evaluate(() => window.tuki.projects());
@@ -421,7 +428,7 @@ await launch(async (app, page) => {
   await dialog.getByRole("button", { name: "Trust and enable" }).click();
   await installing;
   await page.reload();
-  await page.getByRole("button", { name: /^Select model\b/ }).click({ timeout: 10000 });
+  await picker.click({ timeout: 10000 });
   await page.getByRole("option", { name: "Example peer", exact: true }).click({ timeout: 10000 });
   await expect(peer(page)).toBeVisible();
   await page.keyboard.press("Escape");
