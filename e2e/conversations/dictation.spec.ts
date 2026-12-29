@@ -399,6 +399,34 @@ test("Windows keeps delayed dictation with the original thread and respects newe
   await button("Discard").click();
   await row("Market trip").click();
   await expect(row("New thread")).toHaveCount(0);
+
+  // Renderer recovery keeps typed edits. Words awaiting review belong only to
+  // the current window and must never enter its saved draft or recovered text.
+  await expect(desktop.locator(".center .crumb strong")).toHaveText("Market trip");
+  await button("Dictate").click();
+  await button("Stop dictation").click();
+  await draft.fill("Keep this edit");
+  await draft.evaluate((input) => window.tuki.remote.syncDraft(input.dataset.thread!));
+  await complete("Unconfirmed words");
+  await expect(desktop.getByText("Unconfirmed words", { exact: true })).toBeVisible();
+  // Inspect the pending edit in the input event, before a save can clear it.
+  const pending = await desktop.evaluateHandle(() => {
+    const snapshot = Promise.withResolvers<string | null>();
+    window.addEventListener(
+      "input",
+      () => snapshot.resolve(sessionStorage.getItem("tuki.unsavedDrafts")),
+      { once: true },
+    );
+    return { saved: snapshot.promise };
+  });
+  await draft.fill("Keep my latest edit");
+  const saved = await pending.evaluate((snapshot) => snapshot.saved);
+  expect(saved).toContain("Keep my latest edit");
+  expect(saved).not.toContain("Unconfirmed words");
+  await desktop.reload();
+  await expect(draft).toHaveValue("Keep my latest edit");
+  await expect(desktop.getByText("Unconfirmed words")).toHaveCount(0);
+  await expect(button("Dictate")).toBeEnabled();
 });
 
 // Only the sizes match a real model.
