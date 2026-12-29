@@ -3,6 +3,33 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
+test("expired workspace checks both read-only drafts before returning to the application", () => {
+  const id = "workspace-client--application";
+  const history = ["toHaveTextContent", "toBeEmptyDOMElement", "toHaveBeenCalled"];
+  const calls = [
+    "toBeNull",
+    "toHaveValue",
+    "toHaveValue",
+    "toHaveAttribute",
+    "toHaveAttribute",
+    "toBeInTheDocument",
+    // The update controls and browser status must not satisfy a missing draft check.
+    "toBeNull",
+    "toHaveBeenCalledWith",
+    "toHaveAttribute",
+    "toBeVisible",
+    ...history,
+    "toHaveFocus",
+    ...history,
+  ];
+  checkStoryAssertions(id, calls);
+  for (const index of [0, 1, 2, 3, 4, 5])
+    assert.throws(
+      () => checkStoryAssertions(id, calls.toSpliced(index, 1)),
+      /missing successful interaction/,
+    );
+});
+
 test("dictation review checks the changed draft before adding and dismissing the words", () => {
   const id = "workspace-prompt-tools--transcript-ready";
   const calls = [
