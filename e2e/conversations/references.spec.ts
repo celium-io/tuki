@@ -1,6 +1,7 @@
 import { test } from "../fixtures/desktop.ts";
+import { openBrowserViewer } from "../fixtures/scripted-workspace.ts";
 import { expect, type Page, chromium } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 test("file prefixes outrank side answers and palette searches visible labels", async ({
@@ -89,16 +90,10 @@ test("open project files by name and attach references with @", async ({
   ]);
   await expect(prompt()).toHaveValue("");
   await completeDuringRefresh(page, "tomorrow");
-  const connection = JSON.parse(await readFile(join(root, ".profile", "running.json"), "utf8"));
   const browser = await chromium.launch();
   try {
     const web = await browser.newPage();
-    await web.goto(
-      "http://127.0.0.1:" +
-        JSON.parse(await readFile(join(root, ".profile", "web.json"), "utf8")).port +
-        "/#" +
-        connection.clientToken,
-    );
+    await openBrowserViewer(web, join(root, ".profile"));
     await expect(web.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
       'Compare @"source/notes here.md" tomorrow',
     );
@@ -185,7 +180,6 @@ test("thread references stay editable and alerts open the originating conversati
   });
   await send("Orchard review");
   await expect(page.getByText("Received: Orchard review")).toBeVisible();
-  const descriptor = JSON.parse(await readFile(join(root, ".profile", "running.json"), "utf8"));
   const browser = await chromium.launch();
   try {
     const web = await browser.newPage();
@@ -204,12 +198,7 @@ test("thread references stay editable and alerts open the originating conversati
       }
       Object.assign(window, { Notification: Alert });
     });
-    await web.goto(
-      "http://127.0.0.1:" +
-        JSON.parse(await readFile(join(root, ".profile", "web.json"), "utf8")).port +
-        "/#" +
-        descriptor.clientToken,
-    );
+    await openBrowserViewer(web, join(root, ".profile"));
     const input = web.getByRole("textbox", { name: "Message", exact: true });
     await expect(web.getByText("Received: Orchard review")).toBeVisible();
     await web.keyboard.press("Control+,");
