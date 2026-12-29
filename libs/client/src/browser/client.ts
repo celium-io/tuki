@@ -332,22 +332,11 @@ export class BrowserClient {
     this.write(command);
   }
 
-  async list() {
-    this.connect();
-    if (this.state) return this.state;
-    return new Promise<BrowserView>((resolve) => {
-      const done = this.onChange((state) => {
-        done();
-        resolve(state);
-      });
-    });
-  }
-
-  onChange(callback: (state: BrowserView) => void) {
+  onChange = (callback: (state: BrowserView) => void) => {
     this.connect();
     this.states.add(callback);
     return () => void this.states.delete(callback);
-  }
+  };
 
   /** Only a successful request from this viewer should reveal its panel. */
   onShow(callback: () => void) {
