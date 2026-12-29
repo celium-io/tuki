@@ -8,7 +8,7 @@ final class WatchHost: NSObject, WCSessionDelegate, URLSessionWebSocketDelegate 
     static let shared = WatchHost()
 
     var opened: (() -> Void)?
-    private var relay: JSContext?
+    private let relay = RelaySlot<JSContext>()
     private var replies: [String: ([String: Any]) -> Void] = [:]
     private var sockets: [Int: URLSessionWebSocketTask] = [:]
     private var handlers: [Int: JSValue] = [:]
@@ -38,10 +38,11 @@ final class WatchHost: NSObject, WCSessionDelegate, URLSessionWebSocketDelegate 
             opened?()
             return reply(state("handoff", request.id))
         }
-        stayAwake()
+        if relay.current == nil { relay.current = load() }
+        guard let context = relay.current else { return reply([:]) }
+        stayAwake(context)
         replies[request.id] = reply
-        if relay == nil { relay = load() }
-        relay?.objectForKeyedSubscript("tukiReceive").call(withArguments: [pairing, json])
+        context.objectForKeyedSubscript("tukiReceive").call(withArguments: [pairing, json])
     }
 
     private func state(_ name: String, _ id: String) -> [String: Any] {
@@ -51,12 +52,13 @@ final class WatchHost: NSObject, WCSessionDelegate, URLSessionWebSocketDelegate 
 
     // iOS allows about 30 seconds for each message. Hang up before it suspends Tuki,
     // so the next request starts with a connection that works.
-    private func stayAwake() {
+    private func stayAwake(_ context: JSContext) {
         let previous = background
-        background = UIApplication.shared.beginBackgroundTask(withName: "Watch") { [weak self] in
-            self?.relay?.objectForKeyedSubscript("tukiClose").call(withArguments: [])
+        let expire = relay.callback(for: context) { [weak self] in
+            self?.relay.current?.objectForKeyedSubscript("tukiClose").call(withArguments: [])
             self?.rest()
         }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Watch", expirationHandler: expire)
         if previous != .invalid { UIApplication.shared.endBackgroundTask(previous) }
     }
 
@@ -67,7 +69,7 @@ final class WatchHost: NSObject, WCSessionDelegate, URLSessionWebSocketDelegate 
     }
 
     func stop() {
-        relay = nil
+        relay.current = nil
         for timer in timers.values { timer.invalidate() }
         timers = [:]
         for socket in sockets.values { socket.cancel() }
@@ -83,8 +85,14 @@ final class WatchHost: NSObject, WCSessionDelegate, URLSessionWebSocketDelegate 
               let file = Bundle.main.url(forResource: "watch", withExtension: "js", subdirectory: "public"),
               let script = try? String(contentsOf: file, encoding: .utf8) else { return nil }
         let host = JSValue(newObjectIn: context)!
-        let publish: @convention(block) (String) -> Void = { [weak self] json in self?.publish(json) }
-        let closed: @convention(block) (String) -> Void = { [weak self] reason in self?.closed(reason) }
+        let publish: @convention(block) (String) -> Void = { [weak self, weak context] json in
+            guard let context, self?.relay.current === context else { return }
+            self?.publish(json)
+        }
+        let closed: @convention(block) (String) -> Void = { [weak self, weak context] reason in
+            guard let context, self?.relay.current === context else { return }
+            self?.closed(reason, context)
+        }
         let wait: @convention(block) (JSValue, Double) -> Int = { [weak self] action, delay in
             self?.wait(action, delay) ?? 0
         }
@@ -188,15 +196,17 @@ final class WatchHost: NSObject, WCSessionDelegate, URLSessionWebSocketDelegate 
         }
     }
 
-    private func closed(_ reason: String) {
+    private func closed(_ reason: String, _ context: JSContext) {
         if reason == "revoked" {
             _ = WatchAccess.save(nil)
             PhoneStatus.update(nil)
             // Let the relay tell the watch why before it goes away.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.stop() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: relay.callback(for: context) { self.stop() })
         } else if replies.isEmpty {
             // An iPhone that slept can report a quiet watch just as its next request arrives.
-            DispatchQueue.main.async { if self.replies.isEmpty { self.stop() } }
+            DispatchQueue.main.async(execute: relay.callback(for: context) {
+                if self.replies.isEmpty { self.stop() }
+            })
         }
     }
 

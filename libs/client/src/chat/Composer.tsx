@@ -639,10 +639,7 @@ export function Composer({
     setSendNotice({
       thread: id,
       generation: thread.draftGeneration,
-      reason:
-        reason === "Wait for model availability before sending."
-          ? "Message not sent. Check the model before sending."
-          : reason,
+      reason,
     });
   }
   const ready =

@@ -294,6 +294,8 @@ tasks:
       - "apps/web/host.test.ts"
       - "libs/client/src/automation/workflows/workflowDraft.ts"
       - "libs/client/src/platform/session.ts"
+      - "libs/client/src/platform/agentRegistry.ts"
+      - "libs/client/src/model/{projects,snapshots,state,transcript}.ts"
       - "libs/client/src/automation/workflows/workflowDraft.test.ts"
       - "libs/client/src/whiteboard/{shapes,shared,sketches}.ts"
       - "libs/client/src/whiteboard/{shared,sketches}.test.ts"

@@ -4,7 +4,7 @@ import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createStore, useStore } from "zustand";
-import { perHost, useHost } from "../host/host";
+import { hasWorkspaceCode, perHost, useHost } from "../host/host";
 import { inCurrentSession, type Entry, type Thread } from "./history";
 import {
   planFeedback,
@@ -147,14 +147,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       update(empty);
       close();
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "";
       update({
         notes,
-        error: message.startsWith("Plan review expired.")
+        error: hasWorkspaceCode(cause, "planReviewExpired")
           ? "This review expired. Check your draft and add any missing comments again."
-          : message.startsWith("The plan changed.")
+          : hasWorkspaceCode(cause, "planChanged")
             ? "The plan changed. Review the original steps again."
-            : message.includes("32 KB")
+            : hasWorkspaceCode(cause, "commentDraftLimit")
               ? "Shorten the draft or remove a comment to fit the message."
               : "Could not confirm the update. Check your draft before trying again. Your comments are still here.",
       });
