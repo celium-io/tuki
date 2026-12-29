@@ -3,6 +3,27 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
+test("dictation review checks the changed draft before adding and dismissing the words", () => {
+  const id = "workspace-prompt-tools--transcript-ready";
+  const calls = [
+    "click",
+    "type",
+    "toBeVisible",
+    "toHaveValue",
+    "toBeEnabled",
+    "toBeEnabled",
+    "click",
+    "toHaveFocus",
+    "toBeNull",
+  ];
+  checkStoryAssertions(id, calls);
+  for (const index of [3, 6, 7, 8])
+    assert.throws(
+      () => checkStoryAssertions(id, calls.toSpliced(index, 1)),
+      /missing successful interaction/,
+    );
+});
+
 test("recording requires the selected scope, launch payload and stale result after refresh", () => {
   const actions = [
     "click",

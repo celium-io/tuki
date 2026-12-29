@@ -11,12 +11,12 @@ use tuki_protocol::{ChatPatch, EntryPatch, ProjectFolder, ScheduledTask, Workspa
 impl Data {
     pub(in crate::runtime) fn visible_projects(
         &self,
-        selected: &str,
+        visible_composer: impl Fn(&str) -> bool,
     ) -> (Vec<&String>, Vec<&tuki_protocol::ProjectFolder>) {
         let hidden: std::collections::HashSet<_> = self
             .threads
             .values()
-            .filter(|t| t.meta.id != selected)
+            .filter(|t| !visible_composer(&t.meta.id))
             .filter_map(|t| t.pending_folder.as_ref().map(|f| &f.root))
             .collect();
         (
@@ -110,11 +110,15 @@ impl Viewer {
     // Navigation normally discards an empty composer. An approved action still
     // needs its project and checkout identity until it starts or is cancelled.
     pub(super) fn release_idle_composers(&mut self, data: &mut Data) {
+        self.dictation_drafts
+            .retain(|id| data.threads.get(id).is_some_and(|t| t.composer.is_some()));
         self.held_composers.retain(|id| {
             if *id == self.selected {
                 return false;
             }
-            if self.pending_actions.values().any(|a| a.thread == *id) {
+            if self.dictation_drafts.contains(id)
+                || self.pending_actions.values().any(|a| a.thread == *id)
+            {
                 return true;
             }
             if data
@@ -175,7 +179,8 @@ impl Hub {
         let prev = &mut v.previous;
         let phone = v.role.phone().is_some();
         let workspace = v.role.phone().is_some_and(phones::Grant::workspace);
-        let (projects, folders) = d.visible_projects(&v.selected);
+        let visible_composer = |id: &str| id == v.selected || v.dictation_drafts.contains(id);
+        let (projects, folders) = d.visible_projects(visible_composer);
         // Phones and viewers with Lab features off don't receive automation definitions.
         let mut automated = Vec::new();
         if !d.schedules.is_empty() || !d.workflows.is_empty() {
@@ -288,7 +293,7 @@ impl Hub {
             }
         }
         for (id, thread) in &d.threads {
-            if thread.composer.is_some() && id != &v.selected {
+            if thread.composer.is_some() && !visible_composer(id) {
                 continue;
             }
             let meta = &thread.meta;
@@ -415,7 +420,7 @@ impl Hub {
         prev.threads.retain(|id, _| {
             if d.threads
                 .get(id)
-                .is_some_and(|t| t.composer.is_none() || id == &v.selected)
+                .is_some_and(|t| t.composer.is_none() || visible_composer(id))
             {
                 return true;
             }
