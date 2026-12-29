@@ -287,19 +287,57 @@ test("a message sent while the connection drops is uncertain and never repeated"
   assert.equal(h.views.at(-1)?.state, "ready");
 });
 
+test("a replacement chat clears old progress and keeps unchanged sections", async (t) => {
+  const h = harness(t);
+  const working = { ...first.chat, status: "working" };
+  const patch = async (sections: object) => {
+    h.last().receive({ view: { selected: "garden", ...sections } });
+    await h.wait(300);
+    return h.views.at(-1)!.detail!;
+  };
+  await h.connected();
+  for (const [flag, label] of [
+    ["importing", "Importing conversation…"],
+    ["applyingModel", "Applying model…"],
+  ] as const) {
+    const starting = { ...first.chat, status: "starting", [flag]: true };
+    assert.equal((await patch({ chat: starting })).doing, label);
+    const queued = await patch({ outbox: { images: [], queue: [{ id: "q", text: "Peas" }] } });
+    assert.equal(queued.doing, label);
+    const current = await patch({ chat: working });
+    assert.equal(current.doing, "Thinking…");
+    assert.equal(current.messages.at(-1)?.text, "Peas");
+    const updated = await patch({
+      entries: { start: 0, length: 2, changed: [[1, { type: "agent", text: "Beans" }]] },
+    });
+    assert.deepEqual(
+      updated.messages.map((m) => m.text),
+      ["What grows here?", "Beans", "Peas"],
+    );
+    const cleared = await patch({ outbox: first.outbox });
+    assert.equal(cleared.messages.at(-1)?.text, "Beans");
+    assert.equal(cleared.doing, "Thinking…");
+  }
+});
+
 test("a connection lost in sleep is replaced before a message is sent", async (t) => {
   const h = harness(t);
   await h.connected();
   await h.wait(20000);
+  const old = h.last();
+  old.receive({ view: { selected: "garden", chat: first.chat } });
+  old.receive({ id: 999, value: null });
   const sending = h.ask("send", { text: "Add tomatoes" });
   await tick();
   assert.equal(
     h.last().sent.at(-1)?.command.type,
-    "watchThread",
+    "ping",
     "ask the computer before sending over an old connection",
   );
+  old.receive({ view: { selected: "garden" } });
   await h.wait(3000);
-  assert.deepEqual(h.actions(), []);
+  assert.equal(old.ended, true);
+  assert.equal(old.sent.length, 2, "only the handshake and probe reached the old socket");
   assert.equal(h.sockets.length, 2);
   h.last().greet();
   await h.wait(0);
@@ -311,6 +349,39 @@ test("a connection lost in sleep is replaced before a message is sent", async (t
   await h.wait(1000);
   await sending;
   assert.equal(h.views.at(-1)?.result, "ok");
+});
+
+test("only a matching ping reply makes the connection fresh again", async (t) => {
+  const h = harness(t);
+  await h.connected();
+  await h.wait(5000);
+  const sync = h.ask("sync");
+  await tick();
+  const ping = h.last().sent.at(-1)!;
+  assert.deepEqual(ping.command, { type: "ping" });
+  h.last().receive({ id: ping.id, value: null });
+  await sync;
+  await h.wait(4900);
+  await h.ask("sync");
+  assert.equal(h.last().sent.length, 2);
+  assert.equal(h.sockets.length, 1);
+});
+
+test("revocation during a probe clears the view and stops the send", async (t) => {
+  const h = harness(t);
+  await h.connected();
+  await h.wait(5000);
+  const send = h.ask("send", { text: "Peas" });
+  const queued = h.ask("send", { text: "Beans" });
+  await tick();
+  h.last().onclose?.({ code: 4401 });
+  await h.wait(0);
+  assert.equal(h.sockets.length, 1);
+  await send;
+  await queued;
+  assert.equal(h.views.at(-1)?.state, "revoked");
+  assert.equal(h.views.at(-1)?.result, "failed");
+  assert.deepEqual(h.actions(), []);
 });
 
 test("a request that waited longer than the watch did changes nothing", async (t) => {
@@ -450,7 +521,11 @@ test("Allow is offered only beside the complete command", async (t) => {
       false,
       "never allow a command that is only partly shown",
     );
-    await h.ask("respond", { ask: "r", allow: true });
+    const response = h.ask("respond", { ask: "r", allow: true });
+    await tick();
+    const last = h.last().sent.at(-1)!;
+    if (last.command?.type === "ping") h.last().receive({ id: last.id, value: null });
+    await response;
     assert.equal(h.views.at(-1)?.result, "failed");
   }
   assert.deepEqual(h.actions(), []);
@@ -516,22 +591,24 @@ test("a quiet watch hangs up, and changes reach a watch that is still there", as
   assert.ok(h.last().ended);
 });
 
-test("a revoked or outdated pairing is not retried as a lost connection", async (t) => {
-  const h = harness(t);
-  for (const [code, state] of [
-    [4401, "revoked"],
-    [4406, "update"],
-    [1006, "offline"],
-  ] as const) {
+for (const [code, state] of [
+  [4401, "revoked"],
+  [4406, "update"],
+  [1006, "offline"],
+] as const) {
+  test(`a socket closed with ${code} reports ${state} without retrying`, async (t) => {
+    const h = harness(t);
     const asking = h.ask("sync");
     await tick();
     h.last().onclose?.({ code });
     await asking;
     assert.equal(h.views.at(-1)?.state, state);
     assert.equal(h.views.at(-1)?.detail, undefined);
-  }
-  assert.deepEqual(h.closed, ["revoked"]);
-});
+    if (code === 4401) await h.ask("sync");
+    assert.equal(h.sockets.length, 1);
+    assert.deepEqual(h.closed, code === 4401 ? ["revoked"] : []);
+  });
+}
 
 test("settled, archived and side conversations stay off the watch until they need an answer", async (t) => {
   const h = harness(t);

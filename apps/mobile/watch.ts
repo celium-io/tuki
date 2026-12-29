@@ -11,7 +11,7 @@ import {
 import type { Entry, Thread } from "@tuki/client/core/model";
 import { projectLabels } from "@tuki/client/core/projects";
 import { type Conversation, progressText } from "@tuki/client/core/state";
-import { patchEntries } from "@tuki/client/core/transcript";
+import { patchChat } from "@tuki/client/core/snapshots";
 import type { View } from "@tuki/client/shared/view";
 
 // The phone runs this file without its interface whenever the watch asks for
@@ -250,13 +250,12 @@ export function watchRelay(
   let lost: ((state: WatchView["state"]) => void) | undefined;
   let state: WatchView["state"] = "offline";
   let next = 0;
-  let heard = 0;
+  let lastRoundTrip = 0;
   let threads: Record<string, Thread> = {};
   let folders: ProjectFolder[] | undefined;
   let titles: Record<string, string> = {};
   let selected = "";
-  let chat: ChatState | undefined;
-  let entries: { entries: Entry[]; historyStart?: number } = { entries: [] };
+  let chat: Conversation | undefined;
   let showing: string | undefined;
   let updatedAt = 0;
   let previous = "";
@@ -290,13 +289,13 @@ export function watchRelay(
       threads = {};
       folders = undefined;
       titles = {};
-      entries = { entries: [] };
       publish(render().json);
       closed("revoked");
     }
   }
 
   function connect(limit: number) {
+    if (state === "revoked") return Promise.reject(new Error(state));
     return (connecting ??= new Promise<void>((resolve, reject) => {
       const ws = open(url);
       socket = ws;
@@ -317,10 +316,10 @@ export function watchRelay(
         );
       ws.onclose = ({ code }) => drop(code);
       ws.onmessage = ({ data }) => {
-        heard = Date.now();
         const packet = JSON.parse(data);
         if (packet.view) {
           if (state !== "ready") {
+            lastRoundTrip = Date.now();
             threads = {};
             selected = "";
             state = "ready";
@@ -333,9 +332,11 @@ export function watchRelay(
           return;
         }
         const job = pending.get(packet.id);
+        if (!job) return;
+        lastRoundTrip = Date.now();
         pending.delete(packet.id);
-        if (packet.error) job?.reject(new Rejected(packet.error));
-        else job?.resolve(packet.value);
+        if (packet.error) job.reject(new Rejected(packet.error));
+        else job.resolve(packet.value);
       };
     }));
   }
@@ -347,13 +348,8 @@ export function watchRelay(
     }
     folders = view.projectFolders ?? folders;
     titles = view.preferences?.projectTitles ?? titles;
-    if (view.selected !== selected) {
-      selected = view.selected;
-      chat = undefined;
-      entries = { entries: [] };
-    }
-    if (view.chat || view.outbox) chat = { ...chat, ...view.chat, ...view.outbox } as ChatState;
-    if (view.entries) entries = patchEntries(entries, view.entries);
+    chat = patchChat(view.selected === selected ? chat : undefined, view);
+    selected = view.selected;
   }
 
   function request<T = void>(command: WorkspaceCommand, limit = patience) {
@@ -378,12 +374,12 @@ export function watchRelay(
     });
   }
 
-  // A sleeping phone can lose the connection without noticing. Ask for any answer
-  // before trusting what is on screen or sending something that is never repeated.
+  // Incoming updates can still arrive when the phone cannot send commands.
   async function probe() {
-    if (state !== "ready" || Date.now() - heard < 5000) return;
-    await request({ type: "watchThread", threadId: null }, 3000).catch((error) => {
-      if (!(error instanceof Rejected)) drop(1006);
+    if (state !== "ready" || Date.now() - lastRoundTrip < 5000) return;
+    await request({ type: "ping" }, 3000).catch((error) => {
+      if (state === "update") throw new Rejected("Update Tuki on your computer.");
+      if (socket && !(error instanceof Rejected)) drop(1006);
     });
   }
 
@@ -425,11 +421,11 @@ export function watchRelay(
   function detail(): WatchView["detail"] {
     const thread = showing ? threads[showing] : undefined;
     if (!thread || !chat || selected !== showing) return;
-    const request = chat.permissions?.[0];
+    const request = chat.permissions[0];
     const waiting = !!request || !!thread.waiting;
     const running = chat.status !== "idle" && chat.status !== "ready";
     const status = waiting ? "waiting" : running ? "running" : activityStatus(thread);
-    const last = entries.entries.at(-1);
+    const last = chat.entries.at(-1);
     const limit = running ? undefined : thread.quotaPause;
     const doing = limit
       ? limit.scheduled
@@ -437,20 +433,20 @@ export function watchRelay(
         : "Choose how to continue on your phone."
       : chat.status === "working" && !waiting && last?.type === "tool"
         ? cut(last.title, 60)
-        : (progressText({ permissions: [], ...chat } as unknown as Conversation) ?? "Connecting…");
+        : (progressText(chat) ?? "Connecting…");
     return {
       id: thread.id,
       destination: JSON.stringify([thread.id, thread.provider, thread.handoffPosition]),
       title: activityTitle(thread),
       status,
       messages: messages(
-        entries.entries,
-        chat.paused ? [] : (chat.queue ?? []),
+        chat.entries,
+        chat.paused ? [] : chat.queue,
         running ? undefined : thread.agentFailure?.text,
       ),
       doing: !request && (waiting || running || limit) ? doing : undefined,
       ask: request && ask(request),
-      held: chat.paused ? (chat.queue?.length ?? 0) : 0,
+      held: chat.paused ? chat.queue.length : 0,
       canSend: !request && !running,
       canStop: chat.status === "working",
     };
@@ -553,7 +549,7 @@ export function watchRelay(
         return;
       case "respond":
       case "answer": {
-        const request = chat?.permissions?.find(({ requestId }) => requestId === event.ask);
+        const request = chat?.permissions.find(({ requestId }) => requestId === event.ask);
         if (!request) throw new Rejected("This request was already answered.");
         return act(target, respond(request, event));
       }
@@ -570,6 +566,7 @@ export function watchRelay(
     try {
       late();
       await probe();
+      late();
       await connect(deadline - Date.now()).catch(() => {
         throw new Rejected("Couldn’t reach your computer. Nothing was sent.");
       });
@@ -610,7 +607,7 @@ export function watchRelay(
   return {
     receive(event: WatchRequest) {
       const deadline = Date.now() + patience;
-      rest();
+      if (state !== "revoked") rest();
       return (working = working.then(() => handle(event, deadline)));
     },
     close() {
@@ -619,8 +616,6 @@ export function watchRelay(
     },
   };
 }
-
-type ChatState = Partial<Conversation>;
 
 function respond(request: Permission | Question, event: WatchRequest): ThreadAction {
   const { requestId } = request;
