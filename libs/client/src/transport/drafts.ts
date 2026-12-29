@@ -37,6 +37,8 @@ export function pendingDrafts(
 ) {
   const drafts = new Map<string, Edit>();
   const saving = new Map<string, Edit>();
+  // Only this viewer's writes can need a recovery copy after a rejected Send.
+  const savedRevisions = new Map<string, number>();
   let pairing: string | undefined;
   let recovered: string[] = [];
   function keepCopy(value: string) {
@@ -130,6 +132,7 @@ export function pendingDrafts(
   // A save publishes the authoritative thread before its reply. Keep a
   // successor local until that reply confirms which viewer wrote the patch.
   function reconcile(id: string, current: Thread) {
+    if (savedRevisions.get(id) !== current.draftRevision) savedRevisions.delete(id);
     const edit = drafts.get(id);
     if (!edit) return;
     const revision = current.draftRevision;
@@ -144,11 +147,19 @@ export function pendingDrafts(
         edit.revision !== undefined &&
         revision === edit.afterSend
       ) {
-        edit.base = current.draftGeneration;
-        edit.revision = revision;
-        edit.afterSend = undefined;
-        edit.expected = "";
+        // A rejection may already have released a write against the old
+        // generation. Its reply must not acknowledge this successor.
+        drafts.set(id, {
+          draft: edit.draft,
+          draftFiles: edit.draftFiles,
+          base: current.draftGeneration,
+          revision,
+          expected: "",
+        });
         persist();
+        // If both replies preceded the view, neither request is left to
+        // flush this edit. Let apply finish reconciling the file positions.
+        if (ready(id) && !sending(id) && !saving.has(id)) queueMicrotask(flush);
       } else recover(id);
       return;
     }
@@ -202,6 +213,7 @@ export function pendingDrafts(
           const next = drafts.get(id);
           if (next === edit) {
             edit.confirmed = true;
+            savedRevisions.set(id, (revision + 1) >>> 0);
             remove(id);
             reportSave(id);
           } else if (next && next.revision === revision && next.base === edit.base) {
@@ -235,9 +247,9 @@ export function pendingDrafts(
     // when it began. Later typing must not extend the wait indefinitely.
     await Promise.all(
       [...saving].map(async ([id, active]) => {
-        const latest = drafts.get(id);
+        const queued = drafts.has(id) && drafts.get(id) !== active;
         await active.saving;
-        if (latest !== active) await latest?.saving;
+        if (queued) await saving.get(id)?.saving;
       }),
     );
   }
@@ -264,6 +276,7 @@ export function pendingDrafts(
   function discardDrafts() {
     clearTimeout(timer);
     drafts.clear();
+    savedRevisions.clear();
     recovered = [];
     persist();
     pairing = undefined;
@@ -271,6 +284,7 @@ export function pendingDrafts(
   return {
     drafts,
     saving,
+    savedRevisions,
     reconcile,
     recover,
     keepCopy,

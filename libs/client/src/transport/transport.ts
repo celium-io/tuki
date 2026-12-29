@@ -163,6 +163,7 @@ export function platform(
   const {
     drafts,
     saving,
+    savedRevisions,
     reconcile,
     recover,
     keepCopy,
@@ -265,17 +266,19 @@ export function platform(
       const edit = drafts.get(id);
       const active = saving.get(id);
       if (edit && !active) return Promise.reject(new Error("Check your draft before sending."));
-      const attempted = edit?.draft ?? host.chats.getState().threads[id]?.draft;
+      const current = host.chats.getState().threads[id];
+      const ownSave =
+        current?.draftRevision !== undefined && savedRevisions.get(id) === current.draftRevision;
+      const attempted = edit?.draft ?? (ownSave ? current?.draft : undefined);
       const sentText = command.action.text;
       function keepAttempt() {
-        // A stale viewer may have tried to send text already consumed elsewhere.
-        // Only local typing can leave this window with an unsynced copy.
+        const latest = host.chats.getState().threads[id];
         if (
-          (edit || drafts.has(id)) &&
+          (edit || (drafts.has(id) && latest?.draftGeneration === current?.draftGeneration)) &&
           attempted &&
           attempted.trim() === sentText.trim() &&
           !host.lifetime.signal.aborted &&
-          host.chats.getState().threads[id]?.draft !== attempted
+          latest?.draft !== attempted
         )
           host.chats.setState({ recoveredDrafts: keepCopy(attempted) });
       }
@@ -369,6 +372,7 @@ export function platform(
         setDraft(selected, typed, undefined, opened);
       }
       const drop = (id: string) => {
+        savedRevisions.delete(id);
         if (phone || native) return recover(id);
         if (drafts.get(id)?.draft.trim())
           unsaved = "The thread closed before your text was saved. Type it again.";
@@ -671,6 +675,7 @@ export function platform(
               : "Disconnected from the Tuki host.",
           );
           ready = false;
+          savedRevisions.clear();
           // Hide workspace controls and unmount the password input. Only a fresh
           // snapshot can offer the request again, with an empty input.
           const { selected, chats } = host.chats.getState();

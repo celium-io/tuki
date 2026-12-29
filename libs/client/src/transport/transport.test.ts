@@ -2004,14 +2004,15 @@ test("backups wait for the edit present at the start and manual export refuses o
     const before = daily.mock.callCount();
     const backup = client.backups.daily(enabled);
     assert.equal(ws.last, active);
+    if (enabled) client.remote.setDraft("id", "ABC");
     ws.receive({ id: active.id, value: null });
     await tick();
-    assert.equal(ws.last.command?.action?.draft, "AB");
+    assert.equal(ws.last.command?.action?.draft, enabled ? "ABC" : "AB");
     assert.equal(daily.mock.callCount(), before, "The daily backup must include the queued edit");
-    client.remote.setDraft("id", "ABC");
+    client.remote.setDraft("id", "ABCD");
     ws.receive({ id: ws.last.id, value: null });
     await tick();
-    assert.equal(ws.last.command?.action?.draft, "ABC");
+    assert.equal(ws.last.command?.action?.draft, "ABCD");
     assert.equal(daily.mock.callCount(), before + 1, "Later typing cannot hold the backup open");
     await backup;
     ws.receive({ id: ws.last.id, value: null });
@@ -4022,24 +4023,54 @@ test("a competing edit preserves shared file positions and refuses the waiting d
   assert.equal(api.remote.canReload?.(), false);
 });
 
-test("a stale Send without local typing cannot recover someone else's submitted text", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { owner, ws, api } = await openDraftPhone();
-  const publish = (draft: string, draftGeneration: number, draftRevision: number) =>
-    ws.receive({
-      view: {
-        selected: "id",
-        threads: { id: { id: "id", draft, draftGeneration, draftRevision } },
+for (const order of ["view first", "send reply first", "both replies first"] as const)
+  for (const typing of [false, true])
+    test(
+      "a stale Send cannot recover someone else's submitted text, newer typing " +
+        typing +
+        ", " +
+        order,
+      async (t) => {
+        t.mock.timers.enable({ apis: ["setTimeout"] });
+        const { owner, ws, api } = await openDraftPhone();
+        const publish = (draft: string, draftGeneration: number, draftRevision: number) =>
+          ws.receive({
+            view: {
+              selected: "id",
+              threads: { id: { id: "id", draft, draftGeneration, draftRevision } },
+            },
+          });
+        publish("Shared", 3, 1);
+        const sent = chatActions(owner).submit(owner.chats.getState().threads.id!, "Shared");
+        assert.equal(ws.last.command?.action?.type, "submit");
+        if (typing) chatActions(owner).setDraft("id", "Next");
+        if (order === "view first") publish("", 4, 2);
+        ws.receive({ id: ws.last.id, error: "This draft changed or was already sent." });
+        assert.equal(await sent, false);
+        if (order === "send reply first") publish("", 4, 2);
+        if (order !== "view first" && typing) {
+          assert.equal(ws.last.command?.action?.draft, "Next");
+          ws.receive({ id: ws.last.id, error: "Previous generation" });
+          await tick();
+        }
+        if (order === "both replies first") {
+          publish("", 4, 2);
+          await tick();
+        }
+        assert.equal(owner.chats.getState().threads.id?.draft, typing ? "Next" : "");
+        assert.equal(owner.chats.getState().recoveredDrafts, undefined);
+        if (typing) {
+          assert.equal(api.remote.canReload?.(), false);
+          assert.deepEqual(ws.last.command?.action, {
+            type: "setDraft",
+            draft: "Next",
+            draftGeneration: 4,
+            draftRevision: 2,
+          });
+          ws.receive({ id: ws.last.id, value: null });
+          await tick();
+        }
+        assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
+        assert.equal(api.remote.canReload?.(), true);
       },
-    });
-  publish("Shared", 3, 1);
-  const sent = chatActions(owner).submit(owner.chats.getState().threads.id!, "Shared");
-  assert.equal(ws.last.command?.action?.type, "submit");
-  publish("", 4, 2);
-  ws.receive({ id: ws.last.id, error: "This draft changed or was already sent." });
-  assert.equal(await sent, false);
-  assert.equal(owner.chats.getState().threads.id?.draft, "");
-  assert.equal(owner.chats.getState().recoveredDrafts, undefined);
-  assert.equal(sessionStorage.getItem("tuki.unsavedDrafts"), null);
-  assert.equal(api.remote.canReload?.(), true);
-});
+    );
