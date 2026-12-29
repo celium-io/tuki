@@ -118,9 +118,13 @@ test("plan comment receipts survive restart and preserve another viewer's change
   const missing = { ...first, source: { type: "current" as const, position: 9, version: "gone" } };
   await assert.rejects(
     reviewer.act(append(draft, missing)),
-    /plan changed/i,
+    { code: "planChanged", message: /plan changed/i },
     "Do not save an unconfirmed quote from a missing plan",
   );
+  await assert.rejects(reviewer.act(append(draft, { ...first, feedback: "x".repeat(32_000) })), {
+    code: "commentDraftLimit",
+    message: /32 KB/,
+  });
   await reviewer.act(append(draft, first));
   const received = reviewer.client.views.findLast((view) => view.threads?.[id])?.threads?.[id];
   assert.equal(

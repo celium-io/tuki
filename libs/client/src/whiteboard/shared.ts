@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { BoardAction, BoardLoss, BoardView } from "@tuki/protocol";
-import { useHost, type Host } from "../host/host";
+import { hasWorkspaceCode, useHost, type Host } from "../host/host";
 import { changedShapes, findIssue, same, type Issue } from "./shapes";
 import { sharedRecord, type Elements, type Problem } from "./sketches";
 
@@ -42,7 +42,6 @@ export interface Shared {
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : "Could not reach the board owner.";
-const stale = (error: unknown) => message(error).startsWith("Whiteboard changed");
 const nothing: Drawing = {
   state: "unavailable",
   revision: "",
@@ -201,7 +200,7 @@ export function openSharedBoard(host: Host, thread: string) {
       return true;
     } catch (error) {
       set({ problem: message(error) });
-      if (stale(error)) {
+      if (hasWorkspaceCode(error, "whiteboardChanged")) {
         const next = await send({ type: "read" }).catch(() => undefined);
         if (next) accept(next);
         set({ problem: "Access changed while you reviewed it. Check it and choose again." });
