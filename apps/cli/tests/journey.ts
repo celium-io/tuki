@@ -16,7 +16,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { serverEnvironment } from "@tuki/testing/server-environment";
 import { promptPeer } from "@tuki/testing/paths";
-import { connectViewer } from "@tuki/testing/workspace-rpc";
+import { connectViewer, waitForViewer } from "@tuki/testing/workspace-rpc";
 
 // Node accepts headers on a WebSocket handshake, unlike the DOM constructor.
 const BrowserSocket = WebSocket as typeof WebSocket &
@@ -36,10 +36,13 @@ async function pairedPrompt(
       await once(socket, "message", { signal });
     }
   }
-  const close = () => socket.close();
-  signal.addEventListener("abort", close, { once: true });
   try {
-    const { views, request: send } = await connectViewer(socket, { version: 1, cookie: true });
+    const { views, request } = await waitForViewer(
+      signal,
+      connectViewer(socket, { version: 1, cookie: true }),
+    );
+    const send = (command: Parameters<typeof request>[0]) =>
+      waitForViewer(signal, request(command));
     assert.deepEqual(views[0].remoteAccess, {
       id,
       expires,
@@ -94,7 +97,6 @@ async function pairedPrompt(
     revoke();
     assert.equal((await disconnected)[0].code, 4401);
   } finally {
-    signal.removeEventListener("abort", close);
     socket.close();
   }
 }

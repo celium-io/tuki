@@ -254,7 +254,7 @@ function covered(path: string, has: HasTask) {
     if (/\/peers\/(?:agent|github)\.ts$/.test(path))
       return integration && desktopStartup && browser;
     return (
-      /\/(?:account|display|question|browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(
+      /^e2e\/fixtures\/(?:account|display|question|browser-flow|desktop|phone-browser|scripted-workspace)\.ts$/.test(
         path,
       ) && browser
     );

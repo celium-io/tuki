@@ -761,6 +761,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
   }
   assert.deepEqual(change("apps/desktop/tests/new-helper.ts"), full);
   assert.deepEqual(change("e2e/fixtures/new-helper.ts"), full);
+  assert.deepEqual(change("libs/testing/peers/account.ts"), full);
   for (const name of ["dictationKey", "spokenWords", "tidySpeech"])
     assert.deepEqual(change("libs/client/src/chat/" + name + ".ts"), {
       ...ui,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectViewer } from "./viewer.ts";
+import { connectViewer, waitForViewer } from "./viewer.ts";
 
 test("a failed viewer reports the handshake stage without exposing connection data", async () => {
   for (const opened of [false, true]) {
@@ -71,6 +71,19 @@ test("one viewer matches concurrent replies in reverse order", { timeout: 5000 }
   assert.deepEqual(await projects, { root: "sample", projects: ["sample"] });
   await client.close();
 });
+
+test(
+  "a stalled viewer times out without waiting for a close frame",
+  { timeout: 5000 },
+  async () => {
+    const { client } = await viewer();
+    const controller = new AbortController();
+    const request = waitForViewer(controller.signal, client.request({ type: "projects" }));
+    controller.abort(new Error("Request deadline"));
+    await assert.rejects(request, /Request deadline/);
+    await client.close();
+  },
+);
 
 test("closing one viewer rejects only its outstanding requests", { timeout: 5000 }, async () => {
   const a = await viewer();

@@ -19,7 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { WorkspaceCommand } from "@tuki/protocol";
-import { connectViewer } from "@tuki/testing/workspace-rpc";
+import { connectViewer, waitForViewer } from "@tuki/testing/workspace-rpc";
 import { after, before, test, type TestContext } from "node:test";
 import { launchServer, sourceRuntime } from "../src/main/launcher.ts";
 import metadata from "../package.json" with { type: "json" };
@@ -156,13 +156,8 @@ async function connect(
     view: viewer.views[0],
     views: viewer.views,
     close,
-    async request<C extends WorkspaceCommand>(command: C) {
-      const timeout = setTimeout(() => socket.close(), 15000);
-      try {
-        return await viewer.request(command);
-      } finally {
-        clearTimeout(timeout);
-      }
+    request<C extends WorkspaceCommand>(command: C) {
+      return waitForViewer(AbortSignal.timeout(15000), viewer.request(command));
     },
   };
 }
