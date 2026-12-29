@@ -18,8 +18,7 @@ export type PanelAction = Extract<
 export function useGithubActions(
   nav: ReturnType<typeof useGithubNavigation>,
   drafts: ReturnType<typeof useGithubDrafts>,
-  running: boolean,
-  setRunning: (value: boolean) => void,
+  setBusy: (value: boolean) => void,
   close: () => void,
 ) {
   const { visit, project, navigate, result, root } = nav;
@@ -27,9 +26,12 @@ export function useGithubActions(
   const repo = project?.repo;
   const { messageKey, writeIssue, issueDraft } = drafts;
   const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<typeof visit.selection>();
   const [review, setReview] = useState<GithubWrite>();
   const [output, setOutput] = useState<Output>();
   const [conversation, setConversation] = useState<GithubConversation>();
+  const [running, setRunning] = useState(false);
+  const [pending, setPending] = useState(() => new Set<string>());
   const [uncertain, setUncertain] = useState(() => new Set<string>());
   const detail = result.type === "detail" ? result.detail : undefined;
   const current = useRef<typeof visit>(undefined);
@@ -45,7 +47,14 @@ export function useGithubActions(
       current.current = undefined;
       setRunning(false);
     };
-  }, [visit, setRunning]);
+  }, [visit]);
+  const busy = running || pending.size > 0;
+  useLayoutEffect(() => {
+    if (!busy) return;
+    setBusy(true);
+    return () => setBusy(false);
+  }, [busy, setBusy]);
+  useLayoutEffect(() => setReceipt(undefined), [visit.pullRevision]);
   function active() {
     return current.current === visit && !host.lifetime.signal.aborted;
   }
@@ -64,7 +73,9 @@ export function useGithubActions(
   }, [detail, messageKey]);
 
   async function run(action: PanelAction, repository = repo) {
-    if (!repository || running || !active()) return;
+    if (!repository || running || pending.has(messageKey) || !active()) return;
+    if (action.type === "write") setPending((previous) => new Set(previous).add(messageKey));
+    setReceipt(undefined);
     setError("");
     setRunning(true);
     try {
@@ -92,15 +103,17 @@ export function useGithubActions(
           break;
         case "write": {
           const { number } = await host.platform.remote.request<{ number: number | null }>(cmd);
-          if (!active()) return;
+          // Only retire the captured edit, even if its panel has since moved on.
           drafts.accepted(action.change);
+          if (!active()) return;
           const kind = action.change.type;
-          if ((kind === "createPull" || kind === "createIssue") && number)
-            navigate({
-              accepted: true,
-              target: { kind: kind === "createPull" ? "pull" : "issue", id: String(number) },
-            });
-          else navigate({ accepted: true });
+          const next = navigate(
+            (kind === "createPull" || kind === "createIssue") && number
+              ? { target: { kind: kind === "createPull" ? "pull" : "issue", id: String(number) } }
+              : {},
+          );
+          // A failed follow-up read does not undo a successful write.
+          setReceipt(next);
           break;
         }
         case "diff":
@@ -111,12 +124,12 @@ export function useGithubActions(
         }
       }
     } catch (e) {
-      if (!active()) return;
-      if (
+      const discussion =
         action.type === "write" &&
-        (action.change.type === "startDiscussion" || action.change.type === "resolveDiscussion")
-      ) {
-        setUncertain((previous) => new Set(previous).add(messageKey));
+        (action.change.type === "startDiscussion" || action.change.type === "resolveDiscussion");
+      if (discussion) setUncertain((previous) => new Set(previous).add(messageKey));
+      if (!active()) return;
+      if (discussion) {
         setError(String(e) + " Refresh and check the discussion before trying again.");
       } else
         setError(
@@ -126,6 +139,12 @@ export function useGithubActions(
         );
       setReview(undefined);
     } finally {
+      if (action.type === "write")
+        setPending((previous) => {
+          const next = new Set(previous);
+          next.delete(messageKey);
+          return next;
+        });
       if (active()) setRunning(false);
     }
   }
@@ -134,6 +153,7 @@ export function useGithubActions(
   const item = detail?.item;
   async function openDraft(title: string, description: string) {
     if (!repo || !root || !item || !detail?.issueRevision || running || !active()) return;
+    setReceipt(undefined);
     setRunning(true);
     setError("");
     try {
@@ -147,8 +167,8 @@ export function useGithubActions(
         title,
         description,
       });
-      if (!active()) return;
       writeIssue(undefined, issueDraft);
+      if (!active()) return;
       close();
     } catch (reason) {
       if (active()) setError(String(reason) + " To refresh the issue, cancel this draft first.");
@@ -159,6 +179,8 @@ export function useGithubActions(
 
   return {
     run,
+    running: running || pending.has(messageKey),
+    accepted: receipt === visit.selection,
     openDraft,
     review,
     setReview,

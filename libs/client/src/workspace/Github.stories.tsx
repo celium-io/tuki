@@ -429,6 +429,31 @@ export const ConfirmDiscussion = meta.story({
   },
 });
 
+const updateLink = (status: string) =>
+  useChats.setState({
+    threads: {
+      [threadId]: {
+        id: threadId,
+        title: "Review",
+        provider: "claude",
+        workspace: "D:/project",
+        draft: "",
+        updated: 1,
+        githubLinks: [
+          {
+            id: "12",
+            repo,
+            kind: "pull",
+            title: item.title,
+            revision: linkRevision,
+            watching: linkRevision === "initial",
+            status,
+          },
+        ],
+      },
+    },
+  });
+
 export const UnconfirmedDiscussion = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await openPull(userEvent.click);
@@ -442,6 +467,19 @@ export const UnconfirmedDiscussion = meta.story({
     );
     const review = dialog.getByRole("button", { name: "Review comment" });
     await userEvent.click(review);
+    const pending = delayedReply();
+    request.mockReturnValueOnce(pending.promise);
+    await userEvent.click(dialog.getByRole("button", { name: "Start discussion" }));
+    updateLink("checks passed");
+    await dialog.findByRole("button", { name: "Stop watching" });
+    await expect(dialog.getByRole("button", { name: "Review comment" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Close GitHub" })).toBeDisabled();
+    pending.reject(new Error("Connection lost."));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Refresh");
+    await expect(dialog.getByRole("button", { name: "Review comment" })).toBeDisabled();
+    useChats.setState({ threads: {} });
+    await dialog.findByRole("button", { name: "Watch checks" });
+    await userEvent.click(dialog.getByRole("button", { name: "Review comment" }));
     request.mockRejectedValueOnce(new Error("Connection lost."));
     await userEvent.click(dialog.getByRole("button", { name: "Start discussion" }));
     await expect(await dialog.findByRole("alert")).toHaveTextContent("Refresh");
@@ -916,37 +954,13 @@ export const FailedRun = meta.story({
 
 export const LiveChecks = meta.story({
   play: async ({ canvas, userEvent }) => {
-    const update = (status: string) =>
-      useChats.setState({
-        threads: {
-          [threadId]: {
-            id: threadId,
-            title: "Review",
-            provider: "claude",
-            workspace: "D:/project",
-            draft: "",
-            updated: 1,
-            githubLinks: [
-              {
-                id: "12",
-                repo,
-                kind: "pull",
-                title: item.title,
-                revision: linkRevision,
-                watching: linkRevision === "initial",
-                status,
-              },
-            ],
-          },
-        },
-      });
-    update("1 pending");
+    updateLink("1 pending");
     await userEvent.click(canvas.getByRole("button", { name: "GitHub" }));
     const dialog = await modal();
     await dialog.findByRole("button", { name: /Fix search/ });
     await userEvent.click(dialog.getByRole("button", { name: "Linked" }));
     await expect(await dialog.findByText(/1 pending/)).toBeVisible();
-    update("checks passed");
+    updateLink("checks passed");
     await expect(await dialog.findByText(/checks passed/)).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: /Fix search/ }));
     await expect(await dialog.findByText("GitHub checks")).toBeVisible();
@@ -955,11 +969,11 @@ export const LiveChecks = meta.story({
     await expect(dialog.getByText(/Stale .* Local changes/)).toBeVisible();
     await expect(dialog.getByText(/Full suite .* Passed/)).toBeVisible();
     linkRevision = "second";
-    update("open");
+    updateLink("open");
     await expect(await dialog.findByRole("button", { name: "Watch checks" })).toBeVisible();
     await expect(await dialog.findByText(/Full suite .* Passed/)).toBeVisible();
     linkRevision = "initial";
-    update("checks passed");
+    updateLink("checks passed");
     await dialog.findByRole("button", { name: "Stop watching" });
     await dialog.findByText(/Full suite .* Passed/);
     pull = { ...item, head: "c".repeat(40) };
@@ -970,7 +984,7 @@ export const LiveChecks = meta.story({
     const revise = async (revision: string, next: GithubItem) => {
       pull = next;
       linkRevision = revision;
-      update("open");
+      updateLink("open");
       await dialog.findByRole("heading", { name: "#12 " + next.title });
     };
     const paint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -1046,10 +1060,21 @@ export const LiveChecks = meta.story({
     read.reject(new Error("Old read"));
     await paint();
     await expect(dialog.queryByRole("alert")).toBeNull();
-    await expect(dialog.getByLabelText("Message")).toHaveValue("First");
+    await expect(dialog.getByLabelText("Message")).toHaveValue("");
+    await userEvent.type(dialog.getByLabelText("Message"), "Sent");
+    await userEvent.click(dialog.getByRole("button", { name: "Review message" }));
+    request
+      .mockResolvedValueOnce({ number: 12 })
+      .mockResolvedValueOnce({ repo, head, branch: "topic", links: [] })
+      .mockRejectedValueOnce(new Error("Refresh failed."));
+    await userEvent.click(dialog.getByRole("button", { name: "Post comment" }));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Refresh failed.");
+    await expect(dialog.getByText("GitHub accepted the action.")).toBeVisible();
     linkRevision = "initial";
-    update("checks passed");
+    updateLink("checks passed");
     await dialog.findByRole("button", { name: "Stop watching" });
+    await expect(dialog.getByLabelText("Message")).toHaveValue("");
+    await expect(dialog.queryByText("GitHub accepted the action.")).toBeNull();
     pull = item;
     await userEvent.click(dialog.getByRole("button", { name: "Linked" }));
     await dialog.findByRole("button", { name: /Fix search/ });

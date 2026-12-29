@@ -129,8 +129,7 @@ export function Github({
             initialLink={link}
             trackedId={trackedId}
             threadId={threadId}
-            running={running}
-            setRunning={setRunning}
+            setBusy={setRunning}
           />
         </Dialog.Content>
       </Dialog.Portal>
@@ -143,15 +142,13 @@ function GithubPanel({
   initialLink,
   trackedId,
   threadId,
-  running,
-  setRunning,
+  setBusy,
 }: {
   close: () => void;
   initialLink?: GithubLink;
   threadId: string;
   trackedId?: string;
-  running: boolean;
-  setRunning: (value: boolean) => void;
+  setBusy: (value: boolean) => void;
 }) {
   const nav = useGithubNavigation(threadId, trackedId, initialLink);
   const { selection, project, result, navigate, link, root, defaultBranch } = nav;
@@ -179,6 +176,8 @@ function GithubPanel({
   } = drafts;
   const {
     run,
+    accepted,
+    running,
     openDraft,
     review,
     setReview,
@@ -188,7 +187,7 @@ function GithubPanel({
     conversation,
     refreshRequired,
     checkedDiscussion,
-  } = useGithubActions(nav, drafts, running, setRunning, close);
+  } = useGithubActions(nav, drafts, setBusy, close);
   const { selectThread } = useChatActions();
   const guard = useDiscard(false, true);
   const repo = project?.repo;
@@ -211,7 +210,7 @@ function GithubPanel({
         {repo ?? "Use the GitHub origin and GitHub CLI login on this host."}
       </Dialog.Description>
       {error && <div role="alert">{error}</div>}
-      {selection.accepted && !loading && !error && <p role="status">GitHub accepted the action.</p>}
+      {accepted && <p role="status">GitHub accepted the action.</p>}
       {refreshRequired && detail?.moreReviewThreads && !error && (
         <div role="alert">
           The discussion list is incomplete. Check GitHub for your change before trying again.
@@ -219,6 +218,9 @@ function GithubPanel({
             I checked GitHub
           </button>
         </div>
+      )}
+      {refreshRequired && detail && !detail.moreReviewThreads && !error && (
+        <div role="alert">Refresh and check the discussion before trying again.</div>
       )}
       {guard.dialog}
       <fieldset disabled={running || (loading && !days)}>

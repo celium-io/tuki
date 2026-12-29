@@ -26,7 +26,6 @@ type Selection = {
   filter: string;
   days: number;
   runFilter: typeof allRuns;
-  accepted?: boolean;
 };
 
 type Result =
@@ -77,7 +76,9 @@ export function useGithubNavigation(
   const result: Result = loaded?.visit === visit ? loaded.result : { type: "loading" };
 
   function navigate(change: Partial<Selection>) {
-    select({ ...selection, accepted: false, ...change });
+    const next = { ...selection, ...change };
+    select(next);
+    return next;
   }
 
   useEffect(() => {

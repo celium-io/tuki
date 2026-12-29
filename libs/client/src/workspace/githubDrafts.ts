@@ -82,7 +82,7 @@ export function useGithubDrafts(nav: ReturnType<typeof useGithubNavigation>, dra
   );
 
   function setLineDraft(line?: LineDraft) {
-    selectLine(line ? { key, line } : undefined);
+    selectLine(line && !line.body ? { key, line } : undefined);
     writeLine(line?.body ? line : undefined);
   }
   function setMessage(next?: MessageDraft) {
@@ -126,7 +126,6 @@ export function useGithubDrafts(nav: ReturnType<typeof useGithubNavigation>, dra
         replies.set(change);
         break;
       case "startDiscussion":
-        selectLine(undefined);
         writeLine(undefined, lineDraft);
         break;
       case "comment":
