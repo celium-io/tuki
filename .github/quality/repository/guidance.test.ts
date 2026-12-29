@@ -71,11 +71,15 @@ test("shared guidance and PRs require another review after fixes and integration
 });
 
 function hasGuideLink(text: string, from: string, to: string) {
-  const visible = text.replace(/<!--[\s\S]*?-->|```[\s\S]*?```|`[^`\n]*`/g, "");
+  // Skip comments and code in place. Deleting them can join fragments into a link.
+  const tokens =
+    /<!--[\s\S]*?(?:-->|$)|```[\s\S]*?(?:```|$)|`[^`\n]*`|(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)/g;
   const file = new URL(from, root);
-  return [...visible.matchAll(/(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)/g)].some(
-    ([, link]) => new URL(link!, file).href === new URL(to, root).href,
-  );
+  const target = new URL(to, root);
+  for (const [, link] of text.matchAll(tokens)) {
+    if (link && new URL(link, file).href === target.href) return true;
+  }
+  return false;
 }
 
 test("a guide link must take a reader to the right section from the referring file", () => {
@@ -87,6 +91,9 @@ test("a guide link must take a reader to the right section from the referring fi
   assert.ok(!links("[Stories](../../DEVELOPMENT.md)"));
   assert.ok(!links("<!-- " + valid + " -->"));
   assert.ok(!links("`" + valid + "`"));
+  assert.ok(!links("```md\n" + valid + "\n```"));
+  assert.ok(!links("[Stories]<!-- note -->(../../DEVELOPMENT.md#storybook)"));
+  assert.ok(links("[`Stories`](../../DEVELOPMENT.md#storybook)"));
 });
 
 test("the regression index and quality skill point to the tests behind the checks", async () => {
