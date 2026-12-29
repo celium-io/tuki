@@ -397,12 +397,36 @@ impl Preview {
             Some("[::1]") => vec![v6],
             _ => return unavailable(),
         };
-        for &addr in &addresses {
+        let probes = addresses.iter().copied();
+        // Windows and macOS permit a loopback bind alongside a wildcard
+        // listener. Probe both, but only ever connect to loopback.
+        #[cfg(any(windows, target_os = "macos"))]
+        let probes = probes.flat_map(|addr| {
+            let wildcard = if addr.is_ipv4() {
+                SocketAddr::from((Ipv4Addr::UNSPECIFIED, port))
+            } else {
+                SocketAddr::from((Ipv6Addr::UNSPECIFIED, port))
+            };
+            [addr, wildcard]
+        });
+        let probes = probes.map(|addr| {
             let socket = if addr.is_ipv4() {
                 TcpSocket::new_v4()
             } else {
                 TcpSocket::new_v6()
             };
+            (addr, socket)
+        });
+        // Winsock also permits a single-family bind beside a dual-stack listener.
+        #[cfg(windows)]
+        let probes = probes.chain(std::iter::once_with(|| {
+            let socket = TcpSocket::new_v6().and_then(|socket| {
+                socket2::SockRef::from(&socket).set_only_v6(false)?;
+                Ok(socket)
+            });
+            (SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)), socket)
+        }));
+        for (addr, socket) in probes {
             // Match server restart semantics on Unix. A closed connection in
             // TIME_WAIT is not a listener. Windows reuse can steal a live port.
             #[cfg(unix)]
@@ -418,7 +442,7 @@ impl Preview {
                         ));
                     }
                     std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
-                        if addresses.len() > 1 =>
+                        if addresses.len() > 1 || addr.ip().is_unspecified() =>
                     {
                         continue;
                     }
@@ -856,6 +880,37 @@ pub(in crate::runtime) async fn account(
         session.close().await;
     }
     result?
+}
+
+#[tokio::test]
+async fn wildcard_listeners_block_loopback_previews() {
+    use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+
+    let ipv4 = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let port = ipv4.local_addr().unwrap().port();
+    assert!(matches!(
+        Preview::check(&format!("http://127.0.0.1:{port}")),
+        Preview::Blocked(message) if message.contains("already in use")
+    ));
+    if let Ok(ipv6) = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)) {
+        let port = ipv6.local_addr().unwrap().port();
+        assert!(matches!(
+            Preview::check(&format!("http://[::1]:{port}")),
+            Preview::Blocked(message) if message.contains("already in use")
+        ));
+        #[cfg(windows)]
+        {
+            let dual = tokio::net::TcpSocket::new_v6().unwrap();
+            socket2::SockRef::from(&dual).set_only_v6(false).unwrap();
+            dual.bind((Ipv6Addr::UNSPECIFIED, 0).into()).unwrap();
+            let listener = dual.listen(1).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            assert!(matches!(
+                Preview::check(&format!("http://127.0.0.1:{port}")),
+                Preview::Blocked(message) if message.contains("already in use")
+            ));
+        }
+    }
 }
 
 #[test]

@@ -565,6 +565,10 @@ export const WaitingForBenchmark = meta.story({
     await expect(jobs.getByText("Running")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Cancel" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Hide jobs" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.queryByRole("region", { name: "Jobs on this host" })).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("region", { name: "Jobs on this host" })).toBeVisible();
   },
 });
 
