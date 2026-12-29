@@ -508,6 +508,8 @@ pub enum WorkspaceCommand {
         thread_id: String,
         root: String,
         owner_id: String,
+        #[ts(optional)]
+        expected_owner: Option<WorkOwner>,
         revision: String,
         edit: WorkEdit,
     },
@@ -1310,6 +1312,16 @@ pub struct DraftFile {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct ReviewedDraft {
+    pub draft: String,
+    pub files: Vec<DraftFile>,
+    pub attachment_ids: Vec<String>,
+    pub provider: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum PlanCommentSource {
@@ -1459,6 +1471,8 @@ pub enum ThreadAction {
     },
     SetDraft {
         draft: String,
+        #[ts(optional)]
+        reviewed: Option<ReviewedDraft>,
         // A reconnect may race a submit still being handled on the previous socket.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -1617,6 +1631,10 @@ pub enum ThreadAction {
     },
     SendAttachments {
         target_id: String,
+        #[ts(optional)]
+        target_title: Option<String>,
+        #[ts(optional)]
+        source_files: Option<Vec<DraftFile>>,
         target_provider: String,
         #[ts(optional, type = "number")]
         target_handoff_position: Option<i64>,

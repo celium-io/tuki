@@ -309,6 +309,8 @@ export const PastedPrompt = meta.story({
     await expect(canvas.getByText("[notes.txt]").parentElement).toHaveTextContent(
       "Start [notes.txt] end",
     );
-    await expect(threadMarkdown(thread, [pastedPrompt], [])).toContain("Start [text/plain] end");
+    await expect(threadMarkdown(thread, [pastedPrompt], [])).toContain(
+      "Start File · notes.txt (text/plain) end",
+    );
   },
 });

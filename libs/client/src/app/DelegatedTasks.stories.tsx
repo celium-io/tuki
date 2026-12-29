@@ -614,6 +614,10 @@ export const ProjectActivityTimeline = meta.story({
       threadId: "demo",
       root: thread.workspace,
       ownerId: "routes",
+      expectedOwner: {
+        title: "Release checks",
+        provider: linked.chats.getState().threads.routes!.provider,
+      },
       revision: "first",
       edit: { action: "create", title: "Audit redirects" },
     });

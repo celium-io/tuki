@@ -60,6 +60,7 @@ export interface Thread extends SavedMetadata {
   canList?: boolean;
   canTitle?: boolean;
   customTitle?: boolean;
+  promptPreview?: string;
   title: string;
   updated: number;
   archived?: boolean;

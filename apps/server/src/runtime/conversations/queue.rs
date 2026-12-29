@@ -488,6 +488,41 @@ impl Thread {
         Ok(())
     }
 
+    pub(in crate::runtime) async fn reuse_text(
+        &mut self,
+        store: &Store,
+        expected: tuki_protocol::ReviewedDraft,
+        draft: String,
+    ) -> Result<()> {
+        if self.meta.fields["archived"] == true
+            || expected.provider != self.meta.provider
+            || expected.draft != self.meta.draft
+            || expected.files != self.meta.draft_files
+            || !self
+                .outbox
+                .images
+                .iter()
+                .map(|a| &a.id)
+                .eq(&expected.attachment_ids)
+        {
+            return Err("The draft changed. Review the conversation before reusing text.".into());
+        }
+        // Unlike typing, the editor waits for this save before applying the undoable edit.
+        let suggestion = if self.outbox.suggestion.is_some() {
+            self.outbox_mut().suggestion.take()
+        } else {
+            None
+        };
+        self.edit_draft(draft, None)?;
+        if self.save(store).await.is_err() {
+            self.meta.draft = expected.draft;
+            self.meta.draft_files = expected.files;
+            self.outbox.suggestion = suggestion;
+            return Err("Could not save the replacement. Your draft is unchanged.".into());
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime) fn edit_draft(
         &mut self,
         draft: String,
@@ -523,7 +558,18 @@ impl Thread {
         if !attachments.iter().map(|item| &item.id).eq(ids) {
             return Err("Attachments changed. Review them before sending.".into());
         }
-        Ok(attachments.iter().map(|a| a.image.clone()).collect())
+        // Validate upload IDs first, then deliver files in the order shown in the editor.
+        let files = &self.meta.draft_files;
+        let mut ordered: Vec<_> = attachments.iter().collect();
+        if !files.is_empty() {
+            ordered.sort_by_key(|item| {
+                files
+                    .iter()
+                    .position(|file| file.id == item.id)
+                    .unwrap_or(files.len())
+            });
+        }
+        Ok(ordered.into_iter().map(|a| a.image.clone()).collect())
     }
 
     pub(in crate::runtime) fn check_attachments(
@@ -664,23 +710,10 @@ impl Thread {
         attachment_ids: Vec<String>,
         suggested_draft_id: Option<String>,
     ) -> Result<()> {
-        let mut images = self.draft_files(&attachment_ids)?;
-        // Validate the stable upload order first. Delivery uses the order in
-        // the editor, including adjacent files with the same offset and name.
+        let images = self.draft_files(&attachment_ids)?;
         let files = &self.meta.draft_files;
         let file_offsets = (!files.is_empty()).then(|| {
             let end = text.encode_utf16().count() as u32;
-            let mut ordered: Vec<_> = attachment_ids
-                .iter()
-                .zip(std::mem::take(&mut images))
-                .collect();
-            ordered.sort_by_key(|(id, _)| {
-                files
-                    .iter()
-                    .position(|file| &file.id == *id)
-                    .unwrap_or(files.len())
-            });
-            images = ordered.into_iter().map(|(_, image)| image).collect();
             files
                 .iter()
                 .map(|f| f.at)

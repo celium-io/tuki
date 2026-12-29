@@ -76,9 +76,11 @@ export const ShareFiles = meta.story({
     const action = {
       type: "sendAttachments" as const,
       targetId: "other",
+      targetTitle: "Review notes",
       targetProvider: "codex",
       targetHandoffPosition: 9,
       attachmentIds: ["img"],
+      sourceFiles: [],
     };
     await expect(request).toHaveBeenCalledWith({
       ...threadCommand({ ...action, text: null }),
@@ -150,8 +152,10 @@ export const ShareFilesFailed = meta.story({
       threadCommand({
         type: "sendAttachments",
         targetId: "other",
+        targetTitle: "Planning",
         targetProvider: "codex",
         attachmentIds: ["notes"],
+        sourceFiles: [],
         text: "Read this",
       }),
     );

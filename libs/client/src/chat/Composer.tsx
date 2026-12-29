@@ -1,7 +1,8 @@
 import { setInstalled, useAgents, useProviderName } from "../agents/agents";
 import { detectedAction, type DetectedAgent, localAgent } from "../platform/agentRegistry";
 import { ModelEffort, ModelPicker, modelSummary, type PickerVisibility } from "./ModelPicker";
-import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   ArrowUp,
   LoaderCircle,
@@ -29,7 +30,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { preparing } from "../model/state";
 import { useViewerPreferences } from "../preferences/store";
-import { type Thread, commandText } from "./history";
+import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { PromptQueue, ShareAttachments, shareTargets } from "./PromptQueue";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
@@ -347,7 +348,7 @@ function InterruptedTask({
 
 interface Props {
   onSent?: () => void;
-  replacePrompt?: React.Ref<(text: string) => void>;
+  replacePrompt?: React.Ref<(value: string | UserPrompt) => void>;
   onComment?: (step: import("./planComments").Step) => void;
   welcome?: boolean;
   visible?: boolean;
@@ -444,10 +445,60 @@ export function Composer({
   const inputId = secondary ? "side-prompt" : "prompt";
   const { images } = chat;
   const { attach, reading, recovery } = useAttachments(thread, images);
-  const editor = usePromptEditor(thread, images, inputId, replacePrompt);
+  const editor = usePromptEditor(thread, images, inputId);
+  const [reuse, reviewReuse] = useState<{
+    entry: UserPrompt;
+    thread: Thread;
+    files: typeof images;
+  }>();
+  useImperativeHandle(replacePrompt, () => (value) => {
+    if (typeof value === "string") return editor.replace(value);
+    if (!images.length && !value.images?.length && !reading.length)
+      return editor.replace(value.text);
+    reviewReuse({ entry: value, thread, files: images });
+  });
+  const changed =
+    reuse &&
+    (reuse.thread.id !== id ||
+      reuse.thread.provider !== thread.provider ||
+      reuse.thread.draft !== draft ||
+      reuse.thread.draftGeneration !== thread.draftGeneration ||
+      JSON.stringify(reuse.thread.draftFiles) !== JSON.stringify(thread.draftFiles) ||
+      reuse.files.length !== images.length ||
+      reuse.files.some((file, i) => file.id !== images[i]?.id) ||
+      !chat.entries.includes(reuse.entry));
+  async function replaceReviewedText() {
+    if (!reuse || changed || offline || reading.length) return;
+    // Release modal focus before the server update restores native selection.
+    flushSync(() => reviewReuse(undefined));
+    if (draft === reuse.entry.text) return;
+    const cancel = editor.expectReplacement(reuse.entry.text);
+    try {
+      await host.platform.remote.syncDraft(id);
+      await host.platform.remote.request({
+        type: "thread",
+        threadId: id,
+        handoffPosition: thread.handoffPosition,
+        action: {
+          type: "setDraft",
+          draft: reuse.entry.text,
+          draftGeneration: thread.draftGeneration,
+          reviewed: {
+            draft,
+            provider: thread.provider,
+            files: thread.draftFiles ?? [],
+            attachmentIds: images.map((file) => file.id),
+          },
+        },
+      });
+    } catch (error) {
+      cancel();
+      host.report(error);
+    }
+  }
   const localPicker = useState(false);
   const pickerVisibility = modelPicker ?? localPicker;
-  const [sharing, setSharing] = useState<string[]>();
+  const [sharing, setSharing] = useState<{ ids: string[]; layout: Thread["draftFiles"] }>();
   const canShare = useChats(
     (s) => !!images.length && !thread.archived && !!shareTargets(thread, s.threads).length,
   );
@@ -465,6 +516,7 @@ export function Composer({
   useEffect(() => {
     setTools((previous) => (previous?.id === id ? previous : undefined));
     setSharing(undefined);
+    reviewReuse(undefined);
     setBoard((previous) => (previous?.id === id ? previous : undefined));
     if (secondary) return;
     function reviewLink() {
@@ -693,11 +745,66 @@ export function Composer({
             <PromptAttachments id={id} images={editor.unplaced} reading={reading} />
           )}
           {recovery}
+          {reuse && reuse.thread.id === id && (
+            <Dialog.Root open onOpenChange={() => reviewReuse(undefined)}>
+              <Dialog.Portal>
+                <Dialog.Overlay className="shade" />
+                <Dialog.Content
+                  className="dialog settle-dialog"
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onCloseAutoFocus={(event) => {
+                    if (document.activeElement?.id === inputId) event.preventDefault();
+                  }}
+                >
+                  <Dialog.Title>Reuse prompt text?</Dialog.Title>
+                  <Dialog.Description>
+                    Replace the draft text without sending a message. You can undo this edit.
+                  </Dialog.Description>
+                  {!!reuse.entry.images?.length && (
+                    <p>
+                      Original files won’t be added
+                      <br />
+                      <strong dir="auto">
+                        {reuse.entry.images.map((file) => file.name || file.mimeType).join(", ")}
+                      </strong>
+                    </p>
+                  )}
+                  {!!reuse.files.length && (
+                    <p>
+                      These files will stay attached
+                      <br />
+                      <strong dir="auto">
+                        {[
+                          ...editor.projection.labels.map((label) => label.name),
+                          ...editor.unplaced.map((file) => file.name || file.mimeType),
+                        ].join(", ")}
+                      </strong>
+                    </p>
+                  )}
+                  {changed && (
+                    <p role="alert">The conversation changed. Review the draft and try again.</p>
+                  )}
+                  {!!reading.length && <p role="status">Wait for files to finish attaching.</p>}
+                  <div className="row">
+                    <Dialog.Close className="soft-btn">Cancel</Dialog.Close>
+                    <button
+                      className="primary-btn"
+                      disabled={changed || !!reading.length || offline}
+                      onClick={replaceReviewedText}
+                    >
+                      {reuse.files.length ? "Replace text and keep files" : "Reuse text only"}
+                    </button>
+                  </div>
+                </Dialog.Content>
+              </Dialog.Portal>
+            </Dialog.Root>
+          )}
           {sharing && (
             <ShareAttachments
               thread={thread}
               images={images}
-              files={sharing}
+              files={sharing.ids}
+              layout={sharing.layout}
               reading={!!reading.length}
               close={() => setSharing(undefined)}
             />
@@ -742,6 +849,7 @@ export function Composer({
                   suggestions.update(editor.selection(e.currentTarget));
               }}
               onChange={(event) => {
+                if (editor.applying.current) return;
                 const edit = editor.change(
                   event.currentTarget,
                   (event.nativeEvent as InputEvent).inputType,
@@ -891,7 +999,12 @@ export function Composer({
                   {capabilities.shareAttachments && !!images.length && !sharing && (
                     <Menu.Item
                       disabled={!canShare || !!reading.length}
-                      onSelect={() => setSharing(images.map((file) => file.id))}
+                      onSelect={() =>
+                        setSharing({
+                          ids: images.map((file) => file.id),
+                          layout: thread.draftFiles,
+                        })
+                      }
                     >
                       <Forward />
                       Share files

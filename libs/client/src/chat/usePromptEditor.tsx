@@ -1,11 +1,4 @@
-import {
-  useImperativeHandle,
-  type Ref,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { write } from "./insertText";
 import { moveFile, promptText } from "./promptText";
 import { type Conversation, useChatActions } from "./store";
@@ -47,12 +40,7 @@ export function useEditStart(inputId?: string) {
   return replacing;
 }
 
-export function usePromptEditor(
-  thread: Thread,
-  images: Conversation["images"],
-  inputId: string,
-  replacePrompt?: Ref<(text: string) => void>,
-) {
+export function usePromptEditor(thread: Thread, images: Conversation["images"], inputId: string) {
   const { removeImage, setDraft } = useChatActions();
   const { id, draft, draftFiles } = thread;
   const editor = useMemo(() => promptText(draft, draftFiles, images), [draft, draftFiles, images]);
@@ -66,27 +54,35 @@ export function usePromptEditor(
     new Map<string, { draft: string; files: NonNullable<Thread["draftFiles"]> }>(),
   );
   const replacingPrompt = useRef(false);
-  useImperativeHandle(
-    replacePrompt,
-    () => (text: string) => {
-      const input = document.getElementById(inputId);
-      if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
-      let value = text;
-      if (draftFiles?.length) {
-        const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
-        value = promptText(text, files, images).value;
-        layouts.current.set(editor.value, { draft, files: draftFiles });
-        layouts.current.set(value, { draft: text, files });
-      }
-      replacingPrompt.current = true;
-      try {
-        write(input, 0, input.value.length, value);
-      } finally {
-        replacingPrompt.current = false;
-      }
-    },
-    [inputId, editor, draft, draftFiles, images],
-  );
+  const applying = useRef(false);
+  const reviewed = useRef<
+    | { id: string; before: string; text: string; draft: string; files: Thread["draftFiles"] }
+    | undefined
+  >(undefined);
+  function expectReplacement(text: string) {
+    const pending = { id, before: editor.value, text, draft, files: draftFiles };
+    reviewed.current = pending;
+    return () => {
+      if (reviewed.current === pending) reviewed.current = undefined;
+    };
+  }
+  function replace(text: string) {
+    const input = document.getElementById(inputId);
+    if (!(input instanceof HTMLTextAreaElement) || input.value !== editor.value) return;
+    let value = text;
+    if (draftFiles?.length) {
+      const files = draftFiles.map((file) => ({ ...file, at: moveFile(draft, text, file.at) }));
+      value = promptText(text, files, images).value;
+      layouts.current.set(editor.value, { draft, files: draftFiles });
+      layouts.current.set(value, { draft: text, files });
+    }
+    replacingPrompt.current = true;
+    try {
+      write(input, 0, input.value.length, value);
+    } finally {
+      replacingPrompt.current = false;
+    }
+  }
   function remember(input: HTMLTextAreaElement) {
     const offset = input.selectionStart;
     const at = editor.plain(offset);
@@ -99,6 +95,25 @@ export function usePromptEditor(
     const changed = previous.current.value !== editor.value;
     previous.current = editor;
     if (!input) return;
+    // Apply a reviewed replacement only when the server publishes it. Use
+    // native insertion for Undo without echoing another unconditional edit.
+    const pending = reviewed.current;
+    if (pending && (pending.id !== id || changed)) {
+      reviewed.current = undefined;
+      if (pending.id === id && pending.text === draft && pending.before === input.value) {
+        if (pending.files?.length && draftFiles) {
+          layouts.current.set(pending.before, { draft: pending.draft, files: pending.files });
+          layouts.current.set(editor.value, { draft, files: draftFiles });
+        }
+        applying.current = true;
+        try {
+          write(input, 0, input.value.length, editor.value);
+        } finally {
+          applying.current = false;
+          replacing.current = undefined;
+        }
+      }
+    }
     // Updating defaultValue after each keystroke splits native undo groups.
     // Only write back a remote draft or a corrected attachment projection.
     if (input.value !== editor.value) {
@@ -220,6 +235,9 @@ export function usePromptEditor(
   }, [editor, id, inputId, draft]);
   return {
     projection: editor,
+    applying,
+    expectReplacement,
+    replace,
     // Native insertion can skip beforeinput. Keep the replaced range for
     // file reads that finish after the command has been completed.
     complete(input: HTMLTextAreaElement, start: number, end: number, text: string) {

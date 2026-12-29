@@ -231,7 +231,9 @@ test("Undo after Reuse prompt restores text on both sides of a pasted file", asy
   await expect(entry).toHaveValue("left " + label + "right");
   await desktop.locator(".message.user").hover();
   await button(desktop, "Reuse prompt").click();
+  await button(desktop, "Replace text and keep files").click();
   await expect(input(web)).toHaveValue("Ready" + label);
+  await expect(entry).toHaveValue("Ready" + label);
   await entry.press("ControlOrMeta+z");
   await expect(entry).toHaveValue("left " + label + "right");
   await expect(input(web)).toHaveValue("left " + label + "right");
