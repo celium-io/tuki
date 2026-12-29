@@ -209,6 +209,11 @@
   overflow-wrap: anywhere;
 }
 
+.bp-empty .bp-render {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .bp-empty strong {
   color: var(--fg);
   font-size: 14px;
@@ -251,6 +256,11 @@
 @keyframes bp-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@container (max-width: 420px) {
+  .bp-compare span {
+    display: none;
   }
 }
 @container (max-width: 370px) {
