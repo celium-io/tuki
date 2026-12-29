@@ -1,7 +1,7 @@
 ﻿import { expect } from "@playwright/test";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { writeFile, readFile } from "node:fs/promises";
+import { writeFile, readFile, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -58,6 +58,19 @@ for (const client of ["desktop", "web"]) {
         await button(/^View source/).click();
         await expect(p.locator(".cm-content")).toContainText("style.css");
         await expect(p.locator(".bp-tab")).toHaveCount(0);
+        const files = p.getByRole("region", { name: "Project files" });
+        const refresh = files.getByRole("button", { name: "Refresh", exact: true });
+        await unlink(join(workspace.dir, "index.html"));
+        await refresh.click();
+        await expect(files.getByRole("alert")).toBeVisible();
+        await expect(button("Open HTML")).toBeDisabled();
+        await link("Open").click();
+        await expect(button("Open HTML")).toHaveCount(0);
+        await expect(files.getByRole("alert")).toBeVisible();
+        await writeFile(join(workspace.dir, "index.html"), html + "<p>Restored</p>");
+        await refresh.click();
+        await expect(p.locator(".cm-content")).toContainText("Restored");
+        await expect(p.getByRole("dialog", { name: "Open HTML" })).toHaveCount(0);
         await button("Open HTML").click();
         await button(/^Offline preview/).click();
         const warning = p.locator(".bp-error");

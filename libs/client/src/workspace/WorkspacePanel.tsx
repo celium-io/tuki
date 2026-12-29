@@ -571,7 +571,9 @@ function WorkspaceContents({
         }
       })
       .catch((reason: unknown) => {
-        if (id === readId.current) setError(errorText(reason));
+        if (id !== readId.current) return;
+        setChoosing(false);
+        setError(errorText(reason));
       });
     return () => {
       readId.current++;
@@ -1276,6 +1278,7 @@ function WorkspaceContents({
                 className="ws-action"
                 aria-label="Open HTML"
                 title="Open HTML"
+                disabled={!!error}
                 onClick={() => setChoosing(true)}
               >
                 <Play size={15} />
