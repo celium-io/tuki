@@ -488,6 +488,33 @@ test("a computer that rejects or predates a request says why", async (t) => {
   }
 });
 
+test("a coded rejection never acknowledges or replays a watch message", async (t) => {
+  const h = harness(t);
+  await h.connected();
+  for (const error of ["", "Invalid phone command."]) {
+    const sending = h.ask("send", { text: "Peas" });
+    await tick();
+    h.last().receive({ id: h.last().sent.at(-1)!.id, error, code: "futureCode" });
+    await h.wait(0);
+    await h.wait(1000);
+    await sending;
+    assert.equal(h.views.at(-1)?.result, "failed");
+    assert.equal(h.views.at(-1)?.note, error || undefined);
+    assert.ok(!JSON.stringify(h.views).includes("futureCode"));
+  }
+  assert.equal(h.actions().length, 2);
+  h.last().onclose?.({ code: 1006 });
+  await h.connected();
+  assert.deepEqual(h.actions(), []);
+  const sending = h.ask("send", { text: "New beans" });
+  await tick();
+  h.last().receive({ id: h.last().sent.at(-1)!.id, value: false });
+  await h.wait(0);
+  await h.wait(1000);
+  await sending;
+  assert.equal(h.views.at(-1)?.result, "ok");
+});
+
 test("Allow is offered only beside the complete command", async (t) => {
   const h = harness(t);
   const options = [

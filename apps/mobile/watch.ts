@@ -237,7 +237,14 @@ function messages(entries: Entry[], sending: { text: string }[], failure?: strin
   return recent;
 }
 
-class Rejected extends Error {}
+class Rejected extends Error {
+  readonly code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 export function watchRelay(
   { url, device }: Pairing,
@@ -336,7 +343,7 @@ export function watchRelay(
         if (!job) return;
         lastRoundTrip = Date.now();
         pending.delete(packet.id);
-        if (packet.error) job.reject(new Rejected(packet.error));
+        if (typeof packet.error === "string") job.reject(new Rejected(packet.error, packet.code));
         else job.resolve(packet.value);
       };
     }));
@@ -589,9 +596,9 @@ export function watchRelay(
       reply.result = error instanceof Rejected ? "failed" : "uncertain";
       if (error instanceof Rejected)
         reply.note =
-          error.message === "Invalid phone command."
+          error.code === undefined && error.message === "Invalid phone command."
             ? "Update Tuki on your computer."
-            : cut(error.message, 160);
+            : cut(error.message, 160) || undefined;
     }
     const { json, content } = render(reply);
     previous = content;
