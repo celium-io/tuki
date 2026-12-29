@@ -88,10 +88,10 @@ impl Thread {
         // Both ordinary sends and copies from another thread must wait for
         // a direct selection. Queued selections have their own dispatch gate.
         if self.direct_model_pending() {
-            return Err("Wait for model availability before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelPending.into());
         }
         if self.chat.model_error.is_some() {
-            return Err("Choose a model before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelRequired.into());
         }
         self.outbox_mut().queue.push_back(QueuedPrompt {
             queued_at: Some(crate::runtime::now()),

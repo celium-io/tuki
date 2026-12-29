@@ -30,6 +30,7 @@ struct CompanionTests {
     }
 
     static func main() throws {
+        delayedRevocation()
         counts()
         try conversations()
         delivery()
@@ -38,6 +39,27 @@ struct CompanionTests {
         questions()
         speech()
         print("Apple companion checks passed")
+    }
+
+    static func delayedRevocation() {
+        let relay = RelaySlot<NSObject>()
+        let first = NSObject()
+        let next = NSObject()
+        var stops = 0
+        let stop = {
+            stops += 1
+            relay.current = nil
+        }
+        relay.current = first
+        let late = relay.callback(for: first, stop)
+        relay.current = nil
+        relay.current = next
+        withExtendedLifetime(first) { late() }
+        precondition(relay.current === next && stops == 0)
+        let current = relay.callback(for: next, stop)
+        current()
+        current()
+        precondition(relay.current == nil && stops == 1)
     }
 
     static func counts() {

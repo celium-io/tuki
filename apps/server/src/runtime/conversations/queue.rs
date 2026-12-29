@@ -38,7 +38,7 @@ impl Thread {
             return Err("Wait for the queued model change to finish.".into());
         }
         if self.model_blocks_queue() {
-            return Err("Wait for model availability before sending.".into());
+            return Err(tuki_protocol::WorkspaceErrorCode::ModelPending.into());
         }
         if self.recovering_prompt() || self.outbox.pending.is_some() {
             return Err("Resolve the previous prompt before resuming.".into());

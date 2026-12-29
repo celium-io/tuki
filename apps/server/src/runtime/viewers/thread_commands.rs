@@ -577,10 +577,10 @@ impl Hub {
                     && expected_model.as_ref() != current
                     && !t.direct_model_pending()
                 {
-                    return Err("The model changed. Review it before sending.".into());
+                    return Err(tuki_protocol::WorkspaceErrorCode::ModelChanged.into());
                 }
                 if next_model != t.chat.next_model {
-                    return Err("The next model changed. Review it before sending.".into());
+                    return Err(tuki_protocol::WorkspaceErrorCode::NextModelChanged.into());
                 }
                 if let Some(provider) = starter_provider
                     && (provider != t.meta.provider

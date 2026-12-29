@@ -620,11 +620,22 @@ test("Moon selects the required checks from the actual PR diff", () => {
   assert.deepEqual(change("DEVELOPMENT.md"), { ...docs, sites: [] });
   assert.deepEqual(change("README.md", "e2e/conversations/references.spec.ts"), browser);
   assert.deepEqual(change("libs/client/src/chat/Message.tsx"), ui);
-  for (const name of ["activity", "attention", "automationHistory", "home", "model"])
+  for (const name of ["attention", "automationHistory", "home"])
     assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
       ...ui,
       mutations: ["whiteboard"],
     });
+  for (const name of ["activity", "model"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["whiteboard watch"],
+    });
+  for (const name of ["projects", "snapshots", "state", "transcript"])
+    assert.deepEqual(change("libs/client/src/model/" + name + ".ts"), {
+      ...ui,
+      mutations: ["watch"],
+    });
+  assert.deepEqual(change("libs/client/src/platform/agentRegistry.ts").mutations, ["watch"]);
   const phone = selection("libs/client/src/phone/phoneLink.ts");
   assert.equal(phone.full, false);
   assert.deepEqual(
@@ -784,7 +795,9 @@ test("Moon selects the required checks from the actual PR diff", () => {
       ...ui,
       mutations: ["whiteboard"],
     });
-  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, ["draft whiteboard"]);
+  assert.deepEqual(change("libs/client/src/platform/session.ts").mutations, [
+    "draft whiteboard watch",
+  ]);
   assert.deepEqual(change("libs/client/src/chat/diagram.ts"), {
     ...ui,
     mutations: ["diagrams"],
