@@ -84,7 +84,7 @@ impl ActionRun {
                     |_| "Tuki could not start this command. Check the project folder and the action in Project actions.".to_owned(),
                     |reason| reason.0,
                 )),
-                Ok((mut process, _)) => {
+                Ok(mut process) => {
                     let mut reading = true;
                     loop {
                         tokio::select! {

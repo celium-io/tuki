@@ -637,6 +637,7 @@ test("Moon selects the required checks from the actual PR diff", () => {
     ...node,
     mutations: ["project-actions"],
   });
+  assert.deepEqual(change("apps/server/src/runtime/workspace/terminal.rs").mutations, rustShards);
   assert.deepEqual(
     change("apps/server/src/runtime/projects/project_actions/verification.rs").mutations,
     ["project-actions"],

@@ -29,6 +29,40 @@ test("project actions need a real review and show the result in a named terminal
   await expect(button("Terminal Check")).toHaveCount(0);
 });
 
+test("an occupied preview keeps the failed command visible and leaves the other app alone", async ({
+  desktop: { page, workspace, button },
+}) => {
+  let visits = 0;
+  await using other = createServer((_, res) => {
+    visits++;
+    res.end("Other app");
+  });
+  other.listen(0, "127.0.0.1");
+  await once(other, "listening");
+  const port = (other.address() as AddressInfo).port;
+  const preview = "http://localhost:" + port + "/trail";
+  await writeFile(
+    join(workspace, "serve.cjs"),
+    "require('node:http').createServer().on('error',err=>{console.log(err.code);process.exitCode=1}).listen(" +
+      port +
+      ",'127.0.0.1')",
+  );
+  await writeFile(
+    join(workspace, "tuki.json"),
+    JSON.stringify({
+      actions: [{ id: "serve", label: "Preview", command: "node serve.cjs", preview }],
+    }),
+  );
+  await button("Project actions").click();
+  await button("Trust command").click();
+  await button("Run Preview").click();
+  await expect(page.getByRole("status").filter({ hasText: "already in use" })).toBeVisible();
+  await expect(page.locator(".xterm-rows")).toContainText(/EADDRINUSE.*Shell exited with code 1/);
+  await expect(button("Terminal Preview")).toBeVisible();
+  await expect(page.getByLabel("Browser address")).toHaveCount(0);
+  expect(visits).toBe(0);
+});
+
 test("a reviewed project action opens its loopback preview only after the server starts", async ({
   desktop: { page, workspace, button },
 }) => {
