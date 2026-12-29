@@ -305,9 +305,11 @@ test("Windows keeps delayed dictation with the original thread and respects newe
   await expect(button("Add to draft")).toHaveCount(0);
   await expect(desktop.getByText("Adding dictation…")).toBeVisible();
   await expect(button("Dictate")).toBeDisabled();
+  await expect(button("Send message")).toBeDisabled();
   await releaseReply.evaluate((release) => release());
   await expect(draft).toHaveValue("First Check the garden");
   await expect(button("Dictate")).toBeEnabled();
+  await expect(button("Send message")).toBeEnabled();
 
   await desktop.keyboard.press(shortcut);
   await expect(listening(desktop)).toBeVisible();

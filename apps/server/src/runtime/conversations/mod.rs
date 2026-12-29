@@ -120,6 +120,8 @@ pub(super) struct ConversationState {
     pending_settings: usize,
     #[serde(rename = "pendingModel", skip_serializing_if = "Option::is_none")]
     pending_model: Option<String>,
+    #[serde(skip)]
+    pub(super) selected_model: bool,
     #[serde(rename = "modelError", skip_serializing_if = "Option::is_none")]
     pub(super) model_error: Option<&'static str>,
     #[serde(skip)]
@@ -175,6 +177,7 @@ impl ConversationState {
             applying: None,
             pending_settings: 0,
             pending_model: None,
+            selected_model: false,
             model_error: None,
             dispatch_after_save: false,
             skills: None,
@@ -523,6 +526,7 @@ impl Thread {
             return Err("Wait for the provider to finish starting.".into());
         }
         self.connect(hub)?;
+        self.chat.selected_model = true;
         self.requested_model = Some(model);
         Ok(())
     }
@@ -532,6 +536,13 @@ impl Thread {
         config_id: String,
         value: String,
     ) -> Result<()> {
+        let selecting = config_id == "model";
+        self.apply_option(config_id, value)?;
+        self.chat.selected_model |= selecting;
+        Ok(())
+    }
+
+    fn apply_option(&mut self, config_id: String, value: String) -> Result<()> {
         if self.applying_model() {
             return Err("Wait for the queued model change to finish.".into());
         }

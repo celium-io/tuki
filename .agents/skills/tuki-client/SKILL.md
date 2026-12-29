@@ -9,6 +9,10 @@ description: Implement and review Tuki client changes across Electron, web, Andr
 
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
+A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
+
+The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
+
 A direct model change once left a rejection above every thread. Use the selected conversation’s pending state, keep the draft and allow queued changes to run separately. Check [a held selection](../../../e2e/conversations/session-options.spec.ts) and [a late rejection](../../../libs/client/src/transport/transport.test.ts) after switching threads.
 
 ## Choose the owner
@@ -199,7 +203,7 @@ Selection and visibility differ. A hidden window or an inactive host can keep it
 
 ## Evaluate performance
 
-Broad CSS selectors once made every streamed line restyle hundreds of unrelated sidebar rows. Prefer local state for menus and toggles. Run the [transcript journey](../../../e2e/conversations/transcript.spec.ts) with both 10,000 messages and a populated sidebar. Check the cost of adding a line and the distance from the end before and after sending an attachment. A delayed scroll event alone cannot distinguish an expanding transcript from a reader scrolling up. Replacing a pending attachment once clamped the scroll position before the next resize. Record the clamped position while following the end and verify repeated attachments stay within two pixels.
+A composer selector with `:not()` inside `:has()` once made appending a transcript line scale with the sidebar size. Set the hint layout on the editor itself. Compare the same append with the selector enabled and disabled in the 300-thread test. Prefer local state for menus and toggles. Run the [transcript journey](../../../e2e/conversations/transcript.spec.ts) with both 10,000 messages and a populated sidebar. Check the cost of adding a line and the distance from the end before and after sending an attachment. A delayed scroll event alone cannot distinguish an expanding transcript from a reader scrolling up. Replacing a pending attachment once clamped the scroll position before the next resize. Record the clamped position while following the end and verify repeated attachments stay within two pixels.
 
 A small number of mounted messages can still contain thousands of syntax spans. Run [the interaction tests](../../../e2e/conversations/interaction.spec.ts) and measure opening a single 4,000-line code reply and typing after pasting 8,000 paths. Check the exact highlighted text inside the scrolling code block. Lowercasing can change the length of a word such as “İstanbul” and shift later matches even when the scroll position looks right. At 568 × 320, keep an approval, two queued prompts and a multiline draft open together and verify that Queue message stays in view.
 

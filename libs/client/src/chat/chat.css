@@ -248,15 +248,15 @@
 .prompt-file button:focus-visible {
   outline-offset: -4px;
 }
-.prompt-editor:has(.prompt-prediction) textarea {
+.prompt-editor[data-hint] textarea {
   padding-right: 48px;
 }
-.prompt-editor:has(.prompt-prediction .icon) textarea {
+.prompt-editor[data-hint="more"] textarea {
   padding-right: 80px;
 }
-.prompt-editor:has(.prompt-prediction) textarea::placeholder {
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.prompt-editor[data-hint] textarea::placeholder {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .prompt-prediction {
   position: absolute;
@@ -280,6 +280,37 @@
 .prompt-prediction .icon {
   width: 24px;
   height: 24px;
+}
+.prompt-prediction[data-touch] {
+  position: static;
+  margin-bottom: 6px;
+  gap: 6px;
+}
+.prompt-prediction[data-touch] button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.prompt-prediction[data-touch] button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--hover);
+  border-radius: 8px;
+  text-align: start;
+  line-height: 1.45;
+}
+.prompt-prediction[data-touch] bdi {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-height: 4lh;
+  overflow: auto;
+}
+.prompt-prediction[data-touch] svg {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 .compose-tools.row {
   gap: 3px;

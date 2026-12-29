@@ -41,6 +41,7 @@ type Props = {
   chat: Conversation;
   onAgents: () => void;
   promptId?: string;
+  onChoosing?: (model: string, name: string, request: Promise<unknown>) => void;
 };
 
 function providerKey(
@@ -225,7 +226,15 @@ function ScoreNote({ found, onSidebar }: { found: boolean; onSidebar: () => void
   );
 }
 
-export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibility }: Props) {
+export function ModelPicker({
+  anchor,
+  thread,
+  chat,
+  onAgents,
+  promptId,
+  visibility,
+  onChoosing,
+}: Props) {
   const host = useHost();
   const { selectModel, setNextModel, setOption } = useChatActions();
   const local = useState(false);
@@ -579,7 +588,11 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
                               } else setQuery("");
                               if (selected && !pendingModel() && !chat.modelError) return;
                               if (defer || (active && pendingModel())) stage(choice.id);
-                              else void selectModel(thread, agent.id, choice.id, handoff);
+                              else {
+                                const request = selectModel(thread, agent.id, choice.id, handoff);
+                                if (onChoosing) onChoosing(choice.id, name, request);
+                                else void request.catch(host.report);
+                              }
                             }}
                           >
                             <AgentIcon provider={agent.id} />
@@ -612,7 +625,9 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
                                 }
                                 onSelect={() => {
                                   setQuery("");
-                                  void selectModel(thread, id, null, !active && history);
+                                  void selectModel(thread, id, null, !active && history).catch(
+                                    host.report,
+                                  );
                                 }}
                               >
                                 <AgentIcon provider={id} />
@@ -640,6 +655,7 @@ export function ModelPicker({ anchor, thread, chat, onAgents, promptId, visibili
                   className="text-action model-done"
                   onClick={() => {
                     returnToPrompt.current = true;
+                    if (promptId) document.getElementById(promptId)?.focus({ preventScroll: true });
                   }}
                 >
                   Done
