@@ -315,8 +315,8 @@ export const chatActions = perHost((host: Host) => {
     return selectThread(threadId, showMatch);
   }
 
-  const setArchived = (id: string | Thread, archived: boolean) =>
-    action(id, { type: "setArchived", archived });
+  const setArchived = (id: string | Thread, archived: boolean, onError = reportAction) =>
+    requestAction(id, { type: "setArchived", archived }).catch(onError);
   const deleteThread = (id: Thread) => action(id, { type: "deleteThread" });
   const returnToParent = (id: string, childId: string) =>
     action(id, { type: "returnToParent", childId });

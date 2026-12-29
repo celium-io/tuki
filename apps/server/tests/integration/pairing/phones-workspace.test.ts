@@ -309,6 +309,18 @@ test("only the owner can issue a workspace grant and the terminal is a separate 
     revision: (await primary.request({ type: "taskGraph", ...scope })).revision,
     edit: { action: "create", title: "Private work item" },
   });
+  const graph = await primary.request({ type: "taskGraph", ...scope });
+  const draft = {
+    type: "draftTask",
+    ...scope,
+    ownerId: threadId,
+    taskId: graph.tasks.find((task) => task.title === "Private work item")!.taskId,
+    revision: graph.revision,
+  } as const;
+  await assert.rejects(viewer.request(draft), /unavailable/);
+  const child = await primary.request(draft);
+  await t.waitFor(() => assert.ok(viewer.views.some((view) => view.threads?.[child])));
+  assert.ok(viewer.views.every((view) => view.threads?.[child]?.manualTaskId === undefined));
   const review = await viewer.request({ type: "threadImpact", threadId, settle: true });
   assert.ok(review.settlement?.unknown && review.settlement.needsReview);
   assert.deepEqual(review.settlement.tasks, []);

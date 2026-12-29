@@ -116,7 +116,7 @@ function Arrows({ items }: { items: ProjectTask[] }) {
 
 export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: () => void }) {
   const host = useHost();
-  const { revealThread, subthread, setArchived } = useChatActions();
+  const { revealThread, setArchived } = useChatActions();
   const threads = useChats((s) => s.threads);
   const folders = useChats((s) => s.projectFolders);
   const label = useProjectLabel();
@@ -205,11 +205,57 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
   const task = byId.get(selected);
   const archived = task && threads[task.parentId]?.archived;
   const ownerThread = task && threads[task.childId];
+  const linked =
+    task?.source === "manual"
+      ? Object.values(threads).find(
+          (t) => t.manualTaskId === task.taskId && t.parentId === task.parentId,
+        )
+      : undefined;
   const stale = (mode === "delete" || mode === "rename") && revision !== graph?.revision;
   const start = items.reduce((a, t) => (t.time ? Math.min(a, t.time) : a), now);
   const end = items.reduce((a, t) => Math.max(a, t.time + (elapsed(t, now) ?? 0)), start + 1000);
   const disabled = !graph || offline || saving;
   const name = (id: string) => threads[id]?.title || "Untitled thread";
+  async function restore(id: string, taskButton?: HTMLButtonElement) {
+    state.setSaving(true);
+    state.setError("");
+    try {
+      await setArchived(id, false, (error) => {
+        if (taskButton && !taskButton.isConnected) return;
+        state.setError(
+          error instanceof Error ? error.message : "Could not restore the conversation.",
+        );
+      });
+    } finally {
+      state.setSaving(false);
+    }
+  }
+  async function createDraft(button: HTMLButtonElement) {
+    if (!graph || !task || disabled) return;
+    state.setSaving(true);
+    state.setError("");
+    try {
+      const id = await host.platform.remote.request<string>({
+        type: "draftTask",
+        threadId,
+        root,
+        ownerId: task.parentId,
+        taskId: task.taskId,
+        revision: graph.revision,
+      });
+      // The button is keyed by task so following a blocker detaches the original.
+      if (button.isConnected) open(id);
+    } catch (error) {
+      if (!button.isConnected) return;
+      state.setError(
+        error instanceof Error
+          ? error.message
+          : "Could not confirm the draft. Check the task again.",
+      );
+    } finally {
+      state.setSaving(false);
+    }
+  }
   function open(id: string) {
     onChat();
     revealThread(id);
@@ -300,7 +346,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   <button
                     disabled={disabled}
                     className="text-action"
-                    onClick={() => void setArchived(id, false)}
+                    onClick={() => void restore(id)}
                   >
                     Restore
                   </button>
@@ -506,6 +552,12 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                       : ""}
                     {waitedFor(task) ? " · " + duration(waitedFor(task)) + " waiting" : ""}
                   </p>
+                  {task.source === "manual" && !archived && (
+                    <p>
+                      You update the status here. Sending a message or receiving a reply leaves it
+                      unchanged.
+                    </p>
+                  )}
                   {task.stage === "review" && (
                     <p>
                       The turn ended without a final task update. Check the result in the thread.
@@ -513,9 +565,10 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                   )}
                   {archived ? (
                     <button
+                      key={task.taskId}
                       className="soft-btn"
                       disabled={disabled}
-                      onClick={() => void setArchived(task.parentId, false)}
+                      onClick={(event) => void restore(task.parentId, event.currentTarget)}
                     >
                       Restore thread
                     </button>
@@ -604,19 +657,26 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     ) : (
                       !mode && (
                         <div className="pa-controls">
-                          <button
-                            className="primary-btn"
-                            disabled={disabled || !ownerThread}
-                            title="Open a draft in a new subthread"
-                            onClick={() => {
-                              if (ownerThread) {
-                                subthread(ownerThread, task.title);
-                                onChat();
-                              }
-                            }}
-                          >
-                            Start
-                          </button>
+                          {(linked ||
+                            (task.stage !== "completed" && task.stage !== "cancelled")) && (
+                            <button
+                              key={task.taskId}
+                              className="primary-btn"
+                              disabled={disabled || !ownerThread}
+                              onClick={(event) => {
+                                if (!linked) void createDraft(event.currentTarget);
+                                else if (linked.archived)
+                                  void restore(linked.id, event.currentTarget);
+                                else open(linked.id);
+                              }}
+                            >
+                              {linked
+                                ? linked.archived
+                                  ? "Restore conversation"
+                                  : "Continue"
+                                : "Create draft"}
+                            </button>
+                          )}
                           <button
                             disabled={disabled}
                             onClick={() => {
@@ -679,7 +739,7 @@ export function ProjectActivity({ threadId, root, onChat }: Scope & { onChat: ()
                     disabled={!threads[task.childId]}
                     onClick={() => open(task.childId)}
                   >
-                    Open thread
+                    {task.source === "manual" ? "Open parent thread" : "Open thread"}
                     <ArrowRight />
                   </button>
                 </>

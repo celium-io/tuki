@@ -358,7 +358,7 @@ pub(super) async fn session(
                     }
                     _ => {}
                 }
-                let publish_first = matches!(command, Ok(tuki_protocol::WorkspaceCommand::Thread {
+                let publish_first = matches!(command, Ok(Cmd::DraftTask { .. } | Cmd::Thread {
                     action: tuki_protocol::ThreadAction::AppendBrowserFeedback { .. }
                         | tuki_protocol::ThreadAction::AppendPlanComments { .. }
                         | tuki_protocol::ThreadAction::Submit { draft_generation: Some(_), .. }, ..
@@ -399,8 +399,8 @@ pub(super) async fn session(
                     continue;
                 }
                 let reply = match result {
-                    // Publish the updated draft before enabling typing after review
-                    // or unlocking Send for the next generation.
+                    // Publish the child before selection, or the updated draft before
+                    // enabling typing after review or unlocking the next send.
                     Ok(value) if publish_first => {
                         reply_after_view = Some(json!({"id":req["id"],"value":value}));
                         refresh = true;

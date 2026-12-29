@@ -40,7 +40,7 @@ test("a pending task survives archival and blocks deletion from another window",
   ).toBeVisible();
   await button("Close dependencies").click();
   const edits = detail.getByRole("button", {
-    name: /^(Start|Rename|Delete|Edit blockers|Completed)$/,
+    name: /^(Create draft|Rename|Delete|Edit blockers|Completed)$/,
   });
   await expect(edits).toHaveCount(5);
   await openThreadActions(desktop, "Prepare notes");
@@ -434,7 +434,7 @@ test("a finished thread and its manual tasks stay useful on the board", async ({
   await page.getByLabel("Task title").fill("Draft guide");
   await button("Save title").click();
   await expect(draft).toContainText("Draft guide");
-  await button("Start").click();
+  await button("Create draft").click();
   await expect(input).toHaveValue("Draft guide");
   await expect(page.locator(".center .message.user")).toHaveCount(0);
   await input.press("Enter");
@@ -449,4 +449,124 @@ test("a finished thread and its manual tasks stay useful on the board", async ({
   await button("Delete task").click();
   await expect(publish).toHaveCount(0);
   await expect(draft).toBeVisible();
+});
+
+test("a late draft reply or restore failure leaves the viewer on the blocker they opened", async ({
+  workspace,
+  page,
+}) => {
+  const held = Promise.withResolvers<() => void>();
+  const restore = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { command, id } = JSON.parse(String(message));
+      if (command?.type === "draftTask") held.resolve(() => server.send(message));
+      else if (command?.action?.type === "setArchived" && !command.action.archived)
+        restore.resolve(() => socket.send(JSON.stringify({ id, error: "Restore refused." })));
+      else server.send(message);
+    });
+  });
+  await workspace.open(peer);
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Prepare release notes");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Prepare release notes", { exact: true })).toBeVisible();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const activity = page.getByRole("button", { name: /Project activity in / }).first();
+  await activity.click();
+  for (const title of ["Review notes", "Collect sources"]) {
+    await button("Task").click();
+    await page.getByLabel("Task title").fill(title);
+    await button("Create task").click();
+  }
+  const card = page.locator(".pa-node").filter({ hasText: "Review notes" });
+  await card.click();
+  await button("Edit blockers").click();
+  await page.getByRole("button", { name: /Add blocker for Review notes/ }).click();
+  await page.getByLabel("Blocked by").selectOption({ index: 1 });
+  await button("Add").click();
+  await button("Close dependencies").click();
+  await button("Create draft").click();
+  const release = await held.promise;
+  await button("Depends on Collect sources").click();
+  await expect(page.getByRole("dialog", { name: "Collect sources" })).toBeVisible();
+  release();
+  await expect(button("Create draft")).toBeEnabled();
+  await page.getByRole("button", { name: /Prerequisite for .*Review notes/ }).click();
+  await button("Continue").click();
+  await expect(input).toHaveValue("Review notes");
+  await input.press("Enter");
+  await expect(page.getByText("Received: Review notes", { exact: true })).toBeVisible();
+  await openThreadActions(page, "Review notes");
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await button("Archive").click();
+  await activity.click();
+  await card.click();
+  await button("Restore conversation").click();
+  const reject = await restore.promise;
+  await button("Depends on Collect sources").click();
+  reject();
+  await expect(button("Create draft")).toBeEnabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+});
+
+test("a manual task keeps one editable conversation across viewers and a restart", async ({
+  workspace,
+  page: web,
+}) => {
+  const desktop = await workspace.open(peer);
+  const input = (p: typeof web) => p.getByRole("textbox", { name: "Message", exact: true });
+  const button = (p: typeof web, name: string) => p.getByRole("button", { name, exact: true });
+  const show = async (p: typeof web) => {
+    await p
+      .getByRole("button", { name: /Project activity in / })
+      .first()
+      .click();
+    await expect(button(p, "Task")).toBeEnabled();
+  };
+  const title = "Review orchard map";
+  const card = (p: typeof web) => p.locator(".pa-node").filter({ hasText: title });
+  await input(desktop).fill("Prepare release notes");
+  await input(desktop).press("Enter");
+  await expect(web.getByText("Received: Prepare release notes", { exact: true })).toBeVisible();
+  await Promise.all([show(desktop), show(web)]);
+  await button(desktop, "Task").click();
+  await desktop.getByLabel("Task title").fill(title);
+  await button(desktop, "Create task").click();
+  await Promise.all([card(web).click(), card(desktop).click()]);
+  for (const state of ["Completed", "Cancelled"]) {
+    await button(web, state).click();
+    await expect(button(desktop, state)).toHaveAttribute("aria-pressed", "true");
+    await expect(button(desktop, "Create draft")).toHaveCount(0);
+  }
+  await button(web, "Pending").click();
+  await button(desktop, "Create draft").click();
+  await expect(input(desktop)).toHaveValue(title);
+  await input(desktop).fill("Keep these edits");
+  await button(web, "Continue").click();
+  await expect(input(web)).toHaveValue("Keep these edits");
+  await expect(web.locator(".thread-name")).toHaveCount(2);
+  await input(web).press("Enter");
+  await expect(desktop.getByText("Received: Keep these edits", { exact: true })).toBeVisible();
+  await show(desktop);
+  await expect(card(desktop)).toContainText("Pending");
+  await card(desktop).click();
+  await openThreadActions(web, "Keep these edits");
+  await web.getByRole("menuitem", { name: "Archive" }).click();
+  await button(web, "Archive").click();
+  await button(desktop, "Restore conversation").click();
+  await expect(button(desktop, "Continue")).toBeEnabled();
+  await expect(web.locator(".thread-name").filter({ hasText: "Keep these edits" })).toBeVisible();
+  await button(desktop, "Cancelled").click();
+  await expect(button(desktop, "Cancelled")).toHaveAttribute("aria-pressed", "true");
+  await workspace.close();
+  await workspace.open(peer);
+  await show(web);
+  await expect(card(web)).toContainText("Cancelled");
+  await card(web).click();
+  await button(web, "Continue").click();
+  await expect(web.getByText("Received: Keep these edits", { exact: true })).toBeVisible();
+  await expect(input(web)).toHaveValue("");
+  await expect(web.locator(".thread-name")).toHaveCount(2);
 });

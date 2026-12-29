@@ -33,6 +33,46 @@ impl Hub {
         Ok(())
     }
 
+    // The caller holds the same lock from task validation through the durable insert.
+    // Keep the link on the child so a retry never has to compare or replace draft text.
+    pub(in crate::runtime) async fn draft_task(
+        self: &Arc<Self>,
+        d: &mut Data,
+        task: &tuki_protocol::ProjectTask,
+    ) -> Result<String> {
+        use tuki_protocol::WorkStatus::{Cancelled, Completed};
+        let parent = &d.threads[&task.parent_id];
+        if parent.meta.fields["archived"] == true {
+            return Err("Restore the task's thread first.".into());
+        }
+        if let Some(child) = d.threads.values().find(|t| {
+            t.meta.fields["manualTaskId"] == task.task_id
+                && t.meta.fields["parentId"] == task.parent_id
+        }) {
+            if child.meta.fields["archived"] == true {
+                return Err("Restore the linked conversation first.".into());
+            }
+            return Ok(child.id());
+        }
+        if matches!(task.stage, Some(Completed | Cancelled)) {
+            return Err("Reopen the task before creating a draft.".into());
+        }
+        let root = parent.meta.workspace.clone();
+        let provider = parent.meta.provider.clone();
+        let id = d
+            .create(
+                &self.store,
+                root,
+                Some(provider),
+                json!({"draft":task.title, "parentId":task.parent_id, "manualTaskId":task.task_id}),
+            )
+            .await?;
+        if self.available_provider(d, &d.threads[&id].meta.provider) {
+            d.thread(&id)?.prepare_new(self)?;
+        }
+        Ok(id)
+    }
+
     pub(in crate::runtime) async fn open_thread(
         self: &Arc<Self>,
         d: &mut Data,
