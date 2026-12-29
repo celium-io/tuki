@@ -72,6 +72,7 @@ interface Tab {
   html?: string;
   dialogs?: ReturnType<typeof websiteDialogs>;
   popupReady?: boolean;
+  popupLoaded?: boolean;
   popupLogin?: { id: string; start: () => void; reply: (user?: string, secret?: string) => void };
 }
 
@@ -185,6 +186,10 @@ export function installBrowserHost(win: BrowserWindow) {
             webContents: Electron.WebContents;
           };
           const guest = create({ tabId: childId, context, kind: "web" }, webContents);
+          guest.once("did-stop-loading", () => {
+            const tab = tabs.get(childId);
+            if (tab) tab.popupLoaded = true;
+          });
           if (context === "personal") {
             // The first response can arrive before the debugger is attached.
             // Handle only this popup navigation until Fetch takes over.
@@ -224,7 +229,11 @@ export function installBrowserHost(win: BrowserWindow) {
             guest.once("destroyed", () => tab.popupLogin?.reply());
           }
           setImmediate(() => {
-            if (!guest.isDestroyed()) emit("Tuki.popup", { tabId: id, childId, url });
+            if (guest.isDestroyed()) return;
+            // A page target shares its ID with its main frame. The server can't ask
+            // the page, because Chromium holds that reply until the site responds.
+            const frameId = guest.getOrCreateDevToolsTargetId();
+            emit("Tuki.popup", { tabId: id, childId, frameId, url });
           });
           return guest;
         },
@@ -333,6 +342,13 @@ export function installBrowserHost(win: BrowserWindow) {
     if (method === "Fetch.enable" && !tab.popupReady) {
       tab.popupReady = true;
       tab.popupLogin?.start();
+    }
+    // Chromium reports the end of a load only if Page was enabled before it.
+    // A quick page can already be opening another one, which it will report.
+    const contents = tab.view.webContents;
+    if (method === "Page.enable" && tab.popupLoaded && !contents.isLoadingMainFrame()) {
+      const frameId = contents.getOrCreateDevToolsTargetId();
+      emit("Page.frameStoppedLoading", { frameId }, sessionId);
     }
     if (method === "Tuki.answerPopupLogin") {
       const login = tab.popupLogin;

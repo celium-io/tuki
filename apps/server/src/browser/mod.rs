@@ -18,7 +18,7 @@ mod recording;
 pub mod socket;
 mod stream;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -93,6 +93,8 @@ struct Tab {
     world: Option<i64>,
     dialog: Option<automation::DialogReply>,
     requested: Option<String>,
+    /// A desktop popup's first load. Its page may not answer until the site does.
+    popup_loading: bool,
     viewer: Option<documents::Viewer>,
     popup_url: Option<String>,
     popup_viewer: Option<documents::Viewer>,
@@ -142,6 +144,7 @@ impl Tab {
     fn invalidate_navigation(&mut self) {
         self.clear_activation();
         self.requested = None;
+        self.popup_loading = false;
         self.document_request = None;
         self.popup_viewer = None;
         self.navigation = self.navigation.wrapping_add(1);
@@ -181,6 +184,8 @@ struct Tabs {
     order: Vec<String>,
     tabs: HashMap<String, Tab>,
     watchers: HashMap<String, usize>,
+    /// Desktop popups that are still becoming tabs. A page can close one first.
+    popups: HashSet<String>,
 }
 
 impl Tabs {
@@ -210,6 +215,14 @@ impl Drop for BrowserContext {
             json!({ "browserContextId": self.id }),
         );
     }
+}
+
+/// A popup the desktop app has already opened.
+struct DesktopPopup {
+    id: String,
+    url: String,
+    frame: Option<String>,
+    viewer: Option<documents::Viewer>,
 }
 
 struct HeadlessTarget {
@@ -538,7 +551,7 @@ impl Browser {
         html: Option<String>,
         owner: Option<String>,
         popup: Option<(HeadlessTarget, String, String)>,
-        adopted: Option<(String, String, Option<documents::Viewer>)>,
+        adopted: Option<DesktopPopup>,
     ) -> Result<String, String> {
         if self.tabs().tabs.len() >= MAX_TABS {
             return Err("Close a tab before opening another one.".into());
@@ -546,7 +559,7 @@ impl Browser {
         let (cdp, generation) = self.connect().await?;
         let id = adopted
             .as_ref()
-            .map(|(id, _, _)| id.clone())
+            .map(|popup| popup.id.clone())
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         // Each preview gets fresh storage. Web tabs share the user's or the agent's.
         let context_key = match (kind, &owner) {
@@ -557,7 +570,7 @@ impl Browser {
         let opening_url = popup
             .as_ref()
             .map(|(_, url, _)| url.clone())
-            .or_else(|| adopted.as_ref().map(|(_, url, _)| url.clone()));
+            .or_else(|| adopted.as_ref().map(|popup| popup.url.clone()));
         let (session, target) = match self.0.kind {
             BrowserHost::Desktop if adopted.is_some() => (id.clone(), None),
             BrowserHost::Desktop => {
@@ -610,10 +623,11 @@ impl Browser {
         // An adopted popup may have finished navigating before Page.enable.
         // Seed its frame before publication so downloads and hash changes can
         // be attributed immediately. Later frameNavigated events replace it.
+        // Asking the page would hide the popup until its site responds.
         let frame = if opening_url.is_some() {
             match &target {
                 Some(target) => Some(target.id.clone()),
-                None => Some(main_frame_id(&cdp, &session).await?),
+                None => adopted.as_ref().and_then(|popup| popup.frame.clone()),
             }
         } else {
             None
@@ -624,6 +638,9 @@ impl Browser {
                 return Err("The browser disconnected while opening the tab.".into());
             }
             let mut tabs = self.tabs();
+            if adopted.is_some() && !tabs.popups.remove(&id) {
+                return Err("The popup has already closed.".into());
+            }
             tabs.tabs.insert(
                 id.clone(),
                 Tab {
@@ -636,7 +653,8 @@ impl Browser {
                     title,
                     url: opening_url.unwrap_or_default(),
                     navigation: 0,
-                    loading: false,
+                    // Every other tab opens blank or reports its own start.
+                    loading: adopted.is_some(),
                     error: None,
                     preview_warning: None,
                     can_go_back: false,
@@ -646,10 +664,11 @@ impl Browser {
                     world: None,
                     dialog: None,
                     requested: None,
+                    popup_loading: adopted.is_some(),
                     viewer: None,
                     gesture: None,
                     popup_url: None,
-                    popup_viewer: adopted.and_then(|(_, _, viewer)| viewer),
+                    popup_viewer: adopted.and_then(|popup| popup.viewer),
                     document_request: None,
                     challenge: None,
                     pdf: None,

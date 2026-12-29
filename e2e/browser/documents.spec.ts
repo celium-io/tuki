@@ -6,6 +6,12 @@ import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
 import { proxyTo } from "../fixtures/phone-browser.ts";
 
+// The opener paints its whole page green.
+function showsControl(frame: HTMLCanvasElement) {
+  const [red, green, blue] = frame.getContext("2d")!.getImageData(50, 50, 1, 1).data;
+  return red! < 60 && green! > 150 && blue! < 120;
+}
+
 for (const mode of ["desktop", "headless"]) {
   for (const scenario of [
     "Basic",
@@ -199,6 +205,29 @@ for (const mode of ["desktop", "headless"]) {
             await expect(address).toHaveValue(origin + "/popup");
             await expect(reload).toBeVisible();
           }
+          // Another desktop journey keeps the usual order.
+          const delayPopup =
+            mode === "desktop" && popup && scenario !== "popup sign-in during navigation";
+          if (delayPopup) {
+            // Tell the server about the popup only once its site holds the request,
+            // or once a quick page has finished loading. Release it inside the app.
+            // Tuki forgets the click after 1.5 seconds.
+            await workspace.application.evaluate(({ app }, quick) => {
+              const { send } = WebSocket.prototype;
+              const reached = new Promise<void>((resolve) =>
+                app.once("web-contents-created", (_event, contents) => {
+                  if (quick) contents.once("did-stop-loading", () => resolve());
+                  else contents.once("did-start-navigation", () => resolve());
+                }),
+              );
+              WebSocket.prototype.send = function (data) {
+                if (typeof data === "string" && data.includes('"method":"Tuki.popup"')) {
+                  Object.assign(globalThis, { heldPopup: true });
+                  void reached.then(() => send.call(this, data));
+                } else send.call(this, data);
+              };
+            }, scenario === "popup");
+          }
           if (mode === "desktop") {
             // The address bar can switch before the native guest paints its control.
             await expect
@@ -230,25 +259,39 @@ for (const mode of ["desktop", "headless"]) {
           } else {
             const canvas = page.locator(".bp-stream canvas");
             // A blank frame can clear the spinner before the control is painted.
-            await expect
-              .poll(() =>
-                canvas.evaluate((frame: HTMLCanvasElement) => {
-                  const [red, green, blue] = frame
-                    .getContext("2d")!
-                    .getImageData(50, 50, 1, 1).data;
-                  return red! < 60 && green! > 150 && blue! < 120;
-                }),
-              )
-              .toBe(true);
+            await expect.poll(() => canvas.evaluate(showsControl)).toBe(true);
             await canvas.click();
+          }
+          if (delayPopup) {
+            await expect
+              .poll(() => workspace.application.evaluate(() => "heldPopup" in globalThis))
+              .toBe(true);
           }
           if (scenario !== "popup") {
             await expect.poll(() => hits).toContain("/Basic");
             if (popup) {
               await expect(address).toHaveValue(origin + "/Basic");
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
+              await expect(
+                page.getByRole("button", { name: "Stop loading", exact: true }),
+              ).toBeVisible();
+              if (delayPopup) {
+                // A resize waits for the site only while the desktop shows another tab.
+                await page.locator(".bp-select").first().click();
+                await expect(address).toHaveValue(origin + "/popup");
+              }
               await other.locator(".bp-select").nth(1).click();
               await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/Basic");
+              if (delayPopup) {
+                // The pending popup once blocked frames from every other tab.
+                await other.locator(".bp-select").first().click();
+                await expect
+                  .poll(() => other.locator(".bp-stream canvas").evaluate(showsControl))
+                  .toBe(true);
+                await other.locator(".bp-select").nth(1).click();
+                await page.locator(".bp-select").nth(1).click();
+                await expect(address).toHaveValue(origin + "/Basic");
+              }
             }
             await other.locator(".bp-stream canvas").press("ArrowDown");
             if (!popup) {
@@ -295,6 +338,7 @@ for (const mode of ["desktop", "headless"]) {
           await expect(page.locator(".bp-select")).toHaveCount(4);
           expect(hits.filter((h) => h === "/child")).toHaveLength(1);
           await expect(address).toHaveValue(origin + "/child");
+          await expect(reload).toBeVisible();
           await expect(other.getByLabel("Browser address")).toHaveValue(origin + "/popup");
           await expect.poll(() => !!closePopup).toBe(true);
           closePopup!();
