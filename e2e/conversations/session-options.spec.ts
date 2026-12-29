@@ -17,25 +17,137 @@ test("direct model changes keep the draft without a stale global warning", async
   try {
     await menu.getByRole("option", { name: /Plus.*Claude Code/ }).click();
     await menu.getByRole("button", { name: "Done" }).click();
-    await expect(editor.locator(".model-notice")).toHaveText("Applying model…");
+    await expect(editor.locator(".model-notice")).toHaveText("Applying Plus…");
     await prompt.fill("Verify task model");
     await prompt.press("Enter");
+    await expect(editor.locator(".model-notice")).toHaveText("Applying Plus… Message not sent.");
     await expect(editor.locator(".composer .send")).toBeDisabled();
     await expect(prompt).toHaveValue("Verify task model");
   } finally {
     await unlink(hold);
   }
+  await expect(editor.locator(".model-notice")).toHaveText("Plus ready. Press Enter to send.");
+  const prompts = async () =>
+    (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
+      .split("\n")
+      .filter((line) => line && JSON.parse(line).method === "session/prompt");
+  expect(await prompts()).toHaveLength(0);
   await expect(editor.locator(".composer .send")).toBeEnabled();
   await expect(editor.locator(".error-strip")).toHaveCount(0);
   await expect(prompt).toHaveValue("Verify task model");
   await prompt.press("Enter");
   await expect(editor.getByText("Running plus")).toBeVisible();
+  expect(await prompts()).toHaveLength(1);
+  await expect(editor.locator(".model-notice")).toHaveCount(0);
   await editor
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
     .first()
     .click();
   await expect(editor.getByText("Running plus")).toBeHidden();
   await expect(editor.locator(".error-strip")).toHaveCount(0);
+});
+
+test("a delayed viewer cannot send through a model change", async ({ workspace, page }) => {
+  let paused = false;
+  const held: (() => void)[] = [];
+  const submitted: string[] = [];
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      const action = JSON.parse(String(frame)).command?.action;
+      if (action?.type === "submit") submitted.push(action.expectedModel);
+      server.send(frame);
+    });
+    server.onMessage((frame) => {
+      if (paused && !JSON.parse(String(frame)).error) held.push(() => socket.send(frame));
+      else socket.send(frame);
+    });
+  });
+  const desktop = await workspace.open("session-options.ts", { TUKI_TEST_PREVIEW: "v1-catalog" });
+  const message = (p: Page) => p.getByRole("textbox", { name: "Message", exact: true });
+  const picker = (p: Page) => p.getByRole("button", { name: /^Select model,/ });
+  const draft = "Verify task model";
+  await message(desktop).fill(draft);
+  await expect(message(page)).toHaveValue(draft);
+  await expect(picker(page)).toHaveAccessibleName(/Basic Low/);
+  await picker(page).click();
+  const plus = page.getByRole("option", { name: /Plus.*Claude Code/ });
+  await expect(plus).toBeEnabled();
+  paused = true;
+  await plus.click();
+  await expect(page.getByRole("option", { name: /Retired.*Claude Code/ })).toBeDisabled();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.keyboard.press("Enter");
+  await expect(message(page)).toBeFocused();
+  await expect(picker(desktop)).toHaveAccessibleName(/Plus Low/);
+  await expect(page.locator(".model-notice")).toContainText("Message not sent");
+  expect(submitted).toEqual([]);
+  paused = false;
+  for (const deliver of held.splice(0)) deliver();
+  await expect(picker(page)).toHaveAccessibleName(/Plus Low/);
+  paused = true;
+  await picker(desktop).click();
+  const hold = join(workspace.dir, "hold");
+  await writeFile(hold, "");
+  try {
+    await desktop.getByRole("option", { name: /Basic.*Claude Code/ }).click();
+    await desktop.getByRole("button", { name: "Done" }).click();
+    await expect(desktop.locator(".model-notice")).toHaveText("Applying Basic…");
+    await message(page).press("Enter");
+    await expect(page.locator(".model-notice")).toHaveText(
+      "Message not sent. Check the model before sending.",
+    );
+  } finally {
+    await unlink(hold);
+  }
+  await expect(picker(desktop)).toHaveAccessibleName(/Basic Low/);
+  await message(page).press("Enter");
+  await expect.poll(() => submitted).toEqual(["plus", "plus"]);
+  paused = false;
+  for (const deliver of held.splice(0)) deliver();
+  await expect(page.locator(".model-notice")).toContainText("model changed");
+  for (const viewer of [desktop, page]) await expect(message(viewer)).toHaveValue(draft);
+  await message(page).press("Enter");
+  await expect(desktop.getByText("Running basic")).toBeVisible();
+  expect(submitted).toEqual(["plus", "plus", "basic"]);
+  const log = await readFile(join(workspace.dir, "requests.jsonl"), "utf8");
+  expect(
+    log.split("\n").filter((line) => line && JSON.parse(line).method === "session/prompt"),
+  ).toHaveLength(1);
+});
+
+test("a refused selection cannot fall back to the previous model", async ({ workspace, page }) => {
+  let refuse = true;
+  await page.routeWebSocket("**/client", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((frame) => {
+      const { id, command } = JSON.parse(String(frame));
+      if (refuse && command?.action?.type === "selectModel") {
+        refuse = false;
+        socket.send(JSON.stringify({ id, error: "Choose an available model on an idle thread." }));
+      } else server.send(frame);
+    });
+  });
+  const desktop = await workspace.open("session-options.ts", { TUKI_TEST_PREVIEW: "v1-catalog" });
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Verify task model");
+  const picker = page.getByRole("button", { name: /^Select model,/ });
+  await expect(picker).toHaveAccessibleName(/Basic Low/);
+  for (const attempt of [1, 2]) {
+    await picker.click();
+    await page.getByRole("option", { name: /Plus.*Claude Code/ }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    if (attempt === 1) {
+      await input.press("Enter");
+      await expect(page.locator(".model-error")).toContainText("Could not apply Plus");
+      await expect(page.locator(".composer .send")).toBeDisabled();
+      await expect(input).toHaveValue("Verify task model");
+    }
+  }
+  await expect(picker).toHaveAccessibleName(/Plus Low/);
+  await input.press("Enter");
+  await expect(desktop.getByText("Running plus")).toBeVisible();
+  await expect(desktop.getByText("Running basic")).toHaveCount(0);
 });
 
 async function setup(page: Page) {
@@ -353,14 +465,19 @@ for (const version of ["v1", "v2"]) {
         if (version === "v1") await menu.getByRole("button", { name: "Done" }).click();
         else await editor.keyboard.press("Escape");
         await expect(menu).toHaveCount(0);
-        await expect(editor.locator(".model-notice[role=status]")).toHaveText("Applying model…");
+        await expect(editor.locator(".model-notice[role=status]")).toHaveText("Applying Retired…");
       } finally {
         await unlink(hold);
       }
+      await editor.getByRole("textbox", { name: "Message", exact: true }).fill("Keep this draft");
       for (const viewer of [editor, observer]) {
+        await expect(viewer.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+          "Keep this draft",
+        );
         const error = viewer.locator(".model-notice[role=alert]");
         await expect(error).toContainText("Choose another model");
         await expect(error).toBeVisible();
+        await expect(viewer.locator(".composer .send")).toBeDisabled();
         await expect(viewer.getByText(/Choose another model/)).toHaveCount(1);
         expect(
           await error.evaluate(

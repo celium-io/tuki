@@ -385,6 +385,7 @@ export const SuggestedCommand = meta.story({
     await expect(request).toHaveBeenCalledWith(
       threadCommand({
         type: "submit",
+        expectedModel: "meadow",
         expectedProvider: "codex",
         text: "/side Review the plan",
         suggestedDraftId: "selection",

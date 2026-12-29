@@ -163,7 +163,7 @@ impl Thread {
         } else {
             return true;
         };
-        if self.set_option(key.clone(), value.clone()).is_err() {
+        if self.apply_option(key.clone(), value.clone()).is_err() {
             self.pause_model_change();
         } else {
             self.chat.applying = Some((key, value));
