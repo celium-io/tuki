@@ -275,6 +275,7 @@ export const AnsweredElsewhere = meta.story({
           trigger: { type: "manual" },
           steps: [{ id: "publish", run: { type: "approval", question: "Share the map?" } }],
         },
+        pendingDeliveries: [],
         runs: [
           {
             id: "first",
@@ -330,6 +331,7 @@ export const PausedAutomation = meta.story({
         trigger: { type: "schedule", timing: { type: "interval", minutes: 60 } },
         steps: [{ id: "check", run: { type: "projectAction", actionId: "check" } }],
       },
+      pendingDeliveries: [],
       runs: [
         {
           id: "stopped",

@@ -8,6 +8,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+keyring = "4.2.0"
 trash.workspace = true
 process-wrap.workspace = true
 sysinfo.workspace = true

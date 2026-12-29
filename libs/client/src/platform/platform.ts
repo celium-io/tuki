@@ -101,7 +101,7 @@ export interface Platform {
   };
   phone?: boolean;
   capabilities: Partial<typeof localCapabilities>;
-  pairedHost?: { origin: string; forget: () => Promise<void> };
+  pairedHost?: { expires?: number; origin: string; forget: () => Promise<void> };
   board?: (
     threadId: string,
     action: import("@tuki/protocol").BoardAction,
@@ -109,16 +109,21 @@ export interface Platform {
   manageHosts?: (
     action: import("@tuki/protocol").HostAction,
   ) => Promise<import("@tuki/protocol").HostSettings>;
+  webhookOrigin?: () => Promise<string>;
   managePhones?: (action: import("@tuki/protocol").PhoneAction) => Promise<{
     origin: string | null;
-    devices: { id: string; name: string }[];
+    devices: { id: string; name: string; expires?: number }[];
     pair?: string;
     revoked?: boolean;
   }>;
   notifications?: {
     supported(): Promise<boolean>;
-    show(id: string, kind: "attention" | "completed"): Promise<void>;
-    show(gate: import("../model/attention").WorkflowGate, kind: "workflow"): Promise<void>;
+    show(id: string, kind: "attention" | "completed", context?: string): Promise<void>;
+    show(
+      gate: import("../model/attention").WorkflowGate,
+      kind: "workflow",
+      context?: string,
+    ): Promise<void>;
     onOpen(
       handler: (target: string | import("../model/attention").WorkflowGate) => void,
     ): () => void;

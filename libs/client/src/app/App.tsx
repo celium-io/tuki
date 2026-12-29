@@ -1,4 +1,5 @@
 import { recoverable } from "../host/recovery";
+import { ExpiryWarning } from "../phone/Expiry";
 import {
   Suspense,
   useCallback,
@@ -509,6 +510,7 @@ function ConnectedWorkspace({
   const errorStrip = (
     <>
       {manageHost && <AgentChanges />}
+      <ExpiryWarning expires={host.platform.pairedHost?.expires} />
       {warning && (
         <div className="error-strip" role="alert">
           {warning}

@@ -1543,6 +1543,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/automation/workflows/hooks.rs",
+  from: "flow.pending_deliveries.len() >= 100",
+  to: "flow.pending_deliveries.len() > 100",
+  suite: "workflows",
+  pattern: "^signed deliveries stop at 100 pending events",
+  messages: ["The full webhook queue must refuse new IDs"],
+});
+
+exerciseClientMutation({
   file: "runtime/automation/workflows/run.rs",
   from: 'tracing::warn!(%error, "Could not save stopped workflow task");',
   to: "break;",

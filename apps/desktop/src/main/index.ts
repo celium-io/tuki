@@ -281,7 +281,7 @@ async function main() {
       trusted(event);
       return Notification.isSupported();
     });
-    host.ipc.handle("notifications:show", (event, target, type) => {
+    host.ipc.handle("notifications:show", (event, target, type, context) => {
       trusted(event);
       const kind = z.enum(["attention", "completed", "workflow"]).parse(type);
       const key = z.string().min(1).max(256);
@@ -291,7 +291,7 @@ async function main() {
           : key.parse(target);
       if (!Notification.isSupported()) return;
       const alert = new Notification({
-        title: "Tuki",
+        title: context ? z.string().max(160).parse(context) : "Tuki",
         body:
           kind === "workflow"
             ? "A workflow needs your attention."
@@ -389,6 +389,56 @@ async function main() {
     const show = () => (background ? win.showInactive() : win.show());
     if (server.stop && process.env.TUKI_REMOTE_ORIGIN && process.env.TUKI_REMOTE_PORT)
       removeTray = installPhoneTray(win, show);
+    // The phone tray runs first. Only a window close that stops our server
+    // needs confirmation. Programmatic quit (including installers) bypasses it.
+    let running = false;
+    let confirming: AbortController | undefined;
+    host.ipc.on("work:running", (event, value) => {
+      if (event.senderFrame === host.mainFrame) running = value === true;
+    });
+    function allowClose() {
+      confirming?.abort();
+      win.off("close", confirmClose);
+    }
+    function confirmClose(event: Electron.Event) {
+      if (event.defaultPrevented || !running || !server.stop || process.platform === "darwin")
+        return;
+      event.preventDefault();
+      if (confirming) return;
+      const controller = new AbortController();
+      confirming = controller;
+      void dialog
+        .showMessageBox(win, {
+          type: "warning",
+          message: "Stop running work and quit Tuki?",
+          detail:
+            "Closing Tuki stops active agents and project jobs. An interrupted task may need review when you reopen Tuki.",
+          buttons: ["Keep working", "Stop work and quit"],
+          defaultId: 0,
+          cancelId: 0,
+          signal: controller.signal,
+        })
+        .then(({ response }) => {
+          if (response === 1 && !controller.signal.aborted && !win.isDestroyed()) {
+            allowClose();
+            win.close();
+          }
+        })
+        .catch(() => console.warn("Could not display the quit confirmation."))
+        .finally(() => {
+          confirming = undefined;
+        });
+    }
+    win.on("close", confirmClose);
+    win.once("query-session-end", allowClose);
+    win.once("session-end", allowClose);
+    powerMonitor.once("shutdown", allowClose);
+    app.once("before-quit", allowClose);
+    win.once("closed", () => {
+      confirming?.abort();
+      powerMonitor.off("shutdown", allowClose);
+      app.off("before-quit", allowClose);
+    });
     win.once("ready-to-show", () => {
       if (placement.maximized) win.maximize();
       reveal = () => {

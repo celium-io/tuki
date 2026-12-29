@@ -28,7 +28,7 @@ pub(in crate::runtime) enum Change {
         approve: bool,
     },
     Cancel(String),
-    Delete,
+    Delete(Option<u32>),
 }
 
 pub(in crate::runtime) fn active(flow: &Workflow) -> bool {
@@ -244,6 +244,11 @@ impl Hub {
             if active(&flow) {
                 return Err("Finish or cancel the active run before editing this workflow.".into());
             }
+            if !flow.pending_deliveries.is_empty() {
+                return Err(
+                    "Resume the trigger and finish queued deliveries before editing.".into(),
+                );
+            }
             // Freeze display labels once, without duplicating prompts in every run.
             for step in flow.runs.iter_mut().flat_map(|run| &mut run.steps) {
                 let Some(spec) = flow.definition.steps.iter().find(|s| s.id == step.id) else {
@@ -282,6 +287,9 @@ impl Hub {
             enabled: false,
             next_run_at: None,
             paused: None,
+            signing_key_id: None,
+            pending_deliveries: vec![],
+            refused_deliveries: None,
             runs: vec![],
         };
         self.checkpoint(&mut data, flow, None, &[]).await
@@ -302,10 +310,10 @@ impl Hub {
                     if github::origin(&flow.root).await? != *repo {
                         return Err("The GitHub origin changed.".into());
                     }
-                    hooks::key(&flow.id).await?;
+                    hooks::key(&flow.id, flow.signing_key_id.as_deref()).await?;
                 }
                 WorkflowTrigger::Webhook {} => {
-                    hooks::key(&flow.id).await?;
+                    hooks::key(&flow.id, flow.signing_key_id.as_deref()).await?;
                 }
                 WorkflowTrigger::Schedule { .. } => {}
             }
@@ -313,9 +321,17 @@ impl Hub {
         let mut data = self.data.lock().await;
         let mut flow = data.workflow(&target)?;
         match change {
-            Change::Delete => {
+            Change::Delete(discard_pending) => {
                 if active(&flow) {
                     return Err("Cancel the active run before deleting this workflow.".into());
+                }
+                if discard_pending.unwrap_or_default() as usize != flow.pending_deliveries.len()
+                    || (flow.enabled && !flow.pending_deliveries.is_empty())
+                {
+                    return Err(
+                        "Pause the trigger and confirm how many queued deliveries to discard."
+                            .into(),
+                    );
                 }
                 self.store
                     .run(DeleteWorkflow {
@@ -324,6 +340,10 @@ impl Hub {
                     .await?;
                 data.workflows.remove(&flow.id);
                 self.notify();
+                drop(data);
+                if let Some(slot) = flow.signing_key_id {
+                    hooks::forget_key(&flow.id, &slot).await;
+                }
                 return Ok(Value::Null);
             }
             Change::Enable(enabled) => {
@@ -342,6 +362,9 @@ impl Hub {
                 }
             }
             Change::Run => {
+                if !flow.pending_deliveries.is_empty() {
+                    return Err("Finish queued deliveries before starting a manual run.".into());
+                }
                 run::begin(&data, &mut flow, run::MANUAL.into())?;
                 // A one-time trigger whose moment has passed cannot be resumed.
                 if let WorkflowTrigger::Schedule { timing } = &flow.definition.trigger

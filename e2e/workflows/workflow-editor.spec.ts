@@ -1,8 +1,62 @@
 import { type Page, expect } from "@playwright/test";
-import { writeFile } from "node:fs/promises";
+import { createHmac, randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
 import { test } from "../fixtures/scripted-workspace.ts";
+
+test("webhook setup uses the API address and shows accepted events waiting for approval", async ({
+  workspace,
+  page: web,
+}) => {
+  const file = join(workspace.dir, "workflow-keys.json");
+  const desktop = await workspace.open(peer, { TUKI_WORKFLOW_KEYS_FILE: file });
+  await desktop.evaluate(() =>
+    window.tuki.remote.request({ type: "preferences", changes: { labWorkflows: true } }),
+  );
+  const flow = await desktop.evaluate(
+    (root) =>
+      window.tuki.remote.request<{ id: string }>({
+        type: "createWorkflow",
+        root,
+        definition: {
+          name: "Nightly review",
+          trigger: { type: "webhook" },
+          steps: [{ id: "review", run: { type: "approval", question: "Ready?" } }],
+        },
+      }),
+    workspace.dir,
+  );
+  const secret = randomUUID();
+  await writeFile(file, JSON.stringify({ [flow.id]: secret }));
+  const { port } = JSON.parse(
+    await readFile(join(workspace.dir, "profile", "running.json"), "utf8"),
+  );
+  const url = "http://127.0.0.1:" + port + "/hooks/workflows/" + flow.id;
+  for (const viewer of [desktop, web]) {
+    await viewer.getByRole("button", { name: "Workflows", exact: true }).click();
+    await expect(viewer.getByText("View template (1 step)")).toBeVisible();
+    await viewer.getByText("Webhook setup", { exact: true }).click();
+  }
+  await expect(desktop.getByText("POST " + url)).toBeVisible();
+  await expect(desktop.getByRole("button", { name: "Generate signing key" })).toBeVisible();
+  await expect(web.getByRole("button", { name: "Generate signing key" })).toHaveCount(0);
+  await desktop.getByRole("button", { name: "Enable trigger" }).click();
+  await expect(web.getByRole("button", { name: "Pause trigger" })).toBeVisible();
+  for (const id of ["one", "two", "three"]) {
+    const body = JSON.stringify({ id });
+    const signature = createHmac("sha256", secret).update(body).digest("hex");
+    const result = await fetch(url, {
+      method: "POST",
+      headers: { "X-Hub-Signature-256": "sha256=" + signature },
+      body,
+    });
+    expect(result.status).toBe(202);
+  }
+  await expect(web.getByText("2 of 100 webhook deliveries queued")).toBeVisible();
+  await desktop.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(web.getByText("1 of 100 webhook deliveries queued")).toBeVisible();
+});
 
 for (const version of ["v1", "v2"]) {
   test(
