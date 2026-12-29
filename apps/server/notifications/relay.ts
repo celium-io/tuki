@@ -22,10 +22,7 @@ export type Sender = (
 type Senders = Partial<Record<PushEvent["platform"], Sender>>;
 type ModuleName = "apns2" | "firebase-admin/app" | "firebase-admin/messaging";
 
-export async function providers(
-  env: NodeJS.ProcessEnv,
-  load = (name: ModuleName) => import(name),
-) {
+export async function providers(env: NodeJS.ProcessEnv, load = (name: ModuleName) => import(name)) {
   const senders: Senders = {};
   if (env.APNS_KEY_FILE) {
     if (
@@ -33,19 +30,14 @@ export async function providers(
       !env.APNS_KEY_ID ||
       !env.APNS_TEAM_ID ||
       !env.APNS_TOPIC ||
-      !(
-        env.APNS_ENVIRONMENT === "sandbox" ||
-        env.APNS_ENVIRONMENT === "production"
-      )
+      !(env.APNS_ENVIRONMENT === "sandbox" || env.APNS_ENVIRONMENT === "production")
     ) {
       throw new Error("Incomplete APNs configuration");
     }
     const { ApnsClient, Notification } = await load("apns2");
     const client = new ApnsClient({
       host:
-        env.APNS_ENVIRONMENT === "sandbox"
-          ? "api.sandbox.push.apple.com"
-          : "api.push.apple.com",
+        env.APNS_ENVIRONMENT === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com",
       team: env.APNS_TEAM_ID,
       keyId: env.APNS_KEY_ID,
       signingKey: readFileSync(env.APNS_KEY_FILE),
@@ -62,8 +54,7 @@ export async function providers(
       );
   }
   if (env.FCM_PROJECT_ID) {
-    const { initializeApp, applicationDefault } =
-      await load("firebase-admin/app");
+    const { initializeApp, applicationDefault } = await load("firebase-admin/app");
     const { getMessaging } = await load("firebase-admin/messaging");
     const app = initializeApp({
       credential: applicationDefault(),
@@ -83,8 +74,7 @@ export async function providers(
 }
 
 function valid(event: unknown): event is PushEvent {
-  if (!event || typeof event !== "object" || Object.keys(event).length !== 4)
-    return false;
+  if (!event || typeof event !== "object" || Object.keys(event).length !== 4) return false;
   const { platform, token, threadId, approval } = event as Partial<PushEvent>;
   if (
     typeof approval !== "boolean" ||
@@ -97,17 +87,10 @@ function valid(event: unknown): event is PushEvent {
   return platform === "android" && /^[\w.:=-]+$/.test(token);
 }
 
-async function handle(
-  request: IncomingMessage,
-  authorization: Buffer,
-  senders: Senders,
-) {
+async function handle(request: IncomingMessage, authorization: Buffer, senders: Senders) {
   if (request.method !== "POST" || request.url !== "/push") return 404;
   const provided = Buffer.from(request.headers.authorization ?? "");
-  if (
-    provided.length !== authorization.length ||
-    !timingSafeEqual(provided, authorization)
-  )
+  if (provided.length !== authorization.length || !timingSafeEqual(provided, authorization))
     return 401;
   if (request.headers["content-type"] !== "application/json") return 415;
   const length = Number(request.headers["content-length"]);
@@ -132,20 +115,14 @@ async function handle(
 }
 
 export async function listen(file: string, senders: Senders) {
-  if (!isAbsolute(file))
-    throw new Error("Use an absolute path for the relay file");
+  if (!isAbsolute(file)) throw new Error("Use an absolute path for the relay file");
   const secret = randomBytes(32).toString("hex");
   const authorization = Buffer.from(`Bearer ${secret}`);
-  const server = createServer(
-    { requestTimeout: 10_000 },
-    async (request, response) => {
-      // SDK errors may contain keys, tokens or the entire notification.
-      const status = await handle(request, authorization, senders).catch(
-        () => 502,
-      );
-      response.writeHead(status).end();
-    },
-  );
+  const server = createServer({ requestTimeout: 10_000 }, async (request, response) => {
+    // SDK errors may contain keys, tokens or the entire notification.
+    const status = await handle(request, authorization, senders).catch(() => 502);
+    response.writeHead(status).end();
+  });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -181,9 +158,7 @@ if (import.meta.main) {
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   } catch {
-    console.error(
-      "Cannot start the phone relay. Check sender settings, packages and relay file.",
-    );
+    console.error("Cannot start the phone relay. Check sender settings, packages and relay file.");
     process.exit(1);
   }
 }

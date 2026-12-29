@@ -20,8 +20,7 @@ for (const key of [
   assert.ok(!process.env[key], key);
 }
 assert.equal(process.env.PROXY_NAME, name);
-const send = (message: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 let question, initialized;
 for await (const line of createInterface({ input: process.stdin })) {
   const message = JSON.parse(line);
