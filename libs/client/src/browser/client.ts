@@ -1,6 +1,7 @@
 import type {
   BrowserCommand,
   BrowserEvent,
+  BrowserInspection,
   BrowserShot,
   BrowserState,
   FrameHeader,
@@ -39,7 +40,10 @@ type Pending = {
 type Action = "close" | "back" | "forward" | "reload" | "stop";
 
 type Input = Extract<BrowserCommand, { type: "mouse" | "key" | "insertText" }>;
-type Request = Exclude<BrowserCommand, Input | { type: "watch" | "captureComparison" }>;
+type Request = Exclude<
+  BrowserCommand,
+  Input | { type: "watch" | "captureComparison" | "inspectElement" }
+>;
 
 export type PreviewProject = { threadId: string; root: string };
 
@@ -278,24 +282,44 @@ export class BrowserClient {
     });
   }
 
-  async comparison(tab: string): Promise<BrowserShot> {
+  comparison(tab: string) {
+    return this.inspect({ type: "captureComparison", id: tab }, (event) => {
+      if (event.type !== "comparison") throw new Error("Missing comparison image.");
+      return event.shot;
+    });
+  }
+
+  element(tab: string, x: number, y: number): Promise<BrowserInspection> {
+    return this.inspect({ type: "inspectElement", id: tab, x, y }, (event) => {
+      if (event.type !== "element") throw new Error("Missing element.");
+      return event.inspection;
+    });
+  }
+
+  private async inspect<T>(
+    command: Extract<BrowserCommand, { type: "captureComparison" | "inspectElement" }>,
+    read: (event: BrowserEvent) => T,
+  ): Promise<T> {
     const socket = this.socket;
     if (socket?.readyState !== WebSocket.OPEN) throw new Error("Browser disconnected.");
     const id = this.next++;
     // Older hosts ignore unfamiliar commands. Never replay a capture after reconnect.
     const timeout = window.setTimeout(() => {
-      this.pending.get(id)?.reject(new Error("Comparison timed out."));
+      this.pending.get(id)?.reject(new Error("Page inspection timed out."));
     }, 15000);
     try {
-      return await new Promise<BrowserShot>((resolve, reject) => {
+      return await new Promise<T>((resolve, reject) => {
         this.pending.set(id, {
           resolve: (event) => {
-            if (event.type === "comparison") resolve(event.shot);
-            else reject(new Error("Missing comparison image."));
+            try {
+              resolve(read(event));
+            } catch (error) {
+              reject(error);
+            }
           },
           reject,
         });
-        this.write({ type: "captureComparison", id: tab }, id);
+        this.write(command, id);
       });
     } finally {
       window.clearTimeout(timeout);

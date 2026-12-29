@@ -1888,6 +1888,24 @@ exerciseClientMutation({
 
 exerciseClientMutation({
   file: "runtime/conversations/queue.rs",
+  from: "|| !self.outbox.images.iter().map(|item| &item.id).eq(ids)",
+  to: "",
+  suite: "diff-comments",
+  pattern: "^element feedback saves one marked image",
+  messages: ["Reject browser feedback when the attachment list changed"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue.rs",
+  from: "self.outbox_mut().images.pop();",
+  to: "",
+  suite: "diff-comments",
+  pattern: "^element feedback saves one marked image",
+  messages: ["A refused save must remove the uncommitted screenshot"],
+});
+
+exerciseClientMutation({
+  file: "runtime/conversations/queue.rs",
   from: "find(|(key, _)| key == &id)",
   to: "find(|_| false)",
   suite: "diff-comments",
