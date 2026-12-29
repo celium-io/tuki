@@ -1,7 +1,7 @@
 import { patchHosts } from "../model/linkedHosts";
 import { moveFile } from "../chat/promptText";
 import type { Native, View } from "../platform/view";
-import { patchChat } from "./snapshots";
+import { patchChat } from "../model/snapshots";
 import { setInstalled } from "../agents/agents";
 import type { Host } from "../host/host";
 import { legacyPreferences, schema as preferencesSchema } from "../platform/preferences";

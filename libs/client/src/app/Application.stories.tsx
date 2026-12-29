@@ -64,30 +64,6 @@ export const Application = meta.story({
     await userEvent.click(failed.getByRole("button", { name: "Retry" }));
     await expect(await failed.findByText("Panel loaded")).toBeVisible();
     await expect(attempts).toBe(2);
-    const access = await mount(
-      <WorkspaceAccess>
-        <p>Live workspace</p>
-      </WorkspaceAccess>,
-    );
-    await expect(access.getByText("Live workspace")).toBeVisible();
-    useChats.setState({
-      expiredDrafts: [
-        { id: thread.id, title: thread.title, draft: "Review the trail map" },
-        { id: "notes", title: "Trail notes", draft: "Check the bridge" },
-      ],
-    });
-    await expect(
-      await access.findByRole("heading", { name: "This link has expired" }),
-    ).toBeVisible();
-    await expect(access.queryByText("Live workspace")).toBeNull();
-    const main = access.getByRole("textbox", { name: "Message" });
-    const side = access.getByRole("textbox", { name: "Trail notes" });
-    await expect(main).toHaveValue("Review the trail map");
-    await expect(side).toHaveValue("Check the bridge");
-    await expect(main).toHaveAttribute("readonly");
-    await expect(side).toHaveAttribute("readonly");
-    useChats.setState({ expiredDrafts: undefined });
-    await expect(await access.findByText("Live workspace")).toBeInTheDocument();
     const manual: NonNullable<typeof window.tuki.updates> = {
       watch(listener) {
         listener({
@@ -102,17 +78,38 @@ export const Application = meta.story({
       run: updateRun,
     };
     const preview = await mount(
-      <>
+      <WorkspaceAccess>
         <UpdateButton updates={manual} />
         <UpdateSettings updates={manual} />
-      </>,
+      </WorkspaceAccess>,
     );
     await expect(await preview.findByRole("button", { name: "Update available" })).toBeVisible();
     await expect(preview.queryByRole("checkbox")).toBeNull();
     await userEvent.click(preview.getByRole("button", { name: "Download from GitHub" }));
     await expect(updateRun).toHaveBeenCalledWith("notes", "0.1.0-nightly.20261002.2");
+    useChats.setState({
+      expiredDrafts: [
+        { id: thread.id, title: thread.title, draft: "Review the trail map" },
+        { id: "notes", title: "Trail notes", draft: "Check the bridge" },
+      ],
+    });
+    const expired = { name: "This link has expired" };
+    await expect(await preview.findByRole("heading", expired)).toBeVisible();
+    await expect(preview.queryByRole("button", { name: "Update available" })).toBeNull();
+
+    // Storybook keeps the interaction log from the last mount.
     const canvas = await mount(<App />);
+    await expect(await canvas.findByRole("heading", expired)).toBeVisible();
+    await expect(canvas.queryByText("Ready for review.")).toBeNull();
+    const main = canvas.getByRole("textbox", { name: "Message" });
+    const side = canvas.getByRole("textbox", { name: "Trail notes" });
+    await expect(main).toHaveValue("Review the trail map");
+    await expect(side).toHaveValue("Check the bridge");
+    await expect(main).toHaveAttribute("readonly");
+    await expect(side).toHaveAttribute("readonly");
+    useChats.setState({ expiredDrafts: undefined });
     await expect(await canvas.findByText("Ready for review.")).toBeVisible();
+    await expect(canvas.queryByRole("heading", expired)).not.toBeInTheDocument();
     const update = await canvas.findByRole("button", { name: "Restart to update" });
     await expect(update.nextElementSibling).toBeNull();
     await userEvent.click(update);
