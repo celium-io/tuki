@@ -71,7 +71,7 @@ jobs:
       - uses: ./.github/actions/setup-quality
       - run: |
           npm install --global pnpm@${{ env.PNPM_VERSION }}
-          pnpm --filter 'tuki>js-yaml' install --frozen-lockfile --ignore-scripts --fail-if-no-match
+          pnpm --filter 'tuki>js-yaml' --filter 'tuki>oxlint' install --frozen-lockfile --ignore-scripts --fail-if-no-match
       - run: moon run root:test-repository --force
       - run: moon run root:test-quality --force
       - &cancel-run

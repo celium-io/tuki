@@ -6,6 +6,7 @@ const staticTasks = ["client", "web", "desktop", "e2e", "testing", "packaging", 
   (project) => ["format", "lint", "typecheck"].map((task) => project + ":" + task),
 );
 const mobileChecks = ["mobile:format", "mobile:lint", "mobile:typecheck"];
+const serverChecks = ["server:typecheck", "server:format-ts", "server:lint-ts"];
 
 const serverIntegrations = [
   "server:integration-agents",
@@ -44,9 +45,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
   if (has("root:verify-backend"))
     groups.push({ name: "verify-backend", targets: "root:verify-backend" });
   const checks = [
-    "server:typecheck",
-    "server:format-ts",
-    "server:lint-ts",
+    ...serverChecks,
     "cli:format-ts",
     "cli:lint-ts",
     "cli:typecheck",
@@ -233,6 +232,8 @@ function covered(path: string, has: HasTask) {
   if (path.startsWith("apps/desktop/src/") && testSource.test(path))
     return has("desktop:typecheck") && desktop;
   if (path.startsWith("apps/web/tests/integration/")) return webIntegration && has("web:typecheck");
+  if (path.startsWith("apps/server/") && path.endsWith(".ts") && !serverChecks.every(has))
+    return false;
   if (path.startsWith("apps/server/tests/integration/")) {
     const task = "server:integration-" + path.split("/")[4];
     return (
@@ -240,8 +241,7 @@ function covered(path: string, has: HasTask) {
         path === "apps/server/tests/integration/conversations/prompt-harness.ts") &&
       serverIntegrations.includes(task) &&
       has(task) &&
-      coverage &&
-      ["server:typecheck", "server:format-ts", "server:lint-ts"].every(has)
+      coverage
     );
   }
   if (path.startsWith("apps/web/") && testSource.test(path))
@@ -254,7 +254,6 @@ function covered(path: string, has: HasTask) {
     return (
       (path !== "apps/server/tests/prompt.ts" || cliStartup) &&
       (!path.startsWith("apps/server/src/") || (cliStartup && webStartup)) &&
-      (!path.endsWith(".ts") || has("server:typecheck")) &&
       has("root:verify-backend") &&
       coverage &&
       has("root:mutations") &&
