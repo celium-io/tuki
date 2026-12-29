@@ -13,8 +13,9 @@ import {
   type ChangedLine,
   type DiffComment,
 } from "./diffComments";
-import { perHost, useHost } from "../host/host";
-
+import { useHost } from "../host/host";
+import { gitEditTitle, useDiffDraft } from "../host/UnsavedEdits";
+import { CommentForm } from "../chat/CommentForm";
 import { useFormDiscard } from "../host/editorDrafts";
 
 type Comments = { open: (line: ChangedLine) => void; notes: Map<string, DiffComment[]> };
@@ -65,9 +66,7 @@ export function patchView(doc: Text, open?: Comments) {
   ];
 }
 
-// Private to this window until the reviewer chooses Add to draft. Switching
-// tools unmounts the panel, so keep unfinished comments with their thread.
-const reviewsFor = perHost(() => new Map<string, DiffComment[]>());
+const empty: DiffComment[] = [];
 
 export function useDiffReview(
   threadId: string,
@@ -78,14 +77,14 @@ export function useDiffReview(
   added: () => void,
 ) {
   const host = useHost();
-  const reviews = reviewsFor(host);
   const key = JSON.stringify([threadId, root, repository?.id]);
-  const [notes, setNotes] = useState<DiffComment[]>(() => reviews.get(key) ?? []);
+  const [draft, write, current] = useDiffDraft(key);
+  const notes = draft?.notes ?? empty;
   const [open, setOpen] = useState<ChangedLine | DiffComment | "review">();
   const editing = open && open !== "review" && "comment" in open ? open : undefined;
   const discard = useFormDiscard();
   const comment = useMemo(() => {
-    if (!revision) return undefined;
+    if (!revision || draft?.saving) return undefined;
     const byLine = new Map<string, DiffComment[]>();
     for (const note of notes) {
       if (note.path !== path || note.revision !== revision) continue;
@@ -95,10 +94,10 @@ export function useDiffReview(
       else byLine.set(key, [note]);
     }
     return { open: setOpen, notes: byLine };
-  }, [notes, path, revision]);
+  }, [notes, path, revision, draft?.saving]);
   const [stale, setStale] = useState<Set<DiffComment>>(new Set());
   const [error, setError] = useState("");
-  const [checking, setChecking] = useState(false);
+  const checking = draft?.saving;
   const mounted = useRef(false);
   const origin = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -109,17 +108,17 @@ export function useDiffReview(
   }, []);
 
   function update(next: DiffComment[]) {
-    if (next.length) reviews.set(key, next);
-    else reviews.delete(key);
-    setNotes(next);
+    const title = gitEditTitle(host, threadId, root);
+    write(next.length ? { notes: next, title } : undefined, draft);
     setError("");
     if (!next.length) setOpen(undefined);
   }
 
   async function append() {
     const original = host.chats.getState().threads[threadId];
-    if (!original) return;
-    setChecking(true);
+    if (!original || !draft || draft.saving || current() !== draft) return;
+    const pending = { ...draft, saving: true };
+    write(pending, draft);
     setError("");
     let saving = false;
     try {
@@ -138,7 +137,7 @@ export function useDiffReview(
             },
             repository,
           );
-          if (!mounted.current) return;
+          if (!mounted.current || current() !== pending) return;
           if (result.type !== "document" || result.path !== note.path) {
             throw new Error("Could not verify the file.");
           }
@@ -169,8 +168,10 @@ export function useDiffReview(
         return;
       }
       const feedback = diffFeedback(notes, repository ? root.split(/[/\\]/).at(-1) : undefined);
-      const draft = original.draft;
-      if (new TextEncoder().encode(draft ? draft + "\n\n" + feedback : feedback).length > 32000) {
+      const message = original.draft;
+      if (
+        new TextEncoder().encode(message ? message + "\n\n" + feedback : feedback).length > 32000
+      ) {
         setError("Shorten the draft or remove a comment to fit the message.");
         return;
       }
@@ -179,10 +180,13 @@ export function useDiffReview(
         type: "thread",
         threadId,
         handoffPosition: original.handoffPosition,
-        action: { type: "appendDiffComments", draft, feedback },
+        action: { type: "appendDiffComments", draft: message, feedback },
       });
-      update([]);
-      added();
+      write(undefined, pending);
+      if (mounted.current) {
+        setOpen(undefined);
+        added();
+      }
     } catch {
       setError(
         saving
@@ -190,7 +194,8 @@ export function useDiffReview(
           : "Could not check these files. Your comments are still here. Try again.",
       );
     } finally {
-      setChecking(false);
+      // Only a failed or interrupted append still owns the pending batch.
+      write(draft, pending);
     }
   }
 
@@ -200,7 +205,7 @@ export function useDiffReview(
     controls: (
       <>
         {!!notes.length && (
-          <button className="ws-review-count" onClick={() => setOpen("review")}>
+          <button className="ws-review-count" disabled={checking} onClick={() => setOpen("review")}>
             <MessagesSquare size={15} /> Review comments ({notes.length})
           </button>
         )}
@@ -287,15 +292,11 @@ export function useDiffReview(
                     </div>
                   </>
                 ) : (
-                  <form
-                    {...discard.form}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const comment = new FormData(event.currentTarget)
-                        .get("comment")
-                        ?.toString()
-                        .trim();
-                      if (!comment) return;
+                  <CommentForm
+                    form={discard.form}
+                    initial={editing?.comment}
+                    quote={open.text}
+                    save={(comment) => {
                       if (editing) {
                         const next = { ...editing, comment };
                         if (stale.has(editing))
@@ -308,42 +309,7 @@ export function useDiffReview(
                       update([...notes, { ...open, path, revision, comment }]);
                       setOpen(undefined);
                     }}
-                  >
-                    <code>{open.text}</code>
-                    <textarea
-                      name="comment"
-                      defaultValue={editing?.comment}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === "Enter" &&
-                          (event.ctrlKey || event.metaKey) &&
-                          !event.nativeEvent.isComposing
-                        ) {
-                          event.preventDefault();
-                          event.currentTarget.form?.requestSubmit();
-                        }
-                      }}
-                      aria-label="Comment"
-                      placeholder="What should change?"
-                      onChange={(event) =>
-                        event.target.setCustomValidity(
-                          event.target.value.trim() ? "" : "Enter a comment.",
-                        )
-                      }
-                      required
-                      maxLength={32000}
-                      dir="auto"
-                      rows={3}
-                    />
-                    <div className="row">
-                      <Dialog.Close type="button" className="soft-btn">
-                        Cancel
-                      </Dialog.Close>
-                      <button className="primary-btn" type="submit">
-                        {editing ? "Save comment" : "Add comment"}
-                      </button>
-                    </div>
-                  </form>
+                  />
                 )}
               </Dialog.Content>
             </Dialog.Portal>

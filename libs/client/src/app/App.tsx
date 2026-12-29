@@ -77,7 +77,7 @@ import { Worktrees } from "../projects/Worktrees";
 import { ProjectActions, type ActionTab } from "../projects/ProjectActions";
 import { ContextsPanel } from "../contexts/ContextsPanel";
 import { RemoteThread } from "../host/RemoteThread";
-import { HostSwitcher, HostPicker } from "../host/HostSwitcher";
+import { HostSwitcher, HostPicker, ViewerEdits } from "../host/HostSwitcher";
 import { useHost } from "../host/host";
 
 const PersonalApps = recoverable(() => import("../apps/PersonalApps"));
@@ -144,6 +144,9 @@ function Workspace(props: React.ComponentProps<typeof ConnectedWorkspace>) {
         Copy any unsent text below, then open a fresh link from the computer running Tuki. Changes
         in this tab can no longer be saved.
       </p>
+      <div className="shortcuts">
+        <ViewerEdits />
+      </div>
       {drafts.map((t) => (
         <label key={t.id}>
           {t.title}

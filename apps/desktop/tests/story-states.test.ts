@@ -256,10 +256,24 @@ test("plan review needs both the exact draft request and a stale step check", ()
     () => checkStoryAssertions("chat-plan-review--lost-reply", ["click", "toHaveTextContent"]),
     /toHaveBeenCalledTimes/,
   );
-  assert.throws(
-    () => checkStoryAssertions("chat-plan-review--added", ["click", "toBeVisible", "toBeNull"]),
-    /toHaveBeenCalledExactlyOnceWith/,
-  );
+  const added = [
+    "click",
+    "toHaveTextContent",
+    "toHaveBeenCalled",
+    "toHaveBeenCalledExactlyOnceWith",
+    "toBeNull",
+    "toBeNull",
+    "click",
+    "toHaveBeenCalledExactlyOnceWith",
+  ];
+  checkStoryAssertions("chat-plan-review--added", added);
+  for (const index of [2, 3, 7])
+    assert.throws(() =>
+      checkStoryAssertions(
+        "chat-plan-review--added",
+        added.filter((_, i) => i !== index),
+      ),
+    );
   assert.throws(
     () =>
       checkStoryAssertions("chat-plan-review--changed-plan", [

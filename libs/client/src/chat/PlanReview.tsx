@@ -3,8 +3,10 @@ import * as Dialog from "@radix-ui/react-dialog";
 import type { PlanComment as SavedComment } from "@tuki/protocol";
 import { MessagesSquare, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { createStore, useStore } from "zustand";
-import { perHost, useHost } from "../host/host";
+import { useHost } from "../host/host";
+import { useFormDiscard } from "../host/editorDrafts";
+import { usePlanDraft, type PlanReviewDraft } from "../host/UnsavedEdits";
+import { CommentForm } from "./CommentForm";
 import { inCurrentSession, type Entry, type Thread } from "./history";
 import {
   planFeedback,
@@ -16,16 +18,7 @@ import {
 } from "./planComments";
 import { useChats } from "./state";
 
-type Note = PlanComment & { id: string; revision: number };
-type Review = {
-  notes: Note[];
-  saving?: boolean;
-  error?: string;
-};
-const empty: Review = { notes: [] };
-// A virtual row can disappear while its comment is open. Keep the dialog in
-// the chat and the pending batch with this viewer, including across navigation.
-const reviewsFor = perHost(() => createStore(() => new Map<string, Review>()));
+const empty: PlanReviewDraft = { notes: [] };
 
 function currentStep(thread: Thread, entries: Entry[], note: PlanComment, requestId?: string) {
   if ("quote" in note) {
@@ -49,9 +42,10 @@ function currentStep(thread: Thread, entries: Entry[], note: PlanComment, reques
 
 export function usePlanReview(thread: Thread, entries: Entry[], secondary?: boolean) {
   const host = useHost();
-  const reviews = reviewsFor(host);
   const { id } = thread;
-  const { notes, saving, error } = useStore(reviews, (all) => all.get(id) ?? empty);
+  const [review, write, latestReview] = usePlanDraft(id);
+  const { notes, saving, error } = review ?? empty;
+  const discard = useFormDiscard();
   const [open, setOpen] = useState<Step | "review">();
   const [accepted, accept] = useState<PlanComment[]>([]);
   const origin = useRef<HTMLElement | null>(null);
@@ -74,11 +68,8 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   }, [blocked]);
   if (!selected || secondary) return {};
 
-  function update(review: Review) {
-    const all = new Map(reviews.getState());
-    if (review.notes.length) all.set(id, review);
-    else all.delete(id);
-    reviews.setState(all, true);
+  function update(next: PlanReviewDraft, expected = review) {
+    write(next.notes.length ? { ...next, title: thread.title } : undefined, expected);
   }
 
   function close() {
@@ -87,7 +78,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   }
 
   async function append() {
-    if (!confirmed || reviews.getState().get(id)?.saving) return;
+    if (!confirmed || !review || review.saving || latestReview() !== review) return;
     if (notes.length > 256) {
       update({ notes, error: "Review up to 256 comments at a time." });
       return;
@@ -109,10 +100,15 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
       update({ notes, error: "Shorten the comment to fit the message." });
       return;
     }
-    update({ notes, saving: true });
+    const pending = { notes, title: thread.title, saving: true };
+    write(pending, review);
+    function finish(next: PlanReviewDraft) {
+      update(next, pending);
+    }
     try {
       const draft = host.chats.getState().threads[id]?.draft;
       await host.platform.remote.syncDraft(id);
+      if (latestReview() !== pending) return;
       const state = host.chats.getState();
       const current = state.threads[id];
       const latest = state.chats[id]?.entries;
@@ -125,7 +121,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         current.draft !== draft ||
         current.handoffPosition !== thread.handoffPosition
       ) {
-        update({ notes, error: "Check this thread and its draft before trying again." });
+        finish({ notes, error: "Check this thread and its draft before trying again." });
         return;
       }
       if (
@@ -135,7 +131,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
             !currentStep(current, latest, note, state.chats[id]?.permissions[0]?.requestId),
         )
       ) {
-        update({ notes });
+        finish({ notes });
         return;
       }
       await host.platform.remote.request({
@@ -144,11 +140,11 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         handoffPosition: current.handoffPosition,
         action: { type: "appendPlanComments", draft: current.draft, comments },
       });
-      update(empty);
+      finish(empty);
       close();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "";
-      update({
+      finish({
         notes,
         error: message.startsWith("Plan review expired.")
           ? "This review expired. Check your draft and add any missing comments again."
@@ -170,10 +166,11 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
             <MessagesSquare size={15} /> Review comments ({notes.length})
           </button>
         )}
+        {discard.dialog}
         <Dialog.Root
           open={!!open && (!reviewing || !!notes.length)}
           onOpenChange={() => {
-            if (!saving) close();
+            if (!saving) discard.confirm(close);
           }}
         >
           {open && (
@@ -253,14 +250,10 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                     </div>
                   </>
                 ) : (
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const comment = new FormData(event.currentTarget)
-                        .get("comment")
-                        ?.toString()
-                        .trim();
-                      if (!comment) return;
+                  <CommentForm
+                    form={discard.form}
+                    quote={planQuote(open)}
+                    save={(comment) => {
                       const note = {
                         ...open,
                         comment,
@@ -270,31 +263,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                       update({ notes: [...notes, note] });
                       close();
                     }}
-                  >
-                    <code dir="auto">{planQuote(open)}</code>
-                    <textarea
-                      name="comment"
-                      aria-label="Comment"
-                      placeholder="What should change?"
-                      onChange={(event) =>
-                        event.target.setCustomValidity(
-                          event.target.value.trim() ? "" : "Enter a comment.",
-                        )
-                      }
-                      required
-                      maxLength={32000}
-                      dir="auto"
-                      rows={3}
-                    />
-                    <div className="row">
-                      <Dialog.Close type="button" className="soft-btn">
-                        Cancel
-                      </Dialog.Close>
-                      <button className="primary-btn" type="submit">
-                        Add comment
-                      </button>
-                    </div>
-                  </form>
+                  />
                 )}
               </Dialog.Content>
             </Dialog.Portal>

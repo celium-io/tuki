@@ -409,6 +409,9 @@ kbd {
 .shortcuts button:first-child svg {
   color: var(--accent);
 }
+.unsaved-edits bdi {
+  overflow-wrap: anywhere;
+}
 .shortcuts button:hover,
 .archive-toggle:hover,
 .project:hover,

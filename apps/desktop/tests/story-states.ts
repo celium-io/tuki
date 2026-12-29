@@ -346,7 +346,19 @@ const required = new Map<string, string[]>([
   ],
   ["chat-reply-suggestions--pending", ["click", "toHaveFocus", "toBeDisabled"]],
   ["chat-reply-suggestions--retry", ["click", "toHaveTextContent", "toBeEnabled", "toHaveValue"]],
-  ["chat-plan-review--added", ["click", "toHaveBeenCalledExactlyOnceWith", "toBeNull", "toBeNull"]],
+  [
+    "chat-plan-review--added",
+    [
+      "click",
+      "toHaveTextContent",
+      "toHaveBeenCalled",
+      "toHaveBeenCalledExactlyOnceWith",
+      "toBeNull",
+      "toBeNull",
+      "click",
+      "toHaveBeenCalledExactlyOnceWith",
+    ],
+  ],
   [
     "chat-plan-review--changed-plan",
     ["click", "toBeDisabled", "toHaveFocus", "toHaveTextContent", "toHaveBeenCalled"],

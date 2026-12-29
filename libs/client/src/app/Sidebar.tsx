@@ -54,6 +54,7 @@ import { useEnabledFeatures, type WorkspaceView } from "../preferences/lab";
 import { useChats, useChatActions } from "../chat/store";
 import logo from "../marks/tuki.svg";
 import { UpdateButton } from "./DesktopUpdates";
+import { ViewerEdits } from "../host/HostSwitcher";
 import { IconButton } from "./IconButton";
 import { RemoveProject, type ProjectRemoval } from "../projects/RemoveProject";
 import { ProjectResources } from "../projects/ProjectResources";
@@ -844,6 +845,7 @@ export const Sidebar = memo(function Sidebar({
           <Search />
           Search<ShortcutLabel>{menuKeys("Ctrl+K")}</ShortcutLabel>
         </button>
+        <ViewerEdits />
       </div>
       <div className="projects-head">
         <span>Projects</span>

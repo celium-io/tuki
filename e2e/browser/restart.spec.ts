@@ -19,6 +19,12 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   await message.fill("A separate thread");
   await message.press("Enter");
   await expect(old.getByText("Received: A separate thread", { exact: true })).toBeVisible();
+  await message.fill("publish checklist");
+  await message.press("Enter");
+  await old.getByRole("button", { name: "Comment on step 2" }).click();
+  await old.getByLabel("Comment", { exact: true }).fill("Check the map first.");
+  await old.getByRole("button", { name: "Add comment" }).click();
+  await expect(old.getByText("Checklist saved")).toBeVisible();
   await old
     .getByRole("button", { name: /^New thread in (?!No Project)/ })
     .first()
@@ -39,5 +45,15 @@ test("an old web viewer offers recovery while a fresh link opens the restarted h
   await expect(side).not.toBeEditable();
   await expect(old.getByRole("button", { name: "Send", exact: true })).not.toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Unsaved edits" })).toHaveCount(0);
+  await old.getByRole("button", { name: "Unsaved edits" }).click();
+  await expect(old.getByRole("dialog").getByRole("textbox")).toHaveValue(/Check the map first/);
+  await old.getByRole("button", { name: "Discard local copy" }).click();
+  await old.getByRole("button", { name: "Discard changes" }).click();
+  await expect(message).toHaveValue("Keep these notes");
+  await expect(side).toHaveValue("Other notes");
+  expect(
+    await old.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
+  ).toBe(true);
   await old.close();
 });
