@@ -616,6 +616,11 @@
   background: var(--surface);
   min-height: 30px;
 }
+.ws-terminal .ws-preview-error {
+  padding: 6px 10px;
+  line-height: 1.5;
+  color: var(--fg);
+}
 .ws-shells {
   min-width: 0;
   gap: 3px;

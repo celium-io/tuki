@@ -24,6 +24,18 @@ pub enum JobResource {
     Performance,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum JobWait {
+    Job(String),
+    EarlierJobs,
+    Slots,
+    Cpu,
+    Memory,
+    Capacity,
+}
+
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "protocol.ts")]
@@ -34,6 +46,9 @@ pub struct ManagedJob {
     pub thread_id: Option<String>,
     pub workflow_id: Option<String>,
     pub running: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub waiting: Option<JobWait>,
 }
 
 #[derive(Clone, Serialize, Deserialize, TS)]

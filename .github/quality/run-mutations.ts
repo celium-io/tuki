@@ -1287,6 +1287,15 @@ exerciseClientMutation({
 });
 
 exerciseClientMutation({
+  file: "runtime/workspace/terminal.rs",
+  from: "socket.and_then(|socket| socket.bind(addr))",
+  to: "socket.map(drop)",
+  suite: "project-actions",
+  pattern: "^a preview never opens an occupied port",
+  messages: ["Never open an existing listener"],
+});
+
+exerciseClientMutation({
   file: "runtime/projects/project_actions/verification.rs",
   from: "|| state != self.record.checkout",
   to: "",
