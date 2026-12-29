@@ -114,7 +114,9 @@ const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme
 const guidance =
   /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
 const docsTool =
-  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace|check-preview)\.ts$/;
+  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace)\.ts$/;
+const sitePreview = /^apps\/(?:docs\/tests\/(?:preview|visuals)|website\/tests\/preview)\.ts$/;
+const sharedPreview = /^\.github\/quality\/site-preview\.ts$/;
 const ruleTest =
   /^\.github\/quality\/(?:boundaries|check|plan|repository\/(?:coverage|documentation|guidance|moon|workflows))\.test\.ts$/;
 const source =
@@ -146,12 +148,10 @@ function covered(path: string, has: HasTask) {
   const stories = has("desktop:test-storybook") && has("desktop:coverage-ui");
   const storyBuilds = has("client:build-storybook") && has("client:build-storybook-coverage");
   const tooling = ["root:format", "root:lint", "root:typecheck"].every(has);
-  if (docsTool.test(path))
-    return (
-      tooling &&
-      (!path.endsWith("/check-preview.ts") ||
-        (has("docs:performance") && has("website:performance")))
-    );
+  if (docsTool.test(path)) return tooling;
+  if (sharedPreview.test(path))
+    return tooling && coverage && has("docs:performance") && has("website:performance");
+  if (sitePreview.test(path)) return tooling && has(path.split("/")[1] + ":performance");
   if (skill.test(path) || guidance.test(path)) {
     const quality = path === "AGENTS.md" || /tuki-(?:client|moon)\//.test(path);
     return coverage && has("root:test-repository") && (!quality || has("root:test-quality"));
@@ -355,6 +355,8 @@ function nonShippingPath(path: string) {
   return (
     readme.test(path) ||
     guidance.test(path) ||
+    sitePreview.test(path) ||
+    sharedPreview.test(path) ||
     guide.test(path) ||
     site.test(path) ||
     mobile.test(path) ||
@@ -445,6 +447,8 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
           skill,
           guidance,
           docsTool,
+          sitePreview,
+          sharedPreview,
           ruleTest,
         ].some((pattern) => pattern.test(path))
       )

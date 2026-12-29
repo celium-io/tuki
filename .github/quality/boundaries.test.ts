@@ -460,6 +460,7 @@ function checkLocalCommands(projects: MoonProject[]) {
     ["root", "capture-docs", ["client:build-storybook"]],
     ["root", "capture-website", ["website:build"]],
     ["root", "capture-workspace", ["desktop:build", "web:build", "server:build"]],
+    ["website", "preview-check", ["website:build"]],
     ["docs", "preview-check", ["docs:build"]],
   ] as const)
     assert.deepEqual(

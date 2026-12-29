@@ -39,13 +39,21 @@ tasks:
     command: astro build
     inputs: ["@group(sources)"]
     outputs: [dist]
-  performance:
-    command: node .agents/skills/tuki-docs/scripts/check-preview.ts --built website --lighthouse
-    deps: ["~:check", "~:build", "root:install-site-browser"]
-    inputs:
+  preview-check:
+    command: node apps/website/tests/preview.ts
+    deps: ["~:build"]
+    inputs: &preview-inputs
       - "@group(sources)"
-      - "/.agents/skills/tuki-docs/scripts/check-preview.ts"
+      - "tests/**/*.ts"
+      - "/.github/quality/site-preview.ts"
       - "/.github/quality/site-performance.ts"
+    options:
+      runFromWorkspaceRoot: true
+      runInCI: false
+  performance:
+    command: node apps/website/tests/preview.ts --lighthouse
+    deps: ["~:check", "~:build", "root:install-site-browser"]
+    inputs: *preview-inputs
     options:
       runFromWorkspaceRoot: true
   # Publishes dist to tuki.run. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
