@@ -2,14 +2,9 @@
 import assert from "node:assert/strict";
 import { createInterface } from "node:readline";
 
-assert.ok(
-  !process.env.TUKI_TOKEN &&
-    !process.env.TUKI_MCP_URL &&
-    !process.env.TUKI_CODEX_COMMAND,
-);
+assert.ok(!process.env.TUKI_TOKEN && !process.env.TUKI_MCP_URL && !process.env.TUKI_CODEX_COMMAND);
 
-const send = (message: object) =>
-  console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
 const reply = (id: string | number, result: unknown) => send({ id, result });
 const update = (update: object) =>
   send({ method: "session/update", params: { sessionId, update } });
@@ -35,8 +30,7 @@ if (process.argv[2] === "--unsafe-only") {
   mode.options = [{ value: "bypassPermissions", name: "Unrestricted" }];
 }
 const scenario = process.argv[2];
-if (scenario === "--refuse-change" || scenario === "--mismatch")
-  mode.currentValue = "default";
+if (scenario === "--refuse-change" || scenario === "--mismatch") mode.currentValue = "default";
 let sessionId: string | undefined, promptId: string | number | undefined;
 const resumeOnly = process.argv[2] === "--resume-only";
 for await (const line of createInterface({ input: process.stdin })) {
@@ -51,11 +45,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         mcpCapabilities: { http: true },
       },
     });
-  } else if (
-    method === "session/new" ||
-    method === "session/load" ||
-    method === "session/resume"
-  ) {
+  } else if (method === "session/new" || method === "session/load" || method === "session/resume") {
     if (resumeOnly) assert.equal(method, "session/resume");
     else if (process.argv[2] && !process.argv[2].startsWith("--"))
       assert.equal(params.cwd, process.argv[2]);
@@ -100,10 +90,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, error: { code: -32000, message: "Refused mode" } });
       continue;
     }
-    if (
-      scenario !== "--ignore-mode" &&
-      !(scenario === "--mismatch" && params.value === "default")
-    )
+    if (scenario !== "--ignore-mode" && !(scenario === "--mismatch" && params.value === "default"))
       mode.currentValue = params.value;
     reply(id, { configOptions });
   } else if (method === "session/prompt") {
@@ -114,9 +101,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       update({ sessionUpdate: "config_option_update", configOptions });
       continue;
     }
-    if (
-      params.prompt.some((block: { type: string }) => block.type === "image")
-    ) {
+    if (params.prompt.some((block: { type: string }) => block.type === "image")) {
       say(params.prompt.at(-1).mimeType);
       update({
         sessionUpdate: "usage_update",
