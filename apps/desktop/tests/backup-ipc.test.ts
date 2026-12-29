@@ -2,12 +2,23 @@ import type { Platform } from "@tuki/client/shared/platform";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { before, describe, test } from "node:test";
 import { useServer, request } from "@tuki/testing/workspace-rpc";
+import { serverBinary } from "@tuki/testing/paths";
 
 useServer();
 
@@ -15,9 +26,9 @@ useServer();
 // second application launch need stand-ins in the Node suite.
 export { execFile } from "node:child_process";
 export const runtime = {
-  server:
-    process.env.TUKI_SERVER_BIN ||
-    resolve("../../target/debug", process.platform === "win32" ? "tuki-server.exe" : "tuki-server"),
+  get server() {
+    return serverBinary;
+  },
 };
 let dataDir: string;
 export const app = { isPackaged: false, getAppPath: () => resolve(".") };
@@ -40,6 +51,7 @@ describe("native backup commands", () => {
   type Backups = Omit<NonNullable<Platform["backups"]>, "onDailyError">;
   type Handler = (frame: object, ...args: unknown[]) => unknown;
   const handlers = new Map<string, Handler>();
+  let start: () => void;
   const frame = {};
   async function invoke<K extends keyof Backups>(name: K, ...args: Parameters<Backups[K]>) {
     const handler = handlers.get("backup:" + name);
@@ -61,11 +73,131 @@ describe("native backup commands", () => {
     const { startBackups, installBackups } = await import("../src/main/backups.ts");
     hooks.deregister();
     const ipc = { handle: (name: string, handler: Handler) => handlers.set(name, handler) };
-    installBackups(
-      { webContents: { ipc } } as unknown as Electron.BrowserWindow,
-      (event) => assert.equal(event, frame),
-      startBackups(dataDir),
-    );
+    start = () =>
+      installBackups(
+        { webContents: { ipc } } as unknown as Electron.BrowserWindow,
+        (event) => assert.equal(event, frame),
+        startBackups(dataDir),
+      );
+    start();
+  });
+
+  test("Settings shares a review and hourly checks still verify the copy after restart", async (t) => {
+    const hour = 60 * 60 * 1000;
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.UTC(2035, 0, 1, 21) });
+    const { saved } = await invoke("daily", true);
+    t.after(async () => {
+      await invoke("daily", false);
+    });
+    assert.ok(saved);
+    const helper = t.mock.getter(runtime, "server");
+    start();
+    assert.equal((await invoke("daily")).saved, saved);
+    assert.equal(helper.mock.callCount(), 1, "startup reviews the existing copy");
+
+    for (let i = 0; i < 3; i++) assert.equal((await invoke("daily")).saved, saved);
+    assert.equal(helper.mock.callCount(), 1, "opening Settings launched another backup helper");
+
+    const pending = invoke("daily");
+    t.mock.timers.tick(hour);
+    await pending;
+    assert.equal((await invoke("daily")).saved, saved);
+    assert.equal(helper.mock.callCount(), 2, "a status read must not swallow the hourly review");
+
+    // Corrupt the payload after the timer has seen unchanged metadata.
+    const damaged = readFileSync(saved).subarray(0, -1);
+    helper.mock.mockImplementationOnce(() => {
+      writeFileSync(saved, damaged);
+      return serverBinary;
+    });
+    t.mock.timers.tick(hour);
+    const failure = await invoke("daily");
+    assert.match(failure.error ?? "", /damaged or incomplete/);
+    assert.equal(failure.saved, undefined);
+    assert.deepEqual(readFileSync(saved), damaged);
+
+    t.mock.timers.tick(hour);
+    const tomorrow = await invoke("daily");
+    assert.equal(tomorrow.saved, join(tomorrow.directory, "2035-01-02.tuki"));
+    assert.ok(existsSync(tomorrow.saved));
+    assert.ok(existsSync(saved));
+  });
+
+  test("a replaced daily copy needs a new review even with the same size and timestamp", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2035, 1, 1) });
+    const { saved } = await invoke("daily", true);
+    t.after(async () => {
+      await invoke("daily", false);
+    });
+    assert.ok(saved);
+    const date = new Date("2035-02-01T03:04:00Z");
+    utimesSync(saved, date, date);
+    assert.equal((await invoke("daily")).saved, saved);
+    const bytes = readFileSync(saved);
+    const damaged = Buffer.from(bytes);
+    damaged[damaged.length - 1] = 0;
+    renameSync(saved, saved + ".original");
+    writeFileSync(saved, damaged);
+    utimesSync(saved, date, date);
+
+    const helper = t.mock.getter(runtime, "server");
+    const checks = await Promise.all([invoke("daily"), invoke("daily"), invoke("daily")]);
+    assert.equal(helper.mock.callCount(), 1);
+    for (const status of checks) {
+      assert.match(status.error ?? "", /damaged or incomplete/);
+      assert.equal(status.saved, undefined);
+    }
+    assert.deepEqual(readFileSync(saved), damaged);
+    writeFileSync(saved, bytes);
+    assert.equal((await invoke("daily")).saved, saved);
+    assert.equal(helper.mock.callCount(), 2);
+
+    // Swap in a valid file between the metadata check and the helper opening it.
+    helper.mock.mockImplementationOnce(() => {
+      renameSync(saved + ".original", saved);
+      return serverBinary;
+    });
+    const changed = await invoke("daily", true);
+    assert.match(changed.error ?? "", /changed/i);
+    assert.equal(changed.saved, undefined);
+    assert.equal((await invoke("daily")).saved, saved);
+    assert.equal(helper.mock.callCount(), 4);
+    unlinkSync(saved);
+    assert.equal((await invoke("daily")).saved, saved);
+    assert.ok(existsSync(saved));
+  });
+
+  test("a failed status read invalidates the review and queued preference changes still run", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2035, 2, 1) });
+    const { saved } = await invoke("daily", true);
+    assert.ok(saved);
+    assert.equal((await invoke("daily")).saved, saved);
+    const preference = join(dataDir, "daily-backup");
+    renameSync(preference, preference + ".old");
+    mkdirSync(preference);
+    try {
+      await assert.rejects(invoke("daily"), /cannot access the daily backup preference/);
+    } finally {
+      rmdirSync(preference);
+      renameSync(preference + ".old", preference);
+    }
+    const helper = t.mock.getter(runtime, "server");
+    assert.equal((await invoke("daily")).saved, saved);
+    assert.equal(helper.mock.callCount(), 1);
+
+    renameSync(saved, saved + ".old");
+    mkdirSync(saved);
+    const blocked = await invoke("daily");
+    assert.equal(blocked.saved, undefined);
+    assert.match(blocked.error ?? "", /regular Tuki backup/);
+    assert.equal(helper.mock.callCount(), 1);
+    const [off, on, last] = await Promise.all([
+      invoke("daily", false),
+      invoke("daily", true),
+      invoke("daily", false),
+    ]);
+    assert.deepEqual([off.enabled, on.enabled, last.enabled], [false, true, false]);
+    assert.equal((await invoke("daily")).enabled, false);
   });
 
   test("daily checks keep the first copy and report damage without overwriting it", async (t) => {
@@ -107,6 +239,13 @@ describe("native backup commands", () => {
     using copy = new DatabaseSync(join(restored, "tuki.sqlite3"), { readOnly: true });
     const row = copy.prepare("SELECT draft FROM apps WHERE id=?").get(id);
     assert.deepEqual(JSON.parse(String(row?.draft)), draft);
+    const again = await invoke("review");
+    assert.ok(again);
+    const profiles = () => readdirSync(dataDir).filter((name) => /^\.?Tuki-/.test(name));
+    const beforeDamage = profiles();
+    writeFileSync(saved, bytes.subarray(0, -1));
+    await assert.rejects(invoke("restore", again.id), /damaged or incomplete/);
+    assert.deepEqual(profiles(), beforeDamage);
     writeFileSync(saved, "damaged");
     assert.match((await invoke("daily")).error ?? "", /Daily backup failed.*not a Tuki backup/i);
     assert.equal((await invoke("daily", false)).enabled, false);
