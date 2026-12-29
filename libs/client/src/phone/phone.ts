@@ -113,7 +113,7 @@ export function backPhone() {
 
 export async function startPhone(options: Options) {
   const root = createRoot(document.getElementById("root")!);
-  const render = (view: React.ReactNode) => root.render(protect(view));
+  const render = (view: React.ReactElement) => root.render(protect(view));
   const browser = !!options.cookie;
   const initial = pendingLink ?? options.initialUrl;
   pendingLink = undefined;

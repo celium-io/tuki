@@ -13,6 +13,8 @@ The web build writes Brotli and gzip copies beside large text assets. Ship the c
 
 Both listeners accept fixed public files and single filenames under `assets/`. Build file paths from those names, including for compressed copies and existence checks. Parse encoding offers with literal separators and trim each field. A whitespace pattern once made the host rescan long headers. The listener tests send raw paths and check negotiation with whitespace and malformed weights.
 
+Keep the pairing screen's key on the error boundary. A failed workspace once hid the revocation message because React retained the boundary's error across the session change. The [pairing recovery test](../../e2e/browser/pair-recovery.spec.ts) fails the phone layout, revokes access on desktop and checks the new pairing screen.
+
 ## Common tasks
 
 Run these from the repository root.

@@ -1,4 +1,11 @@
-import { Component, lazy, useState, type ComponentType, type ReactNode } from "react";
+import {
+  Component,
+  lazy,
+  useState,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { canReloadWindow } from "./host";
 import { hasUnsavedEdits } from "./editorDrafts";
 
@@ -58,8 +65,9 @@ class Boundary extends Component<Props> {
   }
 }
 
-export function protect(view: ReactNode) {
-  return <Boundary>{view}</Boundary>;
+export function protect(view: ReactElement) {
+  // A new pairing screen must replace even a workspace that failed to render.
+  return <Boundary key={view.key}>{view}</Boundary>;
 }
 
 // React caches a lazy component's rejected promise. Keep the shared component
