@@ -53,3 +53,31 @@ export function planFeedback(note: PlanComment) {
   const quote = planQuote(note).replace(/\r\n?|\n/g, "\n> ");
   return planLabel(note) + "\n> " + quote + "\n" + note.comment;
 }
+
+const utf8 = new TextEncoder();
+const limit = 32_000;
+
+export function planCommentBudget(step: Step) {
+  return limit - utf8.encode(planFeedback({ ...step, comment: "" })).length;
+}
+
+export function planCommentError(budget: number, comment: string) {
+  if (budget <= 0)
+    return "This quote is too long for a comment. Copy your note into the message and refer to the step by number.";
+  const excess = utf8.encode(comment).length - budget;
+  if (excess > 0)
+    return `Shorten this comment by ${excess} ${excess === 1 ? "byte" : "bytes"} to fit with the quote.`;
+}
+
+// A lost reply can mean the draft already includes that note. Only the server
+// can resolve its receipt. Count just the notes we know it still has to append.
+export function planReviewSize(draft: string, notes: (PlanComment & { uncertain?: boolean })[]) {
+  let size = utf8.encode(draft).length;
+  const errors = notes.map((note) => {
+    const budget = planCommentBudget(note);
+    if (!note.uncertain) size += (size ? 2 : 0) + limit - budget + utf8.encode(note.comment).length;
+    return planCommentError(budget, note.comment);
+  });
+  const invalid = errors.some(Boolean);
+  return { errors, invalid, over: !invalid && size > limit };
+}
