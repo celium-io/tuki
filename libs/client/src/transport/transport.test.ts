@@ -2768,6 +2768,40 @@ async function openHost(remote: Platform["remote"], title: string, pairing?: str
   return ws;
 }
 
+test("an answer retry dismisses only its own previous warning", async () => {
+  const host = createHost("garden", () => api);
+  const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
+  setWindow({ tuki: api });
+  const ws = await openHost(api.remote, "Garden");
+  const parent = { ...host.chats.getState().threads.id!, draftRevision: 1 };
+  function copy(id = "side") {
+    const done = chatActions(host).returnToParent(parent, {
+      ...parent,
+      id,
+      answerRevision: "lake",
+    });
+    const ticket = ws.last.id;
+    return async (error?: string) => {
+      ws.receive({ id: ticket, error, value: null });
+      await done;
+    };
+  }
+  await copy()("Changed");
+  await copy("other")();
+  assert.equal(host.chats.getState().error, "Error: Changed");
+  const retry = copy();
+  await copy()("Changed");
+  await retry();
+  assert.equal(host.chats.getState().error, "Error: Changed");
+  await copy()();
+  assert.equal(host.chats.getState().error, undefined);
+  await copy()("Changed");
+  const pending = copy();
+  host.report("Cannot save draft");
+  await pending();
+  assert.equal(host.chats.getState().error, "Cannot save draft");
+});
+
 test("a Markdown retry clears only the failure it started with", async () => {
   const host = createHost("garden", () => api);
   const api = platform(async () => ({ url: "garden", token: "g" }), undefined, undefined, host);
@@ -4279,6 +4313,60 @@ for (const action of [
     ws.receive({ id: ws.last.id, value: "child" });
     await pending;
   });
+
+test("returning an answer waits for this draft only and preserves the reviewed child", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { owner, ws, api } = await openDraftPhone();
+  const actions = chatActions(owner);
+  const command = {
+    type: "thread",
+    threadId: "id",
+    action: {
+      type: "returnToParent",
+      childId: "side",
+      answerRevision: "lake",
+      draftRevision: 0,
+      reviewed: { draft: "@", files: [], attachmentIds: [], provider: "codex" },
+      mentionAt: 0,
+    },
+  } satisfies WorkspaceCommand;
+  actions.setDraft("id", "@");
+  const first = api.remote.request(command);
+  const save = ws.last;
+  assert.equal(save.command?.action?.type, "setDraft");
+  actions.setDraft("id", "@r");
+  ws.receive({ id: save.id, value: null });
+  await assert.rejects(first, /Check your draft/);
+  assert.equal(ws.last.command?.action?.draft, "@r");
+  const second = api.remote.request({
+    ...command,
+    action: { ...command.action, reviewed: { ...command.action.reviewed, draft: "@r" } },
+  });
+  ws.receive({
+    view: {
+      selected: "id",
+      threads: {
+        id: { id: "id", draft: "@r", draftGeneration: 3, draftRevision: 2 },
+        side: { id: "side", answerRevision: "summit" },
+      },
+    },
+  });
+  ws.receive({ id: ws.last.id, value: null });
+  await tick();
+  assert.deepEqual(ws.last.command?.action, {
+    ...command.action,
+    reviewed: { ...command.action.reviewed, draft: "@r" },
+    draftRevision: 2,
+  });
+  actions.setDraft("id", "New notes");
+  ws.receive({ id: ws.last.id, error: "The answer changed." });
+  await assert.rejects(second, /answer changed/);
+  assert.equal(owner.chats.getState().threads.id?.draft, "New notes");
+  assert.equal(
+    ws.sent.filter((frame) => frame.command?.action?.type === "returnToParent").length,
+    1,
+  );
+});
 
 test("a side chat cannot consume a matching command after a competing edit", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
