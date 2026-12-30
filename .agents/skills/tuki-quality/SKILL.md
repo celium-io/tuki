@@ -156,6 +156,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- A path-only Stage fixture failed to parse before the phone access check ran. Build [permission cases](../../../apps/server/src/runtime/viewers/phones/tests.rs) with typed actions so new required fields break the build. Test malformed requests separately over the socket and run the server unit tests as well as the paired workspace journey.
 - Stage once accepted a newer file at the same path. In the [index tests](../../../apps/server/tests/integration/workspace/workspace.test.ts), change a reviewed blob, its staged base and the clean filter output. Compare the whole index and committed files. In [paired review](../../../e2e/conversations/work-summary.spec.ts), stage and unstage from another viewer with a diff open and check the count through zero. A partially staged file offers both actions. Wait for the staged row to disappear and check the index before staging again.
 
 - In [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), hold Git open across a restart on Windows. Refresh until the access warning clears and the checkout is free before removing it.
