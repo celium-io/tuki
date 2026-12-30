@@ -9,6 +9,7 @@ import { IconPicker } from "../iconPicker/IconPicker";
 import { usePreferences } from "../preferences/store";
 import { ariaKeys, keyLabel } from "../platform/keys";
 import { ShortcutLabel } from "../ShortcutLabel";
+import { phraseShortcut } from "./phraseKeys";
 import "./pinned-phrases.css";
 import { useHost } from "../host/host";
 
@@ -247,7 +248,15 @@ function PhraseManager({
   );
 }
 
-export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: string) => void }) {
+export function PinnedPhrases({
+  draft,
+  action,
+  onUse,
+}: {
+  draft: string;
+  action: (text: string) => "Insert" | "Queue" | "Send";
+  onUse: (text: string) => void;
+}) {
   const host = useHost();
   const enabled = usePreferences((s) => s.labPinnedPhrases);
   const phrases = usePreferences((s) => s.pinnedPhrases);
@@ -257,24 +266,62 @@ export function PinnedPhrases({ draft, onUse }: { draft: string; onUse: (text: s
     <div className="pinned-phrases" role="group" aria-label="Pinned phrases">
       {!!phrases.length && (
         <div className="phrase-list">
-          {phrases.map(({ id, content }) => (
-            <button
-              key={id}
-              type="button"
-              data-phrase={content.slot}
-              aria-label={title(content)}
-              // The phone view has no shortcuts.
-              data-tooltip={
-                title(content) + (browseProject ? " (" + keyLabel("Alt+" + content.slot) + ")" : "")
-              }
-              aria-keyshortcuts={browseProject && ariaKeys("Alt+" + content.slot)}
-              // Keep the caret in the message. Enter must not send the phrase again.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onUse(content.text)}
-            >
-              <AppIcon name={content.icon} color={content.color} />
-            </button>
-          ))}
+          {phrases.map(({ id, revision, content }) => {
+            const { text, slot, icon, color } = content;
+            const label = "Pinned phrase " + slot;
+            const duplicate = phrases.some(
+              (other) => other.id !== id && other.content.icon === icon,
+            );
+            const verb = action(text);
+            const apply = () => onUse(text);
+            // A new revision or a change from Insert to Send needs a fresh review.
+            return (
+              <Popover.Root key={id + ":" + revision + ":" + verb}>
+                <Popover.Trigger
+                  ref={(button) => phraseShortcut(button, apply)}
+                  data-phrase={slot}
+                  aria-label={duplicate ? label + ", " + text : text}
+                  aria-description={"Review pinned phrase " + slot}
+                  data-tooltip={
+                    (duplicate ? label + " · " : "") +
+                    title(content) +
+                    (browseProject ? " (" + keyLabel("Alt+" + slot) + ")" : "")
+                  }
+                  aria-keyshortcuts={browseProject && ariaKeys("Alt+" + slot)}
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  <AppIcon name={icon} color={color} />
+                  {duplicate && <span aria-hidden>{slot}</span>}
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    className="popup phrase-review"
+                    aria-label={label}
+                    side="top"
+                    align="start"
+                    sideOffset={8}
+                    collisionPadding={10}
+                    onCloseAutoFocus={(event) => {
+                      // Insertion already returned focus to the draft at the new caret.
+                      if (document.activeElement instanceof HTMLTextAreaElement)
+                        event.preventDefault();
+                    }}
+                  >
+                    <strong>{label}</strong>
+                    <p dir="auto" tabIndex={0}>
+                      {text}
+                    </p>
+                    <footer>
+                      <Popover.Close className="soft-btn">Cancel</Popover.Close>
+                      <Popover.Close className="primary-btn" onClick={apply}>
+                        {verb} phrase
+                      </Popover.Close>
+                    </footer>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            );
+          })}
         </div>
       )}
       {editPhrases && <PhrasePopover phrases={phrases} draft={draft} />}

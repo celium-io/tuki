@@ -200,6 +200,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Themes, contexts and drawings
 
+- A denied clipboard retry once left **Copied** beside an error. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), simulate an unavailable clipboard, a synchronous exception and a rejected write in the viewer. Finish older writes after an edit and a retry. Check the copied shapes, reopened private sketch and unchanged shared drawing.
 - Closing a side tab once deleted private drawings and another viewer's pending text because the server saw an empty draft. In the [whiteboard journey](../../../e2e/conversations/whiteboard.spec.ts), reopen the sketch after reload and inspect the frames. In [side tabs](../../../e2e/conversations/side-tabs.spec.ts), hold the edit until a later change from the closing viewer arrives. Check [published boards and unused neighbors](../../../apps/server/tests/integration/conversations/side-chat.test.ts) separately.
 
 - When testing [Stop syncing](../../../apps/server/tests/integration/agents/context-unifier.test.ts), retain the original review while a background copy refreshes. A new review masks stale checks on copy hashes. Check that changing the owning folders still blocks removal.
