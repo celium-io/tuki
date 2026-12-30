@@ -156,6 +156,7 @@ Use these checks alongside the [regression index](../../../AGENTS.md#regression-
 
 ### Worktrees and Git
 
+- A textarea limit silently dropped the end of pasted diff comments. Validate the formatted UTF-8 message, including quotes and separators. In the [diff comment tests](../../../e2e/conversations/diff-comment-budget.spec.ts), retain the suffix, change the draft from another viewer and check the exact boundary and unchanged neighbor. A long quote can scroll beyond keyboard reach. Check Shift+Tab from the editor in [Diff Quote Too Long](../../../libs/client/src/workspace/WorkspacePanel.stories.tsx).
 - In [worktree tests](../../../apps/server/tests/integration/projects/worktrees.test.ts), hold Git open across a restart on Windows. Refresh until the access warning clears and the checkout is free before removing it.
 - Git can skip directories successfully. Force a warning and deep untracked file. Check Changes, delete preview and stale refusal preserve files and registration. For WSL, reopen both UNC spellings and compare identity, preferences, terminal directory and ownership advice.
 - Select the original project by workspace after opening a linked folder last. Compare its checkout list before and after linked project removal to catch stale selection.
