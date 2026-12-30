@@ -93,3 +93,17 @@ test("task references survive sorting, collapsed whitespace and shared ID prefix
     assert.notEqual(label("gone:1"), label("gone:2"));
   }
 });
+
+test("literal task titles cannot impersonate a generated reference", () => {
+  const tasks = [
+    { ...task("thread:aabbccdd-01"), title: "Label pots" },
+    { ...task("thread:11223344-02"), title: "Label pots" },
+    { ...task("thread:3"), title: "Label pots · #aabbccdd" },
+    { ...task("thread:4"), title: "Label  pots · ##aabbccdd" },
+  ];
+  const { label, reference } = taskNames({ revision: "a", tasks });
+  assert.equal(label("thread:3"), "Label pots · #aabbccdd");
+  assert.equal(label("thread:aabbccdd-01"), "Label pots · ###aabbccdd");
+  assert.equal(reference("thread:aabbccdd-01"), "###aabbccdd");
+  assert.equal(label("thread:11223344-02"), "Label pots · #11223344");
+});

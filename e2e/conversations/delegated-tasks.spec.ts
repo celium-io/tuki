@@ -609,7 +609,10 @@ test("blocker choices and links identify the same tasks across viewers and reord
   await east(web).click();
   await button(web, "Edit blockers").click();
   await open.click();
-  await picker.selectOption(old);
+  await picker.press("l");
+  await expect(picker).toHaveValue(next);
+  await picker.press("l");
+  await expect(picker).toHaveValue(old);
   const labels = await cards(web).locator("strong").allTextContents();
   const first = labels[0]!,
     second = labels[1]!;

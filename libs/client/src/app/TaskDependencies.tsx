@@ -348,7 +348,7 @@ export function DependencyGraph({
                         {options.map((t) => (
                           <option key={t.taskId} value={t.taskId}>
                             {duplicate(t.taskId)
-                              ? reference(t.taskId) + " · " + t.title + " · " + parent(t)
+                              ? taskLabel(t.taskId) + " · " + parent(t)
                               : name(t)}
                           </option>
                         ))}

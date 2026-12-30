@@ -90,7 +90,11 @@ export function taskNames(graph?: TaskGraph | null) {
   }
   function reference(id: string) {
     const prefix = short(id);
-    return "#" + (collisions.has(prefix) ? id : prefix);
+    let code = "#" + (collisions.has(prefix) ? id : prefix);
+    // A literal title may already contain another task's displayed code.
+    const title = key(titles.get(id)!);
+    while (counts.has(title + " · " + code)) code = "#" + code;
+    return code;
   }
   const duplicate = (id: string) => counts.get(key(titles.get(id)!))! > 1;
   function label(id: string) {
