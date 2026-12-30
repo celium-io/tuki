@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type {
+  AppBuilderAction,
+  AppEditor,
+  AppHistory,
+  AppReceipt,
+  AppSuggestion,
+  AppDesign,
+  AppRows,
+} from "@tuki/protocol";
+import { appPeer } from "@tuki/testing/paths";
+import {
+  connect,
+  primary,
+  request,
+  requestRaw,
+  restartAfter,
+  useServer,
+} from "@tuki/testing/workspace-rpc";
+
+useServer();
+
+test("the builder stages only an editable design and recovery never rewinds records", async (t) => {
+  const build = (action: AppBuilderAction, viewer = primary) =>
+    viewer.request({ type: "apps", action: { type: "builder", action } });
+  const open = (target: { app: string; revision: number } | null) =>
+    build({ type: "open", target }) as Promise<AppEditor>;
+  const ask = (
+    text: string,
+    target: { app: string; revision: number } | null = null,
+    id: string = crypto.randomUUID(),
+  ) =>
+    build({
+      type: "suggest",
+      id,
+      target,
+      text,
+      history: [],
+    }) as Promise<AppSuggestion>;
+  const list = () => request({ type: "apps", action: { type: "list", after: null } });
+  await assert.rejects(open(null), /Apps/);
+  await request({ type: "preferences", changes: { labApps: true } });
+  assert.equal((await open(null)).available, false);
+  await assert.rejects(ask("Create"), /verified/);
+  process.env.TUKI_TEST_APP_COMMAND = JSON.stringify([process.execPath, appPeer]);
+  t.after(() => {
+    delete process.env.TUKI_TEST_APP_COMMAND;
+  });
+  await restartAfter(0);
+  const other = await connect(undefined, true);
+  t.after(() => other.close());
+  const id = crypto.randomUUID();
+  const pending = assert.rejects(ask("Wait", null, id), /stopped/);
+  await assert.rejects(build({ type: "stop", id: "stale" }), /ended/);
+  await build({ type: "stop", id });
+  await pending;
+  const stopped = assert.rejects(ask("Wait"), /stopped/);
+  await assert.rejects(ask("Another request"), /Finish/);
+  await other.request({ type: "preferences", changes: { labApps: false } });
+  await stopped;
+  await request({ type: "preferences", changes: { labApps: true } });
+  await assert.rejects(ask("Fail"), /failed/);
+  const suggestion = await ask("Make a list");
+  assert.ok(!JSON.stringify(other.views).includes("Trail supplies"));
+  const definition = suggestion.definition!;
+  assert.equal(definition.name, "Trail supplies");
+  assert.deepEqual(await list(), []);
+  await assert.rejects(
+    requestRaw({
+      type: "apps",
+      action: {
+        type: "builder",
+        action: {
+          type: "save",
+          target: null,
+          definition: { ...definition, script: "invalid" },
+        },
+      },
+    }),
+    /Invalid/,
+  );
+  const { id: app } = (await build({
+    type: "save",
+    target: null,
+    definition,
+  })) as AppReceipt;
+  const at = (revision: number) => ({ app, revision });
+  const publish = (revision: number) =>
+    request({ type: "apps", action: { type: "publish", ...at(revision) } });
+  await publish(1);
+  const proposal = await ask("Use a gallery", at(2));
+  assert.equal(proposal.definition?.views[0]?.layout, "gallery");
+  assert.equal((await open(at(2))).draft, null);
+  await build({ type: "save", target: at(2), definition: proposal.definition! }, other);
+  await assert.rejects(build({ type: "save", target: at(2), definition }), /changed/);
+  await assert.rejects(ask("Stale", at(2)), /failed/);
+  await build({
+    type: "save",
+    target: at(3),
+    definition: { ...definition, name: "Second draft" },
+  });
+  const save = {
+    type: "apps",
+    action: {
+      type: "builder",
+      action: { type: "save", target: at(4), definition },
+    },
+  };
+  const encoded = JSON.stringify(definition);
+  for (const invalid of [
+    encoded.replace('"format":1', '"format":0,"format":1'),
+    JSON.stringify([definition.format, definition.name, definition.collections, definition.views]),
+  ]) {
+    assert.notEqual(invalid, encoded);
+    await assert.rejects(
+      primary.requestRaw(save, (raw) => raw.replace(encoded, invalid)),
+      /Invalid app definition/,
+    );
+  }
+  assert.equal((await open(at(4))).draft?.name, "Second draft");
+  const history = (await build({
+    type: "history",
+    target: at(4),
+    before: null,
+  })) as AppHistory;
+  assert.deepEqual(history.drafts, [{ name: "Trail supplies", revision: 3 }]);
+  assert.equal(history.versions[0]?.version, 1);
+  await build({ type: "recover", target: at(4), checkpoint: 3 });
+  assert.deepEqual((await open(at(5))).draft, proposal.definition);
+  await build({ type: "discard", target: at(5) });
+  const next = structuredClone(proposal.definition!);
+  next.collections[0]!.fields.push({
+    id: "notes",
+    label: "Notes",
+    required: false,
+    kind: { type: "text" },
+  });
+  next.views[0]!.fields.push("notes");
+  await build({ type: "save", target: at(6), definition: next });
+  await assert.rejects(build({ type: "restore", target: at(7), version: 1 }), /draft/);
+  await publish(7);
+  const fields = { title: "Flask", notes: "Keep this" };
+  await request({
+    type: "apps",
+    action: {
+      type: "records",
+      target: { app, published: 2, view: "List" },
+      change: { type: "create", fields },
+    },
+  });
+  const preview = (await build({
+    type: "previewVersion",
+    target: at(8),
+    version: 1,
+  })) as AppDesign;
+  assert.deepEqual(preview.views, definition.views);
+  assert.deepEqual(preview.collections, next.collections);
+  await assert.rejects(build({ type: "restore", target: at(7), version: 1 }), /changed/);
+  const restored = (await build({
+    type: "restore",
+    target: at(8),
+    version: 1,
+  })) as AppReceipt;
+  assert.equal(restored.published, 3);
+  await restartAfter(0);
+  assert.deepEqual((await open(at(9))).current, preview);
+  await assert.rejects(build({ type: "save", target: at(9), definition }), /stored field/);
+  await build({ type: "save", target: at(9), definition: next });
+  await publish(10);
+  const rows = await request({
+    type: "apps",
+    action: {
+      type: "records",
+      target: { app, published: 4, view: "List" },
+      change: { type: "list", trash: false, after: null },
+    },
+  });
+  assert.deepEqual((rows as AppRows).items[0]!.fields, fields);
+});

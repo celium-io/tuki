@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 use tuki_protocol::{AppChat, AppChatResult, AppExchange, AppPending, AppPolicy, AppTarget};
 
 mod request;
-pub(super) use request::{Message, agents};
+pub(super) use request::{Message, agents, scripted};
 
 pub(super) struct Turn {
     id: String,

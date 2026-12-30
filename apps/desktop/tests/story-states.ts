@@ -39,6 +39,7 @@ const phoneControls = new Set([
   "workspace-client--incomplete-approval",
   "workspace-client--optional-choices",
   "workspace-personal-apps--phone-gallery",
+  "workspace-personal-apps--phone-restore",
   "workspace-personal-apps--phone-review",
   "workspace-home--phone-home",
   "workspace-home--phone-customize",
@@ -225,8 +226,13 @@ const required = new Set([
   "workspace-navigation--project-messages",
   "workspace-navigation--switch-search-by-keyboard",
   "workspace-navigation--whiteboard-request",
+  "workspace-personal-apps--builder-failure",
+  "workspace-personal-apps--builder-preview",
+  "workspace-personal-apps--builder-unavailable",
+  "workspace-personal-apps--edit-design",
   "workspace-personal-apps--publish-pending",
   "workspace-personal-apps--read-only",
+  "workspace-personal-apps--recover-design",
   "workspace-personal-apps--rejected-edit",
   "workspace-personal-apps--selected-message",
   "workspace-phone--account-header",
@@ -668,6 +674,29 @@ export async function checkStoryResult(page: Page, id: string) {
   const confirm = confirmations.get(id);
   if (confirm) return expect(button(confirm)).toBeEnabled();
   switch (id) {
+    case "workspace-personal-apps--builder-unavailable":
+      await expect(page.getByText(/No verified builder agent/)).toBeVisible();
+      await expect(page.getByLabel("Message builder")).toHaveCount(0);
+      return expect(button("Start with fields or a template")).toBeEnabled();
+    case "workspace-personal-apps--builder-failure":
+      await expect(alert).toContainText("Your draft is unchanged");
+      await expect(page.getByLabel("Message builder")).toHaveValue("Add a price");
+      return expect(button("Save draft")).toHaveCount(0);
+    case "workspace-personal-apps--builder-preview":
+      await expect(page.getByText("Simulated data", { exact: true })).toBeVisible();
+      await expect(page.getByText(/I changed the opening layout/)).toBeVisible();
+      await expect(button("Publish app")).toHaveCount(0);
+      return expect(button("Save draft")).toBeEnabled();
+    case "workspace-personal-apps--edit-design":
+      await expect(page.getByText("Add Store (text)", { exact: true })).toBeVisible();
+      return expect(button("Save draft")).toBeEnabled();
+    case "workspace-personal-apps--recover-design":
+      await expect(page.getByText(/Recover draft 2/)).toBeVisible();
+      return expect(button("Recover draft")).toBeEnabled();
+    case "workspace-personal-apps--phone-restore":
+      await expect(page.getByText(/All records and newer fields/)).toBeVisible();
+      await expect(button("Cancel")).toBeEnabled();
+      return expect(button("Restore as new version")).toBeEnabled();
     case "workspace-prompt-tools--pull-title-search":
       await expect(
         page.getByRole("textbox", { name: "Search open pull requests by title" }),

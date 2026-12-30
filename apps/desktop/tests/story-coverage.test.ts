@@ -73,6 +73,12 @@ test("removing a required state and its baseline still fails the built inventory
     "workspace-client--full-access-confirmation",
     "workspace-client--more-suggestions",
     "workspace-github--issue-draft",
+    "workspace-personal-apps--builder-failure",
+    "workspace-personal-apps--builder-preview",
+    "workspace-personal-apps--builder-unavailable",
+    "workspace-personal-apps--edit-design",
+    "workspace-personal-apps--recover-design",
+    "workspace-personal-apps--phone-restore",
   ]) {
     const reduced = new Set(ids);
     assert.ok(reduced.delete(id));

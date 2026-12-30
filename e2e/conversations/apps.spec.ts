@@ -21,6 +21,10 @@ test("a template stays a draft until published, and the two viewers see the same
   await expect(apps(page)).toHaveCount(0);
   await enable(desktop);
   await button(desktop, "New app").click();
+  await button(desktop, "Describe your app").click();
+  await expect(desktop.getByText(/No verified builder agent/)).toBeVisible();
+  await expect(button(desktop, "Send to builder")).toHaveCount(0);
+  await button(desktop, "Start with fields or a template").click();
   await desktop.getByRole("button", { name: /^Shopping/ }).click();
   await desktop.getByLabel("App name").fill("Travel kit");
   await button(desktop, "Save draft").click();
@@ -238,4 +242,104 @@ test("app chat reviews a selection without losing a draft across narrow layouts"
       .filter({ hasText: "Sun hat" })
       .getByRole("button", { name: "Favorite" }),
   ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("builder previews, edits, recovers and restores designs separately from records", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(peer, {
+    TUKI_TEST_APP_COMMAND: JSON.stringify([process.execPath, appPeer]),
+  });
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await enable(page);
+  const click = async (name: string) => button(page, name).click();
+  const pane = page.locator(".personal-apps");
+  await click("New app");
+  await click("Describe your app");
+  const message = page.getByLabel("Message builder");
+  await message.fill("Make a list");
+  await click("Send to builder");
+  await expect(page.getByText("Simulated data")).toBeVisible();
+  await expect(page.getByText("Item 1")).toBeVisible();
+  await expect(button(page, "Publish app")).toHaveCount(0);
+  await message.fill("Use a gallery");
+  await click("Save draft");
+  await expect(button(page, "Publish app")).toBeVisible();
+  await expect(message).toHaveValue("Use a gallery");
+  await page.setViewportSize({ width: 320, height: 780 });
+  await click("Send to builder");
+  await expect(page.getByText("Updated the design after 1 previous requests.")).toBeVisible();
+  await expect(pane.locator(".apps-gallery article")).toHaveCount(3);
+  await expect
+    .poll(() =>
+      pane
+        .locator(".apps-transcript")
+        .evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+    )
+    .toBeLessThanOrEqual(2);
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await click("Edit design");
+  await click("Add field");
+  await page.getByLabel("Field 3", { exact: true }).fill("Notes");
+  await click("Save draft");
+  await expect(button(page, "Publish app")).toBeVisible();
+  await click("History");
+  await click("Recover");
+  await click("Recover draft");
+  await expect(page.getByText("Draft recovered")).toBeVisible();
+  await expect(page.getByLabel("Field 3", { exact: true })).toHaveCount(0);
+  await click("Publish app");
+  await expect(page.getByText("No records yet")).toBeVisible();
+  await click("Add record");
+  await page.getByLabel("Item", { exact: true }).fill("Flask");
+  await click("Save record");
+  await expect(page.getByText("Flask")).toBeVisible();
+  await click("Edit app");
+  await page.getByLabel("App name").fill("Day trips");
+  await click("View published app");
+  await expect(page.getByText("Flask")).toBeVisible();
+  // Retained edits alone cannot tell the editor which fields are already published.
+  await page.evaluate(() => {
+    const remote = window.tuki.remote;
+    const request = remote.request;
+    remote.request = async (command) => {
+      if (
+        command.type === "apps" &&
+        command.action.type === "builder" &&
+        command.action.action.type === "open"
+      ) {
+        remote.request = request;
+        throw Error("Could not reopen design.");
+      }
+      return request(command);
+    };
+  });
+  await click("Edit app");
+  await expect(page.getByRole("alert")).toContainText("Could not reopen design.");
+  await expect(button(page, "Remove Item")).toHaveCount(0);
+  await expect(page.getByLabel("Type of Item")).toHaveCount(0);
+  await click("Retry");
+  await expect(page.getByLabel("App name")).toHaveValue("Day trips");
+  await expect(button(page, "Remove Item")).toHaveCount(0);
+  await pane.evaluate((el) => (el.style.maxWidth = "570px"));
+  await expect(pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  await click("Save draft");
+  await click("Publish app");
+  await expect(page.getByRole("heading", { name: "Day trips" })).toBeVisible();
+  await click("Edit app");
+  await click("History");
+  await click("Review version 1");
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(button(page, "Restore as new version")).toBeVisible();
+  await expect(pane.evaluate((el) => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  await click("Restore as new version");
+  await expect(page.getByText("Restored as version 3")).toBeVisible();
+  await click("View published app");
+  await expect(page.getByRole("heading", { name: "Trail supplies" })).toBeVisible();
+  await expect(page.getByText("Flask")).toBeVisible();
+  await click("All apps");
+  await click("New app");
+  await click("Describe your app");
+  await expect(message).toHaveValue("");
 });

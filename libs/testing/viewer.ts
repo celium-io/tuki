@@ -26,7 +26,9 @@ import type {
 } from "@tuki/protocol";
 
 export type { View, Thread };
-type RemoteReceipt = Omit<Extract<ExecutionReply, { kind: "task" }>, "kind"> & { host: string };
+type RemoteReceipt = Omit<Extract<ExecutionReply, { kind: "task" }>, "kind"> & {
+  host: string;
+};
 // Keep common replies tied to the same contracts as the clients. Other commands
 // require the caller to specify its expected result or narrow it after receipt.
 interface Replies {
@@ -146,13 +148,14 @@ export async function connectViewer(
     } else call.resolve(value);
   };
   await first.promise;
-  function requestRaw(command: unknown) {
+  function requestRaw(command: unknown, transform?: (json: string) => string) {
     if (disconnected) return Promise.reject(new Error("Viewer closed"));
     const id = ++sequence;
     return new Promise<unknown>((resolve, reject) => {
       pending.set(id, { resolve, reject });
       try {
-        socket.send(JSON.stringify({ id, command }));
+        const frame = JSON.stringify({ id, command });
+        socket.send(transform ? transform(frame) : frame);
       } catch (error) {
         pending.delete(id);
         reject(error);

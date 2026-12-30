@@ -399,6 +399,7 @@ test("phone recovery keeps the comment visible after cancelling discard", () => 
 test("phone stories cannot silently switch to desktop checks", () => {
   for (const id of [
     "chat-plan-review--recover-comment",
+    "workspace-personal-apps--phone-restore",
     "preferences-settings--project-display-rejected",
     "workspace-phone--conversation",
     "workspace-client--narrow-model",

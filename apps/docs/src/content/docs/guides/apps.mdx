@@ -5,48 +5,71 @@ description: "Build a collection from scratch or a template, publish it in your 
 
 import GuideShot from "../../../components/GuideShot.astro";
 
-Turn on **Apps** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or local web. Choose **Apps** in the sidebar. Your apps belong to this profile and stay available when you switch projects. Paired devices and linked computers cannot open them.
+Turn on **Apps** in [**Settings → Lab**](/guides/settings#try-experimental-features-in-lab) on desktop or local web. Open **Apps** in the sidebar. Apps follow your profile across projects. Paired devices and linked computers cannot open them.
 
 ## Create an app
 
-Choose **New app**. Start with **Blank** to choose your own fields, or use **Shopping**, **Inventory** or **Inspiration board**. Each template starts an empty, independent collection.
+Choose **New app** and start with **Blank**, **Shopping**, **Inventory** or **Inspiration board**. Templates start empty.
 
-<GuideShot src="/images/apps-start.png" width={958} height={386} alt="New app offers Blank and three templates with their fields." />
+<GuideShot src="/images/apps-start.png" width={961} height={434} alt="New app offers Blank and three templates with their fields." />
 
-Name the app and choose the view that opens first. Keep the first field for a name or title. Use **Add field** to include a price, whole number, checkbox, text or built-in artwork. A price uses a three-letter currency code and two decimal places. Include artwork to get a gallery.
+Name the app and choose its opening view. Keep the first field for a title. **Add field** supports text, whole numbers, checkboxes, artwork and prices. Prices use a three-letter currency code and two decimals. Include artwork for a gallery.
 
 <GuideShot src="/images/apps-setup.png" width={958} height={654} alt="A Shopping template named Weekend kit with a price in USD and a Favorite checkbox." />
 
 ## Publish a draft
 
-If you switch away while editing, choose **Resume setup** in the same window. Choose **Change template** to start over. Tuki asks before discarding your changes.
+Choose **Resume setup** in the same window to continue or **Change template** to start over.
 
-Check the fields before choosing **Save draft**. The saved draft opens for review. To finish later, reopen it from **Apps**.
+Choose **Save draft** to review your design. Reopen saved drafts from **Apps**.
 
-**Publish app** makes the draft active in your profile. It stays private. If a published app has a new draft, choose **Review draft** to inspect it separately. Publishing keeps the existing records.
+**Publish app** activates the draft privately and keeps existing records. **Review draft** opens pending changes separately.
 
-<GuideShot src="/images/apps-preview.png" width={958} height={614} alt="The draft shows its fields, the available actions and Publish app." />
+<GuideShot src="/images/apps-preview.png" width={961} height={618} alt="The draft shows its fields, the available actions and Publish app." />
+
+## Edit the design
+
+Choose **Edit app** on a draft or published app. Preview with simulated data. Select a view to change its layout, reorder fields or choose record actions. Labels apply across views. Hiding fields preserves their values. New fields on published apps are optional.
+
+<GuideShot src="/images/apps-edit-design.png" width={1100} height={800} alt="The gallery preview shows a new Store field while the field editor stays open." />
+
+**View published app** shows real records. Return with **Edit app** in the same window. Save your draft before restarting. Review changes before publishing. If another window changed the design, copy your edits before resetting.
+
+## Describe your app
+
+Live agents are disabled while Tuki verifies tool isolation. Choose **Start with fields or a template** to build manually. Both chat examples use scripted agents and fictional data.
+
+<GuideShot src="/images/apps-builder-preview.png" width={1100} height={800} alt="Builder chat proposes a gallery, with a simulated preview and a list of changes beside it." />
+
+With an available agent, choose **New app → Describe your app** or **Edit app → Builder chat**. Describe your fields and layout. The builder sees the design and cannot access records or publish. Edit its suggestion, then save or reset changes before asking again. Closing the editor ends the conversation.
+
+## Recover a draft or restore a version
+
+Save or reset your edits, then choose **Edit app → History**.
+
+- **Recover** opens an earlier draft for confirmation. Tuki keeps up to 20 displaced drafts and checks compatibility with published fields.
+- **Review version** previews a previous layout after you publish or discard your draft. **Restore as new version** immediately publishes that layout, preserving records and newer fields.
+
+<GuideShot src="/images/apps-recover-design.png" width={1100} height={800} alt="Recover draft asks for confirmation and explains where to find the displaced draft." />
 
 ## Add and edit records
 
-Choose **Add record**, enter the details and select **Save record**. Switch between **Table**, **List** and **Gallery** to see the same records. A checkbox such as **Favorite** can be changed directly.
+Choose **Add record**, enter details and select **Save record**. **Table**, **List** and **Gallery** show the same records. Toggle **Favorite** directly.
 
-<GuideShot src="/images/apps-gallery.png" width={958} height={778} alt="The gallery shows three items with built-in artwork. The enamel mug is marked as a favorite." />
+<GuideShot src="/images/apps-gallery.png" width={961} height={779} alt="The gallery shows three items with built-in artwork. The enamel mug is marked as a favorite." />
 
-Choose **Edit** to change a record. If someone saved a change in another window, copy any text you want to keep before cancelling and reopening the editor. **Move to bin** removes a record from the active views. Choose **Bin** and then **Restore** to bring it back.
+Choose **Edit** to change a record. After a conflict, copy your edits before reopening. **Move to bin** hides a record. Choose **Bin → Restore** to recover it.
 
-Turning off Apps hides the workspace and keeps saved data. [Full profile backups](/guides/backups) include your apps and their records.
+Turning off Apps keeps saved data. [Full profile backups](/guides/backups) include apps and records.
 
 ## App chat
 
-Choose **App chat** in a published app. On a narrow screen, close chat to return to your records. Live agents are disabled while Tuki verifies which tools they can access. Signing in for ordinary conversations doesn’t enable app chat.
+Choose **App chat** in a published app. Close chat on narrow screens to see records. Ordinary sign-in doesn’t enable app agents.
 
-Choose **Read Only** in the chat header to see the permission settings for this app. **Ask First** requires approval for every batch. **Agent Decides** lets the agent pause for review. **Full Auto** allows changes without asking. Choose **Custom** to set separate rules for creating, editing, changing flags and moving records to the bin.
+Open **Read Only** to set permissions. **Ask First** reviews every batch. **Agent Decides** can request review. **Full Auto** skips prompts. **Custom** sets rules for creation, edits, flags and moving records to the bin.
 
-When an agent is available, use **Select** to limit changes to specific records. The agent can still read the whole app. With a selection, creating records or changing other records requires **Allow changes across the app for this message**. Without a selection, the app’s permissions apply to all records.
+**Select** limits writes. Agents can still read the whole app. With a selection, creating records or changing others requires **Allow changes across the app for this message**. Otherwise app permissions apply throughout.
 
 <GuideShot src="/images/apps-chat.png" width={1159} height={896} alt="A scripted test agent proposes marking the selected trail map as a favorite. The other two records are outside the selection." />
 
-This example uses a scripted test agent and fictional records.
-
-Check each proposed change before choosing **Approve changes**. **Decline** leaves all records unchanged. Reviews expire after five minutes. A full profile backup includes completed conversations. Restoring it resets agent access to **Read Only**.
+Check changes before choosing **Approve changes**. **Decline** keeps records unchanged. Reviews expire after five minutes. Restoring a full backup recovers completed conversations and resets access to **Read Only**.
