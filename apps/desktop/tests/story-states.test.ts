@@ -430,6 +430,7 @@ test("phone stories cannot silently switch to desktop checks", () => {
     "preferences-settings--project-display-rejected",
     "workspace-phone--conversation",
     "workspace-client--narrow-model",
+    "workspace-client--review-queue",
     "workspace-client--phone-approval",
     "workspace-client--unsupported-attachment",
     "workspace-client--empty-phone",
