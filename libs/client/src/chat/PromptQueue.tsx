@@ -9,7 +9,7 @@ import { useEditStart } from "./usePromptEditor";
 import { moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
-import { useQueueEdit, type QueueEdit } from "../host/UnsavedEdits";
+import { editSource, useQueueEdit, type QueueEdit } from "../host/UnsavedEdits";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
@@ -188,7 +188,7 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
                   onClick={() => {
                     setError("");
                     setOpened({
-                      title: host.chats.getState().threads[id]?.title ?? "New thread",
+                      source: editSource(host, id),
                       id: item.id,
                       revision: item.revision,
                       text: item.text,

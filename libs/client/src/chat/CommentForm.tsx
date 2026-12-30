@@ -1,7 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useFormDiscard } from "../host/editorDrafts";
-import { useUnfinishedComment } from "../host/UnsavedEdits";
+import { useHost } from "../host/host";
+import { editSource, useUnfinishedComment } from "../host/UnsavedEdits";
 
 export function useCommentForm() {
   const guard = useFormDiscard();
@@ -20,7 +21,7 @@ export function useCommentForm() {
 export function CommentForm({
   form: { pending, ...form },
   threadId,
-  title,
+  detail,
   quote,
   initial,
   validate,
@@ -28,7 +29,7 @@ export function CommentForm({
 }: {
   form: ReturnType<typeof useCommentForm>["form"];
   threadId: string;
-  title: string;
+  detail?: string;
   quote: string;
   initial?: string;
   validate?: (comment: string) => string | undefined;
@@ -38,16 +39,25 @@ export function CommentForm({
   const [text, setText] = useState(initial ?? "");
   const error = validate?.(text.trim());
   // An expired link can remove the form without asking the reviewer to close it.
-  const [identity] = useState(() => ({ key: threadId + ":" + crypto.randomUUID(), title }));
+  const host = useHost();
+  const [identity] = useState(() => ({
+    key: crypto.randomUUID(),
+    threadId,
+    detail,
+    title: host.chats.getState().threads[threadId]?.title,
+  }));
   const [, recover] = useUnfinishedComment(identity.key);
   useLayoutEffect(
     () => () => {
       if (pending.current) {
-        recover({ title: identity.title, text: pending.current });
+        recover({
+          source: editSource(host, identity.threadId, identity.detail, identity.title),
+          text: pending.current,
+        });
         pending.current = undefined;
       }
     },
-    [identity, pending, recover],
+    [host, identity, pending, recover],
   );
   return (
     <form

@@ -66,6 +66,22 @@ test("a remounted queue saves by item and waits for its own acknowledgement", as
   await expect(web.locator(".queue-edit .queue-files")).toHaveText(
     "Trail.txt · text/plain · 3 bytes",
   );
+  await button(web, "Unsaved edits").click();
+  const discard = (title: string) =>
+    button(web, "Discard local copy · Unsaved edits · Queued message · " + title);
+  await discard("approval").click();
+  const confirmation = web.getByRole("dialog", { name: "Discard changes?" });
+  await expect(confirmation).toContainText("Queued message · approval");
+  await button(desktop, "Thread menu").click();
+  await desktop.getByRole("menuitem", { name: "Rename thread", exact: true }).click();
+  const title = desktop.getByLabel("Thread title", { exact: true });
+  await title.fill("Trail review");
+  await title.press("Enter");
+  await expect(confirmation).toHaveCount(0);
+  await expect(web.getByRole("textbox", { name: "Queued message · Trail review" })).toHaveValue(
+    "New version",
+  );
+  await button(web, "Close").click();
   await button(web, "Save edit").click();
   const acknowledge = await reply.promise;
   await expect(messages(desktop)).toHaveText(["Leave alone", "New version"]);
@@ -76,6 +92,9 @@ test("a remounted queue saves by item and waits for its own acknowledgement", as
   await revisit();
   await expect(editor(web)).toBeDisabled();
   await expect(button(web, "Cancel edit")).toBeDisabled();
+  await button(web, "Unsaved edits").click();
+  await expect(discard("Trail review")).toBeDisabled();
+  await button(web, "Close").click();
   acknowledge();
   await expect(editor(web)).toHaveCount(0);
   await expect(button(web, "Unsaved edits")).toHaveCount(0);
