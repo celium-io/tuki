@@ -1,5 +1,24 @@
 import type { AppField, AppRecords, AppRow, AppValue } from "@tuki/protocol";
 
+// Copies of one row share a reference. Expand only ambiguous UUID prefixes.
+export function recordReferences(ids: Iterable<string>) {
+  const references = new Map<string, string>();
+  const first = new Map<string, string>();
+  for (const id of ids) {
+    if (references.has(id)) continue;
+    const prefix = id.slice(0, 8);
+    const other = first.get(prefix);
+    if (other) {
+      references.set(other, other);
+      references.set(id, id);
+    } else {
+      first.set(prefix, id);
+      references.set(id, prefix);
+    }
+  }
+  return references;
+}
+
 export function formatAmount(value: number) {
   const digits = Math.abs(value).toString().padStart(3, "0");
   return (value < 0 ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
