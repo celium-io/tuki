@@ -259,6 +259,16 @@ export const SaveFailed = meta.story({
       "Another phrase uses this shortcut",
     );
     await expect(form.getByLabelText("Phrase")).toHaveValue("Plan the next step");
+    // The rejection can arrive before the list showing the competing save.
+    usePreferences.setState({ pinnedPhrases: [...phrases, phrase(3, { text: "Other" })] });
+    await form.findByText(/Choose another shortcut/);
+    usePreferences.setState({ pinnedPhrases: phrases });
+    await form.findByRole("option", { name: /^(Alt\+|⌥)3$/ });
+    await expect(form.queryByRole("alert")).toBeNull();
+    await userEvent.click(form.getByRole("button", { name: "Pin phrase" }));
+    await expect(await form.findByRole("alert")).toHaveTextContent(
+      "Another phrase uses this shortcut",
+    );
     const popup = document.querySelector(".phrase-manager")!.getBoundingClientRect();
     const save = form.getByRole("button", { name: "Pin phrase" });
     await expect(form.getByRole("alert").getBoundingClientRect().bottom).toBeLessThanOrEqual(

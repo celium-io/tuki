@@ -47,6 +47,8 @@ function PhraseForm({
   const [initial] = useState(content);
   const shortcutHint = useId();
   const taken = !free.includes(content.slot);
+  // The live conflict replaces a failed save, even after the shortcut becomes free.
+  if (taken && error) setError("");
   function change(edit: Partial<PhraseContent>) {
     const next = { ...content, ...edit };
     setContent(next);
