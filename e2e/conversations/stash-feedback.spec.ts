@@ -29,6 +29,12 @@ async function paired(workspace: ScriptedWorkspace, phone: Page, version: "v1" |
   );
 }
 
+async function startSession(desktop: Page) {
+  await startAgent(desktop);
+  // Stash works before the adapter is ready to record a prompt.
+  await expect(desktop.getByRole("button", { name: /^Select model, .*Basic/ })).toBeVisible();
+}
+
 async function noPrompts(workspace: ScriptedWorkspace) {
   const log = await readFile(join(workspace.dir, "requests.jsonl"), "utf8");
   expect(log).toContain("session/new");
@@ -43,7 +49,7 @@ test("a corrected save clears the Stash rejection on each viewer", async ({
   const phone = await context.newPage();
   const { desktop, close } = await paired(workspace, phone, "v1");
   try {
-    await startAgent(desktop);
+    await startSession(desktop);
     const viewers = [web, desktop, phone];
     for (const viewer of viewers) await openStash(viewer);
     for (const [i, viewer] of viewers.entries()) {
@@ -95,7 +101,7 @@ test("a stale Add to draft can be retried with the other viewer's edit", async (
   const phone = await context.newPage();
   const { desktop, close } = await paired(workspace, phone, "v2");
   try {
-    await startAgent(desktop);
+    await startSession(desktop);
     await openStash(web);
     await message(web).fill("Review the map");
     await button(web, "Stash text").click();
@@ -177,7 +183,7 @@ for (const delivered of [false, true]) {
       const phone = await context.newPage();
       const { desktop, close } = await paired(workspace, phone, delivered ? "v2" : "v1");
       try {
-        await startAgent(desktop);
+        await startSession(desktop);
         if (delivered) await web.addStyleTag({ content: ".center .chat { width: 320px; }" });
         else await web.setViewportSize({ width: 320, height: 640 });
         await openStash(web);
