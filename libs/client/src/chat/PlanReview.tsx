@@ -19,6 +19,11 @@ import { useChats } from "./state";
 
 const empty: PlanReviewDraft = { notes: [] };
 
+function removeLabel(note: Step, index: number) {
+  const target = "quote" in note ? "plan line" : "step";
+  return `Remove comment ${index + 1} on ${target} ${note.index + 1}`;
+}
+
 function currentStep(thread: Thread, entries: Entry[], note: PlanComment, requestId?: string) {
   if ("quote" in note) {
     const { source } = note;
@@ -47,6 +52,10 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
   const discard = useCommentForm();
   const [open, setOpen] = useState<Step | "review">();
   const [accepted, accept] = useState<PlanComment[]>([]);
+  const [removal, setRemoval] = useState<{
+    note: PlanReviewDraft["notes"][number];
+    trigger: HTMLButtonElement;
+  }>();
   const origin = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const selected = useChats((s) => s.selected === id);
@@ -57,6 +66,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
     : [];
   const confirmed = stale.every((note) => accepted.includes(note));
   const blocked = saving || !confirmed || thread.archived;
+  const removalIndex = removal ? notes.indexOf(removal.note) : -1;
   useLayoutEffect(() => {
     // Disabling the focused button can leave Tab navigating behind the dialog.
     if (
@@ -73,6 +83,7 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
 
   function close() {
     setOpen(undefined);
+    setRemoval(undefined);
     accept([]);
   }
 
@@ -168,7 +179,8 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
         <Dialog.Root
           open={!!open && (!reviewing || !!notes.length)}
           onOpenChange={() => {
-            if (!saving) discard.confirm(close);
+            if (removal) setRemoval(undefined);
+            else if (!saving) discard.confirm(close);
           }}
         >
           {open && (
@@ -176,9 +188,13 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
               <Dialog.Overlay className="shade" />
               <Dialog.Content
                 className="dialog ws-confirm ws-review plan-review"
-                onOpenAutoFocus={() => {
+                onOpenAutoFocus={(event) => {
                   origin.current =
                     document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  if (reviewing) {
+                    event.preventDefault();
+                    title.current?.focus();
+                  }
                 }}
                 onCloseAutoFocus={(event) => {
                   event.preventDefault();
@@ -199,29 +215,59 @@ export function usePlanReview(thread: Thread, entries: Entry[], secondary?: bool
                 </Dialog.Description>
                 {reviewing ? (
                   <>
-                    {notes.map((note) => (
+                    {notes.map((note, index) => (
                       <div className="ws-review-note" key={note.id}>
                         <button
                           className="ws-action"
                           disabled={saving}
-                          aria-label={
-                            "Remove comment on " +
-                            ("quote" in note ? "plan line " : "step ") +
-                            (note.index + 1)
-                          }
-                          onClick={() => {
-                            update({ notes: notes.filter((item) => item !== note) });
-                            if (notes.length === 1) close();
-                          }}
+                          aria-label={removeLabel(note, index)}
+                          aria-describedby={note.id}
+                          aria-haspopup="dialog"
+                          onClick={(event) => setRemoval({ note, trigger: event.currentTarget })}
                         >
                           <Trash2 size={15} />
                         </button>
                         <small>{planLabel(note)}</small>
                         <code dir="auto">{planQuote(note)}</code>
-                        <div dir="auto">{note.comment}</div>
+                        <div id={note.id} dir="auto">
+                          {note.comment}
+                        </div>
                         {stale.includes(note) && <p>This plan changed or is no longer visible.</p>}
                       </div>
                     ))}
+                    {removal && removalIndex >= 0 && (
+                      <Dialog.Root open onOpenChange={() => setRemoval(undefined)}>
+                        <Dialog.Portal>
+                          <Dialog.Overlay className="shade discard-shade" />
+                          <Dialog.Content
+                            className="dialog ws-confirm ws-review discard-changes"
+                            onCloseAutoFocus={(event) => {
+                              event.preventDefault();
+                              if (removal.trigger.isConnected) removal.trigger.focus();
+                              else title.current?.focus();
+                            }}
+                          >
+                            <Dialog.Title>{removeLabel(removal.note, removalIndex)}?</Dialog.Title>
+                            <Dialog.Description asChild>
+                              <code dir="auto">{removal.note.comment}</code>
+                            </Dialog.Description>
+                            <div className="row">
+                              <Dialog.Close className="soft-btn">Keep comment</Dialog.Close>
+                              <Dialog.Close
+                                className="primary-btn"
+                                disabled={saving}
+                                onClick={() => {
+                                  update({ notes: notes.filter((item) => item !== removal.note) });
+                                  if (notes.length === 1) close();
+                                }}
+                              >
+                                Remove comment
+                              </Dialog.Close>
+                            </div>
+                          </Dialog.Content>
+                        </Dialog.Portal>
+                      </Dialog.Root>
+                    )}
                     {!!stale.length && (
                       <label>
                         <input

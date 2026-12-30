@@ -2,12 +2,124 @@ import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { peer } from "@tuki/testing/paths";
+import { openPhone } from "../fixtures/phone-browser.ts";
 import { test } from "../fixtures/scripted-workspace.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const canLeave = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+const prompts = async (dir: string) =>
+  (await readFile(join(dir, "requests.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .filter((r) => r.method === "session/prompt");
+
+test("keyboard review keeps private notes until the chosen comment is removed", async ({
+  workspace,
+  page,
+}) => {
+  const desktop = await workspace.open("session-options.ts", {
+    TUKI_TEST_PREVIEW: "v2-picker-plans",
+  });
+  await message(desktop).fill("Plan review");
+  await button(desktop, "Send message").click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByRole("heading", { name: "Review comments" });
+  const review = button(page, "Review comments (1)");
+  const add = async (text: string) => {
+    await button(page, "Comment on step 1").click();
+    await dialog.getByLabel("Comment", { exact: true }).fill(text);
+    await button(page, "Add comment").click();
+  };
+  await add("Map the ferry.");
+  await review.press("Enter");
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("Map the ferry.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  expect(await canLeave(page)).toBe(false);
+  await add("Map the bridge.");
+  await button(page, "Review comments (2)").press("Enter");
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Tab");
+  const ferry = button(page, "Remove comment 1 on step 1");
+  const bridge = button(page, "Remove comment 2 on step 1");
+  await expect(ferry).toBeFocused();
+  await expect(ferry).toHaveAccessibleDescription("Map the ferry.");
+  await expect(bridge).toHaveAccessibleDescription("Map the bridge.");
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Keep comment")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(ferry).toBeFocused();
+  await bridge.press("Enter");
+  await expect(button(page, "Keep comment")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bridge).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveAccessibleDescription("Map the bridge.");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Remove comment")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("Map the ferry.")).toBeVisible();
+  await expect(dialog.getByText("Map the bridge.")).toHaveCount(0);
+  await button(page, "Back").press("Enter");
+  await expect(review).toBeFocused();
+  await expect(message(desktop)).toHaveValue("");
+  expect(await canLeave(page)).toBe(false);
+  await review.press("Enter");
+  await button(page, "Add to draft").press("Enter");
+  await expect(message(desktop)).toHaveValue("Plan step 1\n> Test routes\nMap the ferry.");
+  await expect(message(page)).toBeFocused();
+  expect(await canLeave(page)).toBe(true);
+  expect(await prompts(workspace.dir)).toHaveLength(1);
+});
+
+test.describe("paired review", () => {
+  test.use({ hasTouch: true, ignoreHTTPSErrors: true, viewport: { width: 320, height: 680 } });
+  test("Back keeps the last note and removing it returns to the untouched draft", async ({
+    workspace,
+    context,
+  }) => {
+    const phone = await context.newPage();
+    const { desktop, close } = await openPhone(workspace, phone);
+    try {
+      await message(desktop).fill("publish checklist");
+      await message(desktop).press("Enter");
+      await expect(phone.getByText("Checklist saved")).toBeVisible();
+      await message(desktop).fill("Keep this draft.");
+      await expect(message(phone)).toHaveValue("Keep this draft.");
+      await button(phone, "Comment on step 1").tap();
+      await phone
+        .getByRole("dialog")
+        .getByLabel("Comment", { exact: true })
+        .fill("Check both builds.");
+      await button(phone, "Add comment").tap();
+      await button(phone, "Review comments (1)").press("Enter");
+      await expect(phone.getByRole("heading", { name: "Review comments" })).toBeFocused();
+      await phone.keyboard.press("Enter");
+      const remove = button(phone, "Remove comment 1 on step 1");
+      await remove.tap();
+      await expect(button(phone, "Keep comment")).toBeFocused();
+      await phone.goBack();
+      await expect(remove).toBeFocused();
+      await remove.tap();
+      await button(phone, "Remove comment").tap();
+      await expect(message(phone)).toBeFocused();
+      await expect(button(phone, "Review comments (1)")).toHaveCount(0);
+      for (const viewer of [phone, desktop]) {
+        await expect(message(viewer)).toHaveValue("Keep this draft.");
+        await expect(viewer.locator(".message.user")).toHaveCount(1);
+      }
+    } finally {
+      await close();
+    }
+  });
+});
 
 test("plan feedback leaves a live approval and queue untouched in a narrow pane", async ({
   workspace,
@@ -161,8 +273,9 @@ test("a reorder in flight requires review, but a progress update does not", asyn
   await expect(web.getByRole("dialog").getByRole("alert")).toContainText("plan changed");
   await expect(message(desktop)).toHaveValue("");
   await expect(button(web, "Add to draft")).toBeDisabled();
+  await expect(web.getByRole("heading", { name: "Review comments" })).toBeFocused();
   await web.keyboard.press("Tab");
-  await expect(button(web, "Remove comment on step 2")).toBeFocused();
+  await expect(button(web, "Remove comment 1 on step 2")).toBeFocused();
   await web.keyboard.press("Tab");
   await expect(web.getByRole("checkbox")).toBeFocused();
   await web.keyboard.press("Space");
@@ -196,12 +309,6 @@ for (const version of ["v1", "v2"]) {
       });
       const [page, other] = version === "v1" ? [desktop, web] : [web, desktop];
       await web.setViewportSize({ width: 320, height: 680 });
-      const prompts = async () =>
-        (await readFile(join(workspace.dir, "requests.jsonl"), "utf8"))
-          .trim()
-          .split("\n")
-          .map((line) => JSON.parse(line))
-          .filter((r) => r.method === "session/prompt");
       const send = async (text: string) => {
         await message(page).fill(text);
         await button(page, "Send message").click();
@@ -230,7 +337,10 @@ for (const version of ["v1", "v2"]) {
       await button(page, "Back").click();
       await send("Reorder plan");
       await expect(page.locator(".plan li bdi").last()).toHaveText("Update map");
-      await review.click();
+      await review.press("Enter");
+      await expect(page.getByRole("heading", { name: "Review comments" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Include the park.", { exact: true })).toBeVisible();
       await expect(button(page, "Add to draft")).toBeDisabled();
       await button(page, "Back").click();
       await send("Replace plan");
@@ -269,11 +379,11 @@ for (const version of ["v1", "v2"]) {
         await expect(message(viewer)).toHaveValue(draft);
         await expect(file(viewer)).toBeVisible();
       }
-      expect(await prompts()).toHaveLength(4);
+      expect(await prompts(workspace.dir)).toHaveLength(4);
       if (page === web) expect(await canLeave(web)).toBe(true);
       await button(page, "Send message").click();
-      await expect.poll(async () => (await prompts()).length).toBe(5);
-      const blocks = (await prompts()).at(-1).params.prompt;
+      await expect.poll(async () => (await prompts(workspace.dir)).length).toBe(5);
+      const blocks = (await prompts(workspace.dir)).at(-1).params.prompt;
       expect(blocks).toContainEqual(
         expect.objectContaining({
           type: "resource",

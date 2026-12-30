@@ -58,6 +58,11 @@ const fixtures: Record<string, Fixture> = {
     crop: ".plan-review",
     margin: 0,
   },
+  "remove-plan-comment": {
+    story: "chat-plan-review--remove-comment",
+    crop: ".discard-changes",
+    margin: 0,
+  },
   "reply-suggestions": {
     story: "chat-reply-suggestions--review",
     prepare: async (page) => {
