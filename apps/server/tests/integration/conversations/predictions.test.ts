@@ -706,7 +706,10 @@ for (const scenario of [
         held.close();
         if (scenario === "changed") {
           rmSync(chat.own + ".changed");
-          await thread(next, chat.threadId).act({ type: "resumeQueue" });
+          await thread(next, chat.threadId).act({
+            type: "resumeQueue",
+            revision: held.views[0].outbox.queueRevision!,
+          });
           await waitForSecond();
           assert.deepEqual(chat.prompted()[1]?.settings, {
             model: "small",

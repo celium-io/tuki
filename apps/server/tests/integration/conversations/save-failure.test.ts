@@ -136,7 +136,7 @@ for (const failure of ["busy", "refused mid-answer", "refused on completion"]) {
       );
       db.exec("DROP TRIGGER refuse_save");
       await act({ type: "setDraft", draft: "Kept edit" });
-      await act({ type: "resumeQueue" });
+      await act({ type: "resumeQueue", revision: current.outbox.queueRevision! });
     }
     await wait(() => {
       assert.equal(requiredChat(observer, id).status, "ready");

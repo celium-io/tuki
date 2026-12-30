@@ -46,6 +46,7 @@ export interface Conversation {
   commands: SlashCommand[];
   contextRevision?: string;
   nextModel?: import("@tuki/protocol").NextModel;
+  queueRevision?: string;
   queue: (Prompt & {
     id: string;
     revision?: string;

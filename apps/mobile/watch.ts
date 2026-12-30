@@ -22,7 +22,7 @@ export interface WatchRequest {
   action: "sync" | "send" | "create" | "stop" | "resume" | "respond" | "answer";
   /** The conversation on the watch. Every request carries it, so nothing is lost when the phone app restarts. */
   open?: string;
-  /** Echo the conversation, provider and handoff shown when the action started. */
+  /** Echo the conversation, provider, handoff and paused queue shown on the watch. */
   destination?: string;
   text?: string;
   root?: string;
@@ -549,9 +549,12 @@ export function watchRelay(
       : chat.status === "working" && !waiting && last?.type === "tool"
         ? cut(last.title, 60)
         : (progressText(chat) ?? "Connecting…");
+    const agent = JSON.stringify([thread.id, thread.provider, thread.handoffPosition]);
+    // Native clients echo this opaque string. Only Resume depends on the queue.
+    const revision = chat.paused && chat.queueRevision;
     return {
       id: thread.id,
-      destination: JSON.stringify([thread.id, thread.provider, thread.handoffPosition]),
+      destination: revision ? agent + "\n" + revision : agent,
       title: activityTitle(thread),
       status,
       messages: messages(
@@ -646,7 +649,7 @@ export function watchRelay(
           ? "This conversation is still opening. Try again."
           : "This conversation is no longer available.",
       );
-    if (event.destination !== current.destination)
+    if (event.destination?.split("\n", 1)[0] !== current.destination.split("\n", 1)[0])
       throw new Rejected("The agent changed. Review the conversation and start again.");
     switch (event.action) {
       case "send":
@@ -661,8 +664,9 @@ export function watchRelay(
         if (current.canStop) await act(target, { type: "stop" });
         return;
       case "resume":
-        if (current.held) await act(target, { type: "resumeQueue" });
-        return;
+        if (!current.held || !chat?.queueRevision || event.destination !== current.destination)
+          throw new Rejected("The queue changed. Review the waiting messages on your phone.");
+        return act(target, { type: "resumeQueue", revision: chat.queueRevision });
       case "respond":
       case "answer": {
         const request = chat?.permissions.find(({ requestId }) => requestId === event.ask);

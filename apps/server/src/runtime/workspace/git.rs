@@ -194,11 +194,15 @@ pub(super) async fn bytes(
     run(command(root, args, input.is_some()), args, input, details).await
 }
 
-pub(super) async fn add(root: &Path, index: &Path, paths: &[u8]) -> Result<()> {
-    let args = ["add", "--pathspec-from-file=-", "--pathspec-file-nul"];
-    let mut cmd = command(root, &args, true);
+pub(super) async fn write_index(
+    root: &Path,
+    index: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<()> {
+    let mut cmd = command(root, args, input.is_some());
     cmd.env("GIT_INDEX_FILE", index);
-    run(cmd, &args, Some(paths), false).await?;
+    run(cmd, args, input, false).await?;
     Ok(())
 }
 

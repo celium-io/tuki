@@ -9,7 +9,7 @@ Press **Ctrl+Shift+G** to open **Changes** in a [project](/guides/projects). If 
 
 ## Read each change
 
-Open a file, read its diff and check **Viewed**. **Next unread** and the review count include only changes you can open that match **Filter changes**. Clear the filter to see your overall progress. If a file changes again, it goes back to unread.
+Open a file, read its diff and check **Viewed**. If Tuki cannot display a comparison, review both versions in an external tool. The file stays unread. **Next unread** and the review count include only changes you can open that match **Filter changes**. Clear the filter to see your overall progress. If a file changes again, it goes back to unread.
 
 <GuideShot src="/images/review-progress.png" width={860} height={460} alt="Viewed is checked on the working diff for routes.txt. One of three diffs is viewed and Next unread is available." />
 
@@ -17,8 +17,8 @@ Your marks stay on this device. To see the full patch, choose **Show Git headers
 
 ## Comment on changed lines
 
-1. Choose the bubble beside an added or removed line. Type your feedback and choose **Add comment** or press **Ctrl+Enter** (**Cmd+Enter** on Mac). A filled bubble marks the line.
-2. In **Review comments**, use the pencil to edit or the bin to remove. After **Escape**, choose **Keep editing** to resume.
+1. Choose a changed line’s bubble. Type feedback and choose **Add comment** or press **Ctrl+Enter** (**Cmd+Enter** on Mac). The bubble fills.
+2. In **Review comments**, the pencil edits and the bin deletes. After **Escape**, choose **Keep editing** to resume.
 3. Choose **Add to draft**, check the message and send.
 
 <GuideShot src="/images/diff-comment.png" width={860} height={490} alt="A filled bubble marks the added line with feedback. Review comments shows one note." />
@@ -29,7 +29,7 @@ The draft, comments, quoted lines and file details share a 32,000-byte limit. So
 
 After reconnecting, retry **Add to draft** in this window. Tuki skips saved comments and preserves newer edits.
 
-Choose **Add to draft** before reloading. If a line changed, remove the comment, refresh and comment again. If the thread or commit box disappears, [recover your edits](/guides/plans#recover-unsaved-edits).
+Choose **Add to draft** before reloading. For changed lines, remove the comment, refresh and comment again. If the thread or commit box disappears, [recover your edits](/guides/plans#recover-unsaved-edits).
 
 ## Discard a working change
 

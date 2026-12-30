@@ -143,7 +143,7 @@ export function ResumeQueueButton({
 }
 
 export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
-  const { messageLinks, resumeQueue } = useChatActions();
+  const { messageLinks } = useChatActions();
   const host = useHost();
   // One editor per thread. Keep only changed text and its original target across remounts.
   const [opened, setOpened] = useState<QueueEdit>();
@@ -159,7 +159,15 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
   const locked = pending || !!chat.applyingModel;
   const queue = chat.queue;
   const sending = startingFirstSend(chat);
-  if (!queue.length && !edit) return null;
+  if (!queue.length && !edit)
+    return error ? (
+      <div className="queued" role="alert">
+        {error}
+        <button className="soft-btn" onClick={() => setError("")}>
+          Dismiss
+        </button>
+      </div>
+    ) : null;
   const current = edit && queue.find((item) => item.id === edit.id);
   const changed = !current || current.revision !== edit?.revision;
   const collapsed = queue.length > 3 && !expanded && !edit;
@@ -357,7 +365,13 @@ export function PromptQueue({ id, chat }: { id: string; chat: Conversation }) {
         <ResumeQueueButton
           threadId={id}
           disabled={pending || !!edit}
-          onClick={() => resumeQueue(id)}
+          onClick={() => {
+            if (!chat.queueRevision) {
+              setError("Update Tuki on your computer before resuming the queue.");
+              return;
+            }
+            void run({ type: "resumeQueue", revision: chat.queueRevision });
+          }}
         />
       )}
     </section>
