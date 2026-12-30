@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { platform } from "../../src/main/registry.ts";
+import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
 
@@ -90,7 +91,7 @@ test("local programs wait for selection and approval, then use the chosen CLI ac
       { mode: 0o755 },
     );
     app = await electron.launch(desktopOptions(env));
-    const page = await app.firstWindow();
+    const page = await workspaceWindow(app);
     let reviews = 0;
     app.on("window", () => reviews++);
     const review = await app.evaluateHandle(() => {
@@ -362,7 +363,7 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
   let app;
   try {
     app = await electron.launch(desktopOptions(env));
-    const page = await app.firstWindow();
+    const page = await workspaceWindow(app);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const payload = "fixture only";
     const sha256 = createHash("sha256").update(payload).digest("hex");

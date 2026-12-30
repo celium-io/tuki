@@ -63,6 +63,7 @@ tasks:
       - "/apps/desktop/tests/**/*.spec.ts"
       - "fixtures/browser-flow.ts"
       - "fixtures/desktop.ts"
+      - "fixtures/desktop-window.ts"
       - "fixtures/phone-browser.ts"
       - "fixtures/scripted-workspace.ts"
     options:

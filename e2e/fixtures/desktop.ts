@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPeer, peer } from "@tuki/testing/paths";
+import { isWorkspace, workspaceWindow } from "./desktop-window.ts";
 import { blockDesktopCatalog, desktopOptions } from "./scripted-workspace.ts";
 
 interface Desktop {
@@ -101,8 +102,11 @@ export const test = base.extend<{ desktop: Desktop; registryAgent: boolean }>({
           if (process.env.TUKI_E2E_LOG || /Error:|panic/i.test(data.toString()))
             console.error(data.toString().replace(/token=[^&\s]+/g, "token=\u2026"));
         });
-        page = await app.firstWindow();
-        page.on("pageerror", (error) => errors.push(error.message));
+        app.context().on("weberror", (error) => {
+          const source = error.page();
+          if (source && isWorkspace(source)) errors.push(error.error().message);
+        });
+        page = await workspaceWindow(app);
         await blockDesktopCatalog(page);
         return page;
       }
