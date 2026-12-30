@@ -138,8 +138,7 @@ export function checkCommands(selection: ReturnType<typeof localPlan>): string[]
   const shared = [
     "root:test-repository",
     "root:test-quality",
-    "root:licenses-rust",
-    "root:licenses-js",
+    ...(selection.licenses ? ["root:licenses-rust", "root:licenses-js"] : []),
   ];
   const commands = [shared];
   for (const { targets } of selection.groups) {

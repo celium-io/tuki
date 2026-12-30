@@ -243,11 +243,12 @@ const inputs = new Map<string, string[]>([
   ["apps/server/src/suggestions.rs", ["prompt"]],
 ]);
 
+export const mutationTool = /^\.github\/quality\/(?:run-mutations|mutations|mutation-target)\.ts$/;
+
 function casesFor(path: string) {
   const cases = inputs.get(path);
   if (cases) return cases;
-  if ([".github/quality/run-mutations.ts", ".github/quality/mutation-target.ts"].includes(path))
-    return shards.flat();
+  if (mutationTool.test(path)) return shards.flat();
   if (path.startsWith("apps/server/tests/integration/")) return [];
   if (path.startsWith("apps/server/")) {
     // Browser-only tests do not participate in the WebSocket or Node suites.

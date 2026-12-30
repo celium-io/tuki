@@ -9,11 +9,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: title-${{ github.event.pull_request.number }}
+  group: title-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.event.changes.body && !github.event.changes.title && !github.event.changes.base && 'body' || 'check' }}
   cancel-in-progress: true
 
 jobs:
   title:
+    name: ${{ github.event.action == 'edited' && github.event.changes.body && !github.event.changes.title && !github.event.changes.base && 'description-only' || 'title' }}
+    if: ${{ !(github.event.action == 'edited' && github.event.changes.body && !github.event.changes.title && !github.event.changes.base) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
