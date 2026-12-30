@@ -5,7 +5,7 @@ import { button, openPhone } from "../fixtures/phone-browser.ts";
 
 const prompt = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Queued message", exact: true });
-const messages = (page: Page) => page.locator(".prompt-queue .row > span");
+const messages = (page: Page) => page.locator(".queue-summary span");
 async function edit(page: Page, text: string) {
   await page
     .getByRole("button", { name: /^Edit queued prompt/ })
@@ -37,6 +37,14 @@ test("a remounted queue saves by item and waits for its own acknowledgement", as
   const desktop = await workspace.open(peer);
   for (const text of ["approval", "First revised", "Leave alone"]) {
     await prompt(desktop).fill(text);
+    if (text === "First revised") {
+      await desktop.locator('.composer input[type="file"]').setInputFiles({
+        name: "Trail.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Map"),
+      });
+      await expect(button(desktop, "Remove attachment, Trail.txt")).toBeVisible();
+    }
     await prompt(desktop).press("Enter");
     await expect(prompt(desktop)).toHaveValue("");
     await expect(button(web, "Allow once")).toBeVisible();
@@ -55,9 +63,16 @@ test("a remounted queue saves by item and waits for its own acknowledgement", as
     .click();
   await expect(messages(web)).toHaveText(["Leave alone", "First revised"]);
   await revisit();
+  await expect(web.locator(".queue-edit .queue-files")).toHaveText(
+    "Trail.txt · text/plain · 3 bytes",
+  );
   await button(web, "Save edit").click();
   const acknowledge = await reply.promise;
   await expect(messages(desktop)).toHaveText(["Leave alone", "New version"]);
+  await button(desktop, "Review queued prompt 2, New version Trail.txt").click();
+  await expect(desktop.locator(".queue-details .queue-files")).toHaveText(
+    "Trail.txt · text/plain · 3 bytes",
+  );
   await revisit();
   await expect(editor(web)).toBeDisabled();
   await expect(button(web, "Cancel edit")).toBeDisabled();

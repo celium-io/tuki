@@ -82,6 +82,48 @@ export const Queue = meta.story({
     );
   },
 });
+export const ReviewQueue = meta.story({
+  tags: ["phone"],
+  render: () => (
+    <PromptQueue
+      id={thread.id}
+      chat={{
+        ...chat,
+        paused: true,
+        queue: [
+          {
+            id: "first",
+            text: "Check the trail notes before the next meeting.\nStart at the north gate.",
+            images: [{ name: "North.txt", mimeType: "text/plain", data: "YQ==" }],
+          },
+          {
+            id: "second",
+            text: "",
+            images: [
+              { name: "South.txt", mimeType: "text/plain", data: "b2s=" },
+              { mimeType: "image/png", data: "YWJj" },
+            ],
+          },
+        ],
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const review = canvas.getByRole("button", { name: /Review queued prompt 1,/ });
+    await userEvent.click(review);
+    await expect(canvas.getByRole("listitem")).toHaveTextContent("North.txt · text/plain · 1 byte");
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Review queued prompt 2, Attachment South.txt, Pasted image",
+      }),
+    );
+    await expect(review).toHaveAttribute("aria-expanded", "false");
+    const files = canvas.getAllByRole("listitem");
+    await expect(files[0]).toHaveTextContent("South.txt · text/plain · 2 bytes");
+    await expect(files[1]).toHaveTextContent("Pasted image · image/png · 3 bytes");
+    await expect(request).not.toHaveBeenCalled();
+  },
+});
 export const EditQueue = meta.story({
   render: () => (
     <PromptQueue
@@ -104,17 +146,17 @@ export const EditQueue = meta.story({
   play: async ({ canvas, userEvent }) => {
     const order = ["a", "b", "c"];
     await expect(canvas.getByText("Fern 2.1 · high")).toBeVisible();
-    await expect(canvas.getAllByLabelText("Move up")[0]).toBeDisabled();
-    await expect(canvas.getAllByLabelText("Move down")[2]).toBeDisabled();
-    await userEvent.click(canvas.getAllByLabelText("Move down")[0]!);
+    await expect(canvas.getByRole("button", { name: "Move up, 1" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Move down, 3" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Move down, 1" }));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "moveQueued", id: "a", order, beforeId: "c" }),
     );
-    await userEvent.click(canvas.getAllByLabelText("Run next")[2]!);
+    await userEvent.click(canvas.getByRole("button", { name: "Run next, 3" }));
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "moveQueued", id: "c", order, beforeId: "a" }),
     );
-    await userEvent.click(canvas.getAllByLabelText("Edit queued prompt")[1]!);
+    await userEvent.click(canvas.getByRole("button", { name: "Edit queued prompt, 2" }));
     const input = canvas.getByLabelText("Queued message");
     await userEvent.clear(input);
     await expect(canvas.getByText("Save edit")).toBeDisabled();
@@ -148,12 +190,17 @@ export const DelegatedQueue = meta.story({
       }}
     />
   ),
-  play: async ({ canvas }) => {
-    await expect(canvas.getAllByLabelText("Edit queued prompt")[0]).toBeDisabled();
-    await expect(canvas.getAllByLabelText("Move down")[0]).toBeDisabled();
-    await expect(canvas.getAllByLabelText("Run next")[1]).toBeDisabled();
-    await expect(canvas.getAllByLabelText("Move up")[1]).toBeDisabled();
-    await expect(canvas.getAllByLabelText("Remove queued prompt")[0]).toBeEnabled();
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Review queued prompt 1,/ }));
+    await expect(canvas.getByRole("button", { name: /Review queued prompt 1,/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(canvas.getByRole("button", { name: "Edit queued prompt, 1" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Move down, 1" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Run next, 2" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Move up, 2" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Remove queued prompt, 1" })).toBeEnabled();
   },
 });
 const queued = { id: "next", text: "Check the trail", revision: "first" };
