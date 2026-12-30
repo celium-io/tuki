@@ -324,8 +324,8 @@ export const DraftAttachments = meta.story({
       chat={{
         ...chat,
         images: [
-          { id: "first", mimeType: "text/plain", data: "b2s=" },
-          { id: "second", mimeType: "text/plain", data: "b2s=" },
+          { id: "first", name: "west.txt", mimeType: "text/plain", data: "b2s=" },
+          { id: "second", name: "west.txt", mimeType: "text/plain", data: "b2s=" },
         ],
       }}
       onFiles={noop}
@@ -344,8 +344,17 @@ export const DraftAttachments = meta.story({
         attachmentIds: ["first", "second"],
       }),
     );
+    const review = canvas.getByRole("button", {
+      name: "Review attachment 2 west.txt text/plain · 2 bytes",
+    });
+    await userEvent.click(review);
+    await expect(review).toHaveAttribute("aria-expanded", "true");
+    await expect(review).toHaveTextContent("text/plain · 2 bytes");
+    await expect(request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: expect.objectContaining({ type: "removeImage" }) }),
+    );
     await userEvent.click(
-      canvas.getAllByRole("button", { name: "Remove attachment, text/plain" })[1]!,
+      canvas.getByRole("button", { name: "Remove attachment, west.txt, 2, 2 bytes" }),
     );
     await expect(request).toHaveBeenCalledWith(
       threadCommand({ type: "removeImage", id: "second" }),

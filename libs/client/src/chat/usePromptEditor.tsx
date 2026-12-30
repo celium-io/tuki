@@ -286,17 +286,16 @@ export function usePromptEditor(thread: Thread, images: Conversation["images"], 
     const parts: ReactNode[] = [];
     let start = 0;
     for (const label of editor.labels) {
-      const action = label.picture ? "Remove image" : "Remove attachment";
       parts.push(
         <span aria-hidden key={label.start}>
           {highlight(editor.value.slice(start, label.start))}
         </span>,
         <mark key={label.id} className="prompt-file">
-          <span aria-hidden>[{label.name} </span>
+          <span aria-hidden>[{label.caption} </span>
           <button
             type="button"
-            title={"Remove " + label.name}
-            aria-label={action + ", " + label.name}
+            title={label.remove}
+            aria-label={label.remove}
             onClick={() => {
               const input = document.getElementById(inputId);
               if (input instanceof HTMLTextAreaElement) {

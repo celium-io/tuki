@@ -6,7 +6,7 @@ import type { Thread } from "./history";
 import { busy, type Conversation, useChats, useChatActions } from "./store";
 import { effortOption, modelName } from "./modelChoices";
 import { useEditStart } from "./usePromptEditor";
-import { moveFile } from "./promptText";
+import { attachmentSize, moveFile } from "./promptText";
 import "./prompt-queue.css";
 import { useHost } from "../host/host";
 import { ThreadDestination, useDestination } from "./ThreadDestination";
@@ -51,16 +51,11 @@ function QueueFiles({ images }: Pick<Queued, "images">) {
   if (!images?.length) return null;
   return (
     <ul className="queue-files">
-      {images.map((file, index) => {
-        const padding = file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0;
-        const size = Math.floor((file.data.length * 3) / 4) - padding;
-        return (
-          <li key={index}>
-            <bdi>{fileName(file)}</bdi> · {file.mimeType} · {size.toLocaleString()}{" "}
-            {size === 1 ? "byte" : "bytes"}
-          </li>
-        );
-      })}
+      {images.map((file, index) => (
+        <li key={index}>
+          <bdi>{fileName(file)}</bdi> · {file.mimeType} · {attachmentSize(file.data)}
+        </li>
+      ))}
     </ul>
   );
 }

@@ -7,7 +7,7 @@ import GuideShot from "../../../components/GuideShot.astro";
 
 Type what you want and press **Enter**. **Shift+Enter** adds a line.
 
-In the desktop app, right-click an underlined word to choose a correction or **Add to Dictionary**. On Windows and macOS, this also saves the word in your system dictionary. Right-click in the box to cut, copy, paste or select all. You can also select text in a reply and right-click to copy it.
+On desktop, right-click an underlined word for corrections or **Add to Dictionary**. Windows and macOS also save it in your system dictionary. Right-click to cut, copy, paste or select all in the draft, or copy selected reply text.
 
 ## Add files, pull requests and skills
 
@@ -18,7 +18,9 @@ In the desktop app, right-click an underlined word to choose a correction or **A
 | `/` | A command from your agent |
 | `$` | A skill |
 
-Keep typing to narrow the list. Press **Enter** once a match is highlighted. **If nothing is highlighted, Enter can send your message.** **Esc** closes the list and leaves your text alone.
+Type to filter. **Enter** selects the highlighted match. **Without a match, Enter can send your message.** **Esc** closes the list without changing your draft.
+
+To [attach a copy](/guides/attachments#attach-a-copy) instead of a path, paste or drop the file.
 
 <GuideShot src="/images/prompt-tools.png" width={1160} height={480} alt="Typing @fil lists filters.ts and filters.test.ts above the draft." />
 
@@ -35,7 +37,7 @@ The quote lands in your draft, so you can trim it before sending.
 
 ## Send while the agent is busy
 
-Go ahead. Your message waits in the [queue](/guides/queue) and goes out when the current turn ends. If it can't wait and your agent supports it, [steer the turn](/guides/queue#steer-the-current-turn) instead.
+Your [queued message](/guides/queue) goes out when the turn ends. For urgent changes, [steer the turn](/guides/queue#steer-the-current-turn) if your agent supports it.
 
 ## Follow the work
 

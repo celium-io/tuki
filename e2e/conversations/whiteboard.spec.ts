@@ -961,7 +961,10 @@ test("a rejected upload keeps the unsaved shared drawing and never confirms an a
   await expect(button(desktop, "Discard and close")).toHaveCount(0);
   await expect(picture(web)).toHaveCount(0);
   await button(web, "Remove attachment, marker-7.txt").click();
-  await expect(desktop.locator(".attachments button")).toHaveCount(7);
+  // The composer is behind the open whiteboard dialog.
+  await expect(
+    desktop.locator('.attachments button[aria-label^="Remove attachment,"]'),
+  ).toHaveCount(7);
   await attachButton(desktop).click();
   await expect(board(desktop).getByRole("alert")).toContainText("Picture attached to the draft");
   await expect(picture(web)).toHaveCount(1);

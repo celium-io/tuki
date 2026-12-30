@@ -61,7 +61,7 @@ test("file sharing and manual tasks distinguish two identical titles and reject 
   );
   await expect(message(web)).toHaveValue("First draft");
   await expect(message(desktop)).toHaveValue("Source draft");
-  await expect(web.locator(".attachments button")).toHaveCount(2);
+  await expect(web.getByRole("button", { name: /^Remove attachment,/ })).toHaveCount(2);
   await desktop
     .getByRole("button", { name: /Project activity in / })
     .first()

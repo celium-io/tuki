@@ -39,10 +39,12 @@ export const InlineReferences = meta.story({
   ),
   play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveValue(
-      '/review $notes @"team notes.md" and [outline.txt ×] together',
+      '/review $notes @"team notes.md" and [outline.txt · text/plain · 2 bytes ×] together',
     );
     await expect(canvasElement.querySelectorAll(".prompt-decoration mark")).toHaveLength(4);
-    await userEvent.click(canvas.getByRole("button", { name: "Remove attachment, outline.txt" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Remove attachment, outline.txt, inline 1, 2 bytes" }),
+    );
     await expect(canvas.getByRole("textbox", { name: "Message" })).toHaveFocus();
     await expect(request).toHaveBeenCalledWith(threadCommand({ type: "removeImage", id: "doc" }));
   },
