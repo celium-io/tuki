@@ -15,6 +15,8 @@ A browser once asked for a fresh link after a proxy outage and kept that warning
 
 The paired client once replaced the chat with Threads even on a tablet. Size the split from the available pane and keep the same paired controls and permissions. In [phone](../../../e2e/pairing/phone.spec.ts), rotate, narrow the pane and widen it again with Threads open. Verify the draft, selected row and list after each change.
 
+Clipped queue summaries and file counts once hid the difference between messages on touch screens. Keep review local to the queued ID and read file details from the current outbox. In the [queue journey](../../../e2e/conversations/queue-review.spec.ts), expand matching prefixes and different attachments, move one from the phone and check both the open details and delivered order in every viewer.
+
 A delayed viewer once sent a draft to a different model. Submit the model ID from the rendered conversation and verify it in Rust. Hold the viewer’s updates through **Done** and **Enter**, then change the model from a second viewer. In [session options](../../../e2e/conversations/session-options.spec.ts), check the draft and count prompts at the adapter before and after an explicit retry. Keep queued changes independent.
 
 The Tab hint once covered the end of a suggested prompt. In the [paired phone journey](../../../e2e/pairing/phone.spec.ts), check the text and tap target at 320, 390 and 430 CSS pixels. Verify that tapping inserts a shared draft without sending.
@@ -94,6 +96,8 @@ An agent once changed a shared shortcut and created recurring work without a vis
 ## Protect unfinished edits
 
 Identical titles once hid which thread would receive a file. In [file destinations](../../../e2e/conversations/file-destinations.spec.ts), choose by context, confirm the receiving viewer’s draft and check a second viewer invalidating the task owner. Keep the selected ID through reorderings. A prompt once silently retained unrelated files. Review both lists and release dialog focus before replacing text. A second viewer can show the replacement first. Wait for it in the editor receiving Undo, then check the restored draft in both viewers. A rejected save once left the replacement in memory. [Refuse the write](../../../apps/server/tests/integration/conversations/queue.test.ts) and verify the original text and file positions in a fresh viewer. Find once searched the raw prompt and export used only the file type. Check highlighted filenames in display order and verify the exported names without document bytes.
+
+A failed Markdown save exposed a local path and left a warning after a successful retry. Keep file errors inside the desktop process. In the [export journey](../../../e2e/conversations/export.spec.ts), cancel and fail a retry, then compare the saved bytes with the web download. Only a completed write may clear the matching warning. Check [overlapping retries](../../../libs/client/src/transport/transport.test.ts) too.
 
 A reopened suggestion once sent the display name of a model to the agent. Keep the confirmed option ID separate from its label. Check the outgoing model and branch in the [reopened review](../../../libs/client/src/chat/ReplySuggestions.stories.tsx) with no live options. Git refs can leave the project, so use only an explicit branch name or a neutral generated name. Verify both against the actual branches in the [socket tests](../../../apps/server/tests/integration/conversations/reply-suggestions.test.ts).
 
