@@ -415,6 +415,17 @@ test("affected execution retains every selected shard and validates fresh covera
     checkCommands({ ...selection, groups: [], coverage: "none", mutations: [], sites: [] }),
     [["root:test-repository", "root:test-quality", "root:licenses-rust", "root:licenses-js"]],
   );
+  assert.deepEqual(
+    checkCommands({
+      ...selection,
+      licenses: false,
+      groups: [],
+      coverage: "none",
+      mutations: [],
+      sites: [],
+    }),
+    [["root:test-repository", "root:test-quality"]],
+  );
   const ui = checkCommands({ ...selection, coverage: "ui" });
   assert.ok(ui[0]!.includes("desktop:coverage-ui"));
   assert.deepEqual(ui[4], ["root:coverage-report", "--", "ui"]);

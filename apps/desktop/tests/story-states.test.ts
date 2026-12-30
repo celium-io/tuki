@@ -3,31 +3,36 @@ import assert from "node:assert/strict";
 import type { CallStates } from "storybook/internal/instrumenter";
 import { checkStoryAssertions, checkPhoneLayout, readStoryCalls } from "./story-states.ts";
 
-test("expired workspace checks both read-only drafts before returning to the application", () => {
+test("expired workspace checks both read-only drafts before sidebar and archive checks", () => {
   const id = "workspace-client--application";
   const history = ["toHaveTextContent", "toBeEmptyDOMElement", "toHaveBeenCalled"];
-  const calls = [
+  const drafts = [
     "toBeNull",
     "toHaveValue",
     "toHaveValue",
     "toHaveAttribute",
     "toHaveAttribute",
     "toBeInTheDocument",
-    // The update controls and browser status must not satisfy a missing draft check.
-    "toBeNull",
-    "toHaveBeenCalledWith",
-    "toHaveAttribute",
-    "toBeVisible",
-    ...history,
-    "toHaveFocus",
-    ...history,
   ];
+  const sidebar = [
+    "toHaveValue",
+    "toHaveBeenCalled",
+    "toHaveBeenCalled",
+    "toHaveBeenCalled",
+    "toBeEnabled",
+    "toBeDisabled",
+  ];
+  // The update controls and browser status must not satisfy a missing draft check.
+  const updates = ["toBeNull", "toHaveBeenCalledWith", "toHaveAttribute", "toBeVisible"];
+  const calls = [...drafts, ...updates, ...sidebar, ...history, "toHaveFocus", ...history];
   checkStoryAssertions(id, calls);
-  for (const index of [0, 1, 2, 3, 4, 5])
+  for (const index of calls.keys()) {
+    if (index >= drafts.length && index < drafts.length + updates.length) continue;
     assert.throws(
       () => checkStoryAssertions(id, calls.toSpliced(index, 1)),
       /missing successful interaction/,
     );
+  }
 });
 
 test("dictation review checks the changed draft before adding and dismissing the words", () => {
@@ -256,6 +261,7 @@ test("reply review keeps stale prompts keyboard accessible and retries on a phon
     "click",
     "toHaveValue",
     "toBeDisabled",
+    "toHaveTextContent",
     "toBeEnabled",
     "toHaveTextContent",
     "toBeDisabled",
@@ -1005,7 +1011,7 @@ test("empty threads check the branch above the composer's left edge and centered
 
 test("the destination heading cannot replace checking cancellation and the new thread request", () => {
   const id = "workspace-client--project-choice";
-  const cancel = ["click", "toBeNull", "keyboard", "toHaveFocus", "toBeNull"];
+  const cancel = ["click", "toHaveLength", "toBeNull", "keyboard", "toHaveFocus", "toBeNull"];
   const current = ["keyboard", "toBeChecked", "click", "toHaveBeenCalled"];
   const choose = ["click", "click", "toHaveBeenCalledExactlyOnceWith", "toBeEnabled"];
   const calls = [...cancel, ...current, ...choose];
