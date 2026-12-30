@@ -100,6 +100,17 @@ export const ShareFiles = meta.story({
     await expect(note).toBeDisabled();
     await userEvent.selectOptions(select, "other");
     await userEvent.type(note, "For the original agent");
+    useChats.setState((state) => ({ threads: { ...state.threads, [may.id]: may } }));
+    await waitFor(() => expect(canvas.getAllByRole("option")).toHaveLength(3));
+    await userEvent.selectOptions(select, may.id);
+    await expect(note).toHaveValue("");
+    await userEvent.type(note, "For May only");
+    await userEvent.selectOptions(select, "other");
+    await expect(note).toHaveValue("For the original agent");
+    await userEvent.selectOptions(select, may.id);
+    await expect(note).toHaveValue("For May only");
+    await userEvent.clear(note);
+    await userEvent.selectOptions(select, "other");
     useChats.setState({
       threads: {
         demo: { ...thread, handoffPosition: 4 },
