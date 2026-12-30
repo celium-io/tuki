@@ -108,6 +108,11 @@ test("share notes stay private through file changes and thread switches", async 
     await open(web);
     await expect(note(web)).toHaveValue("");
     await note(web).fill("Do not send");
+    await note(web).press("Escape");
+    await expect(button(web, "Attach")).toBeFocused();
+    expect(await canLeave(web)).toBe(false);
+    await open(web);
+    await expect(note(web)).toHaveValue("Do not send");
     await button(web, "Cancel sharing").click();
     await button(web, "Discard changes").click();
     await expect(note(web)).toHaveCount(0);

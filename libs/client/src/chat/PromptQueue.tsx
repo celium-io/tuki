@@ -1,7 +1,15 @@
 import { startingFirstSend } from "../model/state";
 import { createStore, useStore } from "zustand";
 import { ReplyLost } from "../platform/platform";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Pencil, X } from "lucide-react";
 import type { AttachmentShare, ThreadAction } from "@tuki/protocol";
 import type { Thread } from "./history";
@@ -13,7 +21,7 @@ import "./prompt-queue.css";
 import { perHost, useHost } from "../host/host";
 import { editSource, useQueueEdit, useShareNote, type QueueEdit } from "../host/UnsavedEdits";
 import { useDiscard } from "../host/editorDrafts";
-import { ThreadDestination, useDestination } from "./ThreadDestination";
+import { destinationName, ThreadDestination, useDestination } from "./ThreadDestination";
 
 type Queued = Conversation["queue"][number];
 
@@ -385,6 +393,7 @@ type Attempt = {
   action: ShareAction;
   panel: string;
   retireNote: () => void;
+  destination: string;
   handoffPosition?: number;
   provider: string;
   supportsReceipts: boolean;
@@ -410,13 +419,15 @@ export function ShareAttachments({
   layout?: Thread["draftFiles"];
   reading: boolean;
   review: () => void;
-  close: () => void;
+  close: (result?: string, returnFocus?: boolean) => void;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   const host = useHost();
   const threads = useChats((state) => state.threads);
   const source = threads[thread.id];
   const targets = shareTargets(thread, threads);
-  const destination = useDestination(targets);
+  const [error, setError] = useState("");
+  const destination = useDestination(targets, () => setError(""));
   const target = destination.selected;
   // Reopen with current files and a fresh choice, even while an earlier share awaits a reply.
   const [note, writeNote, currentNote] = useShareNote(shareKey(thread, target));
@@ -426,13 +437,12 @@ export function ShareAttachments({
     writeNote(undefined, note);
     close();
   }
-  const panel = useId();
+  const panelId = useId();
   const store = shares(host);
   const attempt = useStore(store, (state) => state[thread.id]);
   const pending = !!attempt?.pending;
-  const submitting = pending && attempt.panel === panel;
+  const submitting = pending && attempt.panel === panelId;
   const offline = useChats((state) => state.disconnected);
-  const [error, setError] = useState("");
   const unavailable = !targets.length || !source || source.archived || thread.archived;
   const changed =
     JSON.stringify(layout) !== JSON.stringify(thread.draftFiles) ||
@@ -443,17 +453,21 @@ export function ShareAttachments({
   const mounted = useRef<string | undefined>(undefined);
   useEffect(() => {
     mounted.current = thread.id;
+    if (store.getState()[thread.id]) panel.current?.focus();
     return () => {
       mounted.current = undefined;
     };
-  }, [thread.id]);
-  function clear(delivered?: Attempt) {
+  }, [store, thread.id]);
+  function clear(delivered?: Attempt, result?: string) {
     delivered?.retireNote();
     store.setState({ [thread.id]: undefined });
-    if (mounted.current === thread.id) close();
+    if (mounted.current === thread.id && panel.current)
+      close(result, !result || panel.current.contains(document.activeElement));
   }
   async function send(next: Attempt) {
     if (store.getState()[thread.id]?.pending) return;
+    // Keep focus in the panel while the request disables its controls.
+    panel.current?.focus();
     setError("");
     store.setState({ [thread.id]: { ...next, pending: true } });
     try {
@@ -472,13 +486,21 @@ export function ShareAttachments({
       if (!lost) setError(e instanceof Error ? e.message : String(e));
       return;
     }
-    clear(next);
+    const total = next.action.attachmentIds.length;
+    const count = total === 1 ? "1 file" : total + " files";
+    clear(
+      next,
+      next.action.text === null
+        ? `Copied ${count} to the draft in ${next.destination}.`
+        : `Queued ${count} for ${next.destination}.`,
+    );
   }
   const share = (text: string | null) => {
     if (!source || !target || disabled) return;
     return send({
-      panel,
+      panel: panelId,
       retireNote: () => writeNote(undefined, note),
+      destination: destinationName(targets, target),
       provider: source.provider,
       supportsReceipts: target.lastShare !== undefined,
       handoffPosition: source.handoffPosition,
@@ -496,6 +518,18 @@ export function ShareAttachments({
         text,
       },
     });
+  };
+  const panelProps = {
+    ref: panel,
+    tabIndex: -1,
+    className: "share-panel",
+    role: "group",
+    "aria-label": "Share files",
+    onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+      if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+      event.stopPropagation();
+      if (!pending) close();
+    },
   };
   if (attempt?.recovering) {
     const { action } = attempt;
@@ -528,7 +562,7 @@ export function ShareAttachments({
       JSON.stringify(layout ?? []) === JSON.stringify(action.sourceFiles);
     const copy = action.text === null;
     return (
-      <div className="share-panel" role="group" aria-label="Share files">
+      <div {...panelProps}>
         <small role="status" style={{ overflowWrap: "anywhere" }}>
           <strong>
             {!confirmed && (copy ? "Copy to draft · " : "Send copy · ")}
@@ -576,7 +610,12 @@ export function ShareAttachments({
             </button>
           )}
           {!confirmed && (
-            <button className="icon" aria-label="Close sharing" disabled={pending} onClick={close}>
+            <button
+              className="icon"
+              aria-label="Close sharing"
+              disabled={pending}
+              onClick={() => close()}
+            >
               <X />
             </button>
           )}
@@ -586,11 +625,12 @@ export function ShareAttachments({
     );
   }
   return (
-    <div className="share-panel" role="group" aria-label="Share files">
+    <div {...panelProps}>
       <ThreadDestination
         label="Destination thread"
         destination={destination}
         disabled={submitting}
+        autoFocus={!changed}
       />
       <input
         dir="auto"
@@ -648,7 +688,8 @@ export function ShareAttachments({
           </button>
         </>
       )}
-      {error && <small role="alert">{error}</small>}
+      {pending && <small role="status">Sharing files…</small>}
+      {target && error && <small role="alert">{error}</small>}
     </div>
   );
 }

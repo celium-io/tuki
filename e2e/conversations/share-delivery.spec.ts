@@ -122,8 +122,11 @@ for (const action of ["Send copy", "Copy to draft"]) {
             expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
           }
           await button(page, "Close sharing").click();
+          await expect(button(page, "Attach")).toBeFocused();
+          await expect(page.locator(".share-result")).toHaveCount(0);
           await open();
           await expect(retry).toBeEnabled();
+          await expect(panel).toBeFocused();
           if (sending) await expect(page.getByLabel("Message with files")).toHaveValue(note);
         }
         await expect(message(desktop)).toHaveValue("Destination draft");
@@ -134,6 +137,13 @@ for (const action of ["Send copy", "Copy to draft"]) {
         else await retry.click();
         await expect(panel).toHaveCount(0);
         await expect(button(page, "Unsaved edits")).toHaveCount(0);
+        await expect(button(page, "Attach")).toBeFocused();
+        if (!delivered)
+          await expect(page.locator(".share-result")).toHaveText(
+            sending
+              ? "Queued 2 files for Garden review."
+              : "Copied 2 files to the draft in Garden review.",
+          );
         await check(1);
         expect(attempts).toHaveLength(delivered ? 1 : 2);
         expect(attempts.at(-1)).toEqual(attempts[0]);

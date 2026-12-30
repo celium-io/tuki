@@ -39,6 +39,7 @@ import { type Thread, type UserPrompt, commandText } from "./history";
 import { useChats, busy, type Conversation, useChatActions } from "./store";
 import { RecoveredDrafts } from "../host/UnsavedEdits";
 import { PromptQueue, ShareAttachments, shareKey, shareTargets } from "./PromptQueue";
+import { preserveNewFocus } from "../app/focusPrompt";
 import { PromptAttachments, supported, useAttachments } from "./PromptAttachments";
 import { Question } from "./Question";
 import { questionDrafts } from "./questionDrafts";
@@ -540,8 +541,11 @@ export function Composer({
     ids: string[];
     layout: Thread["draftFiles"];
   }>();
+  const [shareResult, setShareResult] = useState<string>();
+  useEffect(() => setShareResult(undefined), [id, thread.draftGeneration]);
   if (sharing && sharing.source !== shareKey(thread)) setSharing(undefined);
   function reviewFiles() {
+    setShareResult(undefined);
     setSharing({
       source: shareKey(thread),
       ids: images.map((file) => file.id),
@@ -967,6 +971,11 @@ export function Composer({
               </Dialog.Portal>
             </Dialog.Root>
           )}
+          {(sharing || shareResult) && (
+            <small role="status" aria-atomic="true" className="share-result">
+              {shareResult}
+            </small>
+          )}
           {sharing && (
             <ShareAttachments
               thread={thread}
@@ -974,8 +983,12 @@ export function Composer({
               files={sharing.ids}
               layout={sharing.layout}
               reading={!!reading.length}
-              close={() => setSharing((current) => (current === sharing ? undefined : current))}
               review={reviewFiles}
+              close={(result, returnFocus = true) => {
+                setSharing((current) => (current === sharing ? undefined : current));
+                setShareResult(result);
+                if (returnFocus) attachMenu.current?.focus();
+              }}
             />
           )}
           {open && (
@@ -1173,7 +1186,12 @@ export function Composer({
                 <Paperclip />
               </Menu.Trigger>
               <Menu.Portal>
-                <Menu.Content className="popup" align="start" sideOffset={8}>
+                <Menu.Content
+                  className="popup"
+                  align="start"
+                  sideOffset={8}
+                  onCloseAutoFocus={preserveNewFocus}
+                >
                   <Menu.Label>Prompt shortcuts</Menu.Label>
                   <div className="prompt-hints">
                     / commands · $ skills{capabilities.browseProject && " · @ files and chats"}
