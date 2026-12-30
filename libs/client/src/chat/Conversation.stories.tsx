@@ -275,7 +275,7 @@ function ChatPanelFixture() {
       {panel.active === "details" && <ThreadDetails panel={panel} />}
       {panel.active === "side" && side && (
         <>
-          <SideChatActions thread={sideThread} selected={thread.id} />
+          <SideChatActions thread={panel.threads.side!} parent={panel.threads.demo!} />
           <Chat secondary thread={panel.threads.side!} chat={side} onAgents={noop} onFile={noop} />
         </>
       )}
@@ -307,7 +307,7 @@ export const SideChatTabs = meta.story({
       }),
     );
     useChats.setState({
-      threads: { demo: thread, side: sideThread },
+      threads: { demo: { ...thread, draftRevision: 2 }, side: sideThread },
       chats: { demo: chat, side: { ...chat, entries: [] } },
     });
     await userEvent.click(canvas.getByRole("button", { name: "Side chats" }));
@@ -324,11 +324,20 @@ export const SideChatTabs = meta.story({
     await expect(add).toBeDisabled();
     await userEvent.type(canvas.getByRole("textbox", { name: "Side message" }), "Hi");
     await expect(setDraft).toHaveBeenCalledWith("side", "Hi");
-    useChats.setState({ chats: { demo: chat, side: chat } });
+    useChats.setState((state) => ({
+      threads: { ...state.threads, side: { ...state.threads.side!, answerRevision: "answer" } },
+      chats: { demo: chat, side: chat },
+    }));
     await waitFor(() => expect(add).toBeEnabled());
     await userEvent.click(add);
     await expect(request).toHaveBeenCalledWith(
-      threadCommand({ type: "returnToParent", childId: "side" }),
+      threadCommand({
+        type: "returnToParent",
+        childId: "side",
+        answerRevision: "answer",
+        draftRevision: 2,
+        reviewed: { draft: thread.draft, provider: thread.provider, files: [], attachmentIds: [] },
+      }),
     );
     await userEvent.click(canvas.getByRole("button", { name: "Add tab" }));
     await userEvent.click(

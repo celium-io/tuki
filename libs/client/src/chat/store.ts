@@ -317,8 +317,25 @@ export const chatActions = perHost((host: Host) => {
   const setArchived = (id: string | Thread, archived: boolean, onError = reportAction) =>
     requestAction(id, { type: "setArchived", archived }).catch(onError);
   const deleteThread = (id: Thread) => action(id, { type: "deleteThread" });
-  const returnToParent = (id: string, childId: string) =>
-    action(id, { type: "returnToParent", childId });
+  function returnToParent(parent: Thread, child: Thread, mentionAt?: number) {
+    if (!child.answerRevision || parent.draftRevision === undefined) {
+      report(new Error("Refresh the conversation before adding the answer."));
+      return;
+    }
+    return action(parent, {
+      type: "returnToParent",
+      childId: child.id,
+      answerRevision: child.answerRevision,
+      draftRevision: parent.draftRevision,
+      reviewed: {
+        draft: parent.draft,
+        files: parent.draftFiles ?? [],
+        attachmentIds: parent.draftAttachmentIds ?? [],
+        provider: parent.provider,
+      },
+      mentionAt,
+    });
+  }
   function messageLinks(id: string, text: string, offsets: number[] = []) {
     const thread = host.chats.getState().threads[id];
     if (!thread) return [];

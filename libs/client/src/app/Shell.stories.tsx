@@ -422,8 +422,8 @@ export const ReferenceSideChat = meta.story({
       choose={choose}
       close={close}
       sideChats={[
-        { ...thread, id: "finished", title: "Trail guide", hasAnswer: true },
-        { ...thread, id: "working", title: "Bridge survey", hasAnswer: true, busy: true },
+        { ...thread, id: "finished", title: "Trail guide", answerRevision: "trail" },
+        { ...thread, id: "working", title: "Bridge survey", answerRevision: "bridge", busy: true },
         { ...thread, id: "empty", title: "No answer yet" },
       ]}
       referenceChat={choose}
@@ -438,7 +438,9 @@ export const ReferenceSideChat = meta.story({
       "true",
     );
     await userEvent.click(ui.getByRole("option", { name: "Trail guide" }));
-    await expect(choose).toHaveBeenCalledExactlyOnceWith("finished");
+    await expect(choose).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "finished", answerRevision: "trail" }),
+    );
   },
 });
 

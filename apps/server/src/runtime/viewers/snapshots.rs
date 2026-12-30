@@ -73,7 +73,7 @@ struct SummaryRevision {
     background: bool,
     transient: bool,
     no_history: bool,
-    attachments: bool,
+    attachments: Option<u64>,
     plan: u32,
     preview: bool,
     history: Option<(u64, usize)>,
@@ -397,10 +397,10 @@ impl Hub {
                     && thread.outbox.stash.is_empty()
                     && thread.outbox.pending.is_none()
                     && !meta.fields["pendingSession"].is_object(),
-                attachments: !thread.outbox.images.is_empty(),
+                attachments: (!thread.outbox.images.is_empty()).then_some(thread.outbox_revision),
                 plan: thread.outbox.plan_revision,
                 preview,
-                history: (preview || meta.fields["sideChat"] == true)
+                history: (preview || meta.fields["parentId"].is_string())
                     .then_some((thread.transcript_revision, thread.entries.len())),
             };
             let branch = d.worktree_branches.get(&meta.workspace);
@@ -496,21 +496,26 @@ impl Hub {
             if revision.no_history {
                 summary["noHistory"] = json!(true);
             }
-            if revision.attachments {
+            if revision.attachments.is_some() {
                 summary["hasAttachments"] = json!(true);
+                if !phone || workspace {
+                    summary["draftAttachmentIds"] = thread
+                        .outbox
+                        .images
+                        .iter()
+                        .map(|file| json!(file.id))
+                        .collect();
+                }
             }
             if revision.transient {
                 summary["transient"] = json!(true);
             }
             summary.as_object_mut().unwrap().remove("sideContext");
-            if summary["sideChat"] == true {
-                summary["hasAnswer"] = json!(
-                    thread
-                        .entries
-                        .iter()
-                        .rev()
-                        .any(|e| e.fields["type"] == "agent")
-                );
+            if (!phone || workspace)
+                && summary["parentId"].is_string()
+                && let Some((_, revision)) = thread.last_answer()
+            {
+                summary["answerRevision"] = json!(revision);
             }
             summary["busy"] = json!(busy);
             summary["waiting"] = json!(waiting);

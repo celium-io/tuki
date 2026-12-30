@@ -675,8 +675,8 @@ function ConnectedWorkspace({
                       <ThreadStarts thread={thread} onStart={startFromMenu} />
                       {parent && (
                         <Menu.Item
-                          disabled={busy(chat) || !chat.entries.some((e) => e.type === "agent")}
-                          onSelect={() => void returnToParent(parent.id, thread.id)}
+                          disabled={busy(chat) || !thread.answerRevision}
+                          onSelect={() => void returnToParent(parent, thread)}
                         >
                           <GitFork />
                           Copy last answer to parent draft
@@ -918,7 +918,7 @@ function ConnectedWorkspace({
                   />
                 ) : sideThread && sideChat ? (
                   <>
-                    <SideChatActions thread={sideThread} selected={selected} />
+                    <SideChatActions thread={sideThread} parent={thread} />
                     <Chat
                       visible={!page}
                       key={side}
@@ -1044,11 +1044,10 @@ function ConnectedWorkspace({
           workspace={thread.workspace}
           action={palette}
           sideChats={palette === "attach" && !attachTo ? panel.saved : []}
-          referenceChat={(childId) => {
+          referenceChat={(child) => {
             setPalette(undefined);
-            const draft = thread.draft.replace(/(^|\s)@$/, "$1");
-            if (draft !== thread.draft) setDraft(selected, draft);
-            void returnToParent(selected, childId);
+            const at = /(^|\s)@$/.test(thread.draft) ? thread.draft.length - 1 : undefined;
+            void returnToParent(thread, child, at);
             focusPrompt();
           }}
           close={() => {

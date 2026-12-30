@@ -1,7 +1,9 @@
 import { test } from "node:test";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import type { ThreadAction } from "@tuki/protocol";
-import { useServer, connect, primary, type View } from "@tuki/testing/workspace-rpc";
+import { useServer, connect, primary, profileDir, type View } from "@tuki/testing/workspace-rpc";
 
 useServer();
 
@@ -55,7 +57,39 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
     reopened.side?.entries?.changed.map(([, e]) => "text" in e && e.text),
     ["Explain it", answer.text],
   );
-  await act(parentId, { type: "returnToParent", childId: id });
+  const review = async () => {
+    const { threads } = (await connect(parentId)).views[0];
+    const parent = threads[parentId]!;
+    return {
+      type: "returnToParent",
+      childId: id,
+      answerRevision: threads[id]!.answerRevision!,
+      draftRevision: parent.draftRevision!,
+      reviewed: {
+        draft: parent.draft,
+        provider: parent.provider,
+        files: parent.draftFiles ?? [],
+        attachmentIds: parent.draftAttachmentIds ?? [],
+      },
+    } as const;
+  };
+  const attempt = await review();
+  assert.ok(attempt.answerRevision);
+  await assert.rejects(
+    primary.requestRaw({
+      type: "thread",
+      threadId: parentId,
+      action: { type: "returnToParent", childId: id },
+    }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(act(parentId, { ...attempt, answerRevision: "outdated" }), /answer changed/);
+  await assert.rejects(act(parentId, { ...attempt, childId: next }), /answer/);
+  await act(parentId, attempt);
+  await assert.rejects(
+    other.request({ type: "thread", threadId: parentId, action: attempt }),
+    /draft changed/,
+  );
   await wait(
     (v) => v.threads?.[parentId]?.draft === "Keep this\n\nFrom Explain it\n" + answer.text,
   );
@@ -69,6 +103,57 @@ test("side chats isolate the live parent, context, tabs and returned draft", asy
     optionId: "once",
   });
   await wait((v) => v.threads?.[parentId]?.busy === false);
+  const original = await review();
+  await act(parentId, { type: "setDraft", draft: "Other notes" });
+  await act(parentId, { type: "setDraft", draft: original.reviewed.draft });
+  await assert.rejects(act(parentId, original), /draft changed/);
+
+  const tagged = "🗺️ @Exp details";
+  await act(parentId, { type: "setDraft", draft: tagged });
+  const beforeUpload = await review();
+  await act(parentId, {
+    type: "attachImages",
+    images: [{ mimeType: "image/png", data: "YWJj" }],
+    insertion: { draft: tagged, at: tagged.length },
+  });
+  await assert.rejects(act(parentId, beforeUpload), /draft changed/);
+  const withFile = await review();
+  assert.equal(withFile.reviewed.files.length, 1);
+  await assert.rejects(act(parentId, { ...withFile, mentionAt: 1 }), /mention position/);
+  const mention = { ...withFile, mentionAt: tagged.indexOf("@") };
+  using db = new DatabaseSync(join(profileDir(), "tuki.sqlite3"));
+  db.exec(`CREATE TRIGGER refuse_answer BEFORE INSERT ON threads
+    WHEN json_extract(NEW.data, '$.draft') LIKE '%From Explain it%'
+    BEGIN SELECT RAISE(ABORT, 'write refused'); END`);
+  await assert.rejects(act(parentId, mention), /Could not save your draft/);
+  assert.deepEqual(await review(), withFile);
+  db.exec("DROP TRIGGER refuse_answer");
+  db.close();
+  await act(parentId, mention);
+  const after = (await connect(parentId)).views[0];
+  assert.equal(after.threads[parentId]?.draft, "🗺️  details\n\nFrom Explain it\n" + answer.text);
+  assert.deepEqual(after.threads[parentId]?.draftFiles, [
+    { id: after.outbox.images[0]!.id, at: tagged.length - 4 },
+  ]);
+
+  const beforeTurn = await review();
+  await act(id, { type: "submit", text: "approval" });
+  const pending = await wait((v) => v.side?.selected === id && v.side.chat?.permissions.length);
+  await assert.rejects(act(parentId, beforeTurn), /No finished answer/);
+  await act(id, {
+    type: "respond",
+    requestId: pending.side!.chat!.permissions[0]!.requestId,
+    optionId: "once",
+  });
+  await wait(
+    (v) =>
+      v.threads?.[id]?.answerRevision && v.threads[id].answerRevision !== beforeTurn.answerRevision,
+  );
+  await assert.rejects(act(parentId, beforeTurn), /answer changed/);
+  assert.equal(
+    (await connect(parentId)).views[0].threads[parentId]?.draft,
+    beforeTurn.reviewed.draft,
+  );
   const blank = await create("");
   await request({ type: "closeSideChat", threadId: blank });
   await assert.rejects(watch(blank), /Unknown thread/);

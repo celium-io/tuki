@@ -97,13 +97,14 @@ const menuParent = {
   id: "source",
   title: "Plan release",
   draft: "Keep this note",
+  draftRevision: 3,
   sessionId: "planning",
 };
 function menuSubthread(working = false) {
   useChats.setState({
     threads: {
       source: menuParent,
-      demo: { ...thread, parentId: menuParent.id, busy: working },
+      demo: { ...thread, parentId: menuParent.id, busy: working, answerRevision: "answer" },
     },
     chats: { demo: { ...chat, status: working ? "working" : "ready" } },
   });
@@ -314,7 +315,18 @@ export const CopyToParent = meta.story({
     await expect(request).toHaveBeenCalledWith({
       type: "thread",
       threadId: menuParent.id,
-      action: { type: "returnToParent", childId: thread.id },
+      action: {
+        type: "returnToParent",
+        childId: thread.id,
+        answerRevision: "answer",
+        draftRevision: 3,
+        reviewed: {
+          draft: menuParent.draft,
+          provider: menuParent.provider,
+          files: [],
+          attachmentIds: [],
+        },
+      },
     });
     const draft = "Keep this note\n\nFrom Review changes\nReady for review.";
     useChats.setState((state) => ({
