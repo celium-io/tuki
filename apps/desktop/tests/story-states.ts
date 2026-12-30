@@ -43,6 +43,7 @@ const phoneControls = new Set([
   "workspace-client--incomplete-approval",
   "workspace-client--optional-choices",
   "workspace-personal-apps--phone-gallery",
+  "workspace-personal-apps--phone-arrange",
   "workspace-personal-apps--phone-restore",
   "workspace-personal-apps--phone-review",
   "workspace-home--phone-home",
@@ -240,6 +241,7 @@ const required = new Set([
   "workspace-personal-apps--builder-preview",
   "workspace-personal-apps--builder-unavailable",
   "workspace-personal-apps--edit-design",
+  "workspace-personal-apps--visual-designer",
   "workspace-personal-apps--publish-pending",
   "workspace-personal-apps--read-only",
   "workspace-personal-apps--recover-design",
@@ -753,6 +755,11 @@ export async function checkStoryResult(page: Page, id: string) {
     case "workspace-personal-apps--edit-design":
       await expect(page.getByText("Add Store (text)", { exact: true })).toBeVisible();
       return expect(button("Save draft")).toBeEnabled();
+    case "workspace-personal-apps--visual-designer":
+      await expect(page.getByLabel("Pin at top right")).toBeChecked();
+      await expect(page.getByLabel("Artwork size")).toHaveValue("large");
+      await expect(page.getByLabel("Spacing")).toHaveValue("compact");
+      return expect(button("Save draft")).toBeEnabled();
     case "workspace-personal-apps--recover-design":
       await expect(page.getByText(/Recover draft 2/)).toBeVisible();
       return expect(button("Recover draft")).toBeEnabled();
@@ -760,6 +767,9 @@ export async function checkStoryResult(page: Page, id: string) {
       await expect(page.getByText(/All records and newer fields/)).toBeVisible();
       await expect(button("Cancel")).toBeEnabled();
       return expect(button("Restore as new version")).toBeEnabled();
+    case "workspace-personal-apps--phone-arrange":
+      await expect(page.getByText("Packing · Simulated data")).toBeVisible();
+      return expect(page.getByLabel("View type")).toHaveValue("list");
     case "workspace-prompt-tools--pull-title-search":
       await expect(
         page.getByRole("textbox", { name: "Search open pull requests by title" }),

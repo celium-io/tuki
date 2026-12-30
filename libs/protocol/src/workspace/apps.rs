@@ -34,6 +34,53 @@ pub enum AppLayout {
     Gallery,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppImageSize {
+    Small,
+    Medium,
+    Large,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppSpacing {
+    Compact,
+    Normal,
+    Relaxed,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "protocol.ts")]
+pub enum AppAlignment {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppSection {
+    // Index of the first field in this group, in display order.
+    pub start: u8,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppAppearance {
+    pub image_size: AppImageSize,
+    pub spacing: AppSpacing,
+    pub alignment: AppAlignment,
+    pub corner: Option<String>,
+    pub sections: Vec<AppSection>,
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
@@ -51,6 +98,9 @@ pub struct AppView {
     pub id: String,
     pub collection: String,
     pub layout: AppLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub appearance: Option<AppAppearance>,
     pub fields: Vec<AppField>,
     pub actions: Vec<AppAction>,
 }
@@ -370,6 +420,9 @@ pub struct AppViewSpec {
     pub id: String,
     pub collection: String,
     pub layout: AppLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub appearance: Option<AppAppearance>,
     pub fields: Vec<String>,
     pub actions: Vec<AppAction>,
 }
@@ -390,6 +443,14 @@ pub struct AppRevision {
 }
 
 #[derive(Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "protocol.ts")]
+pub struct AppBuilderFocus {
+    pub view: String,
+    pub field: String,
+}
+
+#[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "protocol.ts")]
 pub enum AppBuilderAction {
@@ -398,6 +459,9 @@ pub enum AppBuilderAction {
     },
     Suggest {
         target: Option<AppRevision>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        focus: Option<AppBuilderFocus>,
         id: String,
         text: String,
         history: Vec<AppBuilderMessage>,

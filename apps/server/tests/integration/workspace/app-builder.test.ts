@@ -81,6 +81,43 @@ test("the builder stages only an editable design and recovery never rewinds reco
   const publish = (revision: number) =>
     request({ type: "apps", action: { type: "publish", ...at(revision) } });
   await publish(1);
+  const point = (field: string, revision = 2) =>
+    build({
+      type: "suggest",
+      id: crypto.randomUUID(),
+      target: at(revision),
+      history: [],
+      text: "Enlarge this artwork",
+      focus: { view: "List", field },
+    });
+  await assert.rejects(point("art", 1), /changed/);
+  await assert.rejects(point("missing"), /visible/);
+  const enlarged = (await point("art")).definition!;
+  assert.equal(enlarged.views[0]?.appearance?.imageSize, "large");
+  assert.equal((await open(at(2))).draft, null);
+  for (const change of [
+    { corner: "title" },
+    { spacing: "arbitrary" },
+    { css: "color: red" },
+    { sections: [{ start: 2, title: "Invalid" }] },
+    {
+      sections: [
+        { start: 0, title: "One" },
+        { start: 0, title: "Two" },
+      ],
+    },
+    { sections: [{ start: 0, title: " " }] },
+  ]) {
+    const invalid = structuredClone(enlarged);
+    Object.assign(invalid.views[0]!.appearance!, change);
+    await assert.rejects(
+      requestRaw({
+        type: "apps",
+        action: { type: "builder", action: { type: "save", target: at(2), definition: invalid } },
+      }),
+    );
+  }
+  assert.equal((await open(at(2))).draft, null);
   const proposal = await ask("Use a gallery", at(2));
   assert.equal(proposal.definition?.views[0]?.layout, "gallery");
   assert.equal((await open(at(2))).draft, null);

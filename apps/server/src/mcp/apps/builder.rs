@@ -91,10 +91,18 @@ pub(super) fn tools() -> [Value; 2] {
         object(json!({"type":{"enum":["create","edit","delete","purge"]}})),
         object(json!({"type":{"const":"toggle"},"field":id}))
     ]});
-    let view = object(
+    let mut view = object(
         json!({"id":id,"collection":id,"layout":{"enum":["list","table","gallery"]},
-        "fields":list(id),"actions":list(action)}),
+        "fields":list(id.clone()),"actions":list(action)}),
     );
+    view["properties"]["appearance"] = object(json!({
+        "imageSize":{"enum":["small","medium","large"]},
+        "spacing":{"enum":["compact","normal","relaxed"]},
+        "alignment":{"enum":["start","center","end"]},
+        "corner":{"oneOf":[id,{"type":"null"}],"description":"Gallery quick toggle field ID or null"},
+        "sections":list(object(json!({"start":{"type":"integer","minimum":0,"maximum":63,
+            "description":"First field index, in ascending order"},"title":label})))
+    }));
     let definition = object(json!({"format":{"const":1},"name":label,
         "collections":list(collection),"views":list(view)}));
     let input = object(json!({"definition":definition}));

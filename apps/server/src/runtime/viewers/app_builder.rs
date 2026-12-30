@@ -122,6 +122,7 @@ impl Hub {
             }
             Action::Suggest {
                 target,
+                focus,
                 id,
                 text,
                 history,
@@ -134,6 +135,17 @@ impl Hub {
                 {
                     return Err("Check the builder message.".into());
                 }
+                let mut prompt = json!({"message":text, "history":history});
+                if let Some(focus) = focus {
+                    let source = self
+                        .editor_source(target.as_ref().ok_or("Select a saved design.")?)
+                        .await?;
+                    let design = source.draft.or(source.current).ok_or("Missing design.")?;
+                    if !design.view(&focus.view)?.visible(&focus.field) {
+                        return Err("Select a visible field.".into());
+                    }
+                    prompt["focus"] = json!(focus);
+                }
                 let role = match target {
                     None => Role::NewApp,
                     Some(t) => Role::Builder {
@@ -141,7 +153,6 @@ impl Hub {
                         revision: t.revision,
                     },
                 };
-                let prompt = json!({"message":text, "history":history});
                 let mut filtered = prompt.clone();
                 agent_tools::secrets::redact(&mut filtered);
                 if prompt != filtered || prompt.to_string().len() > 32_000 {

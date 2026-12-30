@@ -78,6 +78,8 @@ test("removing a required state and its baseline still fails the built inventory
     "workspace-personal-apps--builder-preview",
     "workspace-personal-apps--builder-unavailable",
     "workspace-personal-apps--edit-design",
+    "workspace-personal-apps--visual-designer",
+    "workspace-personal-apps--phone-arrange",
     "workspace-personal-apps--recover-design",
     "workspace-personal-apps--phone-restore",
   ]) {

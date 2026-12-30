@@ -48,6 +48,37 @@ fn extended() -> Value {
 }
 
 #[test]
+fn gallery_appearance_round_trips_and_restores_without_changing_actions() {
+    let mut doc = priced();
+    doc["collections"][0]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"art","label":"Photo","kind":{"type":"image"},"required":false}));
+    doc["views"][0]["fields"] = json!(["art", "item", "cost", "star"]);
+    doc["views"][0]["layout"] = json!("gallery");
+    let original = parse(&doc).unwrap();
+    let style = json!({
+        "spacing":"compact","imageSize":"large","alignment":"center",
+        "corner":"star","sections":[{"start":1,"title":"Details"}]
+    });
+    doc["views"][0]["appearance"] = style.clone();
+    let custom = parse(&doc).unwrap();
+    assert!(!original.needs_review(&custom));
+    let visible = serde_json::to_value(custom.visible_views()).unwrap();
+    assert_eq!(visible[0]["appearance"], style);
+    let restored = custom.restore(&original).unwrap();
+    assert_eq!(restored, original);
+    assert_eq!(restored.restore(&custom).unwrap(), custom);
+    for invalid in [json!("item"), json!("unknown")] {
+        doc["views"][0]["appearance"]["corner"] = invalid;
+        assert!(parse(&doc).is_err());
+    }
+    doc["views"][0]["appearance"] = style;
+    doc["views"][0]["actions"] = json!([{"type":"edit"}]);
+    assert!(parse(&doc).is_err());
+}
+
+#[test]
 fn restoring_a_view_preserves_newer_fields_and_values() {
     let first = parse(&priced()).unwrap();
     let current = first.revise(extended().to_string().as_bytes()).unwrap();

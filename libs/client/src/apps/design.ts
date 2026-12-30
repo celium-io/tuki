@@ -1,6 +1,6 @@
-import type { AppAction, AppDesign, AppField, AppViewSpec } from "@tuki/protocol";
+import type { AppAction, AppAppearance, AppDesign, AppField, AppViewSpec } from "@tuki/protocol";
 
-function fieldName(f: AppField, fields: AppField[]) {
+export function fieldName(f: AppField, fields: AppField[]) {
   return fields.some((other) => other.id !== f.id && other.label === f.label)
     ? f.label + " (" + f.id + ")"
     : f.label;
@@ -27,6 +27,72 @@ export function describeAction(action: AppAction, fields: AppField[]) {
 export function fieldsFor(design: AppDesign, view: AppViewSpec) {
   const fields = design.collections.find((c) => c.id === view.collection)!.fields;
   return view.fields.map((id) => fields.find((f) => f.id === id)!);
+}
+
+export const defaults: AppAppearance = {
+  imageSize: "medium",
+  alignment: "start",
+  spacing: "normal",
+  corner: null,
+  sections: [],
+};
+
+// Older galleries always put artwork first. Preserve that order when the user
+// starts placing fields explicitly, including when they change only spacing.
+export function visualView(design: AppDesign, view: AppViewSpec) {
+  if (view.appearance) return { ...view, appearance: view.appearance };
+  const fields = fieldsFor(design, view);
+  if (view.layout === "gallery")
+    fields.sort((a, b) => Number(b.kind.type === "image") - Number(a.kind.type === "image"));
+  return { ...view, fields: fields.map((f) => f.id), appearance: defaults };
+}
+
+export function reviseView(view: AppViewSpec, patch: Partial<AppViewSpec>) {
+  const next = { ...view, ...patch };
+  if (next.appearance) {
+    const { sections, corner } = next.appearance;
+    // Section boundaries are positions. A hidden field shifts the subsequent
+    // boundaries, and a group with no remaining fields disappears.
+    const removed = view.fields.findIndex((id) => !next.fields.includes(id));
+    next.appearance = {
+      ...next.appearance,
+      corner:
+        next.layout === "gallery" &&
+        next.actions.some((a) => a.type === "toggle" && a.field === corner)
+          ? corner
+          : null,
+      sections:
+        removed < 0
+          ? sections
+          : sections.flatMap((s, i) => {
+              const end = sections[i + 1]?.start ?? view.fields.length;
+              if (s.start === removed && end === removed + 1) return [];
+              return [{ ...s, start: s.start > removed ? s.start - 1 : s.start }];
+            }),
+    };
+  }
+  return next;
+}
+
+export function moved<T>(items: T[], from: number, to: number) {
+  const copy = [...items];
+  copy.splice(to, 0, ...copy.splice(from, 1));
+  return copy;
+}
+
+export function moveSection(view: ReturnType<typeof visualView>, from: number, to: number) {
+  const { sections } = view.appearance;
+  const groups = sections.map(({ title, start }, i) => ({
+    title,
+    ids: view.fields.slice(start, sections[i + 1]?.start),
+  }));
+  const fields = view.fields.slice(0, sections[0]!.start);
+  const reordered = moved(groups, from, to).map(({ title, ids }) => {
+    const start = fields.length;
+    fields.push(...ids);
+    return { title, start };
+  });
+  return { ...view, fields, appearance: { ...view.appearance, sections: reordered } };
 }
 
 function description(field: AppField) {
@@ -80,6 +146,34 @@ export function changes(before: AppDesign | null, after: AppDesign) {
           v.collection,
       );
     const fields = fieldsFor(after, v);
+    const style = v.appearance ?? defaults;
+    const oldStyle = prior?.appearance ?? defaults;
+    if (style.imageSize !== oldStyle.imageSize)
+      lines.push(prefix + "Artwork size · " + style.imageSize);
+    if (style.spacing !== oldStyle.spacing) lines.push(prefix + "Spacing · " + style.spacing);
+    if (style.alignment !== oldStyle.alignment)
+      lines.push(prefix + "Alignment · " + style.alignment);
+    if (style.corner !== oldStyle.corner)
+      lines.push(
+        prefix +
+          (style.corner
+            ? "Pin " +
+              fieldName(
+                fields.find((f) => f.id === style.corner)!,
+                fields,
+              ) +
+              " at top right"
+            : "Unpin toggle"),
+      );
+    if (JSON.stringify(style.sections) !== JSON.stringify(oldStyle.sections))
+      lines.push(
+        prefix +
+          (style.sections.length
+            ? "Sections · " + style.sections.map((s) => s.title + " at " + (s.start + 1)).join(", ")
+            : "Remove sections"),
+      );
+    if (prior && !!prior.appearance !== !!v.appearance && v.layout === "gallery")
+      lines.push(prefix + (v.appearance ? "Use field order for artwork" : "Show artwork first"));
     if (prior && before) {
       const old = fieldsFor(before, prior);
       for (const f of old)

@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUp, History, MessageCircle, Plus, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUp,
+  History,
+  MessageCircle,
+  Plus,
+  Redo2,
+  SlidersHorizontal,
+  Undo2,
+  X,
+} from "lucide-react";
 import type {
   AppBuilderAction,
+  AppBuilderFocus,
   AppBuilderMessage,
   AppDesign,
   AppField,
@@ -12,9 +23,18 @@ import type {
 import { editorDrafts, useDiscard } from "../host/editorDrafts";
 import { useHost } from "../host/host";
 import { field, kind, types } from "./NewApp";
-import { sampleLayout } from "./Records";
+import { sampleLayout, type PreviewTools } from "./Records";
+import { ViewInspector } from "./VisualDesigner";
 import { usePage, useWrite } from "./requests";
-import { changes, describeAction, fieldsFor } from "./design";
+import {
+  changes,
+  describeAction,
+  fieldName,
+  fieldsFor,
+  moved,
+  reviseView,
+  visualView,
+} from "./design";
 
 type Props = {
   initial: AppReceipt | null;
@@ -27,7 +47,10 @@ export const useDesignDraft = editorDrafts<{
   design: AppDesign;
   base: AppDesign | null;
 }>();
-export const useBuilderPrompt = editorDrafts<string>();
+export const useBuilderPrompt = editorDrafts<{
+  text: string;
+  focus?: AppBuilderFocus & { revision: number | null };
+}>();
 type DesignWrite = Extract<AppBuilderAction, { type: "save" | "recover" | "restore" | "discard" }>;
 function builder<A extends AppBuilderAction>(action: A) {
   return { type: "builder" as const, action };
@@ -39,12 +62,25 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   const target = receipt ? { app: receipt.id, revision: receipt.revision } : null;
   const key = target?.app ?? "new";
   const [local, saveLocal, readLocal] = useDesignDraft(key);
-  const [message, saveMessage, readMessage, moveMessage] = useBuilderPrompt(key);
+  const [prompt, saveMessage, readMessage, moveMessage] = useBuilderPrompt(key);
+  const message = prompt?.text;
   const [thread, setThread] = useState<AppBuilderMessage[]>([]);
-  const [panel, show] = useState<"edit" | "chat" | "history" | "none">(
+  const [panel, show] = useState<"edit" | "visual" | "chat" | "history" | "none">(
     local || (initial && !message) ? "edit" : "chat",
   );
-  const [viewId, select] = useState("");
+  const [picked, pick] = useState(prompt?.focus?.field ?? "");
+  const [before, compare] = useState(false);
+  type Step = { design: AppDesign | null; view: string; field: string };
+  const [past, setPast] = useState<Step[]>([]);
+  const [future, setFuture] = useState<Step[]>([]);
+  const inspector = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  function clearHistory() {
+    setPast([]);
+    setFuture([]);
+    compare(false);
+  }
+  const [viewId, select] = useState(prompt?.focus?.view ?? "");
   const [working, setWorking] = useState("");
   const [hint, setHint] = useState("");
   const write = useWrite();
@@ -52,6 +88,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     write.clear();
     setHint("");
     setReceipt(app);
+    clearHistory();
+    pick("");
     select("");
     show("edit");
   });
@@ -75,21 +113,88 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     [remote],
   );
   const base = data?.draft ?? data?.current ?? null;
-  const stale = !!local && local.revision !== (target?.revision ?? null);
+  const revision = target?.revision ?? null;
+  const stale = !!local && local.revision !== revision;
   const design = stale ? base : (local?.design ?? base);
   const dirty = !!local;
-  const busy = write.busy || !!notice || stale;
+  const localBusy = write.busy || stale || !data;
+  const busy = localBusy || !!notice;
   const view = design?.views.find((v) => v.id === viewId) ?? design?.views[0];
-  function edit(next: AppDesign) {
+  const visible = view && design ? fieldsFor(design, view) : [];
+  // Browsing a different view must not silently retarget an unsent request.
+  const focus = prompt?.focus;
+  const fieldId = panel === "chat" && prompt ? focus?.field : picked;
+  const candidate = visible.find((f) => f.id === fieldId);
+  const invalidFocus =
+    !!focus && (focus.revision !== revision || focus.view !== view?.id || !candidate);
+  const selected = panel === "chat" && invalidFocus ? undefined : candidate;
+  function selection(field: string) {
+    return field && view ? { view: view.id, field, revision } : undefined;
+  }
+  function selectForChat(field: string) {
+    pick(field);
+    if (prompt) saveMessage({ text: prompt.text, focus: selection(field) });
+  }
+  const previous = base?.views.find((v) => v.id === view?.id);
+  const snapshot = { design, view: view?.id ?? "", field: picked };
+  function apply(next: AppDesign | null) {
     setHint("");
+    compare(false);
     saveLocal(
-      JSON.stringify(next) === JSON.stringify(base)
+      !next || JSON.stringify(next) === JSON.stringify(base)
         ? undefined
-        : { revision: target?.revision ?? null, design: next, base },
+        : { revision, design: next, base },
     );
   }
+  function edit(next: AppDesign, id?: string) {
+    if (localBusy) return;
+    setPast([...past.slice(-49), snapshot]);
+    setFuture([]);
+    apply(next);
+    if (id) {
+      select(id);
+      pick("");
+    }
+  }
+  function travel(undo: boolean) {
+    const step = (undo ? past : future).at(-1);
+    if (!step || localBusy) return;
+    setPast(undo ? past.slice(0, -1) : [...past, snapshot]);
+    setFuture(undo ? [...future, snapshot] : future.slice(0, -1));
+    apply(step.design);
+    select(step.view);
+    pick(step.field);
+    if (!step.design) show("chat");
+    else if (panel === "history") show("edit");
+  }
+  function arrange(id: string) {
+    pick(id);
+    show("visual");
+    compare(false);
+    requestAnimationFrame(() => inspector.current?.focus());
+  }
+  const tools: PreviewTools | undefined =
+    design && view && !localBusy && !before
+      ? {
+          selected: selected?.id,
+          pick: panel === "chat" ? selectForChat : arrange,
+          move(from, to) {
+            const visual = visualView(design, view);
+            const fields = moved(
+              visual.fields,
+              visual.fields.indexOf(from),
+              visual.fields.indexOf(to),
+            );
+            edit({
+              ...design,
+              views: design.views.map((v) => (v === view ? { ...visual, fields } : v)),
+            });
+            arrange(from);
+          },
+        }
+      : undefined;
   function ask() {
-    if (!message?.trim() || busy || dirty) return;
+    if (!message?.trim() || busy || dirty || invalidFocus) return;
     const id = crypto.randomUUID();
     active.current = id;
     setWorking(id);
@@ -103,14 +208,26 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         }
         const reply = await remote.request({
           type: "apps",
-          action: builder({ type: "suggest", target, id, text: message, history }),
+          action: builder({
+            type: "suggest",
+            target,
+            id,
+            text: message,
+            history,
+            ...(selected && view ? { focus: { view: view.id, field: selected.id } } : {}),
+          }),
         });
         if (active.current !== id || readLocal() !== local) return;
-        setThread([...thread.slice(-49), { question: message, answer: reply.answer }]);
-        saveMessage(undefined, message);
+        const context =
+          selected && view ? view.id + " · " + fieldName(selected, visible) + " — " : "";
+        setThread([...thread.slice(-49), { question: context + message, answer: reply.answer }]);
+        saveMessage(undefined, prompt);
         if (reply.definition) {
           edit(reply.definition);
-          select(reply.definition.views[0]!.id);
+          if (!reply.definition.views.some((v) => v.id === view?.id)) {
+            select(reply.definition.views[0]!.id);
+            pick("");
+          }
         }
       } finally {
         active.current = "";
@@ -119,6 +236,7 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
     });
   }
   function submit(action: DesignWrite) {
+    if (dirty && action.type !== "save") return;
     void write.run(async () => {
       const result = await remote.request({ type: "apps", action: builder(action) });
       if (!target && readLocal() === local) {
@@ -126,8 +244,10 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
         if (followUp) moveMessage(result.id, followUp);
       }
       saveLocal(undefined, local);
+      clearHistory();
       setReceipt(result);
       if (action.type !== "save") {
+        pick("");
         select("");
         show("edit");
         setThread([]);
@@ -193,6 +313,8 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               onClick={() =>
                 guard.confirm(() => {
                   saveLocal(undefined, local);
+                  clearHistory();
+                  pick("");
                   write.clear();
                   select("");
                 })
@@ -206,7 +328,11 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               className="primary-btn"
               disabled={
                 busy ||
+                before ||
                 !local.design.name.trim() ||
+                local.design.views.some((v) =>
+                  v.appearance?.sections.some((s) => !s.title.trim()),
+                ) ||
                 local.design.collections.some((c) =>
                   c.fields.some(
                     (f) =>
@@ -260,6 +386,19 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
               Edit design
             </button>
           )}
+          {design && data && (
+            <button
+              className="text-action"
+              aria-pressed={panel === "visual"}
+              disabled={localBusy}
+              onClick={() =>
+                panel === "visual" ? show("none") : arrange(selected?.id ?? visible[0]!.id)
+              }
+            >
+              <SlidersHorizontal />
+              Arrange
+            </button>
+          )}
           <button
             className="text-action"
             aria-pressed={panel === "chat"}
@@ -280,6 +419,26 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             </button>
           )}
         </div>
+        {data && !stale && (!!past.length || !!future.length) && (
+          <div className="apps-buttons">
+            <button
+              className="text-action"
+              disabled={localBusy || !past.length}
+              onClick={() => travel(true)}
+            >
+              <Undo2 />
+              Undo
+            </button>
+            <button
+              className="text-action"
+              disabled={localBusy || !future.length}
+              onClick={() => travel(false)}
+            >
+              <Redo2 />
+              Redo
+            </button>
+          </div>
+        )}
         {working && (
           <button
             className="soft-btn"
@@ -298,7 +457,16 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
           {design && view ? (
             <>
               <div className="apps-bar">
-                <h3>Preview</h3>
+                <h3>{before ? "Original preview" : "Preview"}</h3>
+                {dirty && !stale && previous && (
+                  <button
+                    className="soft-btn"
+                    aria-pressed={before}
+                    onClick={() => compare(!before)}
+                  >
+                    {before ? "Show changes" : "Show original"}
+                  </button>
+                )}
                 <span className="apps-label">Simulated data</span>
               </div>
               <div className="apps-buttons apps-views">
@@ -307,13 +475,22 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                     key={v.id}
                     className="text-action"
                     aria-pressed={v === view}
-                    onClick={() => select(v.id)}
+                    disabled={write.busy}
+                    onClick={() => {
+                      select(v.id);
+                      pick("");
+                      compare(false);
+                    }}
                   >
                     {v.id}
                   </button>
                 ))}
               </div>
-              <Preview design={design} view={view} />
+              {before && previous && base ? (
+                <Preview design={base} view={previous} />
+              ) : (
+                <Preview design={design} view={view} tools={tools} />
+              )}
               {!!diff.length && (
                 <details className="apps-diff" open>
                   <summary>
@@ -372,6 +549,25 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                 </button>
               )}
             </div>
+            {(selected || invalidFocus) && (
+              <div className="apps-bar">
+                {selected ? (
+                  <span>
+                    Selected · {view?.id} / {fieldName(selected, visible)}
+                  </span>
+                ) : (
+                  <span role="status">Select the field again or clear the selection.</span>
+                )}
+                <button
+                  className="text-action"
+                  disabled={write.busy}
+                  aria-label="Clear builder selection"
+                  onClick={() => selectForChat("")}
+                >
+                  <X />
+                </button>
+              </div>
+            )}
             {data.available && (
               <form
                 className="apps-chat-form"
@@ -381,19 +577,49 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
                 }}
               >
                 <textarea
+                  ref={composer}
                   aria-label="Message builder"
                   rows={3}
                   maxLength={12000}
                   value={message ?? ""}
-                  onChange={(e) => saveMessage(e.target.value || undefined)}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    if (!text) {
+                      pick(selected?.id ?? "");
+                      saveMessage(undefined);
+                    } else {
+                      saveMessage({ text, focus: prompt ? focus : selection(selected?.id ?? "") });
+                    }
+                  }}
                   placeholder={design ? "What would you like to change?" : "Describe your app…"}
                 />
-                <button className="primary-btn" disabled={busy || dirty || !message?.trim()}>
+                <button
+                  className="primary-btn"
+                  disabled={busy || dirty || invalidFocus || !message?.trim()}
+                >
                   Send to builder
                 </button>
               </form>
             )}
           </aside>
+        )}
+        {panel === "visual" && data && design && view && (
+          <div ref={inspector} className="apps-inspector" tabIndex={-1}>
+            <ViewInspector
+              key={view.id}
+              design={design}
+              view={view}
+              field={picked}
+              pick={pick}
+              edit={edit}
+              busy={localBusy}
+              ask={(id) => {
+                selectForChat(id);
+                show("chat");
+                requestAnimationFrame(() => composer.current?.focus());
+              }}
+            />
+          </div>
         )}
         {panel === "edit" && data && design && view && (
           <DesignForm
@@ -401,11 +627,14 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
             current={data.current}
             view={view}
             edit={edit}
-            busy={write.busy || stale}
-            select={select}
+            busy={localBusy}
+            select={(id) => {
+              select(id);
+              pick("");
+            }}
           />
         )}
-        {panel === "history" && data && receipt && target && (
+        {panel === "history" && !dirty && data && receipt && target && (
           <HistoryPanel
             receipt={receipt}
             target={target}
@@ -419,11 +648,19 @@ export function AppBuilder({ initial, library, open, setup }: Props) {
   );
 }
 
-function Preview({ design, view }: { design: AppDesign; view: AppViewSpec }) {
+function Preview({
+  design,
+  view,
+  tools,
+}: {
+  design: AppDesign;
+  view: AppViewSpec;
+  tools?: PreviewTools;
+}) {
   const fields = fieldsFor(design, view);
   return (
     <div className="apps-sample">
-      {sampleLayout({ ...view, fields })}
+      {sampleLayout({ ...view, fields }, tools)}
       <p>
         Actions · {view.actions.map((a) => describeAction(a, fields)).join(", ") || "Read only"}
       </p>
@@ -448,7 +685,7 @@ function DesignForm({
   const collection = design.collections.find((c) => c.id === view.collection)!;
   const published = current?.collections.find((c) => c.id === view.collection);
   function update(patch: Partial<AppViewSpec>) {
-    edit({ ...design, views: design.views.map((v) => (v === view ? { ...v, ...patch } : v)) });
+    edit({ ...design, views: design.views.map((v) => (v === view ? reviseView(v, patch) : v)) });
   }
   function changeField(f: AppField, patch: Partial<AppField> | null) {
     const fields = patch
@@ -459,8 +696,7 @@ function DesignForm({
       collections: design.collections.map((c) => (c === collection ? { ...c, fields } : c)),
       views: design.views.map((v) => {
         if (v.collection !== collection.id) return v;
-        return {
-          ...v,
+        return reviseView(v, {
           fields: patch ? v.fields : v.fields.filter((id) => id !== f.id),
           actions: v.actions.filter(
             (a) =>
@@ -468,7 +704,7 @@ function DesignForm({
               a.field !== f.id ||
               (!!patch && (patch.kind ?? f.kind).type === "boolean"),
           ),
-        };
+        });
       }),
     });
   }

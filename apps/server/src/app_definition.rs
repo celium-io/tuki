@@ -327,6 +327,7 @@ impl Definition {
                     id: view.id.clone(),
                     collection: view.collection.clone(),
                     layout: view.layout,
+                    appearance: view.appearance.clone(),
                     fields: view
                         .fields
                         .iter()
@@ -383,6 +384,7 @@ impl Definition {
                 .into(),
                 collection: "items".into(),
                 layout,
+                appearance: None,
                 fields: fields.iter().map(|f| f.id.clone()).collect(),
                 actions: actions.clone(),
             })
@@ -549,6 +551,32 @@ impl ViewRules for View {
                 format!("{path}.layout"),
                 "gallery requires a visible image",
             ));
+        }
+        if let Some(style) = &self.appearance {
+            if let Some(field) = &style.corner
+                && (self.layout != Layout::Gallery
+                    || !self.actions.contains(&Action::Toggle {
+                        field: field.clone(),
+                    }))
+            {
+                return Err(invalid(
+                    format!("{path}.appearance.corner"),
+                    "expected a gallery toggle",
+                ));
+            }
+            let mut previous = None;
+            for (i, section) in style.sections.iter().enumerate() {
+                if !label(&section.title)
+                    || usize::from(section.start) >= self.fields.len()
+                    || previous.is_some_and(|start| start >= section.start)
+                {
+                    return Err(invalid(
+                        format!("{path}.appearance.sections[{i}]"),
+                        "invalid section",
+                    ));
+                }
+                previous = Some(section.start);
+            }
         }
         let mut actions = HashSet::new();
         for (i, action) in self.actions.iter().enumerate() {
