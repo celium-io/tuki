@@ -187,7 +187,8 @@ export interface Platform {
   projects(): Promise<ProjectList>;
 
   release(id: string): Promise<void>;
-  exportThread(content: string): Promise<void>;
+  // Browser downloads and share sheets cannot confirm a file was written.
+  exportThread(content: string): Promise<import("./view").MarkdownSave | void>;
   saveAttachment?(extension: "csv" | "pdf" | "txt", data: string): Promise<void>;
   visual(html: string): Promise<string>;
   releaseVisual(url: string): Promise<void>;
