@@ -21,17 +21,17 @@ Pi's ACP adapter gets its own copy of Pi, separate from any Pi you installed you
 <details>
 <summary>Can't install an agent?</summary>
 
-**Unavailable** means this release doesn't support your system. The desktop installers include Node.js and npm for registry agents. A source build uses the Node.js and npm installed on your computer. Some agents need a separate `uvx` installation or an archive extractor.
+**Unavailable** means this release doesn't support your system. The desktop installers include Node.js and npm for registry agents. A source build uses the Node.js and npm installed on your computer. For npm agents, Tuki checks the package name, exact version and launch file. If a package lists several commands, one must match the package name or all must point to the same file. Some agents need a separate `uvx` installation or an archive extractor.
 
 </details>
 
 ## Update a registry agent
 
-Finish work and choose **Thread menu → Disconnect agent** in each connected thread. Under **Add an agent**, choose **Refresh**. An available update adds an **Update** button beside the agent.
+Finish work and choose **Thread menu → Disconnect agent** in each connected thread. Under **Add an agent**, choose **Refresh**. An available update adds an **Update** button beside the agent. Cancel the review to keep the current version. **Update** stays available.
 
 <GuideShot src="/images/agent-management.png" width={1460} height={368} alt="An installed agent’s menu with Automatic updates turned on." />
 
-To let a trusted installer run without asking again, open the **⋯** menu beside the agent, select **Automatic updates**, check the installed version and choose **Allow automatic updates**. Tuki checks at startup and every six hours. It skips disabled or connected agents and asks you to review changes to the source or launcher.
+To let a trusted installer run without asking again, open the **⋯** menu beside the agent, select **Automatic updates**, check the installed version and choose **Allow automatic updates**. Tuki checks at startup and every six hours. Only stable releases with plain version numbers such as `1.2.3` qualify. Tuki skips disabled or connected agents and asks you to review changes to the source or launcher.
 
 ## Disable or remove a registry agent
 

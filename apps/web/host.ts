@@ -6,7 +6,7 @@ import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingMessage } from "node:http";
 import { basename, join } from "node:path";
 import type { Socket } from "node:net";
-import type { RunningServer } from "@tuki/protocol";
+import type { RunningServer, RunningWebHost, WebHostReady } from "@tuki/protocol";
 
 const loopback = "127.0.0.1";
 const types = new Map([
@@ -64,6 +64,7 @@ function encodings(header: string | undefined) {
 // Keep the paired listener separate, including during an upgrade. It can only
 // forward to the backend's restricted listener. Never forward arbitrary headers.
 async function listen(dist: string, api: number, port: number, paired = false) {
+  const instanceId = crypto.randomUUID();
   let temporary = false;
   const sockets = new Set<Socket>();
   async function indexPage(file: string) {
@@ -147,6 +148,7 @@ async function listen(dist: string, api: number, port: number, paired = false) {
             .writeHead(200, {
               "Content-Type": type,
               ...(index ? { "X-Tuki-Host": String(process.pid) } : {}),
+              ...(index && !paired ? { "X-Tuki-Instance": instanceId } : {}),
               "Referrer-Policy": "no-referrer",
               "Content-Security-Policy": "frame-ancestors 'none'",
               "X-Content-Type-Options": "nosniff",
@@ -231,6 +233,7 @@ async function listen(dist: string, api: number, port: number, paired = false) {
   const local = "http://127.0.0.1:" + address.port;
   return {
     port: address.port,
+    instanceId,
     close() {
       server.close();
       for (const s of sockets) s.destroy();
@@ -269,52 +272,99 @@ function claim(profile: string) {
   }
 }
 
+function live(pid: number) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+export async function discoverWebHost(file: string, api: RunningServer) {
+  try {
+    const host: RunningWebHost = JSON.parse(await readFile(file, "utf8"));
+    if (
+      host.serverPid !== api.pid ||
+      host.apiPort !== api.port ||
+      (host.launcherPid ?? null) !== (api.launcherPid ?? null) ||
+      !validPort(host.port) ||
+      host.port === api.port ||
+      host.pid === api.pid ||
+      !live(host.pid) ||
+      typeof host.phoneUnavailable !== "boolean" ||
+      (host.instanceId != null && !host.instanceId)
+    )
+      return;
+    const response = await fetch("http://127.0.0.1:" + host.port + "/", {
+      method: "HEAD",
+      redirect: "error",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (
+      response.ok &&
+      response.headers.get("x-tuki-host") === String(host.pid) &&
+      response.headers.get("x-tuki-instance") === (host.instanceId ?? null)
+    )
+      return host;
+  } catch {
+    // The owner can still be publishing its address or shutting down.
+  }
+}
+
 export async function serve(
   profile: string,
   dist: string,
   expectedPort: number,
   optionalPhone = false,
+  expectedPid?: number,
 ) {
-  const { pid, port, clientToken, remotePort, launcherPid }: RunningServer = JSON.parse(
-    await readFile(join(profile, "running.json"), "utf8"),
-  );
+  const running = join(profile, "running.json");
+  const original = await readFile(running, "utf8");
+  const api: RunningServer = JSON.parse(original);
+  const { pid, port, clientToken, remotePort, launcherPid } = api;
   if (
     !validPort(port) ||
     port !== expectedPort ||
-    !Number.isInteger(pid) ||
-    pid <= 0 ||
+    (expectedPid !== undefined && (pid !== expectedPid || launcherPid !== process.pid)) ||
+    pid === process.pid ||
     typeof clientToken !== "string" ||
     !/^[a-zA-Z0-9._~-]+$/.test(clientToken)
   )
     throw new Error("Cannot attach to this profile.");
+  function checkProcesses() {
+    if (!live(pid) || (launcherPid != null && !live(launcherPid)))
+      throw new Error("Cannot attach to this profile.");
+  }
+  checkProcesses();
+  async function checkOwner() {
+    if ((await readFile(running, "utf8")) !== original)
+      throw new Error("The server changed while opening this profile.");
+    checkProcesses();
+  }
   const file = join(profile, "web.json");
   // Only the supervising launcher may claim this profile. An independent API
   // has no supervisor, so the first caller can host it.
   const supervisor = import.meta.main ? process.ppid : process.pid;
   const reuseOnly = launcherPid && launcherPid !== supervisor;
   let lock: DatabaseSync | undefined;
-  for (let attempt = 0; ; ++attempt) {
+  const deadline = Date.now() + 2500;
+  for (;;) {
     if (!reuseOnly) {
       lock = claim(profile);
       if (lock) break;
     }
-    if (attempt === 40) throw new Error("The launcher has not finished starting.");
+    if (Date.now() >= deadline) throw new Error("The launcher has not finished starting.");
     await delay(50);
-    try {
-      const current = JSON.parse(await readFile(file, "utf8"));
-      if (current.launcherPid !== launcherPid) continue;
-      if (current.serverPid === pid && current.apiPort === port && validPort(current.port)) {
-        process.kill(current.pid, 0);
-        const response = await fetch("http://127.0.0.1:" + current.port + "/", {
-          method: "HEAD",
-          redirect: "error",
-          signal: AbortSignal.timeout(1500),
-        });
-        if (response.headers.get("x-tuki-host") === String(current.pid))
-          return { port: current.port as number, clientToken, close: undefined };
-      }
-    } catch {
-      // The owner can still be publishing its address or shutting down.
+    const current = await discoverWebHost(file, api);
+    if (current) {
+      await checkOwner();
+      return {
+        port: current.port,
+        phoneUnavailable: current.phoneUnavailable,
+        clientToken,
+        close: undefined,
+      };
     }
   }
   let local: Awaited<ReturnType<typeof listen>> | undefined;
@@ -330,6 +380,7 @@ export async function serve(
     return closing;
   }
   try {
+    await checkOwner();
     await readFile(join(dist, "index.html"));
     const external = Number(process.env.TUKI_REMOTE_PORT);
     let phoneUnavailable = false;
@@ -350,16 +401,18 @@ export async function serve(
       await writeFile(draft, String(local.port), { mode: 0o600 });
       await rename(draft, saved);
     }
-    const descriptor = JSON.stringify({
+    const descriptor: RunningWebHost = {
       pid: process.pid,
       serverPid: pid,
       launcherPid,
       apiPort: port,
       port: local.port,
+      instanceId: local.instanceId,
       phoneUnavailable,
-    });
-    await writeFile(file, descriptor, { mode: 0o600 });
-    return { port: local.port, clientToken, close, phoneUnavailable };
+    };
+    await checkOwner();
+    await writeFile(file, JSON.stringify(descriptor), { mode: 0o600 });
+    return { port: local.port, clientToken, close, checkOwner, phoneUnavailable };
   } catch (error) {
     await close();
     throw error;
@@ -380,7 +433,10 @@ if (import.meta.main) {
     process.argv[3] === "--optional-phone",
   );
   process.stdout.write(
-    JSON.stringify({ port: host.port, phoneUnavailable: host.phoneUnavailable }) + "\n",
+    JSON.stringify({
+      port: host.port,
+      phoneUnavailable: host.phoneUnavailable,
+    } satisfies WebHostReady) + "\n",
   );
   if (host.close)
     onStop(() => {

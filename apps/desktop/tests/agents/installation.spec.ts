@@ -33,6 +33,7 @@ test("registry browser only offers published agents and honors a cancelled insta
   await expect(dialog.locator("dl")).toContainText("test-agent@1.0.0");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(button("Install")).toBeEnabled();
+  await expect(page.getByText("Google Antigravity 1.0.0 installed.")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(await page.evaluate(() => window.tuki.agents.list())).toEqual([]);
   await expect(

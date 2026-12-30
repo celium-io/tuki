@@ -31,7 +31,7 @@ import type { Thread, UserPrompt } from "../chat/history";
 import { busy, useChats, type Conversation, useChatActions } from "../chat/store";
 import { progressText, useFolder } from "../chat/state";
 import { ParrotScene } from "../parrot/ParrotScene";
-import { useProjectIcon, useProjectLabel } from "../preferences/store";
+import { useProjectIcon, useProjectChoices, useProjectLabel } from "../preferences/store";
 import { useHost } from "../host/host";
 import { useAgents } from "../agents/agents";
 import { CopyButton } from "../chat/MessageActions";
@@ -511,7 +511,7 @@ function ProjectHeading({
   secondary,
 }: Pick<ChatProps, "thread" | "chat" | "secondary">) {
   const { newScratch, newThread } = useChatActions();
-  const projects = useChats((s) => s.projects);
+  const projects = useProjectChoices();
   const offline = useChats((s) => s.disconnected);
   const reading = useReadingAttachments(thread.id);
   const scratch = useFolder(thread.workspace)?.kind === "scratch";

@@ -9,6 +9,8 @@
   "include": [
     ".github/quality/**/*.ts",
     ".agents/skills/tuki-docs/scripts/*.ts",
+    "apps/docs/tests/**/*.ts",
+    "apps/website/tests/**/*.ts",
     "apps/docs/sidebar.ts"
   ]
 }

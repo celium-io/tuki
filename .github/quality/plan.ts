@@ -1,4 +1,4 @@
-import { mutationShards } from "./mutations.ts";
+import { mutationShards, mutationTool } from "./mutations.ts";
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -99,6 +99,7 @@ function select(has: HasTask, paths?: string[], reuse = paths !== undefined) {
   const ui = has("desktop:coverage-ui");
   return {
     groups,
+    licenses: has("root:licenses-rust") || has("root:licenses-js"),
     sites: ["docs", "website"].filter((site) => has(site + ":performance")),
     coverage: server ? (ui ? "both" : "server") : ui ? "ui" : "none",
     mutations: mutationShards(paths),
@@ -113,9 +114,14 @@ const skill = /^\.agents\/skills\/tuki-(?:client|design|docs|moon|quality|readme
 const guidance =
   /^(?:AGENTS|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|GOVERNANCE|SECURITY|\.github\/pull_request_template)\.md$/;
 const docsTool =
-  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace|check-preview)\.ts$/;
+  /^\.agents\/skills\/tuki-docs\/scripts\/(?:capture|capture-workspace|compose-workspace)\.ts$/;
+const sitePreview = /^apps\/(?:docs\/tests\/(?:preview|visuals)|website\/tests\/preview)\.ts$/;
+const sharedPreview = /^\.github\/quality\/site-preview\.ts$/;
 const ruleTest =
   /^\.github\/quality\/(?:boundaries|check|plan|repository\/(?:coverage|documentation|guidance|moon|workflows))\.test\.ts$/;
+const cliRust = /^apps\/cli\/(?:src\/.+|tests\/arguments)\.rs$/;
+const cliTest = /^apps\/cli\/tests\/(?:host\.test|journey|package\.test)\.ts$/;
+const smoke = /^apps\/desktop\/packaging\/smoke\.ts$/;
 const source =
   /^(?:apps\/(?:server|desktop)\/(?:src|tests)|libs\/client\/src)\/.+\.(?:rs|sql|js|mjs|cjs|tsx?|css|html|svg|png|json)$/;
 const storybook = /^libs\/client\/\.storybook\/(?:.+\.tsx?|storybook\.lock)$/;
@@ -145,12 +151,34 @@ function covered(path: string, has: HasTask) {
   const stories = has("desktop:test-storybook") && has("desktop:coverage-ui");
   const storyBuilds = has("client:build-storybook") && has("client:build-storybook-coverage");
   const tooling = ["root:format", "root:lint", "root:typecheck"].every(has);
-  if (docsTool.test(path))
+  if (mutationTool.test(path))
     return (
       tooling &&
-      (!path.endsWith("/check-preview.ts") ||
-        (has("docs:performance") && has("website:performance")))
+      coverage &&
+      has("root:mutations") &&
+      (!path.endsWith("/mutation-target.ts") ||
+        (has("root:test-mutation-cache") && has("root:verify-backend"))) &&
+      has("root:test-quality") &&
+      has("root:test-repository")
     );
+  if (cliRust.test(path))
+    return (
+      ["cli:format", "cli:lint", "cli:test", "root:verify-backend"].every(has) &&
+      coverage &&
+      (path.startsWith("apps/cli/tests/") || (has("cli:build") && cliStartup))
+    );
+  if (cliTest.test(path))
+    return (
+      ["cli:format-ts", "cli:lint-ts", "cli:typecheck", "cli:test-package"].every(has) && cliStartup
+    );
+  if (smoke.test(path))
+    return ["desktop:format", "desktop:lint", "desktop:typecheck", "desktop:test-package"].every(
+      has,
+    );
+  if (docsTool.test(path)) return tooling;
+  if (sharedPreview.test(path))
+    return tooling && coverage && has("docs:performance") && has("website:performance");
+  if (sitePreview.test(path)) return tooling && has(path.split("/")[1] + ":performance");
   if (skill.test(path) || guidance.test(path)) {
     const quality = path === "AGENTS.md" || /tuki-(?:client|moon)\//.test(path);
     return coverage && has("root:test-repository") && (!quality || has("root:test-quality"));
@@ -333,6 +361,7 @@ function affectedTasks(paths: string[], cwd: string) {
 
 // These modules live under src but are only compiled under #[cfg(test)].
 const rustTests = new Set([
+  "apps/cli/src/agents/tests.rs",
   "apps/cli/src/service/tests.rs",
   "apps/cli/src/update/tests.rs",
   "apps/server/src/app_definition/tests.rs",
@@ -354,6 +383,8 @@ function nonShippingPath(path: string) {
   return (
     readme.test(path) ||
     guidance.test(path) ||
+    sitePreview.test(path) ||
+    sharedPreview.test(path) ||
     guide.test(path) ||
     site.test(path) ||
     mobile.test(path) ||
@@ -362,6 +393,7 @@ function nonShippingPath(path: string) {
     testSource.test(path) ||
     /^apps\/(cli|desktop|server)\/tests\//.test(path) ||
     storybook.test(path) ||
+    path === "libs/testing/npm-packages.json" ||
     path === "apps/desktop/packaging/smoke.ts"
   );
 }
@@ -407,9 +439,10 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
     return select(() => true, undefined, reuse);
   }
   if (!base || !head || ![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)))
-    return full("no PR comparison");
+    return full("no verified comparison");
   const options = { cwd, encoding: "utf8", stdio: "pipe" } as const;
   try {
+    execFileSync("git", ["merge-base", "--is-ancestor", base, head], options);
     const diff = execFileSync(
       "git",
       ["diff", "--name-status", "--no-renames", "-z", base, head],
@@ -425,6 +458,12 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
         return full("move, deletion or ambiguous path");
       // The always-on repository job already runs the README assertions.
       if (readme.test(path)) continue;
+      if (
+        /(^|\/)(?:package\.json|Cargo\.toml|Cargo\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|deny\.toml)$/.test(
+          path,
+        )
+      )
+        return full("dependency or license input");
       // These inputs require all tests but cannot change untracked client
       // tooling. Check every path before permitting archive reuse.
       if (/^libs\/protocol\/(?:src\/.+\.rs|bindings\/.+\.ts)$/.test(path)) {
@@ -433,6 +472,10 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
       }
       if (
         ![
+          cliRust,
+          cliTest,
+          smoke,
+          mutationTool,
           source,
           testSource,
           storybook,
@@ -444,6 +487,8 @@ export function plan(base?: string, head?: string, cwd = process.cwd()) {
           skill,
           guidance,
           docsTool,
+          sitePreview,
+          sharedPreview,
           ruleTest,
         ].some((pattern) => pattern.test(path))
       )

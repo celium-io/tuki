@@ -22,6 +22,7 @@
     "./github-peer": "./peers/github.ts",
     "./workspace-rpc": "./workspace-rpc.ts",
     "./phone-host": "./phone-host.ts",
+    "./web-host": "./web-host.ts",
     "./linked-hosts": "./linked-hosts.ts"
   }
 }

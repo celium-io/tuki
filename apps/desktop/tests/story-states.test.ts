@@ -48,6 +48,36 @@ test("recording requires the selected scope, launch payload and stale result aft
     "click",
     "toBeVisible",
     "toBeVisible",
+    "click",
+    "toHaveBeenLastCalledWith",
+    "toBeNull",
+    "click",
+    "toBeNull",
+    "selectOptions",
+    "click",
+    "toBeEnabled",
+    "toBeNull",
+    "toHaveAttribute",
+    "toHaveAttribute",
+    "toBeNull",
+    "toHaveValue",
+    "toHaveValue",
+    "click",
+    "click",
+    "toHaveBeenLastCalledWith",
+    "toHaveValue",
+    "toBeNull",
+    "click",
+    "toHaveBeenLastCalledWith",
+    "toBeNull",
+    "toHaveValue",
+    "type",
+    "click",
+    "click",
+    "toHaveTextContent",
+    "toBeVisible",
+    "toHaveValue",
+    "toBeNull",
   ];
   for (const [id, calls] of [
     [
@@ -229,6 +259,7 @@ test("reply review keeps stale prompts keyboard accessible and retries on a phon
     "click",
     "toHaveValue",
     "toBeDisabled",
+    "toHaveTextContent",
     "toBeEnabled",
     "toHaveTextContent",
     "toBeDisabled",
@@ -995,7 +1026,7 @@ test("empty threads check the branch above the composer's left edge and centered
 
 test("the destination heading cannot replace checking cancellation and the new thread request", () => {
   const id = "workspace-client--project-choice";
-  const cancel = ["click", "toBeNull", "keyboard", "toHaveFocus", "toBeNull"];
+  const cancel = ["click", "toHaveLength", "toBeNull", "keyboard", "toHaveFocus", "toBeNull"];
   const current = ["keyboard", "toBeChecked", "click", "toHaveBeenCalled"];
   const choose = ["click", "click", "toHaveBeenCalledExactlyOnceWith", "toBeEnabled"];
   const calls = [...cancel, ...current, ...choose];

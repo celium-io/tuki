@@ -3,6 +3,7 @@ import { expect, _electron as electron } from "@playwright/test";
 import { type Native } from "@tuki/client/shared/view";
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { workspaceWindow } from "../../../../e2e/fixtures/desktop-window.ts";
 import { desktopOptions } from "../../../../e2e/fixtures/scripted-workspace.ts";
 import { peer } from "@tuki/testing/paths";
 
@@ -144,7 +145,7 @@ test("backup review, daily copies and an isolated restore through native dialogs
   delete env.ELECTRON_RENDERER_URL;
   const copy = await electron.launch(desktopOptions(env));
   try {
-    const viewer = await copy.firstWindow();
+    const viewer = await workspaceWindow(copy);
     await expect(viewer.getByText("Received: snapshot history")).toBeVisible();
     await expect(viewer.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
       "captured draft",

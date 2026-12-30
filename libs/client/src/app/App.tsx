@@ -317,7 +317,8 @@ function ConnectedWorkspace({
         break;
     }
   }, [start, thread, setWorktrees, panel.create, forkThread, continueThread]);
-  const folds = useState<string[]>([]);
+  const [folded, setFolded] = useState<string[]>([]);
+  const folds = useMemo(() => [folded, setFolded] as const, [folded]);
   const [sidebar, setSidebar] = useState(true);
   const openBeside = useCallback(
     (id: string) => {
