@@ -24,6 +24,9 @@ pub struct CheckpointPreview {
     pub preview: String,
     pub current: String,
     pub restored: String,
+    #[serde(rename = "lineEndings", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_endings: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
