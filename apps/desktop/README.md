@@ -158,3 +158,9 @@ Nightly lists the commits since the last published nightly under **Breaking chan
 - [Test the effect of an action](../../AGENTS.md#test-the-effect-of-an-action)
 
 Use [testing](../../libs/testing/README.md) for Node helpers and [Playwright fixtures](../../e2e/fixtures) for Electron journeys.
+
+## Agent installation
+
+A cancelled review once refreshed the list and reported a successful update. Return cancellation to the caller and confirm the saved provider, version and installation ID before reporting success. Check both [first installation](tests/agents/installation.spec.ts) and [manual update](tests/agents/agent-install.spec.ts). Keep [version comparison](../../libs/client/src/platform/agentVersions.ts) separate from provider lookup. Importing SemVer from the lookup module broke the [watch mutation tests](../mobile/watch.test.ts), which install only the watch dependencies. Compare releases by SemVer precedence. Changed vendor labels need manual review and only plain stable versions can share an automatic approval.
+
+Desktop and the [CLI](../cli/src/agents.rs) check the [same npm cases](../../libs/testing/npm-packages.json). Match the pinned name and version in the expected package folder. Accept a string, the unscoped package command or aliases for one target. Reject ambiguous maps and files outside the package. Run `moon run desktop:test cli:test` after changing either installer. Desktop allows npm scripts after trust review and can use the packaged runtime or system Node during development. The CLI passes `--ignore-scripts` and uses its host runtime.

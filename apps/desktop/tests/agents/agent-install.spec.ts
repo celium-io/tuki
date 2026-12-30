@@ -421,6 +421,20 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
     const install = await reviewAfter(app, button("Install"));
     await install.getByRole("button", { name: "Trust and enable" }).click();
     const card = page.getByRole("region", { name: "Managed agent" });
+    await expect(page.getByText("Managed agent 1.0.0 installed.")).toBeVisible();
+    const records = () => page.evaluate(() => window.tuki.agents.list());
+    const initial = await records();
+    await registry.evaluate((state) => {
+      state.version = "1.1.0";
+    });
+    await button("Refresh").click();
+    const manual = await reviewAfter(app, button("Update"));
+    await manual.getByRole("button", { name: "Cancel" }).click();
+    await expect(button("Update")).toBeEnabled();
+    await expect(card).toContainText("1.1.0 available");
+    await expect(page.getByText("Managed agent 1.1.0 installed.")).toHaveCount(0);
+    expect(await records()).toEqual(initial);
+    expect(await readdir(base)).toEqual([initial[0]!.installId]);
     const automatic = page.getByRole("menuitemcheckbox", { name: "Automatic updates" });
     await openOptions(card);
     await expect(automatic).toBeEnabled();
@@ -437,17 +451,13 @@ test("Electron reviews automatic updates, checks at startup, and cleans only ret
     await expect(automatic).toBeChecked();
     await expect(automatic).toBeEnabled();
     const [old] = await readdir(base);
-    const records = () => page.evaluate(() => window.tuki.agents.list());
-    await registry.evaluate((state) => {
-      state.version = "1.1.0";
-    });
     await page.reload();
     await open();
     await expect
       .poll(records)
       .toMatchObject([{ id: "registry-managed", version: "1.1.0", enabled: true }]);
     await expect(card).toContainText("Updates automatically");
-    expect(reviews).toBe(3);
+    expect(reviews).toBe(4);
     await registry.dispose();
     const installId = (await records())[0]?.installId;
     if (!installId) throw new Error("Missing managed install after update");

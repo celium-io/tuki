@@ -184,6 +184,7 @@ tasks:
       - "apps/web/tests/integration/*.test.ts"
       - "apps/mobile/tests/integration/*.test.ts"
       - "libs/testing/*.test.ts"
+      - "libs/testing/npm-packages.json"
       - "e2e/fixtures/*.test.ts"
       - "apps/cli/tests/*.ts"
       - "apps/server/tests/prompt.ts"
