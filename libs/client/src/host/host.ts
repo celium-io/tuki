@@ -93,6 +93,7 @@ export const useHost = () => useContext(HostContext) ?? localHost;
 // Older hosts only sent display text. Never reinterpret an unfamiliar code as a known failure.
 const legacyErrors: Record<WorkspaceErrorCode, (message: string) => boolean> = {
   whiteboardChanged: (message) => message.startsWith("Whiteboard changed"),
+  draftChanged: () => false, // Older hosts did not check edit revisions.
   planChanged: (message) => message.startsWith("The plan changed."),
   planReviewExpired: (message) => message.startsWith("Plan review expired."),
   commentDraftLimit: (message) => message.includes("32 KB"),

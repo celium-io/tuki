@@ -10,6 +10,7 @@ use ts_rs::TS;
 #[ts(export, export_to = "protocol.ts")]
 pub enum WorkspaceErrorCode {
     WhiteboardChanged,
+    DraftChanged,
     PlanChanged,
     PlanReviewExpired,
     CommentDraftLimit,
@@ -24,6 +25,7 @@ impl std::fmt::Display for WorkspaceErrorCode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::WhiteboardChanged => "Whiteboard changed. Read it again before editing.",
+            Self::DraftChanged => "The draft changed. Check the shared text before editing again.",
             Self::PlanChanged => "The plan changed. Review the original steps again.",
             Self::PlanReviewExpired => {
                 "Plan review expired. Check your draft and add any missing comments again."
@@ -392,6 +394,7 @@ mod tests {
         use WorkspaceErrorCode::*;
         for (code, wire) in [
             (WhiteboardChanged, "whiteboardChanged"),
+            (DraftChanged, "draftChanged"),
             (PlanChanged, "planChanged"),
             (PlanReviewExpired, "planReviewExpired"),
             (CommentDraftLimit, "commentDraftLimit"),

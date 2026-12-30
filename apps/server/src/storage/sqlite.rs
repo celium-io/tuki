@@ -647,14 +647,14 @@ impl Storage for Sqlite {
             CreateSideChat {
                 thread,
                 outbox,
-                consume_command,
+                consumed_revision,
             } => {
                 let tx = db.transaction()?;
-                if consume_command {
+                if let Some(revision) = consumed_revision {
                     let parent = field(&thread, "parentId")?;
                     tx.execute(
-                        "UPDATE threads SET data=json_set(data,'$.draft','') WHERE id=?",
-                        [parent],
+                        "UPDATE threads SET data=json_set(data,'$.draft','','$.draftRevision',?) WHERE id=?",
+                        params![revision, parent],
                     )?;
                 }
                 put_thread(&tx, &thread)?;

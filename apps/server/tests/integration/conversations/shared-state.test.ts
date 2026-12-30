@@ -4,6 +4,7 @@ import type { ThreadAction } from "@tuki/protocol";
 import {
   useServer,
   setupTarget,
+  restartAfter,
   connect,
   requiredChat,
   primary,
@@ -153,4 +154,123 @@ test("a rejected permission option still lets another viewer deny or cancel", as
       );
     });
   }
+});
+
+test("one ordinary edit wins a shared revision and survives restart", async () => {
+  const id = primary.views[0].selected;
+  const first = thread(primary, id);
+  await first.act({ type: "setDraft", draft: "Map" });
+  await first.act({
+    type: "attachImages",
+    images: [{ mimeType: "image/png", data: "QUJD" }],
+    insertion: { draft: "Map", at: 3 },
+  });
+  const left = await connect(id);
+  const right = await connect(id);
+  const before = left.views[0].threads[id]!;
+  const base = before.draftRevision;
+  assert.equal(typeof base, "number");
+  assert.equal(right.views[0].threads[id]?.draftRevision, base);
+  const edit = {
+    type: "setDraft",
+    draftGeneration: before.draftGeneration,
+    draftRevision: base,
+  } as const;
+  const results = await Promise.allSettled(
+    [left, right].map((client, i) =>
+      thread(client, id).act({ ...edit, draft: i ? "New map" : "Trail map" }),
+    ),
+  );
+  assert.equal(
+    results.filter((r) => r.status === "fulfilled").length,
+    1,
+    "A stale replacement must fail",
+  );
+  const winner = results[0]?.status === "fulfilled" ? left : right;
+  const loser = winner === left ? right : left;
+  const saved = winner.views.findLast((v) => v.threads?.[id])!.threads![id]!;
+  assert.equal(
+    saved.draft,
+    winner === left ? "Trail map" : "New map",
+    "Publish before acknowledging the edit",
+  );
+  assert.equal(saved.draftRevision, base! + 1);
+  assert.equal(saved.draftGeneration, before.draftGeneration);
+  const other = thread(loser, id);
+  await assert.rejects(other.actRaw({ type: "setDraft", draft: "Legacy" }), /draft changed/i);
+  await assert.rejects(
+    other.actRaw({ ...edit, draft: "Malformed", draftRevision: "0" }),
+    /Invalid workspace command/,
+  );
+  await assert.rejects(other.act({ ...edit, draft: saved.draft }), {
+    code: "draftChanged",
+    message: "The draft changed. Check the shared text before editing again.",
+  });
+  await assert.rejects(
+    other.act({
+      type: "submit",
+      text: saved.draft,
+      afterDraft: base,
+      draftGeneration: saved.draftGeneration,
+      draftFiles: saved.draftFiles,
+      attachmentIds: left.views[0].outbox.images.map((image) => image.id),
+    }),
+    /draft changed/i,
+  );
+  await restartAfter(0);
+  const reopened = (await connect(id)).views[0];
+  assert.equal(reopened.threads[id]?.draft, saved.draft);
+  assert.equal(reopened.threads[id]?.draftRevision, saved.draftRevision);
+  assert.deepEqual(reopened.threads[id]?.draftFiles, saved.draftFiles);
+  assert.deepEqual(reopened.outbox.images, left.views[0].outbox.images);
+  assert.deepEqual(reopened.outbox.queue, []);
+  await assert.rejects(thread(primary, id).act({ ...edit, draft: "Late" }), /draft changed/i);
+});
+
+test("a side draft save cannot replace its parent's pending Send receipt", async (t) => {
+  const { root } = await primary.request({ type: "projects" });
+  const id = await primary.request({
+    type: "newThread",
+    root,
+    provider: "claude",
+    parentId: null,
+    draft: "Start",
+  });
+  const parent = thread(primary, id);
+  const side = await primary.request({
+    type: "newSideChat",
+    parentId: id,
+    draft: "Notes",
+    command: null,
+  });
+  assert.equal(typeof side, "string");
+  const start = (await connect(id)).views[0].threads[id]!;
+  const text = "Compare paths";
+  const saved = parent.act({ type: "setDraft", draft: text, draftRevision: start.draftRevision });
+  const notes = thread(primary, side).act({
+    type: "setDraft",
+    draft: "Side notes",
+    draftRevision: 0,
+  });
+  const sent = parent.act({
+    type: "submit",
+    text,
+    draftGeneration: start.draftGeneration,
+    afterDraft: start.draftRevision,
+  });
+  await Promise.all([saved, notes, sent]);
+  await t.waitFor(
+    () =>
+      assert.ok(
+        primary.views.some((v) =>
+          v.entries?.changed.some(
+            ([, e]) => e.type === "agent" && e.text.includes("Received: " + text),
+          ),
+        ),
+      ),
+    { timeout: 15000 },
+  );
+  const current = (await connect(id)).views[0];
+  assert.equal(current.threads[id]?.draft, "");
+  assert.equal(current.threads[side]?.draft, "Side notes");
 });

@@ -43,12 +43,14 @@ impl Thread {
             .ok_or("This suggestion is no longer available.")?;
         Self::check_attachments(&[], &prompt.images)?;
         let prompt = prompt.clone();
+        let revision = self.advance_draft();
         self.meta.draft = prompt.text;
         self.outbox_mut().images = prompt.images.into_iter().map(Attachment::from).collect();
         self.remember_layout(prompt.layout);
         if let Err(error) = self.save(store).await {
             // Choosing a suggestion requires an empty draft. A failed write
             // must leave the same choice available in every window.
+            self.meta.draft_revision = revision;
             self.meta.draft.clear();
             self.outbox.images.clear();
             self.outbox.suggestion = None;

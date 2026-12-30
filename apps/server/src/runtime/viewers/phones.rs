@@ -484,6 +484,7 @@ pub(in crate::runtime) fn filter_thread(summary: &mut Value) {
                 | "title"
                 | "draft"
                 | "draftGeneration"
+                | "draftRevision"
                 | "draftFiles"
                 | "planRevision"
                 | "updated"

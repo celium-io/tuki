@@ -93,7 +93,8 @@ async fn delivery_work_per_edit() {
                 .await
                 .thread("0")
                 .unwrap()
-                .edit_draft("a".into(), None)
+                .replace_draft(&hub.store, "a".into(), None)
+                .await
                 .unwrap(),
             "stream" => stream(&hub, 9999).await,
             _ => {}

@@ -107,6 +107,8 @@ export async function connectViewer(
   onClose?: () => void,
 ) {
   const views: View[] = [];
+  // Tests may clear the event log while the viewer stays connected.
+  const revisions = new Map<string, number>();
   const terminals: { terminal: string; event: TerminalEvent }[] = [];
   const first = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
@@ -135,6 +137,10 @@ export async function connectViewer(
     const { id, value, error, code, view, terminal, event } = JSON.parse(String(data));
     if (terminal) terminals.push({ terminal, event });
     if (view) {
+      for (const [id, thread] of Object.entries((view as View).threads ?? {})) {
+        if (thread?.draftRevision === undefined) revisions.delete(id);
+        else revisions.set(id, thread.draftRevision);
+      }
       views.push(view);
       first.resolve();
     }
@@ -171,9 +177,22 @@ export async function connectViewer(
       socket.close();
       await closed.promise;
     },
-    request: requestRaw as <C extends WorkspaceCommand, T extends Reply<C> = Reply<C>>(
-      command: C,
-    ) => Promise<T>,
+    request<C extends WorkspaceCommand, T extends Reply<C> = Reply<C>>(command: C) {
+      // Ordinary fixture typing starts from this viewer's latest thread patch.
+      // Use requestRaw for legacy frames or pass an explicit stale revision.
+      if (
+        command.type === "thread" &&
+        command.action.type === "setDraft" &&
+        !command.action.reviewed &&
+        command.action.draftRevision === undefined
+      ) {
+        return requestRaw({
+          ...command,
+          action: { ...command.action, draftRevision: revisions.get(command.threadId) },
+        }) as Promise<T>;
+      }
+      return requestRaw(command) as Promise<T>;
+    },
     requestRaw,
   };
 }
