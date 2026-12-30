@@ -164,7 +164,7 @@ pub(in crate::runtime) struct Login {
     pub account: String,
 }
 impl Login {
-    pub(in crate::runtime) async fn check_profile(&mut self, hub: &Hub) -> Result<()> {
+    async fn check_profile(&mut self, hub: &Hub) -> Result<()> {
         if tuki_protocol::agent_of(&self.provider) == self.provider {
             crate::runtime::accounts::apply_profile(
                 Some(&hub.store),
@@ -616,9 +616,37 @@ impl Viewer {
         &mut self,
         hub: &Hub,
         cmd: TerminalCommand,
-        owner: Option<String>,
     ) -> Result<Value> {
         use TerminalCommand::*;
+        let mut owner = None;
+        if let Open { root, login, .. } = &cmd {
+            hub.require_folder(root).await?;
+            let d = hub.data.lock().await;
+            d.check(root)?;
+            if d.threads
+                .get(&self.selected)
+                .is_some_and(|t| t.meta.workspace == *root)
+            {
+                owner = Some(self.selected.clone());
+            }
+            if self.role.phone().is_some() && d.project_owner(&self.selected)? != root.as_str() {
+                return Err("Select the terminal's project first.".into());
+            }
+            if let Some(login) = login.as_deref().and_then(|key| self.logins.get_mut(key)) {
+                if d.provider_revision(&login.provider) != login.revision {
+                    return Err("Sign-in expired".into());
+                }
+                drop(d);
+                // A folder or link can change while the sign-in dialog is open.
+                login.check_profile(hub).await?;
+                let d = hub.data.lock().await;
+                d.check(root)?;
+                if d.provider_revision(&login.provider) != login.revision {
+                    return Err("Sign-in expired".into());
+                }
+            }
+        }
+        self.check_connected()?;
         let id = match &cmd {
             Open { id, .. }
             | Resume { id, .. }

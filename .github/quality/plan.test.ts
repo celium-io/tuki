@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { integrationSuites } from "./mutations.ts";
+import { mutationSuites } from "./mutations.ts";
 import { plan, localMutations, localPlan, packageAffected } from "./plan.ts";
 import { shouldPublish } from "./nightly.ts";
 import { isParentMoonSetting } from "./repository/config.ts";
@@ -754,6 +754,13 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       mutations: ["watch"],
     });
   assert.deepEqual(change("libs/client/src/platform/agentRegistry.ts").mutations, ["watch"]);
+  assert.deepEqual(
+    change(
+      "libs/client/src/model/state.ts",
+      "apps/server/tests/integration/conversations/phrases.test.ts",
+    ).mutations,
+    ["watch", "phrases"],
+  );
   const phone = selection("libs/client/src/phone/phoneLink.ts");
   assert.equal(phone.full, false);
   assert.deepEqual(
@@ -836,7 +843,8 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     mutations: ["draft"],
   });
   for (const name of clientShards.join(" ").split(" ")) {
-    assert.deepEqual(change(integrationSuites[name]!), { ...node, mutations: [name] }, name);
+    const specs = new Set(mutationSuites.find((s) => s.name === name)!.client!.map((c) => c.spec));
+    for (const spec of specs) assert.deepEqual(change(spec), { ...node, mutations: [name] }, spec);
   }
   for (const [file, mutations] of [
     ["conversations/prompt-recovery.test.ts", ["prompt"]],
@@ -929,7 +937,13 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     ...ui,
     mutations: ["draft"],
   });
-  for (const file of ["run-mutations", "mutations", "mutation-target"])
+  for (const file of [
+    "run-mutations",
+    "mutations",
+    "mutation-target",
+    "mutation-case",
+    "mutations/watch",
+  ])
     assert.deepEqual(change(".github/quality/" + file + ".ts"), {
       ...node,
       groups: file === "mutation-target" ? ["verify-backend", "verify-static"] : ["verify-static"],
@@ -939,6 +953,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
     change(".github/quality/run-mutations.ts", "libs/client/src/chat/planComments.ts"),
     { ...ui, mutations: all },
   );
+  assert.deepEqual(change(".github/quality/mutations/unknown.json"), full);
   const backend = {
     ...ui,
     groups: ["verify-backend", "verify-node", "verify-integration", ...e2e],
@@ -971,6 +986,7 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   ]) {
     assert.deepEqual(change("apps/server/src/mcp/apps/" + file).mutations, ["app-storage"]);
   }
+  assert.deepEqual(change("apps/server/src/session/commands.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/worktrees.rs"), backend);
   assert.deepEqual(change("apps/server/src/runtime/projects/removal.rs").mutations, [
     "delegation projects worktrees",
@@ -1071,7 +1087,12 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
       ["delegation"],
     );
   }
-  for (const file of ["task/graph.rs", "work.rs", "new_thread.rs"]) {
+  assert.deepEqual(change("apps/server/src/runtime/conversations/new_thread.rs").mutations, [
+    "agent-tools",
+    "delegation projects",
+    "home",
+  ]);
+  for (const file of ["task/graph.rs", "work.rs"]) {
     assert.deepEqual(change("apps/server/src/runtime/conversations/" + file).mutations, [
       "delegation",
     ]);
@@ -1206,6 +1227,12 @@ test("Moon selects the required checks from the actual PR diff", (t) => {
   writeFileSync(cli, cliYaml);
   const config = file("moon.yml");
   const yaml = readFileSync(config, "utf8");
+  writeFileSync(
+    config,
+    yaml.replace("{projects,snapshots,state,transcript}", "{projects,snapshots,transcript}"),
+  );
+  base = commit();
+  assert.deepEqual(change("libs/client/src/model/state.ts"), full);
   const missing = [
     skill,
     "e2e/conversations/transcript.spec.ts",

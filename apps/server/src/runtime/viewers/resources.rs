@@ -1,5 +1,5 @@
 //! Sample for resource requests and while managed jobs wait. Process arguments, paths and environments never enter the report.
-use crate::runtime::{Data, Result, Viewer};
+use crate::runtime::{Data, Hub, Result, Viewer};
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -9,19 +9,34 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tuki_protocol::{HostResources, ResourceReading};
 
 impl Viewer {
-    pub(super) fn process_roots(
-        &self,
-        data: &Data,
-        selected: &str,
-        root: &str,
-    ) -> Result<HashMap<u32, String>> {
+    pub(super) async fn host_resources(&mut self, hub: &Hub, root: &str) -> Result<HostResources> {
+        let roots = {
+            let data = hub.data.lock().await;
+            self.process_roots(&data, root)?
+        };
+        let mut readings = read(roots.clone()).await?;
+        self.check_connected()?;
+        // Re-check after sampling. Never charge a closed process to a new session.
+        let current = {
+            let data = hub.data.lock().await;
+            self.process_roots(&data, root)?
+        };
+        for (pid, owner) in roots {
+            if current.get(&pid) != Some(&owner) {
+                readings.threads.remove(&owner);
+            }
+        }
+        Ok(readings)
+    }
+
+    fn process_roots(&self, data: &Data, root: &str) -> Result<HashMap<u32, String>> {
         let project = data
             .folder(root)
             .and_then(|f| f.id.as_ref())
             .ok_or("Unknown project.")?;
         if data
             .threads
-            .get(selected)
+            .get(&self.selected)
             .is_none_or(|t| t.meta.workspace != root || t.meta.fields["archived"] == true)
         {
             return Err("Working folder changed.".into());
@@ -194,7 +209,7 @@ pub(in crate::runtime) async fn capacity() -> Result<HostResources> {
     tokio::task::spawn_blocking(|| snapshot(HashMap::new())).await?
 }
 
-pub(super) async fn read(roots: HashMap<u32, String>) -> Result<HostResources> {
+async fn read(roots: HashMap<u32, String>) -> Result<HostResources> {
     let mut report = tokio::task::spawn_blocking(move || snapshot(roots)).await??;
     static GPU: tokio::sync::Mutex<Option<(Instant, Option<u32>)>> =
         tokio::sync::Mutex::const_new(None);

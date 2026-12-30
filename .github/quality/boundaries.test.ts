@@ -301,7 +301,17 @@ function checkSource(file: string, source: string) {
       "Storage must not dispatch viewer or backup commands",
     );
   }
-  if (file === "libs/protocol/src/workspace.rs") {
+  if (file.endsWith("/viewers/commands.rs")) {
+    assert.doesNotMatch(
+      source,
+      /\.(?:used_as_blocker|edit_work|compose_thread|reopen_project|board_readers)\(/,
+      "Keep task, conversation and project decisions in their runtime modules",
+    );
+  }
+  if (
+    file === "libs/protocol/src/workspace.rs" ||
+    file.startsWith("libs/protocol/src/workspace/")
+  ) {
     assert.doesNotMatch(
       source,
       /\b(?:query|action|command):\s*(?:serde_json::)?Value\b/,
@@ -743,6 +753,8 @@ test("the boundary check rejects platform code, private imports and client-aware
     ["libs/client/src/app/SidePanel.tsx", 'import { report } from "../host/host"'],
     ["libs/client/src/chat/Composer.tsx", "void window.tuki.remote.request(command)"],
     ["libs/protocol/src/workspace.rs", "Terminal { command: Value }"],
+    ["libs/protocol/src/workspace/thread.rs", "Thread { action: serde_json::Value }"],
+    ["apps/server/src/runtime/viewers/commands.rs", "if data.used_as_blocker(task_id) {}"],
     ["apps/server/build.rs", 'let page = include_str!("index.html");'],
     ["apps/server/src/main.rs", "router.fallback_service(ServeDir::new(path));"],
   ] as const;

@@ -33,6 +33,8 @@ Run these from the repository root.
 
 ## Rules and pitfalls
 
+- Keep the `WorkspaceCommand` enum in [workspace.rs](src/workspace.rs). Define payloads and nested actions in the [domain modules](src/workspace/) and re-export them through the same facade. A check limited to the facade missed untyped payloads after a move. The [boundary tests](../../.github/quality/boundaries.test.ts) check both locations. For a move, run `moon run protocol:check-bindings` and expect no generated diff.
+
 - A change in wording could hide a Whiteboard conflict or replace a draft warning. Give recoverable [viewer failures](src/workspace/viewer.rs) a stable code at the Rust source and keep the display message for older clients. Only match text when the host omits the code. Check a reworded failure and an unknown code with familiar text in the [transport tests](../client/src/transport/transport.test.ts).
 
 - Define file queries, Git actions and terminal commands in [commands.rs](src/workspace/commands.rs). Use the generated types in viewers and exercise malformed payloads through the server socket.
