@@ -1,9 +1,7 @@
-import { documentMarkdown } from "./documentMarkdown";
+import type { Host } from "../host/host";
 import type { PromptImage, Prompt } from "@tuki/protocol";
-import { delegationNotice, type Thread, type Entry } from "../model/model";
-export * from "../model/model";
-import { providerName } from "../agents/agents";
-import type { InstalledAgent } from "../platform/session";
+import { delegationNotice, type Thread, type Entry } from "../model/model.ts";
+export * from "../model/model.ts";
 
 export function commandText(name: string) {
   return /^[/$]/.test(name) ? name : "/" + name;
@@ -84,77 +82,12 @@ export function promptSearchText(entry: UserPrompt) {
     .join("");
 }
 
-export function threadMarkdown(thread: Thread, entries: Entry[], agents: InstalledAgent[]) {
-  let provider = entries.find((e) => e.type === "handoff")?.from ?? thread.provider;
-  const lines = entries.map((entry) => {
-    switch (entry.type) {
-      case "delegation":
-        return "Subthread: " + entry.title;
-      case "thought":
-        return "### Reasoning\n\n" + entry.text;
-      case "extension":
-        return "Agent extension / " + entry.name + " / " + entry.owner;
-      case "work":
-      case "activity":
-        return [
-          "### " + [entry.owner, entry.title].filter(Boolean).join(" / "),
-          entry.text,
-          ...(entry.attachments ?? []).map((file) => "[" + file.mimeType + "]"),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-      case "subagent":
-        return [
-          "### " + (entry.title ?? "Subagent"),
-          entry.description,
-          entry.transcript,
-          ...childMessages(entry).map(({ label, text, attachments }) =>
-            [
-              label && "**" + label + "**",
-              text,
-              ...attachments.map((file) => "[" + file.mimeType + "]"),
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-          ),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-      case "media":
-        return "[" + entry.mimeType + "]";
-      case "handoff":
-        provider = entry.to;
-        return "> " + providerName(entry.from, agents) + " → " + providerName(entry.to, agents);
-      case "agent":
-        return "## " + providerName(provider, agents) + "\n\n" + entry.text;
-      case "user":
-        if (delegationNotice(entry)) return "> " + wakeLabel(entry);
-        return (
-          "## You\n\n" +
-          promptParts(entry, entry.text.length)
-            .map((part) => {
-              if (typeof part === "string") return part;
-              const attachment = part.mimeType.startsWith("image/")
-                ? "![Attachment](data:" + part.mimeType + ";base64," + part.data + ")"
-                : documentMarkdown(part);
-              return entry.fileOffsets ? attachment : "\n\n" + attachment;
-            })
-            .join("")
-        );
-      case "visual":
-        return "### " + entry.title + "\n\n~~~~html\n" + entry.html + "\n~~~~";
-      case "plan":
-        return entry.entries
-          .map((e) => "- [" + (e.status === "completed" ? "x" : " ") + "] " + e.content)
-          .join("\n");
-      case "tool":
-        return "**" + entry.title + "** (" + entry.status + ")\n\n~~~~\n" + entry.detail + "\n~~~~";
-      case "notice":
-        return "> " + entry.text;
-    }
-  });
-  return ["# " + thread.title, ...lines].join("\n\n");
+export async function saveMarkdown(host: Host, thread: Thread, entries: Entry[]) {
+  const agents = host.agents.getState().all;
+  const { threadMarkdown } = await import("./threadMarkdown.ts");
+  if (host.lifetime.signal.aborted) return;
+  return host.platform.exportThread(threadMarkdown(thread, entries, agents));
 }
 
-export { basename } from "../model/projects";
+export { basename } from "../model/projects.ts";
 export const imageUrl = (image: PromptImage) => "data:" + image.mimeType + ";base64," + image.data;

@@ -47,7 +47,7 @@ import { usePreloadModels } from "../chat/modelPreviews";
 import { useAgents } from "../agents/agents";
 import { ThreadAccount } from "../agents/ThreadAccount";
 import { preview } from "../chat/MessageActions";
-import { basename, threadMarkdown } from "../chat/history";
+import { basename, saveMarkdown } from "../chat/history";
 import { primaryRoot, useFolder } from "../chat/state";
 import { FolderDialog } from "../projects/FolderDialog";
 import { ProjectDialog } from "../projects/ProjectDialog";
@@ -492,9 +492,7 @@ function ConnectedWorkspace({
   function exportChat() {
     if (thread)
       withHistory(thread.id, (history) => {
-        void host.platform
-          .exportThread(threadMarkdown(thread, history.entries, host.agents.getState().all))
-          .catch(host.report);
+        void saveMarkdown(host, thread, history.entries).catch(host.report);
       });
   }
   const providerEnabled = agents.some((a) => a.id === thread.provider);
