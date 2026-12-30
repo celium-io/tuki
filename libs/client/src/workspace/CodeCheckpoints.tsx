@@ -5,7 +5,7 @@ import { PatchExcerpt } from "./PatchExcerpt";
 import { useState } from "react";
 import type { CheckpointAction, CheckpointPreview, CodeCheckpoint } from "@tuki/protocol";
 
-type Selection = CodeCheckpoint & CheckpointPreview & { patch: string };
+type Selection = CodeCheckpoint & CheckpointPreview & { patch: string | undefined };
 
 export function CodeCheckpoints({
   threadId,
@@ -65,7 +65,6 @@ export function CodeCheckpoints({
         headerOptions: { includeIndex: false, includeUnderline: false, includeFileHeaders: true },
       },
     );
-    if (!patch) throw new Error("This edit is too large to preview. Review the file manually.");
     setSelected({ ...item, ...result, patch });
   }
 
@@ -121,7 +120,15 @@ export function CodeCheckpoints({
                 <bdi>{selected.path}</bdi>
               </strong>
               {selected.lineEndings && <p>{selected.lineEndings}</p>}
-              <PatchExcerpt text={selected.patch} label="Restore preview" />
+              {selected.patch !== undefined ? (
+                <PatchExcerpt text={selected.patch} label="Restore preview" />
+              ) : (
+                <>
+                  <p>Line comparison unavailable. Review both full versions before restoring.</p>
+                  <FileVersion label="Current file" text={selected.current} />
+                  <FileVersion label="After restore" text={selected.restored} />
+                </>
+              )}
               <div className="row">
                 <button className="soft-btn" disabled={busy} onClick={() => setSelected(undefined)}>
                   Cancel
@@ -163,5 +170,16 @@ export function CodeCheckpoints({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+function FileVersion({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="ws-checkpoint-version">
+      <strong>{label}</strong>
+      <pre tabIndex={0} role="region" aria-label={label}>
+        {text}
+      </pre>
+    </div>
   );
 }
