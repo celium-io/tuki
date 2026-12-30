@@ -20,6 +20,15 @@ export const useDiffDraft = editorDrafts<{
 }>();
 export const useCommitDraft = editorDrafts<{ title: string; message: string }>();
 export const useUnfinishedComment = editorDrafts<{ title: string; text: string }>();
+export type QueueEdit = {
+  title: string;
+  id: string;
+  revision?: string;
+  text: string;
+  fileOffsets?: number[];
+  saving?: boolean;
+};
+export const useQueueEdit = editorDrafts<QueueEdit>();
 
 // Keep recovery independent of the live thread list and the current Git index.
 function Edits({ label }: { label: string }) {
@@ -27,8 +36,16 @@ function Edits({ label }: { label: string }) {
   const plans = usePlanDraft.useAll();
   const diffs = useDiffDraft.useAll();
   const unfinished = useUnfinishedComment.useAll();
+  const queued = useQueueEdit.useAll();
   const guard = useDiscard(false);
   const edits = [
+    ...queued.map(({ key, value, discard }) => ({
+      key: "queue" + key,
+      label: "Queued message",
+      title: value.title,
+      text: value.text,
+      discard: value.saving ? undefined : discard,
+    })),
     ...unfinished.map(({ key, value, discard }) => ({
       key: "unfinished" + key,
       label: "Unfinished comment",
@@ -96,6 +113,7 @@ export function UnsavedEdits({ label = "Unsaved edits" }: { label?: string }) {
     useCommitDraft.useCount() +
     usePlanDraft.useCount() +
     useDiffDraft.useCount() +
+    useQueueEdit.useCount() +
     useUnfinishedComment.useCount();
   if (!count) return null;
   return (
