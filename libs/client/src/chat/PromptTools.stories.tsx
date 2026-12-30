@@ -420,20 +420,56 @@ export const SavedText = meta.story({
       threadId: thread.id,
       action: { type: "stashPrompt", draft: thread.draft },
     });
-    await userEvent.click(canvas.getByText("Add to draft"));
+    await expect(canvas.getByLabelText("Message")).toHaveFocus();
+    const pending = deferred<void>();
+    request.mockImplementationOnce(() => pending.promise);
+    const add = canvas.getByText("Add to draft");
+    await userEvent.click(add);
     await expect(request).toHaveBeenLastCalledWith({
       type: "thread",
       threadId: thread.id,
       action: { type: "restoreStashedPrompt", id: "one", draft: thread.draft },
     });
-    await userEvent.click(canvas.getByLabelText("Delete stashed prompt 1"));
+    await expect(add).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
     await expect(request).toHaveBeenCalledTimes(2);
+    await userEvent.tab({ shift: true });
+    await userEvent.tab();
+    await expect(add).toHaveFocus();
+    pending.resolve();
+    await waitFor(() => expect(add).not.toHaveAttribute("aria-disabled"));
+    await expect(add).toHaveFocus();
+    const second = deferred<void>();
+    request.mockImplementationOnce(() => second.promise);
+    await userEvent.click(add);
+    // An activation can change the preview without moving DOM focus.
+    canvas.getByRole("button", { name: "List the open issues" }).click();
+    const preview = await canvas.findByRole("button", { expanded: true, name: "Hide prompt" });
+    await expect(add).toHaveFocus();
+    second.resolve();
+    await waitFor(() => expect(add).not.toHaveAttribute("aria-disabled"));
+    await expect(preview).toHaveAttribute("aria-expanded", "true");
+    await expect(add).toHaveFocus();
+    await userEvent.click(canvas.getByLabelText("Delete stashed prompt 1"));
+    await expect(request).toHaveBeenCalledTimes(3);
+    const deletion = deferred<void>();
+    request.mockImplementationOnce(async () => {
+      await deletion.promise;
+      throw new Error("The prompt has already been removed.");
+    });
     await userEvent.click(canvas.getByText("Delete"));
     await expect(request).toHaveBeenLastCalledWith({
       type: "thread",
       threadId: thread.id,
       action: { type: "deleteStashedPrompt", id: "one" },
     });
+    await userEvent.click(canvas.getByText("Cancel"));
+    deletion.resolve();
+    await waitFor(() =>
+      expect(canvas.getByText("Add to draft")).not.toHaveAttribute("aria-disabled"),
+    );
+    await expect(canvas.getByLabelText("Delete stashed prompt 1")).toHaveFocus();
+    await userEvent.click(canvas.getByLabelText("Message"));
   },
 });
 
@@ -450,10 +486,23 @@ export const EmptyStash = meta.story({
 });
 
 export const ReviewStashDeletion = meta.story({
-  render: (args) => <PromptTools {...args} panel="Stash" />,
+  render: function Review(args) {
+    const stash = useChats((state) => state.chats[thread.id]!.stash!);
+    return <PromptTools {...args} panel="Stash" stash={stash} />;
+  },
   play: async ({ canvas, userEvent }) => {
     const toggle = canvas.getByRole("button", { name: "List the open issues" });
-    toggle.focus();
+    // A remote insertion and removal may arrive in one patch.
+    const prepend = (id: string) =>
+      useChats.setState({
+        chats: { [thread.id]: { ...chat, stash: [{ id, text: id }, ...chat.stash!] } },
+      });
+    prepend("Review the map");
+    (await canvas.findByRole("button", { name: "Review the map" })).focus();
+    prepend("Check the route");
+    await waitFor(() => expect(toggle).toHaveFocus());
+    useChats.setState({ chats: { [thread.id]: chat } });
+    await waitFor(() => expect(canvas.queryByText("Check the route")).toBeNull());
     await userEvent.keyboard("{Enter}");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(canvas.getByText("List the open issues", { selector: "pre" })).toBeVisible();
@@ -461,6 +510,10 @@ export const ReviewStashDeletion = meta.story({
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(setDraft).not.toHaveBeenCalled();
     const review = () => userEvent.click(canvas.getByLabelText("Delete stashed prompt 1"));
+    await review();
+    await expect(canvas.getByText("Cancel")).toHaveFocus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}{Escape}");
+    await expect(canvas.getByLabelText("Delete stashed prompt 1")).toHaveFocus();
     await review();
     await userEvent.click(canvas.getByText("Cancel"));
     await expect(canvas.getByText("Add to draft")).toBeEnabled();
@@ -474,12 +527,14 @@ export const ReviewStashDeletion = meta.story({
       });
       await review();
       await userEvent.click(canvas.getByText("Delete"));
-      await expect(canvas.getByText("Delete")).toBeDisabled();
+      await expect(canvas.getByText("Delete")).toHaveAttribute("aria-disabled", "true");
       await userEvent.click(canvas.getByText("Cancel"));
       const preview = canvas.getByRole("button", { name: "List the open issues" });
       await userEvent.click(preview);
       held.resolve();
-      await waitFor(() => expect(canvas.getByText("Add to draft")).toBeEnabled());
+      await waitFor(() =>
+        expect(canvas.getByText("Add to draft")).not.toHaveAttribute("aria-disabled"),
+      );
       await expect(preview).toHaveAttribute("aria-expanded", "true");
       await expect(canvas.queryByRole("alert")).toBeNull();
       await userEvent.click(preview);

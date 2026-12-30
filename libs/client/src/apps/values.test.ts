@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as fc from "fast-check";
 import type { AppField } from "@tuki/protocol";
-import { edit, formatAmount } from "./values.ts";
+import { edit, formatAmount, recordReferences } from "./values.ts";
+
+test("repeated edits share one short row reference unless different rows share its prefix", () => {
+  const north = "12345678-aaaa";
+  const south = "12345678-bbbb";
+  const east = "87654321-cccc";
+  assert.equal(recordReferences([north, north]).get(north), "12345678");
+  const rows = recordReferences([north, south, north, east]);
+  assert.equal(rows.get(north), north);
+  assert.equal(rows.get(south), south);
+  assert.equal(rows.get(east), "87654321");
+});
 
 const price: AppField = {
   id: "cost",
