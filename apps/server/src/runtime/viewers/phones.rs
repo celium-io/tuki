@@ -303,7 +303,7 @@ fn workspace_allowed(
             settle: Some(true), ..
         }
         | Cmd::SaveDocument { .. }
-        | Cmd::CloseSideChat { .. } => true,
+        | Cmd::DiscardUnusedSideChat { .. } => true,
         Cmd::NewThread {
             parent_id: Some(parent),
             ..
