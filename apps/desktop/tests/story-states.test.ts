@@ -4,7 +4,12 @@ import { checkStoryOutcome, checkStoryAssertions, checkPhoneLayout } from "./sto
 
 test("a delayed GitHub comment cannot replace a newer draft or target another pull request", () => {
   const id = "workspace-github--live-checks";
-  const target = { type: "github", threadId: "thread", repo: "example/project" };
+  const target = {
+    type: "github",
+    threadId: "thread",
+    repo: "example/project",
+    trackedId: undefined,
+  };
   const comment = { type: "comment", id: "12", body: "First" };
   const outcome = {
     lines: [{ ...target, action: { type: "reviewLines", id: "12", head: "c".repeat(40) } }],
@@ -20,6 +25,7 @@ test("a delayed GitHub comment cannot replace a newer draft or target another pu
   };
   checkStoryOutcome(id, outcome);
   for (const change of [
+    { write: [{ ...outcome.write[0], trackedId: "other-checkout" }] },
     { write: [{ ...target, action: { type: "write", change: { ...comment, id: "13" } } }] },
     { reviewType: "APPROVE" },
     { replyDraft: undefined },
